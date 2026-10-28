@@ -31,6 +31,7 @@ namespace WorkspacesLauncherUI.ViewModels
         private ActiveWarning _warning;
         private IDisposable _cancellationTimer;
         private SessionState _state = SessionState.Active;
+        private string _statusMessage = Properties.Resources.ResourceManager.GetString("PreparingLaunch", Properties.Resources.Culture);
 
         public MainViewModel()
             : this(false, () => false, () => { })
@@ -71,6 +72,16 @@ namespace WorkspacesLauncherUI.ViewModels
         public ObservableCollection<AppLaunching> AppsListed { get; } = new ObservableCollection<AppLaunching>();
 
         public bool IsCancellationPending => _state == SessionState.CancellationPending;
+        public string StatusMessage
+        {
+            get => _statusMessage;
+            private set
+            {
+                _statusMessage = value;
+                OnPropertyChanged(nameof(StatusMessage));
+            }
+        }
+
 
         public bool IsInteractionEnabled => _state == SessionState.Active;
 
@@ -316,6 +327,7 @@ namespace WorkspacesLauncherUI.ViewModels
             }
 
             OnPropertyChanged(nameof(AppsListed));
+            StatusMessage = string.Empty;
         }
 
         public void Dispose()

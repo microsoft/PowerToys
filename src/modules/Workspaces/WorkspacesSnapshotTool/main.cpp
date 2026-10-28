@@ -7,6 +7,7 @@
 
 #include <WorkspacesLib/JsonUtils.h>
 #include <WorkspacesLib/WorkspacesData.h>
+#include <WorkspacesLib/WorkspacesRepository.h>
 
 #include <SnapshotUtils.h>
 
@@ -57,6 +58,12 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, LPSTR cmdLine, int cm
     Logger::trace(L"Creating workspace {}:{}", project.name, project.id);
 
     project.monitors = MonitorUtils::IdentifyMonitors();
+    if (project.monitors.empty())
+    {
+        Logger::error("Cannot capture a workspace without a monitor configuration");
+        CoUninitialize();
+        return 1;
+    }
     bool isGuidNeeded = cmdArgs.invokePoint == InvokePoint::LaunchAndEdit;
     project.apps = SnapshotUtils::GetApps(isGuidNeeded, [&](HWND window) -> unsigned int {
         auto windowMonitor = MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY);
@@ -81,19 +88,30 @@ int APIENTRY WinMain(HINSTANCE hInst, HINSTANCE hInstPrev, LPSTR cmdLine, int cm
         }
         return project.monitors[0].monitorRectDpiUnaware; });
 
-    // Older callers read the shared draft directly. The editor publishes its own
-    // capture only after checking that the corresponding edit session is current.
-    auto output = WorkspacesData::TempWorkspacesFile();
-    if (requestId)
+    try
     {
-        output += L"." + project.id;
+        for (auto& app : project.apps)
+        {
+            if (app.id.empty()) app.id = CreateGuidString();
+        }
+        Workspaces::Repository repository;
+        auto id = repository.CreatePreview(project);
+        DWORD written = 0;
+        if (!WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), id.data(), static_cast<DWORD>(id.size()), &written, nullptr) || written != id.size())
+        {
+            Logger::error("Could not return the protected capture reference");
+            CoUninitialize();
+            return 1;
+        }
     }
-    const bool saved = JsonUtils::Write(output, project);
-    if (!saved)
+    catch (...)
     {
-        Logger::error(L"Unable to save workspace snapshot {}", project.id);
+        Logger::error("Could not create a complete protected Workspaces capture");
+        CoUninitialize();
+        return 1;
     }
+    Logger::trace(L"WorkspacesProject {}:{} created", project.name, project.id);
 
     CoUninitialize();
-    return saved ? 0 : ERROR_WRITE_FAULT;
+    return 0;
 }

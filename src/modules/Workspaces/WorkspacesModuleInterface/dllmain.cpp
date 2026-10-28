@@ -9,6 +9,8 @@
 #include <common/utils/logger_helper.h>
 #include <common/utils/resources.h>
 #include <common/utils/winapi_error.h>
+#include <common/utils/owner_process.h>
+#include <common/utils/process_path.h>
 
 #include <WorkspacesLib/trace.h>
 #include <WorkspacesLib/WorkspacesData.h>
@@ -188,6 +190,7 @@ public:
         app_key = L"Workspaces";
         LoggerHelpers::init_logger(app_key, L"ModuleInterface", "Workspaces");
         init_settings();
+        Logger::trace(L"Workspaces settings initialized");
 
         m_hotkeyEvent = CreateEventW(nullptr, false, false, CommonSharedConstants::WORKSPACES_HOTKEY_EVENT);
         if (!m_hotkeyEvent)
@@ -277,6 +280,11 @@ private:
             PowerToysSettings::PowerToyValues settings = PowerToysSettings::PowerToyValues::load_from_settings_file(get_key());
             parse_hotkeys(settings);
         }
+        catch (const winrt::hresult_error& error)
+        {
+            Logger::error(L"Workspaces settings initialization failed: 0x{:08X} {}", static_cast<uint32_t>(error.code()), error.message());
+            throw;
+        }
         catch (std::exception&)
         {
             Logger::warn(L"An exception occurred while loading the settings file");
@@ -362,21 +370,19 @@ private:
             shutdownEvent.close();
         }
 
-        SHELLEXECUTEINFOW sei{ sizeof(sei) };
-        sei.fMask = SEE_MASK_NOCLOSEPROCESS;
-        sei.lpFile = workspacesEditorPath.c_str();
-        sei.nShow = SW_SHOWNORMAL;
-        sei.lpParameters = executable_args.data();
-        if (ShellExecuteExW(&sei))
+        const auto directory = std::filesystem::path(get_module_folderpath());
+        wil::unique_handle editor;
+        const auto error = owner_process::Start(directory / workspacesEditorPath, executable_args, directory, editor);
+        if (error == ERROR_SUCCESS)
         {
-            m_editorProcess.attach(sei.hProcess);
+            Logger::trace("Successfully started the Workspaces Editor as its non-elevated owner");
+            m_editorProcess.attach(editor.release());
             m_editorActivationEventName = shutdownEvent ? shutdownEventName + L"-activate" : L"";
             m_editorShutdownEvent = std::move(shutdownEvent);
-            Logger::trace("Successfully started the Workspaces Editor");
         }
         else
         {
-            Logger::error(L"Workspaces Editor failed to start. {}", get_last_error_or_default(GetLastError()));
+            Logger::error(L"Workspaces Editor owner-context launch failed. {}", get_last_error_or_default(error));
         }
     }
 

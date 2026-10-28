@@ -71,6 +71,7 @@
       <ComponentGroupRef Id="ToolComponentGroup" />
       <ComponentGroupRef Id="CliShimsComponentGroup" />
       <ComponentGroupRef Id="WorkspacesComponentGroup" />
+      <ComponentGroupRef Id="ProtectedStorageComponents" />
       <ComponentGroupRef Id="CmdPalComponentGroup" />
     </Feature>
 

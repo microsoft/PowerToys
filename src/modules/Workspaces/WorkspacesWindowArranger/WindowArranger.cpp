@@ -275,7 +275,7 @@ WindowArranger::WindowArranger(WorkspacesData::WorkspacesProject project, std::u
     m_operationId(std::move(operationId)),
     m_windowsBefore(WindowEnumerator::Enumerate(WindowFilter::Filter)),
     m_monitors(MonitorUtils::IdentifyMonitors()),
-    m_installedApps(Utils::Apps::GetAppsList()),
+    m_installedApps(Utils::Apps::GetWorkspaceApps(m_project)),
     m_ipcHelper(cliPipe ? nullptr : std::make_unique<IPCHelper>(IPCHelperStrings::WindowArrangerPipeName, IPCHelperStrings::LauncherArrangerPipeName, std::bind(&WindowArranger::receiveIpcMessage, this, std::placeholders::_1))),
     m_launchingStatus(m_project)
 {
