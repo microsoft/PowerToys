@@ -180,7 +180,7 @@
         </ResourceDictionary>
     </Page.Resources>
     <Grid>
-        <ScrollView VerticalAlignment="Top" VerticalScrollMode="Enabled">
+        <ScrollView x:Name="ContentScroller" VerticalAlignment="Top" VerticalScrollMode="Enabled">
             <ItemsRepeater
                 x:Name="ContentItems"
                 VerticalAlignment="Stretch"

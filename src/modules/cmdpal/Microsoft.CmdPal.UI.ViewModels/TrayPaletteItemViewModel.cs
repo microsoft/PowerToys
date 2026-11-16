@@ -144,9 +144,4 @@ public sealed partial class TrayPaletteItemViewModel : ObservableObject, IDispos
             },
             $"Tray command '{Pin.CommandId}' from provider '{Pin.ProviderId}'");
     }
-
-    private sealed partial class SmallContentPage(IContent content) : Microsoft.CommandPalette.Extensions.Toolkit.ContentPage
-    {
-        public override IContent[] GetContent() => [content];
-    }
 }

@@ -105,6 +105,26 @@ public partial class PerformanceSmallContentTests
     }
 
     [TestMethod]
+    [DataRow(49, 1, "24px")]
+    [DataRow(64, 1, "24px")]
+    [DataRow(79, 1, "24px")]
+    [DataRow(80, 2, "46px")]
+    [DataRow(100, 2, "46px")]
+    public void Template_AdaptsToAdvisoryHeightWithoutChangingTrayLayout(int height, int valueLines, string graphHeight)
+    {
+        var content = new PerformanceSmallContent(new TrackingWidget(), new Size(336, height));
+        using var card = JsonDocument.Parse(content.TemplateJson);
+        var columns = card.RootElement.GetProperty("body")[0].GetProperty("columns");
+        var text = columns[0].GetProperty("items");
+        var value = height < 80 ? text[0] : text[1];
+        Assert.AreEqual(valueLines, value.GetProperty("maxLines").GetInt32());
+        Assert.AreEqual(graphHeight, columns[1].GetProperty("items")[0].GetProperty("height").GetString());
+        Assert.IsTrue(value.GetProperty("text").GetString()!.Contains("${value}", StringComparison.Ordinal));
+        Assert.IsTrue(text.EnumerateArray().Any(item => item.GetProperty("text").GetString()!.Contains("${error}", StringComparison.Ordinal)));
+        Assert.IsTrue(height >= 80 || !value.TryGetProperty("wrap", out var wrap) || !wrap.GetBoolean());
+    }
+
+    [TestMethod]
     [DataRow(40, "60px")]
     [DataRow(200, "92px")]
     [DataRow(336, "160px")]

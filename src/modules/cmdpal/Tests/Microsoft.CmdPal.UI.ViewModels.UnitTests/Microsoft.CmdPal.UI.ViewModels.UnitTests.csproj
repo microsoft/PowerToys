@@ -26,6 +26,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\ext\SamplePagesExtension\SampleDockContentProvider.cs" Link="Samples\SampleDockContentProvider.cs" />
+    <Compile Include="..\..\ext\SamplePagesExtension\SampleDockSamplesPage.cs" Link="Samples\SampleDockSamplesPage.cs" />
+    <Compile Include="..\..\ext\SamplePagesExtension\SampleMediaPlayerPage.cs" Link="Samples\SampleMediaPlayerPage.cs" />
+    <Compile Include="..\..\ext\SamplePagesExtension\SampleMediaPlayerSmallContentProvider.cs" Link="Samples\SampleMediaPlayerSmallContentProvider.cs" />
     <Content Include="..\..\Microsoft.CmdPal.UI\Strings\en-us\Resources.resw" Link="SettingsPages\Resources.resw">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

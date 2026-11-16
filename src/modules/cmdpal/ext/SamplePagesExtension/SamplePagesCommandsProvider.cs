@@ -13,18 +13,14 @@ namespace SamplePagesExtension;
 public partial class SamplePagesCommandsProvider : CommandProvider
 {
     private readonly SampleButtonsDockBand _buttonsBand = new();
+    private readonly SampleDockSamplesPage _dockSamples = new();
     private readonly ICommandItem[] _bands;
-    private readonly ListItem _mediaPlayer = new(new SampleMediaPlayerPage())
-    {
-        Title = "Sample media player",
-        SmallContentProvider = new SampleMediaPlayerSmallContentProvider(),
-    };
 
     public SamplePagesCommandsProvider()
     {
         DisplayName = "Sample Pages Commands";
         Icon = new IconInfo("\uE82D");
-        _bands = [new SampleDockBand(), _buttonsBand, _mediaPlayer];
+        _bands = [new SampleDockBand(), _buttonsBand, .. _dockSamples.GetDockBands()];
     }
 
     private readonly ICommandItem[] _commands = [
@@ -64,14 +60,13 @@ public partial class SamplePagesCommandsProvider : CommandProvider
 
     public override ICommandItem[] TopLevelCommands()
     {
-        return [.. _commands, _mediaPlayer];
+        return [.. _commands, new CommandItem(_dockSamples), _dockSamples.GetCommandItem(SampleMediaPlayerPage.CommandId)];
     }
 
     public override IFallbackCommandItem[] FallbackCommands() => _fallbacks;
 
     public override ICommandItem GetCommandItem(string id) =>
-        id == SampleMediaPlayerPage.CommandId ? _mediaPlayer :
-        id == SampleCompactPinToDockPage.PinnableItem.Command.Id ? SampleCompactPinToDockPage.PinnableItem : null;
+        id == SampleCompactPinToDockPage.PinnableItem.Command.Id ? SampleCompactPinToDockPage.PinnableItem : _dockSamples.GetCommandItem(id);
 
     public override ICommandItem[] GetDockBands()
     {

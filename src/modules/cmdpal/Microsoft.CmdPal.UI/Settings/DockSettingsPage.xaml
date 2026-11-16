@@ -138,6 +138,7 @@
                             SelectedIndex="{x:Bind SelectedDockSizeIndex, Mode=TwoWay}">
                             <ComboBoxItem x:Uid="DockAppearance_DockSize_Default" />
                             <ComboBoxItem x:Uid="DockAppearance_DockSize_Compact" />
+                            <ComboBoxItem x:Uid="DockAppearance_DockSize_Large" />
                         </ComboBox>
                     </controls:SettingsCard>
 

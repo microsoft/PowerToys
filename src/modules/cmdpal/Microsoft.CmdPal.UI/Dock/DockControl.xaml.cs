@@ -351,6 +351,12 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
             return;
         }
 
+        // Let inline card controls handle their own activation keys.
+        if (item.HasSmallContent && !ReferenceEquals(e.OriginalSource, dockItem))
+        {
+            return;
+        }
+
         var modifiers = KeyModifiers.GetCurrent();
         var chord = KeyChordHelpers.FromModifiers(modifiers.Ctrl, modifiers.Alt, modifiers.Shift, modifiers.Win, e.Key, 0);
         e.Handled = DockItemActions.TryHandleKey(
@@ -443,7 +449,7 @@ public sealed partial class DockControl : UserControl, IRecipient<EnterDockEditM
             return false;
         }
 
-        if (sender is not DockItemControl dockItem || dockItem.Tag is not DockItemViewModel item)
+        if (sender is not DockItemControl dockItem || dockItem.Tag is not DockItemViewModel item || item.HasSmallContent)
         {
             return false;
         }

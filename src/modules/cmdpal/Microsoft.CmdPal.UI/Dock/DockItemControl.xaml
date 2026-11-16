@@ -2,6 +2,7 @@
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="using:Microsoft.CmdPal.UI"
     xmlns:local="using:Microsoft.CmdPal.UI.Dock">
 
     <ResourceDictionary.ThemeDictionaries>
@@ -149,7 +150,36 @@
                                     </StackPanel>
                                 </Grid>
                             </Grid>
+                            <Border
+                                x:Name="SmallContentBorder"
+                                Width="336"
+                                Height="64"
+                                Margin="2,4"
+                                CornerRadius="8"
+                                Visibility="Collapsed">
+                                <ContentPresenter Content="{TemplateBinding SmallContent}">
+                                    <ContentPresenter.ContentTemplate>
+                                        <DataTemplate>
+                                            <ui:ContentPage
+                                                CanScroll="False"
+                                                UsePagePadding="False"
+                                                ViewModel="{Binding}" />
+                                        </DataTemplate>
+                                    </ContentPresenter.ContentTemplate>
+                                </ContentPresenter>
+                            </Border>
                             <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="ContentLayoutStates">
+                                    <VisualState x:Name="ButtonLayout" />
+                                    <VisualState x:Name="CardLayout">
+                                        <VisualState.Setters>
+                                            <Setter Target="PART_RootGrid.Padding" Value="0" />
+                                            <Setter Target="PART_BackPlate.Visibility" Value="Collapsed" />
+                                            <Setter Target="HoverLayer.Visibility" Value="Collapsed" />
+                                            <Setter Target="SmallContentBorder.Visibility" Value="Visible" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
                                 <VisualStateGroup x:Name="CommonStates">
                                     <VisualStateGroup.Transitions>
                                         <!--  Ease the icon back to full size when the press ends  -->

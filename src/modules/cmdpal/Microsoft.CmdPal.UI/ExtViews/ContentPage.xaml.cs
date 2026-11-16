@@ -33,6 +33,22 @@ public sealed partial class ContentPage : Page, IPageInteractionTarget
     public static readonly DependencyProperty UsePagePaddingProperty =
         DependencyProperty.Register(nameof(UsePagePadding), typeof(bool), typeof(ContentPage), new PropertyMetadata(true, OnUsePagePaddingChanged));
 
+    public bool CanScroll
+    {
+        get => (bool)GetValue(CanScrollProperty);
+        set => SetValue(CanScrollProperty, value);
+    }
+
+    public static readonly DependencyProperty CanScrollProperty =
+        DependencyProperty.Register(nameof(CanScroll), typeof(bool), typeof(ContentPage), new PropertyMetadata(true, OnCanScrollChanged));
+
+    private static void OnCanScrollChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
+    {
+        var page = (ContentPage)sender;
+        page.ContentScroller.VerticalScrollMode = page.CanScroll ? ScrollingScrollMode.Enabled : ScrollingScrollMode.Disabled;
+        page.ContentScroller.VerticalScrollBarVisibility = page.CanScroll ? ScrollingScrollBarVisibility.Auto : ScrollingScrollBarVisibility.Hidden;
+    }
+
     public ContentPage()
     {
         this.InitializeComponent();

@@ -8,6 +8,7 @@ using Microsoft.CmdPal.UI.ViewModels.Dock;
 using Microsoft.CmdPal.UI.ViewModels.Settings;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
@@ -21,6 +22,33 @@ public sealed partial class DockItemControl : Control
     {
         DefaultStyleKey = typeof(DockItemControl);
         RegisterPropertyChangedCallback(FlowDirectionProperty, OnFlowDirectionChanged);
+    }
+
+    public static readonly DependencyProperty SmallContentProperty =
+        DependencyProperty.Register(nameof(SmallContent), typeof(ContentPageViewModel), typeof(DockItemControl), new PropertyMetadata(null, OnSmallContentChanged));
+
+    public ContentPageViewModel? SmallContent
+    {
+        get => (ContentPageViewModel?)GetValue(SmallContentProperty);
+        set => SetValue(SmallContentProperty, value);
+    }
+
+    private static void OnSmallContentChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args) =>
+        ((DockItemControl)sender).UpdateContentLayout();
+
+    private void UpdateContentLayout() =>
+        VisualStateManager.GoToState(this, SmallContent is null ? "ButtonLayout" : "CardLayout", false);
+
+    private void SmallContent_SizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (sender is Border border)
+        {
+            var visual = ElementCompositionPreview.GetElementVisual(border);
+            var geometry = visual.Compositor.CreateRoundedRectangleGeometry();
+            geometry.Size = new((float)args.NewSize.Width, (float)args.NewSize.Height);
+            geometry.CornerRadius = new((float)border.CornerRadius.TopLeft);
+            visual.Clip = visual.Compositor.CreateGeometricClip(geometry);
+        }
     }
 
     public static readonly DependencyProperty ToolTipProperty =
@@ -176,6 +204,7 @@ public sealed partial class DockItemControl : Control
 
     private FrameworkElement? _iconPresenter;
     private FrameworkElement? _backPlate;
+    private Border? _smallContentBorder;
 
     // Width floor in a horizontal dock, height floor in a vertical one.
     private double _backPlateMinSize;
@@ -186,6 +215,7 @@ public sealed partial class DockItemControl : Control
     private long _iconSourceCallbackToken = -1;
     private long _dockSideCallbackToken = -1;
     private long _dockSizeCallbackToken = -1;
+    private long _dockEditModeCallbackToken = -1;
 
     private static void OnTextPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -383,6 +413,7 @@ public sealed partial class DockItemControl : Control
 
     private void UpdateAllVisibility()
     {
+        UpdateContentLayout();
         UpdateTextVisibility();
         UpdateIconVisibility();
         UpdateToolTip();
@@ -438,9 +469,19 @@ public sealed partial class DockItemControl : Control
             _backPlate.SizeChanged -= BackPlate_SizeChanged;
         }
 
+        if (_smallContentBorder is not null)
+        {
+            _smallContentBorder.SizeChanged -= SmallContent_SizeChanged;
+        }
+
         // Get template children for visibility updates
         _iconPresenter = GetTemplateChild(IconPresenterName) as FrameworkElement;
         _backPlate = GetTemplateChild(BackPlateName) as FrameworkElement;
+        _smallContentBorder = GetTemplateChild("SmallContentBorder") as Border;
+        if (_smallContentBorder is not null)
+        {
+            _smallContentBorder.SizeChanged += SmallContent_SizeChanged;
+        }
 
         if (_backPlate is not null)
         {
@@ -478,6 +519,10 @@ public sealed partial class DockItemControl : Control
             _dockSizeCallbackToken = dock.RegisterPropertyChangedCallback(
                 DockControl.DockSizeProperty,
                 OnParentDockSizeChanged);
+            _dockEditModeCallbackToken = dock.RegisterPropertyChangedCallback(
+                DockControl.IsEditModeProperty,
+                OnParentDockEditModeChanged);
+            UpdateCardInteractivity(dock);
         }
 
         UpdateAllVisibility();
@@ -512,6 +557,14 @@ public sealed partial class DockItemControl : Control
                 _dockSizeCallbackToken = -1;
             }
 
+            if (_dockEditModeCallbackToken >= 0)
+            {
+                _parentDock.UnregisterPropertyChangedCallback(
+                    DockControl.IsEditModeProperty,
+                    _dockEditModeCallbackToken);
+                _dockEditModeCallbackToken = -1;
+            }
+
             _parentDock = null;
         }
 
@@ -542,6 +595,22 @@ public sealed partial class DockItemControl : Control
     private void UpdateCompactFromParent(DockControl dock)
     {
         IsCompact = dock.DockSize == DockSize.Compact;
+    }
+
+    private void OnParentDockEditModeChanged(DependencyObject sender, DependencyProperty dp)
+    {
+        if (sender is DockControl dock)
+        {
+            UpdateCardInteractivity(dock);
+        }
+    }
+
+    private void UpdateCardInteractivity(DockControl dock)
+    {
+        if (_smallContentBorder is not null)
+        {
+            _smallContentBorder.IsHitTestVisible = !dock.IsEditMode;
+        }
     }
 
     // Insets the chrome from the item's bounds, which stay hit-testable so the button

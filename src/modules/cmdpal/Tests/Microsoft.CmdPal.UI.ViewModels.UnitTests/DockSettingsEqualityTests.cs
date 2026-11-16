@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Collections.Immutable;
+using System.Text.Json;
 using Microsoft.CmdPal.UI.ViewModels.Settings;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -18,6 +19,35 @@ namespace Microsoft.CmdPal.UI.ViewModels.UnitTests;
 [TestClass]
 public class DockSettingsEqualityTests
 {
+    [TestMethod]
+    [DataRow(DockSize.Default)]
+    [DataRow(DockSize.Compact)]
+    [DataRow(DockSize.Large)]
+    public void DockSize_RoundTripsWithoutChangingOtherSettings(DockSize size)
+    {
+        var original = new DockSettings { DockSize = size };
+        var restored = JsonSerializer.Deserialize<DockSettings>(JsonSerializer.Serialize(original));
+
+        Assert.AreEqual(original, restored);
+    }
+
+    [TestMethod]
+    [DataRow("\"Small\"")]
+    [DataRow("\"Medium\"")]
+    [DataRow("\"Unknown\"")]
+    [DataRow("99")]
+    public void DockSize_UnsupportedLegacyValuesUseDefault(string json)
+    {
+        Assert.AreEqual(DockSize.Default, JsonSerializer.Deserialize<DockSize>(json));
+    }
+
+    [TestMethod]
+    public void DockSize_LargeIsRecognizedInSavedSettings()
+    {
+        Assert.AreEqual(DockSize.Large, JsonSerializer.Deserialize<DockSize>("\"Large\""));
+        Assert.AreEqual(DockSize.Large, JsonSerializer.Deserialize<DockSize>("2"));
+    }
+
     private static DockBandSettings Band(string providerId, string commandId, bool? showTitles = null) =>
         new() { ProviderId = providerId, CommandId = commandId, ShowTitles = showTitles };
 

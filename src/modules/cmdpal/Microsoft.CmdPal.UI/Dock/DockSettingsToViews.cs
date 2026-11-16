@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using Microsoft.CmdPal.UI.ViewModels.Dock;
 using Microsoft.CmdPal.UI.ViewModels.Settings;
 using Windows.Win32;
 
@@ -15,6 +16,7 @@ internal static class DockSettingsToViews
         {
             DockSize.Default => 86,
             DockSize.Compact => 86,
+            DockSize.Large => 86,
             _ => throw new NotImplementedException(),
         };
     }
@@ -25,6 +27,9 @@ internal static class DockSettingsToViews
         {
             DockSize.Default => 38,
             DockSize.Compact => 24,
+
+            // Card margins plus the dock's inner-edge spacing and border.
+            DockSize.Large => DockBandViewModel.SmallContentHeight + 8 + 3,
             _ => throw new NotImplementedException(),
         };
     }

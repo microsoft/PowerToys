@@ -2485,10 +2485,28 @@ the existing tray menu displays small content in its own row, between the
 normal three-button rows. Tray pins remain independent of home and dock pins.
 
 The [sample media player](../../ext/SamplePagesExtension/SampleMediaPlayerPage.cs)
-uses one item for a list-page dock band and a compact Adaptive Card in the tray.
+provides a list-page media-controls band and a separate small-content item for
+a compact Adaptive Card in the dock or tray.
 Performance Monitor also exposes compact, live metric cards.
-The property is not tray-specific; other surfaces could request compact content
-from the same item. A large dock presentation is not currently implemented.
+The property is not tray-specific. With **Dock > Size > Large**, horizontal
+(top/bottom) docks also request compact content from the pinned item, replacing
+its ordinary button or expanded list band with a rounded 336 x 64-DIP card.
+The dock is 75 DIPs high, including 4 DIPs above and below each card and
+3 DIPs for the dock's inner-edge spacing and border.
+The Default dock remains 38 DIPs high. Tray cards still request 336 x 100 DIPs; extensions should
+adapt their layout to the requested dimensions rather than assume a surface.
+Inline card controls remain interactive, and right-click opens the pinned item's context
+menu. Content is clipped to the card rather than scrolled. Items without usable
+small content keep their ordinary dock presentation. Default and Compact docks,
+and vertical docks, do not request small content.
+
+**Sample Pages > Dock samples** demonstrates both presentations. Media controls
+and Quick actions are ordinary list-page bands without a small-content provider.
+Weather, AI usage, Clock, and Media player content have their own command IDs and
+small-content providers. They are intentionally absent from `GetDockBands()` and
+are resolved through `GetCommandItem()` when pinned from the samples page.
+The cards use static sample data and placeholder media controls, with layouts
+adapted to dock and tray dimensions.
 
 ## Addenda V: Extra content types
 

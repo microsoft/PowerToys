@@ -20,7 +20,25 @@ internal sealed partial class PerformanceSmallContent(WidgetPage widget, Size av
 
     public string StateJson => "{}";
 
-    public string TemplateJson => $$"""
+    public string TemplateJson => availableSpace.Height < 80 ? $$"""
+        {
+          "$schema": "https://adaptivecards.io/schemas/adaptive-card.json",
+          "type": "AdaptiveCard", "version": "1.5",
+          "body": [
+            { "type": "ColumnSet", "columns": [
+              { "type": "Column", "width": "stretch", "verticalContentAlignment": "center", "items": [
+                { "type": "TextBlock", "text": "${title} ${value}", "$when": "${error == ''}", "size": "small", "weight": "bolder", "maxLines": 1 },
+                { "type": "TextBlock", "text": "${title}: ${error}", "$when": "${error != ''}", "size": "small", "color": "attention", "spacing": "none", "maxLines": 1 }
+              ] },
+              { "type": "Column", "width": "auto", "$when": "${hasGraph}", "spacing": "small", "verticalContentAlignment": "center", "items": [
+                { "type": "Image", "url": "${graph}", "height": "24px",
+                  "width": "{{Math.Clamp((availableSpace.Width - 16) / 3, 60, 100).ToString(CultureInfo.InvariantCulture)}}px",
+                  "altText": "${title}" }
+              ] }
+            ] }
+          ]
+        }
+        """ : $$"""
         {
           "$schema": "https://adaptivecards.io/schemas/adaptive-card.json",
           "type": "AdaptiveCard", "version": "1.5",

@@ -43,6 +43,7 @@
                                 PreviewKeyDown="BandItem_PreviewKeyDown"
                                 ShowSubtitle="{x:Bind ShowSubtitle, Mode=OneWay}"
                                 ShowTitle="{x:Bind ShowTitle, Mode=OneWay}"
+                                SmallContent="{x:Bind SmallContent, Mode=OneWay}"
                                 Subtitle="{x:Bind Subtitle, Mode=OneWay}"
                                 Tag="{x:Bind}"
                                 Tapped="BandItem_Tapped"
@@ -73,6 +74,11 @@
                 <Setter Property="IsItemClickEnabled" Value="False" />
                 <Setter Property="SelectionMode" Value="None" />
                 <Setter Property="IsTabStop" Value="False" />
+                <!--  The surrounding ScrollContainer owns overflow in the dock's orientation.  -->
+                <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+                <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Disabled" />
+                <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+                <Setter Property="ScrollViewer.VerticalScrollMode" Value="Disabled" />
                 <!--  Drag properties controlled by code-behind based on IsEditMode  -->
                 <Setter Property="CanDragItems" Value="False" />
                 <Setter Property="CanReorderItems" Value="False" />

@@ -13,6 +13,12 @@ public partial class SamplesListPage : ListPage
 {
     private readonly IListItem[] _commands = [
 
+        new ListItem(new SampleDockSamplesPage())
+        {
+            Title = "Dock samples",
+            Subtitle = "Normal button bands and Weather, AI usage, Clock, and Media Player content cards",
+        },
+
         // List pages
         new ListItem(new SampleListPage())
         {

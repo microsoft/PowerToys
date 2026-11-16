@@ -9,5 +9,5 @@ namespace SamplePagesExtension;
 
 internal sealed partial class SampleMediaPlayerSmallContentProvider : ISmallContentProvider
 {
-    public IContent GetSmallContent(ICommandItem item, Size availableSize) => SampleMediaPlayerPage.CreateSmallContent();
+    public IContent GetSmallContent(ICommandItem item, Size availableSize) => SampleMediaPlayerPage.CreateSmallContent(availableSize);
 }

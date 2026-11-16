@@ -430,12 +430,13 @@ public enum DockSize
 {
     Default,
     Compact,
+    Large,
 }
 
 /// <summary>
 /// Custom converter for <see cref="DockSize"/> that preserves backward
 /// compatibility with previously-persisted values. Earlier builds shipped a
-/// <c>Small</c>/<c>Medium</c>/<c>Large</c> enum; those values are migrated to
+/// <c>Small</c>/<c>Medium</c>/<c>Large</c> enum; unsupported values are migrated to
 /// <see cref="DockSize.Default"/> so existing settings.json files continue to
 /// load instead of failing the entire deserialization.
 /// </summary>
@@ -451,7 +452,7 @@ internal sealed class DockSizeJsonConverter : JsonConverter<DockSize>
                 return parsed;
             }
 
-            // Legacy values from the original Small/Medium/Large enum, or any
+            // Unsupported legacy values from the original enum, or any
             // other unknown string — fall back to Default so the user's
             // settings file remains loadable after upgrading.
             return DockSize.Default;

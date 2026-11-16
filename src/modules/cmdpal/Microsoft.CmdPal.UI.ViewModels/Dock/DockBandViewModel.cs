@@ -7,6 +7,7 @@ using System.Collections.ObjectModel;
 using System.Threading;
 using Microsoft.CmdPal.Common;
 using Microsoft.CmdPal.Common.Helpers;
+using Microsoft.CmdPal.UI.ViewModels.Messages;
 using Microsoft.CmdPal.UI.ViewModels.Models;
 using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.CmdPal.UI.ViewModels.Settings;
@@ -19,10 +20,14 @@ namespace Microsoft.CmdPal.UI.ViewModels.Dock;
 
 public sealed partial class DockBandViewModel : ExtensionObjectViewModel
 {
+    public const double SmallContentWidth = 336;
+    public const double SmallContentHeight = 64;
+
     private readonly CommandItemViewModel _rootItem;
     private readonly ISettingsService _settingsService;
     private readonly IContextMenuFactory _contextMenuFactory;
     private readonly Lock _subscriptionLock = new();
+    private readonly bool _useSmallContent;
 
     private DockBandSettings _bandSettings;
     private Dictionary<IListItem, DockItemViewModel> _viewModelCache = new(ReferenceEqualityComparer.Instance);
@@ -226,13 +231,15 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
         WeakReference<IPageContext> errorContext,
         DockBandSettings settings,
         ISettingsService settingsService,
-        IContextMenuFactory contextMenuFactory)
+        IContextMenuFactory contextMenuFactory,
+        bool useSmallContent = false)
         : base(errorContext)
     {
         _rootItem = commandItemViewModel;
         _bandSettings = settings;
         _settingsService = settingsService;
         _contextMenuFactory = contextMenuFactory;
+        _useSmallContent = useSmallContent;
 
         var dockSettings = settingsService.Settings.DockSettings;
         _showTitles = settings.ResolveShowTitles(dockSettings.ShowLabels);
@@ -420,6 +427,16 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
             return;
         }
 
+        if (_useSmallContent && TryInitializeSmallContent())
+        {
+            return;
+        }
+
+        if (_cleanupStarted.Value)
+        {
+            return;
+        }
+
         var command = _rootItem.Command;
         var list = command.Model.Unsafe as IListPage;
         if (list is not null)
@@ -459,6 +476,51 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
             }))
             {
                 QueueCleanup(new[] { dockItem });
+            }
+        }
+    }
+
+    private bool TryInitializeSmallContent()
+    {
+        var dockItem = new DockItemViewModel(_rootItem, _showTitles, _showSubtitles, _contextMenuFactory);
+        var published = false;
+        try
+        {
+            dockItem.SlowInitializeProperties();
+            if (_cleanupStarted.Value)
+            {
+                return false;
+            }
+
+            var content = dockItem.UnsafeGetSmallContent(new(SmallContentWidth, SmallContentHeight));
+            if (_cleanupStarted.Value || content is null || !dockItem.TryInitializeSmallContent(content))
+            {
+                return false;
+            }
+
+            published = TryDoOnUiThread(() =>
+            {
+                if (!_cleanupStarted.Value)
+                {
+                    Items.Add(dockItem);
+                }
+                else
+                {
+                    QueueCleanup(new[] { dockItem });
+                }
+            });
+            return published;
+        }
+        catch (Exception ex)
+        {
+            CoreLogger.LogError($"Failed to load small content for Dock band '{_bandSettings.ProviderId}/{_bandSettings.CommandId}'; using its buttons.", ex);
+            return false;
+        }
+        finally
+        {
+            if (!published)
+            {
+                dockItem.SafeCleanup();
             }
         }
     }
@@ -517,6 +579,13 @@ public sealed partial class DockBandViewModel : ExtensionObjectViewModel
 
 public partial class DockItemViewModel : CommandItemViewModel
 {
+    private readonly Lock _smallContentLock = new();
+    private ContentPageViewModel? _smallContent;
+
+    public ContentPageViewModel? SmallContent => _smallContent;
+
+    public bool HasSmallContent => SmallContent is not null;
+
     private bool _showTitle = true;
     private bool _showSubtitle = true;
 
@@ -525,6 +594,57 @@ public partial class DockItemViewModel : CommandItemViewModel
     public bool UseTabularDigits { get; private set; }
 
     public bool UseTrailingLabelAlignment { get; private set; }
+
+    internal bool TryInitializeSmallContent(IContent content)
+    {
+        if (content is not (IFormContent or IMarkdownContent or ITreeContent or IPlainTextContent or IImageContent) ||
+            !PageContext.TryGetTarget(out var context))
+        {
+            return false;
+        }
+
+        var source = SourceContext.FromPageContext(context);
+        if (source is null)
+        {
+            return false;
+        }
+
+        var page = new CommandPaletteContentPageViewModel(
+            new SmallContentPage(content),
+            context.Scheduler,
+            source.ExtensionHost,
+            source.ProviderContext);
+        lock (_smallContentLock)
+        {
+            if (IsCleanedUp)
+            {
+                _ = page.CleanupAsync();
+                return false;
+            }
+
+            _smallContent = page;
+        }
+
+        page.InitializeProperties();
+        return !IsCleanedUp;
+    }
+
+    protected override void UnsafeCleanup()
+    {
+        base.UnsafeCleanup();
+
+        ContentPageViewModel? page;
+        lock (_smallContentLock)
+        {
+            page = _smallContent;
+            _smallContent = null;
+        }
+
+        if (page is not null)
+        {
+            _ = page.CleanupAsync();
+        }
+    }
 
     protected override void FetchProperty(string propertyName)
     {

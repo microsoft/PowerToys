@@ -214,6 +214,7 @@ public sealed partial class DockSettingsPage : Page, IDisposable
     {
         DockSize.Default => 0,
         DockSize.Compact => 1,
+        DockSize.Large => 2,
         _ => 0,
     };
 
@@ -221,6 +222,7 @@ public sealed partial class DockSettingsPage : Page, IDisposable
     {
         0 => DockSize.Default,
         1 => DockSize.Compact,
+        2 => DockSize.Large,
         _ => DockSize.Default,
     };
 

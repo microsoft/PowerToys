@@ -233,11 +233,19 @@ public sealed partial class DockViewModel : IDisposable
         {
             _topLevelCommandManager.DockBands.CollectionChanged -= DockBands_CollectionChanged;
             _disposed = true;
+            QueueBandCleanup(StartItems.Concat(CenterItems).Concat(EndItems)
+                .Concat(_snapshotBandViewModels?.Values.AsEnumerable() ?? []));
+            _snapshotBandViewModels = null;
         }
     }
 
     private void SetupBands()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         var (start, center, end) = GetActiveBands();
         SetupBands(start, StartItems);
         SetupBands(center, CenterItems);
@@ -274,6 +282,12 @@ public sealed partial class DockViewModel : IDisposable
 
         DoOnUiThread(() =>
         {
+            if (_disposed)
+            {
+                QueueBandCleanup(newBands);
+                return;
+            }
+
             List<DockBandViewModel> removed = new();
             ListHelpers.InPlaceUpdateList(target, newBands, out removed);
             var isStartBand = target == StartItems;
@@ -313,7 +327,8 @@ public sealed partial class DockViewModel : IDisposable
         DockBandSettings bandSettings,
         CommandItemViewModel commandItem)
     {
-        DockBandViewModel band = new(commandItem, commandItem.PageContext, bandSettings, _settingsService, _contextMenuFactory);
+        var useSmallContent = _settings.DockSize == DockSize.Large && GetEffectiveSide() is DockSide.Top or DockSide.Bottom;
+        DockBandViewModel band = new(commandItem, commandItem.PageContext, bandSettings, _settingsService, _contextMenuFactory, useSmallContent);
 
         // the band is NOT initialized here!
         return band;
@@ -500,6 +515,7 @@ public sealed partial class DockViewModel : IDisposable
             MergeBandSettings(activeCenter, latestBandSettings, pendingBandSettings),
             MergeBandSettings(activeEnd, latestBandSettings, pendingBandSettings));
 
+        CleanupUnretainedBands(_snapshotBandViewModels?.Values.AsEnumerable() ?? []);
         _snapshotDockSettings = null;
         _snapshotBandViewModels = null;
 
@@ -664,10 +680,12 @@ public sealed partial class DockViewModel : IDisposable
         _settings = _snapshotDockSettings;
 
         // Rebuild UI collections from restored settings using the snapshotted ViewModels
+        var previousBands = StartItems.Concat(CenterItems).Concat(EndItems).ToArray();
         RebuildUICollectionsFromSnapshot();
 
         _snapshotDockSettings = null;
         _snapshotBandViewModels = null;
+        CleanupUnretainedBands(previousBands);
         _isEditing = false;
         Logger.LogDebug("Restored band order from snapshot");
     }
@@ -842,6 +860,10 @@ public sealed partial class DockViewModel : IDisposable
         StartItems.Remove(band);
         CenterItems.Remove(band);
         EndItems.Remove(band);
+        if (_snapshotBandViewModels?.Values.Any(snapshot => ReferenceEquals(snapshot, band)) != true)
+        {
+            QueueBandCleanup(new[] { band });
+        }
 
         Logger.LogDebug($"Unpinned band {bandId} (not saved yet)");
     }
@@ -941,14 +963,40 @@ public sealed partial class DockViewModel : IDisposable
         Logger.LogDebug($"Accepted band {bandId} at {targetSide}[{targetIndex}] on monitor {_monitorDeviceId}");
     }
 
-    private static void RemoveBandFromCollection(ObservableCollection<DockBandViewModel> collection, string bandId)
+    private void RemoveBandFromCollection(ObservableCollection<DockBandViewModel> collection, string bandId)
     {
         for (var i = collection.Count - 1; i >= 0; i--)
         {
             if (collection[i].Id == bandId)
             {
+                var band = collection[i];
                 collection.RemoveAt(i);
+                if (_snapshotBandViewModels?.Values.Any(snapshot => ReferenceEquals(snapshot, band)) != true)
+                {
+                    QueueBandCleanup(new[] { band });
+                }
             }
+        }
+    }
+
+    private void CleanupUnretainedBands(IEnumerable<DockBandViewModel> candidates)
+    {
+        var retained = new HashSet<DockBandViewModel>(StartItems.Concat(CenterItems).Concat(EndItems), ReferenceEqualityComparer.Instance);
+        QueueBandCleanup(candidates.Where(band => !retained.Contains(band)));
+    }
+
+    private static void QueueBandCleanup(IEnumerable<DockBandViewModel> bands)
+    {
+        var pending = new HashSet<DockBandViewModel>(bands, ReferenceEqualityComparer.Instance).ToArray();
+        if (pending.Length > 0)
+        {
+            _ = Task.Run(() =>
+            {
+                foreach (var band in pending)
+                {
+                    band.SafeCleanup();
+                }
+            });
         }
     }
 
