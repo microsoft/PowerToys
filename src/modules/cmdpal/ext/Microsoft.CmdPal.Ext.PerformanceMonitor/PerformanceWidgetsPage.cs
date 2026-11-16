@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -16,6 +17,7 @@ using Microsoft.CmdPal.Common;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Windows.ApplicationModel;
+using Windows.Foundation;
 
 namespace Microsoft.CmdPal.Ext.PerformanceMonitor;
 
@@ -48,7 +50,7 @@ internal enum PerformanceMetricKind
 /// null, the main list page surfaces all metrics, while the default dock band
 /// surfaces only CPU and memory. Other metrics have their own dock bands.
 /// </summary>
-internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDisposable
+internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, ISmallContentProvider, IDisposable
 {
     private const string BaseId = "com.microsoft.cmdpal.performanceWidget";
 
@@ -113,6 +115,7 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
             {
                 Title = _cpuPage.GetItemTitle(isBandPage),
                 MoreCommands = _cpuPage.Commands,
+                SmallContentProvider = _cpuPage,
             };
 
             _cpuPage.Updated += (s, e) =>
@@ -128,6 +131,7 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
             {
                 Title = _memoryPage.GetItemTitle(isBandPage),
                 MoreCommands = _memoryPage.Commands,
+                SmallContentProvider = _memoryPage,
             };
 
             _memoryPage.Updated += (s, e) =>
@@ -143,6 +147,7 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
             {
                 Title = _networkPage.GetItemTitle(isBandPage),
                 MoreCommands = _networkPage.Commands,
+                SmallContentProvider = _networkPage,
             };
 
             _networkPage.Updated += (s, e) =>
@@ -160,6 +165,7 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
             {
                 Title = _diskPage.GetItemTitle(isBandPage),
                 MoreCommands = _diskPage.Commands,
+                SmallContentProvider = _diskPage,
             };
 
             _diskPage.Updated += (s, e) =>
@@ -179,6 +185,7 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
             {
                 Title = _gpuPage.GetItemTitle(isBandPage),
                 MoreCommands = _gpuPage.Commands,
+                SmallContentProvider = _gpuPage,
             };
 
             _gpuPage.Updated += (s, e) =>
@@ -202,6 +209,7 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
                 {
                     Title = _batteryPage.GetItemTitle(isBandPage),
                     Icon = _batteryPage.CurrentIcon,
+                    SmallContentProvider = _batteryPage,
                 };
 
                 _batteryPage.Updated += (s, e) =>
@@ -333,6 +341,7 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
                 Subtitle = Resources.GetResource("Network_Send_Subtitle"),
                 Icon = Icons.NetworkUpIcon,
                 MoreCommands = _networkPage!.Commands,
+                SmallContentProvider = _networkPage,
             },
             PerformanceMonitorDockItemPresentation.TransferRateLabelWidth);
         _networkUpItem.Title = _networkPage!.GetUpSpeed();
@@ -343,6 +352,7 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
                 Subtitle = Resources.GetResource("Network_Receive_Subtitle"),
                 Icon = Icons.NetworkDownIcon,
                 MoreCommands = _networkPage!.Commands,
+                SmallContentProvider = _networkPage,
             },
             PerformanceMonitorDockItemPresentation.TransferRateLabelWidth);
         _networkDownItem.Title = _networkPage!.GetDownSpeed();
@@ -358,6 +368,7 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
                 Subtitle = Resources.GetResource("Disk_Read_Subtitle"),
                 Icon = Icons.FileReadIcon,
                 MoreCommands = _diskPage!.Commands,
+                SmallContentProvider = _diskPage,
             },
             PerformanceMonitorDockItemPresentation.TransferRateLabelWidth);
         _diskReadItem.Title = _diskReadSpeed;
@@ -368,6 +379,7 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
                 Subtitle = Resources.GetResource("Disk_Write_Subtitle"),
                 Icon = Icons.FileWriteIcon,
                 MoreCommands = _diskPage!.Commands,
+                SmallContentProvider = _diskPage,
             },
             PerformanceMonitorDockItemPresentation.TransferRateLabelWidth);
         _diskWriteItem.Title = _diskWriteSpeed;
@@ -385,7 +397,13 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
         _batteryPage?.Dispose();
     }
 
-    internal IEnumerable<WidgetPage> GetSmallContentWidgets()
+    public IContent GetSmallContent(ICommandItem item, Size availableSize) => new TreeContent
+    {
+        Children = GetSmallContentWidgets()
+            .Select(widget => (IContent)new PerformanceSmallContent(widget, availableSize)).ToArray(),
+    };
+
+    private IEnumerable<WidgetPage> GetSmallContentWidgets()
     {
         WidgetPage?[] widgets = [_cpuPage, _memoryPage, _networkPage, _diskPage, _gpuPage, _batteryPage];
         foreach (var widget in widgets)
@@ -434,7 +452,7 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
 /// This handles common stuff like loading their widget JSON
 /// and updating it when needed.
 /// </summary>
-internal abstract partial class WidgetPage : OnLoadContentPage
+internal abstract partial class WidgetPage : OnLoadContentPage, ISmallContentProvider
 {
     private readonly Lock _activationLock = new();
     private int _loadCount;
@@ -471,6 +489,8 @@ internal abstract partial class WidgetPage : OnLoadContentPage
     }
 
     private readonly FormContent _formContent = new();
+
+    public IContent GetSmallContent(ICommandItem item, Size availableSize) => new PerformanceSmallContent(this, availableSize);
 
     internal JsonObject GetSmallContentData()
     {

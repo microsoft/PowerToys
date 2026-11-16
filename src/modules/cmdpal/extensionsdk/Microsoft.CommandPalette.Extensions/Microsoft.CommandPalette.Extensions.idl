@@ -471,10 +471,9 @@ namespace Microsoft.CommandPalette.Extensions
     };
 
     [contract(Microsoft.CommandPalette.Extensions.ExtensionsContract, 1)]
-    interface ICommandProvider5 requires ICommandProvider4
+    interface ISmallContentProvider
     {
-        String[] GetAvailableSmallContent();
-        IContent GetSmallContent(String commandId, Windows.Foundation.Size availableSpace);
+        IContent GetSmallContent(ICommandItem item, Windows.Foundation.Size availableSize);
     };
 
     [contract(Microsoft.CommandPalette.Extensions.ExtensionsContract, 1)]

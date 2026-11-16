@@ -2,10 +2,13 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using CoreWidgetProvider.Widgets.Enums;
 using Microsoft.CommandPalette.Extensions;
+using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Windows.Foundation;
 
@@ -14,6 +17,45 @@ namespace Microsoft.CmdPal.Ext.PerformanceMonitor.UnitTests;
 [TestClass]
 public partial class PerformanceSmallContentTests
 {
+    [TestMethod]
+    [DataRow("Cpu", 1, 1)]
+    [DataRow("NetworkSpeed", 1, 2)]
+    [DataRow("Disk", 1, 3)]
+    [DataRow("", 2, 2)]
+    public void SmallContent_BandsAndMetricItemsExposeTheirProviders(string metricName, int contentCount, int itemCount)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"PerformanceSmallContentTests-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var settings = new SettingsManager(Path.Combine(directory, "settings.json"));
+            PerformanceMetricKind? metric = metricName.Length == 0 ? null : Enum.Parse<PerformanceMetricKind>(metricName);
+            using var page = new PerformanceWidgetsPage(settings, isBandPage: true, singleMetric: metric);
+            var band = new ListItem(page) { SmallContentProvider = page };
+            var size = new Size(336, 100);
+            var content = band.SmallContentProvider.GetSmallContent(band, size);
+            Assert.IsInstanceOfType<ITreeContent>(content);
+            var children = ((ITreeContent)content).GetChildren();
+            Assert.HasCount(contentCount, children);
+            Assert.IsTrue(children.All(child => child is IFormContent));
+
+            var items = page.GetItems();
+            Assert.HasCount(itemCount, items);
+            foreach (var item in items)
+            {
+                var properties = ((IExtendedAttributesProvider)item).GetProperties();
+                Assert.IsNotNull(properties);
+                var provider = properties[WellKnownExtensionAttributes.SmallContentProvider] as ISmallContentProvider;
+                Assert.IsNotNull(provider);
+                Assert.IsInstanceOfType<IFormContent>(provider.GetSmallContent(item, size));
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [TestMethod]
     public void PropChanged_ActivatesUntilLastSubscriptionIsRemoved()
     {

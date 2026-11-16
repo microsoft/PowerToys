@@ -33,28 +33,31 @@ public partial class TrayPaletteViewModelTests
     [DataRow("null")]
     [DataRow("unsupported")]
     [DataRow("failure")]
+    [DataRow("missing")]
     public async Task SmallContent_UsesExistingTrayPinsAndFallsBackToTheirButtons(string kind)
     {
         using var unsubscribed = new SemaphoreSlim(0);
         var form = new TrayFormContent(unsubscribed);
         var requests = 0;
         var size = new Size(TrayPaletteLayout.Width, TrayPaletteLayout.SmallContentHeight);
+        var commandItem = new ListItem(new NoOpCommand { Id = "command" });
         var provider = new TestProvider("provider")
         {
-            SmallContentFactory = (id, availableSpace) =>
-            {
-                Assert.AreEqual("command", id);
-                Assert.AreEqual(size, availableSpace);
-                requests++;
-                return kind switch
-                {
-                    "supported" => form,
-                    "null" => null,
-                    "unsupported" => new UnsupportedTrayContent(),
-                    _ => throw new InvalidOperationException("Small content failed."),
-                };
-            },
+            Item = commandItem,
         };
+        commandItem.SmallContentProvider = kind == "missing" ? null : new TraySmallContentProvider((item, availableSpace) =>
+        {
+            Assert.AreSame(commandItem, item);
+            Assert.AreEqual(size, availableSpace);
+            requests++;
+            return kind switch
+            {
+                "supported" => form,
+                "null" => null,
+                "unsupported" => new UnsupportedTrayContent(),
+                _ => throw new InvalidOperationException("Small content failed."),
+            };
+        });
         var settings = new SettingsModel { TrayPalette = new() { Commands = [new("provider", "command")] } };
         var service = new Mock<ISettingsService>();
         service.SetupGet(s => s.Settings).Returns(settings);
@@ -79,7 +82,7 @@ public partial class TrayPaletteViewModelTests
 
         Assert.HasCount(1, model.Items);
         var item = model.Items[0];
-        Assert.AreEqual(1, requests);
+        Assert.AreEqual(kind == "missing" ? 0 : 1, requests);
         Assert.AreEqual(kind == "supported", item.HasSmallContent);
         Assert.AreEqual(item.HasSmallContent, customProperty.GetValue(bindingSource));
         Assert.AreEqual(kind != "supported", item.IsButton);
@@ -125,10 +128,13 @@ public partial class TrayPaletteViewModelTests
         var form = new TrayFormContent(unsubscribed);
         var provider = new TestProvider("provider")
         {
-            SmallContentFactory = (_, _) =>
+            Item = new ListItem(new NoOpCommand { Id = "command" })
             {
-                started.TrySetResult();
-                return result.Task.GetAwaiter().GetResult();
+                SmallContentProvider = new TraySmallContentProvider((_, _) =>
+                {
+                    started.TrySetResult();
+                    return result.Task.GetAwaiter().GetResult();
+                }),
             },
         };
         var service = new Mock<ISettingsService>();
@@ -167,6 +173,11 @@ public partial class TrayPaletteViewModelTests
 
     private sealed partial class UnsupportedTrayContent : BaseObservable, IContent
     {
+    }
+
+    private sealed partial class TraySmallContentProvider(Func<ICommandItem, Size, IContent?> factory) : ISmallContentProvider
+    {
+        public IContent? GetSmallContent(ICommandItem item, Size availableSize) => factory(item, availableSize);
     }
 
     private sealed partial class TrayFormContent(SemaphoreSlim unsubscribed) : IFormContent

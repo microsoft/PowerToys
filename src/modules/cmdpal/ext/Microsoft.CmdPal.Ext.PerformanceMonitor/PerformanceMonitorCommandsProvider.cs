@@ -11,7 +11,6 @@ using Microsoft.CmdPal.Common;
 using Microsoft.CmdPal.Common.Helpers;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
-using Windows.Foundation;
 
 namespace Microsoft.CmdPal.Ext.PerformanceMonitor;
 
@@ -89,40 +88,6 @@ public partial class PerformanceMonitorCommandsProvider : CommandProvider
         {
             return _commands.Concat(_bands).Concat(_mainPage?.GetItems() ?? [])
                 .FirstOrDefault(item => item.Command?.Id == id);
-        }
-    }
-
-    public override string[] GetAvailableSmallContent()
-    {
-        lock (_stateLock)
-        {
-            return _softDisabled ? [] : _bands.Select(item => item.Command!.Id)
-                .Concat((_mainPage?.GetItems() ?? []).Select(item => item.Command!.Id))
-                .Distinct(StringComparer.Ordinal).ToArray();
-        }
-    }
-
-    public override IContent? GetSmallContent(string commandId, Size availableSpace)
-    {
-        lock (_stateLock)
-        {
-            if (_softDisabled || _mainPage is null)
-            {
-                return null;
-            }
-
-            var band = _bands.FirstOrDefault(item => item.Command?.Id == commandId)?.Command as PerformanceWidgetsPage;
-            if (band is not null)
-            {
-                return new TreeContent
-                {
-                    Children = band.GetSmallContentWidgets()
-                        .Select(widget => (IContent)new PerformanceSmallContent(widget, availableSpace)).ToArray(),
-                };
-            }
-
-            var widget = _mainPage.GetSmallContentWidgets().FirstOrDefault(item => item.Id == commandId);
-            return widget is null ? null : new PerformanceSmallContent(widget, availableSpace);
         }
     }
 
@@ -255,29 +220,30 @@ public partial class PerformanceMonitorCommandsProvider : CommandProvider
         _batteryBandPage = new PerformanceWidgetsPage(_settingsManager, true, PerformanceMetricKind.Battery);
 
         List<ICommandItem> bands = [
-            new CommandItem(_bandPage) { Title = DisplayName },
-            new CommandItem(_cpuBandPage) { Title = Resources.GetResource("CPU_Usage_Title") },
-            new CommandItem(_memoryBandPage) { Title = Resources.GetResource("Memory_Usage_Title") },
-            new CommandItem(_networkBandPage) { Title = Resources.GetResource("Network_Usage_Title") },
-            new CommandItem(_networkSpeedBandPage) { Title = Resources.GetResource("Network_Speed_Title") },
-            new CommandItem(_diskBandPage) { Title = Resources.GetResource("Disk_Usage_Title") },
-            new CommandItem(_gpuBandPage) { Title = Resources.GetResource("GPU_Usage_Title") }
+            new ListItem(_bandPage) { Title = DisplayName, SmallContentProvider = _bandPage },
+            new ListItem(_cpuBandPage) { Title = Resources.GetResource("CPU_Usage_Title"), SmallContentProvider = _cpuBandPage },
+            new ListItem(_memoryBandPage) { Title = Resources.GetResource("Memory_Usage_Title"), SmallContentProvider = _memoryBandPage },
+            new ListItem(_networkBandPage) { Title = Resources.GetResource("Network_Usage_Title"), SmallContentProvider = _networkBandPage },
+            new ListItem(_networkSpeedBandPage) { Title = Resources.GetResource("Network_Speed_Title"), SmallContentProvider = _networkSpeedBandPage },
+            new ListItem(_diskBandPage) { Title = Resources.GetResource("Disk_Usage_Title"), SmallContentProvider = _diskBandPage },
+            new ListItem(_gpuBandPage) { Title = Resources.GetResource("GPU_Usage_Title"), SmallContentProvider = _gpuBandPage }
         ];
         var batteryStats = new BatteryStats();
         batteryStats.GetData();
         if (batteryStats.HasBattery)
         {
-            bands.Add(new CommandItem(_batteryBandPage) { Title = Resources.GetResource("Battery_Usage_Title") });
+            bands.Add(new ListItem(_batteryBandPage) { Title = Resources.GetResource("Battery_Usage_Title"), SmallContentProvider = _batteryBandPage });
         }
 
         _bands = bands.ToArray();
 
         _commands =
         [
-            new CommandItem(_mainPage)
+            new ListItem(_mainPage)
             {
                 Title = DisplayName,
                 MoreCommands = [new CommandContextItem(_settingsManager.Settings.SettingsPage)],
+                SmallContentProvider = _bandPage,
             },
         ];
         _softDisabled = false;

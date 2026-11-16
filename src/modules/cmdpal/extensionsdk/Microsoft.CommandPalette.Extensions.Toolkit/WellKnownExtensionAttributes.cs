@@ -10,6 +10,12 @@ public static class WellKnownExtensionAttributes
 
     public const string DockCommandId = "Microsoft.CommandPalette.DockCommandId";
 
+    /// <summary>
+    /// An <see cref="ISmallContentProvider"/> that supplies compact content for an
+    /// <see cref="ICommandItem"/>. The item must implement <see cref="IExtendedAttributesProvider"/>.
+    /// </summary>
+    public const string SmallContentProvider = "Microsoft.CommandPalette.SmallContentProvider";
+
     public const string FontFamily = "FontFamily";
 
     /// <summary>

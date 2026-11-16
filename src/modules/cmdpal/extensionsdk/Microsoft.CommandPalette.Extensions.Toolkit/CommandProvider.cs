@@ -10,8 +10,7 @@ public abstract partial class CommandProvider :
     ICommandProvider,
     ICommandProvider2,
     ICommandProvider3,
-    ICommandProvider4,
-    ICommandProvider5
+    ICommandProvider4
 {
     public virtual string Id { get; protected set; } = string.Empty;
 
@@ -28,15 +27,6 @@ public abstract partial class CommandProvider :
     public virtual ICommand? GetCommand(string id) => null;
 
     public virtual ICommandItem? GetCommandItem(string id) => null;
-
-    /// <summary>Returns the command IDs that have a small-content representation.</summary>
-    public virtual string[] GetAvailableSmallContent() => [];
-
-    /// <summary>
-    /// Returns small content for a command. The available size is advisory;
-    /// the host controls the final layout.
-    /// </summary>
-    public virtual IContent? GetSmallContent(string commandId, Size availableSpace) => null;
 
     public virtual ICommandSettings? Settings { get; protected set; }
 
@@ -86,6 +76,7 @@ public abstract partial class CommandProvider :
             new SupportCommandsWithProperties(),
             new SupportFormActions(),
             new SupportDetailsContent(),
+            new SupportSmallContent(),
 
             // The host receives fallbacks as IFallbackCommandItem, then asks each one
             // for IFallbackCommandItem3. It reaches the newer interfaces only by that
@@ -106,6 +97,11 @@ public abstract partial class CommandProvider :
     private sealed partial class SupportCommandsWithProperties : IExtendedAttributesProvider
     {
         public IDictionary<string, object>? GetProperties() => null;
+    }
+
+    private sealed partial class SupportSmallContent : ISmallContentProvider
+    {
+        public IContent? GetSmallContent(ICommandItem item, Size availableSize) => null;
     }
 
     /// <summary>

@@ -80,7 +80,7 @@ public sealed partial class TrayPaletteItemViewModel : ObservableObject, IDispos
         ContentPageViewModel? page = null;
         try
         {
-            var content = await Task.Run(() => _resolution.Provider.GetSmallContent(Pin.CommandId, availableSpace));
+            var content = await Task.Run(() => _resolution.Provider.IsActive ? Item.UnsafeGetSmallContent(availableSpace) : null);
             if (content is null || Volatile.Read(ref _disposed) != 0 || version != _smallContentVersion)
             {
                 return;

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Diagnostics.CodeAnalysis;
+using ManagedCommon;
 using Microsoft.CmdPal.Common;
 using Microsoft.CmdPal.Common.Helpers;
 using Microsoft.CmdPal.Common.Text;
@@ -12,6 +13,7 @@ using Microsoft.CmdPal.UI.ViewModels.Models;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
 
 namespace Microsoft.CmdPal.UI.ViewModels;
 
@@ -963,6 +965,29 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
     internal IDictionary<string, object?>? GetExtendedAttributes()
     {
         return ExtendedAttributesProvider?.Unsafe?.GetProperties();
+    }
+
+    public IContent? UnsafeGetSmallContent(Size availableSize)
+    {
+        if (IsCleanedUp || _commandItemModel.Unsafe is not { } item)
+        {
+            return null;
+        }
+
+        var properties = GetExtendedAttributes();
+        if (properties?.TryGetValue(WellKnownExtensionAttributes.SmallContentProvider, out var value) != true || value is null)
+        {
+            return null;
+        }
+
+        if (value is not ISmallContentProvider provider)
+        {
+            Logger.LogWarning($"Ignoring invalid SmallContentProvider attribute on command item '{Title}'.");
+            return null;
+        }
+
+        var contentProvider = new ExtensionObject<ISmallContentProvider>(provider);
+        return contentProvider.Unsafe?.GetSmallContent(item, availableSize);
     }
 
     /// <summary>

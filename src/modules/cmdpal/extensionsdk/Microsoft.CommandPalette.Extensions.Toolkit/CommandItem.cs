@@ -114,6 +114,36 @@ public partial class CommandItem : BaseObservable, ICommandItem
 
     public virtual IContextItem[] MoreCommands { get; set => SetProperty(ref field, value); } = [];
 
+    /// <summary>
+    /// Gets or sets the compact-content provider in this item's property bag.
+    /// Use an item implementing <see cref="IExtendedAttributesProvider"/>, such as <see cref="ListItem"/>,
+    /// to expose this property to the host.
+    /// </summary>
+    public ISmallContentProvider? SmallContentProvider
+    {
+        get => _extendedAttributes.TryGetValue(WellKnownExtensionAttributes.SmallContentProvider, out var value)
+            ? value as ISmallContentProvider
+            : null;
+        set
+        {
+            if (ReferenceEquals(SmallContentProvider, value))
+            {
+                return;
+            }
+
+            if (value is null)
+            {
+                _extendedAttributes.Remove(WellKnownExtensionAttributes.SmallContentProvider);
+            }
+            else
+            {
+                _extendedAttributes[WellKnownExtensionAttributes.SmallContentProvider] = value;
+            }
+
+            OnPropertyChanged(nameof(SmallContentProvider));
+        }
+    }
+
     public DataPackage? DataPackage
     {
         get => _dataPackage;

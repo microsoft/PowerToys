@@ -2431,25 +2431,41 @@ for that item, which is all in the `ICommandItem`.
 
 ### Small content in the tray flyout
 
-Providers can offer a compact representation of a command for surfaces such as
-the tray flyout:
+Command items can offer a compact representation for surfaces such as the tray
+flyout. An `ICommandItem` implementing `IExtendedAttributesProvider` exposes the
+`Microsoft.CommandPalette.SmallContentProvider` property, whose value implements:
 
 ```csharp
-interface ICommandProvider5 requires ICommandProvider4
+interface ISmallContentProvider
 {
-    String[] GetAvailableSmallContent();
-    IContent GetSmallContent(String commandId, Windows.Foundation.Size availableSpace);
+    IContent GetSmallContent(ICommandItem item, Windows.Foundation.Size availableSize);
 };
 ```
 
-`GetAvailableSmallContent` returns the non-empty command IDs for which the
-provider offers small content. IDs are matched exactly, within that provider.
-Advertising content does not pin it: the user must pin a command with the same
-ID to the tray. Dock bands and top-level commands may share that ID while
-providing different experiences on each surface.
+The host resolves a pinned item using the existing `ICommandProvider4.GetCommandItem`
+API, then reads that item's extended properties. No separate content-ID list or
+provider-level content lookup is needed. The same small-content provider may be
+attached to multiple items; `GetSmallContent` receives the actual resolved item.
+Exposing the property does not pin the item.
 
-The host calls `GetSmallContent` when displaying the pinned command. The
-`availableSpace` is a recommendation in device-independent pixels, not a
+The toolkit exposes `WellKnownExtensionAttributes.SmallContentProvider` and a typed
+`CommandItem.SmallContentProvider` property. Use a `ListItem` or another
+`CommandItem` subclass implementing `IExtendedAttributesProvider` so the host can
+read the property bag:
+
+```csharp
+var item = new ListItem(mediaPlayerPage)
+{
+    SmallContentProvider = new MediaPlayerSmallContentProvider(),
+};
+```
+
+Extensions should retain the toolkit's `GetApiExtensionStubs()` entries, including
+the `ISmallContentProvider` stub, so the host can discover interfaces returned
+through object-valued property bags across process boundaries.
+
+The host calls `GetSmallContent` when displaying the pinned item. The
+`availableSize` is a recommendation in device-independent pixels, not a
 requirement or a promise. The host owns the final size and may constrain or
 scroll the content. Each piece of small content occupies a dedicated full-width
 row in the tray flyout. Existing `IContent` types and their property-change
@@ -2457,8 +2473,8 @@ notifications work as on content pages. Providers should start live updates
 when the host subscribes to the content's `PropChanged` event and stop them when
 the last subscriber is removed.
 
-If a provider does not implement this interface, does not advertise the pinned
-ID, returns null, or returns content the host cannot display, the host displays
+If an item has no valid small-content provider, or its provider returns null
+or content the host cannot display, the host displays
 the normal command button instead. Failures fetching content are reported and
 also fall back to the button. Hosts must release their content subscriptions
 when the flyout closes.
@@ -2469,8 +2485,10 @@ the existing tray menu displays small content in its own row, between the
 normal three-button rows. Tray pins remain independent of home and dock pins.
 
 The [sample media player](../../ext/SamplePagesExtension/SampleMediaPlayerPage.cs)
-uses one ID for a list-page dock band and a compact Adaptive Card in the tray.
+uses one item for a list-page dock band and a compact Adaptive Card in the tray.
 Performance Monitor also exposes compact, live metric cards.
+The property is not tray-specific; other surfaces could request compact content
+from the same item. A large dock presentation is not currently implemented.
 
 ## Addenda V: Extra content types
 
