@@ -444,7 +444,7 @@ internal abstract partial class WidgetPage : OnLoadContentPage
 
     internal event EventHandler? Updated;
 
-    protected Dictionary<string, string> ContentData { get; } = new();
+    protected Dictionary<string, JsonNode> ContentData { get; } = new();
 
     protected WidgetPageState Page { get; set; } = WidgetPageState.Unknown;
 
@@ -461,7 +461,7 @@ internal abstract partial class WidgetPage : OnLoadContentPage
                 {
                     if (kvp.Value is not null)
                     {
-                        json[kvp.Key] = kvp.Value;
+                        json[kvp.Key] = kvp.Value.DeepClone();
                     }
                 }
             }
@@ -489,11 +489,11 @@ internal abstract partial class WidgetPage : OnLoadContentPage
             var result = new JsonObject
             {
                 ["title"] = Title,
-                ["value"] = ContentData.GetValueOrDefault(valueKey, string.Empty),
-                ["detail"] = ContentData.GetValueOrDefault(detailKey, string.Empty),
-                ["graph"] = ContentData.GetValueOrDefault(graphKey, string.Empty),
+                ["value"] = ContentData.GetValueOrDefault(valueKey)?.DeepClone() ?? JsonValue.Create(string.Empty),
+                ["detail"] = ContentData.GetValueOrDefault(detailKey)?.DeepClone() ?? JsonValue.Create(string.Empty),
+                ["graph"] = ContentData.GetValueOrDefault(graphKey)?.DeepClone() ?? JsonValue.Create(string.Empty),
                 ["hasGraph"] = ContentData.ContainsKey(graphKey),
-                ["error"] = ContentData.GetValueOrDefault("errorMessage", string.Empty),
+                ["error"] = ContentData.GetValueOrDefault("errorMessage")?.DeepClone() ?? JsonValue.Create(string.Empty),
             };
             if (this is SystemMemoryUsageWidgetPage && ContentData.TryGetValue("allMem", out var total))
             {
@@ -664,6 +664,19 @@ internal abstract partial class WidgetPage : OnLoadContentPage
     {
         return ((int)(value * 100)).ToString(CultureInfo.InvariantCulture) + "%";
     }
+
+    /// <summary>Formats memory use against its size in binary units, as Task Manager does, such as <c>1.2 / 8.0 GB</c>.</summary>
+    internal static string FormatUsedOfTotal(ulong used, ulong total)
+    {
+        const double BytesPerGigabyte = 1024.0 * 1024 * 1024;
+        const double BytesPerMegabyte = 1024.0 * 1024;
+        return total >= BytesPerGigabyte
+            ? string.Format(CultureInfo.CurrentCulture, "{0:0.0} / {1:0.0} GB", used / BytesPerGigabyte, total / BytesPerGigabyte)
+            : string.Format(CultureInfo.CurrentCulture, "{0:0} / {1:0} MB", used / BytesPerMegabyte, total / BytesPerMegabyte);
+    }
+
+    internal static double GetPercent(ulong used, ulong total) =>
+        total > 0 ? Math.Round(Math.Min(used, total) * 100.0 / total, 1, MidpointRounding.AwayFromZero) : 0;
 }
 
 internal sealed partial class SystemCPUUsageWidgetPage : WidgetPage, IDisposable
@@ -699,13 +712,21 @@ internal sealed partial class SystemCPUUsageWidgetPage : WidgetPage, IDisposable
 
             ContentData["cpuUsage"] = FloatToPercentString(currentData.CpuUsage);
             ContentData["cpuSpeed"] = SpeedToString(currentData.CpuSpeed);
-            ContentData["cpuGraphUrl"] = currentData.CreateCPUImageUrl();
-            ContentData["chartHeight"] = ChartHelper.ChartHeight + "px";
-            ContentData["chartWidth"] = ChartHelper.ChartWidth + "px";
+            ContentData["cpuGraphUrl"] = ChartHelper.CreateImageUrl(currentData.CpuChartValues, ChartHelper.ChartType.CPU);
+            ContentData["cpuBaseSpeed"] = SpeedToString(currentData.CpuBaseSpeed);
+            ContentData["cpuName"] = CPUStats.ProcessorName;
+            ContentData["cpuProcesses"] = currentData.ProcessCount.ToString("N0", CultureInfo.CurrentCulture);
+            ContentData["cpuThreads"] = currentData.ThreadCount.ToString("N0", CultureInfo.CurrentCulture);
+            ContentData["cpuHandles"] = currentData.HandleCount.ToString("N0", CultureInfo.CurrentCulture);
+            ContentData["cpuUptime"] = UptimeToString(CPUStats.Uptime);
+            ContentData["cpuLogicalProcessors"] = CPUStats.LogicalProcessorCount.ToString(CultureInfo.CurrentCulture);
+            ContentData["cpuSeries"] = PerformanceChartData.Create(new PerformanceChartData.Series(
+                Resources.GetResource("CPUUsage_Widget_Template/Chart_Legend"),
+                PerformanceChartData.CpuColor,
+                PerformanceChartData.Snapshot(currentData.CpuChartValues)));
+            ContentData["cpuCores"] = CreateCoreBars(currentData.CoreUsage);
+            ContentData["cpuTopProcesses"] = CreateTopProcesses(currentData.TopProcesses);
 
-            // ContentData["cpuProc1"] = currentData.GetCpuProcessText(0);
-            // ContentData["cpuProc2"] = currentData.GetCpuProcessText(1);
-            // ContentData["cpuProc3"] = currentData.GetCpuProcessText(2);
             var contentDuration = timer.ElapsedMilliseconds - dataDuration;
 
             // CoreLogger.LogDebug($"CPU stats retrieved in {dataDuration} ms, content prepared in {contentDuration} ms. (Total {timer.ElapsedMilliseconds} ms)");
@@ -737,7 +758,7 @@ internal sealed partial class SystemCPUUsageWidgetPage : WidgetPage, IDisposable
     {
         if (ContentData.TryGetValue("cpuUsage", out var usage))
         {
-            return isBandPage ? usage : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("CPU_Usage_Label"), usage);
+            return isBandPage ? usage.GetValue<string>() : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("CPU_Usage_Label"), usage);
         }
         else
         {
@@ -748,6 +769,69 @@ internal sealed partial class SystemCPUUsageWidgetPage : WidgetPage, IDisposable
     private string SpeedToString(float cpuSpeed)
     {
         return string.Format(CultureInfo.InvariantCulture, "{0:0.00} GHz", cpuSpeed / 1000);
+    }
+
+    /// <summary>Formats uptime the way Task Manager does: days:hours:minutes:seconds.</summary>
+    internal static string UptimeToString(TimeSpan uptime)
+    {
+        return string.Format(
+            CultureInfo.CurrentCulture,
+            "{0}:{1:00}:{2:00}:{3:00}",
+            (int)uptime.TotalDays,
+            uptime.Hours,
+            uptime.Minutes,
+            uptime.Seconds);
+    }
+
+    /// <summary>One bar per logical processor, as in Task Manager's logical processor view.</summary>
+    internal static JsonArray CreateCoreBars(float[] cores)
+    {
+        var bars = new JsonArray();
+        for (var i = 0; i < cores.Length; i++)
+        {
+            bars.Add((JsonNode)new JsonObject
+            {
+                ["x"] = i.ToString(CultureInfo.InvariantCulture),
+                ["y"] = Math.Round((double)cores[i], 1, MidpointRounding.AwayFromZero),
+            });
+        }
+
+        return bars;
+    }
+
+    /// <summary>
+    /// One row per busy process, busiest first: its name, its share of all processors' time in
+    /// percent (0 to 100, the range of a <c>ProgressBar</c>), and that share as text.
+    /// </summary>
+    internal static JsonArray CreateTopProcesses(ProcessCpuSampler.ProcessUsage[] processes)
+    {
+        var rows = new JsonArray();
+        foreach (var process in processes)
+        {
+            var percent = Math.Round((double)process.Percent, 1, MidpointRounding.AwayFromZero);
+            rows.Add((JsonNode)new JsonObject
+            {
+                ["name"] = process.Name,
+                ["percent"] = percent,
+                ["text"] = string.Format(CultureInfo.CurrentCulture, "{0:0.#}%", percent),
+            });
+        }
+
+        return rows;
+    }
+
+    // The card shows per-processor utilization and the busiest processes, which the dock and the
+    // overview don't need, so they're read only while the card is open.
+    protected override void Loaded()
+    {
+        _dataManager.GetCPUStats().RequestDetails(true);
+        base.Loaded();
+    }
+
+    protected override void Unloaded()
+    {
+        base.Unloaded();
+        _dataManager.GetCPUStats().RequestDetails(false);
     }
 
     protected override void OnActivated() => _dataManager.Start();
@@ -829,7 +913,7 @@ internal sealed partial class SystemMemoryUsageWidgetPage : WidgetPage, IDisposa
     {
         if (ContentData.TryGetValue("memUsage", out var usage))
         {
-            return isBandPage ? usage : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("Memory_Usage_Label"), usage);
+            return isBandPage ? usage.GetValue<string>() : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("Memory_Usage_Label"), usage);
         }
         else
         {
@@ -943,7 +1027,7 @@ internal sealed partial class SystemDiskUsageWidgetPage : WidgetPage, IDisposabl
     {
         if (ContentData.TryGetValue("diskName", out var name) && ContentData.TryGetValue("diskUsage", out var usage))
         {
-            return isBandPage ? usage : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("Disk_Usage_Label"), name, usage);
+            return isBandPage ? usage.GetValue<string>() : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("Disk_Usage_Label"), name, usage);
         }
         else
         {
@@ -956,7 +1040,7 @@ internal sealed partial class SystemDiskUsageWidgetPage : WidgetPage, IDisposabl
     {
         if (ContentData.TryGetValue("diskRead", out var readSpeed))
         {
-            return readSpeed;
+            return readSpeed.GetValue<string>();
         }
         else
         {
@@ -968,7 +1052,7 @@ internal sealed partial class SystemDiskUsageWidgetPage : WidgetPage, IDisposabl
     {
         if (ContentData.TryGetValue("diskWrite", out var writeSpeed))
         {
-            return writeSpeed;
+            return writeSpeed.GetValue<string>();
         }
         else
         {
@@ -1133,7 +1217,7 @@ internal sealed partial class SystemNetworkUsageWidgetPage : WidgetPage, IDispos
     {
         if (ContentData.TryGetValue("networkName", out var name) && ContentData.TryGetValue("networkUsage", out var usage))
         {
-            return isBandPage ? usage : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("Network_Usage_Label"), name, usage);
+            return isBandPage ? usage.GetValue<string>() : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("Network_Usage_Label"), name, usage);
         }
         else
         {
@@ -1143,12 +1227,12 @@ internal sealed partial class SystemNetworkUsageWidgetPage : WidgetPage, IDispos
 
     public string GetUpSpeed()
     {
-        return ContentData.TryGetValue("netSent", out var upSpeed) ? upSpeed : "???";
+        return ContentData.TryGetValue("netSent", out var upSpeed) ? upSpeed.GetValue<string>() : "???";
     }
 
     public string GetDownSpeed()
     {
-        return ContentData.TryGetValue("netReceived", out var downSpeed) ? downSpeed : "???";
+        return ContentData.TryGetValue("netReceived", out var downSpeed) ? downSpeed.GetValue<string>() : "???";
     }
 
     private string SpeedToString(float bytesPerSec)
@@ -1335,7 +1419,7 @@ internal sealed partial class SystemGPUUsageWidgetPage : WidgetPage, IDisposable
     {
         if (ContentData.TryGetValue("gpuName", out var name) && ContentData.TryGetValue("gpuUsage", out var usage))
         {
-            return isBandPage ? usage : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("GPU_Usage_Label"), name, usage);
+            return isBandPage ? usage.GetValue<string>() : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("GPU_Usage_Label"), name, usage);
         }
         else
         {
@@ -1475,18 +1559,18 @@ internal sealed partial class SystemBatteryUsageWidgetPage : WidgetPage, IDispos
             return isBandPage ? Resources.GetResource("Battery_Usage_Unknown") : Resources.GetResource("Battery_Usage_Unknown_Label");
         }
 
-        if (charge == "—")
+        if (charge.GetValue<string>() == "—")
         {
             return isBandPage ? Resources.GetResource("Battery_Usage_Unknown") : Resources.GetResource("Battery_Usage_Unknown_Label");
         }
 
         if (isBandPage)
         {
-            return charge;
+            return charge.GetValue<string>();
         }
 
         var isCharging = ContentData.TryGetValue("batteryStatus", out var status)
-            && status == Resources.GetResource("Battery_Status_Charging");
+            && status.GetValue<string>() == Resources.GetResource("Battery_Status_Charging");
 
         var labelKey = isCharging ? "Battery_Usage_Charging_Label" : "Battery_Usage_Label";
         return string.Format(CultureInfo.CurrentCulture, Resources.GetResource(labelKey), charge);

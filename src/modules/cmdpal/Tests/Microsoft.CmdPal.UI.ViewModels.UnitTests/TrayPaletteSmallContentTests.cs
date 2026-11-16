@@ -115,7 +115,9 @@ public partial class TrayPaletteViewModelTests
     }
 
     [TestMethod]
-    public async Task SmallContent_DismissDuringFetchDoesNotPublishOrSubscribe()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task SmallContent_DismissOrDisposeDuringFetchDoesNotPublishOrSubscribe(bool dispose)
     {
         using var unsubscribed = new SemaphoreSlim(0);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -136,12 +138,21 @@ public partial class TrayPaletteViewModelTests
         await manager.LoadBuiltInProvidersAsync();
         using var model = new TrayPaletteViewModel(service.Object, manager, DefaultContextMenuFactory.Instance);
         await model.RefreshAsync();
+        var item = model.Items[0];
 
         var loading = model.LoadSmallContentAsync(new ImmediateTaskScheduler(), new(TrayPaletteLayout.Width, TrayPaletteLayout.SmallContentHeight));
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            model.ClearSmallContent();
+            if (dispose)
+            {
+                item.Dispose();
+                item.Dispose();
+            }
+            else
+            {
+                model.ClearSmallContent();
+            }
         }
         finally
         {
@@ -149,8 +160,8 @@ public partial class TrayPaletteViewModelTests
             await loading;
         }
 
-        Assert.IsTrue(model.Items[0].IsButton);
-        Assert.IsNull(model.Items[0].SmallContent);
+        Assert.IsTrue(item.IsButton);
+        Assert.IsNull(item.SmallContent);
         Assert.AreEqual(0, form.SubscriberCount);
     }
 

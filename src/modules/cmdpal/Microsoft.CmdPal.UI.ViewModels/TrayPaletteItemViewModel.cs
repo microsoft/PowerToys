@@ -15,7 +15,7 @@ public sealed partial class TrayPaletteItemViewModel : ObservableObject, IDispos
 {
     private readonly CommandResolution _resolution;
     private int _smallContentVersion;
-    private bool _disposed;
+    private int _disposed;
 
     public TrayPaletteItemPageContext PageContext { get; }
 
@@ -71,7 +71,7 @@ public sealed partial class TrayPaletteItemViewModel : ObservableObject, IDispos
 
     public async Task LoadSmallContentAsync(TaskScheduler scheduler, Size availableSpace)
     {
-        if (_disposed || HasSmallContent)
+        if (Volatile.Read(ref _disposed) != 0 || HasSmallContent)
         {
             return;
         }
@@ -81,7 +81,7 @@ public sealed partial class TrayPaletteItemViewModel : ObservableObject, IDispos
         try
         {
             var content = await Task.Run(() => _resolution.Provider.GetSmallContent(Pin.CommandId, availableSpace));
-            if (content is null || _disposed || version != _smallContentVersion)
+            if (content is null || Volatile.Read(ref _disposed) != 0 || version != _smallContentVersion)
             {
                 return;
             }
@@ -92,7 +92,7 @@ public sealed partial class TrayPaletteItemViewModel : ObservableObject, IDispos
                 _resolution.Provider.ExtensionHost,
                 _resolution.Provider.GetProviderContext());
             await Task.Run(page.InitializeProperties);
-            if (!_disposed && version == _smallContentVersion && page.Content.Count > 0)
+            if (Volatile.Read(ref _disposed) == 0 && version == _smallContentVersion && page.Content.Count > 0)
             {
                 SmallContent = page;
                 page = null;
@@ -124,15 +124,25 @@ public sealed partial class TrayPaletteItemViewModel : ObservableObject, IDispos
 
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        _disposed = true;
         ClearSmallContent();
-        Item.SafeCleanup();
-        _resolution.Dispose();
+        _ = CleanupThreadPool.Queue(
+            () =>
+            {
+                try
+                {
+                    Item.SafeCleanup();
+                }
+                finally
+                {
+                    _resolution.Dispose();
+                }
+            },
+            $"Tray command '{Pin.CommandId}' from provider '{Pin.ProviderId}'");
     }
 
     private sealed partial class SmallContentPage(IContent content) : Microsoft.CommandPalette.Extensions.Toolkit.ContentPage
