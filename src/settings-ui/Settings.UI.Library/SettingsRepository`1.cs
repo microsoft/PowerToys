@@ -96,9 +96,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             try
             {
                 T settingsItem = new T();
-                settingsConfig = _settingsUtils.GetSettings<T>(settingsItem.GetModuleName());
-
-                SettingsConfig = settingsConfig;
+                SettingsConfig = _settingsUtils.GetSettings<T>(settingsItem.GetModuleName());
 
                 return true;
             }
@@ -126,7 +124,16 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             {
                 if (value != null)
                 {
-                    settingsConfig = value;
+                    if (settingsConfig is GeneralSettings current && value is GeneralSettings updated)
+                    {
+                        // Module viewmodels retain this shared instance. Keep it alive across
+                        // file/Runner refreshes so RefreshEnabledState sees the latest values.
+                        current.UpdateFrom(updated);
+                    }
+                    else
+                    {
+                        settingsConfig = value;
+                    }
                 }
             }
         }

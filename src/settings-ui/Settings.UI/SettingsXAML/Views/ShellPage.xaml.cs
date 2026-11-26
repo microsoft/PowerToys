@@ -338,6 +338,20 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         {
             if (json != null)
             {
+                if (json.TryGetValue("cli_general", out var general) && general.ValueType == JsonValueType.Object)
+                {
+                    var settings = System.Text.Json.JsonSerializer.Deserialize<GeneralSettings>(
+                        general.Stringify(), SettingsSerializationContext.Default.GeneralSettings);
+                    if (settings != null)
+                    {
+                        DispatcherQueue.TryEnqueue(() =>
+                        {
+                            SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default).SettingsConfig = settings;
+                            SignalGeneralDataUpdate();
+                        });
+                    }
+                }
+
                 IJsonValue whatToShowJson;
                 if (json.TryGetValue("ShowYourself", out whatToShowJson))
                 {

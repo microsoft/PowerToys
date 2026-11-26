@@ -60,5 +60,26 @@ namespace CommonLibTest
                 Assert.IsTrue(object.ReferenceEquals(settingsRepoTasks[i].Result, settingsRepoTasks[i + 1].Result));
             }
         }
+
+        [TestMethod]
+        public void GeneralSettingsRefreshPreservesViewModelReferenceAndNotifications()
+        {
+            var mockSettingsUtils = ISettingsUtilsMocks.GetStubSettingsUtils<GeneralSettings>();
+            var repository = SettingsRepository<GeneralSettings>.GetInstance(mockSettingsUtils.Object);
+            var original = repository.SettingsConfig;
+            var notifications = 0;
+            original.AddEnabledModuleChangeNotification(() => notifications++);
+            var updated = new GeneralSettings { Theme = "dark", DashboardSortOrder = DashboardSortOrder.ByStatus };
+            updated.Enabled.FancyZones = false;
+
+            repository.SettingsConfig = updated;
+
+            Assert.AreSame(original, repository.SettingsConfig);
+            Assert.IsFalse(original.Enabled.FancyZones);
+            Assert.AreEqual("dark", original.Theme);
+            Assert.AreEqual(DashboardSortOrder.ByStatus, original.DashboardSortOrder);
+            original.Enabled.FancyZones = true;
+            Assert.AreEqual(1, notifications);
+        }
     }
 }

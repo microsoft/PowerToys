@@ -17,3 +17,30 @@ PowerToys provides a comprehensive settings system that allows users to configur
 10. [XAML Island tweaks](/doc/devdocs/core/settings/xaml-island-tweaks.md)
 11. [Telemetry](/doc/devdocs/core/settings/telemetry.md)
 12. [DSC Configuration](/doc/devdocs/core/settings/dsc-configure.md)
+
+## Settings CLI module toggles
+
+Run `WinUI3Apps\PowerToys.Settings.Cli.exe enable FancyZones` or
+`WinUI3Apps\PowerToys.Settings.Cli.exe disable FancyZones`. Module names are
+case-insensitive CLR names reported by `list` (for example, `ImageResizer`).
+
+PowerToys from the same installation must be running. Other installations and
+sessions are ignored during discovery. The CLI sends a single-module request to its
+PID-scoped, local named pipe. The Runner authenticates the CLI's installation,
+version and Microsoft signature (unsigned local Debug builds are supported),
+checks Group Policy, applies the toggle on its main thread, and persists only
+the affected enabled setting before acknowledging success. The CLI authenticates
+the Runner's user, session, executable, installation, version and signing policy.
+The pipe allows medium-integrity clients to contact an elevated Runner without
+granting impersonation or permission to create additional pipe instances.
+
+Success means the loaded module was applied and persisted. Stopped PowerToys
+or an unloaded module returns an error without writing settings; the CLI no
+longer supports configuration-only toggles. An open Settings UI receives an
+updated snapshot and watches the saved file. Startup, shutdown, incompatible
+instances, persistence failures and missing acknowledgements are also errors.
+If the CLI endpoint cannot start or stops unexpectedly, PowerToys continues
+running and logs the failure; restart it before retrying CLI module toggles.
+On a timeout, check `status` before retrying: the request might have applied
+before its acknowledgement was lost. `list` and `status` remain read-only,
+and `status --json` retains `ModuleName`, `Enabled`, and `GroupPolicy`.

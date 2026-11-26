@@ -22,6 +22,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
     public class GeneralSettings : ISettingsConfig, IHotkeyConfig
     {
+        private Action enabledModuleChangeNotification;
+
         // Gets or sets a value indicating whether run powertoys on start-up.
         [JsonPropertyName("startup")]
         public bool Startup { get; set; }
@@ -147,6 +149,20 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             };
         }
 
+        internal void UpdateFrom(GeneralSettings settings)
+        {
+            // Use the existing schema so future settings also refresh shared viewmodel state.
+            foreach (var property in SettingsSerializationContext.Default.GeneralSettings.Properties)
+            {
+                if (property.Get != null && property.Set != null)
+                {
+                    property.Set(this, property.Get(settings));
+                }
+            }
+
+            Enabled.AddEnabledModuleChangeNotification(enabledModuleChangeNotification);
+        }
+
         public ModuleType GetModuleType()
         {
             return ModuleType.GeneralSettings;
@@ -199,6 +215,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         public void AddEnabledModuleChangeNotification(Action callBack)
         {
+            enabledModuleChangeNotification = callBack;
             Enabled.AddEnabledModuleChangeNotification(callBack);
         }
     }
