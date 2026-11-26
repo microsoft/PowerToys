@@ -169,6 +169,31 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     }
 
     /// <summary>
+    /// Checklist: a window that is already open uses the current "ask only for system and other users'
+    /// processes" value when End task is clicked, not the value it saw when it opened.
+    /// </summary>
+    [TestMethod("FileLocksmith.List.EndTaskRereadsSetting")]
+    [TestCategory("File Locksmith")]
+    public void EndTaskUsesSettingChangedWhileWindowIsOpen()
+    {
+        FileLocksmithUi.SetConfirmOnlyForOthers(true);
+        var fixture = CreateFixture();
+        fixture.Start();
+
+        var ui = FileLocksmithUi.Launch(fixture.TargetPath);
+        AssertRowCount(ui, expected: 1, timeoutMS: 30_000, "File Locksmith did not list the locking process.");
+
+        // Turn the setting off while the window is open: End task must ask again.
+        FileLocksmithUi.SetConfirmOnlyForOthers(false);
+        FileLocksmithUi.EndTaskLabels(ui)[0].Click();
+        Assert.IsTrue(
+            ui.Has<Button>(By.AccessibilityId(FileLocksmithConstants.EndTaskCancelAutomationId), timeoutMS: 10_000),
+            "End task used the setting read when the window opened instead of the current one.");
+        Assert.IsTrue(FileLocksmithUi.CancelEndTask(ui), "The confirmation dialog did not close after Cancel.");
+        Assert.IsFalse(fixture.WaitForRunningCount(0, timeoutMS: 3_000), "Cancel ended the process anyway.");
+    }
+
+    /// <summary>
     /// Checklist: a process started after the scan is only picked up once Reload is pressed.
     /// </summary>
     [TestMethod("FileLocksmith.List.Reload")]

@@ -15,7 +15,7 @@ namespace PowerToys.FileLocksmithUI.Views
 {
     public sealed partial class MainPage : Page
     {
-        private bool _isEndTaskConfirmationOpen;
+        private bool _isEndTaskInProgress;
 
         public MainViewModel ViewModel { get; private set; }
 
@@ -28,11 +28,23 @@ namespace PowerToys.FileLocksmithUI.Views
 
         private async void ShowSelectedPathsButton_Click(object sender, RoutedEventArgs e)
         {
+            // WinUI shows only one ContentDialog at a time, and End task may be about to show one.
+            if (_isEndTaskInProgress)
+            {
+                return;
+            }
+
             await SelectedFilesListDialog.ShowAsync();
         }
 
         private async void ShowProcessFiles_Click(object sender, RoutedEventArgs e)
         {
+            // WinUI shows only one ContentDialog at a time, and End task may be about to show one.
+            if (_isEndTaskInProgress)
+            {
+                return;
+            }
+
             var processResult = (ProcessResult)((FrameworkElement)sender).DataContext;
             ProcessFilesListDialogTextBlock.Text = string.Join(Environment.NewLine, processResult.files);
 
@@ -41,25 +53,35 @@ namespace PowerToys.FileLocksmithUI.Views
 
         private async void EndTask_Click(object sender, RoutedEventArgs e)
         {
-            // Read the row before awaiting: the ListView can recycle the sender while the dialog is open.
+            // Read the row before awaiting: the ListView can recycle the sender while awaiting.
             var process = (ProcessResult)((FrameworkElement)sender).DataContext;
-            if (_isEndTaskConfirmationOpen)
+            if (_isEndTaskInProgress)
             {
                 return;
             }
 
             try
             {
-                _isEndTaskConfirmationOpen = true;
+                _isEndTaskInProgress = true;
 
-                var loader = ResourceLoaderInstance.ResourceLoader;
                 var ownerKind = ProcessOwner.Classify(process.user, Environment.UserName);
-                if (ViewModel.ConfirmOnlyForOthers && ownerKind == ProcessOwnerKind.CurrentUser)
+
+                // Read the setting now, not when the window opened, so a change in Settings applies to open windows.
+                var skipConfirmation = ownerKind == ProcessOwnerKind.CurrentUser && await ViewModel.ReadConfirmOnlyForOthersAsync();
+
+                // The process may have exited, or the list may have been reloaded, while the setting was read.
+                if (!ViewModel.Processes.Contains(process))
                 {
-                    ViewModel.EndTaskCommand.Execute(process);
                     return;
                 }
 
+                if (skipConfirmation)
+                {
+                    ViewModel.EndTask(process);
+                    return;
+                }
+
+                var loader = ResourceLoaderInstance.ResourceLoader;
                 EndTaskConfirmDialog.Title = string.Format(CultureInfo.CurrentCulture, loader.GetString("EndTaskConfirmTitle"), process.name);
                 EndTaskConfirmMessage.Text = ownerKind == ProcessOwnerKind.OtherUser
                     ? string.Format(CultureInfo.CurrentCulture, loader.GetString("EndTaskConfirmOtherUserMessage"), process.user)
@@ -69,12 +91,12 @@ namespace PowerToys.FileLocksmithUI.Views
                 // The row is gone if the process exited while the dialog was open; then there is nothing to end.
                 if (await EndTaskConfirmDialog.ShowAsync() == ContentDialogResult.Primary && ViewModel.Processes.Contains(process))
                 {
-                    ViewModel.EndTaskCommand.Execute(process);
+                    ViewModel.EndTask(process);
                 }
             }
             finally
             {
-                _isEndTaskConfirmationOpen = false;
+                _isEndTaskInProgress = false;
             }
         }
     }

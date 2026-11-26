@@ -32,8 +32,6 @@ namespace PowerToys.FileLocksmithUI.ViewModels
 
         public ObservableCollection<ProcessResult> Processes { get; } = new();
 
-        public bool ConfirmOnlyForOthers { get; }
-
         public bool IsLoading
         {
             get
@@ -85,17 +83,6 @@ namespace PowerToys.FileLocksmithUI.ViewModels
             paths = NativeMethods.ReadPathsFromFile();
             Logger.LogInfo($"Starting FileLocksmith with {paths.Length} files selected.");
             LoadProcessesCommand = new AsyncRelayCommand(LoadProcessesAsync);
-
-            try
-            {
-                // Read only: the module interface owns this file.
-                ConfirmOnlyForOthers = SettingsUtils.Default.GetSettingsOrDefaultReadOnly<FileLocksmithLocalProperties>(FileLocksmithSettings.ModuleName, "file-locksmith-settings.json").ConfirmOnlyForOthers;
-            }
-            catch (Exception ex)
-            {
-                // Keep the default (ask for every process).
-                Logger.LogError("Couldn't read File Locksmith settings.", ex);
-            }
         }
 
         private async Task LoadProcessesAsync()
@@ -159,7 +146,24 @@ namespace PowerToys.FileLocksmithUI.ViewModels
             }
         }
 
-        [RelayCommand]
+        /// <summary>
+        /// Reads "Ask only for system and other users' processes" from the module settings file on a background thread.
+        /// Returns false (always ask) if the file can't be read.
+        /// </summary>
+        public async Task<bool> ReadConfirmOnlyForOthersAsync()
+        {
+            try
+            {
+                // Read only: the module interface owns this file.
+                return await Task.Run(() => SettingsUtils.Default.GetSettingsOrDefaultReadOnly<FileLocksmithLocalProperties>(FileLocksmithSettings.ModuleName, "file-locksmith-settings.json").ConfirmOnlyForOthers);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Couldn't read File Locksmith settings. End task will ask for confirmation.", ex);
+                return false;
+            }
+        }
+
         public void EndTask(ProcessResult selectedProcess)
         {
             try

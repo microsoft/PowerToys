@@ -38,7 +38,7 @@ internal static class FileLocksmithUi
         FileLocksmithConstants.ModuleName,
         "last-run.log");
 
-    /// <summary>The module-owned settings file the window reads once at startup.</summary>
+    /// <summary>The module-owned settings file the window reads each time End task is clicked.</summary>
     public static string SettingsFilePath => Path.Combine(
         SettingsConfigHelper.PowerToysSettingsRoot,
         FileLocksmithConstants.ModuleName,
