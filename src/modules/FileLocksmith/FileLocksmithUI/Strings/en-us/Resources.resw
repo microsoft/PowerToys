@@ -135,9 +135,9 @@
     <value>Cancel</value>
     <comment>Closes the dialog without ending the process</comment>
   </data>
-  <data name="EndTaskConfirmTitle" xml:space="preserve">
-    <value>End {0}?</value>
-    <comment>{0} is the process name, for example notepad.exe. Do not translate {0}.</comment>
+  <data name="EndTaskConfirmDialog.Title" xml:space="preserve">
+    <value>End task?</value>
+    <comment>Title of the dialog that asks before ending (killing) a process. The process name is shown below the title.</comment>
   </data>
   <data name="EndTaskConfirmMessage" xml:space="preserve">
     <value>Unsaved data in this process may be lost.</value>

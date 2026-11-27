@@ -82,7 +82,7 @@ namespace PowerToys.FileLocksmithUI.Views
                 }
 
                 var loader = ResourceLoaderInstance.ResourceLoader;
-                EndTaskConfirmDialog.Title = string.Format(CultureInfo.CurrentCulture, loader.GetString("EndTaskConfirmTitle"), process.name);
+                EndTaskConfirmProcessName.Text = process.name;
                 EndTaskConfirmMessage.Text = ownerKind == ProcessOwnerKind.OtherUser
                     ? string.Format(CultureInfo.CurrentCulture, loader.GetString("EndTaskConfirmOtherUserMessage"), process.user)
                     : loader.GetString("EndTaskConfirmMessage");
@@ -98,6 +98,13 @@ namespace PowerToys.FileLocksmithUI.Views
             {
                 _isEndTaskInProgress = false;
             }
+        }
+
+        private void EndTaskConfirmDialog_Opened(ContentDialog sender, ContentDialogOpenedEventArgs args)
+        {
+            // The dialog is reused, so start each confirmation at the top of the process name.
+            // Done here because the ScrollViewer ignores ChangeView while the dialog is closed.
+            EndTaskConfirmScrollViewer.ChangeView(null, 0, null, true);
         }
     }
 }

@@ -198,16 +198,23 @@
         <ContentDialog
             x:Name="EndTaskConfirmDialog"
             x:Uid="EndTaskConfirmDialog"
-            DefaultButton="Close">
-            <StackPanel Spacing="12">
-                <TextBlock x:Name="EndTaskConfirmMessage" TextWrapping="Wrap" />
-                <TextBlock
-                    x:Name="EndTaskConfirmSystemWarning"
-                    x:Uid="ProcessIsSystemUserWarning"
-                    Foreground="{ThemeResource InfoBarWarningSeverityIconBackground}"
-                    TextWrapping="Wrap"
-                    Visibility="Collapsed" />
-            </StackPanel>
+            DefaultButton="Close"
+            Opened="EndTaskConfirmDialog_Opened">
+            <ScrollViewer x:Name="EndTaskConfirmScrollViewer" VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="12">
+                    <TextBlock
+                        x:Name="EndTaskConfirmProcessName"
+                        Style="{ThemeResource BodyStrongTextBlockStyle}"
+                        TextWrapping="Wrap" />
+                    <TextBlock x:Name="EndTaskConfirmMessage" TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="EndTaskConfirmSystemWarning"
+                        x:Uid="ProcessIsSystemUserWarning"
+                        Foreground="{ThemeResource InfoBarWarningSeverityIconBackground}"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                </StackPanel>
+            </ScrollViewer>
         </ContentDialog>
     </Grid>
 </Page>
