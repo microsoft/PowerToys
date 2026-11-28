@@ -14,7 +14,7 @@ namespace PowerToys.FileLocksmithUI.Converters
     {
         public object Convert(object value, Type targetType, object parameter, string language)
         {
-            return ProcessOwner.IsSystem((string)value) ? Visibility.Visible : Visibility.Collapsed;
+            return ProcessOwner.IsSystemSid(value as string) ? Visibility.Visible : Visibility.Collapsed;
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, string language)

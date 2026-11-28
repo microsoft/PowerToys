@@ -113,7 +113,7 @@
                                         <FontIcon
                                             Foreground="{ThemeResource InfoBarWarningSeverityIconBackground}"
                                             Glyph="&#xE7BA;"
-                                            Visibility="{x:Bind user, Mode=OneTime, Converter={StaticResource userToSystemWarningVisibilityConverter}}">
+                                            Visibility="{x:Bind userSid, Mode=OneTime, Converter={StaticResource userToSystemWarningVisibilityConverter}}">
                                             <ToolTipService.ToolTip>
                                                 <TextBlock x:Uid="ProcessIsSystemUserWarning" TextWrapping="Wrap" />
                                             </ToolTipService.ToolTip>

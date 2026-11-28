@@ -3,37 +3,66 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Security;
+using System.Security.Principal;
 
 namespace PowerToys.FileLocksmithUI.Helpers
 {
     internal static class ProcessOwner
     {
-        public static bool IsSystem(string user)
+        // NT SERVICE virtual accounts. The trailing dash keeps out other SIDs that start with the same digits, such as S-1-5-800.
+        private const string NtServicePrefix = "S-1-5-80-";
+
+        // The token user SID of this process. Elevating the same account keeps it; elevating as another admin changes it. Null if it can't be read.
+        public static string CurrentUserSid { get; } = ReadCurrentUserSid();
+
+        // SYSTEM, LOCAL SERVICE and NETWORK SERVICE, plus NT SERVICE virtual accounts.
+        // Window manager, font driver, IIS app pool and Hyper-V VM accounts get the regular confirmation.
+        public static bool IsSystemSid(string sid)
         {
-            if (user is null)
+            if (sid is null)
             {
                 return false;
             }
 
-            string normalized = user.ToUpperInvariant().Trim();
-            return normalized.Equals("SYSTEM", StringComparison.Ordinal) || normalized.Equals("LOCALSYSTEM", StringComparison.Ordinal);
+            return sid.Equals("S-1-5-18", StringComparison.OrdinalIgnoreCase)
+                || sid.Equals("S-1-5-19", StringComparison.OrdinalIgnoreCase)
+                || sid.Equals("S-1-5-20", StringComparison.OrdinalIgnoreCase)
+                || sid.StartsWith(NtServicePrefix, StringComparison.OrdinalIgnoreCase);
         }
 
-        public static ProcessOwnerKind Classify(string user, string currentUser)
+        // Only CurrentUser can skip the confirmation, so a missing SID never gives CurrentUser.
+        public static ProcessOwnerKind Classify(string ownerSid, string currentUserSid)
         {
-            if (string.IsNullOrWhiteSpace(user))
+            if (string.IsNullOrWhiteSpace(ownerSid))
             {
                 return ProcessOwnerKind.Unknown;
             }
 
-            if (IsSystem(user))
+            if (IsSystemSid(ownerSid))
             {
                 return ProcessOwnerKind.System;
             }
 
-            // Compares user names only, because pid_to_user drops the domain: a same-named account on another domain counts as CurrentUser,
-            // and when elevated as a different admin your own processes count as OtherUser. Comparing SIDs would be exact.
-            return user.Equals(currentUser, StringComparison.OrdinalIgnoreCase) ? ProcessOwnerKind.CurrentUser : ProcessOwnerKind.OtherUser;
+            if (string.IsNullOrWhiteSpace(currentUserSid))
+            {
+                return ProcessOwnerKind.Unknown;
+            }
+
+            return ownerSid.Equals(currentUserSid, StringComparison.OrdinalIgnoreCase) ? ProcessOwnerKind.CurrentUser : ProcessOwnerKind.OtherUser;
+        }
+
+        private static string ReadCurrentUserSid()
+        {
+            try
+            {
+                using var identity = WindowsIdentity.GetCurrent();
+                return identity.User?.Value;
+            }
+            catch (SecurityException)
+            {
+                return null;
+            }
         }
     }
 

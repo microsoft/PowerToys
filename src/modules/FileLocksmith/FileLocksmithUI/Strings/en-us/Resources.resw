@@ -145,7 +145,7 @@
   </data>
   <data name="EndTaskConfirmOtherUserMessage" xml:space="preserve">
     <value>This process belongs to {0}. Unsaved data may be lost.</value>
-    <comment>{0} is a user account name. Do not translate {0}.</comment>
+    <comment>{0} is the account name, or the account's SID (for example S-1-5-21-…) when the name can't be looked up. Do not translate {0}.</comment>
   </data>
   <data name="Files.Text" xml:space="preserve">
     <value>Files</value>

@@ -64,7 +64,7 @@ namespace PowerToys.FileLocksmithUI.Views
             {
                 _isEndTaskInProgress = true;
 
-                var ownerKind = ProcessOwner.Classify(process.user, Environment.UserName);
+                var ownerKind = ProcessOwner.Classify(process.userSid, ProcessOwner.CurrentUserSid);
 
                 // Read the setting now, not when the window opened, so a change in Settings applies to open windows.
                 var skipConfirmation = ownerKind == ProcessOwnerKind.CurrentUser && await ViewModel.ReadConfirmOnlyForOthersAsync();
@@ -83,8 +83,11 @@ namespace PowerToys.FileLocksmithUI.Views
 
                 var loader = ResourceLoaderInstance.ResourceLoader;
                 EndTaskConfirmProcessName.Text = process.name;
+
+                // The account name lookup can fail while the SID is still known.
+                var ownerName = string.IsNullOrEmpty(process.user) ? process.userSid : process.user;
                 EndTaskConfirmMessage.Text = ownerKind == ProcessOwnerKind.OtherUser
-                    ? string.Format(CultureInfo.CurrentCulture, loader.GetString("EndTaskConfirmOtherUserMessage"), process.user)
+                    ? string.Format(CultureInfo.CurrentCulture, loader.GetString("EndTaskConfirmOtherUserMessage"), ownerName)
                     : loader.GetString("EndTaskConfirmMessage");
                 EndTaskConfirmSystemWarning.Visibility = ownerKind == ProcessOwnerKind.System ? Visibility.Visible : Visibility.Collapsed;
 
