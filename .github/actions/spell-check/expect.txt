@@ -50,6 +50,7 @@ ALLOWUNDO
 ALLVIEW
 ALPHATYPE
 altkey
+altwindowcycle
 amr
 animatedvisuals
 Animnate
@@ -115,6 +116,7 @@ authorable
 AUTOBUDDY
 AUTOCHECKBOX
 AUTOHIDE
+autohidecursor
 AUTOHSCROLL
 AUTOMATIONPROPERTIES
 autopf
@@ -244,6 +246,7 @@ choosecharacter
 CHOOSEFONT
 chu
 CIBUILD
+cifhbcnohmdccbgoicgdjpfamggdegmo
 cidl
 CIELCh
 cim
@@ -278,6 +281,7 @@ clsids
 Clusion
 cmb
 cmder
+cmdnotfound
 CMDNOTFOUNDMODULEINTERFACE
 cmdpal
 CMIC
@@ -291,6 +295,7 @@ coclass
 CODENAME
 codereview
 Codespaces
+codicon
 Coen
 cognitiveservices
 COINIT
@@ -377,6 +382,7 @@ cursorwrap
 customaction
 CUSTOMACTIONTEST
 CUSTOMFORMATPLACEHOLDER
+cw5n1h2txyewy
 cvd
 CWMO
 CXSCREEN
@@ -466,6 +472,7 @@ dfx
 DIALOGEX
 diffs
 digicert
+dimm
 DINORMAL
 DISABLEASACTIONKEY
 DISABLENOSCROLL
@@ -486,6 +493,7 @@ dlv
 Dmdo
 DMy
 DNLEN
+dompurify
 DONOTROUND
 DONTVALIDATEPATH
 dotnet
@@ -494,6 +502,7 @@ downsampled
 downsampling
 downscale
 DPAPI
+dpapi
 DPICHANGED
 DPIs
 DPMS
@@ -556,8 +565,10 @@ ENABLETAB
 ENABLETEMPLATE
 encodedlaunch
 encryptor
+endfacet
 endgroup
 ENDSESSION
+endsolid
 endtask
 ENSUREVISIBLE
 ENTERIDLE
@@ -573,6 +584,7 @@ EREOF
 EResize
 ERRORIMAGE
 ERRORTITLE
+esbuild
 esrp
 etd
 ETDT
@@ -620,6 +632,7 @@ fancyzonescli
 FANCYZONESDRAWLAYOUTTEST
 fancyzoneseditor
 FARPROC
+faststart
 fdw
 fdx
 fesf
@@ -631,6 +644,7 @@ FFh
 ffi
 Figma
 figma
+fmgjjmmmlfnkbppncijlocphclkkleod
 FILEEXPLORER
 fileexploreraddons
 fileexplorerpreviewpane
@@ -784,6 +798,7 @@ HCRYPTPROV
 hcursor
 hcwhite
 hdc
+hdd
 HDEVNOTIFY
 HDMI
 hdr
@@ -852,6 +867,7 @@ hotplug
 hotspot
 HPAINTBUFFER
 HPS
+hqdn
 HRAWINPUT
 HREDRAW
 hres
@@ -931,6 +947,7 @@ IMAPI
 ime
 IMEAceept
 imgflip
+immersivecontrolpanel
 inapp
 inbox
 INCONTACT
@@ -1093,6 +1110,7 @@ livezoom
 LLKH
 llkhf
 LLMHF
+lmb
 LMEM
 LMENU
 lng
@@ -1239,6 +1257,7 @@ Mip
 Miracast
 mkdn
 mlcfg
+mmb
 mmc
 mmcexe
 mmi
@@ -1258,6 +1277,7 @@ monitorinfof
 moof
 moooyo
 MOUSEACTIVATE
+mousebuttonlock
 mousecrosshairs
 MOUSEDATA
 MOUSEEVENTF
@@ -1267,6 +1287,7 @@ MOUSEINPUT
 mousejump
 MOUSEKEYBDHARDWAREINPUT
 mousepointer
+mousepointercrosshairs
 mouseutilities
 mouseutils
 MOVEFILE
@@ -1345,6 +1366,8 @@ ncomment
 ncpa
 NCPAINT
 NCRENDERING
+ncrypt
+ncryptprotect
 ndp
 NEEDDISPATCH
 netcore
@@ -1450,6 +1473,8 @@ NOZORDER
 NPH
 nplease
 npmjs
+npmrc
+NPU
 npu
 NResize
 nsecond
@@ -1464,8 +1489,10 @@ NULLCURSOR
 nullonfailure
 nullref
 Numberbox
+numberbox
 NUMPADENTER
 nupdated
+nvme
 nwc
 ocr
 Ocrsettings
@@ -1507,6 +1534,7 @@ OPTIMIZEFORINVOKE
 Optronics
 ORPHANEDDIALOGTITLE
 oscdimg
+osk
 oss
 OSVERSIONINFO
 OSVERSIONINFOEX
@@ -1700,6 +1728,7 @@ pscredential
 pscustomobject
 PSECURITY
 psexec
+pseudolocalizer
 psfgao
 psfi
 PSMODULEPATH
@@ -1859,11 +1888,13 @@ riid
 Roamable
 Robo
 robocopyui
+rmb
 rollups
 ROUNDSMALL
 rpcrt
 rphoto
 RRF
+rsmb
 rsop
 rsp
 rstringalnum
@@ -1934,6 +1965,7 @@ SETFOREGROUNDLOCKTIMEOUT
 SETHOTKEY
 SETICON
 SETLOWPOWERACTIVE
+setparams
 SETPOWEROFFACTIVE
 SETRANGE
 SETREDRAW
@@ -1960,6 +1992,7 @@ SHANDLE
 sharenames
 sharepoint
 sharpfuzz
+shasum
 SHCNE
 SHCNF
 SHCONTF
@@ -2035,16 +2068,19 @@ slnx
 SMALLICON
 smartphone
 smileys
+smpte
 SMTO
 SNAPPROCESS
 snk
 snwprintf
+sodimm
 softline
 SOURCECLIENTAREAONLY
 sourced
 sourcedoc
 SOURCEHEADER
 sourcesdirectory
+sparkline
 spdisp
 spdlog
 spdo
@@ -2249,6 +2285,7 @@ tsv
 ttext
 tweakable
 TWF
+txyewy
 tymed
 TYPEKEYBOARD
 TYPEMOUSE
@@ -2268,7 +2305,9 @@ UIDs
 UIEx
 UIHWND
 uild
+UIPI
 uitest
+uitests
 UITo
 UIXAML
 ULONGLONG
@@ -2316,6 +2355,7 @@ Usb
 USEDEFAULT
 USEFILEATTRIBUTES
 USEINSTALLERFORTEST
+USERCONFIG
 USESHOWWINDOW
 USESTDHANDLES
 USRDLL
@@ -2415,6 +2455,7 @@ wcsnicmp
 WDA
 WDAG
 WDDM
+wdk
 wdm
 wdp
 wdupenv
@@ -2464,6 +2505,7 @@ wingetpkgs
 Winhook
 WINL
 winlogon
+WINM
 winmd
 winml
 WINNT
@@ -2516,6 +2558,7 @@ wprp
 wql
 wregex
 WResize
+WRITEFAULT
 WRITEOBJECTS
 Wrk
 wrl

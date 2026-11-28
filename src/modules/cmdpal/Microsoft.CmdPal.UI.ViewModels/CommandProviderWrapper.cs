@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
@@ -147,7 +147,8 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
         var settingsService = serviceProvider.GetRequiredService<ISettingsService>();
         var providerSettings = GetProviderSettings(settingsService.Settings);
 
-        // Persist the connected provider settings (fallback commands, etc.)
+        // Persist the connected provider settings. The fallbacks aren't loaded yet, so their
+        // defaults are persisted separately once they are (see PersistFallbackDefaults).
         settingsService.UpdateSettings(
             s =>
             {
@@ -181,17 +182,20 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
         {
             var model = _commandProvider.Unsafe!;
 
-            Task<ICommandItem[]> loadTopLevelCommandsTask = new(model.TopLevelCommands);
-            loadTopLevelCommandsTask.Start();
-            commands = await loadTopLevelCommandsTask.ConfigureAwait(false);
+            commands = await Task.Run(() =>
+            {
+                // CsWinRT records the projected shape when it first sees an object.
+                // Load the stubs on the provider worker before retrieving any commands.
+                if (model is ICommandProvider2 two)
+                {
+                    UnsafePreCacheApiAdditions(two);
+                }
+
+                return model.TopLevelCommands();
+            }).ConfigureAwait(false);
 
             // On a BG thread here
             fallbacks = model.FallbackCommands();
-
-            if (model is ICommandProvider2 two)
-            {
-                UnsafePreCacheApiAdditions(two);
-            }
 
             if (model is ICommandProvider3 supportsDockBands)
             {
@@ -233,6 +237,7 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
             // We do need to explicitly initialize commands though
             var objects = new TopLevelObjects(commands, fallbacks, pinnedCommands, dockBands);
             InitializeCommands(objects, serviceProvider, four);
+            PersistFallbackDefaults(settingsService);
 
             Logger.LogDebug($"Loaded commands from {DisplayName} ({ProviderId})");
         }
@@ -245,6 +250,28 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
                 RecallFromCache();
             }
         }
+    }
+
+    /// <summary>
+    /// Records default settings for fallbacks that don't have any yet. The main page reads which
+    /// fallbacks are included in global results from the persisted settings, so without this a new
+    /// built-in fallback stays out of global results until the settings page is opened.
+    /// </summary>
+    private void PersistFallbackDefaults(ISettingsService settingsService)
+    {
+        if (FallbackItems.Length == 0)
+        {
+            return;
+        }
+
+        // Skip the update when every fallback and the provider connection are already known.
+        var current = settingsService.Settings;
+        if (ReferenceEquals(current.GetProviderSettings(this).Model, current))
+        {
+            return;
+        }
+
+        settingsService.UpdateSettings(s => s.GetProviderSettings(this).Model, hotReload: false);
     }
 
     private void RecallFromCache()
@@ -434,7 +461,9 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
         TopLevelViewModel? topLevelViewModel = null;
         try
         {
-            topLevelViewModel = new(commandItemViewModel, type, ExtensionHost, providerContext, providerSettings, serviceProvider, item, contextMenuFactory);
+            topLevelViewModel = type == TopLevelType.Fallback && item is IFallbackCommandItem fallback
+                ? new TopLevelFallbackViewModel(commandItemViewModel, ExtensionHost, providerContext, providerSettings, serviceProvider, fallback, contextMenuFactory)
+                : new TopLevelViewModel(commandItemViewModel, type, ExtensionHost, providerContext, providerSettings, serviceProvider, contextMenuFactory);
             topLevelViewModel.InitializeProperties();
             return topLevelViewModel;
         }
@@ -489,20 +518,31 @@ public sealed class CommandProviderWrapper : ICommandProviderContext
     private void UnsafePreCacheApiAdditions(ICommandProvider2 provider)
     {
         var apiExtensions = provider.GetApiExtensionStubs();
-        Logger.LogDebug($"Provider supports {apiExtensions.Length} extensions");
+        var supportedInterfaces = new HashSet<string>(StringComparer.Ordinal);
         foreach (var a in apiExtensions)
         {
-            if (a is IExtendedAttributesProvider command2)
+            // Try every interface against every stub, and do not stop at the first
+            // match. One stub can answer to more than one of these interfaces, so a
+            // chain of "else" would skip the later casts. Each cast teaches the WinRT
+            // type cache about one interface. An interface that no cast asks for stays
+            // unknown, and the host then reads it as "not supported" for every object
+            // that comes from this extension.
+            AddIfSupported(a is IExtendedAttributesProvider, nameof(IExtendedAttributesProvider));
+            AddIfSupported(a is IDetails2, nameof(IDetails2));
+            AddIfSupported(a is IFallbackCommandItem2, nameof(IFallbackCommandItem2));
+            AddIfSupported(a is IFallbackCommandItem3, nameof(IFallbackCommandItem3));
+            AddIfSupported(a is IFallbackQueryHandler, nameof(IFallbackQueryHandler));
+            AddIfSupported(a is IFallbackCommandResult, nameof(IFallbackCommandResult));
+            AddIfSupported(a is ICommandItem[], "ICommandItem[]");
+        }
+
+        Logger.LogDebug($"{ProviderId}: Pre-cached {supportedInterfaces.Count} API extension interface(s) from {apiExtensions.Length} stub(s).");
+
+        void AddIfSupported(bool supported, string interfaceName)
+        {
+            if (supported)
             {
-                Logger.LogDebug($"{ProviderId}: Found an IExtendedAttributesProvider");
-            }
-            else if (a is IDetails2)
-            {
-                Logger.LogDebug($"{ProviderId}: Found an IDetails2");
-            }
-            else if (a is ICommandItem[] commands)
-            {
-                Logger.LogDebug($"{ProviderId}: Found an ICommandItem[]");
+                supportedInterfaces.Add(interfaceName);
             }
         }
     }
