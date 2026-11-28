@@ -78,7 +78,7 @@ namespace RobocopyUI.Services.AI
             }
             """;
 
-        private static readonly JsonElement Schema = JsonDocument.Parse(SchemaJson).RootElement.Clone();
+        private static readonly JsonElement Schema = JsonElement.Parse(SchemaJson);
 
         /// <summary>
         /// Creates a response format that constrains the model to the plan schema.
