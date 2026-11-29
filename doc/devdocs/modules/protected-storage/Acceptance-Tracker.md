@@ -1,6 +1,6 @@
 # Workspaces Protected Storage 验收台账
 
-最后更新：2026-11-14（UTC+08:00；E81多用户步骤/只读快照及对比脚本已提供，缓存回收代码提交5d943c349b已push，private6016/build163964259已按该commit排队并核对。6,544条native checks和17个脚本对比用例通过；A/B实机测试及受ASR阻断的SYSTEM缓存联调未通过，不提高正式验收状态）
+最后更新：2026-11-29（UTC+08:00；E82用户确认此前安排的多用户安装/卸载隔离测试通过，INST-04与REM-01由NOT RUN转PASS，来源为另一测试机上的人工结果。本轮未收到该机原始快照/日志或最终包版本；不外推OTS、跨用户升级、完整ACL矩阵或缓存回收验收。统计30 PASS、26 PARTIAL、66 NOT RUN）
 
 **这是验收状态的唯一维护入口。每执行完一项，就更新本文件；不能只在聊天里报告通过。**
 
@@ -11,7 +11,7 @@
 
 ## 1. 当前基线与结论
 
-### 2026-11-12统计快照（E77关闭普通x64的profile重启后清理场景）
+### 2026-11-29统计快照（E82记录用户确认的多用户安装/卸载隔离通过）
 
 保留126个唯一历史ID，其中125项为有效要求，DATA-17因用户未提出显式文件
 Import/Export需求而撤回为N/A。N/A不算通过或未完成；不重复计入子项、风险、
@@ -19,20 +19,21 @@ Import/Export需求而撤回为N/A。N/A不算通过或未完成；不重复计�
 
 | 状态 | 条数 |
 |---|---:|
-| PASS | 28 |
+| PASS | 30 |
 | PARTIAL | 26 |
 | FAIL | 0 |
 | RETEST | 2 |
 | BLOCKED | 1 |
-| NOT RUN | 68 |
+| NOT RUN | 66 |
 | N/A（已撤回） | 1 |
 | 合计 | 126 |
 
-28条PASS由AUTO 12条、UNIT 6条、LOCAL-01、PERF-02/03、E37关闭的
-CLI-01、E55关闭的DATA-01、CLI-03/07、E59关闭的INST-01、E68关闭的REM-11及E77关闭的REM-06组成；
+30条PASS由AUTO 12条、UNIT 6条、LOCAL-01、PERF-02/03、E37关闭的
+CLI-01、E55关闭的DATA-01、CLI-03/07、E59关闭的INST-01、E68关闭的REM-11、
+E77关闭的REM-06及E82用户确认的INST-04/REM-01组成；
 仍不代表核心架构和正式安装验收已完成。
-显式标P0的45条中，整项PASS 8条、PARTIAL 19条、FAIL 0条、RETEST 0条、BLOCKED 1条、
-NOT RUN 17条。当前正式BLOCKED仅为REL-01（PM决策）；REM-02已补E75静态重装恢复，
+显式标P0的45条中，整项PASS 10条、PARTIAL 19条、FAIL 0条、RETEST 0条、BLOCKED 1条、
+NOT RUN 15条。当前正式BLOCKED仅为REL-01（PM决策）；REM-02已补E75静态重装恢复，
 仍为PARTIAL，完整业务与legacy不重导场景待验证；
 E40将DATA-14补到PARTIAL，
 E40/E41分别记录CLI-03/CLI-07的历史FAIL，E55补记修复后的人工PASS；
@@ -74,12 +75,16 @@ E61/E65的失败历史保留，不把这些变化扩充为所有scope、零残�
 E76确认6015正式卸载实际安排并执行profile重试；E77用户重启后确认profile及
 任务/stage/pending全部消失，代理没有手动补清理，REM-06在P-XU/6015范围转PASS。
 不外推为无需重启、其他架构/scope或历史事务全部清除，P-XU整环境矩阵仍PARTIAL。
+E82用户确认另一测试机上此前安排的多用户测试通过，INST-04（同包双owner
+独立预配）与REM-01（卸载一个owner不影响另一个）转PASS。此处接受人工结果，
+不冒充代理读取了目标机日志；实际包版本/架构及逐项证据未随本轮确认提供。
+本次不自动关闭可选OTS、跨用户升级、完整权限负向测试或缓存回收条件。
 
 ### 分类总览：125项有效要求，另保留1个N/A历史项
 
-目前有97条尚未整项关闭，但其中只有68条记为NOT RUN；另有26条已部分覆盖、
+目前有95条尚未整项关闭，但其中只有66条记为NOT RUN；另有26条已部分覆盖、
 2条RETEST、1条受阻，不能全部当作“从零开始”。历史失败记录保留，
-DATA-17不再计入有效范围；28/125不是工作量完成百分比。
+DATA-17不再计入有效范围；30/125不是工作量完成百分比。
 
 下面按**主要验证目标**将有效ID归入一个类别；E56明确撤回DATA-17，不以此增加通过数。
 “未关闭”包含PARTIAL/FAIL/RETEST/BLOCKED/NOT RUN；“未跑”仅指NOT RUN。
@@ -91,9 +96,9 @@ DATA-17不再计入有效范围；28/125不是工作量完成百分比。
 | 跨权限执行与运行上下文 | 7 | 2 | 5 | 4 |
 | 写保护、授权和用户隔离 | 9 | 0 | 9 | 5 |
 | 数据迁移、一致性与恢复 | 17 | 1 | 16 | 13 |
-| 安装、升级、卸载与生命周期 | 36 | 4 | 32 | 28 |
+| 安装、升级、卸载与生命周期 | 36 | 6 | 30 | 26 |
 | 生产信任、环境与发布门槛 | 11 | 0 | 11 | 9 |
-| 合计（有效项） | 125 | 28 | 97 | 68 |
+| 合计（有效项） | 125 | 30 | 95 | 66 |
 
 | 类别 | 唯一归属的正式ID |
 |---|---|
@@ -107,16 +112,16 @@ DATA-17不再计入有效范围；28/125不是工作量完成百分比。
 
 DATA-17仅作为已撤回功能的历史记录保留，不归入上述有效类别。
 
-剩余最多的是安装生命周期32条、数据生命周期16条、日常功能15条。安装类中
+剩余最多的是安装生命周期30条、数据生命周期16条、日常功能15条。安装类中
 INST-01～06、UPD-01～15、REM-01～11共32条属于正式安装/升级/卸载条件，
 不能要求当前Debug样本先把它们全部关闭。
 
-已通过的28条分布在：工程/自动化18条；日常功能3条（CLI-01、
+已通过的30条分布在：工程/自动化18条；日常功能3条（CLI-01、
 PERF-02/03）；跨权限2条（CLI-03/07）；数据一致性1条（DATA-01）；
-部署核对1条（LOCAL-01）；正式首次预配1条（INST-01/P-XU）；外层卸载及profile清理2条（REM-11/06，限已记录P-XU场景）。
+部署核对1条（LOCAL-01）；正式首次预配1条（INST-01/P-XU）；外层卸载及profile清理2条（REM-11/06，限已记录P-XU场景）；多用户安装/卸载隔离2条（INST-04/REM-01，E82人工确认）。
 “整项0 PASS”不等于完全没测：写保护类已有4条PARTIAL，普通owner拒写和
-未注册caller拒绝已实测；日常功能另有9条PARTIAL。跨权限、跨owner及生产生命周期
-仍然是真实缺口，不能仅靠调整分类消除。
+未注册caller拒绝已实测；日常功能另有9条PARTIAL。E82关闭了普通多用户安装/卸载
+互不影响的场景；跨权限、跨VA直接访问、分批升级及异常恢复等仍是真实缺口。
 
 后续执行按第12节的工作包组织，原ID只作为每个阶段的验收检查点。
 
@@ -134,7 +139,8 @@ PERF-02/03）；跨权限2条（CLI-03/07）；数据一致性1条（DATA-01）�
 | 最近确认的运行环境 | E77 15:50–15:51，启动时间15:39:38：正式VA和旧probe的profile/注册hive、两个cleanup任务及各自worker/request/script/pending均不存在；正式服务1060、主MSI/carrier1605、Code native3 |
 | 新包部署状态 | 6015真实卸载的profile延期重试在用户重启后完成，正式任务及操作stage已自清理；代理全程只读、未启动任务或补删profile。不能外推为不重启即可即时删除 |
 | 数据保护结果 | E77重启后index/blob SHA256与E75卸载前及E76卸载后完全一致，2个workspace、sequence18、epoch/init ID保留，Data/index/blob ACL也未变 |
-| 当前验收结论 | REM-11的6014/6015外层清理及REM-06的6015重启后profile清理在P-XU范围PASS；REM-02与整环境矩阵仍PARTIAL。历史事务/旧PE和测试骨架未清，不宣称整机零残留；28 PASS、26 PARTIAL、0当前FAIL、1 BLOCKED、1 N/A |
+| 多用户测试结果 | E82：2026-11-29用户确认此前安排的同机A/B安装、卸载互不影响测试通过，INST-04/REM-01记人工PASS；测试在另一台机器执行，本轮无该机原始快照/日志或最终包版本，不覆盖本地环境现状 |
+| 当前验收结论 | INST-04/REM-01增加E82人工PASS；原REM-11及REM-06的P-XU结果保留，REM-02与整环境矩阵仍PARTIAL。缓存回收、OTS/权限负向测试和跨用户升级不因此通过；30 PASS、26 PARTIAL、66 NOT RUN、0当前FAIL、1 BLOCKED、1 N/A |
 
 `6003`、`6004`、`6005`、`6006`、`6008`、`6009` 都是合入 main 后的**本地 E2E 测试构建**，使用
 `ProtectedStorage.LocalLifecycle.exe` 和本地测试 bundle，不是正式 carrier MSI 部署。
@@ -259,7 +265,7 @@ SID 等本机身份信息保留在受控本地证据中，公开文档用 A/B �
 | INST-01 / P0 | A 的真实 per-user 首次预配；carrier 为 A 的 USERUNMANAGED/context 2，服务为对应 VA，不是 SYSTEM/管理员 owner | PASS | E59/P-XU/6010，Windows11 Enterprise26300/x64。用户报告完成首次Setup；原生MSI API独立确认carrier ProductCode及A/context2，实际Bootstrap/Runtime primary SID均为对应VA且Session0，正式CLI可读，signed Setup inspect Ready/native0。沿用E58残留profile，不宣称新profile首次创建或OTS |
 | INST-02 / P0 | 标准用户 B 在 Setup UAC 输入另一管理员凭据；业务 owner 全程仍是 B | NOT RUN | P；真实交互 OTS，不用 Session 0 合成 token 代替 |
 | INST-03 / P0 | 在**首次 Setup UI**取消/无法授权；受影响功能明确阻断、旧源保留、其他模块仍可用 | NOT RUN | P；本次开发 PowerShell 提权取消不等于本项已通过 |
-| INST-04 / P0 | A/B 同版本分别预配；同产品包、不同注册/VA/服务/Data，互不覆盖，无 MST | NOT RUN | P；需要真实 A/B 登录 |
+| INST-04 / P0 | A/B 同版本分别预配；同产品包、不同注册/VA/服务/Data，互不覆盖，无 MST | PASS | E82：用户2026-11-29确认此前提供的多用户测试通过，按该同机A/B UserSetup场景记录独立安装/预配互不影响的人工结果。另一测试机原始快照/日志及实际版本未提供，不冒充代理独立采证或所有环境通过 |
 | INST-05 / P0 | 已预配的普通用户正常使用；不重复预配、不反复请求服务授权 | NOT RUN | P；数据/应用启动 UAC 单独计数 |
 | INST-06 / P1 | 首次设置部分失败后 retry；识别自有 partial state，不删 established/peer 实例 | NOT RUN | P；先保留操作日志，未知结果先 inspect |
 | INST-07 / P0 | PowerToys 已提升时仍取得正确 owner 的普通 Editor/维护/执行上下文；不借用其他用户 shell | NOT RUN | L64：部署前置已满足；正式两种 scope 另记 |
@@ -373,7 +379,7 @@ E71手工删除证明当前profile可删，不代表这些产品流程已实现�
 
 | ID / 优先级 | 操作与通过标准 | 当前状态 | 前置 / 注意事项 |
 |---|---|---|---|
-| REM-01 / P0 | 正常卸载 B；B 的注册/服务按 scope 移除，A 的服务/版本/数据不变 | NOT RUN | B02；两个真实交互 owner |
+| REM-01 / P0 | 正常卸载 B；B 的注册/服务按 scope 移除，A 的服务/版本/数据不变 | PASS | E82：用户2026-11-29确认此前A/B安装/卸载互不影响测试通过，按已提供的双向per-user测试方案记人工PASS；未取得目标机逐项快照，不新增虚构PID/hash，亦不外推机器级全owner卸载、升级或失败回滚 |
 | REM-02 / P0 | KeepData 卸载重装；原集合、epoch/初始化状态恢复，不从旧明文覆盖或重置为空 | PARTIAL | E75用户6015重装后日志为reattach-preserving-initialization，原2个workspace ID及epoch/init ID保留且新提交seq16–18存在。已补静态恢复/身份/ACL证据，但未观察重装后的完整UI读写及legacy不重导场景，不把静态检查扩充成整项PASS |
 | REM-03 / P2 | 显式 PurgeData 仅删授权 owner 的业务数据并记录 import suppression | NOT RUN | B02；破坏性，只用可丢弃数据；不删真实用户账号/profile |
 | REM-04 / P0 | 正常机器版卸载实际触发全 owner 清理；新 report 覆盖 A/B，默认 KeepData | NOT RUN | B02；检查新 operation/time，不能拿旧 report 或退出 0 代表零残留 |
@@ -398,7 +404,7 @@ E71手工删除证明当前profile可删，不代表这些产品流程已实现�
 
 | 正式矩阵 | 当前状态 | 版本/OS/账号证据 |
 |---|---|---|
-| P-XU | PARTIAL | E59首装/E60升级及人工业务结果保留；E68/E76关闭REM-11，E77关闭6015重启后profile清理REM-06。E75只补静态重装恢复；其余业务/授权/异常组合仍待补，不关闭整环境矩阵 |
+| P-XU | PARTIAL | E59首装/E60升级及人工业务结果保留；E68/E76关闭REM-11，E77关闭6015重启后profile清理REM-06。E82补per-user多用户隔离人工结果，但本轮未确认目标机架构/版本，不作为新的完整x64矩阵证明。E75静态重装以外的业务/授权/异常组合仍待补 |
 | P-XM | NOT RUN | 同上 |
 | P-AU | NOT RUN | 同上；必须 ARM64 实际执行 |
 | P-AM | NOT RUN | 同上；必须 ARM64 实际执行 |
@@ -418,7 +424,7 @@ E71手工删除证明当前profile可删，不代表这些产品流程已实现�
 | 工作包 | 一次准备后串起来执行的主要场景 | 主要对应要求 | 当前缺口和环境 |
 |---|---|---|---|
 | A 日常业务回归 | 创建/Capture→编辑保存→重开→GUI/CLI启动→复用/重捕获；区分历史自动合并与真正CAS冲突，再测取消/结果字段 | LOCAL-03；DATA-09～13、15～16；CLI-01/02/05/06；UX；PERF | E56撤回显式Import/Export，不再用其搭建产品验收场景。补历史合并、真实冲突、R07、未保存/重捕获后Save及取消等缺口；不要重复已通过案例 |
-| B 权限边界与A/B隔离 | 普通/High前端×普通/提升目标的关键组合；同账号后补OTS；复用不匹配窗口、授权取消；同一批Data/Code/client身份探针再覆盖A/B隔离 | DATA-14；CLI-03/04/07；INST-07/08；ACL；SEC-01～05；ENV-02 | E55已有同owner普通/High入口人工通过，普通owner拒写/caller拒绝另有证据；仍缺管理员文件权限、OTS、第二账号/VA及负向身份分支，需相应授权和真实登录环境。Debug能测机制，但不关闭正式安装注册条件 |
+| B 权限边界与A/B隔离 | 普通/High前端×普通/提升目标的关键组合；同账号后补OTS；复用不匹配窗口、授权取消；同一批Data/Code/client身份探针再覆盖A/B隔离 | DATA-14；CLI-03/04/07；INST-07/08；ACL；SEC-01～05；ENV-02 | E55已有同owner普通/High入口人工通过，E82补同机A/B安装卸载互不影响；管理员文件权限、OTS、直接跨VA访问及负向身份分支仍需分别验证，不能由多用户正常流程通过代替完整ACL/SEC矩阵 |
 | C 数据迁移与恢复 | 在可还原基线中做首次迁移、坏源、合法空集合、不再导入、清理失败、CAS/提交中断、操作结果查询、blob回收及服务/系统重启 | DATA-01～09、15、18；BLOB；CLEAN；LIFE-01及相关恢复子条件 | 主要剩余数据风险；需专用账号或隔离VM。E53首次迁移/匹配源清理及E55人工重开确认已闭合DATA-01；空集合/旧文件和CAS已有部分证据，故障边界仍待覆盖。不能在当前store手删index冒充首次初始化 |
 | D 安装升级卸载旅程 | 按安装scope执行：首次安装/预配→第二用户→A先升级/B留旧版→B升级→repair→单用户卸载/KeepData重装→机器级清理；每阶段检查注册、VA、Code、数据和peer状态 | LOCAL-01/02/04；INST-01～06；UPD；REM；LIFE-01 | 条目最多，但不是每条做一次全新安装。32个正式安装/升级/卸载条件需当前正式包和配对旧版；本地helper只能补L64机制。特别保留UPD-15旧卸载hook检查 |
 | E 生产信任与最终产物 | 围绕同一发布候选和受控签名fixture执行有效/非法catalog、身份、timestamp、吊销/离线、生产配置及原始MSI字节检查 | SEC-06～11；BUILD-02/04及相关生产构建；REL-02的证据组成部分 | 需要生产verifier路径和适用产物；Debug/local signer、mock或旧包不能代替 |
@@ -2799,6 +2805,45 @@ source-replacement-red.log、source-replacement-green.log、setup-final-build.lo
 comparison-tests.log、owner-snapshot-final.json、private6016-queue.json、
 private6016-verified.json。用户快照只留本机，不提交仓库。
 
+### E82：2026-11-29，用户确认多用户安装/卸载隔离测试通过
+
+本轮用户原文：
+
+> Now the multi-user test has been passed, please update the test matrix record.
+
+结合E81提供的[同机多用户测试方案](Multiuser-Install-Uninstall-Test.md)及后续便携
+测试包，这里将“multi-user test”按此前讨论的A/B独立UserSetup安装、卸载互不影响
+场景记录为**用户确认的人工PASS**，不是重新运行测试或代理直接检查远端机器。
+用户11-17已说明测试在另一台机器进行；本轮没有提供新的JSON快照、安装日志、
+最终包版本、目标机OS/架构或确切账户SID，不使用原开发机身份/6015数据代填，
+也不把此前计划的6016版本当作实际已验证版本。
+
+| 要求 | 之前 | 本次 | 记录范围 |
+|---|---|---|---|
+| INST-04 / P0 | NOT RUN | PASS | 已安排的同包A/B独立安装/预配，不互相覆盖 |
+| REM-01 / P0 | NOT RUN | PASS | 按已提供的双向per-user卸载方案，移除一个账户的安装不影响另一个 |
+
+域/Entra账户A加本地账户B是此前提供的测试配置；此处关联该方案，不额外编造
+具体用户名、权限组、UAC凭据或逐次原生结果。11-17提出的问题如何在目标机解决，
+本轮也没有新增说明；不能假定本地仓库或测试脚本发生了未同步的修复。
+
+这次接受用户对测试整体通过的确认，关闭上述两个直接对应的验收要求。
+可选的PeerOwnerSid探测、OTS凭据分支、完整ACL/跨VA负向访问、跨用户不同版本
+升级、失败/未知事务恢复和新增缓存回收自清理，不能由一句多用户通过推导为
+逐项已验证。INST-02、UPD-02/03、REM-04/07及ACL/SEC状态保持原值。
+REM-02/DATA-07的完整业务级恢复和legacy不重导要求仍保持PARTIAL；
+原REM-06/11的已有PASS证据保留，不捏造本轮的profile任务执行记录。
+各OS/架构和安装scope的整环境矩阵不整体提升为PASS。
+
+统计变化：PASS 28→30，NOT RUN 68→66，PARTIAL 26及其他状态不变，
+合计仍126个历史ID/125个有效要求。两项都是P0，因此P0 PASS 8→10、
+NOT RUN 17→15，总数45不变。安装生命周期分类PASS 4→6，未关闭32→30。
+
+证据来源是本会话2026-11-29的用户确认，日期为报告日期，不臆造实际执行时刻。
+未收到的新机器日志应在以后提供时再补充版本/环境与原始证据定位；
+当前人工结果不冒充本地已有文件或CI报告。本轮仅更新本台账，没有修改代码、
+操作任何账户/安装/数据、commit/push或queue构建。
+
 ### 本次证据
 
 本地证据根目录：
@@ -2812,6 +2857,7 @@ private6016-verified.json。用户快照只留本机，不提交仓库。
 
 | 编号 | 原始证据 / 定位 | 能证明什么 |
 |---|---|---|
+| E82 | 本会话2026-11-29用户原文：“Now the multi-user test has been passed, please update the test matrix record.”；测试范围关联E81及Multiuser-Install-Uninstall-Test.md | 用户确认A/B独立安装/卸载互不影响，INST-04/REM-01记人工PASS；不是代理新采集的目标机日志、版本/架构证明或所有权限/缓存场景通过 |
 | E01 | `oct28-integration-e2e-build-4.log` | 6003 全包构建；本地 pinned CMS 正常/篡改/其他 signer 检查 |
 | E02 | `oct28-integration-results\oct28-integration-native.trx` | 188 项原生 Workspaces 默认单测，无失败/跳过；不含 opt-in live tests |
 | E03 | `oct28-integration-results` 中 total=48 的托管 MSTest `.trx` | 48 项 managed 测试，UTC 2026-10-28 03:58 完成 |
