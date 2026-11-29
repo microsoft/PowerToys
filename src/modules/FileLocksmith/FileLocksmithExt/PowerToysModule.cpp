@@ -86,8 +86,12 @@ public:
             PowerToysSettings::PowerToyValues values =
                 PowerToysSettings::PowerToyValues::from_json_string(config, get_key());
 
-            m_confirm_only_for_others = values.get_bool_value(L"bool_confirm_only_for_others").value_or(false);
-            toggle_extended_only(values.get_bool_value(L"bool_show_extended_menu").value());
+            // Read both values first: value() throws if bool_show_extended_menu is missing or not a bool.
+            const bool extended_only = values.get_bool_value(L"bool_show_extended_menu").value();
+            const bool confirm_only_for_others = values.get_bool_value(L"bool_confirm_only_for_others").value_or(false);
+
+            m_extended_only = extended_only;
+            m_confirm_only_for_others = confirm_only_for_others;
             save_settings();
         }
         catch (std::exception& e)
