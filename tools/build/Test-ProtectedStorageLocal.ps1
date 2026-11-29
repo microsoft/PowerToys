@@ -115,7 +115,7 @@ if (!$SkipBuild -and $Action -in @('Test', 'Build')) {
             RunMSBuild (Join-Path $testProjects "Native\$project.vcxproj") "/p:ProtectedStorageVersion=$Version" $Platform $Configuration
         }
         if ($Action -eq 'Test') { Clear-LocalTest }
-        RunMSBuild (Join-Path $repo 'src\modules\Workspaces\WorkspacesEditor\WorkspacesEditor.csproj') `
+        RunMSBuild (Join-Path $repo 'src\modules\Workspaces\WorkspacesEditor.WinUI\WorkspacesEditor.WinUI.csproj') `
             "/t:Publish /p:Version=$Version /p:PublishDir=$ui\" $Platform $Configuration
         RunMSBuild (Join-Path $testProjects 'Smoke\LocalSmoke.csproj') "/t:Restore /p:Version=$Version" $Platform $Configuration
         RunMSBuild (Join-Path $testProjects 'Smoke\LocalSmoke.csproj') "/t:Publish /p:Version=$Version /p:PublishDir=$ui\" $Platform $Configuration

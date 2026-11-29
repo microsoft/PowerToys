@@ -28,12 +28,15 @@ namespace WorkspacesEditor.Views
         {
             this.InitializeComponent();
 
-            this.KeyDown += (s, e) =>
+            this.KeyDown += async (s, e) =>
             {
                 if (e.Key == Windows.System.VirtualKey.Escape)
                 {
-                    ViewModel?.SwitchToMainView();
                     e.Handled = true;
+                    if (ViewModel != null)
+                    {
+                        await ViewModel.SwitchToMainView();
+                    }
                 }
             };
         }
@@ -72,9 +75,9 @@ namespace WorkspacesEditor.Views
             EditNameTextBox.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
         }
 
-        private void SaveButtonClicked(object sender, RoutedEventArgs e)
+        private async void SaveButtonClicked(object sender, RoutedEventArgs e)
         {
-            ViewModel.SaveOrAddProject(EditedProject);
+            await ViewModel.SaveOrAddProject(EditedProject);
         }
 
         private void DeleteButtonClicked(object sender, RoutedEventArgs e)
@@ -105,7 +108,7 @@ namespace WorkspacesEditor.Views
             var result = await dialog.ShowAsync();
             if (result == ContentDialogResult.Primary)
             {
-                ViewModel.DeleteProjectById(project.Id);
+                await ViewModel.DeleteProjectById(project.Id);
             }
         }
 

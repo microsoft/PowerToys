@@ -24,7 +24,7 @@ steps:
       $ErrorActionPreference = 'Stop'
       . .\installer\PowerToysProtectedStorage\ReleaseTools.ps1
       $bin = Join-Path '$(Build.SourcesDirectory)' '$(BuildPlatform)\$(BuildConfiguration)'
-      $editor = Join-Path $bin 'PowerToys.WorkspacesEditor.exe'
+      $editor = Join-Path $bin 'WinUI3Apps\PowerToys.WorkspacesEditor.exe'
       Assert-ReleaseSignature -Path $editor -TrustVerifierPath '$(ProtectedStorageTrustVerifierPath)'
       $version = (Get-CarrierVersion '${{ parameters.versionNumber }}').PE
       if ([Diagnostics.FileVersionInfo]::GetVersionInfo($editor).FileVersion -ne $version) {
@@ -154,7 +154,7 @@ steps:
       . .\installer\PowerToysProtectedStorage\ReleaseTools.ps1
       $bin = Join-Path '$(Build.SourcesDirectory)' '$(BuildPlatform)\$(BuildConfiguration)'
       $paths = @(
-        (Join-Path $bin 'PowerToys.WorkspacesEditor.exe'),
+        (Join-Path $bin 'WinUI3Apps\PowerToys.WorkspacesEditor.exe'),
         (Join-Path $bin 'PowerToys.WorkspacesLauncher.exe')
       )
       $package = Join-Path '$(Build.SourcesDirectory)' 'artifacts\ProtectedStorage\$(BuildPlatform)\$(BuildConfiguration)\Package'

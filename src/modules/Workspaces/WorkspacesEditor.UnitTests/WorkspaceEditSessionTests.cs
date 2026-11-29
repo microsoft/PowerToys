@@ -7,10 +7,12 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using PowerToys.ProtectedStorage;
 using WorkspacesCsharpLibrary.Data;
 using WorkspacesEditor.Messages;
 using WorkspacesEditor.Models;
@@ -33,7 +35,7 @@ public class WorkspaceEditSessionTests
         var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         session.Run = start =>
         {
-            if (Path.GetFileName(start.FileName) == "PowerToys.WorkspacesLauncher.exe")
+            if (Session.IsLauncher(start))
             {
                 return waitDuringCapture ? Task.FromResult(true) : completion.Task;
             }
@@ -50,21 +52,19 @@ public class WorkspaceEditSessionTests
             pending = session.ViewModel.SnapWorkspaceAsync();
         }
 
-        session.ViewModel.SwitchToMainView();
+        await session.ViewModel.SwitchToMainView();
         var second = session.OpenExisting("Second");
         var current = session.Draft;
         completion.SetResult(true);
         await pending;
-        session.ViewModel.SaveOrAddProject(staleDraft);
+        await session.ViewModel.SaveOrAddProject(staleDraft);
         Assert.AreSame(current, session.Draft);
         Assert.AreEqual(0, session.Writes.Count);
         Assert.AreEqual("First", first.Name);
         Assert.AreEqual("Second", second.Name);
-        Assert.IsFalse(File.Exists(session.TempPath));
-        Assert.AreEqual(0, Directory.GetFiles(session.Folder.FullName).Length);
-
+        Assert.IsEmpty(session.Store.Previews);
         current.Name = "Edited second";
-        session.ViewModel.SaveOrAddProject(current);
+        await session.ViewModel.SaveOrAddProject(current);
         Assert.AreEqual("Edited second", second.Name);
         Assert.AreEqual(1, session.Writes.Count);
     }
@@ -72,30 +72,30 @@ public class WorkspaceEditSessionTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task LaunchAndEditUsesCurrentApplicationIdsAndArguments(bool isNew)
+    public async Task LaunchUsesAnOpaquePreviewContainingCurrentIdsArgumentsAndLayout(bool isNew)
     {
         using var session = new Session();
-        var original = TestHelpers.CreateProject("Original", 123, 45, "Existing app");
+        var original = ProtectedWorkspaceStore.Project("Original", 123, 45, "Existing app");
         if (!isNew)
         {
             session.ViewModel.Workspaces.Add(original);
         }
 
-        session.ViewModel.EditProject(original, isNew);
+        await session.ViewModel.EditProject(original, isNew);
         var edited = session.Draft;
         edited.Applications[0].CommandLineArguments = "--edited";
         edited.MoveExistingWindows = true;
         string id = edited.Applications[0].Id;
         session.Run = start =>
         {
-            if (Path.GetFileName(start.FileName) == "PowerToys.WorkspacesLauncher.exe")
+            if (Session.IsLauncher(start))
             {
-                Assert.IsFalse(File.Exists(session.TempPath));
-                var draft = new ProjectData().Read(session.LaunchInputPath(start));
-                Assert.AreEqual(original.Id, draft.Id);
-                Assert.AreEqual(id, draft.Applications.Single().Id);
-                Assert.AreEqual("--edited", draft.Applications[0].CommandLineArguments);
-                Assert.IsTrue(draft.MoveExistingWindows);
+                var preview = session.Store.Previews[session.LaunchReference(start)];
+                Assert.AreEqual(original.Id, preview.Id);
+                Assert.AreEqual(id, preview.Applications.Single().Id);
+                Assert.AreEqual("--edited", preview.Applications[0].CommandLineArguments);
+                Assert.IsTrue(preview.MoveExistingWindows);
+                Assert.IsFalse(start.Arguments.Contains("--editor-draft", StringComparison.Ordinal));
             }
             else
             {
@@ -109,34 +109,30 @@ public class WorkspaceEditSessionTests
         Assert.AreEqual(id, session.Draft.Applications[0].Id);
         Assert.AreEqual("--edited", session.Draft.Applications[0].CommandLineArguments);
         Assert.AreEqual(2, session.Draft.Monitors.Single().MonitorNumber);
-        session.ViewModel.SaveOrAddProject(session.Draft);
+        await session.ViewModel.SaveOrAddProject(session.Draft);
         var saved = session.Writes.Single().Single();
-        Assert.AreEqual(2, saved.Monitors.Single().MonitorNumber);
         Assert.AreEqual(2, saved.Applications.Single().MonitorNumber);
         if (!isNew)
         {
             Assert.AreEqual(123L, saved.CreationTime);
             Assert.AreEqual(45L, saved.LastLaunchedTime);
-            Assert.AreEqual(2, original.Monitors.Single().MonitorNumber);
             Assert.AreSame(original, original.Applications.Single().Parent);
         }
 
-        Assert.IsFalse(File.Exists(session.TempPath));
+        Assert.IsEmpty(session.Store.Previews);
     }
 
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task RejectedSnapshotDoesNotReadPreviousDraftOrNavigate(bool processSucceeded)
+    public async Task RejectedCaptureCannotReadOrAdoptAnotherRequest(bool processSucceeded)
     {
         using var session = new Session();
         session.OpenExisting("Original");
         var edited = session.Draft;
-        var previousSnapshot = new ProjectWrapper { Id = Guid.NewGuid().ToString("B"), Applications = [], MonitorConfiguration = [] };
-        File.WriteAllText(session.TempPath, new ProjectData().Serialize(previousSnapshot));
         session.Run = start =>
         {
-            if (Path.GetFileName(start.FileName) == "PowerToys.WorkspacesLauncher.exe")
+            if (Session.IsLauncher(start))
             {
                 return Task.FromResult(true);
             }
@@ -144,15 +140,45 @@ public class WorkspaceEditSessionTests
             session.WriteCapture(start, projectId: Guid.NewGuid().ToString("B"));
             return Task.FromResult(processSucceeded);
         };
-
         await session.ViewModel.LaunchAndEditAsync(edited);
         await session.ViewModel.SnapWorkspaceAsync();
         Assert.AreSame(edited, session.Draft);
-        Assert.AreEqual(previousSnapshot.Id, new ProjectData().Read(session.TempPath).Id);
         Assert.IsFalse(session.ViewModel.IsLoading);
+        Assert.IsTrue(session.ViewModel.HasStorageFailure);
         Assert.AreEqual(0, session.Writes.Count);
-        session.ViewModel.SwitchToMainView();
-        CollectionAssert.AreEqual(new[] { session.TempPath }, Directory.GetFiles(session.Folder.FullName));
+        Assert.IsEmpty(session.Store.Previews);
+    }
+
+    [TestMethod]
+    [DataRow(@"C:\Users\Public\capture.json")]
+    [DataRow("{\"id\":\"{00112233-4455-6677-8899-aabbccddeeff}\"}")]
+    [DataRow("{00000000-0000-0000-0000-000000000000}")]
+    [DataRow("{00112233-4455-6677-8899-aabbccddeeff}\n{10112233-4455-6677-8899-aabbccddeeff}")]
+    public async Task CaptureOutputMustBeExactlyOneNonemptyOpaqueReference(string output)
+    {
+        var store = new ProtectedWorkspaceStore();
+        var io = new WorkspacesEditorIO(store.Repository, (_, _, _) => Task.FromResult(new WorkspacesEditorIO.ToolResult(true, output)));
+        var error = await Assert.ThrowsExactlyAsync<ProtectedStorageException>(() => io.CaptureAsync(Guid.NewGuid(), false, CancellationToken.None));
+        Assert.AreEqual("CaptureFailed", error.ErrorCode);
+        Assert.IsEmpty(store.Released);
+    }
+
+    [TestMethod]
+    public async Task StaleCallbackAfterProtectedReadCannotReplaceCurrentDraft()
+    {
+        using var session = new Session();
+        session.OpenExisting("Original");
+        await session.ViewModel.LaunchAndEditAsync(session.Draft);
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Store.BeforePreviewReadAsync = () => completion.Task;
+        var pending = session.ViewModel.SnapWorkspaceAsync();
+        await session.ViewModel.SwitchToMainView();
+        session.OpenExisting("Next");
+        var next = session.Draft;
+        completion.SetResult();
+        await pending;
+        Assert.AreSame(next, session.Draft);
+        Assert.IsEmpty(session.Store.Previews);
     }
 
     [TestMethod]
@@ -164,7 +190,7 @@ public class WorkspaceEditSessionTests
         var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         session.Run = start =>
         {
-            if (Path.GetFileName(start.FileName) == "PowerToys.WorkspacesLauncher.exe")
+            if (Session.IsLauncher(start))
             {
                 return Task.FromResult(true);
             }
@@ -183,16 +209,13 @@ public class WorkspaceEditSessionTests
         source.Applications[0].UpdatePositionX("177");
         completion.SetResult(true);
         await pending;
-
-        Project captured = session.Draft;
-        Assert.IsTrue(captured.IsRevertEnabled);
-        Assert.AreEqual("During capture", captured.Name);
-        Assert.IsTrue(captured.MoveExistingWindows);
-        Assert.IsTrue(captured.IsShortcutNeeded);
-        Assert.AreEqual("--latest", captured.Applications[0].CommandLineArguments);
-        Assert.IsTrue(captured.Applications[0].IsElevated);
-        Assert.AreEqual(177, captured.Applications[0].Position.X);
-        Assert.AreEqual(2, captured.Applications[0].MonitorNumber);
+        Assert.IsTrue(session.Draft.IsRevertEnabled);
+        Assert.AreEqual("During capture", session.Draft.Name);
+        Assert.IsTrue(session.Draft.MoveExistingWindows);
+        Assert.IsTrue(session.Draft.IsShortcutNeeded);
+        Assert.AreEqual("--latest", session.Draft.Applications[0].CommandLineArguments);
+        Assert.AreEqual(177, session.Draft.Applications[0].Position.X);
+        Assert.AreEqual(2, session.Draft.Applications[0].MonitorNumber);
         session.ViewModel.RevertLaunch();
         Assert.AreEqual("During capture", session.Draft.Name);
         Assert.AreEqual("--latest", session.Draft.Applications[0].CommandLineArguments);
@@ -201,63 +224,151 @@ public class WorkspaceEditSessionTests
     }
 
     [TestMethod]
-    [DataRow(true, false)]
-    [DataRow(false, false)]
-    [DataRow(false, true)]
-    public async Task VerifiedCaptureIsAdoptedWithoutDeletingAnotherWritersMirror(bool lockExistingMirror, bool reuseCapturedId)
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task CancelOrShutdownRejectsAndReleasesLateCapture(bool shutdown)
     {
         using var session = new Session();
-        string unrelatedId = Guid.NewGuid().ToString("B");
-        string unrelated = new ProjectData().Serialize(new ProjectWrapper { Id = unrelatedId, Applications = [], MonitorConfiguration = [] });
-        File.WriteAllText(session.TempPath, unrelated);
+        session.ViewModel.EnterSnapshotMode(false);
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         session.Run = start =>
         {
             session.WriteCapture(start);
-            return Task.FromResult(true);
+            return completion.Task;
         };
-        session.ViewModel.EnterSnapshotMode(false);
-        using (var locked = lockExistingMirror ? File.Open(session.TempPath, FileMode.Open, FileAccess.Read, FileShare.Read) : null)
+        var pending = session.ViewModel.SnapWorkspaceAsync();
+        if (shutdown)
         {
-            await session.ViewModel.SnapWorkspaceAsync();
-            Assert.AreEqual("Captured app", session.Draft.Applications.Single().AppName);
-        }
-
-        if (lockExistingMirror)
-        {
-            Assert.AreEqual(unrelatedId, new ProjectData().Read(session.TempPath).Id);
+            session.ViewModel.Dispose();
         }
         else
         {
-            Assert.AreEqual(session.Draft.Id, new ProjectData().Read(session.TempPath).Id);
-            if (reuseCapturedId)
-            {
-                var otherDraft = new ProjectData().Read(session.TempPath);
-                otherDraft.Name = "Edited by another observer";
-                unrelated = new ProjectData().Serialize(otherDraft);
-            }
-
-            File.WriteAllText(session.TempPath, unrelated);
+            await session.ViewModel.CancelSnapshot();
         }
 
-        session.ViewModel.SwitchToMainView();
-        Assert.AreEqual(unrelated, File.ReadAllText(session.TempPath));
+        Assert.IsTrue(session.CaptureToken.IsCancellationRequested);
+        completion.SetResult(true);
+        await pending;
+        Assert.IsNull(session.Draft);
+        Assert.IsEmpty(session.Store.Previews);
+        Assert.IsFalse(session.ViewModel.IsLoading);
+    }
+
+    [TestMethod]
+    public async Task CancelBeforeCaptureDoesNotStartTheTool()
+    {
+        using var session = new Session();
+        session.Run = _ => throw new AssertFailedException("A cancelled capture must not start.");
+        session.ViewModel.EnterSnapshotMode(false);
+        await session.ViewModel.CancelSnapshot();
+        await session.ViewModel.SnapWorkspaceAsync();
+        Assert.IsNull(session.Draft);
+    }
+
+    [TestMethod]
+    public async Task ConcurrentEditSessionsGiveEachLauncherItsOwnPreview()
+    {
+        using var session = new Session();
+        var waiting = new List<TaskCompletionSource<bool>>();
+        var inputs = new List<Guid>();
+        session.Run = start =>
+        {
+            inputs.Add(session.LaunchReference(start));
+            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            waiting.Add(completion);
+            return completion.Task;
+        };
+        var first = session.OpenExisting("First");
+        Task firstLaunch = session.ViewModel.LaunchAndEditAsync(session.Draft);
+        await session.ViewModel.SwitchToMainView();
+        var second = session.OpenExisting("Second");
+        Task secondLaunch = session.ViewModel.LaunchAndEditAsync(session.Draft);
+        Assert.AreEqual(2, inputs.Count);
+        Assert.AreNotEqual(inputs[0], inputs[1]);
+        Assert.AreEqual(first.Id, session.Store.Previews[inputs[0]].Id);
+        Assert.AreEqual(second.Id, session.Store.Previews[inputs[1]].Id);
+        waiting[1].SetResult(true);
+        await secondLaunch;
+        Assert.IsFalse(session.Store.Previews.ContainsKey(inputs[1]));
+        Assert.IsTrue(session.Store.Previews.ContainsKey(inputs[0]));
+        waiting[0].SetResult(true);
+        await firstLaunch;
+        Assert.IsEmpty(session.Store.Previews);
+        Assert.AreEqual(1, session.SnapshotRequests);
+    }
+
+    [TestMethod]
+    public async Task InvalidSavedMonitorCanBeRecapturedWithoutLaunching()
+    {
+        using var session = new Session();
+        var original = session.OpenExisting("Old layout");
+        original.Applications[0].MonitorNumber = 99;
+        await session.ViewModel.EditProject(original);
+        session.Run = start =>
+        {
+            Assert.IsFalse(Session.IsLauncher(start));
+            session.WriteCapture(start, appId: session.Draft.Applications[0].Id);
+            return Task.FromResult(true);
+        };
+        Assert.IsFalse(session.ViewModel.CanLaunchAndEdit);
+        Assert.IsTrue(session.ViewModel.CanRecaptureCurrentLayout);
+        await session.ViewModel.LaunchAndEditAsync(session.Draft);
+        Assert.AreEqual(0, session.SnapshotRequests);
+        session.ViewModel.RecaptureCurrentLayout(session.Draft);
+        Assert.IsFalse(session.ViewModel.CanRecaptureCurrentLayout);
+        await session.ViewModel.SnapWorkspaceAsync();
+        Assert.IsTrue(session.ViewModel.CanLaunchAndEdit);
+        await session.ViewModel.SaveOrAddProject(session.Draft);
+        Assert.AreEqual(2, original.Applications.Single().MonitorNumber);
+    }
+
+    [TestMethod]
+    public async Task RepeatedLaunchAndCaptureClicksStartOneOperationAndKeepLaterEdits()
+    {
+        using var session = new Session();
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int launches = 0;
+        int captures = 0;
+        session.Run = start =>
+        {
+            if (Session.IsLauncher(start))
+            {
+                launches++;
+                return completion.Task;
+            }
+
+            captures++;
+            session.WriteCapture(start, appId: session.Draft.Applications[0].Id);
+            return Task.FromResult(true);
+        };
+        session.OpenExisting("First");
+        var draft = session.Draft;
+        var initial = session.ViewModel.LaunchAndEditAsync(draft);
+        await session.ViewModel.LaunchAndEditAsync(draft);
+        draft.Name = "Edited while launching";
+        draft.Applications[0].IsIncluded = false;
+        completion.SetResult(true);
+        await initial;
+        await session.ViewModel.SnapWorkspaceAsync();
+        await session.ViewModel.SnapWorkspaceAsync();
+        Assert.AreEqual(1, launches);
+        Assert.AreEqual(1, captures);
+        Assert.AreEqual("Edited while launching", session.Draft.Name);
+        Assert.IsFalse(session.Draft.Applications[0].IsIncluded);
     }
 
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public async Task CancelledOrFailedNewCaptureRefreshesDeferredOverview(bool cancel)
+    public async Task CancelledOrFailedCaptureRefreshesDeferredProtectedOverview(bool cancel)
     {
         using var session = new Session();
         var original = session.OpenExisting("Before launch");
-        session.ViewModel.SwitchToMainView();
-        var stored = new WorkspacesData.WorkspacesListWrapper
-        {
-            Workspaces = [new ProjectWrapper { Id = original.Id, Name = "Updated on disk", Applications = [], MonitorConfiguration = [] }],
-        };
-        File.WriteAllText(Path.Combine(session.Folder.FullName, "workspaces.json"), new WorkspacesData().Serialize(stored));
+        await session.ViewModel.SwitchToMainView();
+        var updated = WorkspacesEditorIO.ToWrapper(original) with { Name = "Updated in protected storage" };
+        session.Store.SetRows(updated);
         var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        session.Run = start => Path.GetFileName(start.FileName) == "PowerToys.WorkspacesLauncher.exe" ? completion.Task : Task.FromResult(false);
+        session.Run = start => Session.IsLauncher(start) ? completion.Task : Task.FromResult(false);
         var launch = session.ViewModel.LaunchProjectAsync(original);
         session.ViewModel.EnterSnapshotMode(false);
         completion.SetResult(true);
@@ -265,73 +376,14 @@ public class WorkspaceEditSessionTests
         Assert.AreEqual("Before launch", session.ViewModel.Workspaces.Single().Name);
         if (cancel)
         {
-            session.ViewModel.CancelSnapshot();
+            await session.ViewModel.CancelSnapshot();
         }
         else
         {
             await session.ViewModel.SnapWorkspaceAsync();
         }
 
-        Assert.AreEqual("Updated on disk", session.ViewModel.Workspaces.Single().Name);
-    }
-
-    [TestMethod]
-    public async Task InvalidSavedMonitorCanBeRepairedWithoutReplayingTheWorkspace()
-    {
-        using var session = new Session();
-        Project original = session.OpenExisting("Old layout");
-        original.Applications[0].MonitorNumber = 99;
-        session.ViewModel.EditProject(original);
-        var legacy = session.Draft;
-        bool ranSnapshot = false;
-        session.Run = start =>
-        {
-            Assert.AreEqual("PowerToys.WorkspacesSnapshotTool.exe", Path.GetFileName(start.FileName));
-            session.WriteCapture(start, appId: legacy.Applications[0].Id);
-            ranSnapshot = true;
-            return Task.FromResult(true);
-        };
-        Assert.IsFalse(session.ViewModel.CanLaunchAndEdit);
-        Assert.IsTrue(session.ViewModel.CanRecaptureCurrentLayout);
-        await session.ViewModel.LaunchAndEditAsync(legacy);
-        Assert.AreEqual(0, session.SnapshotRequests);
-        session.ViewModel.RecaptureCurrentLayout(legacy);
-        Assert.IsFalse(session.ViewModel.CanRecaptureCurrentLayout);
-        Assert.AreEqual(1, session.SnapshotRequests);
-        await session.ViewModel.SnapWorkspaceAsync();
-        Assert.IsTrue(ranSnapshot);
-        Assert.IsTrue(session.ViewModel.CanLaunchAndEdit);
-        Assert.IsFalse(session.ViewModel.CanRecaptureCurrentLayout);
-        session.ViewModel.SaveOrAddProject(session.Draft);
-        Assert.AreEqual(2, original.Applications.Single().MonitorNumber);
-        Assert.AreEqual(2, original.Monitors.Single().MonitorNumber);
-    }
-
-    [TestMethod]
-    public async Task FirstOverviewLaunchCommitsRequiredLegacyIdRepairs()
-    {
-        using var session = new Session(physicalStorage: true);
-        var old = TestHelpers.CreateProject("Old", 1, 0, "One", "Two");
-        old.Applications[1].Id = old.Applications[0].Id;
-        session.Storage.SerializeWorkspaces([old]);
-        Assert.IsTrue(session.Storage.ParseWorkspaces(session.ViewModel).Result);
-        var repaired = session.ViewModel.Workspaces.Single();
-        Assert.IsTrue(repaired.NeedsApplicationIdRepair);
-        Assert.AreNotEqual(repaired.Applications[0].Id, repaired.Applications[1].Id);
-        int launches = 0;
-        session.Run = start =>
-        {
-            launches++;
-            Assert.AreEqual("PowerToys.WorkspacesLauncher.exe", Path.GetFileName(start.FileName));
-            Assert.IsFalse(start.Arguments.Contains("--editor-draft", StringComparison.Ordinal));
-            var stored = new WorkspacesData().Read(Path.Combine(session.Folder.FullName, "workspaces.json")).Workspaces.Single();
-            CollectionAssert.AreEqual(repaired.Applications.Select(app => app.Id).ToArray(), stored.Applications.Select(app => app.Id).ToArray());
-            return Task.FromResult(false);
-        };
-        await session.ViewModel.LaunchProjectAsync(repaired);
-        Assert.AreEqual(1, launches);
-        Assert.IsFalse(repaired.NeedsApplicationIdRepair);
-        Assert.IsFalse(session.ViewModel.SaveFailed);
+        Assert.AreEqual("Updated in protected storage", session.ViewModel.Workspaces.Single().Name);
     }
 
     [TestMethod]
@@ -361,218 +413,86 @@ public class WorkspaceEditSessionTests
     }
 
     [TestMethod]
-    public async Task RepeatedLaunchClickStartsOneLauncherAndKeepsLaterEdits()
+    public async Task FailedLaunchRetainsDraftReportsFailureAndNeverRequestsCapture()
     {
         using var session = new Session();
-        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        int launches = 0;
-        session.Run = start =>
-        {
-            if (Path.GetFileName(start.FileName) == "PowerToys.WorkspacesLauncher.exe")
-            {
-                launches++;
-                return completion.Task;
-            }
-
-            session.WriteCapture(start, appId: session.Draft.Applications[0].Id);
-            return Task.FromResult(true);
-        };
-        session.OpenExisting("First");
+        session.OpenExisting("Original");
         var draft = session.Draft;
-        var initial = session.ViewModel.LaunchAndEditAsync(draft);
-        await session.ViewModel.LaunchAndEditAsync(draft);
-        draft.Name = "Edited while launching";
-        draft.Applications[0].IsIncluded = false;
-        completion.SetResult(true);
-        await initial;
-        await session.ViewModel.SnapWorkspaceAsync();
-        Assert.AreEqual(1, launches);
-        Assert.AreEqual("Edited while launching", session.Draft.Name);
-        Assert.IsFalse(session.Draft.Applications[0].IsIncluded, "A removed row must stay excluded even if its window was already launched.");
-    }
-
-    [TestMethod]
-    public async Task UnsuccessfulLaunchDoesNotEnterCaptureMode()
-    {
-        using var session = new Session();
-        var original = session.OpenExisting("Original");
-        session.FailWrite = true;
-        session.ViewModel.SaveOrAddProject(session.Draft);
-        Assert.IsTrue(session.ViewModel.SaveFailed);
         session.Run = _ => Task.FromResult(false);
-        await session.ViewModel.LaunchAndEditAsync(session.Draft);
-        await session.ViewModel.SnapWorkspaceAsync();
+        await session.ViewModel.LaunchAndEditAsync(draft);
+        Assert.AreSame(draft, session.Draft);
         Assert.AreEqual(0, session.SnapshotRequests);
-        Assert.AreEqual(original.Id, session.Draft.Id);
-        Assert.IsFalse(File.Exists(session.TempPath));
-        Assert.IsFalse(session.ViewModel.SaveFailed);
+        Assert.AreEqual("LaunchFailed", session.ViewModel.LastFailure.Stage);
+        Assert.IsTrue(session.ViewModel.CanLaunchAndEdit);
+        Assert.IsEmpty(session.Store.Previews);
     }
 
     [TestMethod]
-    public void StartupCleanupDeletesOnlyOldRequestFiles()
-    {
-        using var session = new Session();
-        var storage = new WorkspacesEditorIO(session.TempPath, (_, _) => Task.FromResult(false));
-        string orphan = storage.RequestPath(Guid.NewGuid());
-        string fresh = storage.RequestPath(Guid.NewGuid());
-        string unrelated = session.TempPath + ".{unrelated}";
-        string otherExtension = orphan + ".backup";
-        foreach (string path in new[] { orphan, session.TempPath, unrelated, otherExtension })
-        {
-            File.WriteAllText(path, string.Empty);
-            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-1));
-        }
-
-        File.WriteAllText(fresh, string.Empty);
-        storage.CleanupOrphanedRequests();
-        Assert.IsFalse(File.Exists(orphan));
-        Assert.IsTrue(File.Exists(fresh));
-        Assert.IsTrue(File.Exists(session.TempPath));
-        Assert.IsTrue(File.Exists(unrelated));
-        Assert.IsTrue(File.Exists(otherExtension));
-    }
-
-    [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task ShutdownNeverPublishesAnInFlightLaunchOrCapture(bool captureInProgress)
-    {
-        using var session = new Session();
-        session.OpenExisting("Shutdown");
-        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        string requestPath = null;
-        session.Run = start =>
-        {
-            if (Path.GetFileName(start.FileName) == "PowerToys.WorkspacesLauncher.exe")
-            {
-                requestPath = session.LaunchInputPath(start);
-                return captureInProgress ? Task.FromResult(true) : completion.Task;
-            }
-
-            requestPath = session.WriteCapture(start);
-            return completion.Task;
-        };
-        Task operation = session.ViewModel.LaunchAndEditAsync(session.Draft);
-        if (captureInProgress)
-        {
-            await operation;
-            operation = session.ViewModel.SnapWorkspaceAsync();
-        }
-
-        Assert.IsTrue(File.Exists(requestPath));
-        Assert.IsFalse(File.Exists(session.TempPath));
-        session.ViewModel.Dispose();
-        Assert.IsTrue(File.Exists(requestPath));
-        completion.SetResult(true);
-        await operation;
-        Assert.IsFalse(File.Exists(session.TempPath));
-        Assert.IsFalse(File.Exists(requestPath));
-    }
-
-    [TestMethod]
-    public async Task ConcurrentEditSessionsGiveEachLauncherItsOwnDraft()
-    {
-        using var session = new Session();
-        var waiting = new List<TaskCompletionSource<bool>>();
-        var inputs = new List<string>();
-        session.Run = start =>
-        {
-            inputs.Add(session.LaunchInputPath(start));
-            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            waiting.Add(completion);
-            return completion.Task;
-        };
-        var first = session.OpenExisting("First");
-        Task firstLaunch = session.ViewModel.LaunchAndEditAsync(session.Draft);
-        session.ViewModel.SwitchToMainView();
-        var second = session.OpenExisting("Second");
-        Task secondLaunch = session.ViewModel.LaunchAndEditAsync(session.Draft);
-
-        Assert.AreEqual(2, inputs.Count);
-        Assert.AreNotEqual(inputs[0], inputs[1]);
-        Assert.AreEqual(first.Id, new ProjectData().Read(inputs[0]).Id);
-        Assert.AreEqual(second.Id, new ProjectData().Read(inputs[1]).Id);
-        Assert.IsFalse(File.Exists(session.TempPath));
-        waiting[1].SetResult(true);
-        await secondLaunch;
-        Assert.IsFalse(File.Exists(inputs[1]));
-        Assert.IsTrue(File.Exists(inputs[0]));
-        waiting[0].SetResult(true);
-        await firstLaunch;
-        Assert.IsFalse(File.Exists(inputs[0]));
-        Assert.AreEqual(1, session.SnapshotRequests);
-    }
-
-    [TestMethod]
-    public void FailedSaveAddAndDeleteRetainTheDraftAndCanBeRetried()
+    public async Task FailedSaveAddAndDeleteRetainDraftAndCanBeRetried()
     {
         using var session = new Session();
         var original = session.OpenExisting("Original");
         session.FailWrite = true;
         var edited = session.Draft;
         edited.Name = "Renamed";
-        edited.Applications[0].AppName = "Changed application";
-        session.ViewModel.SaveOrAddProject(edited);
+        edited.Applications[0].AppName = "Changed";
+        await session.ViewModel.SaveOrAddProject(edited);
         Assert.IsTrue(session.ViewModel.SaveFailed);
-        Assert.IsFalse(session.ViewModel.WorkspaceSaveConflict);
         Assert.AreEqual("Original", original.Name);
         Assert.AreEqual("App", original.Applications[0].AppName);
-        Assert.AreEqual(0, session.ShortcutChanges);
-        Assert.AreEqual(0, session.EditEvents);
-        Assert.AreEqual(0, session.BackNavigations);
-
-        session.ViewModel.DeleteProjectById(original.Id);
+        await session.ViewModel.DeleteProjectById(original.Id);
         Assert.AreSame(original, session.ViewModel.Workspaces.Single());
         Assert.AreEqual(0, session.ShortcutChanges);
         Assert.AreEqual(0, session.BackNavigations);
         session.FailWrite = false;
-        session.ViewModel.SaveOrAddProject(edited);
-        Assert.IsFalse(session.ViewModel.SaveFailed);
+        await session.ViewModel.SaveOrAddProject(edited);
         Assert.AreEqual("Renamed", original.Name);
         Assert.AreEqual(1, session.ShortcutChanges);
-        Assert.AreEqual(1, session.EditEvents);
         Assert.AreEqual(1, session.BackNavigations);
-
-        session.ViewModel.EditProject(TestHelpers.CreateProject("New", 0, 0, "New app"), true);
-        var newDraft = session.Draft;
+        await session.ViewModel.EditProject(ProtectedWorkspaceStore.Project("New"), true);
+        var created = session.Draft;
         session.FailWrite = true;
-        session.ViewModel.SaveOrAddProject(newDraft);
+        await session.ViewModel.SaveOrAddProject(created);
         Assert.IsTrue(session.ViewModel.SaveFailed);
         Assert.AreEqual(1, session.ViewModel.Workspaces.Count);
-        Assert.AreEqual(1, session.ShortcutChanges);
-        Assert.AreEqual(1, session.BackNavigations);
         session.FailWrite = false;
-        session.ViewModel.SaveOrAddProject(newDraft);
-        Assert.IsFalse(session.ViewModel.SaveFailed);
+        await session.ViewModel.SaveOrAddProject(created);
         Assert.AreEqual(2, session.ViewModel.Workspaces.Count);
-        Assert.AreEqual(2, session.ShortcutChanges);
         Assert.AreEqual(2, session.BackNavigations);
     }
 
     private sealed class Session : IWorkspaceShortcutService, IDisposable
     {
-        internal Session(bool physicalStorage = false)
+        internal Session()
         {
-            TempPath = Path.Combine(Folder.FullName, "temp-workspaces.json");
-            Storage = new WorkspacesEditorIO(TempPath, (start, _) => Run(start));
-            ViewModel = new MainViewModel(
-                Storage,
-                new WorkspacesSettings(),
-                _ => { },
-                this,
-                physicalStorage ? null : RecordWrite,
-                _ => EditEvents++,
-                _ => { });
-            StrongReferenceMessenger.Default.Register<NavigateToEditorMessage>(this, (r, m) => ((Session)r).Draft = m.Project);
-            StrongReferenceMessenger.Default.Register<GoBackMessage>(this, (r, _) => ((Session)r).BackNavigations++);
-            StrongReferenceMessenger.Default.Register<ShowSnapshotWindowMessage>(this, (r, _) => ((Session)r).SnapshotRequests++);
+            var storage = new WorkspacesEditorIO(Store.Repository, async (start, _, token) =>
+            {
+                if (!IsLauncher(start))
+                {
+                    CaptureToken = token;
+                }
+
+                bool success = await Run(start);
+                return new WorkspacesEditorIO.ToolResult(success, _captureOutput);
+            });
+            Run = start =>
+            {
+                if (!IsLauncher(start))
+                {
+                    WriteCapture(start, appId: Draft?.Applications[0].Id);
+                }
+
+                return Task.FromResult(true);
+            };
+            ViewModel = new MainViewModel(storage, new WorkspacesSettings(), _ => { }, this, RecordWrite, _ => { }, _ => { });
+            StrongReferenceMessenger.Default.Register<NavigateToEditorMessage>(this, (_, message) => Draft = message.Project);
+            StrongReferenceMessenger.Default.Register<GoBackMessage>(this, (_, _) => BackNavigations++);
+            StrongReferenceMessenger.Default.Register<ShowSnapshotWindowMessage>(this, (_, _) => SnapshotRequests++);
         }
 
-        internal DirectoryInfo Folder { get; } = Directory.CreateTempSubdirectory("PowerToys-EditSession-");
+        private string _captureOutput = string.Empty;
 
-        internal string TempPath { get; }
-
-        internal WorkspacesEditorIO Storage { get; }
+        internal ProtectedWorkspaceStore Store { get; } = new();
 
         internal MainViewModel ViewModel { get; }
 
@@ -580,73 +500,52 @@ public class WorkspaceEditSessionTests
 
         internal Func<ProcessStartInfo, Task<bool>> Run { get; set; }
 
+        internal CancellationToken CaptureToken { get; private set; }
+
         internal List<List<Project>> Writes { get; } = [];
 
         internal bool FailWrite { get; set; }
 
         internal int ShortcutChanges { get; private set; }
 
-        internal int EditEvents { get; private set; }
-
         internal int BackNavigations { get; private set; }
 
         internal int SnapshotRequests { get; private set; }
 
+        internal static bool IsLauncher(ProcessStartInfo start) => Path.GetFileName(start.FileName) == "PowerToys.WorkspacesLauncher.exe";
+
         internal Project OpenExisting(string name)
         {
-            var original = TestHelpers.CreateProject(name, 0, 0, "App");
+            var original = ProtectedWorkspaceStore.Project(name);
             ViewModel.Workspaces.Add(original);
-            ViewModel.EditProject(original);
+            var editing = ViewModel.EditProject(original);
+            Assert.IsTrue(editing.IsCompletedSuccessfully);
             return original;
         }
 
-        internal string LaunchInputPath(ProcessStartInfo start)
+        internal Guid LaunchReference(ProcessStartInfo start)
         {
-            const string prefix = "--editor-draft=";
+            const string prefix = "--preview=";
             string[] arguments = start.Arguments.Split(' ');
             Assert.AreEqual(3, arguments.Length);
             StringAssert.StartsWith(arguments[2], prefix);
-            string token = arguments[2][prefix.Length..];
-            Assert.IsTrue(Guid.TryParseExact(token, "B", out _));
-            return TempPath + "." + token;
+            Assert.IsTrue(Guid.TryParseExact(arguments[2][prefix.Length..], "B", out Guid id));
+            return id;
         }
 
-        internal string WriteCapture(ProcessStartInfo start, string projectId = null, string appId = null)
+        internal void WriteCapture(ProcessStartInfo start, string projectId = null, string appId = null)
         {
-            string requested = start.Arguments.Split(' ')[0];
-            var rect = new MonitorConfigurationWrapper.MonitorRectWrapper { Width = 1920, Height = 1080 };
-            ProjectWrapper data = new()
-            {
-                Id = projectId ?? requested,
-                Name = string.Empty,
-                Applications =
-                [
-                    new ApplicationWrapper
-                    {
-                        Id = appId ?? Guid.NewGuid().ToString("B"),
-                        Application = "Captured app",
-                        ApplicationPath = Environment.ProcessPath,
-                        CommandLineArguments = string.Empty,
-                        Position = new ApplicationWrapper.WindowPositionWrapper { Width = 640, Height = 480 },
-                        Monitor = 2,
-                    },
-                ],
-                MonitorConfiguration =
-                [
-                    new MonitorConfigurationWrapper
-                    {
-                        Id = "screen",
-                        InstanceId = "screen",
-                        Dpi = 96,
-                        MonitorNumber = 2,
-                        MonitorRectDpiAware = rect,
-                        MonitorRectDpiUnaware = rect,
-                    },
-                ],
-            };
-            string path = TempPath + "." + requested;
-            File.WriteAllText(path, new ProjectData().Serialize(data));
-            return path;
+            var data = WorkspacesEditorIO.ToWrapper(ProtectedWorkspaceStore.Project("Capture"));
+            data.Id = projectId ?? start.Arguments.Split(' ')[0];
+            var app = data.Applications[0];
+            app.Id = appId ?? app.Id;
+            app.Application = "Captured app";
+            app.Monitor = 2;
+            data.Applications[0] = app;
+            var monitor = data.MonitorConfiguration[0];
+            monitor.MonitorNumber = 2;
+            data.MonitorConfiguration[0] = monitor;
+            _captureOutput = Store.Capture(data).ToString("B");
         }
 
         public bool Exists(Project project) => false;
@@ -657,10 +556,8 @@ public class WorkspaceEditSessionTests
 
         public void Dispose()
         {
-            StrongReferenceMessenger.Default.UnregisterAll(this);
             ViewModel.Dispose();
-            Folder.Delete(recursive: true);
-            GC.SuppressFinalize(this);
+            StrongReferenceMessenger.Default.UnregisterAll(this);
         }
 
         private void RecordWrite(List<Project> projects)

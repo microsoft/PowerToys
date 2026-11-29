@@ -78,6 +78,18 @@ namespace WorkspacesLauncherUI.Properties {
             }
         }
 
+        public static string PreparingLaunch {
+            get {
+                return ResourceManager.GetString("PreparingLaunch", resourceCulture);
+            }
+        }
+
+        public static string LaunchStatusUnavailable {
+            get {
+                return ResourceManager.GetString("LaunchStatusUnavailable", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   Looks up a localized string similar to Your workspace is launching. Waiting on ....
         /// </summary>

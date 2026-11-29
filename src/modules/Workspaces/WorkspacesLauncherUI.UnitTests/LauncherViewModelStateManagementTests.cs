@@ -152,19 +152,20 @@ namespace WorkspacesLauncherUI.UnitTests
         {
             using var vm = new MainViewModel();
             bool propertyChangedFired = false;
-            string changedPropertyName = null;
+            bool statusChanged = false;
 
             vm.PropertyChanged += (sender, args) =>
             {
-                propertyChangedFired = true;
-                changedPropertyName = args.PropertyName;
+                propertyChangedFired |= args.PropertyName == nameof(MainViewModel.AppsListed);
+                statusChanged |= args.PropertyName == nameof(MainViewModel.StatusMessage);
             };
 
             string message = CreateIpcMessage(("App", @"C:\app.exe", LaunchingState.Waiting));
             SimulateIpcMessage(message);
 
             Assert.IsTrue(propertyChangedFired, "PropertyChanged should fire when AppsListed is updated");
-            Assert.AreEqual("AppsListed", changedPropertyName);
+            Assert.IsTrue(statusChanged, "Preparing status should clear when launch state arrives.");
+            Assert.AreEqual(string.Empty, vm.StatusMessage);
         }
 
         [TestMethod]

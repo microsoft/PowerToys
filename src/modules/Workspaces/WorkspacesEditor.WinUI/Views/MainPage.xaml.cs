@@ -80,13 +80,13 @@ namespace WorkspacesEditor.Views
             ViewModel.OrderByIndex = 2;
         }
 
-        private void WorkspaceCardClicked(object sender, RoutedEventArgs e)
+        private async void WorkspaceCardClicked(object sender, RoutedEventArgs e)
         {
             Project project = GetProjectFromSender(sender);
             if (project != null)
             {
                 ViewModel.CloseAllPopups();
-                ViewModel.EditProject(project);
+                await ViewModel.EditProject(project);
             }
         }
 

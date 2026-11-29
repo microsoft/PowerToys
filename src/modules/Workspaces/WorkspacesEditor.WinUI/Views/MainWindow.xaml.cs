@@ -39,6 +39,12 @@ namespace WorkspacesEditor
         private OverlayBorder _overlayBorder;
         private bool _isDisposed;
 
+        private async void InitializeStorage(object sender, RoutedEventArgs e)
+        {
+            WorkspaceNotifications.Loaded -= InitializeStorage;
+            await App.MainViewModel.InitializeAsync();
+        }
+
         public MainWindow()
             : this(null)
         {
@@ -82,6 +88,9 @@ namespace WorkspacesEditor
             // Use StrongReferenceMessenger for MainWindow since Window is not rooted
             // in the visual tree and WeakReferenceMessenger may GC the registration.
             var vm = App.MainViewModel;
+            var failures = new ViewModels.WorkspacesFailureViewModel(() => Content.XamlRoot, () => !_isDisposed);
+            vm.ExecuteWithRecoveryAsync = failures.ExecuteAsync;
+            WorkspaceNotifications.Loaded += InitializeStorage;
             WorkspaceNotifications.DataContext = vm;
             StrongReferenceMessenger.Default.Register<NavigateToEditorMessage>(this, (r, m) =>
             {
@@ -132,13 +141,14 @@ namespace WorkspacesEditor
                 ShowSnapshotWindow();
             });
 
-            // Bind loading ring to ViewModel.IsLoading
+            // Keep protected I/O asynchronous while showing progress on the owning window.
             _vmPropertyChangedHandler = (s, e) =>
             {
-                if (e.PropertyName == nameof(vm.IsLoading))
+                if (e.PropertyName is nameof(vm.IsLoading) or nameof(vm.IsSaving))
                 {
-                    LoadingRing.IsActive = vm.IsLoading;
-                    LoadingRing.Visibility = vm.IsLoading
+                    bool busy = vm.IsLoading || vm.IsSaving;
+                    LoadingRing.IsActive = busy;
+                    LoadingRing.Visibility = busy
                         ? Microsoft.UI.Xaml.Visibility.Visible
                         : Microsoft.UI.Xaml.Visibility.Collapsed;
                 }
@@ -174,7 +184,7 @@ namespace WorkspacesEditor
             }
         }
 
-        private void SearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+        private async void SearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
         {
             var vm = App.MainViewModel;
             var project = args.ChosenSuggestion as Project
@@ -187,13 +197,13 @@ namespace WorkspacesEditor
 
             sender.Text = string.Empty;
             vm.CloseAllPopups();
-            vm.EditProject(project);
+            await vm.EditProject(project);
         }
 
-        private void AppTitleBar_BackRequested(Microsoft.UI.Xaml.Controls.TitleBar sender, object args)
+        private async void AppTitleBar_BackRequested(Microsoft.UI.Xaml.Controls.TitleBar sender, object args)
         {
             // Discard any in-progress edits (same behavior as the editor's Cancel), then return to the overview.
-            App.MainViewModel.SwitchToMainView();
+            await App.MainViewModel.SwitchToMainView();
         }
 
         private void StartHotkeyEventLoop(IntPtr hwnd, WaitHandle moduleActivationEvent)

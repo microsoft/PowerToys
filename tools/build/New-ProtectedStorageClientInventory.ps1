@@ -15,8 +15,8 @@ if ([IO.Path]::GetFileName($hostPath) -cne 'Microsoft.CmdPal.Ext.PowerToys.exe')
     throw 'The approved ModuleServices host is Microsoft.CmdPal.Ext.PowerToys.exe; do not authorize arbitrary hosts.'
 }
 $clients = @(
-    @{ path = Join-Path $bin 'PowerToys.WorkspacesEditor.exe'; role = 'workspaces.writer' }
-    @{ path = Join-Path $bin 'PowerToys.WorkspacesEditor.exe'; role = 'workspaces.preview' }
+    @{ path = Join-Path $bin 'WinUI3Apps\PowerToys.WorkspacesEditor.exe'; role = 'workspaces.writer' }
+    @{ path = Join-Path $bin 'WinUI3Apps\PowerToys.WorkspacesEditor.exe'; role = 'workspaces.preview' }
     @{ path = Join-Path $bin 'PowerToys.WorkspacesLauncher.exe'; role = 'workspaces.launcher' }
     @{ path = Join-Path $bin 'PowerToys.WorkspacesCLI.exe'; role = 'workspaces.launcher' }
     @{ path = Join-Path $bin 'PowerToys.WorkspacesLauncher.exe'; role = 'workspaces.preview' }

@@ -6,8 +6,8 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -17,6 +17,7 @@ using CommunityToolkit.Mvvm.Messaging;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Telemetry;
+using PowerToys.ProtectedStorage;
 using WorkspacesCsharpLibrary.Data;
 using WorkspacesCsharpLibrary.Utils;
 using WorkspacesEditor.Helpers;
@@ -32,8 +33,8 @@ namespace WorkspacesEditor.ViewModels
     {
         private readonly WorkspacesEditorIO _workspacesEditorIO;
         private readonly Action<WorkspacesSettings> _saveSettings;
-        private readonly Action<Project, Project> _persistChange;
-        private readonly Func<IEnumerable<string>> _storedWorkspaceIds;
+        private readonly Func<Project, Project, Task> _persistChange;
+        private readonly Func<Task<IEnumerable<string>>> _storedWorkspaceIds;
         private readonly IWorkspaceShortcutService _shortcuts;
         private readonly Action<EditEvent> _writeEditTelemetry;
         private readonly Action<CreateEvent> _writeCreateTelemetry;
@@ -53,6 +54,11 @@ namespace WorkspacesEditor.ViewModels
         private Microsoft.UI.Xaml.DispatcherTimer _lastUpdatedTimer;
         private WorkspacesSettings _settings;
         private bool _isDisposed;
+        private CancellationTokenSource _captureCancellation;
+
+        internal Func<Func<Task>, bool, bool, Task<bool>> ExecuteWithRecoveryAsync { get; set; }
+
+        public OperationFailure LastFailure { get; private set; }
 
         public ObservableCollection<Project> Workspaces { get; set; } = new ObservableCollection<Project>();
 
@@ -185,13 +191,28 @@ namespace WorkspacesEditor.ViewModels
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(CanLaunchAndEdit))]
         [NotifyPropertyChangedFor(nameof(CanRecaptureCurrentLayout))]
+        [NotifyPropertyChangedFor(nameof(CanSaveDraft))]
+        [NotifyPropertyChangedFor(nameof(CanDeleteDraft))]
         public partial bool IsLoading { get; set; }
 
-        private bool CanStartEditAction => !_isDisposed && _draft != null && _launchingDraft == null && !_snapshotRequested && !IsLoading;
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanLaunchAndEdit))]
+        [NotifyPropertyChangedFor(nameof(CanRecaptureCurrentLayout))]
+        [NotifyPropertyChangedFor(nameof(CanSaveDraft))]
+        [NotifyPropertyChangedFor(nameof(CanDeleteDraft))]
+        [NotifyPropertyChangedFor(nameof(CanModifyDraft))]
+        public partial bool IsSaving { get; set; }
 
-        public bool CanSaveDraft => !WorkspaceSaveConflict && _draft?.CanBeSaved == true;
+        public bool CanModifyDraft => !IsSaving;
 
-        public bool CanDeleteDraft => !WorkspaceSaveConflict && _draft != null;
+        [ObservableProperty]
+        public partial bool IsSourceCleanupPending { get; set; }
+
+        private bool CanStartEditAction => !_isDisposed && _draft != null && _launchingDraft == null && !_snapshotRequested && !IsLoading && !IsSaving;
+
+        public bool CanSaveDraft => CanStartEditAction && !WorkspaceSaveConflict && _draft.CanBeSaved;
+
+        public bool CanDeleteDraft => CanStartEditAction && !WorkspaceSaveConflict;
 
         public bool CanLaunchAndEdit => CanStartEditAction && _draft.CanBeSaved;
 
@@ -241,17 +262,21 @@ namespace WorkspacesEditor.ViewModels
             _saveSettings = saveSettings;
             _shortcuts = shortcuts;
             _persistChange = serializeWorkspaces == null
-                ? workspacesEditorIO.PersistChange
-                : (original, replacement) => serializeWorkspaces(WorkspacesAfterChange(original, replacement));
+                ? workspacesEditorIO.PersistChangeAsync
+                : (original, replacement) =>
+                {
+                    serializeWorkspaces(WorkspacesAfterChange(original, replacement));
+                    return Task.CompletedTask;
+                };
             _storedWorkspaceIds = serializeWorkspaces == null
-                ? workspacesEditorIO.GetStoredWorkspaceIds
-                : () => Workspaces.Select(project => project.Id);
+                ? workspacesEditorIO.GetStoredWorkspaceIdsAsync
+                : () => Task.FromResult(Workspaces.Select(project => project.Id));
             _writeEditTelemetry = writeEditTelemetry;
             _writeCreateTelemetry = writeCreateTelemetry;
             OrderByIndex = (int)_settings.Properties.SortBy;
 
             StrongReferenceMessenger.Default.Register<SnapshotCapturedMessage>(this, (r, m) => ((MainViewModel)r).OnSnapshotCaptured());
-            StrongReferenceMessenger.Default.Register<SnapshotCancelledMessage>(this, (r, m) => ((MainViewModel)r).CancelSnapshot());
+            StrongReferenceMessenger.Default.Register<SnapshotCancelledMessage>(this, (r, m) => _ = ((MainViewModel)r).CancelSnapshot());
         }
 
         private void OnSnapshotCaptured()
@@ -262,11 +287,19 @@ namespace WorkspacesEditor.ViewModels
             }
         }
 
-        public void Initialize()
+        public async Task InitializeAsync()
         {
-            _workspacesEditorIO.CleanupOrphanedRequests();
-            ReloadWorkspaces();
-            RetryPendingShortcutRemovals();
+            await ReloadWorkspaces();
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            await RetryPendingShortcutRemovalsAsync();
+            if (_isDisposed)
+            {
+                return;
+            }
 
             // Create DispatcherTimer here (requires UI thread / DispatcherQueue to exist)
             _lastUpdatedTimer = new Microsoft.UI.Xaml.DispatcherTimer();
@@ -302,9 +335,9 @@ namespace WorkspacesEditor.ViewModels
             }
         }
 
-        public void SaveProject(Project projectToSave) => TrySaveProject(projectToSave);
+        public Task SaveProject(Project projectToSave) => RunMutationAsync(() => TrySaveProjectAsync(projectToSave));
 
-        private bool TrySaveProject(Project projectToSave)
+        private async Task<bool> TrySaveProjectAsync(Project projectToSave)
         {
             if (_isDisposed || WorkspaceSaveConflict || projectToSave == null || !ReferenceEquals(_draft, projectToSave) || !projectToSave.CanBeSaved)
             {
@@ -324,14 +357,14 @@ namespace WorkspacesEditor.ViewModels
             bool applyShortcut = ResolveShortcutIntent(original, saved);
             if (!string.Equals(original.Name, saved.Name, StringComparison.Ordinal))
             {
-                RetryPendingShortcutRemovals();
+                await RetryPendingShortcutRemovalsAsync();
                 if (!TryPrepareShortcutChange(original, deleting: false))
                 {
                     return false;
                 }
             }
 
-            if (!TryPersist(original, saved))
+            if (!await TryPersistAsync(original, saved))
             {
                 return false;
             }
@@ -373,16 +406,16 @@ namespace WorkspacesEditor.ViewModels
             return true;
         }
 
-        public void EditProject(Project selectedProject, bool isNewlyCreated = false)
+        public async Task EditProject(Project selectedProject, bool isNewlyCreated = false)
         {
-            if (_isDisposed || selectedProject == null)
+            if (_isDisposed || IsSaving || IsLoading || selectedProject == null)
             {
                 return;
             }
 
             if (!isNewlyCreated && _reloadAfterEdit)
             {
-                if (!ReloadOverview())
+                if (!await ReloadOverviewAsync())
                 {
                     return;
                 }
@@ -477,31 +510,30 @@ namespace WorkspacesEditor.ViewModels
             return result;
         }
 
-        private bool TryPersist(Project original, Project replacement)
+        private async Task<bool> TryPersistAsync(Project original, Project replacement)
         {
             if (WorkspaceSaveConflict)
             {
                 return false;
             }
 
-            try
+            if (await TryOperationAsync(() => _persistChange(original, replacement)))
             {
-                _persistChange(original, replacement);
+                _workspacesEditorIO.RefreshLaunchHistory(Workspaces);
                 SaveFailed = false;
                 return true;
             }
-            catch (WorkspaceConflictException ex)
+
+            if (LastFailure?.Stage == "RevisionConflict")
             {
-                Logger.LogError("The workspace changed before it could be saved", ex);
                 ReportWorkspaceConflict();
-                return false;
             }
-            catch (Exception ex)
+            else
             {
-                Logger.LogError("Failed to save workspaces", ex);
                 SaveFailed = true;
-                return false;
             }
+
+            return false;
         }
 
         private void ReportWorkspaceConflict()
@@ -512,9 +544,9 @@ namespace WorkspacesEditor.ViewModels
             _reloadAfterEdit = true;
         }
 
-        public void AddNewProject(Project project) => TryAddNewProject(project);
+        public Task AddNewProject(Project project) => RunMutationAsync(() => TryAddNewProjectAsync(project));
 
-        private bool TryAddNewProject(Project project)
+        private async Task<bool> TryAddNewProjectAsync(Project project)
         {
             if (_isDisposed || WorkspaceSaveConflict || project == null || !project.CanBeSaved)
             {
@@ -528,8 +560,8 @@ namespace WorkspacesEditor.ViewModels
             }
 
             var saved = PrepareForSave(project, project);
-            RetryPendingShortcutRemovals();
-            if (!TryPersist(null, saved))
+            await RetryPendingShortcutRemovalsAsync();
+            if (!await TryPersistAsync(null, saved))
             {
                 return false;
             }
@@ -552,16 +584,16 @@ namespace WorkspacesEditor.ViewModels
             return true;
         }
 
-        public void DeleteProject(Project selectedProject) => TryDeleteProject(selectedProject);
+        public Task DeleteProject(Project selectedProject) => RunMutationAsync(() => TryDeleteProjectAsync(selectedProject));
 
-        private bool TryDeleteProject(Project selectedProject)
+        private async Task<bool> TryDeleteProjectAsync(Project selectedProject)
         {
             if (_isDisposed || WorkspaceSaveConflict || selectedProject == null)
             {
                 return false;
             }
 
-            if (!Workspaces.Contains(selectedProject) || !TryPrepareShortcutChange(selectedProject, deleting: true) || !TryPersist(selectedProject, null))
+            if (!Workspaces.Contains(selectedProject) || !TryPrepareShortcutChange(selectedProject, deleting: true) || !await TryPersistAsync(selectedProject, null))
             {
                 return false;
             }
@@ -579,20 +611,39 @@ namespace WorkspacesEditor.ViewModels
             return true;
         }
 
-        public void SaveOrAddProject(Project projectToSave)
+        private async Task<bool> RunMutationAsync(Func<Task<bool>> mutation)
+        {
+            if (_isDisposed || IsSaving || IsLoading || _snapshotRequested || _launchingDraft != null)
+            {
+                return false;
+            }
+
+            IsSaving = true;
+            try
+            {
+                return await mutation();
+            }
+            finally
+            {
+                IsSaving = false;
+            }
+        }
+
+        public async Task SaveOrAddProject(Project projectToSave)
         {
             if (_draft == null || !ReferenceEquals(_draft, projectToSave))
             {
                 return;
             }
 
-            if (_isNewProject ? TryAddNewProject(projectToSave) : TrySaveProject(projectToSave))
+            int generation = _editGeneration;
+            if (await RunMutationAsync(() => _isNewProject ? TryAddNewProjectAsync(projectToSave) : TrySaveProjectAsync(projectToSave)) && IsCurrent(generation))
             {
-                SwitchToMainView();
+                await SwitchToMainView();
             }
         }
 
-        public void DeleteProjectById(string projectId)
+        public async Task DeleteProjectById(string projectId)
         {
             if (_draft == null || !SameId(_draft.Id, projectId))
             {
@@ -600,9 +651,13 @@ namespace WorkspacesEditor.ViewModels
             }
 
             var existing = Workspaces.FirstOrDefault(project => SameId(project.Id, projectId));
-            if ((_isNewProject && existing == null) || (existing != null && TryDeleteProject(existing)))
+            int generation = _editGeneration;
+            if ((_isNewProject && existing == null && !IsSaving) || (existing != null && await RunMutationAsync(() => TryDeleteProjectAsync(existing))))
             {
-                SwitchToMainView();
+                if (IsCurrent(generation))
+                {
+                    await SwitchToMainView();
+                }
             }
             else if (existing == null)
             {
@@ -610,16 +665,20 @@ namespace WorkspacesEditor.ViewModels
             }
         }
 
-        public void SwitchToMainView()
+        public async Task SwitchToMainView()
         {
-            if (_isDisposed)
+            if (_isDisposed || IsSaving)
             {
                 return;
             }
 
             EndEditSession();
-            ResumeOverview();
-            ReturnToOverview();
+            int generation = _editGeneration;
+            await ResumeOverviewAsync();
+            if (IsCurrent(generation))
+            {
+                ReturnToOverview();
+            }
         }
 
         private void ReturnToOverview()
@@ -631,6 +690,7 @@ namespace WorkspacesEditor.ViewModels
         private void EndEditSession()
         {
             ++_editGeneration;
+            _captureCancellation?.Cancel();
             if (_draft != null)
             {
                 _draft.PropertyChanged -= OnDraftPropertyChanged;
@@ -646,10 +706,9 @@ namespace WorkspacesEditor.ViewModels
             SaveFailed = false;
             WorkspaceSaveConflict = false;
             NotifyEditActions();
-            _workspacesEditorIO.DiscardPublishedCapture();
         }
 
-        private void ResumeOverview()
+        private async Task ResumeOverviewAsync()
         {
             if (_draft != null || _snapshotRequested || IsLoading || _isDisposed)
             {
@@ -658,10 +717,10 @@ namespace WorkspacesEditor.ViewModels
 
             if (_reloadAfterEdit || WorkspaceReadFailed)
             {
-                ReloadOverview();
+                await ReloadOverviewAsync();
             }
 
-            RetryPendingShortcutRemovals();
+            await RetryPendingShortcutRemovalsAsync();
         }
 
         [RelayCommand]
@@ -672,20 +731,20 @@ namespace WorkspacesEditor.ViewModels
         private async Task LaunchFromOverviewAsync(Project project, bool exitAfterLaunch)
         {
             int generation = _editGeneration;
-            if (_isDisposed || project == null)
+            if (_isDisposed || IsSaving || IsLoading || WorkspaceReadFailed || project == null)
             {
                 return;
             }
 
             if (project.HasUnresolvedMonitors)
             {
-                EditProject(project);
+                await EditProject(project);
                 return;
             }
 
             if (project.NeedsApplicationIdRepair)
             {
-                if (!TryPersist(project, project))
+                if (!await RunMutationAsync(() => TryPersistAsync(project, project)))
                 {
                     return;
                 }
@@ -693,7 +752,16 @@ namespace WorkspacesEditor.ViewModels
                 project.NeedsApplicationIdRepair = false;
             }
 
-            if (!await _workspacesEditorIO.LaunchAsync(project.Id, InvokePoint.EditorButton) || _isDisposed)
+            if (!await TryOperationAsync(
+                async () =>
+                {
+                    if (!await _workspacesEditorIO.LaunchAsync(project.Id, InvokePoint.EditorButton))
+                    {
+                        throw new ProtectedStorageException("LaunchFailed");
+                    }
+                },
+                allowRetry: false,
+                isCurrent: () => IsCurrent(generation)) || _isDisposed)
             {
                 return;
             }
@@ -706,7 +774,7 @@ namespace WorkspacesEditor.ViewModels
                 return;
             }
 
-            ReloadOverview();
+            await ReloadOverviewAsync();
             if (exitAfterLaunch && IsCurrent(generation))
             {
                 Logger.LogInfo($"Launched the Workspace {project.Name}. Exiting.");
@@ -714,9 +782,18 @@ namespace WorkspacesEditor.ViewModels
             }
         }
 
-        private bool ReloadOverview()
+        private async Task<bool> ReloadOverviewAsync(bool initialize = false, bool discardDraft = false)
         {
-            WorkspaceReadFailed = !_workspacesEditorIO.ParseWorkspaces(this).Result;
+            int generation = _editGeneration;
+            bool CanApply() => IsCurrent(generation) && !IsSaving && (discardDraft || (_draft == null && !_snapshotRequested));
+            bool loaded = await TryOperationAsync(() => _workspacesEditorIO.ParseWorkspacesAsync(this, initialize, CanApply), allowSetup: initialize, isCurrent: () => IsCurrent(generation));
+            if (!CanApply())
+            {
+                _reloadAfterEdit = true;
+                return false;
+            }
+
+            WorkspaceReadFailed = !loaded;
             if (!WorkspaceReadFailed)
             {
                 _reloadAfterEdit = false;
@@ -732,9 +809,9 @@ namespace WorkspacesEditor.ViewModels
         }
 
         [RelayCommand]
-        internal void ReloadWorkspaces()
+        internal async Task ReloadWorkspaces()
         {
-            if (_isDisposed)
+            if (_isDisposed || IsSaving || IsLoading)
             {
                 return;
             }
@@ -743,22 +820,40 @@ namespace WorkspacesEditor.ViewModels
             // action explicitly discards changes only after the replacement is available.
             if (_draft != null)
             {
-                WorkspaceReadFailed = !_workspacesEditorIO.CanReadWorkspaces();
-                _reloadAfterEdit = true;
+                int editGeneration = _editGeneration;
+                bool readable = await TryOperationAsync(_workspacesEditorIO.CanReadWorkspacesAsync, allowSetup: true, isCurrent: () => IsCurrent(editGeneration));
+                if (IsCurrent(editGeneration))
+                {
+                    WorkspaceReadFailed = !readable;
+                    _reloadAfterEdit = true;
+                }
+
                 return;
             }
 
-            if (ReloadOverview())
+            int generation = _editGeneration;
+            IsLoading = true;
+            try
             {
-                WorkspaceSaveConflict = false;
-                SaveFailed = false;
+                if (await ReloadOverviewAsync(initialize: true))
+                {
+                    WorkspaceSaveConflict = false;
+                    SaveFailed = false;
+                }
+            }
+            finally
+            {
+                if (IsCurrent(generation))
+                {
+                    IsLoading = false;
+                }
             }
         }
 
         [RelayCommand]
-        internal void DiscardAndReloadWorkspace()
+        internal async Task DiscardAndReloadWorkspace()
         {
-            if (_isDisposed || !WorkspaceSaveConflict || !ReloadOverview())
+            if (_isDisposed || IsSaving || !WorkspaceSaveConflict || !await ReloadOverviewAsync(discardDraft: true))
             {
                 return;
             }
@@ -778,7 +873,7 @@ namespace WorkspacesEditor.ViewModels
 
         public void EnterSnapshotMode(bool isExistingProjectLaunched)
         {
-            if (_isDisposed || _snapshotRequested || (isExistingProjectLaunched && _snapshotBase == null))
+            if (_isDisposed || IsSaving || IsLoading || WorkspaceReadFailed || _snapshotRequested || (isExistingProjectLaunched && _snapshotBase == null))
             {
                 return;
             }
@@ -794,9 +889,9 @@ namespace WorkspacesEditor.ViewModels
             StrongReferenceMessenger.Default.Send(new ShowSnapshotWindowMessage());
         }
 
-        internal void CancelSnapshot()
+        internal async Task CancelSnapshot()
         {
-            if (_isDisposed || !_snapshotRequested)
+            if (_isDisposed || (!_snapshotRequested && _captureCancellation == null))
             {
                 return;
             }
@@ -804,11 +899,12 @@ namespace WorkspacesEditor.ViewModels
             _snapshotRequested = false;
             _snapshotBase = null;
             ++_editGeneration;
+            _captureCancellation?.Cancel();
+            IsLoading = false;
             NotifyEditActions();
-            _workspacesEditorIO.DiscardPublishedCapture();
 
             StrongReferenceMessenger.Default.Send(new RestoreWindowMessage());
-            ResumeOverview();
+            await ResumeOverviewAsync();
         }
 
         private bool IsCurrent(int generation) => !_isDisposed && generation == _editGeneration;
@@ -826,17 +922,21 @@ namespace WorkspacesEditor.ViewModels
             Project beforeCapture = _snapshotBase;
             _snapshotBase = null;
             var requestId = Guid.NewGuid();
+            using var cancellation = new CancellationTokenSource();
+            _captureCancellation = cancellation;
+            Guid? previewId = null;
             IsLoading = true;
             StrongReferenceMessenger.Default.Send(new RestoreWindowMessage());
             try
             {
-                if (!await _workspacesEditorIO.CaptureAsync(requestId, beforeCapture != null) || !IsCurrent(generation))
+                previewId = await _workspacesEditorIO.CaptureAsync(requestId, beforeCapture != null, cancellation.Token);
+                if (!IsCurrent(generation))
                 {
                     return;
                 }
 
-                Project captured = _workspacesEditorIO.AcceptCapture(requestId);
-                if (captured == null)
+                Project captured = await _workspacesEditorIO.AcceptCaptureAsync(requestId, previewId.Value);
+                if (!IsCurrent(generation))
                 {
                     return;
                 }
@@ -853,17 +953,32 @@ namespace WorkspacesEditor.ViewModels
                     ShowDraft(captured);
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             {
-                Logger.LogError("Failed to publish the workspace capture", ex);
+            }
+            catch (Exception ex)
+            {
+                if (IsCurrent(generation))
+                {
+                    await TryOperationAsync(() => Task.FromException(ex), allowRetry: false);
+                }
             }
             finally
             {
-                WorkspacesEditorIO.DeleteTemporaryFile(_workspacesEditorIO.RequestPath(requestId));
+                if (previewId is Guid capturedId)
+                {
+                    await ReleasePreviewAsync(capturedId);
+                }
+
+                if (ReferenceEquals(_captureCancellation, cancellation))
+                {
+                    _captureCancellation = null;
+                }
+
                 if (IsCurrent(generation))
                 {
                     IsLoading = false;
-                    ResumeOverview();
+                    await ResumeOverviewAsync();
                 }
             }
         }
@@ -879,8 +994,7 @@ namespace WorkspacesEditor.ViewModels
             int generation = ++_editGeneration;
             _launchingDraft = project;
             NotifyEditActions();
-            var requestId = Guid.NewGuid();
-            string draftPath = _workspacesEditorIO.RequestPath(requestId);
+            Guid? previewId = null;
             try
             {
                 Project launchDraft;
@@ -889,17 +1003,36 @@ namespace WorkspacesEditor.ViewModels
                     // This is the layout the launcher actually received. Keep subsequent
                     // edits distinguishable from the positions returned by the snapshot.
                     launchDraft = new Project(project);
-                    _workspacesEditorIO.WriteDraft(launchDraft, draftPath);
+                    previewId = await _workspacesEditorIO.CreatePreviewAsync(launchDraft);
                     SaveFailed = false;
                 }
                 catch (Exception ex)
                 {
-                    Logger.LogError("Failed to write the workspace draft for launch", ex);
-                    SaveFailed = true;
+                    if (IsCurrent(generation))
+                    {
+                        Logger.LogError("Failed to create the protected workspace preview", ex);
+                        SaveFailed = true;
+                        await TryOperationAsync(() => Task.FromException(ex), allowRetry: false);
+                    }
+
                     return;
                 }
 
-                if (await _workspacesEditorIO.LaunchAsync(project.Id, InvokePoint.LaunchAndEdit, requestId) && IsCurrent(generation))
+                if (!IsCurrent(generation))
+                {
+                    return;
+                }
+
+                if (await TryOperationAsync(
+                    async () =>
+                    {
+                        if (!await _workspacesEditorIO.LaunchAsync(project.Id, InvokePoint.LaunchAndEdit, previewId))
+                        {
+                            throw new ProtectedStorageException("LaunchFailed");
+                        }
+                    },
+                    allowRetry: false,
+                    isCurrent: () => IsCurrent(generation)) && IsCurrent(generation))
                 {
                     _snapshotBase = launchDraft;
                     EnterSnapshotMode(true);
@@ -907,7 +1040,11 @@ namespace WorkspacesEditor.ViewModels
             }
             finally
             {
-                WorkspacesEditorIO.DeleteTemporaryFile(draftPath);
+                if (previewId is Guid launchedId)
+                {
+                    await ReleasePreviewAsync(launchedId);
+                }
+
                 if (ReferenceEquals(_launchingDraft, project))
                 {
                     _launchingDraft = null;
@@ -928,7 +1065,7 @@ namespace WorkspacesEditor.ViewModels
 
         internal void RevertLaunch()
         {
-            if (!_isDisposed && _projectBeforeLaunch != null)
+            if (!_isDisposed && !IsSaving && _projectBeforeLaunch != null)
             {
                 ++_editGeneration;
                 IsLoading = false;
@@ -956,7 +1093,7 @@ namespace WorkspacesEditor.ViewModels
             }
         }
 
-        private void LastUpdatedTimerTick(object sender, object e)
+        private async void LastUpdatedTimerTick(object sender, object e)
         {
             if (Workspaces == null)
             {
@@ -970,7 +1107,8 @@ namespace WorkspacesEditor.ViewModels
 
             if (_nextShortcutCleanup.HasValue && Environment.TickCount64 >= _nextShortcutCleanup.Value && _draft == null && !_snapshotRequested && !IsLoading)
             {
-                RetryPendingShortcutRemovals();
+                _nextShortcutCleanup = Environment.TickCount64 + 30_000;
+                await RetryPendingShortcutRemovalsAsync();
             }
         }
 
@@ -1026,9 +1164,14 @@ namespace WorkspacesEditor.ViewModels
             ShortcutNotice = resourceKey == null ? null : GetString(resourceKey);
         }
 
-        private void RetryPendingShortcutRemovals()
+        private async Task RetryPendingShortcutRemovalsAsync()
         {
-            var ids = _storedWorkspaceIds();
+            var ids = await _storedWorkspaceIds();
+            if (_isDisposed)
+            {
+                return;
+            }
+
             if (ids != null)
             {
                 bool pending = _shortcuts.RetryPendingRemovals(ids);
@@ -1041,6 +1184,83 @@ namespace WorkspacesEditor.ViewModels
             else
             {
                 _nextShortcutCleanup = Environment.TickCount64 + 30_000;
+            }
+        }
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasStorageFailure))]
+        public partial string StorageFailureMessage { get; set; }
+
+        public bool HasStorageFailure => !string.IsNullOrEmpty(StorageFailureMessage);
+
+        private async Task<bool> TryOperationAsync(Func<Task> operation, bool allowSetup = false, bool allowRetry = true, Func<bool> isCurrent = null)
+        {
+            bool succeeded = false;
+            async Task ExecuteAsync()
+            {
+                succeeded = false;
+                try
+                {
+                    await operation();
+                    succeeded = true;
+                    if (!_isDisposed && (isCurrent == null || isCurrent()))
+                    {
+                        LastFailure = null;
+                        StorageFailureMessage = null;
+                    }
+                }
+                catch (Exception exception)
+                {
+                    if (_isDisposed || (isCurrent != null && !isCurrent()))
+                    {
+                        return;
+                    }
+
+                    string code = exception is ProtectedStorageException storage ? storage.ErrorCode :
+                        exception is WorkspaceConflictException ? "RevisionConflict" : "InvalidPayload";
+                    var presentation = WorkspacesFailurePresentation.For(code, allowSetup, allowRetry);
+                    LastFailure = new OperationFailure((exception as ProtectedStorageException)?.OperationId ?? Guid.Empty, code, presentation.MessageKey, presentation.RetryKind, (exception as ProtectedStorageException)?.NativeCode);
+                    StorageFailureMessage = GetString(presentation.MessageKey);
+                    Logger.LogError("Workspaces protected operation failed", exception);
+                    throw;
+                }
+            }
+
+            if (ExecuteWithRecoveryAsync != null && !_isDisposed)
+            {
+                return await ExecuteWithRecoveryAsync(ExecuteAsync, allowSetup, allowRetry) && succeeded && !_isDisposed;
+            }
+
+            try
+            {
+                await ExecuteAsync();
+                return succeeded && !_isDisposed;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        [RelayCommand]
+        private async Task RetrySourceCleanupAsync()
+        {
+            await TryOperationAsync(async () =>
+            {
+                IsSourceCleanupPending = !await _workspacesEditorIO.RetrySourceCleanupAsync();
+            });
+        }
+
+        private async Task ReleasePreviewAsync(Guid id)
+        {
+            try
+            {
+                await _workspacesEditorIO.ReleasePreviewAsync(id);
+            }
+            catch (Exception exception)
+            {
+                // Service-owned previews expire even if shutdown or service recovery prevents release.
+                Logger.LogWarning($"Could not release workspace preview: {exception.Message}");
             }
         }
 

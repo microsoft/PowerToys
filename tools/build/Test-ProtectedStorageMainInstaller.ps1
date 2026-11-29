@@ -45,8 +45,9 @@ if (!$project.SelectSingleNode('/Project/Target[@Name="VerifyProtectedStoragePay
 }
 $inventoryScript = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'New-ProtectedStorageClientInventory.ps1') -Raw
 if ($inventoryScript.Contains('PowerToys.WorkspacesWindowArranger.exe') -or
-    !$inventoryScript.Contains("PowerToys.WorkspacesCLI.exe'; role = 'workspaces.launcher'")) {
-    throw 'Only actual data consumers belong in the catalog; CLI needs launcher access and Arranger needs none.'
+    !$inventoryScript.Contains("PowerToys.WorkspacesCLI.exe'; role = 'workspaces.launcher'") -or
+    !$inventoryScript.Contains("WinUI3Apps\PowerToys.WorkspacesEditor.exe'; role = 'workspaces.writer'")) {
+    throw 'Catalog must use the final WinUI Editor, CLI launcher role and no Arranger data authority.'
 }
 $harvest = Get-Content -LiteralPath (Join-Path $installer 'generateAllFileComponents.ps1') -Raw
 if (!$harvest.Contains('$fileExclusionList += @("PowerToys.ProtectedStorageSetup.exe")')) {

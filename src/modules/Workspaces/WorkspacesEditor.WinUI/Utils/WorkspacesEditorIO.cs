@@ -4,65 +4,85 @@
 
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 
 using ManagedCommon;
+using PowerToys.ProtectedStorage;
 using WorkspacesCsharpLibrary.Data;
 using WorkspacesCsharpLibrary.Utils;
 using WorkspacesEditor.Models;
-using WorkspacesEditor.Services;
 using WorkspacesEditor.ViewModels;
 
 namespace WorkspacesEditor.Utils
 {
+    /// <summary>
+    /// Serializes protected repository operations without blocking the dispatcher. Native tools
+    /// exchange service-owned preview references, never editor-writable workspace or draft files.
+    /// </summary>
     public class WorkspacesEditorIO
     {
-        private readonly Func<ProcessStartInfo, TimeSpan?, Task<bool>> _runProcess;
-        private readonly ConditionalWeakTable<Project, JsonObject> _storedRows = new();
-        private (long Length, byte[] Hash)? _publishedCapture;
+        private readonly Func<ProcessStartInfo, TimeSpan?, CancellationToken, Task<ToolResult>> _runProcess;
+        private readonly WorkspacesRepository _repository;
+        private readonly AsyncOperationQueue _storageQueue = new();
+        private WorkspaceSnapshot _snapshot;
 
         public WorkspacesEditorIO()
-            : this(TempProjectData.File, RunProcessAsync)
+            : this(new WorkspacesRepository(), RunProcessAsync)
         {
         }
 
-        internal WorkspacesEditorIO(string tempProjectPath, Func<ProcessStartInfo, TimeSpan?, Task<bool>> runProcess)
+        internal WorkspacesEditorIO(WorkspacesRepository repository, Func<ProcessStartInfo, TimeSpan?, CancellationToken, Task<ToolResult>> runProcess)
         {
-            TempProjectPath = tempProjectPath;
+            _repository = repository;
             _runProcess = runProcess;
         }
 
-        internal string TempProjectPath { get; }
+        internal sealed record ToolResult(bool Succeeded, string Output = "");
 
-        private string WorkspacePath => Path.Combine(Path.GetDirectoryName(TempProjectPath), "workspaces.json");
-
-        internal Task<bool> LaunchAsync(string projectId, InvokePoint invokePoint, Guid? draftRequest = null)
+        internal async Task<bool> LaunchAsync(string projectId, InvokePoint invokePoint, Guid? previewId = null)
         {
             string arguments = $"{projectId} {(int)invokePoint}";
-            if (draftRequest is Guid requestId)
+            if (previewId is Guid id)
             {
-                arguments += $" --editor-draft={RequestToken(requestId)}";
+                arguments += $" --preview={RequestToken(id)}";
             }
 
-            return RunToolAsync("PowerToys.WorkspacesLauncher.exe", arguments, null);
+            return (await RunToolAsync("PowerToys.WorkspacesLauncher.exe", arguments, null, CancellationToken.None)).Succeeded;
         }
 
-        internal Task<bool> CaptureAsync(Guid requestId, bool recapturing) =>
-            RunToolAsync("PowerToys.WorkspacesSnapshotTool.exe", $"{RequestToken(requestId)} {(int)(recapturing ? InvokePoint.LaunchAndEdit : InvokePoint.EditorButton)}", TimeSpan.FromMinutes(2));
+        internal async Task<Guid> CaptureAsync(Guid requestId, bool recapturing, CancellationToken cancellationToken)
+        {
+            // Read the reference even after cancellation so a late successful result can be released.
+            var result = await RunToolAsync("PowerToys.WorkspacesSnapshotTool.exe", $"{RequestToken(requestId)} {(int)(recapturing ? InvokePoint.LaunchAndEdit : InvokePoint.EditorButton)}", TimeSpan.FromMinutes(2), cancellationToken);
+            bool hasReference = Guid.TryParse(result.Output.Trim(), out Guid previewId) && previewId != Guid.Empty;
+            if (!result.Succeeded || !hasReference)
+            {
+                if (hasReference)
+                {
+                    try
+                    {
+                        await ReleasePreviewAsync(previewId);
+                    }
+                    catch (Exception exception)
+                    {
+                        Logger.LogWarning($"Failed capture preview will expire: {exception.Message}");
+                    }
+                }
 
-        // The native tools use StringFromCLSID for their per-request filenames.
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new ProtectedStorageException("CaptureFailed");
+            }
+
+            return previewId;
+        }
+
         private static string RequestToken(Guid requestId) => requestId.ToString("B").ToUpperInvariant();
 
-        private Task<bool> RunToolAsync(string executable, string arguments, TimeSpan? timeout)
+        private Task<ToolResult> RunToolAsync(string executable, string arguments, TimeSpan? timeout, CancellationToken cancellationToken)
         {
             string editorDirectory = Path.GetDirectoryName(Environment.ProcessPath);
             string tool = Path.Combine(Path.GetDirectoryName(editorDirectory), executable);
@@ -73,212 +93,89 @@ namespace WorkspacesEditor.Utils
 
             var startInfo = ModuleProcess.CreateStartInfo(tool, arguments);
             startInfo.WorkingDirectory = Path.GetDirectoryName(tool);
-            return _runProcess(startInfo, timeout);
+            startInfo.RedirectStandardOutput = executable == "PowerToys.WorkspacesSnapshotTool.exe";
+            return _runProcess(startInfo, timeout, cancellationToken);
         }
 
-        private static async Task<bool> RunProcessAsync(ProcessStartInfo startInfo, TimeSpan? timeout)
+        private static async Task<ToolResult> RunProcessAsync(ProcessStartInfo startInfo, TimeSpan? timeout, CancellationToken cancellationToken)
         {
             using var process = new Process { StartInfo = startInfo };
             try
             {
                 process.Start();
-                using var deadline = timeout.HasValue ? new CancellationTokenSource(timeout.Value) : null;
+                Task<string> output = startInfo.RedirectStandardOutput ? process.StandardOutput.ReadToEndAsync(CancellationToken.None) : Task.FromResult(string.Empty);
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                if (timeout.HasValue)
+                {
+                    deadline.CancelAfter(timeout.Value);
+                }
+
                 try
                 {
-                    await process.WaitForExitAsync(deadline?.Token ?? CancellationToken.None).ConfigureAwait(false);
+                    await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (deadline?.IsCancellationRequested == true)
+                catch (OperationCanceledException) when (deadline.IsCancellationRequested)
                 {
                     if (!process.HasExited)
                     {
                         process.Kill();
                     }
 
-                    await process.WaitForExitAsync().ConfigureAwait(false);
-                    Logger.LogWarning($"Workspace tool timed out: {startInfo.FileName}");
-                    return false;
+                    await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+                    return new ToolResult(process.ExitCode == 0, await output.ConfigureAwait(false));
                 }
 
-                return process.ExitCode == 0;
+                return new ToolResult(process.ExitCode == 0, await output.ConfigureAwait(false));
             }
             catch (Exception ex)
             {
                 Logger.LogError($"Failed to run workspace tool {startInfo.FileName}", ex);
+                return new ToolResult(false);
+            }
+        }
+
+        // Repository pending operation IDs and preview revisions belong to this serialized client.
+        private Task<T> WithStorageAsync<T>(Func<Task<T>> operation) => _storageQueue.RunAsync(operation);
+
+        public Task ParseWorkspacesAsync(MainViewModel mainViewModel, bool initialize = false, Func<bool> canApply = null) => WithStorageAsync(async () =>
+        {
+            var loaded = initialize ? await _repository.EnsureReadyAsync() : await _repository.LoadAsync();
+            var projects = loaded.Projects.Select(Project.FromStorage).ToList();
+            if (canApply != null && !canApply())
+            {
                 return false;
             }
-        }
 
-        public ParsingResult ParseWorkspaces(MainViewModel mainViewModel) => ParseWorkspaces(mainViewModel.Workspaces);
+            _snapshot = loaded;
+            mainViewModel.IsSourceCleanupPending = loaded.SourceCleanupPending;
+            mainViewModel.Workspaces.Clear();
+            foreach (var project in projects)
+            {
+                mainViewModel.Workspaces.Add(project);
+            }
 
-        internal bool CanReadWorkspaces() => ParseWorkspaces((ICollection<Project>)null).Result;
+            return true;
+        });
 
-        private ParsingResult ParseWorkspaces(ICollection<Project> destination)
+        internal Task CanReadWorkspacesAsync() => WithStorageAsync(() => _repository.LoadAsync());
+
+        internal Task<Project> AcceptCaptureAsync(Guid requestId, Guid previewId) => WithStorageAsync(async () =>
+        {
+            var captured = await _repository.ReadPreviewAsync(previewId);
+            if (!Guid.TryParse(captured.Id, out var actualId) || actualId != requestId)
+            {
+                throw new ProtectedStorageException("InvalidPayload");
+            }
+
+            return new Project(captured);
+        });
+
+        internal async Task<IEnumerable<string>> GetStoredWorkspaceIdsAsync()
         {
             try
             {
-                var document = IOUtils.ReadWorkspaceFile(WorkspacePath);
-                if (document == null)
-                {
-                    destination?.Clear();
-                    return new ParsingResult(true);
-                }
-
-                var rows = document["workspaces"]?.AsArray() ?? throw new InvalidDataException("Missing workspace list.");
-                return new ParsingResult(SetWorkspaces(destination, rows));
-            }
-            catch (Exception e)
-            {
-                Logger.LogError($"Exception while parsing storage file: {e.Message}");
-                return new ParsingResult(false, e.Message);
-            }
-        }
-
-        public Project ParseTempProject() => ReadProject(TempProjectPath);
-
-        internal string RequestPath(Guid requestId) => $"{TempProjectPath}.{RequestToken(requestId)}";
-
-        internal void CleanupOrphanedRequests()
-        {
-            var folder = new DirectoryInfo(Path.GetDirectoryName(TempProjectPath));
-            string prefix = Path.GetFileName(TempProjectPath) + ".";
-
-            // A previous editor may have exited before it could remove a launch input or capture output.
-            DateTime cutoff = DateTime.UtcNow.AddHours(-1);
-            try
-            {
-                if (!folder.Exists)
-                {
-                    return;
-                }
-
-                foreach (FileInfo file in folder.EnumerateFiles(prefix + "{*}", SearchOption.TopDirectoryOnly))
-                {
-                    if (file.Name.Length == prefix.Length + 38 &&
-                        Guid.TryParseExact(file.Name.AsSpan(prefix.Length), "B", out _) &&
-                        !file.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
-                        file.LastWriteTimeUtc < cutoff)
-                    {
-                        DeleteTemporaryFile(file.FullName);
-                    }
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Logger.LogError("Failed to clean up old workspace requests", ex);
-            }
-        }
-
-        internal Project AcceptCapture(Guid requestId)
-        {
-            string path = RequestPath(requestId);
-            Project project = ReadProject(path);
-            if (project == null || !Guid.TryParse(project.Id, out var actualId) || actualId != requestId)
-            {
-                Logger.LogWarning("Discarded a workspace snapshot that does not match the capture request.");
-                return null;
-            }
-
-            // Older observers use this shared filename. The editor already has the verified
-            // per-request result even if another reader temporarily prevents replacement.
-            try
-            {
-                using var source = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-                var fingerprint = (source.Length, SHA256.HashData(source));
-                File.Move(path, TempProjectPath, overwrite: true);
-                _publishedCapture = fingerprint;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Logger.LogError("Failed to publish the shared workspace snapshot", ex);
-            }
-
-            return project;
-        }
-
-        internal void DiscardPublishedCapture()
-        {
-            if (_publishedCapture is not { } fingerprint)
-            {
-                return;
-            }
-
-            try
-            {
-                // Another writer may use the same project ID for its own edited draft.
-                WorkspaceShortcutFile.DeleteIf(TempProjectPath, stream =>
-                    stream.Length == fingerprint.Length && SHA256.HashData(stream).AsSpan().SequenceEqual(fingerprint.Hash));
-                _publishedCapture = null;
-            }
-            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-            {
-                _publishedCapture = null;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
-            {
-                Logger.LogError("Failed to remove the published workspace snapshot", ex);
-            }
-        }
-
-        private static Project ReadProject(string path)
-        {
-            try
-            {
-                ProjectData parser = new();
-                if (!File.Exists(path))
-                {
-                    Logger.LogWarning($"Workspaces storage file not found: {path}");
-                    return null;
-                }
-
-                Project project = new(parser.Read(path));
-                return project;
-            }
-            catch (Exception e)
-            {
-                Logger.LogError($"ParseProject method. Exception while parsing storage file: {e.Message}");
-                return null;
-            }
-        }
-
-        public void SerializeWorkspaces(List<Project> workspaces, bool useTempFile = false)
-        {
-            if (useTempFile)
-            {
-                WriteDraft(workspaces.Single(), TempProjectPath);
-                return;
-            }
-
-            WorkspacesData serializer = new();
-            var data = new WorkspacesData.WorkspacesListWrapper { Workspaces = workspaces.Select(ToWrapper).ToList() };
-            new IOUtils().WriteFile(WorkspacePath, serializer.Serialize(data));
-        }
-
-        internal IReadOnlyCollection<string> GetStoredWorkspaceIds()
-        {
-            try
-            {
-                var document = IOUtils.ReadWorkspaceFile(WorkspacePath);
-                if (document == null)
-                {
-                    return Array.Empty<string>();
-                }
-
-                if (document["workspaces"] is not JsonArray rows)
-                {
-                    return null;
-                }
-
-                var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var row in rows)
-                {
-                    if (row is not JsonObject workspace || workspace["id"] is not JsonValue value || !value.TryGetValue<string>(out var id) ||
-                        !(Guid.TryParseExact(id, "B", out var guid) || Guid.TryParseExact(id, "D", out guid)) || !ids.Add(guid.ToString("B")))
-                    {
-                        return null;
-                    }
-                }
-
-                return ids;
+                var current = await WithStorageAsync(() => _repository.LoadAsync());
+                return current.Projects.Select(project => Guid.Parse(project.Id).ToString("B")).ToArray();
             }
             catch (Exception ex)
             {
@@ -287,69 +184,71 @@ namespace WorkspacesEditor.Utils
             }
         }
 
-        internal void PersistChange(Project original, Project replacement)
+        internal Task PersistChangeAsync(Project original, Project replacement) => WithStorageAsync(async () =>
         {
-            var parser = new ProjectData();
-            JsonObject ProjectJson(Project project) => JsonNode.Parse(parser.Serialize(ToWrapper(project))).AsObject();
-            var originalView = original == null ? null : ProjectJson(original);
-            var expected = original != null && _storedRows.TryGetValue(original, out var stored) ? stored : originalView;
-            var edited = replacement == null ? null : ProjectJson(replacement);
-            var saved = IOUtils.WriteWorkspaceChange(WorkspacePath, expected, originalView, edited);
-            if (replacement == null)
+            if (_snapshot == null)
             {
-                _storedRows.Remove(original);
+                throw new ProtectedStorageException("NotProvisioned");
+            }
+
+            var candidates = _snapshot.Projects.ToList();
+            var id = Guid.Parse((original ?? replacement).Id);
+            int index = candidates.FindIndex(project => Guid.Parse(project.Id) == id);
+            if ((original == null && index >= 0) || (original != null && index < 0))
+            {
+                throw new ProtectedStorageException("RevisionConflict");
+            }
+
+            if (original == null)
+            {
+                candidates.Add(ToWrapper(replacement));
+            }
+            else if (replacement == null)
+            {
+                candidates.RemoveAt(index);
+            }
+            else
+            {
+                candidates[index] = ToWrapper(replacement);
+            }
+
+            _snapshot = await _repository.SaveWithLaunchHistoryAsync(candidates, _snapshot);
+            if (replacement != null)
+            {
+                replacement.UpdateLastLaunchedTime(_snapshot.Projects.Single(project => Guid.Parse(project.Id) == id).LastLaunchedTime);
+            }
+
+            return true;
+        });
+
+        internal Task<Guid> CreatePreviewAsync(Project project) => WithStorageAsync(() => _repository.CreatePreviewAsync(ToWrapper(project)));
+
+        internal Task ReleasePreviewAsync(Guid id) => WithStorageAsync(async () =>
+        {
+            await _repository.ReleasePreviewAsync(id);
+            return true;
+        });
+
+        internal Task<bool> RetrySourceCleanupAsync() => WithStorageAsync(() => _repository.RetrySourceCleanupAsync());
+
+        internal void RefreshLaunchHistory(IEnumerable<Project> projects)
+        {
+            if (_snapshot == null)
+            {
                 return;
             }
 
-            // The launcher may have assigned IDs or refreshed installation metadata while this
-            // draft was open. Carry the committed values into the canonical editor model too.
-            if (saved["last-launched-time"] is JsonValue history && history.TryGetValue<long>(out long timestamp))
+            var history = _snapshot.Projects.ToDictionary(project => Guid.Parse(project.Id), project => project.LastLaunchedTime);
+            foreach (var project in projects)
             {
-                replacement.UpdateLastLaunchedTime(timestamp);
-            }
-
-            var apps = saved["applications"].AsArray();
-            for (int i = 0; i < replacement.Applications.Count; i++)
-            {
-                var app = replacement.Applications[i];
-                app.Id = apps[i]["id"]?.GetValue<string>() ?? app.Id;
-                app.AppPath = apps[i]["application-path"]?.GetValue<string>();
-                app.PackageFullName = apps[i]["package-full-name"]?.GetValue<string>();
-            }
-
-            _storedRows.AddOrUpdate(original ?? replacement, saved.DeepClone().AsObject());
-        }
-
-        internal void WriteDraft(Project project, string path)
-        {
-            var data = ToWrapper(project);
-            var contents = new ProjectData().Serialize(data);
-            string staging = RequestPath(Guid.NewGuid());
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(TempProjectPath));
-                File.WriteAllText(staging, contents);
-                File.Move(staging, path, overwrite: true);
-            }
-            finally
-            {
-                DeleteTemporaryFile(staging);
+                if (history.TryGetValue(Guid.Parse(project.Id), out long launched))
+                {
+                    project.UpdateLastLaunchedTime(launched);
+                }
             }
         }
 
-        internal static void DeleteTemporaryFile(string path)
-        {
-            try
-            {
-                File.Delete(path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Logger.LogError("Failed to remove the workspace draft", ex);
-            }
-        }
-
-        private static ProjectWrapper ToWrapper(Project project)
+        internal static ProjectWrapper ToWrapper(Project project)
         {
             ProjectWrapper wrapper = new()
             {
@@ -419,40 +318,6 @@ namespace WorkspacesEditor.Utils
             }
 
             return wrapper;
-        }
-
-        private bool SetWorkspaces(ICollection<Project> destination, JsonArray rows)
-        {
-            var parser = new ProjectData();
-            var projects = new List<Project>(rows.Count);
-            bool complete = true;
-            foreach (var row in rows)
-            {
-                try
-                {
-                    Project newProject = Project.FromStorage(parser.Deserialize(row.ToJsonString()));
-                    _storedRows.Add(newProject, row.AsObject());
-                    projects.Add(newProject);
-                }
-                catch (Exception e)
-                {
-                    Logger.LogError("Exception while adding a saved workspace.", e);
-                    complete = false;
-                }
-            }
-
-            // Preserve the last usable snapshot on a failed refresh. At startup, rows we can
-            // decode are still useful, but callers must present the partial-read warning.
-            if (destination != null && (complete || destination.Count == 0))
-            {
-                destination.Clear();
-                foreach (var project in projects)
-                {
-                    destination.Add(project);
-                }
-            }
-
-            return complete;
         }
     }
 }

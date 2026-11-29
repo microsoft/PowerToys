@@ -8,6 +8,7 @@
     xmlns:models="using:WorkspacesEditor.Models"
     xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Converters"
+    IsEnabled="{x:Bind ViewModel.CanModifyDraft, Mode=OneWay}"
     mc:Ignorable="d">
     <Page.Resources>
         <toolkit:BoolToVisibilityConverter x:Key="BoolToVis" />

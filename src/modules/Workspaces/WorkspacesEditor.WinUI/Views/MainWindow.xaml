@@ -70,6 +70,20 @@
             Grid.Row="1"
             Margin="24,0">
             <InfoBar
+                x:Uid="ProtectedStorageCleanupBar"
+                IsClosable="False"
+                IsOpen="{Binding IsSourceCleanupPending, Mode=OneWay}"
+                Severity="Warning">
+                <InfoBar.ActionButton>
+                    <Button x:Uid="ProtectedStorageCleanupAction" Command="{Binding RetrySourceCleanupCommand}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <InfoBar
+                IsClosable="False"
+                IsOpen="{Binding HasStorageFailure, Mode=OneWay}"
+                Message="{Binding StorageFailureMessage, Mode=OneWay}"
+                Severity="Error" />
+            <InfoBar
                 x:Uid="WorkspaceReadFailureBar"
                 AutomationProperties.AutomationId="WorkspaceReadFailureBar"
                 IsClosable="False"

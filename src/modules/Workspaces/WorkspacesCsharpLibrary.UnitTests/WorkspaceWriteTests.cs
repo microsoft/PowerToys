@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -305,9 +304,9 @@ public class WorkspaceWriteTests
             MonitorConfiguration = [],
         });
         var edited = new Project(original) { Name = "Edited" };
-        var toWrappers = typeof(WorkspacesEditorIO).GetMethod("ToWrappers", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var candidates = (List<ProjectWrapper>)toWrappers.Invoke(null, [new List<Project> { edited }])!;
-        var payload = JsonSerializer.Serialize(new WorkspacesData.WorkspacesListWrapper { Workspaces = candidates });
+        var toWrapper = typeof(WorkspacesEditorIO).GetMethod("ToWrapper", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var candidate = (ProjectWrapper)toWrapper.Invoke(null, [edited])!;
+        var payload = JsonSerializer.Serialize(new WorkspacesData.WorkspacesListWrapper { Workspaces = [candidate] });
         var saved = JsonNode.Parse(payload)!["workspaces"]![0]!;
 
         Assert.AreEqual("Edited", saved["name"]!.GetValue<string>());

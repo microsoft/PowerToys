@@ -13,6 +13,7 @@ public sealed class WorkspacesRepository
     public const string Target = "workspaces.repository";
     public const string PreviewTarget = "workspaces.preview";
     public const string ContentSchema = "workspaces.v1";
+    private static readonly string[] RequiredCapabilities = ["cas", "write-query", "source-receipt", "transient", "transient-cas", "purge-suppression"];
     private readonly IProtectedStoreClient client;
     private readonly ILegacyWorkspaceSource legacy;
     private readonly IProtectedStorageSetupClient setup;
@@ -375,7 +376,7 @@ public sealed class WorkspacesRepository
 
     private static void RequireWorkspaceCapabilities(StorageCapabilities capabilities)
     {
-        capabilities.RequireReady(WorkspacesValidator.MaximumBytes, ["cas", "write-query", "source-receipt", "transient", "transient-cas", "purge-suppression"]);
+        capabilities.RequireReady(WorkspacesValidator.MaximumBytes, RequiredCapabilities);
     }
 
     private sealed record PendingPreview(Guid OperationId, Revision Expected, byte[] Bytes);

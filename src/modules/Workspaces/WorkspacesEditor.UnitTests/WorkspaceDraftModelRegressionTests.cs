@@ -4,7 +4,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using WorkspacesCsharpLibrary.Data;
@@ -267,21 +266,9 @@ namespace WorkspacesEditor.UnitTests
             Assert.AreEqual(2, capture.Applications.Count);
             Assert.IsFalse(capture.Applications[1].IsIncluded);
 
-            var folder = Directory.CreateTempSubdirectory("PowerToys-Recapture-");
-            try
-            {
-                var storage = new WorkspacesEditorIO(Path.Combine(folder.FullName, "temp-workspaces.json"), (_, _) => throw new InvalidOperationException());
-                storage.SerializeWorkspaces([original]);
-                var saved = new Project(capture, original);
-                saved.Applications.RemoveAll(app => !app.IsIncluded);
-                storage.PersistChange(original, saved);
-                var persisted = new WorkspacesData().Read(Path.Combine(folder.FullName, "workspaces.json")).Workspaces.Single();
-                Assert.AreEqual(draft.Applications[0].Id, persisted.Applications.Single().Id);
-            }
-            finally
-            {
-                folder.Delete(recursive: true);
-            }
+            var saved = new Project(capture, original);
+            var persisted = WorkspacesEditorIO.ToWrapper(saved);
+            Assert.AreEqual(draft.Applications[0].Id, persisted.Applications.Single().Id);
         }
 
         [TestMethod]

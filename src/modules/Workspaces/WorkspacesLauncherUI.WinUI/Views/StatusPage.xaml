@@ -24,6 +24,10 @@
             Grid.ColumnSpan="2"
             TabIndex="0">
             <StackPanel AutomationProperties.AccessibilityView="Content" AutomationProperties.LiveSetting="Polite">
+                <TextBlock
+                    Margin="4,0"
+                    Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+                    TextWrapping="Wrap" />
                 <ItemsControl x:Uid="ApplicationsList" ItemsSource="{x:Bind ViewModel.AppsListed, Mode=OneWay}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="models:AppLaunching">

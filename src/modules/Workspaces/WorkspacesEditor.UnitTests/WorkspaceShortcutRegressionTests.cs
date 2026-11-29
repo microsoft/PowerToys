@@ -728,18 +728,19 @@ namespace WorkspacesEditor.UnitTests
         {
             internal ViewModelSession(ShortcutFixture fixture)
             {
-                string captureFile = Path.Combine(fixture.Root, "capture.json");
-                var editorIO = new WorkspacesEditorIO(captureFile, (startInfo, timeout) =>
+                var store = new ProtectedWorkspaceStore();
+                var editorIO = new WorkspacesEditorIO(store.Repository, (startInfo, timeout, cancellationToken) =>
                 {
+                    string output = string.Empty;
                     if (Path.GetFileName(startInfo.FileName) == "PowerToys.WorkspacesSnapshotTool.exe")
                     {
                         string captureId = startInfo.Arguments.Split(' ')[0];
                         var capture = fixture.CreateProjectData("Captured workspace", captureId);
                         capture.IsShortcutNeeded = CapturedShortcutChoice;
-                        File.WriteAllText(captureFile + "." + captureId, new ProjectData().Serialize(capture));
+                        output = store.Capture(capture).ToString("B");
                     }
 
-                    return Task.FromResult(true);
+                    return Task.FromResult(new WorkspacesEditorIO.ToolResult(true, output));
                 });
 
                 ViewModel = new MainViewModel(
@@ -781,7 +782,7 @@ namespace WorkspacesEditor.UnitTests
 
             internal Project Edit(Project original)
             {
-                ViewModel.EditProject(original);
+                Assert.IsTrue(ViewModel.EditProject(original).IsCompletedSuccessfully);
                 Assert.IsNotNull(NavigatedProject);
                 Assert.AreNotSame(original, NavigatedProject);
                 return NavigatedProject;
@@ -790,7 +791,7 @@ namespace WorkspacesEditor.UnitTests
             internal void Save(Project draft)
             {
                 Assert.IsTrue(draft.CanBeSaved);
-                ViewModel.SaveOrAddProject(draft);
+                Assert.IsTrue(ViewModel.SaveOrAddProject(draft).IsCompletedSuccessfully);
             }
 
             public void Dispose()

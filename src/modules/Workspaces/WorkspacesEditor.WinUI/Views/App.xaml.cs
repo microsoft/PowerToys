@@ -66,8 +66,6 @@ namespace WorkspacesEditor
 
             WorkspacesEditorIO = new WorkspacesEditorIO();
             MainViewModel = new MainViewModel(WorkspacesEditorIO);
-            MainViewModel.Initialize();
-
             _mainWindow = new MainWindow(_moduleActivationEvent);
             _mainWindow.Activate();
 

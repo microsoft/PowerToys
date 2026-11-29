@@ -32,7 +32,11 @@ namespace WorkspacesLauncherUI
                 return;
             }
 
+#if POWERTOYS_LOCAL_E2E_BUILD
+            var mutexName = "Local\\PowerToysLocalE2E_Workspaces_LauncherUI_InstanceMutex" + session.OperationId;
+#else
             var mutexName = "Local\\PowerToys_Workspaces_LauncherUI_InstanceMutex" + session.OperationId;
+#endif
             bool createdNew;
             using var mutex = new Mutex(true, mutexName, out createdNew);
 

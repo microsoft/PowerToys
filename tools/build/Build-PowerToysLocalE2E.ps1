@@ -128,32 +128,32 @@ if (!$SkipBuild -and $Mode -in @('Prepare','Build','Repair')) {
             RunMSBuild (Join-Path $repo $project) "$arguments /restore /p:RestorePackagesConfig=true" $Platform $configuration
         }
         foreach ($project in @(
-            'src\modules\Workspaces\WorkspacesEditor\WorkspacesEditor.csproj',
-            'src\modules\Workspaces\WorkspacesLauncherUI\WorkspacesLauncherUI.csproj'
+            'src\modules\Workspaces\WorkspacesEditor.WinUI\WorkspacesEditor.WinUI.csproj',
+            'src\modules\Workspaces\WorkspacesLauncherUI.WinUI\WorkspacesLauncherUI.WinUI.csproj'
         )) {
-            RunMSBuild (Join-Path $repo $project) "$arguments /restore /t:Publish /p:PublishDir=$package\" $Platform $configuration
+            RunMSBuild (Join-Path $repo $project) "$arguments /restore /t:Publish /p:PublishDir=$package\WinUI3Apps\" $Platform $configuration
         }
         $settingsProject = Join-Path $repo 'src\settings-ui\Settings.UI\PowerToys.Settings.csproj'
         RunMSBuild $settingsProject "$arguments /restore /t:Publish /p:PublishDir=$package\WinUI3Apps\" $Platform $configuration
         $quickAccessProject = Join-Path $repo 'src\settings-ui\QuickAccess.UI\PowerToys.QuickAccess.csproj'
         RunMSBuild $quickAccessProject "$arguments /restore /t:Publish /p:PublishDir=$package\WinUI3Apps\" $Platform $configuration
-        foreach ($name in @('PowerToys.exe','WinUI3Apps\PowerToys.Settings.exe','WinUI3Apps\PowerToys.QuickAccess.exe','PowerToys.WorkspacesEditor.exe',
-            'PowerToys.WorkspacesLauncher.exe','PowerToys.WorkspacesCLI.exe','PowerToys.WorkspacesLauncherUI.exe','PowerToys.WorkspacesSnapshotTool.exe',
+        foreach ($name in @('PowerToys.exe','WinUI3Apps\PowerToys.Settings.exe','WinUI3Apps\PowerToys.QuickAccess.exe','WinUI3Apps\PowerToys.WorkspacesEditor.exe',
+            'PowerToys.WorkspacesLauncher.exe','PowerToys.WorkspacesCLI.exe','WinUI3Apps\PowerToys.WorkspacesLauncherUI.exe','PowerToys.WorkspacesSnapshotTool.exe',
             'PowerToys.WorkspacesWindowArranger.exe','PowerToys.WorkspacesModuleInterface.dll')) {
             $file = Get-Item -LiteralPath (Join-Path $package $name)
             if ($file.VersionInfo.FileVersion -ne $Version) { throw "Mixed local build version: $name $($file.VersionInfo.FileVersion)" }
         }
         foreach ($name in @('Bootstrap.exe','Runtime.exe')) { Copy-Item -LiteralPath (Join-Path $native $name) -Destination $bundle -Force }
         $entries = @(
-            @('PowerToys.WorkspacesEditor.exe','workspaces.writer'),
-            @('PowerToys.WorkspacesEditor.exe','workspaces.preview'),
+            @('WinUI3Apps\PowerToys.WorkspacesEditor.exe','workspaces.writer'),
+            @('WinUI3Apps\PowerToys.WorkspacesEditor.exe','workspaces.preview'),
             @('PowerToys.WorkspacesLauncher.exe','workspaces.launcher'),
             @('PowerToys.WorkspacesCLI.exe','workspaces.launcher'),
             @('PowerToys.WorkspacesLauncher.exe','workspaces.preview'),
             @('PowerToys.WorkspacesSnapshotTool.exe','workspaces.preview')
         )
         $clients = foreach ($entry in $entries) {
-            @{image=$entry[0]; role=$entry[1]; version=$Version; sha256=(Get-FileHash -LiteralPath (Join-Path $package $entry[0]) -Algorithm SHA256).Hash.ToLowerInvariant()}
+            @{image=[IO.Path]::GetFileName($entry[0]); role=$entry[1]; version=$Version; sha256=(Get-FileHash -LiteralPath (Join-Path $package $entry[0]) -Algorithm SHA256).Hash.ToLowerInvariant()}
         }
         $catalog = @{format=1;app=$app;version=$Version;clients=@($clients)} | ConvertTo-Json -Depth 5 -Compress
         [IO.File]::WriteAllText((Join-Path $bundle 'ClientCatalog.json'),$catalog,[Text.UTF8Encoding]::new($false))

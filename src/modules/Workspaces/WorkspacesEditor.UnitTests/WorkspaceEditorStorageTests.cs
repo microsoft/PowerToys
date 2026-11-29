@@ -3,13 +3,12 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.IO;
 using System.Linq;
-using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using WorkspacesCsharpLibrary.Data;
 using WorkspacesEditor.Messages;
 using WorkspacesEditor.Models;
 using WorkspacesEditor.Services;
@@ -18,241 +17,211 @@ using WorkspacesEditor.ViewModels;
 
 namespace WorkspacesEditor.UnitTests;
 
-[TestClass]
-public sealed class WorkspaceEditorStorageTests
+[STATestClass]
+[DoNotParallelize]
+public sealed class WorkspaceEditorStorageTests : IDisposable
 {
-    private DirectoryInfo _folder;
-    private string _path;
+    private ProtectedWorkspaceStore _store;
     private WorkspacesEditorIO _io;
+    private MainViewModel _vm;
+    private Project _draft;
+    private int _back;
 
     [TestInitialize]
     public void Initialize()
     {
-        _folder = Directory.CreateTempSubdirectory("PowerToys-EditorStore-");
-        _path = Path.Combine(_folder.FullName, "workspaces.json");
-        _io = new WorkspacesEditorIO(Path.Combine(_folder.FullName, "temp-workspaces.json"), (_, _) => Task.FromResult(false));
+        _store = new ProtectedWorkspaceStore();
+        _io = new WorkspacesEditorIO(_store.Repository, (_, _, _) => Task.FromResult(new WorkspacesEditorIO.ToolResult(false)));
+        _vm = new MainViewModel(_io, new WorkspacesSettings(), _ => { }, new NoShortcuts(), null, _ => { }, _ => { });
+        StrongReferenceMessenger.Default.Register<NavigateToEditorMessage>(this, (_, message) => _draft = message.Project);
+        StrongReferenceMessenger.Default.Register<GoBackMessage>(this, (_, _) => _back++);
     }
 
     [TestCleanup]
-    public void Cleanup()
+    public void Dispose()
     {
+        _vm?.Dispose();
         StrongReferenceMessenger.Default.UnregisterAll(this);
-        _folder.Delete(recursive: true);
+        GC.SuppressFinalize(this);
     }
 
     [TestMethod]
-    public void SavingThroughTheEditorDoesNotUndoNativeMetadataUpdates()
+    public async Task SaveMergesOnlyConcurrentLaunchHistoryAndUpdatesTheCanonicalModel()
     {
-        var first = TestHelpers.CreateProject("First", 1, 0, "One");
-        var second = TestHelpers.CreateProject("Second", 2, 0, "Two");
-        _io.SerializeWorkspaces([first, second]);
-        using var vm = new MainViewModel(_io, new WorkspacesSettings(), _ => { }, new NoShortcuts(), null, _ => { }, _ => { });
-        Project draft = null;
-        StrongReferenceMessenger.Default.Register<NavigateToEditorMessage>(this, (_, message) => draft = message.Project);
-        Assert.IsTrue(_io.ParseWorkspaces(vm).Result);
-        vm.OrderByIndex = 0;
-        vm.EditProject(vm.Workspaces.Single(project => project.Id == second.Id));
-        Assert.IsNotNull(draft);
+        var first = ProtectedWorkspaceStore.Project("First", 1, 0);
+        var second = ProtectedWorkspaceStore.Project("Second", 2, 0);
+        _store.SetProjects(first, second);
+        await _vm.ReloadWorkspaces();
+        await _vm.EditProject(_vm.Workspaces[1]);
+        _draft.Name = "Edited";
+        var latest = _store.Projects;
+        latest[0] = latest[0] with { LastLaunchedTime = 100 };
+        latest[1] = latest[1] with { LastLaunchedTime = 300 };
+        _store.SetRows(latest.ToArray());
 
-        var native = JsonNode.Parse(File.ReadAllText(_path));
-        var other = native["workspaces"][0];
-        other["last-launched-time"] = 100;
-        other["applications"][0]["application-path"] = "new-install.exe";
-        other["applications"][0]["package-full-name"] = "native-package";
-        other["applications"][0]["id"] = Guid.NewGuid().ToString("B");
-        native["workspaces"][1]["last-launched-time"] = 300;
-        native["workspaces"][1]["applications"][0]["application-path"] = "second-install.exe";
-        File.WriteAllText(_path, native.ToJsonString());
+        await _vm.SaveOrAddProject(_draft);
 
-        draft.Name = "Edited";
-        vm.SaveOrAddProject(draft);
-
-        Assert.IsFalse(vm.SaveFailed);
-        var saved = JsonNode.Parse(File.ReadAllText(_path))["workspaces"].AsArray();
-        Assert.IsTrue(JsonNode.DeepEquals(other, saved[0]));
-        Assert.AreEqual("Edited", saved[1]["name"].GetValue<string>());
-        Assert.AreEqual("second-install.exe", vm.Workspaces.Single(project => project.Id == second.Id).Applications[0].AppPath);
-        Assert.AreEqual(300L, vm.WorkspacesView[0].LastLaunchedTime);
-        Assert.AreEqual(second.Id, vm.WorkspacesView[0].Id);
-        Assert.AreEqual(300L, saved[1]["last-launched-time"].GetValue<long>());
-    }
-
-    [TestMethod]
-    public void FailedInitialAndSubsequentLoadsCanBeRetriedWithoutAnEmptyWorkspaceMessage()
-    {
-        using var vm = CreateViewModel();
-        File.WriteAllText(_path, "{");
-        vm.ReloadWorkspacesCommand.Execute(null);
-        Assert.IsTrue(vm.WorkspaceReadFailed);
-        Assert.IsFalse(vm.IsWorkspacesViewEmpty);
-        Assert.IsFalse(vm.SaveFailed);
-
-        File.Delete(_path);
-        vm.ReloadWorkspacesCommand.Execute(null);
-        Assert.IsFalse(vm.WorkspaceReadFailed);
-        Assert.IsTrue(vm.IsWorkspacesViewEmpty);
-        var first = TestHelpers.CreateProject("First", 0, 0, "App");
-        _io.SerializeWorkspaces([first]);
-        vm.ReloadWorkspacesCommand.Execute(null);
-        var canonical = vm.Workspaces.Single();
-
-        var damaged = JsonNode.Parse(File.ReadAllText(_path));
-        damaged["workspaces"].AsArray().Add(new JsonObject { ["id"] = Guid.NewGuid().ToString("B") });
-        File.WriteAllText(_path, damaged.ToJsonString());
-        vm.ReloadWorkspacesCommand.Execute(null);
-        Assert.IsTrue(vm.WorkspaceReadFailed);
-        Assert.AreSame(canonical, vm.WorkspacesView.Single());
+        Assert.IsFalse(_vm.SaveFailed);
+        Assert.IsFalse(_vm.WorkspaceSaveConflict);
+        Assert.AreEqual("Edited", _store.Projects[1].Name);
+        Assert.AreEqual(100L, _store.Projects[0].LastLaunchedTime);
+        Assert.AreEqual(300L, _vm.Workspaces[1].LastLaunchedTime);
+        Assert.AreEqual(1, _store.Writes);
     }
 
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void ReadRetryPreservesDraftAndExplicitDiscardReopensTheLatestVersion(bool deleting)
+    public async Task ConfigurationConflictRetainsDraftUntilExplicitDiscardAndReload(bool deleting)
     {
-        var first = TestHelpers.CreateProject("First", 0, 0, "App");
-        _io.SerializeWorkspaces([first]);
-        using var vm = CreateViewModel();
-        Project draft = null;
-        StrongReferenceMessenger.Default.Register<NavigateToEditorMessage>(this, (_, message) => draft = message.Project);
-        vm.ReloadWorkspacesCommand.Execute(null);
-        vm.EditProject(vm.Workspaces.Single());
-        var originalDraft = draft;
-        draft.Name = "Local draft";
-        var external = JsonNode.Parse(File.ReadAllText(_path));
-        external["workspaces"][0]["name"] = "External change";
-        File.WriteAllText(_path, external.ToJsonString());
+        _store.SetProjects(ProtectedWorkspaceStore.Project("First"));
+        await _vm.ReloadWorkspaces();
+        await _vm.EditProject(_vm.Workspaces.Single());
+        Project retained = _draft;
+        _draft.Name = "Local draft";
+        var external = _store.Projects.Single() with { Name = "External" };
+        _store.SetRows(external);
         if (deleting)
         {
-            vm.DeleteProjectById(draft.Id);
+            await _vm.DeleteProjectById(_draft.Id);
         }
         else
         {
-            vm.SaveOrAddProject(draft);
+            await _vm.SaveOrAddProject(_draft);
         }
 
-        Assert.IsTrue(vm.WorkspaceSaveConflict);
-        Assert.IsFalse(vm.SaveFailed);
-        Assert.AreSame(originalDraft, draft);
-        File.WriteAllText(_path, "{");
-        vm.DiscardAndReloadWorkspaceCommand.Execute(null);
-        Assert.IsTrue(vm.WorkspaceReadFailed);
-        Assert.IsTrue(vm.WorkspaceSaveConflict);
-        Assert.AreSame(originalDraft, draft);
-        Assert.AreEqual("Local draft", draft.Name);
-        Assert.AreEqual("First", vm.Workspaces.Single().Name);
-
-        File.WriteAllText(_path, external.ToJsonString());
-        vm.ReloadWorkspacesCommand.Execute(null);
-        Assert.IsFalse(vm.WorkspaceReadFailed);
-        Assert.IsTrue(vm.WorkspaceSaveConflict);
-        Assert.AreSame(originalDraft, draft);
-        Assert.AreEqual("First", vm.Workspaces.Single().Name);
-        vm.DiscardAndReloadWorkspaceCommand.Execute(null);
-        Assert.IsFalse(vm.WorkspaceSaveConflict);
-        Assert.AreNotSame(originalDraft, draft);
-        Assert.AreEqual("External change", draft.Name);
-        draft.Name = "Saved after reload";
-        vm.SaveOrAddProject(draft);
-        Assert.IsFalse(vm.SaveFailed);
-        Assert.IsFalse(vm.WorkspaceSaveConflict);
-        Assert.AreEqual("Saved after reload", JsonNode.Parse(File.ReadAllText(_path))["workspaces"][0]["name"].GetValue<string>());
+        Assert.IsTrue(_vm.WorkspaceSaveConflict);
+        Assert.IsFalse(_vm.SaveFailed);
+        Assert.AreSame(retained, _draft);
+        Assert.AreEqual("First", _vm.Workspaces.Single().Name);
+        _store.Failure = "ServiceUnavailable";
+        await _vm.DiscardAndReloadWorkspace();
+        Assert.IsTrue(_vm.WorkspaceReadFailed);
+        Assert.AreSame(retained, _draft);
+        _store.Failure = null;
+        await _vm.ReloadWorkspaces();
+        Assert.AreSame(retained, _draft);
+        Assert.AreEqual("First", _vm.Workspaces.Single().Name, "A read retry must not advance the edit baseline.");
+        await _vm.DiscardAndReloadWorkspace();
+        Assert.AreNotSame(retained, _draft);
+        Assert.AreEqual("External", _draft.Name);
+        _draft.Name = "Saved after reload";
+        await _vm.SaveOrAddProject(_draft);
+        Assert.AreEqual("Saved after reload", _store.Projects.Single().Name);
     }
 
     [TestMethod]
-    public void DiscardAfterExternalDeletionReturnsToTheUpdatedOverview()
+    public async Task FailedLoadKeepsLastGoodSnapshotAndNeverReportsAnEmptySuccess()
     {
-        var first = TestHelpers.CreateProject("First", 0, 0, "App");
-        _io.SerializeWorkspaces([first]);
-        using var vm = CreateViewModel();
-        Project draft = null;
-        int goBack = 0;
-        StrongReferenceMessenger.Default.Register<NavigateToEditorMessage>(this, (_, message) => draft = message.Project);
-        StrongReferenceMessenger.Default.Register<GoBackMessage>(this, (_, _) => goBack++);
-        vm.ReloadWorkspacesCommand.Execute(null);
-        vm.EditProject(vm.Workspaces.Single());
-        draft.Name = "My changes";
-        File.Delete(_path);
-        vm.SaveOrAddProject(draft);
-        Assert.IsTrue(vm.WorkspaceSaveConflict);
-        Assert.AreEqual(0, goBack);
-        vm.DiscardAndReloadWorkspaceCommand.Execute(null);
-        Assert.IsFalse(vm.WorkspaceSaveConflict);
-        Assert.IsFalse(vm.WorkspaceReadFailed);
-        Assert.IsEmpty(vm.Workspaces);
-        Assert.AreEqual(1, goBack);
-        Assert.IsFalse(File.Exists(_path));
+        _store.Failure = "NotProvisioned";
+        await _vm.ReloadWorkspaces();
+        Assert.IsTrue(_vm.WorkspaceReadFailed);
+        Assert.IsFalse(_vm.IsWorkspacesViewEmpty);
+        Assert.AreEqual("NotProvisioned", _vm.LastFailure.Stage);
+        _store.Failure = null;
+        _store.SetProjects(ProtectedWorkspaceStore.Project("Usable"));
+        await _vm.ReloadWorkspaces();
+        Project original = _vm.Workspaces.Single();
+        _store.Bytes = [123];
+        await _vm.ReloadWorkspaces();
+        Assert.IsTrue(_vm.WorkspaceReadFailed);
+        Assert.AreSame(original, _vm.Workspaces.Single());
     }
 
     [TestMethod]
-    public void ReopeningAfterDiscardAndFailedRefreshUsesANewBaseline()
+    public async Task DiscardAfterExternalDeletionReturnsToUpdatedOverview()
     {
-        _io.SerializeWorkspaces([TestHelpers.CreateProject("Original", 0, 0, "App")]);
-        using var vm = CreateViewModel();
-        Project draft = null;
-        StrongReferenceMessenger.Default.Register<NavigateToEditorMessage>(this, (_, message) => draft = message.Project);
-        vm.ReloadWorkspacesCommand.Execute(null);
-        var oldCard = vm.Workspaces.Single();
-        vm.EditProject(oldCard);
-        var latest = JsonNode.Parse(File.ReadAllText(_path));
-        latest["workspaces"][0]["name"] = "Current";
-        File.WriteAllText(_path, latest.ToJsonString());
-        draft.Name = "Unsaved";
-        vm.SaveProject(draft);
-        Assert.IsTrue(vm.WorkspaceSaveConflict);
-        File.WriteAllText(_path, "{");
-        vm.SwitchToMainView();
-        Assert.IsTrue(vm.WorkspaceReadFailed);
-        Assert.AreSame(oldCard, vm.Workspaces.Single());
-
-        File.WriteAllText(_path, latest.ToJsonString());
-        vm.EditProject(oldCard);
-        Assert.AreEqual("Current", draft.Name);
-        Assert.IsFalse(vm.WorkspaceReadFailed);
-        draft.Name = "Changed";
-        vm.SaveProject(draft);
-        Assert.IsFalse(vm.WorkspaceSaveConflict);
-        Assert.AreEqual("Changed", vm.Workspaces.Single().Name);
+        _store.SetProjects(ProtectedWorkspaceStore.Project("Original"));
+        await _vm.ReloadWorkspaces();
+        await _vm.EditProject(_vm.Workspaces.Single());
+        _draft.Name = "Local";
+        _store.SetRows();
+        await _vm.SaveOrAddProject(_draft);
+        Assert.IsTrue(_vm.WorkspaceSaveConflict);
+        await _vm.DiscardAndReloadWorkspace();
+        Assert.IsEmpty(_vm.Workspaces);
+        Assert.AreEqual(1, _back);
     }
 
     [TestMethod]
-    public void DiscardAfterAnAddCollisionLoadsTheExistingWorkspace()
+    public async Task PendingSavePreventsDuplicateMutationAndDoesNotBlockTheCaller()
     {
-        using var vm = CreateViewModel();
-        Project draft = null;
-        StrongReferenceMessenger.Default.Register<NavigateToEditorMessage>(this, (_, message) => draft = message.Project);
-        var newProject = TestHelpers.CreateProject("New", 0, 0, "App");
-        vm.EditProject(newProject, true);
-        draft.Name = "Local";
-        _io.SerializeWorkspaces([new Project(newProject) { Name = "Other workspace" }]);
-        vm.SaveOrAddProject(draft);
-        Assert.IsTrue(vm.WorkspaceSaveConflict);
-        Assert.AreEqual("Local", draft.Name);
-        Assert.IsEmpty(vm.Workspaces);
-        vm.DiscardAndReloadWorkspaceCommand.Execute(null);
-        Assert.AreEqual("Other workspace", vm.Workspaces.Single().Name);
-        Assert.AreEqual("Other workspace", draft.Name);
-        Assert.IsFalse(vm.WorkspaceSaveConflict);
+        _store.SetProjects(ProtectedWorkspaceStore.Project("Original"));
+        await _vm.ReloadWorkspaces();
+        await _vm.EditProject(_vm.Workspaces.Single());
+        _draft.Name = "Saved";
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store.BeforeWriteAsync = () => completion.Task;
+        Task save = _vm.SaveOrAddProject(_draft);
+        Assert.IsFalse(save.IsCompleted);
+        Assert.IsTrue(_vm.IsSaving);
+        Assert.IsFalse(_vm.CanSaveDraft);
+        await _vm.DeleteProjectById(_draft.Id);
+        await _vm.SaveOrAddProject(_draft);
+        Assert.AreEqual("Original", _vm.Workspaces.Single().Name);
+        completion.SetResult();
+        await save;
+        Assert.AreEqual(1, _store.Writes);
+        Assert.AreEqual("Saved", _vm.Workspaces.Single().Name);
+        Assert.IsFalse(_vm.IsSaving);
     }
 
     [TestMethod]
-    public void ShortcutCleanupGetsIdsOnlyFromAnUnambiguousSavedList()
+    public async Task ProtectedReadsWaitForThePendingCommitOnTheSameRepositoryClient()
     {
-        Assert.IsEmpty(_io.GetStoredWorkspaceIds());
-        var id = Guid.NewGuid();
-        var rows = new JsonArray(new JsonObject { ["id"] = id.ToString("D"), ["future-format"] = true });
-        var document = new JsonObject { ["workspaces"] = rows };
-        File.WriteAllText(_path, document.ToJsonString());
-        CollectionAssert.AreEqual(new[] { id.ToString("B") }, _io.GetStoredWorkspaceIds().ToArray());
-
-        rows.Add(new JsonObject { ["id"] = id.ToString("B") });
-        File.WriteAllText(_path, document.ToJsonString());
-        Assert.IsNull(_io.GetStoredWorkspaceIds());
-        rows[1] = new JsonObject { ["name"] = "Missing ID" };
-        File.WriteAllText(_path, document.ToJsonString());
-        Assert.IsNull(_io.GetStoredWorkspaceIds());
+        _store.SetProjects(ProtectedWorkspaceStore.Project("Original"));
+        await _vm.ReloadWorkspaces();
+        var original = _vm.Workspaces.Single();
+        var edited = new Project(original) { Name = "Saved" };
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store.BeforeWriteAsync = () => completion.Task;
+        Task save = _io.PersistChangeAsync(original, edited);
+        Task read = _io.CanReadWorkspacesAsync();
+        Assert.IsFalse(save.IsCompleted);
+        Assert.IsFalse(read.IsCompleted);
+        completion.SetResult();
+        await Task.WhenAll(save, read);
+        Assert.AreEqual(1, _store.Writes);
+        Assert.AreEqual("Saved", _store.Projects.Single().Name);
     }
 
-    private MainViewModel CreateViewModel() => new(_io, new WorkspacesSettings(), _ => { }, new NoShortcuts(), null, _ => { }, _ => { });
+    [TestMethod]
+    public async Task UnknownCommitRetryQueriesTheOriginalOperationWithoutWritingAgain()
+    {
+        _store.SetProjects(ProtectedWorkspaceStore.Project("Original"));
+        await _vm.ReloadWorkspaces();
+        await _vm.EditProject(_vm.Workspaces.Single());
+        _draft.Name = "Saved";
+        _store.LoseResponse = true;
+        _store.QueryUnavailable = true;
+        await _vm.SaveOrAddProject(_draft);
+        Assert.IsTrue(_vm.SaveFailed);
+        Assert.AreEqual("Original", _vm.Workspaces.Single().Name);
+        Assert.AreEqual("Saved", _store.Projects.Single().Name);
+        _store.QueryUnavailable = false;
+        await _vm.SaveOrAddProject(_draft);
+        Assert.IsFalse(_vm.SaveFailed);
+        Assert.AreEqual(1, _store.Writes);
+        Assert.IsTrue(_store.Queries >= 2);
+        Assert.AreEqual("Saved", _vm.Workspaces.Single().Name);
+    }
+
+    [TestMethod]
+    public async Task MigrationCleanupRetryDoesNotReimportOrRewriteProtectedData()
+    {
+        _store.Initialized = false;
+        _store.SourceDeleted = false;
+        _store.SetProjects(ProtectedWorkspaceStore.Project("Migrated"));
+        await _vm.ReloadWorkspaces();
+        Assert.IsTrue(_vm.IsSourceCleanupPending);
+        Assert.AreEqual("Migrated", _vm.Workspaces.Single().Name);
+        Assert.AreEqual(1, _store.Writes);
+        _store.SourceDeleted = true;
+        await _vm.RetrySourceCleanupCommand.ExecuteAsync(null);
+        Assert.IsFalse(_vm.IsSourceCleanupPending);
+        Assert.IsTrue(_store.CleanupAcknowledged);
+        Assert.AreEqual(1, _store.Writes);
+    }
 
     private sealed class NoShortcuts : IWorkspaceShortcutService
     {
