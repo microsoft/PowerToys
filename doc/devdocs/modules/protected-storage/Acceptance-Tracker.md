@@ -1,6 +1,6 @@
 # Workspaces Protected Storage 验收台账
 
-最后更新：2026-11-29（UTC+08:00；E82用户确认此前安排的多用户安装/卸载隔离测试通过，INST-04与REM-01由NOT RUN转PASS，来源为另一测试机上的人工结果。本轮未收到该机原始快照/日志或最终包版本；不外推OTS、跨用户升级、完整ACL矩阵或缓存回收验收。统计30 PASS、26 PARTIAL、66 NOT RUN）
+最后更新：2026-11-29（UTC+08:00；E83同步main的Workspaces WinUI3迁移及.NET11，完成feature提交重放并迁移保护存储UI接线；组件级构建/回归已取得结果，但本机VS缺少.NET SDK集成，完整solution构建仍受阻。E82等旧候选人工PASS保留历史范围，不自动视为WinUI候选的安装/多用户验收）
 
 **这是验收状态的唯一维护入口。每执行完一项，就更新本文件；不能只在聊天里报告通过。**
 
@@ -127,9 +127,9 @@ PERF-02/03）；跨权限2条（CLI-03/07）；数据一致性1条（DATA-01）�
 
 | 项目 | 当前记录 |
 |---|---|
-| 待验收代码 | `feature/workspaces-protected-storage-main-20261028`；E81缓存回收/多用户验证提交`5d943c349ba36da4d2b4bb5588503b9c63617d67`已push至origin/fork。6,544 native checks通过；SYSTEM新任务受ASR阻断、正式包验收未完成。未同步main SDK修复，未修改安全策略 |
-| 正式签名构建 | E81：6016 [163964259](https://dev.azure.com/microsoft/Dart/_build/results?buildId=163964259)，固定源码`5d943c349b`、版本0.101.6016.0、Release x64/ARM64已核对，排队后build API为notStarted，未宣称成功/有产物。6015整体SDK restore失败但主平台产物成功的历史见E73；6014绿色基线保留 |
-| 主线基线 | `8056ba09721708bceee6176291b24af7ebabb0b3`；包含 PR #51114，合并提交 `06e6ae43e225cac51c2f282b0eebc42c6f995c97` |
+| 待验收代码 | `feature/workspaces-protected-storage-main-20261028`；E83 WinUI3集成commit `bc427661f1158fc3af241ea7d3c26676768d85d8`已在main `abe9f4ebc6`上完成rebase并以精确lease推送origin/fork。原E81缓存回收与E82多用户结果保留；新WinUI候选需要安装/UI/多用户回归，不继承旧候选PASS作为新实机证明 |
+| 正式签名构建 | E83：6017 [165384858](https://dev.azure.com/microsoft/Dart/_build/results?buildId=165384858)，固定源码`bc427661f1`、版本0.101.6017.0、Release x64/ARM64，队列已接受且参数独立核对，build API为notStarted，未宣称成功。6016/6015历史及本地完整solution构建限制单独保留 |
+| 主线基线 | E83新基线`abe9f4ebc6535ea71cf13c20c3ffba59f1505530`（2026-11-27）；含Editor/Launcher WinUI3迁移及后续修复、.NET11/SDK安装与签名流水线更新。旧基线`8056ba0972`及feature历史由backup/workspaces-before-winui-rebase-20261129保留 |
 | 集成 worktree | `D:\PowerToys-Workspaces-Integration` |
 | 待测本地包 | 完整x64 Debug **`0.101.6011.0`**文件及E57历史验证保留。E69按用户指定手动删除LocalTest服务，Code/Data未删，当前不再是已运行的LocalTest实例；后续需显式重新预配，不能拿历史状态冒充当前可用 |
 | 正式首装前基线 | E58 11-08 23:54：当前owner正式主程序/ARP bundle/carrier/service不存在，owner Code/Data/Policy/Installer及legacy源已清空或移出；自动下载更新关闭，普通启动配置保留。LocalTest与两个demo保留。旧正式VA profile loaded/native32，不能称全新机器 |
@@ -140,7 +140,7 @@ PERF-02/03）；跨权限2条（CLI-03/07）；数据一致性1条（DATA-01）�
 | 新包部署状态 | 6015真实卸载的profile延期重试在用户重启后完成，正式任务及操作stage已自清理；代理全程只读、未启动任务或补删profile。不能外推为不重启即可即时删除 |
 | 数据保护结果 | E77重启后index/blob SHA256与E75卸载前及E76卸载后完全一致，2个workspace、sequence18、epoch/init ID保留，Data/index/blob ACL也未变 |
 | 多用户测试结果 | E82：2026-11-29用户确认此前安排的同机A/B安装、卸载互不影响测试通过，INST-04/REM-01记人工PASS；测试在另一台机器执行，本轮无该机原始快照/日志或最终包版本，不覆盖本地环境现状 |
-| 当前验收结论 | INST-04/REM-01增加E82人工PASS；原REM-11及REM-06的P-XU结果保留，REM-02与整环境矩阵仍PARTIAL。缓存回收、OTS/权限负向测试和跨用户升级不因此通过；30 PASS、26 PARTIAL、66 NOT RUN、0当前FAIL、1 BLOCKED、1 N/A |
+| 当前验收结论 | INST-04/REM-01的E82人工PASS及原REM-11/06结果保留；30 PASS、26 PARTIAL、66 NOT RUN是历史条件状态，不是E83 WinUI候选已通过这些安装/UI测试。完整本地solution构建受环境阻塞，新候选实机回归、缓存回收/OTS及异常恢复仍待补 |
 
 `6003`、`6004`、`6005`、`6006`、`6008`、`6009` 都是合入 main 后的**本地 E2E 测试构建**，使用
 `ProtectedStorage.LocalLifecycle.exe` 和本地测试 bundle，不是正式 carrier MSI 部署。
@@ -2843,6 +2843,84 @@ NOT RUN 17→15，总数45不变。安装生命周期分类PASS 4→6，未关�
 未收到的新机器日志应在以后提供时再补充版本/环境与原始证据定位；
 当前人工结果不冒充本地已有文件或CI报告。本轮仅更新本台账，没有修改代码、
 操作任何账户/安装/数据、commit/push或queue构建。
+
+### E83：2026-11-29，同步main并rebase到WinUI3/.NET11
+
+用户要求同步最新main，rebase解决WPF→WinUI3冲突，先本地构建，再排新的private build。
+先提交E82矩阵更新，完整旧分支保存为
+`backup/workspaces-before-winui-rebase-20261129`，指向
+`e0e87dd021a2252470352444e3031ba5f6570abe`。重写前origin/fork分支均为
+`077330edfc6af0ddee29cf19574eb940731eaae1`；后续发布必须使用精确force-with-lease，
+不能覆盖未知的远端新提交。
+
+fetch后的main基线为`abe9f4ebc6535ea71cf13c20c3ffba59f1505530`。
+33个feature提交已完成重放；保留原服务/存储/缓存回收实现，适配新UI而非恢复旧WPF项目。
+main包含Editor迁移#49077、Launcher UI迁移#48700及#52113/#52110等后续修复，
+还包含.NET11升级及global.json固定11.0.100。旧SDK job依赖agent预装环境的main修复
+也随此次同步带入，不再单独回移8行补丁。
+
+**冲突与接线处理：**
+
+- 将最终protected WorkspacesRepository、显式授权初始化/恢复、CAS保存/启动历史合并、
+  源清理重试及失败草稿保留适配进新WinUI Editor，持久化调用改为异步串行操作。
+- 捕获/Launch & Edit使用受保护preview GUID，保留main的edit generation、请求匹配、
+  cancel/late callback及shortcut清理保护，不恢复可篡改的临时workspace JSON。
+- 保留main WinUI的DispatcherQueue、XamlRoot对话框和窗口退出/激活语义；
+  native module仍以原owner的普通上下文启动Editor。
+- Launcher UI保留main取消确认流程，并迁移原feature的“准备启动”状态显示/
+  资源通知；生成资源getter与相关回归同步修正。
+- release catalog与CI签名检查改为WinUI3Apps中的实际Editor输出；solution filter、
+  LocalE2E构建路径同步更新。catalog仍以实际签名/hash授权，不放宽身份校验。
+- installer conflict保留main新增的cabinet/文件归属检查和其独立MSI验证设计，
+  同时保留Protected Storage主卸载hook/信任参数；carrier验证要求没有删除。
+- .NET11的WinRT AOT分析器拒绝接口目标的集合表达式，required-capabilities改为
+  concrete static readonly string array，行为不变。
+- 暂为重放保留的旧WPF Editor/Launcher源文件最终移除，原代码仍可从backup分支取得。
+  本地6个已核对的旧root Editor构建文件删除，避免与新WinUI3Apps产物混装。
+
+**本地验证与明确限制：**
+
+本机VS18.11没有Microsoft.DotNet SDK resolver。首次managed构建失败MSB4236后，
+用官方dotnet-install下载SDK11.0.100到`C:\.tools\dotnet`；其自身MSBuild可编译managed。
+VS MSBuild即使显式指定SDK路径，仍出现SDK task依赖
+Microsoft.Deployment.DotNet.Releases加载失败；不能拿这一失败当作代码编译错误。
+随后官方签名SDK安装器的UAC请求被取消，没有继续提升或修改安全策略。
+完整PowerToys.slnx restore/build因此未成功，不声称已经完整本地打包通过。
+
+采用可用工具完成组件级验证：
+
+- native Workspaces库/tests构建成功，203个原生测试通过。
+- SnapshotTool、WindowArranger、ModuleInterface构建成功；native Launcher源编译通过，
+  其完整项目构建仍因WinUI依赖经过VS SDK resolver而受上述环境限制。
+- 保护存储managed client及共享Workspaces C# library用固定SDK构建通过。
+- WinUI Editor、WinUI Launcher及相关managed测试项目使用.NET11 MSBuild、
+  已构建的依赖和BuildProjectReferences=false编译成功；这不是完整solution构建。
+- Editor/protected IO/capture/draft/shortcut等定向测试162个通过；
+  Launcher完整回归243个通过；installer contract checks 6,544条通过。
+- WinUI相关字段/资源回归发现的问题在发布前修复。Editor存在main已有的非致命
+  WMC1506 MonitorName XAML警告，不伪称所有项目零warning。
+- 主安装器/Carrier authoring静态检查、solution filter项目一致性、修改的PowerShell
+  parser及diff检查通过。无服务预配、真实UI启动或业务数据迁移操作。
+
+main的`Tests\Workspaces.UITests.Next`仍有直接写入旧plaintext workspace/draft的
+场景，不能作为当前protected-store完整UI验收直接运行；需要后续适配隔离数据准备。
+本轮未运行这套真实桌面UI测试，不把普通逻辑回归结果扩充为其PASS。
+E82用户多用户通过发生于此次WinUI rebase之前；旧候选证据保留，新候选须重做
+Create/Capture→Save→重开→Launch & Edit、UAC/错误UI和同机A/B回归。
+
+本地证据在会话files的`nov29-winui-rebase`：baseline.json、commits-before.txt、
+native-test-results、installer-tests.log、editor-core-*、launcher-test-results、
+launcher-tests-green.log及各组件构建日志。SDK resolver失败与安装取消记录也保留。
+WinUI集成commit为`bc427661f1158fc3af241ea7d3c26676768d85d8`；
+origin/fork都在确认旧tip仍为077330edfc后使用精确force-with-lease更新，没有
+无条件覆盖远端。原分支backup及E82用户结果均持久保留。
+随后按用户要求排队private `0.101.6017.0`：
+[build165384858](https://dev.azure.com/microsoft/Dart/_build/results?buildId=165384858)，
+definition76541，Release x64/ARM64，sourceVersion与上述产品commit完全一致；
+独立build show状态notStarted（runs接口为inProgress），仅表示队列接受。
+private6017-queue.json及private6017-verified.json保存原始核对结果。
+本台账后续单独提交不会改变该build固定的sourceVersion；完整本地solution尚受
+工具环境限制，因此ADO也承担完整构建验证，不能预先称为green或可安装产物。
 
 ### 本次证据
 
