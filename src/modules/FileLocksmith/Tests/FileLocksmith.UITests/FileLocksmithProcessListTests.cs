@@ -145,8 +145,8 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     }
 
     /// <summary>
-    /// Checklist: with "ask only for system and other users' processes" on, End task on the current
-    /// user's own process ends it without a confirmation dialog.
+    /// Checklist: with the setting that skips confirmation for processes you own turned on, End task
+    /// on the current user's own process ends it without a confirmation dialog.
     /// </summary>
     [TestMethod("FileLocksmith.List.EndTaskSkipsConfirmationForOwnProcess")]
     [TestCategory("File Locksmith")]
@@ -169,8 +169,8 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     }
 
     /// <summary>
-    /// Checklist: a window that is already open uses the current "ask only for system and other users'
-    /// processes" value when End task is clicked, not the value it saw when it opened.
+    /// Checklist: when End task is clicked, an open window uses the current value of the setting
+    /// that skips confirmation for processes you own, not the value it saw when it opened.
     /// </summary>
     [TestMethod("FileLocksmith.List.EndTaskRereadsSetting")]
     [TestCategory("File Locksmith")]

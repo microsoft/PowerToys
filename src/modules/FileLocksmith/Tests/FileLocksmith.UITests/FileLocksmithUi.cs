@@ -44,7 +44,7 @@ internal static class FileLocksmithUi
         FileLocksmithConstants.ModuleName,
         "file-locksmith-settings.json");
 
-    /// <summary>Set whether End task asks only for system and other users' processes, keeping the other keys.</summary>
+    /// <summary>Turn the setting that skips confirmation for processes you own on or off, keeping the other keys.</summary>
     public static void SetConfirmOnlyForOthers(bool value)
     {
         var settings = File.Exists(SettingsFilePath)

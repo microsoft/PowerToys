@@ -147,7 +147,7 @@ namespace PowerToys.FileLocksmithUI.ViewModels
         }
 
         /// <summary>
-        /// Reads "Ask only for system and other users' processes" from the module settings file on a background thread.
+        /// Reads the setting that skips confirmation for processes you own (confirmOnlyForOthers) from the module settings file on a background thread.
         /// Returns false (always ask) if the file can't be read.
         /// </summary>
         public async Task<bool> ReadConfirmOnlyForOthersAsync()
