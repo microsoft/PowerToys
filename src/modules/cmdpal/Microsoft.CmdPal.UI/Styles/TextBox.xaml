@@ -2,7 +2,8 @@
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:converters="using:CommunityToolkit.WinUI.Converters">
+    xmlns:converters="using:CommunityToolkit.WinUI.Converters"
+    xmlns:h="using:Microsoft.CmdPal.UI.Helpers">
 
     <ResourceDictionary.MergedDictionaries>
         <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
@@ -176,20 +177,23 @@
                                     TargetNullValue="{ThemeResource TextControlPlaceholderForeground}" />
                             </TextBlock.Foreground>
                         </TextBlock>
-                        <Button
-                            x:Name="DeleteButton"
+                        <Grid
                             Grid.Column="2"
-                            Margin="0,0,8,0"
-                            Padding="4"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            AutomationProperties.AccessibilityView="Raw"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="{TemplateBinding CornerRadius}"
-                            FontSize="{TemplateBinding FontSize}"
-                            IsTabStop="False"
-                            Style="{StaticResource DeleteButtonStyle}"
-                            Visibility="Collapsed" />
+                            Visibility="{Binding Path=(h:TextBoxDeleteButton.SlotVisibility), RelativeSource={RelativeSource TemplatedParent}}">
+                            <Button
+                                x:Name="DeleteButton"
+                                Margin="0,0,8,0"
+                                Padding="4"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                AutomationProperties.AccessibilityView="Raw"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding CornerRadius}"
+                                FontSize="{TemplateBinding FontSize}"
+                                IsTabStop="False"
+                                Style="{StaticResource DeleteButtonStyle}"
+                                Visibility="Collapsed" />
+                        </Grid>
                         <TextBlock
                             x:Name="DescriptionPresenter"
                             Grid.Column="1"

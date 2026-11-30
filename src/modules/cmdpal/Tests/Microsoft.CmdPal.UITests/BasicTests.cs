@@ -126,6 +126,19 @@ public class BasicTests : CommandPaletteTestBase
     }
 
     [TestMethod]
+    public void ClearSearchButton_HidesAfterClearingQuery()
+    {
+        SetSearchBox("calculator");
+
+        this.Find<Button>(By.AccessibilityId("ClearSearchButton")).Click();
+
+        var searchBox = this.Find<TextBox>(By.AccessibilityId("MainSearchBox"));
+        Assert.AreEqual(string.Empty, searchBox.Text);
+        Assert.IsTrue(bool.Parse(searchBox.GetAttribute("HasKeyboardFocus")));
+        Assert.IsFalse(this.HasOne<Button>(By.AccessibilityId("ClearSearchButton"), timeoutMS: 1000));
+    }
+
+    [TestMethod]
     public void BasicFileSearchTest()
     {
         SetSearchBox("files");

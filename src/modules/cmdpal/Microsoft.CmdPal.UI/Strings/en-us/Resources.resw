@@ -1446,6 +1446,12 @@ Home: highest position. End: lowest position.</value>
   <data name="FilterSearchBox.PlaceholderText" xml:space="preserve">
     <value>Search filters...</value>
   </data>
+  <data name="ClearSearchButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Clear search</value>
+  </data>
+  <data name="ClearSearchButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Clear search</value>
+  </data>
   <data name="FilterListView.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Filter options</value>
   </data>

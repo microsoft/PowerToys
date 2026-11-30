@@ -88,27 +88,44 @@
         Value="{x:Bind PageType, Mode=OneWay}">
         <controls:Case Value="List">
 
-            <!--  Search box  -->
-            <TextBox
-                x:Name="FilterBox"
-                MinHeight="32"
-                VerticalAlignment="Stretch"
-                VerticalContentAlignment="Stretch"
-                h:TextBoxCaretColor.SyncWithForeground="True"
-                AutomationProperties.AutomationId="MainSearchBox"
-                KeyDown="FilterBox_KeyDown"
-                PlaceholderText="{x:Bind CurrentPageViewModel.PlaceholderText, Converter={StaticResource PlaceholderTextConverter}, Mode=OneWay}"
-                PreviewKeyDown="FilterBox_PreviewKeyDown"
-                PreviewKeyUp="FilterBox_PreviewKeyUp"
-                ScrollViewer.HorizontalScrollMode="Disabled"
-                Style="{StaticResource SearchTextBoxStyle}"
-                TextChanged="FilterBox_TextChanged"
-                TextChanging="FilterBox_TextChanging"
-                TextWrapping="Wrap">
-                <TextBox.ContextFlyout>
-                    <TextCommandBarFlyout Opening="FilterBoxContextFlyout_Opening" />
-                </TextBox.ContextFlyout>
-            </TextBox>
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBox
+                    x:Name="FilterBox"
+                    MinHeight="32"
+                    VerticalAlignment="Stretch"
+                    VerticalContentAlignment="Stretch"
+                    h:TextBoxCaretColor.SyncWithForeground="True"
+                    h:TextBoxDeleteButton.SlotVisibility="Collapsed"
+                    AutomationProperties.AutomationId="MainSearchBox"
+                    KeyDown="FilterBox_KeyDown"
+                    PlaceholderText="{x:Bind CurrentPageViewModel.PlaceholderText, Converter={StaticResource PlaceholderTextConverter}, Mode=OneWay}"
+                    PreviewKeyDown="FilterBox_PreviewKeyDown"
+                    PreviewKeyUp="FilterBox_PreviewKeyUp"
+                    ScrollViewer.HorizontalScrollMode="Disabled"
+                    Style="{StaticResource SearchTextBoxStyle}"
+                    TextChanged="FilterBox_TextChanged"
+                    TextChanging="FilterBox_TextChanging"
+                    TextWrapping="Wrap">
+                    <TextBox.ContextFlyout>
+                        <TextCommandBarFlyout Opening="FilterBoxContextFlyout_Opening" />
+                    </TextBox.ContextFlyout>
+                </TextBox>
+                <Button
+                    x:Uid="ClearSearchButton"
+                    Grid.Column="1"
+                    MinWidth="32"
+                    MinHeight="32"
+                    Margin="0,0,8,0"
+                    Padding="4"
+                    VerticalAlignment="Top"
+                    AllowFocusOnInteraction="False"
+                    AutomationProperties.AutomationId="ClearSearchButton"
+                    Click="ClearSearchButton_Click"
+                    Style="{StaticResource SubtleButtonStyle}"
+                    Visibility="{Binding Text, ElementName=FilterBox, Mode=OneWay, Converter={StaticResource StringNotEmptyToVisibilityConverter}}">
+                    <FontIcon FontSize="{ThemeResource TextBoxIconFontSize}" Glyph="&#xE894;" />
+                </Button>
+            </Grid>
             <!--  Disabled Description="{x:Bind CurrentPageViewModel.TextToSuggest, Mode=OneWay}" for now, needs more work  -->
         </controls:Case>
 
