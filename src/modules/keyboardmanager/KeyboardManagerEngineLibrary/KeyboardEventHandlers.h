@@ -29,6 +29,10 @@ namespace KeyboardEventHandlers
         bool AnyChordStarted;
     };
 
+    // Function to handle a keyboard hook event through the full remapping pipeline while
+    // preserving key-down/key-up pairs across suspension boundaries.
+    intptr_t HandleKeyboardHookEvent(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state, bool isSuspended) noexcept;
+
     // Function to handle a single key remap
     intptr_t HandleSingleKeyRemapEvent(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state) noexcept;
 

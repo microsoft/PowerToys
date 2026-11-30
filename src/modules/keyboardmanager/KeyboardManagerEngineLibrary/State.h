@@ -22,6 +22,18 @@ private:
     std::unordered_set<DWORD> alonePendingKeys;      // held, still a tap candidate
     std::unordered_set<DWORD> aloneCombinationKeys;  // real key-down injected (combination started)
 
+    // Source keys whose single-key remap key-down was applied and have not yet seen their
+    // matching key-up. Stores the exact remapped target applied on key-down so releasing the
+    // key while suspended (or after a settings reload) still releases that target and
+    // suppresses the raw key-up. Only accessed from the low-level keyboard hook thread.
+    std::unordered_map<DWORD, KeyShortcutTextUnion> activeSingleKeyRemaps;
+
+    // Physical keys whose raw key-down passed through while the engine was suspended and have
+    // not yet seen their matching key-up. When the engine resumes before release, the matching
+    // key-up (and any intervening auto-repeats while logically down) continues passing through
+    // raw so the down event is not left unpaired. Only accessed from the hook thread.
+    std::unordered_set<DWORD> suspendedPassthroughKeys;
+
 public:
     // Function to get the iterator of a single key remap given the source key. Returns nullopt if it isn't remapped
     std::optional<SingleKeyRemapTable::iterator> GetSingleKeyRemap(const DWORD& originalKey);
@@ -77,4 +89,23 @@ public:
     // injection was previously blocked, indicating that its key-up should be passed
     // through as well.
     bool ConsumeSingleKeyRemapInjectionFailed(const DWORD sourceKey);
+
+    // Tracks active single-key remaps whose remapped key-down was applied so their key-up
+    // releases the matching remapped target even across suspension or settings reloads.
+    void SetActiveSingleKeyRemap(const DWORD sourceKey, const KeyShortcutTextUnion& target);
+    std::optional<KeyShortcutTextUnion> GetActiveSingleKeyRemap(const DWORD sourceKey) const;
+    bool HasActiveSingleKeyRemaps() const;
+    void ClearActiveSingleKeyRemap(const DWORD sourceKey);
+
+    // Tracks physical keys whose raw key-down passed through while suspended so their matching
+    // key-up also passes through raw if the engine resumes before the key is released.
+    void SetSuspendedPassthroughKey(const DWORD key, const bool pressed);
+    bool IsSuspendedPassthroughKey(const DWORD key) const;
+    bool ConsumeSuspendedPassthroughKey(const DWORD key);
+
+    // Returns true if key is an original modifier or action/chord key of a currently invoked shortcut.
+    bool IsKeyPartOfInvokedShortcut(const DWORD key, const std::optional<std::wstring>& appName) const;
+
+    // Clears all transient per-key runtime tracking (used by tests when resetting State).
+    void ClearAllRuntimeKeyState();
 };

@@ -410,6 +410,241 @@ namespace KeyboardEventHandlers
         return 0;
     }
 
+    intptr_t ReleaseActiveSingleKeyRemap(KeyboardManagerInput::InputInterface& ii, DWORD sourceKey, const KeyShortcutTextUnion& target, State& state) noexcept
+    {
+        state.ClearActiveSingleKeyRemap(sourceKey);
+
+        if (target.index() == 0)
+        {
+            const DWORD targetKey = std::get<DWORD>(target);
+            if (targetKey == CommonSharedConstants::VK_DISABLED)
+            {
+                return 1;
+            }
+
+            std::vector<INPUT> keyEventList;
+            Helpers::SetKeyEvent(keyEventList, INPUT_KEYBOARD, static_cast<WORD>(Helpers::FilterArtificialKeys(targetKey)), KEYEVENTF_KEYUP, KeyboardManagerConstants::KEYBOARDMANAGER_SINGLEKEY_FLAG);
+            return ii.SendVirtualInput(keyEventList) ? 1 : 0;
+        }
+
+        if (target.index() == 1)
+        {
+            const Shortcut targetShortcut = std::get<Shortcut>(target);
+            std::vector<INPUT> keyEventList;
+            Helpers::SetKeyEvent(keyEventList, INPUT_KEYBOARD, static_cast<WORD>(Helpers::FilterArtificialKeys(targetShortcut.GetActionKey())), KEYEVENTF_KEYUP, KeyboardManagerConstants::KEYBOARDMANAGER_SINGLEKEY_FLAG);
+            Helpers::SetModifierKeyEvents(targetShortcut, Modifiers(), keyEventList, false, KeyboardManagerConstants::KEYBOARDMANAGER_SINGLEKEY_FLAG);
+            return ii.SendVirtualInput(keyEventList) ? 1 : 0;
+        }
+
+        return 0;
+    }
+
+    intptr_t HandleKeyboardHookEvent(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state, bool isSuspended) noexcept
+    {
+        // If key has suppress flag, then suppress it even while suspended so a suppress-flagged
+        // event injected right before suspension never leaks to applications.
+        if (data->lParam->dwExtraInfo == KeyboardManagerConstants::KEYBOARDMANAGER_SUPPRESS_FLAG)
+        {
+            return 1;
+        }
+
+        const bool isKeyDown = (data->wParam == WM_KEYDOWN || data->wParam == WM_SYSKEYDOWN);
+        const bool isKeyUp = (data->wParam == WM_KEYUP || data->wParam == WM_SYSKEYUP);
+        const bool isGeneratedByKBM = GeneratedByKBM(data);
+
+        if (isSuspended)
+        {
+            if (!isGeneratedByKBM)
+            {
+                const DWORD vk = data->lParam->vkCode;
+
+                // Drain any in-flight "Alone" key that went down before suspension started.
+                if (state.IsAloneCombination(vk))
+                {
+                    if (isKeyUp)
+                    {
+                        std::vector<INPUT> keyEventList;
+                        AppendAloneSourceKeyEvent(keyEventList, vk, /*keyUp*/ true);
+                        ii.SendVirtualInput(keyEventList);
+                        state.ClearAloneKeyState(vk);
+                    }
+                    return 1;
+                }
+
+                if (state.IsAlonePending(vk))
+                {
+                    if (isKeyUp)
+                    {
+                        // Do not fire the alone tap action while suspended; suppress raw up because
+                        // raw down was suppressed before suspension.
+                        state.ClearAloneKeyState(vk);
+                    }
+                    return 1;
+                }
+
+                // Drain any in-flight single-key remap that went down before suspension started so
+                // releasing the key while suspended releases its remapped target instead of leaving
+                // the remapped key (e.g. a modifier) stuck down.
+                if (state.HasActiveSingleKeyRemaps())
+                {
+                    DWORD sourceKey = vk;
+                    auto activeTarget = state.GetActiveSingleKeyRemap(sourceKey);
+                    if (!activeTarget && isKeyUp)
+                    {
+                        LowlevelKeyboardEvent adjustedData = *data;
+                        KBDLLHOOKSTRUCT adjustedHookStruct = *(data->lParam);
+                        adjustedData.lParam = &adjustedHookStruct;
+                        UpdateNumpadWithShift(&adjustedData, state);
+                        sourceKey = adjustedHookStruct.vkCode;
+                        activeTarget = state.GetActiveSingleKeyRemap(sourceKey);
+                    }
+
+                    if (activeTarget)
+                    {
+                        if (isKeyUp)
+                        {
+                            return ReleaseActiveSingleKeyRemap(ii, sourceKey, *activeTarget, state);
+                        }
+
+                        // Suppress auto-repeat of the held remapped key so raw key-down doesn't leak.
+                        return 1;
+                    }
+                }
+            }
+
+            // Drain any currently invoked shortcut remap (physical or single-key-remapped input,
+            // excluding shortcut-injected events) without starting new remaps or leaving chords open.
+            if (data->lParam->dwExtraInfo != KeyboardManagerConstants::KEYBOARDMANAGER_SHORTCUT_FLAG)
+            {
+                const std::wstring activatedApp = state.GetActivatedApp();
+                if (activatedApp != KeyboardManagerConstants::NoActivatedApp)
+                {
+                    ResetAllStartedChords(state, activatedApp);
+                    if (state.IsKeyPartOfInvokedShortcut(data->lParam->vkCode, activatedApp))
+                    {
+                        if (isKeyUp)
+                        {
+                            if (HandleAppSpecificShortcutRemapEvent(ii, data, state) == 1)
+                            {
+                                return 1;
+                            }
+                        }
+                        else if (isKeyDown)
+                        {
+                            return 1;
+                        }
+                    }
+                }
+
+                ResetAllStartedChords(state, std::nullopt);
+                if (state.IsKeyPartOfInvokedShortcut(data->lParam->vkCode, std::nullopt))
+                {
+                    if (isKeyUp)
+                    {
+                        if (HandleOSLevelShortcutRemapEvent(ii, data, state) == 1)
+                        {
+                            return 1;
+                        }
+                    }
+                    else if (isKeyDown)
+                    {
+                        return 1;
+                    }
+                }
+            }
+
+            // Normal physical key event while suspended: pass through raw and remember held keys so
+            // their matching key-up also passes through raw if suspension ends before release.
+            if (!isGeneratedByKBM)
+            {
+                const DWORD vk = data->lParam->vkCode;
+                if (isKeyDown)
+                {
+                    state.SetSuspendedPassthroughKey(vk, true);
+                }
+                else if (isKeyUp)
+                {
+                    state.SetSuspendedPassthroughKey(vk, false);
+                }
+            }
+
+            return 0;
+        }
+
+        // Engine is active. If a physical key went down raw while suspended, keep passing its
+        // matching key-up (and any intervening auto-repeats while logically down) through raw so
+        // the original key-down is not left unpaired after resuming.
+        if (!isGeneratedByKBM)
+        {
+            const DWORD vk = data->lParam->vkCode;
+            if (isKeyUp && state.IsSuspendedPassthroughKey(vk))
+            {
+                const std::wstring activatedApp = state.GetActivatedApp();
+                const bool partOfInvokedAppShortcut = (activatedApp != KeyboardManagerConstants::NoActivatedApp) && state.IsKeyPartOfInvokedShortcut(vk, activatedApp);
+                const bool partOfInvokedOsShortcut = state.IsKeyPartOfInvokedShortcut(vk, std::nullopt);
+
+                state.ConsumeSuspendedPassthroughKey(vk);
+                if (!partOfInvokedAppShortcut && !partOfInvokedOsShortcut)
+                {
+                    return 0;
+                }
+            }
+            else if (isKeyDown && state.IsSuspendedPassthroughKey(vk))
+            {
+                const DWORD cleanVk = Helpers::ClearKeyNumpadOrigin(vk);
+                if (cleanVk < 256 && ii.GetVirtualKeyState(static_cast<int>(cleanVk)))
+                {
+                    return 0;
+                }
+
+                // The key is no longer logically down (e.g. its key-up was consumed by another hook
+                // while suspended), so drop the stale marker and process this fresh press normally.
+                state.SetSuspendedPassthroughKey(vk, false);
+            }
+        }
+
+        // Remap a key tapped alone (dual-key). Runs before the regular single-key remap so it can hold
+        // the key-down (lazy) and decide tap-vs-combination; if it handles the event, suppress the original.
+        intptr_t SingleKeyAloneRemapResult = HandleSingleKeyAloneRemapEvent(ii, data, state);
+        if (SingleKeyAloneRemapResult == 1)
+        {
+            return 1;
+        }
+
+        // Remap a key
+        intptr_t SingleKeyRemapResult = HandleSingleKeyRemapEvent(ii, data, state);
+
+        // Single key remaps have priority. If a key is remapped, only the remapped version should be visible to the shortcuts and hence the event should be suppressed here.
+        if (SingleKeyRemapResult == 1)
+        {
+            return 1;
+        }
+
+        /* This feature has not been enabled (code from proof of concept stage)
+            // Remap a key to behave like a modifier instead of a toggle
+            intptr_t SingleKeyToggleToModResult = KeyboardEventHandlers::HandleSingleKeyToggleToModEvent(inputHandler, data, keyboardManagerState);
+        */
+
+        // Handle an app-specific shortcut remapping
+        intptr_t AppSpecificShortcutRemapResult = HandleAppSpecificShortcutRemapEvent(ii, data, state);
+
+        // If an app-specific shortcut is remapped then the os-level shortcut remapping should be suppressed.
+        if (AppSpecificShortcutRemapResult == 1)
+        {
+            return 1;
+        }
+
+        intptr_t SingleKeyToTextRemapResult = HandleSingleKeyToTextRemapEvent(ii, data, state);
+
+        if (SingleKeyToTextRemapResult == 1)
+        {
+            return 1;
+        }
+
+        // Handle an os-level shortcut remapping
+        return HandleOSLevelShortcutRemapEvent(ii, data, state);
+    }
+
     // Function to handle a single key remap
     intptr_t HandleSingleKeyRemapEvent(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state) noexcept
     {
@@ -417,7 +652,20 @@ namespace KeyboardEventHandlers
         if (!GeneratedByKBM(data))
         {
             UpdateNumpadWithShift(data, state);
-            const auto remapping = state.GetSingleKeyRemap(data->lParam->vkCode);
+            const DWORD sourceKey = data->lParam->vkCode;
+            const bool isKeyUp = (data->wParam == WM_KEYUP || data->wParam == WM_SYSKEYUP);
+
+            // If this key's key-down was remapped earlier, release the exact target that was
+            // pressed on key-down (even if the remap configuration changed while held).
+            if (isKeyUp)
+            {
+                if (auto activeTarget = state.GetActiveSingleKeyRemap(sourceKey))
+                {
+                    return ReleaseActiveSingleKeyRemap(ii, sourceKey, *activeTarget, state);
+                }
+            }
+
+            const auto remapping = state.GetSingleKeyRemap(sourceKey);
             if (remapping)
             {
                 auto it = remapping.value();
@@ -430,6 +678,10 @@ namespace KeyboardEventHandlers
                 {
                     if (std::get<DWORD>(it->second) == CommonSharedConstants::VK_DISABLED)
                     {
+                        if (!isKeyUp)
+                        {
+                            state.SetActiveSingleKeyRemap(sourceKey, it->second);
+                        }
                         return 1;
                     }
                 }
@@ -443,9 +695,6 @@ namespace KeyboardEventHandlers
                 {
                     key_count = std::get<Shortcut>(it->second).Size();
                 }
-
-                const DWORD sourceKey = data->lParam->vkCode;
-                const bool isKeyUp = (data->wParam == WM_KEYUP || data->wParam == WM_SYSKEYUP);
 
                 // If the matching key-down injection was blocked earlier, we passed the
                 // original key-down through to the foreground app to keep the key alive.
@@ -523,15 +772,17 @@ namespace KeyboardEventHandlers
                     if (!isKeyUp)
                     {
                         state.SetSingleKeyRemapInjectionFailed(sourceKey, true);
+                        state.ClearActiveSingleKeyRemap(sourceKey);
                     }
                     return 0;
                 }
 
                 // Injection succeeded; drop any stale passthrough marker for this key so its
-                // key-up follows the normal (suppressed) path.
+                // key-up follows the normal (suppressed) path, and record the active target.
                 if (!isKeyUp)
                 {
                     state.SetSingleKeyRemapInjectionFailed(sourceKey, false);
+                    state.SetActiveSingleKeyRemap(sourceKey, it->second);
                 }
 
                 if (data->wParam == WM_KEYDOWN || data->wParam == WM_SYSKEYDOWN)

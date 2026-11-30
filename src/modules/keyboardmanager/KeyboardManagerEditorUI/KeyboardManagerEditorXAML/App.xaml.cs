@@ -80,18 +80,18 @@ namespace KeyboardManagerEditorUI
         /// </summary>
         private void App_UnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
         {
-            EngineSuspendHelper.Release();
+            EngineSuspendHelper.ReleaseAll();
             Logger.LogError("Unhandled exception", e.Exception);
         }
 
         private void AppDomain_UnhandledException(object? sender, System.UnhandledExceptionEventArgs e)
         {
-            EngineSuspendHelper.Release();
+            EngineSuspendHelper.ReleaseAll();
         }
 
         private void AppDomain_ProcessExit(object? sender, EventArgs e)
         {
-            EngineSuspendHelper.Release();
+            EngineSuspendHelper.ReleaseAll();
         }
 
         internal static MainWindow MainWindow { get; private set; } = null!;

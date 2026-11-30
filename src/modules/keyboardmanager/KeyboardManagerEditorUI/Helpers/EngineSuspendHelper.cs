@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Threading;
 using ManagedCommon;
 using Microsoft.Win32.SafeHandles;
 
@@ -12,57 +14,80 @@ namespace KeyboardManagerEditorUI.Helpers
     internal static class EngineSuspendHelper
     {
         // Keep in sync with src\modules\keyboardmanager\common\KeyboardManagerConstants.h.
-        private const string EditorWindowEventName = "PowerToys_KeyboardManager_Event_EditorWindow";
+        // Suspension is tracked by handle lifetime on this dedicated named event rather than
+        // SetEvent/ResetEvent on EditorWindowEventName, so overlapping WinUI editor instances
+        // and the classic editor cannot prematurely resume the engine for another owner, and
+        // abrupt process termination automatically releases this process's handles.
+        internal const string EditorSuspendEventName = "PowerToys_KeyboardManager_Event_EditorSuspend";
+
+        private const uint Synchronize = 0x00100000;
+        private const int ErrorAccessDenied = 5;
 
         private static readonly object LockObject = new();
-        private static SafeWaitHandle? eventHandle;
+        private static readonly HashSet<SafeWaitHandle> ActiveHandles = new();
 
-        internal static void Acquire()
+        internal static IDisposable Acquire() => Acquire(EditorSuspendEventName);
+
+        internal static IDisposable Acquire(string eventName)
         {
+            SafeWaitHandle handle = CreateEvent(IntPtr.Zero, true, false, eventName);
+            if (handle.IsInvalid)
+            {
+                Logger.LogError($"Failed to create or open the keyboard manager suspend event. Error: {Marshal.GetLastWin32Error()}");
+                handle.Dispose();
+                return NoOpLease.Instance;
+            }
+
             lock (LockObject)
             {
-                if (eventHandle is not null)
+                ActiveHandles.Add(handle);
+            }
+
+            Logger.LogInfo("Acquired keyboard manager engine suspend handle");
+            return new SuspendLease(handle);
+        }
+
+        internal static void ReleaseAll()
+        {
+            List<SafeWaitHandle> handlesToDispose;
+            lock (LockObject)
+            {
+                if (ActiveHandles.Count == 0)
                 {
                     return;
                 }
 
-                SafeWaitHandle handle = CreateEvent(IntPtr.Zero, true, false, EditorWindowEventName);
-                if (handle.IsInvalid)
-                {
-                    Logger.LogError($"Failed to create or open the keyboard manager editor event. Error: {Marshal.GetLastWin32Error()}");
-                    handle.Dispose();
-                    return;
-                }
+                handlesToDispose = new List<SafeWaitHandle>(ActiveHandles);
+                ActiveHandles.Clear();
+            }
 
-                if (!SetEvent(handle))
-                {
-                    Logger.LogError($"Failed to signal the keyboard manager editor event. Error: {Marshal.GetLastWin32Error()}");
-                    handle.Dispose();
-                    return;
-                }
-
-                eventHandle = handle;
-                Logger.LogInfo("Signaled keyboard manager editor event to suspend the KBM engine");
+            foreach (SafeWaitHandle handle in handlesToDispose)
+            {
+                handle.Dispose();
             }
         }
 
-        internal static void Release()
+        internal static bool IsSuspended(string eventName = EditorSuspendEventName)
         {
+            using SafeWaitHandle handle = OpenEvent(Synchronize, false, eventName);
+            if (!handle.IsInvalid)
+            {
+                return true;
+            }
+
+            return Marshal.GetLastWin32Error() == ErrorAccessDenied;
+        }
+
+        private static void ReleaseHandle(SafeWaitHandle handle)
+        {
+            bool removed;
             lock (LockObject)
             {
-                if (eventHandle is null)
-                {
-                    return;
-                }
+                removed = ActiveHandles.Remove(handle);
+            }
 
-                SafeWaitHandle handle = eventHandle;
-                eventHandle = null;
-
-                if (!ResetEvent(handle))
-                {
-                    Logger.LogError($"Failed to reset the keyboard manager editor event. Error: {Marshal.GetLastWin32Error()}");
-                }
-
+            if (removed)
+            {
                 handle.Dispose();
             }
         }
@@ -70,12 +95,35 @@ namespace KeyboardManagerEditorUI.Helpers
         [DllImport("kernel32.dll", EntryPoint = "CreateEventW", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern SafeWaitHandle CreateEvent(IntPtr eventAttributes, bool manualReset, bool initialState, string name);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool SetEvent(SafeWaitHandle eventHandle);
+        [DllImport("kernel32.dll", EntryPoint = "OpenEventW", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern SafeWaitHandle OpenEvent(uint desiredAccess, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, string name);
 
-        [DllImport("kernel32.dll", SetLastError = true)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool ResetEvent(SafeWaitHandle eventHandle);
+        private sealed class SuspendLease : IDisposable
+        {
+            private SafeWaitHandle? _handle;
+
+            public SuspendLease(SafeWaitHandle handle)
+            {
+                _handle = handle;
+            }
+
+            public void Dispose()
+            {
+                SafeWaitHandle? handle = Interlocked.Exchange(ref _handle, null);
+                if (handle is not null)
+                {
+                    ReleaseHandle(handle);
+                }
+            }
+        }
+
+        private sealed class NoOpLease : IDisposable
+        {
+            internal static readonly NoOpLease Instance = new();
+
+            public void Dispose()
+            {
+            }
+        }
     }
 }

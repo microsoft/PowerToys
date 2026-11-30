@@ -448,14 +448,9 @@ namespace KeyboardManagerEditorUI.Pages
 
             // Suspend the KBM engine only while a mapping is being edited, so recording and typing
             // in the dialog see physical keys while saved remaps can still be tried in the editor.
-            EngineSuspendHelper.Acquire();
-            try
+            using (EngineSuspendHelper.Acquire())
             {
                 await RemappingDialog.ShowAsync();
-            }
-            finally
-            {
-                EngineSuspendHelper.Release();
             }
 
             RemappingDialog.PrimaryButtonClick -= RemappingDialog_PrimaryButtonClick;

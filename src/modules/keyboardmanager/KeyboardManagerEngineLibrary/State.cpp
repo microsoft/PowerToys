@@ -105,9 +105,26 @@ bool State::HasOtherHeldAloneKey(const DWORD except) const
 
 bool State::CheckShortcutRemapInvoked(const std::optional<std::wstring>& appName)
 {
-    // Assumes appName exists in the app-specific remap table
-    ShortcutRemapTable& currentRemapTable = appName ? appSpecificShortcutReMap[*appName] : osLevelShortcutReMap;
-    for (auto& it : currentRemapTable)
+    if (appName)
+    {
+        auto itTable = appSpecificShortcutReMap.find(*appName);
+        if (itTable == appSpecificShortcutReMap.end())
+        {
+            return false;
+        }
+
+        for (auto& it : itTable->second)
+        {
+            if (it.second.isShortcutInvoked)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    for (auto& it : osLevelShortcutReMap)
     {
         if (it.second.isShortcutInvoked)
         {
@@ -166,4 +183,99 @@ void State::SetSingleKeyRemapInjectionFailed(const DWORD sourceKey, const bool f
 bool State::ConsumeSingleKeyRemapInjectionFailed(const DWORD sourceKey)
 {
     return singleKeyRemapInjectionFailedKeys.erase(sourceKey) > 0;
+}
+
+void State::SetActiveSingleKeyRemap(const DWORD sourceKey, const KeyShortcutTextUnion& target)
+{
+    activeSingleKeyRemaps[sourceKey] = target;
+}
+
+std::optional<KeyShortcutTextUnion> State::GetActiveSingleKeyRemap(const DWORD sourceKey) const
+{
+    auto it = activeSingleKeyRemaps.find(sourceKey);
+    if (it != activeSingleKeyRemaps.end())
+    {
+        return it->second;
+    }
+
+    return std::nullopt;
+}
+
+bool State::HasActiveSingleKeyRemaps() const
+{
+    return !activeSingleKeyRemaps.empty();
+}
+
+void State::ClearActiveSingleKeyRemap(const DWORD sourceKey)
+{
+    activeSingleKeyRemaps.erase(sourceKey);
+}
+
+void State::SetSuspendedPassthroughKey(const DWORD key, const bool pressed)
+{
+    if (pressed)
+    {
+        suspendedPassthroughKeys.insert(key);
+    }
+    else
+    {
+        suspendedPassthroughKeys.erase(key);
+    }
+}
+
+bool State::IsSuspendedPassthroughKey(const DWORD key) const
+{
+    return suspendedPassthroughKeys.find(key) != suspendedPassthroughKeys.end();
+}
+
+bool State::ConsumeSuspendedPassthroughKey(const DWORD key)
+{
+    return suspendedPassthroughKeys.erase(key) > 0;
+}
+
+bool State::IsKeyPartOfInvokedShortcut(const DWORD key, const std::optional<std::wstring>& appName) const
+{
+    const ShortcutRemapTable* table = nullptr;
+    if (appName)
+    {
+        auto itTable = appSpecificShortcutReMap.find(*appName);
+        if (itTable == appSpecificShortcutReMap.end())
+        {
+            return false;
+        }
+        table = &itTable->second;
+    }
+    else
+    {
+        table = &osLevelShortcutReMap;
+    }
+
+    for (const auto& it : *table)
+    {
+        if (!it.second.isShortcutInvoked)
+        {
+            continue;
+        }
+
+        if (it.first.CheckWinKey(key) ||
+            it.first.CheckCtrlKey(key) ||
+            it.first.CheckAltKey(key) ||
+            it.first.CheckShiftKey(key) ||
+            key == it.first.GetActionKey() ||
+            (it.first.HasChord() && key == it.first.GetSecondKey()))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void State::ClearAllRuntimeKeyState()
+{
+    singleKeyRemapInjectionFailedKeys.clear();
+    alonePendingKeys.clear();
+    aloneCombinationKeys.clear();
+    activeSingleKeyRemaps.clear();
+    suspendedPassthroughKeys.clear();
 }

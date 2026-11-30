@@ -25,7 +25,12 @@ public:
 
     bool HasRegisteredRemappings() const;
 
+    // Returns true if any editor suspension owner is currently active: either the classic editor's
+    // signaled event or any open handle to the WinUI editor's handle-lifetime suspend event.
+    static bool IsEditorSuspended(HANDLE classicEditorEvent, const std::wstring& suspendEventName = KeyboardManagerConstants::EditorSuspendEventName) noexcept;
+
 private:
+    bool IsEditorSuspended() const noexcept;
     // Returns whether there are any remappings available without waiting for settings to load
     bool HasRegisteredRemappingsUnchecked() const;
 

@@ -7,6 +7,11 @@ namespace KeyboardManagerConstants
 
     inline const std::wstring EditorWindowEventName = L"PowerToys_KeyboardManager_Event_EditorWindow";
 
+    // Handle-lifetime named event held by WinUI editor instances while a remap dialog is open.
+    // The engine checks object existence without keeping a handle open, so multiple owners
+    // refcount automatically in the kernel and process crashes release their handles cleanly.
+    inline const std::wstring EditorSuspendEventName = L"PowerToys_KeyboardManager_Event_EditorSuspend";
+
     // Name of the powertoy module.
     inline const std::wstring ModuleName = L"Keyboard Manager";
 

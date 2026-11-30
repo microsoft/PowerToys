@@ -175,9 +175,9 @@ void KeyboardManager::HandleMouseHookEvent() noexcept
         return;
     }
 
-    // Suspend while the remap key/shortcut editor window is capturing input, mirroring
-    // HandleKeyboardHookEvent.
-    if (editorIsRunningEvent != nullptr && WaitForSingleObject(editorIsRunningEvent, 0) == WAIT_OBJECT_0)
+    // Suspend while the remap key/shortcut editor window or WinUI remap dialog is capturing input,
+    // mirroring HandleKeyboardHookEvent.
+    if (IsEditorSuspended())
     {
         return;
     }
@@ -298,6 +298,37 @@ bool KeyboardManager::HasRegisteredRemappingsUnchecked() const
     return !(state.appSpecificShortcutReMap.empty() && state.appSpecificShortcutReMapSortedKeys.empty() && state.osLevelShortcutReMap.empty() && state.osLevelShortcutReMapSortedKeys.empty() && state.singleKeyReMap.empty() && state.aloneSingleKeyReMap.empty() && state.singleKeyToTextReMap.empty());
 }
 
+bool KeyboardManager::IsEditorSuspended(HANDLE classicEditorEvent, const std::wstring& suspendEventName) noexcept
+{
+    if (classicEditorEvent != nullptr && WaitForSingleObject(classicEditorEvent, 0) == WAIT_OBJECT_0)
+    {
+        return true;
+    }
+
+    if (!suspendEventName.empty())
+    {
+        HANDLE suspendEvent = OpenEventW(SYNCHRONIZE, FALSE, suspendEventName.c_str());
+        if (suspendEvent != nullptr)
+        {
+            CloseHandle(suspendEvent);
+            return true;
+        }
+
+        if (GetLastError() == ERROR_ACCESS_DENIED)
+        {
+            // The named kernel object exists (owned by a higher-integrity editor process).
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool KeyboardManager::IsEditorSuspended() const noexcept
+{
+    return IsEditorSuspended(editorIsRunningEvent);
+}
+
 intptr_t KeyboardManager::HandleKeyboardHookEvent(LowlevelKeyboardEvent* data) noexcept
 {
     if (loadingSettings)
@@ -305,56 +336,5 @@ intptr_t KeyboardManager::HandleKeyboardHookEvent(LowlevelKeyboardEvent* data) n
         return 0;
     }
 
-    // Suspend remapping if remap key/shortcut window is opened
-    if (editorIsRunningEvent != nullptr && WaitForSingleObject(editorIsRunningEvent, 0) == WAIT_OBJECT_0)
-    {
-        return 0;
-    }
-
-    // If key has suppress flag, then suppress it
-    if (data->lParam->dwExtraInfo == KeyboardManagerConstants::KEYBOARDMANAGER_SUPPRESS_FLAG)
-    {
-        return 1;
-    }
-
-    // Remap a key tapped alone (dual-key). Runs before the regular single-key remap so it can hold
-    // the key-down (lazy) and decide tap-vs-combination; if it handles the event, suppress the original.
-    intptr_t SingleKeyAloneRemapResult = KeyboardEventHandlers::HandleSingleKeyAloneRemapEvent(inputHandler, data, state);
-    if (SingleKeyAloneRemapResult == 1)
-    {
-        return 1;
-    }
-
-    // Remap a key
-    intptr_t SingleKeyRemapResult = KeyboardEventHandlers::HandleSingleKeyRemapEvent(inputHandler, data, state);
-
-    // Single key remaps have priority. If a key is remapped, only the remapped version should be visible to the shortcuts and hence the event should be suppressed here.
-    if (SingleKeyRemapResult == 1)
-    {
-        return 1;
-    }
-
-    /* This feature has not been enabled (code from proof of concept stage)
-        // Remap a key to behave like a modifier instead of a toggle
-        intptr_t SingleKeyToggleToModResult = KeyboardEventHandlers::HandleSingleKeyToggleToModEvent(inputHandler, data, keyboardManagerState);
-    */
-
-    // Handle an app-specific shortcut remapping
-    intptr_t AppSpecificShortcutRemapResult = KeyboardEventHandlers::HandleAppSpecificShortcutRemapEvent(inputHandler, data, state);
-
-    // If an app-specific shortcut is remapped then the os-level shortcut remapping should be suppressed.
-    if (AppSpecificShortcutRemapResult == 1)
-    {
-        return 1;
-    }
-
-    intptr_t SingleKeyToTextRemapResult = KeyboardEventHandlers::HandleSingleKeyToTextRemapEvent(inputHandler, data, state);
-
-    if (SingleKeyToTextRemapResult == 1)
-    {
-        return 1;
-    }
-
-    // Handle an os-level shortcut remapping
-    return KeyboardEventHandlers::HandleOSLevelShortcutRemapEvent(inputHandler, data, state);
+    return KeyboardEventHandlers::HandleKeyboardHookEvent(inputHandler, data, state, IsEditorSuspended());
 }
