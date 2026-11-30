@@ -30,7 +30,9 @@ function Invoke-ProfileRemoval {
         [switch]$ExpectFailure,
         [switch]$ReadOnly,
         [switch]$Missing,
-        [switch]$BracketedPath
+        [switch]$BracketedPath,
+        [Nullable[System.IO.FileAccess]]$LockAccess = $null,
+        [Nullable[System.IO.FileShare]]$LockShare = $null
     )
 
     # Shadow the automatic variable only inside this function. Never run a real profile.
@@ -48,13 +50,23 @@ function Invoke-ProfileRemoval {
 
     $output = [System.Collections.Generic.List[string]]::new()
     $failure = $null
+    $lockStream = $null
     try {
-        & $scriptPath 6>&1 | ForEach-Object { $output.Add($_.ToString()) }
-    }
-    catch {
-        $failure = $_
+        if ($null -ne $LockAccess) {
+            $share = if ($null -ne $LockShare) { [System.IO.FileShare]$LockShare } else { [System.IO.FileShare]::None }
+            $lockStream = [System.IO.FileStream]::new($PROFILE, [System.IO.FileMode]::Open, [System.IO.FileAccess]$LockAccess, $share)
+        }
+        try {
+            & $scriptPath 6>&1 | ForEach-Object { $output.Add($_.ToString()) }
+        }
+        catch {
+            $failure = $_
+        }
     }
     finally {
+        if ($null -ne $lockStream) {
+            $lockStream.Dispose()
+        }
         if ($ReadOnly) {
             [System.IO.File]::SetAttributes($PROFILE, [System.IO.FileAttributes]::Normal)
         }
@@ -241,5 +253,28 @@ function Keep { 'unchanged' }
 
     It 'reports a read-only profile as an error without changing its bytes' {
         Invoke-ProfileRemoval -Content ([Text.Encoding]::UTF8.GetBytes((New-ModuleBlock))) -ReadOnly -ExpectFailure | Out-Null
+    }
+
+    It 'reports absence for a read-only profile with no Command Not Found markers' {
+        $bytes = [Text.Encoding]::UTF8.GetBytes("function Keep { 'read-only' }`n")
+        $actual = Invoke-ProfileRemoval -Content $bytes -ReadOnly -ExpectedMessage $absentMessage
+        [Convert]::ToBase64String($actual) | Should Be ([Convert]::ToBase64String($bytes))
+    }
+
+    It 'fails without modifying a profile held open by another writer' {
+        $content = [Text.Encoding]::UTF8.GetBytes((New-ModuleBlock) + "function Keep { 'editing' }`n")
+        Invoke-ProfileRemoval -Content $content -LockAccess ReadWrite -LockShare ReadWrite -ExpectFailure | Out-Null
+    }
+
+    It 'fails without modifying a profile held open by an incompatible reader' {
+        $content = [Text.Encoding]::UTF8.GetBytes((New-ModuleBlock) + "function Keep { 'reading' }`n")
+        Invoke-ProfileRemoval -Content $content -LockAccess Read -LockShare Read -ExpectFailure | Out-Null
+    }
+
+    It 'removes the block while a compatible reader holds the profile open' {
+        $suffix = "function Keep { 'tail' }`n"
+        $content = [Text.Encoding]::UTF8.GetBytes((New-ModuleBlock) + $suffix)
+        $actual = Invoke-ProfileRemoval -Content $content -LockAccess Read -LockShare ReadWrite
+        [Text.Encoding]::UTF8.GetString($actual) | Should Be $suffix
     }
 }

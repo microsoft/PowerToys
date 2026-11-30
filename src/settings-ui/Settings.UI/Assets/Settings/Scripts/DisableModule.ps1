@@ -1,6 +1,35 @@
-$temporaryPath = $null
+$profileStream = $null
 try {
-  $profileBytes = [System.IO.File]::ReadAllBytes($PROFILE)
+  $readOnlyAccessError = $null
+  try {
+    # Hold a writer-exclusive share lock from initial read through write so concurrent
+    # profile edits, deletes, or replacements cannot slip in and be silently overwritten.
+    $profileStream = [System.IO.FileStream]::new(
+      $PROFILE,
+      [System.IO.FileMode]::Open,
+      [System.IO.FileAccess]::ReadWrite,
+      [System.IO.FileShare]::Read
+    )
+  }
+  catch [System.UnauthorizedAccessException] {
+    $readOnlyAccessError = $_.Exception
+    $profileStream = [System.IO.FileStream]::new(
+      $PROFILE,
+      [System.IO.FileMode]::Open,
+      [System.IO.FileAccess]::Read,
+      [System.IO.FileShare]::Read
+    )
+  }
+
+  $memoryStream = [System.IO.MemoryStream]::new()
+  try {
+    $profileStream.CopyTo($memoryStream)
+    $profileBytes = $memoryStream.ToArray()
+  }
+  finally {
+    $memoryStream.Dispose()
+  }
+
   $stream = [System.IO.MemoryStream]::new($profileBytes, $false)
   $reader = [System.IO.StreamReader]::new($stream, [System.Text.UTF8Encoding]::new($false, $true), $true)
   try {
@@ -76,6 +105,10 @@ try {
     return
   }
 
+  if ($null -ne $readOnlyAccessError) {
+    throw $readOnlyAccessError
+  }
+
   # Validate every boundary before removing any block, retaining all other characters
   # including their original line endings and the absence of a final newline.
   $newContent = $profileContent
@@ -83,11 +116,20 @@ try {
     $newContent = $newContent.Remove($blocks[$index].Index, $blocks[$index].Length)
   }
 
-  $newBytes = $encoding.GetPreamble() + $encoding.GetBytes($newContent)
-  $temporaryPath = Join-Path ([System.IO.Path]::GetDirectoryName($PROFILE)) ".$([System.IO.Path]::GetFileName($PROFILE)).$([Guid]::NewGuid().ToString('N')).tmp"
-  [System.IO.File]::WriteAllBytes($temporaryPath, $newBytes)
-  # Publish only the completed file instead of truncating the original profile.
-  [System.IO.File]::Replace($temporaryPath, $PROFILE, [NullString]::Value)
+  $preamble = $encoding.GetPreamble()
+  $contentBytes = $encoding.GetBytes($newContent)
+  $newBytes = [byte[]]::new($preamble.Length + $contentBytes.Length)
+  [System.Buffer]::BlockCopy($preamble, 0, $newBytes, 0, $preamble.Length)
+  [System.Buffer]::BlockCopy($contentBytes, 0, $newBytes, $preamble.Length, $contentBytes.Length)
+
+  # Update the locked stream only after validation and encoding complete,
+  # writing the full buffer before shrinking and flushing to disk.
+  $profileStream.Position = 0
+  if ($newBytes.Length -gt 0) {
+    $profileStream.Write($newBytes, 0, $newBytes.Length)
+  }
+  $profileStream.SetLength($newBytes.Length)
+  $profileStream.Flush($true)
 }
 catch [System.IO.InvalidDataException], [System.IO.IOException], [System.UnauthorizedAccessException], [System.Text.DecoderFallbackException] {
   # Settings captures stdout, not stderr. Never emit either success message on failure.
@@ -95,8 +137,8 @@ catch [System.IO.InvalidDataException], [System.IO.IOException], [System.Unautho
   throw
 }
 finally {
-  if ($null -ne $temporaryPath) {
-    [System.IO.File]::Delete($temporaryPath)
+  if ($null -ne $profileStream) {
+    $profileStream.Dispose()
   }
 }
 
