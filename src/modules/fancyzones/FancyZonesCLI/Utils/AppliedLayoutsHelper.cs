@@ -100,8 +100,9 @@ internal static class AppliedLayoutsHelper
                 continue;
             }
 
-            // Multiple equally strong records do not identify one layout safely.
-            return null;
+            // Multiple equally strong records do not identify one layout safely, but a stronger
+            // record later in the list still can.
+            match = null;
         }
 
         if (!match.HasValue)
@@ -125,18 +126,24 @@ internal static class AppliedLayoutsHelper
         string monitorInstance,
         int monitorNumber)
     {
-        if (!string.IsNullOrEmpty(device.MonitorInstance) && !string.IsNullOrEmpty(monitorInstance))
+        bool hasInstances = !string.IsNullOrEmpty(device.MonitorInstance) && !string.IsNullOrEmpty(monitorInstance);
+        bool hasNumbers = device.MonitorNumber > 0 && monitorNumber > 0;
+
+        if (hasInstances && device.MonitorInstance == monitorInstance)
         {
-            return device.MonitorInstance == monitorInstance
-                ? DeviceMatchStrength.MonitorInstance
-                : DeviceMatchStrength.NoMatch;
+            return DeviceMatchStrength.MonitorInstance;
         }
 
-        if (device.MonitorNumber > 0 && monitorNumber > 0)
+        // Like native FancyZones (FancyZonesDataTypes.h DeviceId ==), fall back to the monitor
+        // number when the instance ID changes, for example after the monitor reconnects.
+        if (hasNumbers && device.MonitorNumber == monitorNumber)
         {
-            return device.MonitorNumber == monitorNumber
-                ? DeviceMatchStrength.MonitorNumber
-                : DeviceMatchStrength.NoMatch;
+            return DeviceMatchStrength.MonitorNumber;
+        }
+
+        if (hasInstances || hasNumbers)
+        {
+            return DeviceMatchStrength.NoMatch;
         }
 
         // Older records may not have either identity field. Callers must handle this weaker match

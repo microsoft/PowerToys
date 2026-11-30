@@ -18,12 +18,13 @@ public class FancyZonesCliAppliedLayoutsTests
     private const string CustomLayoutUuid = "{5B5C93B2-9C7E-4E47-BB02-26BD08B05AB8}";
 
     [TestMethod]
-    public void MatchesDeviceUsesInstanceBeforeMonitorNumber()
+    public void MatchesDeviceFallsBackToMonitorNumberWhenInstanceChanges()
     {
         var storedDevice = CreateDevice("instance-1", 1);
 
-        Assert.IsFalse(AppliedLayoutsHelper.MatchesDevice(storedDevice, MonitorName, "instance-2", SerialNumber, 1, VirtualDesktop));
         Assert.IsTrue(AppliedLayoutsHelper.MatchesDevice(storedDevice, MonitorName, "instance-1", SerialNumber, 2, VirtualDesktop));
+        Assert.IsTrue(AppliedLayoutsHelper.MatchesDevice(storedDevice, MonitorName, "instance-2", SerialNumber, 1, VirtualDesktop));
+        Assert.IsFalse(AppliedLayoutsHelper.MatchesDevice(storedDevice, MonitorName, "instance-2", SerialNumber, 2, VirtualDesktop));
     }
 
     [TestMethod]
@@ -133,6 +134,102 @@ public class FancyZonesCliAppliedLayoutsTests
     }
 
     [TestMethod]
+    public void FindLayoutForMonitorPrefersInstanceOverMonitorNumber()
+    {
+        var layouts = new AppliedLayouts.AppliedLayoutsListWrapper
+        {
+            AppliedLayouts = new List<AppliedLayouts.AppliedLayoutWrapper>
+            {
+                CreateLayout("instance-1", 2, "focus"),
+                CreateLayout("instance-2", 1, "columns"),
+            },
+        };
+        var connectedMonitors = new List<EditorParameters.NativeMonitorDataWrapper>
+        {
+            CreateMonitor("instance-1", 1),
+            CreateMonitor("instance-2", 2),
+        };
+
+        var match = AppliedLayoutsHelper.FindLayoutForMonitor(
+            layouts,
+            MonitorName,
+            "instance-2",
+            SerialNumber,
+            2,
+            VirtualDesktop,
+            connectedMonitors);
+
+        Assert.IsTrue(match.HasValue);
+        Assert.AreEqual("columns", match.Value.AppliedLayout.Type);
+    }
+
+    [TestMethod]
+    public void FindLayoutForMonitorFallsBackToMonitorNumberAfterInstanceChange()
+    {
+        var layouts = new AppliedLayouts.AppliedLayoutsListWrapper
+        {
+            AppliedLayouts = new List<AppliedLayouts.AppliedLayoutWrapper>
+            {
+                CreateLayout("instance-1", 1, "focus"),
+                CreateLayout("instance-2", 2, "columns"),
+            },
+        };
+        var connectedMonitors = new List<EditorParameters.NativeMonitorDataWrapper>
+        {
+            CreateMonitor("instance-1", 1),
+            CreateMonitor("instance-3", 2),
+        };
+
+        var match = AppliedLayoutsHelper.FindLayoutForMonitor(
+            layouts,
+            MonitorName,
+            "instance-3",
+            SerialNumber,
+            2,
+            VirtualDesktop,
+            connectedMonitors);
+
+        Assert.IsTrue(match.HasValue);
+        Assert.AreEqual("columns", match.Value.AppliedLayout.Type);
+    }
+
+    [TestMethod]
+    public void FindLayoutForMonitorKeepsScanningAfterATie()
+    {
+        var connectedMonitors = new List<EditorParameters.NativeMonitorDataWrapper>
+        {
+            CreateMonitor("instance-2", 2),
+        };
+        var resolvedTie = new AppliedLayouts.AppliedLayoutsListWrapper
+        {
+            AppliedLayouts = new List<AppliedLayouts.AppliedLayoutWrapper>
+            {
+                CreateLayout(string.Empty, 2, "focus"),
+                CreateLayout(string.Empty, 2, "rows"),
+                CreateLayout("instance-2", 3, "columns"),
+            },
+        };
+        var unresolvedTie = new AppliedLayouts.AppliedLayoutsListWrapper
+        {
+            AppliedLayouts = new List<AppliedLayouts.AppliedLayoutWrapper>
+            {
+                CreateLayout(string.Empty, 2, "focus"),
+                CreateLayout(string.Empty, 2, "rows"),
+                CreateLayout(string.Empty, 0, "columns"),
+            },
+        };
+
+        var resolvedMatch = AppliedLayoutsHelper.FindLayoutForMonitor(
+            resolvedTie, MonitorName, "instance-2", SerialNumber, 2, VirtualDesktop, connectedMonitors);
+        var unresolvedMatch = AppliedLayoutsHelper.FindLayoutForMonitor(
+            unresolvedTie, MonitorName, "instance-2", SerialNumber, 2, VirtualDesktop, connectedMonitors);
+
+        Assert.IsTrue(resolvedMatch.HasValue);
+        Assert.AreEqual("columns", resolvedMatch.Value.AppliedLayout.Type);
+        Assert.IsFalse(unresolvedMatch.HasValue);
+    }
+
+    [TestMethod]
     public void MergeWithHistoricalLayoutsReplacesOnlyTheTargetIdenticalMonitor()
     {
         var existingLayouts = new AppliedLayouts.AppliedLayoutsListWrapper
@@ -191,6 +288,34 @@ public class FancyZonesCliAppliedLayoutsTests
         Assert.AreEqual("focus", FindLayout(merged, string.Empty, 1).AppliedLayout.Type);
         Assert.AreEqual("custom", FindLayout(merged, string.Empty, 2).AppliedLayout.Type);
         Assert.AreEqual(CustomLayoutUuid, FindLayout(merged, string.Empty, 2).AppliedLayout.Uuid);
+    }
+
+    [TestMethod]
+    public void MergeWithHistoricalLayoutsReplacesRecordAfterInstanceChange()
+    {
+        var existingLayouts = new AppliedLayouts.AppliedLayoutsListWrapper
+        {
+            AppliedLayouts = new List<AppliedLayouts.AppliedLayoutWrapper>
+            {
+                CreateLayout("instance-1", 1, "focus"),
+                CreateLayout("instance-2", 2, "rows"),
+            },
+        };
+        var newLayouts = new List<AppliedLayouts.AppliedLayoutWrapper>
+        {
+            CreateLayout("instance-3", 2, "custom", CustomLayoutUuid),
+        };
+        var connectedMonitors = new List<EditorParameters.NativeMonitorDataWrapper>
+        {
+            CreateMonitor("instance-1", 1),
+            CreateMonitor("instance-3", 2),
+        };
+
+        var merged = SetLayoutCommand.MergeWithHistoricalLayouts(existingLayouts, newLayouts, connectedMonitors);
+
+        Assert.AreEqual(2, merged.AppliedLayouts.Count);
+        Assert.AreEqual("focus", FindLayout(merged, "instance-1").AppliedLayout.Type);
+        Assert.AreEqual("custom", FindLayout(merged, "instance-3").AppliedLayout.Type);
     }
 
     [TestMethod]
