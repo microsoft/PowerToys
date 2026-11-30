@@ -141,6 +141,77 @@ public partial class MainViewModel
         }
     }
 
+    /// <summary>
+    /// After an event-triggered rescan, start a bounded decaying retry series when
+    /// any active QueryDisplayConfig display is still missing from the discovered
+    /// list (typically DDC/CI capabilities were not yet available). No-ops when
+    /// every active display is already resolved. The series is capped at
+    /// <see cref="MonitorRecoveryScheduler.MaxRetryBudget"/> (10 seconds) and is
+    /// cancelled by a later display event, a manual refresh, or disposal.
+    /// </summary>
+    private void StartRecoveryIfNeeded()
+    {
+        IReadOnlyList<string> unresolved;
+        try
+        {
+            unresolved = _monitorManager.GetUnresolvedActiveDisplayIds();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError($"[MainViewModel] Failed to evaluate unresolved displays: {ex.Message}");
+            return;
+        }
+
+        if (unresolved.Count == 0)
+        {
+            Logger.LogInfo("[MainViewModel] Event-triggered rescan resolved all active displays");
+            return;
+        }
+
+        Logger.LogInfo(
+            $"[MainViewModel] Event-triggered rescan left {unresolved.Count} active display(s) unresolved; starting recovery retries (budget {MonitorRecoveryScheduler.MaxRetryBudget.TotalSeconds}s): {string.Join(", ", unresolved)}");
+        _ = _recoveryScheduler.Start();
+    }
+
+    private async Task<bool> AttemptMonitorRecoveryAsync(int attempt, CancellationToken cancellationToken)
+    {
+        Logger.LogInfo($"[MainViewModel] Recovery rediscovery attempt {attempt}");
+
+        var settings = _settingsUtils.GetSettingsOrDefault<PowerDisplaySettings>(PowerDisplaySettings.ModuleName);
+        _monitorManager.SetMaxCompatibilityMode(settings.Properties.MaxCompatibilityMode);
+
+        var monitors = await _monitorManager.DiscoverMonitorsAsync(cancellationToken).ConfigureAwait(false);
+        var unresolved = _monitorManager.GetUnresolvedActiveDisplayIds();
+
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_dispatcherQueue.TryEnqueue(() =>
+            {
+                try
+                {
+                    UpdateMonitorList(monitors);
+                    tcs.TrySetResult();
+                }
+                catch (Exception ex)
+                {
+                    tcs.TrySetException(ex);
+                }
+            }))
+        {
+            tcs.TrySetResult();
+        }
+
+        await tcs.Task.ConfigureAwait(false);
+
+        if (unresolved.Count == 0)
+        {
+            Logger.LogInfo($"[MainViewModel] Recovery attempt {attempt} resolved all active displays");
+            return true;
+        }
+
+        Logger.LogInfo($"[MainViewModel] Recovery attempt {attempt} still has {unresolved.Count} unresolved display(s): {string.Join(", ", unresolved)}");
+        return false;
+    }
+
     private void UpdateMonitorList(IReadOnlyList<Monitor> monitors)
     {
         CancelPendingLinkedBrightnessCommit();

@@ -47,6 +47,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private readonly SettingsUtils _settingsUtils;
     private readonly MonitorStateManager _stateManager;
     private readonly DisplayChangeWatcher _displayChangeWatcher;
+    private readonly MonitorRecoveryScheduler _recoveryScheduler;
     private readonly ISystemClock _clock;
     private readonly SemaphoreSlim _profileOperationGate = new(1, 1);
 
@@ -117,6 +118,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _displayChangeWatcher = new DisplayChangeWatcher(_dispatcherQueue, TimeSpan.FromSeconds(delaySeconds));
         _displayChangeWatcher.DisplayChanged += OnDisplayChanged;
         _displayChangeWatcher.DisplayChanging += OnDisplayChanging;
+        _recoveryScheduler = new MonitorRecoveryScheduler(AttemptMonitorRecoveryAsync);
 
         // Start initial discovery
         _ = InitializeAsync(_cancellationTokenSource.Token);
@@ -307,7 +309,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public bool IsInteractionEnabled => !IsLoading && !IsScanning;
 
     [RelayCommand]
-    private async Task RefreshAsync() => await RefreshMonitorsAsync();
+    private async Task RefreshAsync()
+    {
+        // Manual refresh cancels any in-flight recovery series and does not start a new one.
+        _recoveryScheduler.Cancel();
+        await RefreshMonitorsAsync();
+    }
 
     [RelayCommand]
     private unsafe void IdentifyMonitors()
@@ -390,6 +397,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         // Cancel all async operations first
         _cancellationTokenSource?.Cancel();
+        _recoveryScheduler?.Dispose();
 
         // Stop the linked-brightness debounce timer so its Tick handler does not fire after
         // we have already cleared Monitors below (broadcast would iterate an empty list).
@@ -565,6 +573,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     /// </summary>
     private void OnDisplayChanging(object? sender, EventArgs e)
     {
+        // A new hardware/session event starts a fresh debounced pass; drop any
+        // decaying retry series that was following the previous pass.
+        _recoveryScheduler.Cancel();
         CancelPendingLinkedBrightnessCommit();
 
         if (!IsScanning)
@@ -583,6 +594,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private async void OnDisplayChanged(object? sender, EventArgs e)
     {
         await RefreshMonitorsAsync(skipScanningCheck: true);
+        StartRecoveryIfNeeded();
     }
 
     /// <summary>
