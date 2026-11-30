@@ -4,7 +4,7 @@
 
 using System.Globalization;
 using System.Text.Json;
-using Microsoft.PowerToys.UITest.Next;
+using Microsoft.PowerToys.UITest;
 
 namespace Microsoft.PowerToys.TextExpander.UITests;
 

@@ -4,7 +4,7 @@
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Microsoft.PowerToys.UITest.Next;
+using Microsoft.PowerToys.UITest;
 
 namespace Microsoft.PowerToys.TextExpander.UITests;
 
