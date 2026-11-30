@@ -55,6 +55,10 @@ public partial class PowerAccent : IDisposable
         _keyboardListener.InitHook();
         _settingService = new SettingsService(_keyboardListener);
         _usageInfo = new CharactersUsageInfo(() => _settingService.SortByUsageFrequency);
+        _settingService.UsageFrequencySortingEnabled += _usageInfo.ResumeCheckpoint;
+
+        // Settings may have changed while the usage history was being loaded.
+        _usageInfo.ResumeCheckpoint();
 
         SetEvents();
     }
@@ -138,11 +142,9 @@ public partial class PowerAccent : IDisposable
         var characters = CharacterMappings.GetCharacters(letterKey, _settingService.SelectedLang);
         if (_settingService.SortByUsageFrequency)
         {
-            characters = characters.OrderByDescending(character => _usageInfo.GetUsageFrequency(character))
-                .ThenByDescending(character => _usageInfo.GetLastUsageTimestamp(character))
-                .ToArray<string>();
+            characters = _usageInfo.SortByUsage(characters);
         }
-        else if (!_usageInfo.Empty())
+        else
         {
             _usageInfo.Clear();
         }
@@ -418,15 +420,19 @@ public partial class PowerAccent : IDisposable
         return _settingService.Position;
     }
 
-    public void SaveUsageInfo()
-    {
-        _usageInfo.Save();
-    }
-
     public void Dispose()
     {
         _keyboardListener.UnInitHook();
-        _usageInfo.Dispose();
+        _settingService.UsageFrequencySortingEnabled -= _usageInfo.ResumeCheckpoint;
+        try
+        {
+            _usageInfo.Save();
+        }
+        finally
+        {
+            _usageInfo.Dispose();
+        }
+
         GC.SuppressFinalize(this);
     }
 

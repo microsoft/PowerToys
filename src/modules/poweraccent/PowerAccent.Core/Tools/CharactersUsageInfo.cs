@@ -18,6 +18,7 @@ namespace PowerAccent.Core.Tools
 
         private readonly string _filePath;
         private readonly Func<bool> _canSave;
+        private readonly Action<string, Exception> _logError;
         private readonly TimeProvider _clock;
         private readonly ITimer _checkpointTimer;
         private readonly Dictionary<string, uint> _characterUsageCounters;
@@ -28,6 +29,7 @@ namespace PowerAccent.Core.Tools
         private readonly Lock _fileLock = new();
         private readonly Lock _dataLock = new();
         private bool _hasUnsavedChanges;
+        private bool _historyReadPending;
         private bool _deletePending;
         private bool _checkpointScheduled;
         private bool _disposed;
@@ -37,34 +39,43 @@ namespace PowerAccent.Core.Tools
         {
         }
 
-        internal CharactersUsageInfo(string filePath, Func<bool> canSave, TimeProvider clock)
+        internal CharactersUsageInfo(string filePath, Func<bool> canSave, TimeProvider clock, Action<string, Exception> logError = null)
         {
             _filePath = filePath;
             _canSave = canSave;
+            _logError = logError ?? (static (message, exception) => Logger.LogError(message, exception));
             _clock = clock;
-            var data = GetUsageInfoData();
-            _characterUsageCounters = data.CharacterUsageCounters;
-            _characterUsageTimestamp = data.CharacterUsageTimestamp;
-            _checkpointTimer = clock.CreateTimer(_ => Checkpoint(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        }
-
-        public bool Empty()
-        {
-            lock (_dataLock)
-            {
-                return _characterUsageCounters.Count == 0;
-            }
+            _historyReadPending = !TryReadHistory(out var data);
+            _characterUsageCounters = data?.CharacterUsageCounters ?? [];
+            _characterUsageTimestamp = data?.CharacterUsageTimestamp ?? [];
+            _checkpointTimer = clock.CreateTimer(_ => Save(checkpoint: true), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
 
         public void Clear()
         {
             lock (_dataLock)
             {
+                if (_disposed || (!_historyReadPending && _characterUsageCounters.Count == 0))
+                {
+                    return;
+                }
+
                 _characterUsageCounters.Clear();
                 _characterUsageTimestamp.Clear();
+                _historyReadPending = false;
                 _hasUnsavedChanges = false;
                 _deletePending = true;
                 ScheduleCheckpoint(TimeSpan.Zero);
+            }
+        }
+
+        public string[] SortByUsage(string[] characters)
+        {
+            lock (_dataLock)
+            {
+                return characters.OrderByDescending(character => _characterUsageCounters.GetValueOrDefault(character))
+                    .ThenByDescending(character => _characterUsageTimestamp.GetValueOrDefault(character))
+                    .ToArray();
             }
         }
 
@@ -104,12 +115,21 @@ namespace PowerAccent.Core.Tools
             }
         }
 
-        public void Save()
+        public void ResumeCheckpoint()
+        {
+            lock (_dataLock)
+            {
+                SchedulePendingCheckpoint(CheckpointInterval);
+            }
+        }
+
+        public void Save() => Save(checkpoint: false);
+
+        private void Save(bool checkpoint)
         {
             lock (_fileLock)
             {
-                UsageInfoData snapshot = null;
-                bool delete;
+                bool reload;
                 lock (_dataLock)
                 {
                     if (_disposed)
@@ -117,9 +137,31 @@ namespace PowerAccent.Core.Tools
                         return;
                     }
 
+                    if (checkpoint)
+                    {
+                        // Keep the checkpoint marked as scheduled until this callback owns the file lock.
+                        _checkpointScheduled = false;
+                    }
+
+                    reload = _historyReadPending && _canSave();
+                }
+
+                UsageInfoData history = null;
+                bool historyRead = reload && TryReadHistory(out history);
+                UsageInfoData snapshot = null;
+                bool delete;
+                lock (_dataLock)
+                {
+                    // A clear while reading invalidates the recovered history.
+                    if (_historyReadPending && historyRead)
+                    {
+                        MergeHistory(history);
+                        _historyReadPending = false;
+                    }
+
                     delete = _deletePending;
                     _deletePending = false;
-                    if (_hasUnsavedChanges && _canSave())
+                    if (!_historyReadPending && _hasUnsavedChanges && _canSave())
                     {
                         snapshot = new UsageInfoData
                         {
@@ -132,22 +174,16 @@ namespace PowerAccent.Core.Tools
 
                 bool deleteFailed = delete && !TryDelete(_filePath);
                 bool saveFailed = snapshot is not null && (deleteFailed || !TrySave(snapshot));
-                if (deleteFailed || saveFailed)
+                lock (_dataLock)
                 {
-                    lock (_dataLock)
+                    // A newer clear supersedes any failed snapshot.
+                    if (!_deletePending)
                     {
-                        // A newer clear supersedes any failed snapshot.
-                        if (!_deletePending)
-                        {
-                            _hasUnsavedChanges |= saveFailed;
-                        }
-
-                        _deletePending |= deleteFailed;
-                        if (!_checkpointScheduled && (_deletePending || (_hasUnsavedChanges && _canSave())))
-                        {
-                            ScheduleCheckpoint(RetryInterval);
-                        }
+                        _hasUnsavedChanges |= saveFailed;
                     }
+
+                    _deletePending |= deleteFailed;
+                    SchedulePendingCheckpoint(RetryInterval);
                 }
             }
         }
@@ -173,14 +209,25 @@ namespace PowerAccent.Core.Tools
             _checkpointTimer.Change(delay, Timeout.InfiniteTimeSpan);
         }
 
-        private void Checkpoint()
+        private void SchedulePendingCheckpoint(TimeSpan delay)
         {
-            lock (_dataLock)
+            if (!_disposed && !_checkpointScheduled && (_deletePending || ((_hasUnsavedChanges || _historyReadPending) && _canSave())))
             {
-                _checkpointScheduled = false;
+                ScheduleCheckpoint(delay);
+            }
+        }
+
+        private void MergeHistory(UsageInfoData history)
+        {
+            foreach (var (character, count) in history.CharacterUsageCounters)
+            {
+                _characterUsageCounters[character] = _characterUsageCounters.GetValueOrDefault(character) + count;
             }
 
-            Save();
+            foreach (var (character, timestamp) in history.CharacterUsageTimestamp)
+            {
+                _characterUsageTimestamp[character] = Math.Max(_characterUsageTimestamp.GetValueOrDefault(character, timestamp), timestamp);
+            }
         }
 
         private bool TrySave(UsageInfoData data)
@@ -210,7 +257,7 @@ namespace PowerAccent.Core.Tools
             }
             catch (Exception ex)
             {
-                Logger.LogError("Failed to save usage file", ex);
+                LogPersistenceError("Failed to save usage file", ex);
                 return false;
             }
             finally
@@ -219,7 +266,7 @@ namespace PowerAccent.Core.Tools
             }
         }
 
-        private static bool TryDelete(string path)
+        private bool TryDelete(string path)
         {
             try
             {
@@ -228,27 +275,49 @@ namespace PowerAccent.Core.Tools
             }
             catch (Exception ex)
             {
-                Logger.LogError("Failed to delete usage file", ex);
+                LogPersistenceError("Failed to delete usage file", ex);
                 return false;
             }
         }
 
-        private UsageInfoData GetUsageInfoData()
+        private bool TryReadHistory(out UsageInfoData history)
         {
-            if (!File.Exists(_filePath))
-            {
-                return new UsageInfoData();
-            }
-
             try
             {
                 var json = File.ReadAllText(_filePath);
-                return JsonSerializer.Deserialize(json, SourceGenerationContext.Default.UsageInfoData) ?? new UsageInfoData();
+                history = JsonSerializer.Deserialize(json, SourceGenerationContext.Default.UsageInfoData) ?? new UsageInfoData();
+                history.CharacterUsageCounters ??= [];
+                history.CharacterUsageTimestamp ??= [];
+                return true;
             }
-            catch (Exception ex)
+            catch (FileNotFoundException)
             {
-                Logger.LogError("Failed to read usage file", ex);
-                return new UsageInfoData();
+                history = new UsageInfoData();
+                return true;
+            }
+            catch (JsonException ex)
+            {
+                LogPersistenceError("Invalid usage history", ex);
+                history = new UsageInfoData();
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                LogPersistenceError("Failed to read usage file", ex);
+                history = null;
+                return false;
+            }
+        }
+
+        private void LogPersistenceError(string message, Exception exception)
+        {
+            try
+            {
+                _logError(message, exception);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A failed log write must not interrupt persistence bookkeeping or retries.
             }
         }
     }

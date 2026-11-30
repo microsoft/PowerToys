@@ -242,6 +242,8 @@ public class SettingsService
         }
     }
 
+    internal event Action UsageFrequencySortingEnabled;
+
     private volatile bool _sortByUsageFrequency;
 
     public bool SortByUsageFrequency
@@ -253,7 +255,14 @@ public class SettingsService
 
         set
         {
-            _sortByUsageFrequency = value;
+            if (_sortByUsageFrequency != value)
+            {
+                _sortByUsageFrequency = value;
+                if (value)
+                {
+                    UsageFrequencySortingEnabled?.Invoke();
+                }
+            }
         }
     }
 

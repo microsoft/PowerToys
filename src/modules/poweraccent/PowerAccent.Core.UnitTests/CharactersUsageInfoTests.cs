@@ -13,116 +13,221 @@ namespace PowerAccent.Core.UnitTests;
 public sealed class CharactersUsageInfoTests
 {
     private const string Accent = "ú";
-    private const string UsageFileName = "UsageInfo.json";
+    private const string OtherAccent = "ù";
+    private DirectoryInfo _directory = null!;
+
+    private string UsagePath => Path.Combine(_directory.FullName, "UsageInfo.json");
+
+    [TestInitialize]
+    public void CreateUsageDirectory() => _directory = Directory.CreateTempSubdirectory();
+
+    [TestCleanup]
+    public void DeleteUsageDirectory() => _directory?.Delete(recursive: true);
 
     [TestMethod]
     public void CheckpointPersistsUsageWithoutAnExitSave()
     {
-        var directory = Directory.CreateTempSubdirectory();
-        try
-        {
-            var path = Path.Combine(directory.FullName, UsageFileName);
-            var clock = new ManualTimeProvider();
-            using var usage = new CharactersUsageInfo(path, static () => true, clock);
-            usage.IncrementUsageFrequency(Accent);
-            clock.Advance(TimeSpan.FromSeconds(4));
-            usage.IncrementUsageFrequency(Accent);
-            Assert.IsFalse(File.Exists(path));
+        var clock = new ManualTimeProvider();
+        using var usage = new CharactersUsageInfo(UsagePath, static () => true, clock);
+        usage.IncrementUsageFrequency(Accent);
+        clock.Advance(TimeSpan.FromSeconds(4));
+        usage.IncrementUsageFrequency(Accent);
+        Assert.IsFalse(File.Exists(UsagePath));
 
-            // Later input does not push the first checkpoint back.
-            clock.Advance(TimeSpan.FromSeconds(1));
-            using var reopened = new CharactersUsageInfo(path, static () => true, TimeProvider.System);
-            Assert.AreEqual(2u, reopened.GetUsageFrequency(Accent));
-            Assert.AreEqual(clock.GetUtcNow().AddSeconds(-1).ToUnixTimeSeconds(), reopened.GetLastUsageTimestamp(Accent));
-        }
-        finally
-        {
-            directory.Delete(recursive: true);
-        }
+        // Later input does not push the first checkpoint back.
+        clock.Advance(TimeSpan.FromSeconds(1));
+        using var reopened = OpenHistory();
+        Assert.AreEqual(2u, reopened.GetUsageFrequency(Accent));
+        Assert.AreEqual(clock.GetUtcNow().AddSeconds(-1).ToUnixTimeSeconds(), reopened.GetLastUsageTimestamp(Accent));
+
+        usage.IncrementUsageFrequency(Accent);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        using var nextCheckpoint = OpenHistory();
+        Assert.AreEqual(3u, nextCheckpoint.GetUsageFrequency(Accent));
     }
 
     [TestMethod]
-    public void ClearCancelsPendingCheckpointAndDeletesSavedUsage()
+    public void ClearCancelsPendingCheckpointAndDeletesSavedUsageWhileSortingIsDisabled()
     {
-        var directory = Directory.CreateTempSubdirectory();
-        try
-        {
-            var path = Path.Combine(directory.FullName, UsageFileName);
-            var clock = new ManualTimeProvider();
-            using var usage = new CharactersUsageInfo(path, static () => true, clock);
-            usage.IncrementUsageFrequency(Accent);
-            usage.Save();
-            usage.IncrementUsageFrequency(Accent);
-            Assert.IsTrue(File.Exists(path));
+        var clock = new ManualTimeProvider();
+        bool sortingEnabled = true;
+        using var usage = new CharactersUsageInfo(UsagePath, () => sortingEnabled, clock);
+        usage.IncrementUsageFrequency(Accent);
+        usage.Save();
+        usage.IncrementUsageFrequency(Accent);
+        Assert.IsTrue(File.Exists(UsagePath));
 
+        sortingEnabled = false;
+        usage.Clear();
+        clock.Advance(TimeSpan.Zero);
+        Assert.IsFalse(File.Exists(UsagePath));
+
+        clock.Advance(TimeSpan.FromSeconds(10));
+        Assert.AreEqual(0u, usage.GetUsageFrequency(Accent));
+        Assert.AreEqual(0L, usage.GetLastUsageTimestamp(Accent));
+        Assert.IsFalse(File.Exists(UsagePath));
+    }
+
+    [TestMethod]
+    public void FailedReplacementPreservesPreviousCheckpointAndRetriesWhenLoggingFails()
+    {
+        var clock = new ManualTimeProvider();
+        int logAttempts = 0;
+        using var usage = new CharactersUsageInfo(UsagePath, static () => true, clock, (_, _) =>
+        {
+            logAttempts++;
+            throw new IOException("Log write failed.");
+        });
+        usage.IncrementUsageFrequency(Accent);
+        usage.Save();
+        usage.IncrementUsageFrequency(Accent);
+
+        // Allow direct writes, but deny the delete access needed to replace the file on Windows.
+        using (new FileStream(UsagePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            clock.Advance(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(1, logAttempts);
+            using var reopened = OpenHistory();
+            Assert.AreEqual(1u, reopened.GetUsageFrequency(Accent));
+            Assert.HasCount(0, _directory.GetFiles("*.tmp"));
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(30));
+        using var retried = OpenHistory();
+        Assert.AreEqual(2u, retried.GetUsageFrequency(Accent));
+    }
+
+    [TestMethod]
+    public void FailedDeletionRetriesWhileSortingIsDisabled()
+    {
+        WritePreviousHistory();
+        var clock = new ManualTimeProvider();
+        using var usage = new CharactersUsageInfo(UsagePath, static () => false, clock);
+
+        using (new FileStream(UsagePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
             usage.Clear();
             clock.Advance(TimeSpan.Zero);
-            clock.Advance(TimeSpan.FromSeconds(10));
+            Assert.IsTrue(File.Exists(UsagePath));
+        }
 
-            Assert.IsTrue(usage.Empty());
-            Assert.AreEqual(0L, usage.GetLastUsageTimestamp(Accent));
-            Assert.IsFalse(File.Exists(path));
-        }
-        finally
-        {
-            directory.Delete(recursive: true);
-        }
+        clock.Advance(TimeSpan.FromSeconds(30));
+        Assert.IsFalse(File.Exists(UsagePath));
     }
 
     [TestMethod]
-    public void FailedReplacementPreservesPreviousCheckpointAndCanRetry()
+    public void ReenablingSortingResumesPendingCheckpointWithoutNewInput()
     {
-        var directory = Directory.CreateTempSubdirectory();
-        try
+        var clock = new ManualTimeProvider();
+        bool sortingEnabled = true;
+        using var usage = new CharactersUsageInfo(UsagePath, () => sortingEnabled, clock);
+        usage.IncrementUsageFrequency(Accent);
+        sortingEnabled = false;
+
+        clock.Advance(TimeSpan.FromSeconds(5));
+        usage.Save();
+        Assert.IsFalse(File.Exists(UsagePath));
+
+        sortingEnabled = true;
+        usage.ResumeCheckpoint();
+        clock.Advance(TimeSpan.FromSeconds(5));
+        using var reopened = OpenHistory();
+        Assert.AreEqual(1u, reopened.GetUsageFrequency(Accent));
+    }
+
+    [TestMethod]
+    public void CheckpointMergesTemporarilyUnreadableHistoryOnlyOnce()
+    {
+        WritePreviousHistory();
+        var originalContents = File.ReadAllText(UsagePath);
+        var clock = new ManualTimeProvider();
+        clock.Advance(TimeSpan.FromSeconds(10));
+        using var exclusive = new FileStream(UsagePath, FileMode.Open, FileAccess.Read, FileShare.None);
+        using var usage = new CharactersUsageInfo(UsagePath, static () => true, clock);
+        usage.IncrementUsageFrequency(Accent);
+        var lastSelection = clock.GetUtcNow().ToUnixTimeSeconds();
+        clock.Advance(TimeSpan.FromSeconds(30));
+        exclusive.Dispose();
+
+        // The retry can now read and merge the old history, but cannot yet replace it.
+        using (new FileStream(UsagePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         {
-            var path = Path.Combine(directory.FullName, UsageFileName);
-            var clock = new ManualTimeProvider();
-            using var usage = new CharactersUsageInfo(path, static () => true, clock);
-            usage.IncrementUsageFrequency(Accent);
-            usage.Save();
-            usage.IncrementUsageFrequency(Accent);
-
-            // On Windows, denying delete access prevents the destination file from being replaced.
-            using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-            {
-                clock.Advance(TimeSpan.FromSeconds(5));
-                using var reopened = new CharactersUsageInfo(path, static () => true, TimeProvider.System);
-                Assert.AreEqual(1u, reopened.GetUsageFrequency(Accent));
-                Assert.AreEqual(0, directory.GetFiles("*.tmp").Length);
-            }
-
             clock.Advance(TimeSpan.FromSeconds(30));
-            using var retried = new CharactersUsageInfo(path, static () => true, TimeProvider.System);
-            Assert.AreEqual(2u, retried.GetUsageFrequency(Accent));
+            Assert.AreEqual(originalContents, File.ReadAllText(UsagePath));
+            Assert.AreEqual(3u, usage.GetUsageFrequency(Accent));
         }
-        finally
-        {
-            directory.Delete(recursive: true);
-        }
+
+        clock.Advance(TimeSpan.FromSeconds(30));
+        using var recovered = OpenHistory();
+        Assert.AreEqual(3u, recovered.GetUsageFrequency(Accent));
+        Assert.AreEqual(1u, recovered.GetUsageFrequency(OtherAccent));
+        Assert.AreEqual(lastSelection, recovered.GetLastUsageTimestamp(Accent));
+
+        usage.IncrementUsageFrequency(Accent);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        using var nextCheckpoint = OpenHistory();
+        Assert.AreEqual(4u, nextCheckpoint.GetUsageFrequency(Accent));
+        Assert.AreEqual(1u, nextCheckpoint.GetUsageFrequency(OtherAccent));
     }
 
     [TestMethod]
-    public void CheckpointDoesNotSaveWhileSortingIsDisabled()
+    public void CheckpointRecoversUnreadableHistoryWithoutNewInput()
     {
-        var directory = Directory.CreateTempSubdirectory();
-        try
-        {
-            var path = Path.Combine(directory.FullName, UsageFileName);
-            var clock = new ManualTimeProvider();
-            bool sortingEnabled = true;
-            using var usage = new CharactersUsageInfo(path, () => sortingEnabled, clock);
-            usage.IncrementUsageFrequency(Accent);
-            sortingEnabled = false;
+        WritePreviousHistory();
+        var clock = new ManualTimeProvider();
+        using var exclusive = new FileStream(UsagePath, FileMode.Open, FileAccess.Read, FileShare.None);
+        using var usage = new CharactersUsageInfo(UsagePath, static () => true, clock);
+        usage.ResumeCheckpoint();
+        Assert.AreEqual(0u, usage.GetUsageFrequency(Accent));
+        exclusive.Dispose();
 
-            clock.Advance(TimeSpan.FromSeconds(5));
-            usage.Save();
+        clock.Advance(TimeSpan.FromSeconds(5));
+        CollectionAssert.AreEqual(new[] { Accent, OtherAccent }, usage.SortByUsage([OtherAccent, Accent]));
+    }
 
-            Assert.IsFalse(File.Exists(path));
-        }
-        finally
-        {
-            directory.Delete(recursive: true);
-        }
+    [TestMethod]
+    public void ClearDiscardsUnreadableHistoryEvenWhenNoCharactersWereSelected()
+    {
+        WritePreviousHistory();
+        var clock = new ManualTimeProvider();
+        bool sortingEnabled = false;
+        using var exclusive = new FileStream(UsagePath, FileMode.Open, FileAccess.Read, FileShare.None);
+        using var usage = new CharactersUsageInfo(UsagePath, () => sortingEnabled, clock);
+        usage.Clear();
+        exclusive.Dispose();
+        clock.Advance(TimeSpan.Zero);
+        Assert.IsFalse(File.Exists(UsagePath));
+
+        sortingEnabled = true;
+        usage.ResumeCheckpoint();
+        usage.IncrementUsageFrequency(Accent);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        using var reopened = OpenHistory();
+        Assert.AreEqual(1u, reopened.GetUsageFrequency(Accent));
+        Assert.AreEqual(0u, reopened.GetUsageFrequency(OtherAccent));
+    }
+
+    [TestMethod]
+    public void CheckpointCanReplaceInvalidJson()
+    {
+        File.WriteAllText(UsagePath, "{");
+        var clock = new ManualTimeProvider();
+        using var usage = new CharactersUsageInfo(UsagePath, static () => true, clock);
+        usage.IncrementUsageFrequency(Accent);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        using var reopened = OpenHistory();
+        Assert.AreEqual(1u, reopened.GetUsageFrequency(Accent));
+    }
+
+    private CharactersUsageInfo OpenHistory() => new(UsagePath, static () => true, new ManualTimeProvider());
+
+    private void WritePreviousHistory()
+    {
+        using var usage = OpenHistory();
+        usage.IncrementUsageFrequency(Accent);
+        usage.IncrementUsageFrequency(Accent);
+        usage.IncrementUsageFrequency(OtherAccent);
+        usage.Save();
     }
 
     private sealed class ManualTimeProvider : TimeProvider
