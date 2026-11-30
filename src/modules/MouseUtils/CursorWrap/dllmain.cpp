@@ -70,6 +70,11 @@ const static wchar_t* MODULE_DESC = L"<no description>";
 static const GUID GUID_DEVINTERFACE_MONITOR =
     { 0xe6f07b5f, 0xee97, 0x4a90, { 0xb0, 0x76, 0x33, 0xf5, 0x7b, 0xf4, 0xea, 0xa7 } };
 
+// HID device interface GUID for RegisterDeviceNotification (haptic pointer arrival/removal)
+// {4d1e55b2-f16f-11cf-88cb-001111000030}
+static const GUID GUID_DEVINTERFACE_HID =
+    { 0x4d1e55b2, 0xf16f, 0x11cf, { 0x88, 0xcb, 0x00, 0x11, 0x11, 0x00, 0x00, 0x30 } };
+
 // Forward declaration
 class CursorWrap;
 
@@ -104,15 +109,32 @@ private:
     std::thread m_eventThread;
     std::atomic_bool m_listening{ false };
 
-    // Display change notification
+    // Display and device change notification
     HWND m_messageWindow = nullptr;
     HDEVNOTIFY m_deviceNotify = nullptr;
+    HDEVNOTIFY m_hidDeviceNotify = nullptr;
     static constexpr UINT_PTR TIMER_UPDATE_MONITORS = 1;
+    static constexpr UINT_PTR TIMER_UPDATE_HAPTICS = 2;
+    static constexpr UINT_PTR TIMER_PENDING_HAPTIC_WRAP = 3;
     static constexpr UINT DEBOUNCE_DELAY_MS = 500;
+    static constexpr UINT PENDING_HAPTIC_WRAP_TIMEOUT_MS = 50;
+
+    struct HapticEdgeWindow
+    {
+        HWND hwnd = nullptr;
+        RECT rect{};
+    };
+
+    static constexpr LONG_PTR HAPTIC_EDGE_ARMED_EXSTYLE =
+        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_LAYERED;
+    static constexpr LONG_PTR HAPTIC_EDGE_PASSIVE_EXSTYLE =
+        HAPTIC_EDGE_ARMED_EXSTYLE | WS_EX_TRANSPARENT;
 
     winrt::Windows::Devices::Haptics::InputHapticsManager m_inputHapticsManager{ nullptr };
+    bool m_hapticApiSupported = false;
     bool m_hapticDevicePresent = false;
-    HWND m_hapticEdgeWindows[4]{};
+    std::vector<HapticEdgeWindow> m_hapticEdgeWindows;
+    HWND m_armedHapticEdgeWindow = nullptr;
     POINT m_pendingWrapDestination{};
     bool m_hasPendingWrap = false;
 
@@ -280,6 +302,7 @@ public:
 
                 StopMouseHook();
                 m_inputHapticsManager = nullptr;
+                m_hapticApiSupported = false;
                 m_hapticDevicePresent = false;
                 if (apartmentInitialized)
                 {
@@ -363,12 +386,21 @@ public:
 #endif
         Logger::info("Display configuration changed, updating monitor topology");
         m_core.UpdateMonitorInfo();
+        RefreshHapticDevicePresence(false, false);
+        if (m_hookActive)
+        {
+            RebuildHapticEdgeWindows();
+        }
     }
 
 private:
     void InitializeHaptics()
     {
         using namespace winrt::Windows::Devices::Haptics;
+
+        m_hapticApiSupported = false;
+        m_hapticDevicePresent = false;
+        m_inputHapticsManager = nullptr;
 
         auto statics = winrt::try_get_activation_factory<InputHapticsManager, IInputHapticsManagerStatics>();
         if (!statics)
@@ -378,26 +410,75 @@ private:
         }
 
         const bool isSupported = statics.IsSupported();
-        const bool isHapticDevicePresent = isSupported && statics.IsHapticDevicePresent();
-        Logger::info(
-            "CursorWrap haptic feedback status: API supported={}, haptic device present={}",
-            isSupported,
-            isHapticDevicePresent);
-
+        m_hapticApiSupported = isSupported;
         if (!isSupported)
+        {
+            Logger::info("CursorWrap haptic feedback status: API supported=false, haptic device present=false");
+            return;
+        }
+
+        RefreshHapticDevicePresence(true, false);
+    }
+
+    void RefreshHapticDevicePresence(bool forceLog = false, bool syncEdgeWindows = true)
+    {
+        using namespace winrt::Windows::Devices::Haptics;
+
+        if (!m_hapticApiSupported)
         {
             return;
         }
 
-        m_inputHapticsManager = statics.GetForCurrentThread();
+        bool isHapticDevicePresent = false;
+        try
+        {
+            auto statics = winrt::try_get_activation_factory<InputHapticsManager, IInputHapticsManagerStatics>();
+            if (statics && statics.IsSupported())
+            {
+                isHapticDevicePresent = statics.IsHapticDevicePresent();
+                if (isHapticDevicePresent && !m_inputHapticsManager)
+                {
+                    m_inputHapticsManager = statics.GetForCurrentThread();
+                }
+            }
+        }
+        catch (const winrt::hresult_error& error)
+        {
+            Logger::warn(L"CursorWrap haptic device presence refresh failed: {}", error.message());
+            isHapticDevicePresent = false;
+        }
+
+        const bool presenceChanged = (isHapticDevicePresent != m_hapticDevicePresent);
+        if (forceLog || presenceChanged)
+        {
+            Logger::info(
+                "CursorWrap haptic feedback status: API supported={}, haptic device present={}",
+                m_hapticApiSupported,
+                isHapticDevicePresent);
+        }
+
         m_hapticDevicePresent = isHapticDevicePresent;
+
+        if (!syncEdgeWindows)
+        {
+            return;
+        }
+
+        if (!m_hapticDevicePresent)
+        {
+            UnregisterHapticEdgeWindows();
+        }
+        else if (m_hookActive && m_hapticEdgeWindows.empty())
+        {
+            RegisterHapticEdgeWindows();
+        }
     }
 
     void PlayWrapHaptic()
     {
         using namespace winrt::Windows::Devices::Haptics;
 
-        if (!m_inputHapticsManager)
+        if (!m_hapticDevicePresent || !m_inputHapticsManager)
         {
             return;
         }
@@ -426,43 +507,189 @@ private:
         }
     }
 
-    bool TryDeferWrapToHapticEdgeWindow(const POINT& currentPos, const POINT& destination)
+    void SetHapticEdgeWindowInteractive(HWND hwnd, bool interactive)
     {
-        if (!m_hapticDevicePresent)
-        {
-            return false;
-        }
-
-        const LONG virtualLeft = GetSystemMetrics(SM_XVIRTUALSCREEN);
-        const LONG virtualTop = GetSystemMetrics(SM_YVIRTUALSCREEN);
-        const LONG virtualRight = virtualLeft + GetSystemMetrics(SM_CXVIRTUALSCREEN) - 1;
-        const LONG virtualBottom = virtualTop + GetSystemMetrics(SM_CYVIRTUALSCREEN) - 1;
-        const POINT hitTestPoint{
-            std::clamp(currentPos.x, virtualLeft, virtualRight),
-            std::clamp(currentPos.y, virtualTop, virtualBottom)
-        };
-        const HWND inputWindow = WindowFromPoint(hitTestPoint);
-
-        if (std::find(std::begin(m_hapticEdgeWindows), std::end(m_hapticEdgeWindows), inputWindow) == std::end(m_hapticEdgeWindows))
-        {
-            return false;
-        }
-
-        m_pendingWrapDestination = destination;
-        m_hasPendingWrap = true;
-        return true;
-    }
-
-    void CompletePendingHapticWrap()
-    {
-        if (!m_hasPendingWrap)
+        if (!hwnd)
         {
             return;
         }
 
+        SetWindowLongPtrW(
+            hwnd,
+            GWL_EXSTYLE,
+            interactive ? HAPTIC_EDGE_ARMED_EXSTYLE : HAPTIC_EDGE_PASSIVE_EXSTYLE);
+        SetWindowPos(
+            hwnd,
+            nullptr,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING | SWP_FRAMECHANGED);
+    }
+
+    void DisarmHapticEdgeWindow()
+    {
+        if (m_messageWindow)
+        {
+            KillTimer(m_messageWindow, TIMER_PENDING_HAPTIC_WRAP);
+        }
+
+        if (m_armedHapticEdgeWindow)
+        {
+            SetHapticEdgeWindowInteractive(m_armedHapticEdgeWindow, false);
+            m_armedHapticEdgeWindow = nullptr;
+        }
+    }
+
+    void CancelPendingHapticWrap()
+    {
+        if (!m_hasPendingWrap && !m_armedHapticEdgeWindow)
+        {
+            return;
+        }
+
+        m_hasPendingWrap = false;
+        DisarmHapticEdgeWindow();
+    }
+
+    std::vector<RECT> BuildHapticEdgeRects() const
+    {
+        std::vector<RECT> edgeRects;
+        const auto& outerEdges = m_core.GetTopology().GetOuterEdges();
+        edgeRects.reserve(outerEdges.size());
+
+        for (const auto& edge : outerEdges)
+        {
+            RECT rect{};
+            switch (edge.type)
+            {
+            case EdgeType::Left:
+            case EdgeType::Right:
+                rect = { edge.position, edge.start, edge.position + 1, edge.end };
+                break;
+            case EdgeType::Top:
+            case EdgeType::Bottom:
+                rect = { edge.start, edge.position, edge.end, edge.position + 1 };
+                break;
+            }
+
+            if (rect.right > rect.left && rect.bottom > rect.top)
+            {
+                edgeRects.push_back(rect);
+            }
+        }
+
+        if (edgeRects.empty())
+        {
+            const int virtualLeft = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            const int virtualTop = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            const int virtualWidth = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+            const int virtualHeight = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+            if (virtualWidth > 0 && virtualHeight > 0)
+            {
+                edgeRects = {
+                    { virtualLeft, virtualTop, virtualLeft + 1, virtualTop + virtualHeight },
+                    { virtualLeft + virtualWidth - 1, virtualTop, virtualLeft + virtualWidth, virtualTop + virtualHeight },
+                    { virtualLeft, virtualTop, virtualLeft + virtualWidth, virtualTop + 1 },
+                    { virtualLeft, virtualTop + virtualHeight - 1, virtualLeft + virtualWidth, virtualTop + virtualHeight }
+                };
+            }
+        }
+
+        return edgeRects;
+    }
+
+    bool TryDeferWrapToHapticEdgeWindow(const POINT& currentPos, const POINT& destination)
+    {
+        if (!m_hapticDevicePresent || m_hapticEdgeWindows.empty())
+        {
+            return false;
+        }
+
+        RECT clampRect{};
+        MONITORINFO monitorInfo{ sizeof(monitorInfo) };
+        if (HMONITOR monitor = MonitorFromPoint(currentPos, MONITOR_DEFAULTTONEAREST);
+            monitor && GetMonitorInfoW(monitor, &monitorInfo))
+        {
+            clampRect = monitorInfo.rcMonitor;
+        }
+        else
+        {
+            clampRect.left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            clampRect.top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            clampRect.right = clampRect.left + GetSystemMetrics(SM_CXVIRTUALSCREEN);
+            clampRect.bottom = clampRect.top + GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        }
+
+        if (clampRect.right <= clampRect.left || clampRect.bottom <= clampRect.top)
+        {
+            return false;
+        }
+
+        const POINT hitTestPoint{
+            std::clamp(currentPos.x, clampRect.left, clampRect.right - 1),
+            std::clamp(currentPos.y, clampRect.top, clampRect.bottom - 1)
+        };
+
+        HWND candidateWindow = nullptr;
+        for (const auto& edgeWindow : m_hapticEdgeWindows)
+        {
+            if (edgeWindow.hwnd && PtInRect(&edgeWindow.rect, hitTestPoint))
+            {
+                candidateWindow = edgeWindow.hwnd;
+                break;
+            }
+        }
+
+        if (!candidateWindow)
+        {
+            CancelPendingHapticWrap();
+            return false;
+        }
+
+        if (m_armedHapticEdgeWindow && m_armedHapticEdgeWindow != candidateWindow)
+        {
+            SetHapticEdgeWindowInteractive(m_armedHapticEdgeWindow, false);
+            m_armedHapticEdgeWindow = nullptr;
+        }
+
+        if (m_armedHapticEdgeWindow != candidateWindow)
+        {
+            SetHapticEdgeWindowInteractive(candidateWindow, true);
+        }
+
+        if (WindowFromPoint(hitTestPoint) != candidateWindow)
+        {
+            SetHapticEdgeWindowInteractive(candidateWindow, false);
+            m_armedHapticEdgeWindow = nullptr;
+            CancelPendingHapticWrap();
+            return false;
+        }
+
+        m_armedHapticEdgeWindow = candidateWindow;
+        m_pendingWrapDestination = destination;
+        m_hasPendingWrap = true;
+        if (m_messageWindow)
+        {
+            SetTimer(m_messageWindow, TIMER_PENDING_HAPTIC_WRAP, PENDING_HAPTIC_WRAP_TIMEOUT_MS, nullptr);
+        }
+        return true;
+    }
+
+    void CompletePendingHapticWrap(bool allowHaptic)
+    {
+        const bool hasPendingWrap = m_hasPendingWrap;
         const POINT destination = m_pendingWrapDestination;
         m_hasPendingWrap = false;
-        if (SetCursorPos(destination.x, destination.y))
+        DisarmHapticEdgeWindow();
+
+        if (!hasPendingWrap)
+        {
+            return;
+        }
+
+        if (SetCursorPos(destination.x, destination.y) && allowHaptic)
         {
             PlayWrapHaptic();
         }
@@ -470,7 +697,13 @@ private:
 
     void RegisterHapticEdgeWindows()
     {
-        if (!m_hapticDevicePresent || m_hapticEdgeWindows[0])
+        if (!m_hapticDevicePresent || !m_hapticEdgeWindows.empty())
+        {
+            return;
+        }
+
+        const auto edgeRects = BuildHapticEdgeRects();
+        if (edgeRects.empty())
         {
             return;
         }
@@ -481,22 +714,11 @@ private:
         wc.lpszClassName = HAPTIC_EDGE_WINDOW_CLASS;
         RegisterClassExW(&wc);
 
-        const int virtualLeft = GetSystemMetrics(SM_XVIRTUALSCREEN);
-        const int virtualTop = GetSystemMetrics(SM_YVIRTUALSCREEN);
-        const int virtualWidth = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-        const int virtualHeight = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-        const RECT edgeRects[]{
-            { virtualLeft, virtualTop, virtualLeft + 1, virtualTop + virtualHeight },
-            { virtualLeft + virtualWidth - 1, virtualTop, virtualLeft + virtualWidth, virtualTop + virtualHeight },
-            { virtualLeft, virtualTop, virtualLeft + virtualWidth, virtualTop + 1 },
-            { virtualLeft, virtualTop + virtualHeight - 1, virtualLeft + virtualWidth, virtualTop + virtualHeight }
-        };
-
-        for (size_t index = 0; index < std::size(edgeRects); ++index)
+        m_hapticEdgeWindows.reserve(edgeRects.size());
+        for (const auto& rect : edgeRects)
         {
-            const auto& rect = edgeRects[index];
-            m_hapticEdgeWindows[index] = CreateWindowExW(
-                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_LAYERED,
+            HWND hwnd = CreateWindowExW(
+                static_cast<DWORD>(HAPTIC_EDGE_PASSIVE_EXSTYLE),
                 HAPTIC_EDGE_WINDOW_CLASS,
                 nullptr,
                 WS_POPUP,
@@ -509,35 +731,52 @@ private:
                 GetModuleHandle(nullptr),
                 nullptr);
 
-            if (m_hapticEdgeWindows[index])
+            if (hwnd)
             {
-                SetLayeredWindowAttributes(m_hapticEdgeWindows[index], 0, 1, LWA_ALPHA);
-                ShowWindow(m_hapticEdgeWindows[index], SW_SHOWNOACTIVATE);
+                SetLayeredWindowAttributes(hwnd, 0, 1, LWA_ALPHA);
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                m_hapticEdgeWindows.push_back({ hwnd, rect });
             }
         }
     }
 
     void UnregisterHapticEdgeWindows()
     {
-        for (auto& window : m_hapticEdgeWindows)
+        CancelPendingHapticWrap();
+
+        for (auto& edgeWindow : m_hapticEdgeWindows)
         {
-            if (window)
+            if (edgeWindow.hwnd)
             {
-                DestroyWindow(window);
-                window = nullptr;
+                DestroyWindow(edgeWindow.hwnd);
+                edgeWindow.hwnd = nullptr;
             }
         }
 
-        m_hasPendingWrap = false;
+        m_hapticEdgeWindows.clear();
         UnregisterClassW(HAPTIC_EDGE_WINDOW_CLASS, GetModuleHandle(nullptr));
+    }
+
+    void RebuildHapticEdgeWindows()
+    {
+        UnregisterHapticEdgeWindows();
+        if (m_hookActive && m_hapticDevicePresent)
+        {
+            RegisterHapticEdgeWindows();
+        }
     }
 
     static LRESULT CALLBACK HapticEdgeWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     {
         if (msg == WM_MOUSEMOVE && g_cursorWrapInstance)
         {
-            g_cursorWrapInstance->CompletePendingHapticWrap();
+            g_cursorWrapInstance->CompletePendingHapticWrap(true);
             return 0;
+        }
+
+        if (msg == WM_MOUSEACTIVATE)
+        {
+            return MA_NOACTIVATE;
         }
 
         return DefWindowProcW(hwnd, msg, wParam, lParam);
@@ -689,8 +928,9 @@ private:
             return;
         }
 
-        // Refresh monitor info before starting hook
+        // Refresh monitor info and haptic availability before starting hook
         m_core.UpdateMonitorInfo();
+        RefreshHapticDevicePresence(false, false);
         RegisterHapticEdgeWindows();
         
         m_mouseHook = SetWindowsHookEx(WH_MOUSE_LL, MouseHookProc, GetModuleHandle(nullptr), 0);
@@ -791,6 +1031,23 @@ private:
 #endif
                 Logger::warn("Failed to register device notifications. Error: {}", error);
             }
+
+            // Register for HID device notifications (haptic pointer connect/disconnect)
+            DEV_BROADCAST_DEVICEINTERFACE hidFilter = {};
+            hidFilter.dbcc_size = sizeof(DEV_BROADCAST_DEVICEINTERFACE);
+            hidFilter.dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
+            hidFilter.dbcc_classguid = GUID_DEVINTERFACE_HID;
+
+            m_hidDeviceNotify = RegisterDeviceNotificationW(
+                m_messageWindow,
+                &hidFilter,
+                DEVICE_NOTIFY_WINDOW_HANDLE);
+
+            if (!m_hidDeviceNotify)
+            {
+                DWORD error = GetLastError();
+                Logger::warn("Failed to register HID device notifications. Error: {}", error);
+            }
         }
         else
         {
@@ -801,6 +1058,12 @@ private:
 
     void UnregisterDisplayChanges()
     {
+        if (m_hidDeviceNotify)
+        {
+            UnregisterDeviceNotification(m_hidDeviceNotify);
+            m_hidDeviceNotify = nullptr;
+        }
+
         if (m_deviceNotify)
         {
 #ifdef _DEBUG
@@ -814,6 +1077,8 @@ private:
         if (m_messageWindow)
         {
             KillTimer(m_messageWindow, TIMER_UPDATE_MONITORS);
+            KillTimer(m_messageWindow, TIMER_UPDATE_HAPTICS);
+            KillTimer(m_messageWindow, TIMER_PENDING_HAPTIC_WRAP);
             DestroyWindow(m_messageWindow);
             m_messageWindow = nullptr;
             UnregisterClassW(L"CursorWrapDisplayChangeWindow", GetModuleHandle(nullptr));
@@ -857,17 +1122,38 @@ private:
             break;
 
         case WM_DEVICECHANGE:
-            // Handle monitor hardware add/remove
+            // Handle monitor and HID device arrival/removal
             if (wParam == DBT_DEVNODES_CHANGED)
             {
 #ifdef _DEBUG
-                OutputDebugStringW(L"[CursorWrap] DBT_DEVNODES_CHANGED received - monitor hardware change detected\n");
+                OutputDebugStringW(L"[CursorWrap] DBT_DEVNODES_CHANGED received - device hardware change detected\n");
 #endif
-                Logger::info("DBT_DEVNODES_CHANGED received - monitor hardware change detected");
+                Logger::info("DBT_DEVNODES_CHANGED received - device hardware change detected");
                 // Debounce: Wait for multiple changes to settle
                 KillTimer(hwnd, TIMER_UPDATE_MONITORS);
                 SetTimer(hwnd, TIMER_UPDATE_MONITORS, DEBOUNCE_DELAY_MS, nullptr);
                 return TRUE;
+            }
+            else if ((wParam == DBT_DEVICEARRIVAL || wParam == DBT_DEVICEREMOVECOMPLETE) && lParam != 0)
+            {
+                const auto* header = reinterpret_cast<const DEV_BROADCAST_HDR*>(lParam);
+                if (header->dbch_devicetype == DBT_DEVTYP_DEVICEINTERFACE)
+                {
+                    const auto* deviceInterface = reinterpret_cast<const DEV_BROADCAST_DEVICEINTERFACE_W*>(lParam);
+                    if (IsEqualGUID(deviceInterface->dbcc_classguid, GUID_DEVINTERFACE_HID))
+                    {
+                        KillTimer(hwnd, TIMER_UPDATE_HAPTICS);
+                        SetTimer(hwnd, TIMER_UPDATE_HAPTICS, DEBOUNCE_DELAY_MS, nullptr);
+                        return TRUE;
+                    }
+
+                    if (IsEqualGUID(deviceInterface->dbcc_classguid, GUID_DEVINTERFACE_MONITOR))
+                    {
+                        KillTimer(hwnd, TIMER_UPDATE_MONITORS);
+                        SetTimer(hwnd, TIMER_UPDATE_MONITORS, DEBOUNCE_DELAY_MS, nullptr);
+                        return TRUE;
+                    }
+                }
             }
             break;
 
@@ -880,6 +1166,16 @@ private:
                 KillTimer(hwnd, TIMER_UPDATE_MONITORS);
                 g_cursorWrapInstance->OnDisplayChange();
             }
+            else if (wParam == TIMER_UPDATE_HAPTICS)
+            {
+                KillTimer(hwnd, TIMER_UPDATE_HAPTICS);
+                g_cursorWrapInstance->RefreshHapticDevicePresence();
+            }
+            else if (wParam == TIMER_PENDING_HAPTIC_WRAP)
+            {
+                KillTimer(hwnd, TIMER_PENDING_HAPTIC_WRAP);
+                g_cursorWrapInstance->CompletePendingHapticWrap(false);
+            }
             break;
         }
 
@@ -888,57 +1184,62 @@ private:
 
     static LRESULT CALLBACK MouseHookProc(int nCode, WPARAM wParam, LPARAM lParam)
     {
-        if (nCode >= 0 && wParam == WM_MOUSEMOVE)
+        if (nCode >= 0 && g_cursorWrapInstance && g_cursorWrapInstance->m_hookActive)
         {
+            if (wParam != WM_MOUSEMOVE)
+            {
+                // Preserve clicks and wheel events by immediately restoring click-through on any armed edge window.
+                g_cursorWrapInstance->CancelPendingHapticWrap();
+                return CallNextHookEx(nullptr, nCode, wParam, lParam);
+            }
+
             auto* pMouseStruct = reinterpret_cast<MSLLHOOKSTRUCT*>(lParam);
             POINT currentPos = { pMouseStruct->pt.x, pMouseStruct->pt.y };
             
-            if (g_cursorWrapInstance && g_cursorWrapInstance->m_hookActive)
+            // Check activation mode to determine if wrapping should happen.
+            // 0=Always, 1=HoldingCtrl (wraps only when Ctrl held), 2=HoldingShift (wraps only when Shift held)
+            int activationMode = g_cursorWrapInstance->m_activationMode;
+            bool shouldWrap = true;
+            
+            if (activationMode == 1) // HoldingCtrl - wrap only when Ctrl is held
             {
-                // Check activation mode to determine if wrapping should happen.
-                // 0=Always, 1=HoldingCtrl (wraps only when Ctrl held), 2=HoldingShift (wraps only when Shift held)
-                int activationMode = g_cursorWrapInstance->m_activationMode;
-                bool shouldWrap = true;
+                shouldWrap = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+            }
+            else if (activationMode == 2) // HoldingShift - wrap only when Shift is held
+            {
+                shouldWrap = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+            }
+            
+            if (!shouldWrap)
+            {
+                // Activation key is not held, do not wrap - let normal behavior happen.
+                g_cursorWrapInstance->CancelPendingHapticWrap();
+                return CallNextHookEx(nullptr, nCode, wParam, lParam);
+            }
+            
+            POINT newPos = g_cursorWrapInstance->m_core.HandleMouseMove(
+                currentPos,
+                g_cursorWrapInstance->m_disableWrapDuringDrag,
+                g_cursorWrapInstance->m_wrapMode,
+                g_cursorWrapInstance->m_disableOnSingleMonitor);
                 
-                if (activationMode == 1) // HoldingCtrl - wrap only when Ctrl is held
+            if (newPos.x != currentPos.x || newPos.y != currentPos.y)
+            {
+#ifdef _DEBUG
+                Logger::info(L"CursorWrap DEBUG: Wrapping cursor from ({}, {}) to ({}, {})", 
+                            currentPos.x, currentPos.y, newPos.x, newPos.y);
+#endif
+                if (g_cursorWrapInstance->TryDeferWrapToHapticEdgeWindow(currentPos, newPos))
                 {
-                    shouldWrap = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
-                }
-                else if (activationMode == 2) // HoldingShift - wrap only when Shift is held
-                {
-                    shouldWrap = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-                }
-                
-                if (!shouldWrap)
-                {
-                    // Activation key is not held, do not wrap - let normal behavior happen.
                     return CallNextHookEx(nullptr, nCode, wParam, lParam);
                 }
-                
-                POINT newPos = g_cursorWrapInstance->m_core.HandleMouseMove(
-                    currentPos,
-                    g_cursorWrapInstance->m_disableWrapDuringDrag,
-                    g_cursorWrapInstance->m_wrapMode,
-                    g_cursorWrapInstance->m_disableOnSingleMonitor);
-                    
-                if (newPos.x != currentPos.x || newPos.y != currentPos.y)
+
+                if (SetCursorPos(newPos.x, newPos.y))
                 {
-#ifdef _DEBUG
-                    Logger::info(L"CursorWrap DEBUG: Wrapping cursor from ({}, {}) to ({}, {})", 
-                                currentPos.x, currentPos.y, newPos.x, newPos.y);
-#endif
-                    if (g_cursorWrapInstance->TryDeferWrapToHapticEdgeWindow(currentPos, newPos))
-                    {
-                        return CallNextHookEx(nullptr, nCode, wParam, lParam);
-                    }
-
-                    if (SetCursorPos(newPos.x, newPos.y))
-                    {
-                        g_cursorWrapInstance->PlayWrapHaptic();
-                    }
-
-                    return 1; // Suppress the original message
+                    g_cursorWrapInstance->PlayWrapHaptic();
                 }
+
+                return 1; // Suppress the original message
             }
         }
         
