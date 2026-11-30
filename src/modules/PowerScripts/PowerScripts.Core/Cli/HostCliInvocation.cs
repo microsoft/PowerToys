@@ -37,6 +37,9 @@ internal sealed class HostCliInvocation
 
     internal string Token { get; } = Guid.NewGuid().ToString("N");
 
+    internal IReadOnlyList<string> RequiredReadOnlyPaths =>
+        [_installationRoot, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PowerShell", "7")];
+
     internal ProcessRunResult Run(
         string requestJson,
         string workspace,

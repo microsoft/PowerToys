@@ -511,8 +511,8 @@ public static partial class ScriptTemplates
         under root `x-powerscript`. They do not grant permissions.
         All scripts use the global MXC settings; there are no per-script settings or policy overrides.
         Python environment selection is also global. Managed Linux requires MXC and filesystem
-        restriction; network access follows the global policy. Windows-only desktop-interaction
-        and least-privilege switches do not apply to Linux and need not be relaxed for it.
+        restriction; network access follows the global policy. Windows-only desktop-interaction,
+        system-settings, and least-privilege switches do not apply to Linux and need not be relaxed for it.
         Write output only to the temporary workspace, never the source package.
         Source or metadata edits invalidate trust and require renewed consent.
         Advanced custom launch recipes use `x-execute`.

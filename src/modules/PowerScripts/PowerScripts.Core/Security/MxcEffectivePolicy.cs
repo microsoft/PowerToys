@@ -13,6 +13,8 @@ public sealed class MxcEffectivePolicy
 
     public IReadOnlyList<string> DisabledPolicies { get; init; } = Array.Empty<string>();
 
+    public PowerScripts.Client.SandboxAccessSettings Access { get; init; } = new();
+
     public bool IsEnabled(string policy) =>
         Enabled && EnabledPolicies.Contains(policy, StringComparer.Ordinal);
 }

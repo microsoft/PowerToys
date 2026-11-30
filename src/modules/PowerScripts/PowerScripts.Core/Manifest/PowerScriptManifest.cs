@@ -82,6 +82,9 @@ public sealed class PowerScriptManifest
     public PowerScripts.Core.Cli.HostCliPermission? HostCli { get; set; }
 
     [JsonIgnore]
+    public List<string>? HostActions { get; set; }
+
+    [JsonIgnore]
     public bool HasDescriptor { get; internal set; }
 
     [JsonIgnore]

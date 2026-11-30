@@ -64,7 +64,7 @@
                     </StackPanel>
                 </tkcontrols:SettingsCard>
 
-                <controls:SettingsGroup IsEnabled="{x:Bind ViewModel.IsEnabled, Mode=OneWay}">
+                <controls:SettingsGroup x:Name="SandboxSettings" IsEnabled="{x:Bind ViewModel.IsEnabled, Mode=OneWay}">
                     <tkcontrols:SettingsExpander
                         x:Uid="PowerScripts_MxcEnabled"
                         AutomationProperties.AutomationId="PowerScriptsSandboxExpander"
@@ -81,36 +81,135 @@
                         </tkcontrols:SettingsExpander.Content>
                         <tkcontrols:SettingsExpander.Items>
                             <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcFilesystem" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
-                                <ToggleSwitch
-                                    x:Uid="PowerScripts_MxcFilesystemToggle"
-                                    AutomationProperties.AutomationId="PowerScriptsMxcFilesystemToggle"
-                                    IsOn="{x:Bind ViewModel.IsMxcFilesystemRestrictionEnabled, Mode=OneWay}"
-                                    Tag="filesystem"
-                                    Toggled="GlobalMxcPolicyToggle_Toggled" />
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <Button
+                                        x:Uid="PowerScripts_AccessConfigure"
+                                        AutomationProperties.AutomationId="PowerScriptsConfigureFileAccess"
+                                        Click="ConfigureAccess_Click"
+                                        Tag="filesystem" />
+                                    <ToggleSwitch
+                                        Width="132"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.AutomationId="PowerScriptsMxcFilesystemToggle"
+                                        AutomationProperties.Name="{x:Bind views:PowerScriptsPage.GetPolicyLabel('PowerScripts_MxcFilesystem.Header'), Mode=OneWay}"
+                                        IsOn="{x:Bind ViewModel.IsMxcFilesystemRestrictionEnabled, Mode=OneWay}"
+                                        Tag="filesystem"
+                                        Toggled="GlobalMxcPolicyToggle_Toggled" />
+                                </StackPanel>
                             </tkcontrols:SettingsCard>
                             <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcNetwork" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
                                 <ToggleSwitch
-                                    x:Uid="PowerScripts_MxcNetworkToggle"
+                                    Width="132"
+                                    VerticalAlignment="Center"
                                     AutomationProperties.AutomationId="PowerScriptsMxcNetworkToggle"
+                                    AutomationProperties.Name="{x:Bind views:PowerScriptsPage.GetPolicyLabel('PowerScripts_MxcNetwork.Header'), Mode=OneWay}"
                                     IsOn="{x:Bind ViewModel.IsMxcNetworkRestrictionEnabled, Mode=OneWay}"
                                     Tag="network"
                                     Toggled="GlobalMxcPolicyToggle_Toggled" />
                             </tkcontrols:SettingsCard>
                             <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcUi" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
                                 <ToggleSwitch
-                                    x:Uid="PowerScripts_MxcUiToggle"
+                                    Width="132"
+                                    VerticalAlignment="Center"
                                     AutomationProperties.AutomationId="PowerScriptsMxcUiToggle"
+                                    AutomationProperties.Name="{x:Bind views:PowerScriptsPage.GetPolicyLabel('PowerScripts_MxcUi.Header'), Mode=OneWay}"
                                     IsOn="{x:Bind ViewModel.IsMxcUiRestrictionEnabled, Mode=OneWay}"
                                     Tag="ui"
                                     Toggled="GlobalMxcPolicyToggle_Toggled" />
                             </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcSystemSettings" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <ToggleSwitch
+                                    Width="132"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="PowerScriptsMxcSystemSettingsToggle"
+                                    AutomationProperties.Name="{x:Bind views:PowerScriptsPage.GetPolicyLabel('PowerScripts_MxcSystemSettings.Header'), Mode=OneWay}"
+                                    IsOn="{x:Bind ViewModel.IsMxcSystemSettingsRestrictionEnabled, Mode=OneWay}"
+                                    Tag="systemSettings"
+                                    Toggled="GlobalMxcPolicyToggle_Toggled" />
+                            </tkcontrols:SettingsCard>
                             <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcLeastPrivilege" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
                                 <ToggleSwitch
-                                    x:Uid="PowerScripts_MxcLeastPrivilegeToggle"
+                                    Width="132"
+                                    VerticalAlignment="Center"
                                     AutomationProperties.AutomationId="PowerScriptsMxcLeastPrivilegeToggle"
+                                    AutomationProperties.Name="{x:Bind views:PowerScriptsPage.GetPolicyLabel('PowerScripts_MxcLeastPrivilege.Header'), Mode=OneWay}"
                                     IsOn="{x:Bind ViewModel.IsMxcLeastPrivilegeRestrictionEnabled, Mode=OneWay}"
                                     Tag="leastPrivilege"
                                     Toggled="GlobalMxcPolicyToggle_Toggled" />
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcWindows" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <ToggleSwitch
+                                    Width="132"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="PowerScriptsMxcWindowsToggle"
+                                    AutomationProperties.Name="{x:Bind views:PowerScriptsPage.GetPolicyLabel('PowerScripts_MxcWindowsToggle.Header'), Mode=OneWay}"
+                                    IsOn="{x:Bind ViewModel.IsWindowInteractionRestrictionEnabled, Mode=OneWay}"
+                                    Tag="windows"
+                                    Toggled="DesktopRestrictionToggle_Toggled" />
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcInput" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <ToggleSwitch
+                                    Width="132"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="PowerScriptsMxcInputToggle"
+                                    AutomationProperties.Name="{x:Bind views:PowerScriptsPage.GetPolicyLabel('PowerScripts_MxcInputToggle.Header'), Mode=OneWay}"
+                                    IsOn="{x:Bind ViewModel.IsInputSimulationRestrictionEnabled, Mode=OneWay}"
+                                    Tag="input"
+                                    Toggled="DesktopRestrictionToggle_Toggled" />
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcNotifications" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <ToggleSwitch
+                                    Width="132"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="PowerScriptsMxcNotificationsToggle"
+                                    AutomationProperties.Name="{x:Bind views:PowerScriptsPage.GetPolicyLabel('PowerScripts_MxcNotificationsToggle.Header'), Mode=OneWay}"
+                                    IsOn="{x:Bind ViewModel.IsNotificationRestrictionEnabled, Mode=OneWay}"
+                                    Tag="notifications"
+                                    Toggled="DesktopRestrictionToggle_Toggled" />
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcDialogs" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <ToggleSwitch
+                                    Width="132"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="PowerScriptsMxcDialogsToggle"
+                                    AutomationProperties.Name="{x:Bind views:PowerScriptsPage.GetPolicyLabel('PowerScripts_MxcDialogsToggle.Header'), Mode=OneWay}"
+                                    IsOn="{x:Bind ViewModel.IsDialogRestrictionEnabled, Mode=OneWay}"
+                                    Tag="dialogs"
+                                    Toggled="DesktopRestrictionToggle_Toggled" />
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcApplications" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <Button
+                                        x:Uid="PowerScripts_AccessConfigure"
+                                        AutomationProperties.AutomationId="PowerScriptsConfigureApplications"
+                                        Click="ConfigureAccess_Click"
+                                        Tag="applications" />
+                                    <ToggleSwitch
+                                        Width="132"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.AutomationId="PowerScriptsMxcApplicationsToggle"
+                                        AutomationProperties.Name="{x:Bind views:PowerScriptsPage.GetPolicyLabel('PowerScripts_MxcApplicationsToggle.Header'), Mode=OneWay}"
+                                        IsOn="{x:Bind ViewModel.IsApplicationLaunchRestrictionEnabled, Mode=OneWay}"
+                                        Tag="applications"
+                                        Toggled="DesktopRestrictionToggle_Toggled" />
+                                </StackPanel>
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcRegistry" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <Button
+                                        x:Uid="PowerScripts_AccessConfigure"
+                                        AutomationProperties.AutomationId="PowerScriptsConfigureRegistry"
+                                        Click="ConfigureAccess_Click"
+                                        Tag="registry" />
+                                    <ToggleSwitch
+                                        Width="132"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.AutomationId="PowerScriptsMxcRegistryToggle"
+                                        AutomationProperties.Name="{x:Bind views:PowerScriptsPage.GetPolicyLabel('PowerScripts_MxcRegistryToggle.Header'), Mode=OneWay}"
+                                        IsOn="{x:Bind ViewModel.IsRegistryAccessRestrictionEnabled, Mode=OneWay}"
+                                        Tag="registry"
+                                        Toggled="DesktopRestrictionToggle_Toggled" />
+                                </StackPanel>
                             </tkcontrols:SettingsCard>
                         </tkcontrols:SettingsExpander.Items>
                     </tkcontrols:SettingsExpander>

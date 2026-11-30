@@ -45,6 +45,45 @@ internal static class Program
         try
         {
             Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+            if (args.Length == 1 && args[0] == "host-action-worker")
+            {
+                return HostActionWorker.Run();
+            }
+
+            if (args.Length == 1 && args[0] == "validate-access")
+            {
+                var input = new char[65537];
+                var length = 0;
+                while (length < input.Length)
+                {
+                    var read = System.Console.In.Read(input, length, input.Length - length);
+                    if (read == 0)
+                    {
+                        break;
+                    }
+
+                    length += read;
+                }
+
+                if (length == input.Length)
+                {
+                    throw new InvalidDataException("Advanced access settings exceed 64 KiB.");
+                }
+
+                var access = JsonSerializer.Deserialize<PowerScripts.Client.SandboxAccessSettings>(
+                    new string(input, 0, length), ToolDescriptorParser.JsonOptions)?.Clone()
+                    ?? throw new InvalidDataException("Advanced access settings must be an object.");
+                SandboxAccessPolicy.Validate(access);
+                foreach (var path in access.Filesystem.ReadOnlyPaths.Concat(access.Filesystem.ReadWritePaths)
+                    .Concat(access.Filesystem.BlockedPaths).Concat(access.Filesystem.WriteBlockedPaths)
+                    .Concat(access.Desktop.AllowedApplications).Concat(access.Desktop.AllowedFilePaths))
+                {
+                    SandboxAccessPolicy.ValidateExistingPath(path);
+                }
+
+                return 0;
+            }
+
             if (args.Length > 0 && args[0] == "session")
             {
                 if (args.Length == 1)

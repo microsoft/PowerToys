@@ -18,6 +18,7 @@ namespace PowerScripts.UI.ViewModels
         public const string FilesystemPolicy = "filesystem";
         public const string NetworkPolicy = "network";
         public const string UiPolicy = "ui";
+        public const string SystemSettingsPolicy = "systemSettings";
         public const string LeastPrivilegePolicy = "leastPrivilege";
 
         private static readonly string[] MetadataProperties =
@@ -138,6 +139,8 @@ namespace PowerScripts.UI.ViewModels
 
         public bool IsUiRestrictionEffective { get; private set; } = true;
 
+        public bool IsSystemSettingsRestrictionEffective { get; private set; } = true;
+
         public bool IsLeastPrivilegeRestrictionEffective { get; private set; } = true;
 
         public string MxcEffectiveDisplay { get; private set; } = GetResourceString("PowerScripts_MxcEffectiveAll");
@@ -246,6 +249,7 @@ namespace PowerScripts.UI.ViewModels
             IsFilesystemRestrictionEffective = enabled && !disabled.Contains(FilesystemPolicy);
             IsNetworkRestrictionEffective = enabled && !disabled.Contains(NetworkPolicy);
             IsUiRestrictionEffective = enabled && !disabled.Contains(UiPolicy);
+            IsSystemSettingsRestrictionEffective = enabled && !disabled.Contains(SystemSettingsPolicy);
             IsLeastPrivilegeRestrictionEffective = enabled && !disabled.Contains(LeastPrivilegePolicy);
             MxcEffectiveDisplay = !enabled ? GetResourceString("PowerScripts_MxcEffectiveDisabled")
                 : disabled.Count == 0 ? GetResourceString("PowerScripts_MxcEffectiveAll")
@@ -255,12 +259,13 @@ namespace PowerScripts.UI.ViewModels
             OnPropertyChanged(nameof(IsFilesystemRestrictionEffective));
             OnPropertyChanged(nameof(IsNetworkRestrictionEffective));
             OnPropertyChanged(nameof(IsUiRestrictionEffective));
+            OnPropertyChanged(nameof(IsSystemSettingsRestrictionEffective));
             OnPropertyChanged(nameof(IsLeastPrivilegeRestrictionEffective));
             OnPropertyChanged(nameof(MxcEffectiveDisplay));
         }
 
         internal static List<string> NormalizeMxcPolicies(IEnumerable<string> policies) =>
-            new[] { FilesystemPolicy, NetworkPolicy, UiPolicy, LeastPrivilegePolicy }
+            new[] { FilesystemPolicy, NetworkPolicy, UiPolicy, SystemSettingsPolicy, LeastPrivilegePolicy }
                 .Where(known => (policies ?? Array.Empty<string>()).Contains(known, StringComparer.OrdinalIgnoreCase)).ToList();
 
         public static string GetMxcPolicyDisplayName(string policy) => policy switch
@@ -268,6 +273,7 @@ namespace PowerScripts.UI.ViewModels
             FilesystemPolicy => GetResourceString("PowerScripts_MxcPolicy_Filesystem_DisplayName"),
             NetworkPolicy => GetResourceString("PowerScripts_MxcPolicy_Network_DisplayName"),
             UiPolicy => GetResourceString("PowerScripts_MxcPolicy_Ui_DisplayName"),
+            SystemSettingsPolicy => GetResourceString("PowerScripts_MxcPolicy_SystemSettings_DisplayName"),
             LeastPrivilegePolicy => GetResourceString("PowerScripts_MxcPolicy_LeastPrivilege_DisplayName"),
             _ => policy,
         };

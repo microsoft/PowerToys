@@ -50,7 +50,9 @@ public class MxcTests
     }
 
     [TestMethod]
-    public void Settings_RoundTrip_Preserves_Other_Config_Keys()
+    [DataRow(MxcPolicies.Network)]
+    [DataRow(MxcPolicies.SystemSettings)]
+    public void Settings_RoundTrip_Preserves_Other_Config_Keys(string disabledPolicy)
     {
         var store = new FileSettingsStore(_root);
         store.WriteBlob(PowerScriptsPaths.ConfigFileName, """{"scriptsRoot":"C:\\scripts","enabled":true}""");
@@ -59,13 +61,13 @@ public class MxcTests
         {
             ExecutorPath = @"C:\tools\wxc-exec.exe",
             RiskAccepted = true,
-            DisabledPolicies = new List<string> { MxcPolicies.Network },
+            DisabledPolicies = new List<string> { disabledPolicy },
         };
         settings.Save(store);
 
         var loaded = MxcSettings.Load(store);
         Assert.AreEqual(settings.ExecutorPath, loaded.ExecutorPath);
-        CollectionAssert.AreEqual((string[])[MxcPolicies.Network], loaded.DisabledPolicies);
+        CollectionAssert.AreEqual(new[] { disabledPolicy }, loaded.DisabledPolicies);
 
         using var document = JsonDocument.Parse(store.ReadBlob(PowerScriptsPaths.ConfigFileName)!);
         Assert.AreEqual(@"C:\scripts", document.RootElement.GetProperty("scriptsRoot").GetString());
@@ -194,12 +196,14 @@ public class MxcTests
     }
 
     [TestMethod]
-    public void GlobalWeakeningRequiresRiskAcceptance()
+    [DataRow(MxcPolicies.Network)]
+    [DataRow(MxcPolicies.SystemSettings)]
+    public void GlobalWeakeningRequiresRiskAcceptance(string disabledPolicy)
     {
         var globalRejected = MxcPolicyResolver.Resolve(
             new MxcSettings
             {
-                DisabledPolicies = new List<string> { MxcPolicies.Network },
+                DisabledPolicies = new List<string> { disabledPolicy },
             });
         CollectionAssert.AreEquivalent(MxcPolicies.All.ToArray(), globalRejected.EnabledPolicies.ToArray());
 
@@ -215,9 +219,9 @@ public class MxcTests
             new MxcSettings
             {
                 RiskAccepted = true,
-                DisabledPolicies = new List<string> { MxcPolicies.Network },
+                DisabledPolicies = new List<string> { disabledPolicy },
             });
-        Assert.IsFalse(globalAccepted.IsEnabled(MxcPolicies.Network));
+        Assert.IsFalse(globalAccepted.IsEnabled(disabledPolicy));
     }
 
     [TestMethod]
@@ -395,6 +399,48 @@ public class MxcTests
         CollectionAssert.DoesNotContain(readonlyPaths, Path.GetFullPath(input));
         CollectionAssert.Contains(readwritePaths, Path.GetFullPath(workspace));
         CollectionAssert.Contains(readwritePaths, Path.GetPathRoot(Path.GetFullPath(_root))!);
+    }
+
+    [TestMethod]
+    [DataRow(true, true)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(false, false)]
+    public void Config_System_Settings_And_Desktop_Protection_Are_Independent(bool protectUi, bool protectSystemSettings)
+    {
+        var scriptsRoot = Path.Combine(_root, "scripts");
+        var workspace = Path.Combine(_root, "workspace");
+        Directory.CreateDirectory(scriptsRoot);
+        Directory.CreateDirectory(workspace);
+        var settings = new MxcSettings { RiskAccepted = true };
+        if (!protectUi)
+        {
+            settings.DisabledPolicies.Add(MxcPolicies.Ui);
+        }
+
+        if (!protectSystemSettings)
+        {
+            settings.DisabledPolicies.Add(MxcPolicies.SystemSettings);
+        }
+
+        var target = new ProcessStartInfo { FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe") };
+        var context = new ProcessExecutionContext { ScriptsRoot = scriptsRoot, ScriptDirectory = scriptsRoot };
+        using var config = JsonDocument.Parse(MxcProcessRunner.BuildConfigurationJson(
+            target, target.FileName, context, MxcPolicyResolver.Resolve(settings), workspace, 0));
+        var root = config.RootElement;
+        var ui = root.GetProperty("ui");
+        Assert.IsFalse(ui.GetProperty("disable").GetBoolean(), "Win32k must remain available for Windows interpreters.");
+        Assert.AreEqual(protectUi ? "none" : "all", ui.GetProperty("clipboard").GetString());
+        Assert.AreEqual(!protectUi, ui.GetProperty("injection").GetBoolean());
+        var processContainer = root.GetProperty("processContainer");
+        var processUi = processContainer.GetProperty("ui");
+        Assert.AreEqual(protectSystemSettings ? "none" : "all", processUi.GetProperty("systemSettings").GetString());
+        Assert.AreEqual(protectUi ? "container" : "desktop", processUi.GetProperty("isolation").GetString());
+        Assert.AreEqual(!protectUi, processUi.GetProperty("desktopSystemControl").GetBoolean());
+        Assert.AreEqual(!protectUi, processUi.GetProperty("ime").GetBoolean());
+        Assert.IsTrue(processContainer.GetProperty("leastPrivilege").GetBoolean());
+        Assert.AreEqual("deny", root.GetProperty("network").GetProperty("egress").GetProperty("default").GetString());
+        Assert.AreEqual(workspace, root.GetProperty("filesystem").GetProperty("readwritePaths")[0].GetString());
     }
 
     [TestMethod]

@@ -73,6 +73,29 @@ public class ClientTests
     }
 
     [TestMethod]
+    public void RunnerDeploymentTakesPrecedenceOverStaleNestedWinUiHost()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "powerscripts-host-layout-" + Guid.NewGuid().ToString("N"));
+        var baseDirectory = Path.Combine(root, "WinUI3Apps");
+        var expected = Path.Combine(root, "PowerScripts", PowerScriptsProtocol.HostExeName);
+        var stale = Path.Combine(baseDirectory, "PowerScripts", PowerScriptsProtocol.HostExeName);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(expected)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(stale)!);
+            File.WriteAllText(expected, string.Empty);
+            File.WriteAllText(stale, string.Empty);
+            File.WriteAllText(Path.Combine(root, "PowerToys.exe"), string.Empty);
+            Assert.AreEqual(expected, PowerScriptsClient.ResolveHostPath(baseDirectory, Path.Combine(root, "data"), overridePath: null));
+            Assert.AreEqual(stale, PowerScriptsClient.ResolveHostPath(baseDirectory, Path.Combine(root, "data"), overridePath: stale));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task AsyncDiscoverySurfacesMissingHostInsteadOfAnEmptyCatalogue()
     {
         var client = new PowerScriptsClient("test-harness", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "host.exe"));

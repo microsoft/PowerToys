@@ -21,6 +21,9 @@ public sealed class PowerScriptExtension
     [JsonPropertyName("hostCli")]
     public PowerScripts.Core.Cli.HostCliPermission? HostCli { get; set; }
 
+    [JsonPropertyName("hostActions")]
+    public List<string>? HostActions { get; set; }
+
     [JsonPropertyName("publisher")]
     public string? Publisher { get; set; }
 

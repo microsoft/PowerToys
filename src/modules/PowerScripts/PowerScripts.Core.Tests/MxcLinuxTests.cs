@@ -64,11 +64,15 @@ public class MxcLinuxTests
     }
 
     [TestMethod]
-    [DataRow(true, true)]
-    [DataRow(true, false)]
-    [DataRow(false, true)]
-    [DataRow(false, false)]
-    public void Windows_Only_Controls_Do_Not_Block_Linux_Or_Change_Global_Settings(bool protectUi, bool leastPrivilege)
+    [DataRow(true, true, true)]
+    [DataRow(true, true, false)]
+    [DataRow(true, false, true)]
+    [DataRow(true, false, false)]
+    [DataRow(false, true, true)]
+    [DataRow(false, true, false)]
+    [DataRow(false, false, true)]
+    [DataRow(false, false, false)]
+    public void Windows_Only_Controls_Do_Not_Block_Linux_Or_Change_Global_Settings(bool protectUi, bool leastPrivilege, bool protectSystemSettings)
     {
         var settings = RuntimeSettings();
         if (!protectUi)
@@ -79,6 +83,11 @@ public class MxcLinuxTests
         if (!leastPrivilege)
         {
             settings.DisabledPolicies.Add(MxcPolicies.LeastPrivilege);
+        }
+
+        if (!protectSystemSettings)
+        {
+            settings.DisabledPolicies.Add(MxcPolicies.SystemSettings);
         }
 
         settings.RiskAccepted = settings.DisabledPolicies.Count > 0;
@@ -108,7 +117,8 @@ public class MxcLinuxTests
         Assert.IsTrue(policy.IsEnabled(MxcPolicies.Network));
         Assert.AreEqual(protectUi, policy.IsEnabled(MxcPolicies.Ui));
         Assert.AreEqual(leastPrivilege, policy.IsEnabled(MxcPolicies.LeastPrivilege));
-        Assert.AreEqual(!protectUi || !leastPrivilege, settings.RiskAccepted);
+        Assert.AreEqual(protectSystemSettings, policy.IsEnabled(MxcPolicies.SystemSettings));
+        Assert.AreEqual(!protectUi || !leastPrivilege || !protectSystemSettings, settings.RiskAccepted);
     }
 
     [TestMethod]

@@ -6,6 +6,7 @@ using System;
 using System.Linq;
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using PowerScripts.Client;
 using PowerScripts.UI.ViewModels;
 
 namespace ViewModelTests
@@ -13,8 +14,61 @@ namespace ViewModelTests
     [TestClass]
     public class PowerScripts
     {
-        private static readonly string[] DisabledNetworkPolicy = { PowerScriptListItem.NetworkPolicy };
         private static readonly string[] UnknownPolicy = { "futurePolicy" };
+
+        [TestMethod]
+        public void AdvancedAccessRequiresConfirmationForNewGrantsButNotAdditionalBlocks()
+        {
+            var current = new SandboxAccessSettings();
+            current.Desktop.AllowNotifications = true;
+            var proposed = current.Clone();
+            proposed.Filesystem.BlockedPaths.Add(@"C:\private");
+            Assert.IsFalse(PowerScriptsViewModel.RequiresAdvancedAccessConfirmation(proposed, current));
+            proposed.Desktop.AllowInputSimulation = true;
+            Assert.IsTrue(PowerScriptsViewModel.RequiresAdvancedAccessConfirmation(proposed, current));
+            proposed.Desktop.AllowInputSimulation = false;
+            proposed.Filesystem.ReadWritePaths.Add(@"C:\documents");
+            Assert.IsTrue(PowerScriptsViewModel.RequiresAdvancedAccessConfirmation(proposed, current));
+        }
+
+        [TestMethod]
+        public void AdvancedAccessLoadsUnacceptedGrantsRestrictivelyAndKeepsBlocks()
+        {
+            var saved = new SandboxAccessSettings();
+            saved.Filesystem.ReadWritePaths.Add(@"C:\documents");
+            saved.Filesystem.WriteBlockedPaths.Add(@"C:\private");
+            saved.Desktop.AllowDialogs = true;
+            var rejected = PowerScriptsViewModel.ResolveAdvancedAccess(saved, riskAccepted: false);
+            Assert.IsFalse(rejected.HasGrants);
+            Assert.AreEqual(1, rejected.Filesystem.WriteBlockedPaths.Count);
+            var accepted = PowerScriptsViewModel.ResolveAdvancedAccess(saved, riskAccepted: true);
+            Assert.IsTrue(accepted.HasGrants);
+            accepted.Filesystem.ReadWritePaths.Clear();
+            Assert.AreEqual(1, saved.Filesystem.ReadWritePaths.Count);
+        }
+
+        [DataTestMethod]
+        [DataRow("windows")]
+        [DataRow("input")]
+        [DataRow("notifications")]
+        [DataRow("dialogs")]
+        [DataRow("applications")]
+        [DataRow("registry")]
+        public void DesktopRestrictionChangesAreIndependentAndPreserveConfiguredScopes(string policy)
+        {
+            var current = new SandboxAccessSettings();
+            current.Desktop.AllowedApplications.Add(@"C:\apps\example.exe");
+            current.Desktop.RegistryReadKeys.Add(@"HKCU\Software\Example");
+            var allowed = PowerScriptsViewModel.WithDesktopRestriction(current, policy, enabled: false);
+            Assert.IsTrue(PowerScriptsViewModel.RequiresAdvancedAccessConfirmation(allowed, current));
+            Assert.IsFalse(current.Desktop.AllowApplicationLaunch);
+            Assert.AreEqual(1, allowed.Desktop.AllowedApplications.Count);
+            Assert.AreEqual(1, allowed.Desktop.RegistryReadKeys.Count);
+            var blocked = PowerScriptsViewModel.WithDesktopRestriction(allowed, policy, enabled: true);
+            Assert.IsFalse(PowerScriptsViewModel.RequiresAdvancedAccessConfirmation(blocked, allowed));
+            Assert.AreEqual(1, blocked.Desktop.AllowedApplications.Count);
+            Assert.AreEqual(1, blocked.Desktop.RegistryReadKeys.Count);
+        }
 
         [TestMethod]
         public void CatalogueFiltersImageAndAudioIndependentlyInBothDirections()
@@ -244,12 +298,29 @@ namespace ViewModelTests
             Assert.IsTrue(PowerScriptsViewModel.RequiresMxcRiskAcceptance(false, Array.Empty<string>()));
         }
 
-        [TestMethod]
-        public void MxcDisabledKnownPolicyRequiresRiskAcceptance()
+        [DataTestMethod]
+        [DataRow(PowerScriptListItem.NetworkPolicy)]
+        [DataRow(PowerScriptListItem.SystemSettingsPolicy)]
+        public void MxcDisabledKnownPolicyRequiresRiskAcceptance(string policy)
         {
             Assert.IsTrue(PowerScriptsViewModel.RequiresMxcRiskAcceptance(
                 true,
-                DisabledNetworkPolicy));
+                new[] { policy }));
+        }
+
+        [TestMethod]
+        public void MxcSystemSettingsChangesDoNotDisableOtherProtections()
+        {
+            var script = new PowerScriptListItem();
+            script.ApplyGlobalMxcSettings(true, new[] { PowerScriptListItem.SystemSettingsPolicy });
+            Assert.IsFalse(script.IsSystemSettingsRestrictionEffective);
+            Assert.IsTrue(script.IsMxcEffectivelyEnabled);
+            Assert.IsTrue(script.IsFilesystemRestrictionEffective);
+            Assert.IsTrue(script.IsNetworkRestrictionEffective);
+            Assert.IsTrue(script.IsUiRestrictionEffective);
+            Assert.IsTrue(script.IsLeastPrivilegeRestrictionEffective);
+            script.ApplyGlobalMxcSettings(true, Array.Empty<string>());
+            Assert.IsTrue(script.IsSystemSettingsRestrictionEffective);
         }
 
         [TestMethod]

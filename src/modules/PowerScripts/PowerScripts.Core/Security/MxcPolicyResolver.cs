@@ -10,10 +10,11 @@ public static class MxcPolicyResolver
     {
         settings ??= new MxcSettings();
         var disabled = MxcPolicies.Normalize(settings.DisabledPolicies);
-        var platformDefaultOff = settings.UsesPlatformDefault && !settings.Enabled && disabled.Count == 0;
-        if ((!settings.Enabled || disabled.Count > 0) && !platformDefaultOff && !settings.RiskAccepted)
+        var access = settings.Access?.Clone() ?? new();
+        var platformDefaultOff = settings.UsesPlatformDefault && !settings.Enabled && disabled.Count == 0 && !access.HasGrants;
+        if ((!settings.Enabled || disabled.Count > 0 || access.HasGrants) && !platformDefaultOff && !settings.RiskAccepted)
         {
-            return new MxcEffectivePolicy();
+            return new MxcEffectivePolicy { Access = access.WithoutGrants() };
         }
 
         return new MxcEffectivePolicy
@@ -21,6 +22,7 @@ public static class MxcPolicyResolver
             Enabled = settings.Enabled,
             EnabledPolicies = MxcPolicies.All.Where(policy => !disabled.Contains(policy, StringComparer.Ordinal)).ToList(),
             DisabledPolicies = disabled,
+            Access = access,
         };
     }
 }

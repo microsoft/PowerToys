@@ -109,7 +109,7 @@ public sealed class ScriptExecutor
         psi.ArgumentList.Add("Bypass");
 
         // JSON plus native splatting preserves booleans and path arrays, including on PowerShell 5.1.
-        var command = """
+        var command = Security.HostActionInvocation.PowerShellHelper + Environment.NewLine + """
             [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
             $request = ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd())
             $arguments = @{}
@@ -131,6 +131,12 @@ public sealed class ScriptExecutor
 
         var context = Security.ProcessExecutionContext.FromManifest(manifest, files, parameters);
         context.HostCli = HostCliBroker.CreateInvocation(manifest, files, parameters, text);
+        context.HostAction = Security.HostActionInvocation.Create(manifest);
+        if (context.HostAction is { } hostAction)
+        {
+            psi.Environment[Security.HostActionInvocation.EnvironmentVariable] = hostAction.Token;
+        }
+
         var result = Security.ProcessRunner.Run(psi, context, request.ToJsonString(), mxcSettings: _mxcSettings);
 
         return ValidateOutput(

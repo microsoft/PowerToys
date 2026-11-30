@@ -54,6 +54,9 @@ internal static class ConsentPrompt
             $"Declares:      {capabilities}\n" +
             $"Script file:    {manifest.EntryFullPath}\n\n" +
             hostCliNotice +
+            (manifest.HostActions is { } actions
+                ? $"Approved host actions: {string.Join(", ", actions)}\nThese terminal actions run outside the sandbox under your standard-user rights, within the accepted global scopes. Host apps may use their own network access and execute opened content. Review the descriptor and global permissions.\n\n"
+                : string.Empty) +
             "Only allow scripts you trust. Allow this script to run?";
 
         var result = MessageBoxW(

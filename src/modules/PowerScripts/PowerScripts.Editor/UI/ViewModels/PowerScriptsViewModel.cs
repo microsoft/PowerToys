@@ -18,14 +18,13 @@ using System.Threading.Tasks;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
+using PowerScripts.Client;
 using PowerScripts.UI.Helpers;
 
 namespace PowerScripts.UI.ViewModels
 {
     public partial class PowerScriptsViewModel : Observable
     {
-        private const string HostExeName = "PowerScripts.Host.exe";
-
         private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
         private static readonly JsonSerializerOptions WriteJsonOptions = new() { WriteIndented = true };
@@ -184,6 +183,7 @@ namespace PowerScripts.UI.ViewModels
             OnPropertyChanged(nameof(IsMxcFilesystemRestrictionEnabled));
             OnPropertyChanged(nameof(IsMxcNetworkRestrictionEnabled));
             OnPropertyChanged(nameof(IsMxcUiRestrictionEnabled));
+            OnPropertyChanged(nameof(IsMxcSystemSettingsRestrictionEnabled));
             OnPropertyChanged(nameof(IsMxcLeastPrivilegeRestrictionEnabled));
             OnPropertyChanged(nameof(LinuxContainerImage));
             OnPropertyChanged(nameof(CanPrepareLinuxContainer));
@@ -274,6 +274,8 @@ namespace PowerScripts.UI.ViewModels
         public bool IsMxcNetworkRestrictionEnabled => IsGlobalMxcPolicyEnabled(PowerScriptListItem.NetworkPolicy);
 
         public bool IsMxcUiRestrictionEnabled => IsGlobalMxcPolicyEnabled(PowerScriptListItem.UiPolicy);
+
+        public bool IsMxcSystemSettingsRestrictionEnabled => IsGlobalMxcPolicyEnabled(PowerScriptListItem.SystemSettingsPolicy);
 
         public bool IsMxcLeastPrivilegeRestrictionEnabled => IsGlobalMxcPolicyEnabled(PowerScriptListItem.LeastPrivilegePolicy);
 
@@ -578,6 +580,7 @@ namespace PowerScripts.UI.ViewModels
             _mxcUsesPlatformDefault = true;
             _mxcDisabledPolicies = new List<string>();
             _mxcRiskAccepted = false;
+            _mxcAccess = new SandboxAccessSettings();
             _hasRejectedGlobalMxcWeakening = false;
 
             try
@@ -604,12 +607,15 @@ namespace PowerScripts.UI.ViewModels
                 _mxcUsesPlatformDefault = !explicitEnabled.HasValue;
                 var disabledPolicies = PowerScriptListItem.NormalizeMxcPolicies(settings.DisabledPolicies);
                 var requestedEnabled = explicitEnabled ?? true;
-                if (!RequiresMxcRiskAcceptance(requestedEnabled, disabledPolicies) ||
+                var access = settings.Access?.Clone() ?? new SandboxAccessSettings();
+                _mxcAccess = ResolveAdvancedAccess(access, settings.RiskAccepted);
+                if (!(RequiresMxcRiskAcceptance(requestedEnabled, disabledPolicies) || access.HasGrants) ||
                     settings.RiskAccepted)
                 {
                     _isMxcEnabled = requestedEnabled;
                     _mxcDisabledPolicies = disabledPolicies;
-                    _mxcRiskAccepted = RequiresMxcRiskAcceptance(_isMxcEnabled, _mxcDisabledPolicies);
+                    _mxcAccess = access;
+                    _mxcRiskAccepted = RequiresMxcRiskAcceptance(_isMxcEnabled, _mxcDisabledPolicies) || access.HasGrants;
                 }
                 else
                 {
@@ -627,6 +633,11 @@ namespace PowerScripts.UI.ViewModels
                 _mxcDisabledPolicies = new List<string>();
                 _mxcRiskAccepted = false;
                 _hasRejectedGlobalMxcWeakening = false;
+                _mxcAccess = new SandboxAccessSettings();
+            }
+            finally
+            {
+                LoadAdvancedAccessDraft();
             }
         }
 
@@ -645,6 +656,7 @@ namespace PowerScripts.UI.ViewModels
 
             mxc["disabledPolicies"] = CreateJsonArray(_mxcDisabledPolicies);
             mxc["riskAccepted"] = _mxcRiskAccepted;
+            mxc["access"] = JsonSerializer.SerializeToNode(_mxcAccess, AccessJsonOptions);
             mxc.Remove("scripts");
             WriteConfigNode(config);
 
@@ -673,9 +685,10 @@ namespace PowerScripts.UI.ViewModels
         {
             var platformDefaultOff = _mxcUsesPlatformDefault &&
                                      !_isMxcSupported &&
-                                     _mxcDisabledPolicies.Count == 0;
+                                     _mxcDisabledPolicies.Count == 0 &&
+                                     !_mxcAccess.HasGrants;
             _mxcRiskAccepted = !platformDefaultOff &&
-                               RequiresMxcRiskAcceptance(_isMxcEnabled, _mxcDisabledPolicies);
+                               (RequiresMxcRiskAcceptance(_isMxcEnabled, _mxcDisabledPolicies) || _mxcAccess.HasGrants);
         }
 
         private void ApplyMxcPlatformSupport(MxcSupportSnapshot support)
@@ -711,6 +724,9 @@ namespace PowerScripts.UI.ViewModels
                 case PowerScriptListItem.UiPolicy:
                     OnPropertyChanged(nameof(IsMxcUiRestrictionEnabled));
                     break;
+                case PowerScriptListItem.SystemSettingsPolicy:
+                    OnPropertyChanged(nameof(IsMxcSystemSettingsRestrictionEnabled));
+                    break;
                 case PowerScriptListItem.LeastPrivilegePolicy:
                     OnPropertyChanged(nameof(IsMxcLeastPrivilegeRestrictionEnabled));
                     break;
@@ -724,6 +740,7 @@ namespace PowerScripts.UI.ViewModels
                 PowerScriptListItem.FilesystemPolicy,
                 PowerScriptListItem.NetworkPolicy,
                 PowerScriptListItem.UiPolicy,
+                PowerScriptListItem.SystemSettingsPolicy,
                 PowerScriptListItem.LeastPrivilegePolicy,
             }.Contains(policy, StringComparer.OrdinalIgnoreCase);
 
@@ -733,6 +750,7 @@ namespace PowerScripts.UI.ViewModels
                 PowerScriptListItem.FilesystemPolicy,
                 PowerScriptListItem.NetworkPolicy,
                 PowerScriptListItem.UiPolicy,
+                PowerScriptListItem.SystemSettingsPolicy,
                 PowerScriptListItem.LeastPrivilegePolicy,
             }.First(item => string.Equals(item, policy, StringComparison.OrdinalIgnoreCase));
 
@@ -867,57 +885,7 @@ namespace PowerScripts.UI.ViewModels
             }
         }
 
-        private static string ResolveHostPath()
-        {
-            var candidates = new List<string>
-            {
-                Path.Combine(AppContext.BaseDirectory, HostExeName),
-                Path.Combine(AppContext.BaseDirectory, "PowerScripts", HostExeName),
-                Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "PowerScripts", HostExeName)),
-                Path.Combine(ModuleDirectory, HostExeName),
-            };
-
-            // Prototype dev fallback: when running an in-repo build, the Host isn't copied next to
-            // Settings, so walk up from the base directory and probe the Host project's bin output.
-            var dir = new DirectoryInfo(AppContext.BaseDirectory);
-            while (dir is not null)
-            {
-                foreach (var config in new[] { "Debug", "Release" })
-                {
-                    var hostBin = Path.Combine(
-                        dir.FullName,
-                        "src",
-                        "modules",
-                        "PowerScripts",
-                        "PowerScripts.Host",
-                        "bin",
-                        config);
-
-                    if (Directory.Exists(hostBin))
-                    {
-                        var found = Directory
-                            .EnumerateFiles(hostBin, HostExeName, SearchOption.AllDirectories)
-                            .FirstOrDefault();
-                        if (!string.IsNullOrEmpty(found))
-                        {
-                            candidates.Add(found);
-                        }
-                    }
-                }
-
-                dir = dir.Parent;
-            }
-
-            foreach (var candidate in candidates)
-            {
-                if (File.Exists(candidate))
-                {
-                    return candidate;
-                }
-            }
-
-            return string.Empty;
-        }
+        private static string ResolveHostPath() => PowerScriptsClient.ResolveHostPath() ?? string.Empty;
 
         private static MxcSupportSnapshot LoadMxcSupportFromHost()
         {
@@ -998,6 +966,8 @@ namespace PowerScripts.UI.ViewModels
             public List<string> DisabledPolicies { get; set; } = new();
 
             public bool RiskAccepted { get; set; }
+
+            public SandboxAccessSettings Access { get; set; } = new();
         }
     }
 }

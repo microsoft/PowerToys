@@ -14,10 +14,11 @@ public static class MxcPolicies
     public const string Filesystem = "filesystem";
     public const string Network = "network";
     public const string Ui = "ui";
+    public const string SystemSettings = "systemSettings";
     public const string LeastPrivilege = "leastPrivilege";
 
     public static IReadOnlyList<string> All { get; } =
-        new[] { Filesystem, Network, Ui, LeastPrivilege };
+        new[] { Filesystem, Network, Ui, SystemSettings, LeastPrivilege };
 
     public static bool IsKnown(string policy) =>
         All.Contains(policy, StringComparer.OrdinalIgnoreCase);

@@ -33,6 +33,12 @@ public static class MxcLinuxProcessRunner
             return "Managed Linux containers require the global filesystem restriction.";
         }
 
+        if (policy.Access.HasFilesystemRules)
+        {
+            return "The pinned managed Linux backend cannot enforce the configured advanced host-path lists. " +
+                "This run is refused rather than dropping those rules; remove the lists or use Windows execution.";
+        }
+
         return null;
     }
 

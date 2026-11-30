@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using PowerScripts.Core.Cli;
 using PowerScripts.Core.Execution;
+using PowerScripts.Core.Storage;
 
 namespace PowerScripts.Core.Security;
 
@@ -111,6 +112,15 @@ public static class MxcProcessRunner
                 result = hostResult with { StdErr = result.StdErr + hostResult.StdErr };
             }
 
+            if (result.ExitCode == 0 && context.HostAction is { } hostAction)
+            {
+                var remaining = timeoutMs > 0 ? timeoutMs - (int)elapsed.ElapsedMilliseconds : 0;
+                var hostResult = timeoutMs > 0 && remaining <= 0
+                    ? new ProcessRunResult(124, string.Empty, "Script timed out before its host action.")
+                    : hostAction.Run(result.StdOut, workspace, remaining);
+                result = hostResult with { StdErr = result.StdErr + hostResult.StdErr };
+            }
+
             // Produced files commonly live below cwd/TEMP. Keep successful non-empty workspaces so
             // returned paths remain valid after this method returns; stale runs are pruned later.
             preserveWorkspace = result.ExitCode == 0 &&
@@ -166,6 +176,8 @@ public static class MxcProcessRunner
         }
 
         EnsureWorkspaceOutsideScripts(context, workspace);
+        SandboxAccessPolicy.Validate(policy.Access);
+        ValidateFilesystemScopes(target, resolvedTargetPath, context, policy, workspace);
 
         var process = new Dictionary<string, object?>
         {
@@ -195,25 +207,30 @@ public static class MxcProcessRunner
                 ? BuildReadonlyPaths(
                     target,
                     resolvedTargetPath,
-                    context)
-                : BuildProtectedScriptPaths(context),
+                    context,
+                    policy)
+                : BuildRequiredReadOnlyPaths(target, resolvedTargetPath, context, policy.Access.Desktop.AllowedApplications)
+                    .Concat(policy.Access.Filesystem.ReadOnlyPaths)
+                    .Concat(policy.Access.Filesystem.WriteBlockedPaths)
+                    .Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             ["readwritePaths"] = restrictFilesystem
-                ? new[] { Path.GetFullPath(workspace) }
-                : BuildHostFilesystemReadwritePaths(workspace),
+                ? new[] { Path.GetFullPath(workspace) }.Concat(policy.Access.Filesystem.ReadWritePaths).ToArray()
+                : BuildHostFilesystemReadwritePaths(workspace).Concat(policy.Access.Filesystem.ReadWritePaths).ToArray(),
+            ["deniedPaths"] = policy.Access.Filesystem.BlockedPaths,
         };
 
-        if (policy.IsEnabled(MxcPolicies.Network))
+        config["network"] = new Dictionary<string, object?>
         {
-            config["network"] = new Dictionary<string, object?>
+            ["egress"] = new Dictionary<string, object?>
             {
-                ["egress"] = new Dictionary<string, object?> { ["default"] = "deny" },
-                ["ingress"] = new Dictionary<string, object?>
-                {
-                    ["default"] = "deny",
-                    ["hostLoopback"] = "deny",
-                },
-            };
-        }
+                ["default"] = policy.IsEnabled(MxcPolicies.Network) ? "deny" : "allow",
+            },
+            ["ingress"] = new Dictionary<string, object?>
+            {
+                ["default"] = "deny",
+                ["hostLoopback"] = "deny",
+            },
+        };
 
         var processContainer = new Dictionary<string, object?>();
         if (policy.IsEnabled(MxcPolicies.LeastPrivilege))
@@ -221,24 +238,21 @@ public static class MxcProcessRunner
             processContainer["leastPrivilege"] = true;
         }
 
-        if (policy.IsEnabled(MxcPolicies.Ui))
+        var restrictUi = policy.IsEnabled(MxcPolicies.Ui);
+        config["ui"] = new Dictionary<string, object?>
         {
-            config["ui"] = new Dictionary<string, object?>
-            {
-                // PowerShell and other console runtimes initialize Win32k even without showing UI.
-                // Keep Win32k available while isolating the desktop and denying host interaction.
-                ["disable"] = false,
-                ["clipboard"] = "none",
-                ["injection"] = false,
-            };
-            processContainer["ui"] = new Dictionary<string, object?>
-            {
-                ["isolation"] = "container",
-                ["desktopSystemControl"] = false,
-                ["systemSettings"] = "none",
-                ["ime"] = false,
-            };
-        }
+            // PowerShell initializes Win32k even without showing UI. Omission would disable it.
+            ["disable"] = false,
+            ["clipboard"] = restrictUi ? "none" : "all",
+            ["injection"] = !restrictUi || policy.Access.Desktop.AllowInputSimulation,
+        };
+        processContainer["ui"] = new Dictionary<string, object?>
+        {
+            ["isolation"] = restrictUi && !policy.Access.Desktop.AllowWindowInteraction ? "container" : "desktop",
+            ["desktopSystemControl"] = !restrictUi,
+            ["systemSettings"] = policy.IsEnabled(MxcPolicies.SystemSettings) ? "none" : "all",
+            ["ime"] = !restrictUi,
+        };
 
         if (processContainer.Count > 0)
         {
@@ -330,12 +344,52 @@ public static class MxcProcessRunner
     private static List<string> BuildReadonlyPaths(
         ProcessStartInfo target,
         string resolvedTargetPath,
-        ProcessExecutionContext context)
+        ProcessExecutionContext context,
+        MxcEffectivePolicy policy)
+    {
+        var paths = new HashSet<string>(BuildRequiredReadOnlyPaths(target, resolvedTargetPath, context, policy.Access.Desktop.AllowedApplications), StringComparer.OrdinalIgnoreCase);
+        foreach (var path in policy.Access.Filesystem.ReadOnlyPaths.Concat(policy.Access.Filesystem.WriteBlockedPaths))
+        {
+            AddExistingPath(paths, path);
+        }
+
+        foreach (var inputPath in context.InputPaths)
+        {
+            if (!SandboxAccessPolicy.MatchesPath(inputPath, policy.Access.Filesystem.ReadWritePaths))
+            {
+                AddExistingPath(paths, inputPath);
+            }
+        }
+
+        // BaseContainer requires explicit volume-root traversal grants. Subdirectory scopes remain
+        // explicit; reserved script/runtime read-only grants must not be replaced by writable rules.
+        foreach (var path in paths.ToArray().Concat(policy.Access.Filesystem.ReadWritePaths))
+        {
+            AddExistingPath(paths, Path.GetPathRoot(path));
+        }
+
+        return paths.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private static List<string> BuildRequiredReadOnlyPaths(
+        ProcessStartInfo target,
+        string resolvedTargetPath,
+        ProcessExecutionContext context,
+        IEnumerable<string> applications)
     {
         var paths = new HashSet<string>(BuildProtectedScriptPaths(context), StringComparer.OrdinalIgnoreCase);
 
         AddExistingPath(paths, AppContext.BaseDirectory);
         AddExistingPath(paths, Environment.SystemDirectory);
+        if (SettingsStore.Current is FileSettingsStore store)
+        {
+            AddExistingPath(paths, store.BaseDirectory);
+        }
+
+        foreach (var application in applications)
+        {
+            AddExistingPath(paths, application);
+        }
 
         if (Path.IsPathRooted(resolvedTargetPath))
         {
@@ -349,19 +403,54 @@ public static class MxcProcessRunner
             AddExistingPath(paths, target.WorkingDirectory);
         }
 
-        foreach (var inputPath in context.InputPaths)
+        if (context.HostCli is { } hostCli)
         {
-            AddExistingPath(paths, inputPath);
+            foreach (var path in hostCli.RequiredReadOnlyPaths)
+            {
+                AddExistingPath(paths, path);
+            }
         }
 
-        // MXC's Windows process-container backend needs an explicit volume-root grant before a
-        // narrower read-only path can remove inherited user-token write access on that volume.
-        foreach (var path in paths.ToArray())
+        return paths.ToList();
+    }
+
+    private static void ValidateFilesystemScopes(
+        ProcessStartInfo target,
+        string resolvedTargetPath,
+        ProcessExecutionContext context,
+        MxcEffectivePolicy policy,
+        string workspace)
+    {
+        var filesystem = policy.Access.Filesystem;
+        foreach (var path in filesystem.ReadOnlyPaths.Concat(filesystem.ReadWritePaths).Concat(filesystem.BlockedPaths).Concat(filesystem.WriteBlockedPaths))
         {
-            AddExistingPath(paths, Path.GetPathRoot(path));
+            SandboxAccessPolicy.RequireExistingPath(path);
         }
 
-        return paths.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToList();
+        var protectedPaths = BuildRequiredReadOnlyPaths(target, resolvedTargetPath, context, policy.Access.Desktop.AllowedApplications);
+        foreach (var writable in filesystem.ReadWritePaths)
+        {
+            if (protectedPaths.Any(path => SandboxAccessPolicy.IsSameOrChild(writable, path)) ||
+                SandboxAccessPolicy.MatchesPath(writable, filesystem.WriteBlockedPaths))
+            {
+                throw new InvalidDataException("A writable rule cannot target the protected script/settings/runtime/CLI paths or a write-blocked scope.");
+            }
+        }
+
+        var required = protectedPaths.Append(workspace);
+        foreach (var blocked in filesystem.BlockedPaths)
+        {
+            if (required.Any(path => SandboxAccessPolicy.IsSameOrChild(path, blocked) || SandboxAccessPolicy.IsSameOrChild(blocked, path)) ||
+                context.InputPaths.Any(path => SandboxAccessPolicy.IsSameOrChild(path, blocked)))
+            {
+                throw new InvalidDataException("A read block conflicts with the required script/runtime/CLI paths, workspace, or declared input.");
+            }
+        }
+
+        if (SandboxAccessPolicy.MatchesPath(workspace, filesystem.WriteBlockedPaths))
+        {
+            throw new InvalidDataException("The per-run workspace cannot be write-blocked.");
+        }
     }
 
     private static List<string> BuildProtectedScriptPaths(ProcessExecutionContext context)
@@ -401,6 +490,7 @@ public static class MxcProcessRunner
         environment["TEMP"] = workspace;
         environment["TMP"] = workspace;
         environment[WorkspaceEnvironmentVariable] = workspace;
+        CopyEnvironment(target, environment, HostActionInvocation.EnvironmentVariable);
         if (hostCliToken is not null)
         {
             environment[HostCliBroker.EnvironmentVariable] = hostCliToken;

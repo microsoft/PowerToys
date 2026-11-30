@@ -163,6 +163,12 @@ public sealed class PythonRuntime
 
         psi.ArgumentList.Add("-X");
         psi.ArgumentList.Add("utf8");
+        if (manifest.HostActions is not null)
+        {
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add(HostActionInvocation.PythonBootstrap);
+        }
+
         psi.ArgumentList.Add(scriptPath);
 
         return RunProcess(
@@ -280,6 +286,16 @@ public sealed class PythonRuntime
                 parameter => (string?)parameter.Value,
                 StringComparer.OrdinalIgnoreCase);
             var context = Security.ProcessExecutionContext.FromManifest(manifest, inputPaths, parameterValues);
+            if (manifest.HostActions is not null)
+            {
+                if (managedLinux || translateResultPaths)
+                {
+                    return new PythonTransformResult { ExitCode = 125, StdErr = "Windows host actions are not supported by managed Linux or WSL." };
+                }
+
+                context.HostAction = HostActionInvocation.Create(manifest);
+            }
+
             var run = execute(context, timeoutMs);
 
             if (run.ExitCode == 124)

@@ -23,6 +23,8 @@ public sealed class ProcessExecutionContext
 
     internal HostCliInvocation? HostCli { get; set; }
 
+    internal HostActionInvocation? HostAction { get; set; }
+
     public static ProcessExecutionContext FromManifest(
         PowerScriptManifest manifest,
         IEnumerable<string?>? inputPaths = null,

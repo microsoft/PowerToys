@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -12,7 +13,9 @@ using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using PowerScripts.Client;
 using PowerScripts.UI.ViewModels;
 using ResourceLoaderInstance = PowerScripts.UI.Helpers.ResourceLoaderInstance;
 
@@ -20,7 +23,11 @@ namespace Microsoft.PowerToys.Settings.UI.Views;
 
 public sealed partial class PowerScriptsPage : NavigablePage, IRefreshablePage
 {
+    private static readonly char[] AccessLineSeparators = { '\r', '\n' };
+
     private PowerScriptsViewModel ViewModel { get; }
+
+    private bool _accessChangeInProgress;
 
     public PowerScriptsPage()
     {
@@ -32,6 +39,8 @@ public sealed partial class PowerScriptsPage : NavigablePage, IRefreshablePage
     }
 
     public static Visibility BoolToVisibility(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
+
+    public static string GetPolicyLabel(string key) => ResourceLoaderInstance.ResourceLoader.GetString(key);
 
     public async void RefreshEnabledState()
     {
@@ -264,6 +273,175 @@ public sealed partial class PowerScriptsPage : NavigablePage, IRefreshablePage
         };
 
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    private async void DesktopRestrictionToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_accessChangeInProgress || sender is not ToggleSwitch { Tag: string policy } toggle ||
+            toggle.IsOn == ViewModel.IsDesktopRestrictionEnabled(policy))
+        {
+            return;
+        }
+
+        _accessChangeInProgress = true;
+        SandboxSettings.IsEnabled = false;
+        try
+        {
+            var proposed = PowerScriptsViewModel.WithDesktopRestriction(ViewModel.GetAdvancedAccess(), policy, toggle.IsOn);
+            await SaveAdvancedAccessAsync(proposed);
+        }
+        catch (Exception exception)
+        {
+            ShowError(exception);
+        }
+        finally
+        {
+            toggle.IsOn = ViewModel.IsDesktopRestrictionEnabled(policy);
+            SandboxSettings.IsEnabled = ViewModel.IsEnabled;
+            _accessChangeInProgress = false;
+        }
+    }
+
+    private async Task SaveAdvancedAccessAsync(SandboxAccessSettings proposed)
+    {
+        var confirmed = !ViewModel.RequiresAdvancedAccessConfirmation(proposed) ||
+            await ShowMxcWeakeningWarningAsync(ResourceLoaderInstance.ResourceLoader.GetString("PowerScripts_AccessGrantWarning"));
+        ViewModel.TrySetAdvancedAccess(proposed, confirmed);
+    }
+
+    private async void ConfigureAccess_Click(object sender, RoutedEventArgs e)
+    {
+        if (_accessChangeInProgress || sender is not Button { Tag: string scope })
+        {
+            return;
+        }
+
+        _accessChangeInProgress = true;
+        SandboxSettings.IsEnabled = false;
+        try
+        {
+            var resources = ResourceLoaderInstance.ResourceLoader;
+            var proposed = ViewModel.GetAdvancedAccess();
+            var panel = new StackPanel { Spacing = 12, MinWidth = 320 };
+            var error = new InfoBar { IsClosable = false, Severity = InfoBarSeverity.Error };
+            AutomationProperties.SetAutomationId(error, "PowerScriptsAccessValidationError");
+            var updates = new List<Action>();
+            var pending = new TextBlock
+            {
+                Text = resources.GetString("PowerScripts_AccessSaveCancelHelp"),
+                TextWrapping = TextWrapping.Wrap,
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+            };
+            AutomationProperties.SetAutomationId(pending, "PowerScriptsAccessPendingChanges");
+            var titleKey = "PowerScripts_AccessFilesTitle";
+            var noteKey = "PowerScripts_AccessFilesNote.Text";
+            switch (scope)
+            {
+                case "filesystem":
+                    AddFileAccessConfigurator(panel, proposed.Filesystem, error, () =>
+                        pending.Text = resources.GetString("PowerScripts_AccessUnsavedChanges"));
+                    break;
+                case "applications":
+                    titleKey = "PowerScripts_AccessApplicationsTitle";
+                    noteKey = "PowerScripts_AccessDesktopNote.Text";
+                    AddAccessEditor(panel, updates, "Applications", proposed.Desktop.AllowedApplications);
+                    AddAccessEditor(panel, updates, "OpenFiles", proposed.Desktop.AllowedFilePaths);
+                    AddAccessEditor(panel, updates, "UrlHosts", proposed.Desktop.AllowedUrlHosts);
+                    break;
+                case "registry":
+                    titleKey = "PowerScripts_AccessRegistryTitle";
+                    noteKey = "PowerScripts_AccessDesktopNote.Text";
+                    AddAccessEditor(panel, updates, "RegistryRead", proposed.Desktop.RegistryReadKeys);
+                    AddAccessEditor(panel, updates, "RegistryWrite", proposed.Desktop.RegistryWriteKeys);
+                    break;
+                default:
+                    throw new ArgumentException("Unknown access scope.", nameof(sender));
+            }
+
+            panel.Children.Insert(0, new TextBlock { Text = resources.GetString(noteKey), TextWrapping = TextWrapping.Wrap });
+            var content = new StackPanel { Spacing = 12 };
+            content.Children.Add(error);
+            content.Children.Add(scope == "filesystem" ? panel : new ScrollViewer { Content = panel, MaxHeight = 440, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            if (scope == "filesystem")
+            {
+                content.Children.Add(pending);
+            }
+
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                Title = resources.GetString(titleKey),
+                Content = content,
+                PrimaryButtonText = resources.GetString(scope == "filesystem" ? "PowerScripts_AccessSaveRules" : "PowerScripts_AccessSave.Content"),
+                CloseButtonText = resources.GetString("PowerScripts_Cancel"),
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (scope == "filesystem")
+            {
+                dialog.Resources["ContentDialogMaxWidth"] = 760d;
+            }
+
+            AutomationProperties.SetAutomationId(dialog, "PowerScriptsAccessDialog");
+            dialog.PrimaryButtonClick += async (_, args) =>
+            {
+                var deferral = args.GetDeferral();
+                args.Cancel = true;
+                try
+                {
+                    foreach (var update in updates)
+                    {
+                        update();
+                    }
+
+                    await PowerScriptsViewModel.ValidateAdvancedAccessAsync(proposed);
+                    args.Cancel = false;
+                }
+                catch (Exception exception)
+                {
+                    error.Message = exception.Message;
+                    error.IsOpen = true;
+                }
+                finally
+                {
+                    deferral.Complete();
+                }
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+            {
+                await SaveAdvancedAccessAsync(proposed);
+            }
+        }
+        catch (Exception exception)
+        {
+            ShowError(exception);
+        }
+        finally
+        {
+            SandboxSettings.IsEnabled = ViewModel.IsEnabled;
+            _accessChangeInProgress = false;
+        }
+    }
+
+    private static void AddAccessEditor(StackPanel panel, List<Action> updates, string name, List<string> values)
+    {
+        var editor = new TextBox
+        {
+            Header = ResourceLoaderInstance.ResourceLoader.GetString($"PowerScripts_Access{name}.Header"),
+            Text = string.Join(Environment.NewLine, values),
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MinHeight = 72,
+            MaxHeight = 128,
+            MaxLength = 8192,
+        };
+        AutomationProperties.SetAutomationId(editor, "PowerScriptsAccess" + name);
+        AutomationProperties.SetName(editor, editor.Header.ToString());
+        panel.Children.Add(editor);
+        updates.Add(() =>
+        {
+            values.Clear();
+            values.AddRange(editor.Text.Split(AccessLineSeparators, StringSplitOptions.RemoveEmptyEntries));
+        });
     }
 
     // Uses the Win32 OpenFileName dialog as FileOpenPicker doesn't work when Settings runs elevated.

@@ -693,6 +693,17 @@ public sealed class PowerScriptsClient : IDisposable
             return overridePath;
         }
 
+        // WinUI3Apps may contain a stale private copy from an earlier layout.
+        var runnerDirectory = new DirectoryInfo(baseDirectory).Parent?.FullName;
+        if (runnerDirectory is not null && File.Exists(Path.Combine(runnerDirectory, "PowerToys.exe")))
+        {
+            var deployedHost = Path.Combine(runnerDirectory, "PowerScripts", PowerScriptsProtocol.HostExeName);
+            if (File.Exists(deployedHost))
+            {
+                return deployedHost;
+            }
+        }
+
         var candidates = new List<string>
         {
             Path.Combine(baseDirectory, PowerScriptsProtocol.HostExeName),

@@ -105,7 +105,7 @@ remain contained, even when they target a PowerToys executable.
 
 The original timeout budget covers containment and the host action. Neither an
 MXC failure nor a host failure causes a retry or direct fallback. Global MXC
-settings and all four script protections remain unchanged. Native prerequisites,
+settings and all script protections remain unchanged. Native prerequisites,
 Group Policy, backend ownership and CLI-specific restrictions still apply.
 
 Settings offers read-only `list`/`status` and state-changing `enable`/`disable`

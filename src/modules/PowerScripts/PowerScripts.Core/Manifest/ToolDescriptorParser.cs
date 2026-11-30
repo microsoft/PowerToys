@@ -37,7 +37,7 @@ public static class ToolDescriptorParser
             if (document.RootElement.ValueKind == JsonValueKind.Object &&
                 document.RootElement.TryGetProperty("x-powerscript", out var extension) &&
                 extension.ValueKind == JsonValueKind.Object &&
-                extension.TryGetProperty("hostCli", out _))
+                (extension.TryGetProperty("hostCli", out _) || extension.TryGetProperty("hostActions", out _)))
             {
                 CliActionProvider.CheckDuplicateProperties(document.RootElement);
             }
@@ -99,6 +99,7 @@ public static class ToolDescriptorParser
             Icon = extension?.Icon,
             Capabilities = extension?.Capabilities ?? new(),
             HostCli = extension?.HostCli,
+            HostActions = extension?.HostActions,
         };
         if (input == PowerScriptDataFormat.Files)
         {

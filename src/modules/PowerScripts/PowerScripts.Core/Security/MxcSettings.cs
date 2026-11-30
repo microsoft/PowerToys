@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PowerScripts.Client;
 using PowerScripts.Core.Storage;
 
 namespace PowerScripts.Core.Security;
@@ -39,6 +40,9 @@ public sealed class MxcSettings
 
     [JsonPropertyName("riskAccepted")]
     public bool RiskAccepted { get; set; }
+
+    [JsonPropertyName("access")]
+    public SandboxAccessSettings Access { get; set; } = new();
 
     /// <summary>
     /// Loads settings. A missing enabled preference follows the current host's MXC support probe.
@@ -136,6 +140,7 @@ public sealed class MxcSettings
 
         settings.ExecutorPath ??= string.Empty;
         settings.DisabledPolicies = MxcPolicies.Normalize(settings.DisabledPolicies);
+        settings.Access = settings.Access?.Clone() ?? new();
 
         return settings;
     }

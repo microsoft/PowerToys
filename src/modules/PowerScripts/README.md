@@ -369,9 +369,10 @@ returned files are never moved/deleted. Cancellation and a 60-second limit apply
 
 Settings presents isolation as **Run scripts in sandbox environment**, with a
 parent On/Off switch and restriction children shown only when on. Turning it off
-preserves the saved restriction choices. **Protect desktop interaction** and
-**Limit process privileges** are marked **Windows only**. Managed Linux ignores
-these two restrictions; they can remain enabled to protect Windows scripts.
+preserves the saved restriction choices. **Protect desktop interaction**,
+**Block system settings changes**, and **Limit process privileges** are marked
+**Windows only**. Managed Linux ignores these restrictions; they can remain
+enabled to protect Windows scripts.
 
 All scripts use the global `mxc` configuration:
 
@@ -385,12 +386,128 @@ Explicitly required but unavailable MXC fails closed. Global weakening requires
 explicit `riskAccepted: true`; otherwise all restrictions remain enabled.
 There are no per-script exceptions.
 
-The four restrictions are filesystem (read-only source and inputs; writable
-workspace), network (inbound/outbound/loopback denied), UI (isolated
-desktop, clipboard/input/system-control restrictions), and least privilege.
+The five restrictions are filesystem (read-only source and inputs; writable
+workspace), network (inbound/outbound/loopback denied), UI (UI-handle/atom
+isolation and clipboard/input/desktop-control restrictions), system settings,
+and least privilege. System-settings protection defaults on and maps to MXC's
+`processContainer.ui.systemSettings: "none"`. Turning it off, after accepting
+the warning, saves `"systemSettings"` in `disabledPolicies` and emits `"all"`.
+This permits system-parameter and display-setting APIs, including wallpaper,
+mouse, and keyboard changes, subject to normal Windows permissions. It does not
+grant additional file or registry access or relax the other protections.
 Script-package immutability remains mandatory whenever MXC is enabled, even if
 the optional broad filesystem restriction is disabled. Disabling MXC removes that
 baseline. MXC is an early preview, not a guaranteed security boundary.
+
+### Advanced global permissions
+
+File and network settings have advanced allow/block editors. Save applies all
+edits together; adding grants requires the global reduced-isolation warning.
+Block-only tightening and removing existing grants do not require new acceptance.
+Unaccepted grants are removed without discarding blocklists.
+
+- File lists use existing absolute local file/folder paths: additional reads,
+  read/write exceptions, read/write blocks, and write-only blocks. No wildcard,
+  UNC, device, alternate-stream, symlink or junction scopes are accepted.
+  Advanced drive-root grants are refused: MXC volume-root traversal grants do not
+  recursively grant a whole drive; select a specific directory instead.
+  Selected input files stay read-only unless an explicit write exception covers them.
+  Script/catalogue folders, PowerScripts settings/trust, runtime/Host and required
+  PowerToys CLI files remain hardcoded read-only whenever MXC is enabled, even
+  with filesystem protection off. A writable parent does not remove these
+  narrower protections; writable rules inside protected paths are refused.
+- Network protection blocks outgoing connections, or explicitly permits default
+  internet egress when switched off; inbound and host-loopback access remain blocked.
+  Selective endpoint filtering is not offered because the bundled backend cannot
+  reliably enforce it alongside the normal protections.
+  File lists do not enforce containment when MXC is explicitly disabled.
+- Windows desktop exceptions independently permit other jobs' window/atom
+  interaction and synthetic keyboard/mouse input. They do not implicitly grant
+  clipboard or system-settings access.
+- Approved host actions provide notifications, informational dialogs, exact
+  application launching, opening approved documents/images or HTTP(S) URLs,
+  and separate HKCU application-subkey read/write scopes. Registry values
+  support bounded strings, signed DWORD and QWORD; no hive-wide or delete action.
+  Applications are exact existing `.exe` paths, not command strings. Launching
+  accepts no command-line arguments; file/URL actions add exactly one validated
+  argument. Apps may execute opened content and use their own network access.
+  URL hosts constrain **initial navigation only**, not redirects/subresources.
+
+Managed Linux refuses advanced file lists because pinned WSLC cannot
+enforce them. Windows desktop preferences do not apply to Linux; manifests
+requesting Windows host actions refuse before Linux execution.
+
+All restrictions use individual switch rows: on means blocked/restricted, off
+means the corresponding exception is allowed after risk confirmation. Configure
+file scopes in the filesystem row's Windows-only dialog: choose a rule tab to see
+its selectable list, then use Add file/Add folder or
+select a location and click Remove.
+Each tab keeps its draft when switching tabs; Save rules applies all
+categories together and Cancel discards all edits. The current scripts-folder write
+protection appears as a locked entry in Block Write, without a separate banner.
+It cannot be edited or removed and is never added to saved custom rules.
+Host applications and registry access
+have separate scope dialogs and blocking switches; switching them off still
+requires exact application paths or registry subkeys. Re-enabling those blocks
+preserves the configured scopes. Cancelling a scope dialog or its risk warning
+does not save changes.
+
+### Terminal host actions from scripts
+
+Add the action IDs to the descriptor's `x-powerscript` block; full descriptor
+changes invalidate prior approval:
+
+```json
+"x-powerscript": {
+  "capabilities": ["hostActions"],
+  "hostActions": ["notify"]
+}
+```
+
+Enable the matching global permission, Save, and approve the script normally.
+Only built-in PowerShell/Python with none/text output is supported; no custom
+launch recipe or combination with `hostCli`. These are **terminal actions**:
+one bounded, token-bound JSON request is emitted on stdout, the script exits,
+and the Host performs the action with standard-user rights outside MXC.
+Other stdout logging makes the request invalid; use stderr for diagnostics.
+There is no continued editable script execution or general-purpose host RPC.
+
+PowerShell:
+
+```powershell
+# ...contained work...
+Invoke-PowerToysHostAction -Action notify -Data @{
+    title = 'Report ready'
+    message = 'The report was generated in the approved output folder.'
+}
+```
+
+Python:
+
+```python
+from powertoys_host import invoke
+# ...contained work...
+invoke("notify", title="Report ready", message="The report was generated.")
+```
+
+Other terminal requests use the same helper:
+
+```python
+invoke("show-dialog", title="Finished", message="The selected images were processed.")
+invoke("launch-application", application=r"C:\Windows\System32\notepad.exe")
+invoke("open-file", application=r"C:\Windows\System32\notepad.exe",
+       path=r"C:\Users\Public\Documents\report.txt")
+invoke("open-url", application=r"C:\Program Files\Browser\browser.exe",
+       url="https://example.com/report")
+invoke("registry-read", key=r"HKCU\Software\ExampleApp", name="Option")
+invoke("registry-write", key=r"HKCU\Software\ExampleApp",
+       name="Option", kind="dword", value=1)
+```
+
+Each line is an **alternative final action**, not one script performing them all.
+It requires its descriptor action ID and the corresponding global scopes.
+Registry reads are returned to the consumer, not to continued Python/PowerShell
+code. Host dialogs/notifications do not need to disable the contained UI policy.
 
 Every launch is non-elevated. An elevated Host must de-elevate through the
 interactive shell token; inability to do so fails closed with exit 126.

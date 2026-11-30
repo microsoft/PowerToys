@@ -55,9 +55,33 @@ public static class ProcessRunner
                 "MXC's Windows processcontainer cannot host explicit wsl.exe recipes. Built-in Linux Python uses WSLC automatically; explicit WSL recipes require MXC to be disabled globally.");
         }
 
-        return policy.Enabled
-            ? MxcProcessRunner.Run(startInfo, context, policy, settings, standardInput, timeoutMs)
-            : SecureLauncher.Run(startInfo, standardInput, timeoutMs);
+        if (context.HostAction is { } action)
+        {
+            if (IsWslTarget(startInfo))
+            {
+                return new ProcessRunResult(UnsupportedIsolationExitCode, string.Empty, "Windows host actions cannot run through WSL.");
+            }
+
+            startInfo.Environment[HostActionInvocation.EnvironmentVariable] = action.Token;
+        }
+
+        if (policy.Enabled)
+        {
+            return MxcProcessRunner.Run(startInfo, context, policy, settings, standardInput, timeoutMs);
+        }
+
+        var elapsed = Stopwatch.StartNew();
+        var result = SecureLauncher.Run(startInfo, standardInput, timeoutMs);
+        if (result.ExitCode == 0 && context.HostAction is { } hostAction)
+        {
+            var remaining = timeoutMs > 0 ? timeoutMs - (int)elapsed.ElapsedMilliseconds : 0;
+            var hostResult = timeoutMs > 0 && remaining <= 0
+                ? new ProcessRunResult(124, string.Empty, "Script timed out before its host action.")
+                : hostAction.Run(result.StdOut, startInfo.WorkingDirectory, remaining);
+            result = hostResult with { StdErr = result.StdErr + hostResult.StdErr };
+        }
+
+        return result;
     }
 
     internal static bool IsWslTarget(ProcessStartInfo startInfo) =>
