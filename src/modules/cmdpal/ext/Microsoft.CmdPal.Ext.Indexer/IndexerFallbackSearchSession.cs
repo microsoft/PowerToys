@@ -129,11 +129,7 @@ internal sealed partial class IndexerFallbackSearchSession : IDisposable
         }
 
         var results = _searchEngine.FetchNextItems(count, QueryCookie, out var hasMore, out notice);
-        foreach (var item in results)
-        {
-            IndexerFallbackResultSource.SetStableCommandId(item);
-            _items.Add(item);
-        }
+        _items.AddRange(results);
 
         return hasMore;
     }

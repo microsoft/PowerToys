@@ -41,7 +41,6 @@ internal sealed partial class IndexerFallbackResultSource : FallbackResultsItem
         if (Path.Exists(args.Query))
         {
             var directItem = new IndexerListItem(new IndexerItem(fullPath: args.Query), IncludeBrowseCommand.AsDefault);
-            SetStableCommandId(directItem);
             cancellationToken.ThrowIfCancellationRequested();
             return new FallbackQueryResult(args.Query, args.QueryId, [directItem]);
         }
@@ -53,13 +52,5 @@ internal sealed partial class IndexerFallbackResultSource : FallbackResultsItem
     internal void SuppressFallbackWhen(Func<string, bool> callback)
     {
         _suppressCallback = callback;
-    }
-
-    internal static void SetStableCommandId(IListItem item)
-    {
-        if (item is IndexerListItem indexerItem && item.Command is Command command)
-        {
-            command.Id = $"com.microsoft.cmdpal.builtin.indexer.open:{indexerItem.FilePath}";
-        }
     }
 }

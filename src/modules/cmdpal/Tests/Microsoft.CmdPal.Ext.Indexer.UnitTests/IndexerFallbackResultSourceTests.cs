@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.CmdPal.Ext.Indexer.Data;
 using Microsoft.CmdPal.Ext.Indexer.Indexer;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
@@ -158,7 +159,7 @@ public class IndexerFallbackResultSourceTests
     }
 
     [TestMethod]
-    public async Task DirectPathHasStableCommandId()
+    public async Task DirectDirectoryReturnsBrowseCommandWithoutId()
     {
         var source = new IndexerFallbackResultSource();
 
@@ -168,11 +169,26 @@ public class IndexerFallbackResultSourceTests
         var second = await fallback.QueryHandler.QueryAsync(new FallbackQueryArgs(Environment.SystemDirectory, "second", 1));
 
         Assert.HasCount(1, first.Items);
-        Assert.AreEqual($"com.microsoft.cmdpal.builtin.indexer.open:{Environment.SystemDirectory}", first.Items[0].Command.Id);
-        Assert.AreEqual(first.Items[0].Command.Id, second.Items[0].Command.Id);
+        Assert.IsInstanceOfType<DirectoryPage>(first.Items[0].Command);
+        Assert.AreEqual(string.Empty, first.Items[0].Command.Id);
         Assert.AreNotSame(first.Items[0], second.Items[0]);
         Assert.AreEqual("first", first.QueryId);
         Assert.AreEqual("second", second.QueryId);
+    }
+
+    [TestMethod]
+    public async Task IndexedFileReturnsOpenCommandWithoutId()
+    {
+        var path = typeof(IndexerFallbackResultSourceTests).Assembly.Location;
+        var engine = new TestSearchEngine(1, _ => new IndexerListItem(new IndexerItem(path)));
+        using var session = new IndexerFallbackSearchSession(new FallbackQueryArgs("query", "id", 1), engine);
+
+        var result = await session.QueryAsync(CancellationToken.None, new RecordingProgress());
+        var item = result.Items.Single();
+
+        Assert.AreEqual(path, item.Subtitle);
+        Assert.IsInstanceOfType<OpenFileCommand>(item.Command);
+        Assert.AreEqual(string.Empty, item.Command.Id);
     }
 
     [TestMethod]
@@ -200,7 +216,7 @@ public class IndexerFallbackResultSourceTests
         public void Report(IFallbackCommandResult value) => Results.Add(value);
     }
 
-    private sealed class TestSearchEngine(int totalCount) : IIndexerFallbackSearchEngine
+    private sealed class TestSearchEngine(int totalCount, Func<int, IListItem> createItem = null) : IIndexerFallbackSearchEngine
     {
         private int _offset;
 
@@ -226,7 +242,7 @@ public class IndexerFallbackResultSourceTests
             OnFetch?.Invoke();
             var count = Math.Min(limit, totalCount - _offset);
             var items = Enumerable.Range(_offset, count)
-                .Select(index => (IListItem)new ListItem(new NoOpCommand { Id = $"item-{index}" }))
+                .Select(index => createItem?.Invoke(index) ?? new ListItem(new NoOpCommand { Id = $"item-{index}" }))
                 .ToArray();
             _offset += count;
             hasMore = _offset < totalCount;
