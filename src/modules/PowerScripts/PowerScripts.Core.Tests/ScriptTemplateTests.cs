@@ -293,6 +293,103 @@ public class ScriptTemplateTests
     }
 
     [DataTestMethod]
+    [DataRow("powershell", 1, 1)]
+    [DataRow("python", 1, 1)]
+    [DataRow("powershell", 1, 0)]
+    [DataRow("python", 1, 0)]
+    [DataRow("powershell", 2, 2)]
+    [DataRow("python", 2, 2)]
+    public void FileCountContractsGenerateWorkingSingleOrBatchExamples(string runtime, int minimum, int maximum)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ps-file-count-template-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var created = ScriptTemplates.Create(root, new("File count", Runtime: runtime, Input: "files", MinFiles: minimum, MaxFiles: maximum));
+            var manifest = ToolDescriptorParser.TryParseFile(created.EntryPath + ".tool.json")!;
+            manifest.FolderPath = Path.GetDirectoryName(created.EntryPath)!;
+            Assert.AreEqual(minimum, manifest.Input!.MinFiles);
+            Assert.AreEqual(maximum == 0 ? (int?)null : maximum, manifest.Input.MaxFiles);
+            var script = File.ReadAllText(created.EntryPath);
+            var single = minimum == 1 && maximum == 1;
+            Assert.AreEqual(single, script.Contains(runtime == "python" ? "input_file = Path(request['files'][0])" : "Get-Item -LiteralPath $Files[0]", StringComparison.Ordinal));
+            Assert.AreEqual(!single, script.Contains(runtime == "python" ? "for path in input_files" : "$Files | ForEach-Object", StringComparison.Ordinal));
+            var paths = new List<string> { Path.Combine(root, "one [file].txt") };
+            if (!single)
+            {
+                paths.Add(Path.Combine(root, "second.txt"));
+            }
+
+            foreach (var path in paths)
+            {
+                File.WriteAllText(path, "data", new UTF8Encoding(false));
+            }
+
+            var result = ExecuteExample(manifest, new PythonTransformInput { FilePaths = paths });
+            Assert.AreEqual(0, result.ExitCode, result.StdErr);
+            var expected = string.Join('\n', paths.Select(path => $"{Path.GetFileName(path)} (4 bytes)"));
+            Assert.AreEqual(expected, result.Text!.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n'));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [DataTestMethod]
+    [DataRow("powershell")]
+    [DataRow("python")]
+    public void ParameterExamplesUseNativeBindingsOrTypedPythonComments(string runtime)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ps-parameter-comments-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var parameters = new[]
+            {
+                new ScriptTemplateParameter("class", new() { Type = "integer", Default = JsonSerializer.SerializeToElement(3) }),
+                new ScriptTemplateParameter("enabled", new() { Type = "boolean", Default = JsonSerializer.SerializeToElement(false) }),
+                new ScriptTemplateParameter("label", new() { Type = "string", Default = JsonSerializer.SerializeToElement("example") }),
+                new ScriptTemplateParameter("optional", new() { Type = "string" }),
+            };
+            var created = ScriptTemplates.Create(root, new("Parameters", Runtime: runtime, Parameters: parameters));
+            var script = File.ReadAllText(created.EntryPath);
+            if (runtime == "python")
+            {
+                StringAssert.Contains(script, "# Retrieve parameters; edit their definitions in script.py.tool.json.");
+                foreach (var parameter in parameters)
+                {
+                    StringAssert.Contains(script, $"# parameter_{parameter.Name} contains parameter \"{parameter.Name}\" ({parameter.Schema.Type}).");
+                }
+            }
+            else
+            {
+                var start = script.IndexOf("param(", StringComparison.Ordinal);
+                var end = script.IndexOf("\n)", start, StringComparison.Ordinal);
+                Assert.IsFalse(script[start..end].Contains('#'));
+                StringAssert.Contains(script, "[int]$class");
+                StringAssert.Contains(script, "[bool]$enabled");
+                StringAssert.Contains(script, "[string]$label");
+            }
+
+            var manifest = ToolDescriptorParser.TryParseFile(created.EntryPath + ".tool.json")!;
+            manifest.FolderPath = Path.GetDirectoryName(created.EntryPath)!;
+            var result = ExecuteExample(manifest, new PythonTransformInput());
+            Assert.AreEqual(0, result.ExitCode, result.StdErr);
+            StringAssert.Contains(result.StdErr, "\"class\":");
+            Assert.IsFalse(result.StdErr.Contains("\"optional\":", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [DataTestMethod]
     [DynamicData(nameof(ConfiguredCombinations), DynamicDataSourceType.Method)]
     public void GeneratedExamplesExecuteWithUsefulResults(string runtime, string input, string output, bool withParameters)
     {

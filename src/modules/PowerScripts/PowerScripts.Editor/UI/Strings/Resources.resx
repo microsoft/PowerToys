@@ -1136,7 +1136,7 @@ This can expose files, network access, the desktop, or elevated capabilities to 
   <data name="PowerScripts_OperationsTestCompleteParameters" xml:space="preserve"><value>Complete the required parameter values before testing.</value></data>
   <data name="PowerScripts_CliCatalogueLoading" xml:space="preserve"><value>Loading PowerToys module actions...</value></data>
   <data name="PowerScripts_TemplateCliEmpty" xml:space="preserve"><value>No module CLI templates are available in this Host deployment.</value></data>
-  <data name="PowerScripts_CliArgumentMixedInput" xml:space="preserve"><value>A script has one primary input. Use either text or files for input-bound arguments, not both.</value></data>
+  <data name="PowerScripts_CliArgumentMixedInput" xml:space="preserve"><value>Choose at most one field to receive script input.</value></data>
   <data name="PowerScripts_CliArgumentIncompatible" xml:space="preserve"><value>This argument setup does not match the selected consumer modules. Choose a compatible Script input argument or change the module selection.</value></data>
   <data name="PowerScripts_CopyAgentInstructionsButton.Content" xml:space="preserve"><value>Copy AI setup instructions</value></data>
   <data name="PowerScripts_CopyAgentInstructionsButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Copy instructions for setting up the PowerScripts skill in your AI agent.</value></data>
@@ -1311,13 +1311,31 @@ Once ready, ask what I want to automate and use the skill to help author and val
     <value>File types</value>
   </data>
   <data name="PowerScripts_NewScript_FileTypes.PlaceholderText" xml:space="preserve">
-    <value>Any</value>
+    <value>.txt, .json</value>
+  </data>
+  <data name="PowerScripts_NewScript_FileTypesHint.Text" xml:space="preserve">
+    <value>Use txt or .txt; separate with commas. Empty or * accepts all file types.</value>
   </data>
   <data name="PowerScripts_NewScript_MinFiles.Header" xml:space="preserve">
-    <value>Min</value>
+    <value>Minimum files</value>
+  </data>
+  <data name="PowerScripts_NewScript_FileCountPreset.Header" xml:space="preserve">
+    <value>Number of files</value>
+  </data>
+  <data name="PowerScripts_NewScript_SingleFile.Content" xml:space="preserve">
+    <value>Single file</value>
+  </data>
+  <data name="PowerScripts_NewScript_MultipleFiles.Content" xml:space="preserve">
+    <value>Multiple files</value>
+  </data>
+  <data name="PowerScripts_NewScript_CustomFileCount.Content" xml:space="preserve">
+    <value>Custom</value>
   </data>
   <data name="PowerScripts_NewScript_MaxFiles.Header" xml:space="preserve">
-    <value>Max (0 = any)</value>
+    <value>Maximum files</value>
+  </data>
+  <data name="PowerScripts_NewScript_Unlimited" xml:space="preserve">
+    <value>Unlimited</value>
   </data>
   <data name="PowerScripts_NewScript_PythonOff.Title" xml:space="preserve">
     <value>Python is off.</value>
@@ -1437,7 +1455,7 @@ Once ready, ask what I want to automate and use the skill to help author and val
     <value>File types</value>
   </data>
   <data name="PowerScripts_NewScript_ParamFileTypes.PlaceholderText" xml:space="preserve">
-    <value>Like .txt, .json. Leave empty for any file.</value>
+    <value>.txt, .json</value>
   </data>
   <data name="PowerScripts_NewScript_ParamSetDefault.Content" xml:space="preserve">
     <value>Set a default</value>
@@ -1455,22 +1473,37 @@ Once ready, ask what I want to automate and use the skill to help author and val
     <value>Options</value>
   </data>
   <data name="PowerScripts_NewScript_OptionsHint.Text" xml:space="preserve">
-    <value>Set a value, use what it takes, or ask each time</value>
+    <value>Use a fixed value, or ask when the script runs. Script input is chosen above.</value>
   </data>
-  <data name="PowerScripts_NewScript_SourceFixed.Content" xml:space="preserve">
+  <data name="PowerScripts_CliAskMode.OffContent" xml:space="preserve">
     <value>Fixed</value>
   </data>
-  <data name="PowerScripts_NewScript_SourceInput.Content" xml:space="preserve">
-    <value>Input</value>
-  </data>
-  <data name="PowerScripts_NewScript_SourceAsk.Content" xml:space="preserve">
+  <data name="PowerScripts_CliAskMode.OnContent" xml:space="preserve">
     <value>Ask</value>
   </data>
-  <data name="PowerScripts_NewScript_AskNote.Text" xml:space="preserve">
-    <value>Asked before it runs</value>
+  <data name="PowerScripts_CliInput.Header" xml:space="preserve">
+    <value>Use script input for</value>
+  </data>
+  <data name="PowerScripts_CliNoInput" xml:space="preserve">
+    <value>None (no script input)</value>
+  </data>
+  <data name="PowerScripts_CliUseDefault.Content" xml:space="preserve">
+    <value>Use a default value</value>
+  </data>
+  <data name="PowerScripts_CliNoDefault.Text" xml:space="preserve">
+    <value>A value is required each time this script runs.</value>
+  </data>
+  <data name="PowerScripts_CliDefaultValue.PlaceholderText" xml:space="preserve">
+    <value>Default value</value>
+  </data>
+  <data name="PowerScripts_CliDefaultLabel" xml:space="preserve">
+    <value>Default value for {0}</value>
+  </data>
+  <data name="PowerScripts_CliEmptyFixed.Text" xml:space="preserve">
+    <value>Blank passes an empty value, not the module's default. The module's validation still applies.</value>
   </data>
   <data name="PowerScripts_NewScript_OptionValue.PlaceholderText" xml:space="preserve">
-    <value>None</value>
+    <value>Fixed value</value>
   </data>
   <data name="PowerScripts_NewScript_PlacesHeading.Text" xml:space="preserve">
     <value>Shows up in</value>
@@ -1605,13 +1638,13 @@ Once ready, ask what I want to automate and use the skill to help author and val
     <value>File Explorer</value>
   </data>
   <data name="PowerScripts_NewScript_PlaceDetail_AdvancedPaste" xml:space="preserve">
-    <value>Copy {0}, press Win+Shift+V, pick it</value>
+    <value>Copy {0}, then choose this script in Advanced Paste</value>
   </data>
   <data name="PowerScripts_NewScript_PlaceDetail_KeyboardManager" xml:space="preserve">
-    <value>Set a shortcut after you create it</value>
+    <value>Configure this script in Keyboard Manager</value>
   </data>
   <data name="PowerScripts_NewScript_PlaceDetail_CommandPalette" xml:space="preserve">
-    <value>Press Win+Alt+Space and type its name</value>
+    <value>Find and run this script in Command Palette</value>
   </data>
   <data name="PowerScripts_NewScript_PlaceDetail_FileExplorer" xml:space="preserve">
     <value>Right-click {0}files › PowerScripts</value>

@@ -6,6 +6,7 @@ using System;
 using System.Globalization;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -21,20 +22,21 @@ public sealed partial class MainWindow : Window
     private readonly Frame[] _frames = { new(), new(), new() };
     private readonly Type[] _pages = { typeof(MyScriptsPage), typeof(PowerScriptsActivityPage), typeof(ConsumerModulesPage) };
     private readonly PowerScriptsViewModel _viewModel;
+    private readonly SettingsRepository<GeneralSettings> _generalSettings;
+    private bool _isClosed;
 
     public MainWindow()
     {
-        var settings = SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default);
-        _viewModel = new PowerScriptsViewModel(settings, null);
+        _generalSettings = SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default);
+        _viewModel = new PowerScriptsViewModel(_generalSettings, null);
         InitializeComponent();
-        Root.RequestedTheme = settings.SettingsConfig.Theme switch
-        {
-            "light" => ElementTheme.Light,
-            "dark" => ElementTheme.Dark,
-            _ => ElementTheme.Default,
-        };
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(EditorTitleBar);
+        Root.ActualThemeChanged += Root_ActualThemeChanged;
+        _generalSettings.SettingsChanged += GeneralSettings_Changed;
+        ApplyTheme(_generalSettings.SettingsConfig.Theme);
+        Root_ActualThemeChanged(Root, null);
+        Closed += MainWindow_Closed;
         AppWindow.Resize(new SizeInt32(1400, 920));
         foreach (var frame in _frames)
         {
@@ -54,6 +56,40 @@ public sealed partial class MainWindow : Window
                 await consumers.RefreshConsumersAsync();
             }
         };
+    }
+
+    private void ApplyTheme(string theme)
+    {
+        Root.RequestedTheme = theme?.ToLowerInvariant() switch
+        {
+            "light" => ElementTheme.Light,
+            "dark" => ElementTheme.Dark,
+            _ => ElementTheme.Default,
+        };
+    }
+
+    private void GeneralSettings_Changed(GeneralSettings settings) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (!_isClosed)
+        {
+            ApplyTheme(settings.Theme);
+        }
+    });
+
+    private void Root_ActualThemeChanged(FrameworkElement sender, object args)
+    {
+        if (AppWindowTitleBar.IsCustomizationSupported())
+        {
+            AppWindow.TitleBar.PreferredTheme = sender.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        }
+    }
+
+    private void MainWindow_Closed(object sender, WindowEventArgs args)
+    {
+        _isClosed = true;
+        _generalSettings.SettingsChanged -= GeneralSettings_Changed;
+        Root.ActualThemeChanged -= Root_ActualThemeChanged;
+        Closed -= MainWindow_Closed;
     }
 
     private void Navigation_Loaded(object sender, RoutedEventArgs args)

@@ -7576,10 +7576,10 @@ This can expose files, network access, the desktop, or elevated capabilities to 
   <data name="PowerScripts_LinuxRestartWindowsHelp" xml:space="preserve"><value>WSL could not safely clean up the Linux session. Save your work and restart Windows, then select Check Python. Do not delete or download the image again: cached images, settings, and script approvals are kept. PowerToys has not forcibly stopped any process or WSL distribution.</value></data>
   <data name="PowerScripts_LinuxCacheBusyHelp" xml:space="preserve"><value>The cached image is in use, not missing. Close other apps using MXC Linux and select Check Python again. If this persists with those apps closed, save your work and restart Windows; do not delete or download the image again.</value></data>
   <data name="PowerScripts_OpenEditorCard.Header" xml:space="preserve">
-    <value>Script authoring</value>
+    <value>Launch script manager</value>
   </data>
   <data name="PowerScripts_OpenEditorCard.Description" xml:space="preserve">
-    <value>Edit scripts in the standalone app, or copy setup instructions to your AI agent.</value>
+    <value>Create and manage scripts, configure integrations, and review activity.</value>
   </data>
   <data name="PowerScripts_FileExplorerConsumer.Header" xml:space="preserve">
     <value>File Explorer</value>
@@ -7599,7 +7599,6 @@ This can expose files, network access, the desktop, or elevated capabilities to 
   <data name="FileExplorerPowerScripts_StatusDelay.Description" xml:space="preserve">
     <value>Wait 0–600 seconds before showing script execution status. Set to 0 to show immediately. Errors always appear immediately.</value>
   </data>
-  <data name="PowerScripts_OpenEditorButton.Content" xml:space="preserve"><value>Edit scripts</value></data>
   <data name="GrabAndMove_ExcludeAppsForModifier.Header" xml:space="preserve">
     <value>Excluded apps (for modifier)</value>
   </data>

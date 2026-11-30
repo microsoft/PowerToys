@@ -88,6 +88,80 @@ public class PowerScriptOperationDraftTests
     }
 
     [TestMethod]
+    public void CliInputSelectionPreservesAskModeAndIndependentFixedAndDefaultDrafts()
+    {
+        var argument = new PowerScriptCliArgument(
+            new PowerScriptOperationTemplateParameter
+            {
+                Name = "label", Schema = JsonNode.Parse("""{"type":"string"}""").AsObject(),
+            },
+            useInput: false);
+        argument.Value.TextValue = "fixed text";
+        argument.AskWhenRun = true;
+        argument.UseDefaultValue = true;
+        argument.DefaultValue.TextValue = "runtime default";
+        argument.IsInput = true;
+        Assert.AreEqual("input", argument.ToBinding()["source"].GetValue<string>());
+        Assert.IsFalse(argument.ToBinding().ContainsKey("defaultValue"));
+
+        argument.IsInput = false;
+        Assert.IsTrue(argument.IsAsk);
+        Assert.AreEqual("runtime default", argument.ToBinding()["defaultValue"].GetValue<string>());
+        argument.AskWhenRun = false;
+        Assert.AreEqual("fixed text", argument.ToBinding()["value"].GetValue<string>());
+    }
+
+    [TestMethod]
+    public void OptionalFixedTextIsAnExplicitValueEvenWithoutANativeDefault()
+    {
+        var argument = new PowerScriptCliArgument(
+            new PowerScriptOperationTemplateParameter
+            {
+                Name = "label", Schema = JsonNode.Parse("""{"type":"string"}""").AsObject(),
+            },
+            useInput: false);
+        Assert.IsTrue(argument.TryValidateForCreate(out _));
+        Assert.AreEqual(string.Empty, argument.ToBinding()["value"].GetValue<string>());
+        argument.Value.TextValue = "provided";
+        Assert.AreEqual("provided", argument.ToBinding()["value"].GetValue<string>());
+    }
+
+    [DataTestMethod]
+    [DataRow("""{"type":"string"}""", true)]
+    [DataRow("""{"type":"string","format":"file-path"}""", false)]
+    [DataRow("""{"type":"integer","minimum":0}""", false)]
+    public void EmptyFixedValuesCannotBypassRequiredPathOrNumericValidation(string schema, bool required)
+    {
+        var argument = new PowerScriptCliArgument(
+            new PowerScriptOperationTemplateParameter
+            {
+                Name = "value", Required = required, Schema = JsonNode.Parse(schema).AsObject(),
+            },
+            useInput: false);
+        Assert.IsFalse(argument.TryValidateForCreate(out _));
+        Assert.ThrowsException<ArgumentException>(() => argument.ToBinding());
+    }
+
+    [TestMethod]
+    public void CliAskDefaultsPreserveFalseAndCanBeExplicitlyRemoved()
+    {
+        var argument = new PowerScriptCliArgument(
+            new PowerScriptOperationTemplateParameter
+            {
+                Name = "enabled", Schema = JsonNode.Parse("""{"type":"boolean","default":true}""").AsObject(),
+            },
+            useInput: false);
+        argument.AskWhenRun = true;
+        argument.DefaultValue.BooleanValue = false;
+        Assert.IsFalse(argument.ToBinding()["defaultValue"].GetValue<bool>());
+        argument.UseDefaultValue = false;
+        Assert.IsFalse(argument.ToBinding()["useDefault"].GetValue<bool>());
+        Assert.IsFalse(argument.ToBinding().ContainsKey("defaultValue"));
+        argument.UseDefaultValue = true;
+        Assert.IsFalse(argument.ToBinding()["defaultValue"].GetValue<bool>());
+    }
+
+    [TestMethod]
     public void RequiredFileMustBeConfiguredBeforeSavingOrTesting()
     {
         var draft = Create("path", """{"type":"string","format":"file-path","title":"File"}""", required: true);

@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using PowerScripts.Core.Execution;
 using PowerScripts.Core.Manifest;
 using PowerScripts.Core.Registry;
 using PowerScripts.Core.Templates;
@@ -243,6 +244,63 @@ public sealed class PowerShellCliTemplateTests
         mixed["Json"] = new("input");
         Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", Input: "files", CliContent: "file-locksmith", CliBindings: mixed)));
         Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliBindings: bindings)));
+        Assert.IsFalse(Directory.Exists(_root));
+    }
+
+    [TestMethod]
+    public void CustomRuntimeDefaultsAreTypedAndDoNotChangeTheCatalogue()
+    {
+        var bindings = FixedDefaults("fancyzones");
+        bindings["Monitor"] = new("parameter", UseDefault: true, DefaultValue: JsonSerializer.SerializeToElement(3));
+        bindings["AllMonitors"] = new("parameter", UseDefault: true, DefaultValue: JsonSerializer.SerializeToElement(false));
+        var created = ScriptTemplates.Create(_root, new("Defaults", CliContent: "fancyzones", CliBindings: bindings));
+        var manifest = ToolDescriptorParser.TryParseFile(created.EntryPath + ".tool.json")!;
+        var request = new PythonTransformInput().CreateRequest(manifest);
+        Assert.AreEqual(3, request["parameters"]!["Monitor"]!.GetValue<int>());
+        Assert.IsFalse(request["parameters"]!["AllMonitors"]!.GetValue<bool>());
+        StringAssert.Contains(File.ReadAllText(created.EntryPath), "$Monitor = 3");
+        Assert.AreNotEqual(3, PowerShellCliTemplates.Get("fancyzones").Parameters.Single(parameter => parameter.Name == "Monitor").Schema.Default.GetInt32());
+    }
+
+    [TestMethod]
+    public void RemovingARuntimeDefaultRequiresAnAnswerInsteadOfRestoringTheNativeDefault()
+    {
+        var bindings = FixedDefaults("fancyzones");
+        bindings["Monitor"] = new("parameter", UseDefault: false);
+        var created = ScriptTemplates.Create(_root, new("No default", CliContent: "fancyzones", CliBindings: bindings));
+        var manifest = ToolDescriptorParser.TryParseFile(created.EntryPath + ".tool.json")!;
+        var parameter = manifest.Parameters.Single();
+        Assert.IsTrue(parameter.IsRequired);
+        Assert.IsNull(parameter.Default);
+        Assert.ThrowsException<InvalidDataException>(() => new PythonTransformInput().CreateRequest(manifest));
+        var request = new PythonTransformInput { Params = new() { ["Monitor"] = "1" } }.CreateRequest(manifest);
+        Assert.AreEqual(1, request["parameters"]!["Monitor"]!.GetValue<int>());
+    }
+
+    [DataTestMethod]
+    [DataRow("Monitor", "-1")]
+    [DataRow("AllMonitors", "\"false\"")]
+    [DataRow("Command", "\"unknown\"")]
+    public void InvalidCustomDefaultsCannotPublishPackages(string name, string json)
+    {
+        var bindings = FixedDefaults("fancyzones");
+        bindings[name] = new("parameter", UseDefault: true, DefaultValue: JsonSerializer.Deserialize<JsonElement>(json));
+        Assert.ThrowsException<InvalidDataException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
+        Assert.IsFalse(Directory.Exists(_root));
+    }
+
+    [TestMethod]
+    public void DefaultsCannotBeAttachedToFixedInputOrDisabledDefaultBindings()
+    {
+        var bindings = FixedDefaults("fancyzones");
+        bindings["Monitor"] = new("fixed", JsonSerializer.SerializeToElement(0), UseDefault: true, DefaultValue: JsonSerializer.SerializeToElement(1));
+        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
+        bindings["Monitor"] = new("input", UseDefault: true, DefaultValue: JsonSerializer.SerializeToElement(1));
+        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", Input: "text", CliContent: "fancyzones", CliBindings: bindings)));
+        bindings["Monitor"] = new("parameter", UseDefault: false, DefaultValue: JsonSerializer.SerializeToElement(0));
+        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
+        bindings["Monitor"] = new("parameter", UseDefault: true);
+        Assert.ThrowsException<ArgumentException>(() => ScriptTemplates.Create(_root, new("Invalid", CliContent: "fancyzones", CliBindings: bindings)));
         Assert.IsFalse(Directory.Exists(_root));
     }
 

@@ -71,6 +71,7 @@ public sealed partial class PowerScriptTemplatesPage : Page
     public PowerScriptTemplatesPage()
     {
         InitializeComponent();
+        MaximumFilesNumberBox.NumberFormatter = new FileCountFormatter(GetString("PowerScripts_NewScript_Unlimited"));
         _modulePlaceholder = CliModuleComboBox.PlaceholderText;
         BuildPicker(InputPicker, ShapeTags, "Input");
         BuildPicker(RuntimePicker, RuntimeTags, "Runtime");
@@ -497,6 +498,8 @@ public sealed partial class PowerScriptTemplatesPage : Page
         }
 
         var cliMode = IsCliContent;
+        InputPicker.Visibility = InvertBoolToVisibility(cliMode);
+        CliInputComboBox.Visibility = BoolToVisibility(cliMode);
         CliPanel.Visibility = BoolToVisibility(cliMode);
         ParametersCard.Visibility = InvertBoolToVisibility(cliMode);
         PythonOffNote.IsOpen = _runtime == "python" && ViewModel.PythonModeIndex == 0;
@@ -531,18 +534,11 @@ public sealed partial class PowerScriptTemplatesPage : Page
             return;
         }
 
-        var possible = PossibleCliInputs(cli).ToArray();
         _syncingCliSources = true;
         try
         {
-            foreach (var argument in CliArguments)
-            {
-                argument.CanUseInput = possible.Contains(argument.InputType);
-                if (argument.IsInput && !argument.CanUseInput)
-                {
-                    argument.SourceIndex = 0;
-                }
-            }
+            CliInputComboBox.SelectedItem = CliInputComboBox.Items.Cast<ComboBoxItem>()
+                .FirstOrDefault(item => item.Tag is PowerScriptCliArgument argument ? argument.IsInput : !CliArguments.Any(value => value.IsInput));
         }
         finally
         {
@@ -551,35 +547,9 @@ public sealed partial class PowerScriptTemplatesPage : Page
 
         _input = CliInput;
         _output = cli.Output;
-        SetPickerItemsEnabled(InputPicker, tag => possible.Contains(tag));
         SetPickerItemsEnabled(OutputPicker, tag => tag == cli.Output);
         SelectPickerItem(InputPicker, _input);
         SelectPickerItem(OutputPicker, _output);
-    }
-
-    private void ApplyCliInput(string tag)
-    {
-        _syncingCliSources = true;
-        try
-        {
-            foreach (var argument in CliArguments.Where(argument => argument.IsInput && argument.InputType != tag).ToList())
-            {
-                argument.SourceIndex = 0;
-            }
-
-            if (tag != "none" && !CliArguments.Any(argument => argument.IsInput))
-            {
-                var first = CliArguments.FirstOrDefault(argument => argument.CanUseInput && argument.InputType == tag);
-                if (first is not null)
-                {
-                    first.SourceIndex = 1;
-                }
-            }
-        }
-        finally
-        {
-            _syncingCliSources = false;
-        }
     }
 
     private void UpdateGlyphs()
@@ -689,7 +659,7 @@ public sealed partial class PowerScriptTemplatesPage : Page
             {
                 rows.Add(new PowerScriptPreviewRow
                 {
-                    Title = argument.Value.DisplayLabel,
+                    Title = argument.AskLabel,
                     Glyph = argument.TypeGlyph,
                     TileKind = argument.TypeKind,
                     HasDivider = rows.Count > 0,
@@ -733,10 +703,22 @@ public sealed partial class PowerScriptTemplatesPage : Page
 
     private bool AreFileCountsValid()
     {
+        if (FileCountPresetComboBox.SelectedIndex is 0 or 1)
+        {
+            return true;
+        }
+
         var minimum = MinimumFilesNumberBox.Value;
         var maximum = MaximumFilesNumberBox.Value;
         return IsWholeCount(minimum) && minimum >= 1 && IsWholeCount(maximum) && (maximum == 0 || maximum >= minimum);
     }
+
+    private (int Minimum, int Maximum) SelectedFileCounts() => FileCountPresetComboBox.SelectedIndex switch
+    {
+        0 => (1, 1),
+        1 => (1, 0),
+        _ => (FileCount(MinimumFilesNumberBox), FileCount(MaximumFilesNumberBox)),
+    };
 
     private void UpdateCreateButton()
     {
@@ -928,6 +910,17 @@ public sealed partial class PowerScriptTemplatesPage : Page
 
     private void FileCount_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args) => UpdateCreateButton();
 
+    private void FileCountPreset_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (CustomFileCounts is null)
+        {
+            return;
+        }
+
+        CustomFileCounts.Visibility = BoolToVisibility(FileCountPresetComboBox.SelectedIndex == 2);
+        UpdateCreateButton();
+    }
+
     private void BodyGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         var wide = e.NewSize.Width >= WideLayoutMinimumWidth;
@@ -939,7 +932,7 @@ public sealed partial class PowerScriptTemplatesPage : Page
 
     private void InputPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_updatingPickers)
+        if (_updatingPickers || IsCliContent)
         {
             return;
         }
@@ -951,11 +944,6 @@ public sealed partial class PowerScriptTemplatesPage : Page
         }
 
         _input = tag;
-        if (IsCliContent)
-        {
-            ApplyCliInput(tag);
-        }
-
         UpdateOptions();
     }
 
@@ -1167,6 +1155,7 @@ public sealed partial class PowerScriptTemplatesPage : Page
         {
             var cliMode = IsCliContent;
             var takesFiles = _input == "files";
+            var (minimumFiles, maximumFiles) = !cliMode && takesFiles ? SelectedFileCounts() : (1, 0);
             entry = await ViewModel.CreateTemplateAsync(
                 ProjectNameTextBox.Text,
                 DescriptionTextBox.Text,
@@ -1174,8 +1163,8 @@ public sealed partial class PowerScriptTemplatesPage : Page
                 _input,
                 _output,
                 !cliMode && takesFiles ? FileExtensionsTextBox.Text : null,
-                takesFiles ? FileCount(MinimumFilesNumberBox) : 1,
-                takesFiles ? FileCount(MaximumFilesNumberBox) : 0,
+                minimumFiles,
+                maximumFiles,
                 cliMode ? new JsonArray() : new JsonArray(Parameters.Select(parameter => (JsonNode)parameter.ToTemplateParameter()).ToArray()),
                 _iconPreset,
                 _customIconPath,

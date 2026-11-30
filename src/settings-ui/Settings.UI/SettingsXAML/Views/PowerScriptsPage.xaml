@@ -24,12 +24,13 @@
                     IsClosable="False"
                     IsOpen="{x:Bind ViewModel.IsPowerScriptsPolicyControlled, Mode=OneWay}"
                     Severity="Informational" />
-                <tkcontrols:SettingsCard x:Uid="PowerScripts_OpenEditorCard">
-                    <Button
-                        x:Uid="PowerScripts_OpenEditorButton"
-                        AutomationProperties.AutomationId="PowerScriptsOpenEditor"
-                        Click="OpenEditor_Click" />
-                </tkcontrols:SettingsCard>
+                <tkcontrols:SettingsCard
+                    x:Uid="PowerScripts_OpenEditorCard"
+                    ActionIcon="{ui:FontIcon Glyph=&#xE8A7;}"
+                    AutomationProperties.AutomationId="PowerScriptsOpenEditor"
+                    Click="OpenEditor_Click"
+                    HeaderIcon="{ui:FontIcon Glyph=&#xE943;}"
+                    IsClickEnabled="True" />
                 <InfoBar
                     x:Name="EditorError"
                     AutomationProperties.AutomationId="PowerScriptsEditorError"

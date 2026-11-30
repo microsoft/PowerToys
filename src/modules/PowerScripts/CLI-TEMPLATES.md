@@ -25,20 +25,25 @@ catalogue. See the matrix's maintainer checklist and minimal module example;
 editing Markdown alone does not add a recipe.
 The original 14 recipe IDs retain their original contracts for saved scripts;
 mixed-purpose legacy recipes are no longer offered for new creation.
-The module-call form offers three value sources for each argument:
+The module-call form has one **Use script input for** selector. Choose **None**
+or one receiving argument; its type determines whether the script accepts Text
+or Files. The selected argument is shown as supplied by script input, without
+a Fixed/Ask switch. Every other argument has a binary **Fixed / Ask** switch:
 
 - **Fixed value** saves a typed value in the reviewed script and descriptor, not a runtime parameter.
   The value field uses the argument's choices, integer bounds, boolean or file picker.
   Do not store secrets in fixed values.
-- **Script input** maps the caller's primary input to the argument. An input-file
-  argument makes the script accept **Files**; other scalar arguments use **Text**,
-  with integer/boolean parsing and the CLI's choices/bounds still enforced.
-- **Ask when the script runs** exposes a named script parameter with the original
-  type, choices, bounds and available default.
+- **Ask** exposes a named script parameter with the original type, choices and
+  bounds. **Use a default value** lets the author supply a typed default.
+  Without a default, the generated parameter requires an answer at each invocation.
+- Empty fixed text is an explicit empty value only where the schema permits it,
+  not an instruction to use the module's default. Required values and empty
+  file paths are rejected; `false` and `0` remain valid typed values.
 
 The form infers the primary input contract and updates consumer compatibility.
-Several arguments can use the same primary input, but text and files cannot be
-mixed: a PowerScript has one primary input. A module's input-file argument can
+New UI configurations select at most one input-bound argument. Existing packages
+that reuse one primary input across several arguments remain supported.
+A module's input-file argument can
 instead be a fixed path or a named file-picker parameter, producing a no-primary-input
 script unless another argument uses input. Image Resizer and File Locksmith
 query/wait recipes accept selected-file batches through primary input;

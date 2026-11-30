@@ -251,21 +251,35 @@ public static partial class ScriptTemplates
             bindings.Add($"[{type}]${parameter.Name}");
         }
 
-        var declaration = bindings.Count == 0 ? string.Empty : "param(" + string.Join(",\n    ", bindings) + ")\n";
-        var input = options.Input switch
+        var declaration = bindings.Count == 0 ? string.Empty :
+            "param(\n    " + string.Join(",\n    ", bindings) + "\n)\n";
+        var retrieval = options.Input switch
         {
-            "text" => options.Output == "text" ? "$__powerscriptContent = $Text.ToUpperInvariant()" : "$__powerscriptContent = $Text",
             "files" => """
+                # Retrieve input file paths into $Files.
                 if ($env:POWERSCRIPTS_FILES) {
                     $Files = @($env:POWERSCRIPTS_FILES -split "`n" | Where-Object { $_ })
                 }
+                """ + Environment.NewLine + (options.MinFiles == 1 && options.MaxFiles == 1 ? """
+                # Input file.
+                $__powerscriptFile = Get-Item -LiteralPath $Files[0] -ErrorAction Stop
+                """ : string.Empty),
+            "image" or "audio" => $"# Input {options.Input}.\n$__powerscriptMedia = ${(options.Input == "image" ? "Image" : "Audio")}",
+            "none" => "# No input.",
+            _ => string.Empty,
+        };
+        var input = options.Input switch
+        {
+            "text" => options.Output == "text" ? "$__powerscriptContent = $Text.ToUpperInvariant()" : "$__powerscriptContent = $Text",
+            "files" when options.MinFiles == 1 && options.MaxFiles == 1 =>
+                "$__powerscriptContent = '{0} ({1} bytes)' -f $__powerscriptFile.Name, $__powerscriptFile.Length",
+            "files" => """
                 $__powerscriptContent = ($Files | ForEach-Object {
                     $__powerscriptFile = Get-Item -LiteralPath $_ -ErrorAction Stop
                     '{0} ({1} bytes)' -f $__powerscriptFile.Name, $__powerscriptFile.Length
                 }) -join [Environment]::NewLine
                 """,
-            "image" or "audio" => $$"""
-                $__powerscriptMedia = ${{(options.Input == "image" ? "Image" : "Audio")}}
+            "image" or "audio" => """
                 $__powerscriptContent = (@($__powerscriptMedia) | ForEach-Object {
                     $__powerscriptBytes = [Convert]::FromBase64String($_.data)
                     $__powerscriptHasher = [Security.Cryptography.SHA256]::Create()
@@ -306,17 +320,20 @@ public static partial class ScriptTemplates
             _ => """[Console]::Error.WriteLine("Completed input inspection.`n" + $__powerscriptContent)""",
         };
         var parameters = string.Empty;
+        var parameterSummary = string.Empty;
         if (options.Parameters is { Count: > 0 })
         {
             var assignments = string.Join(
                 Environment.NewLine,
                 options.Parameters.Select(parameter => $"if ($PSBoundParameters.ContainsKey('{parameter.Name}')) {{ $__powerscriptOptions['{parameter.Name}'] = ${parameter.Name} }}"));
             parameters = $$"""
-                # Options stay typed; use the named variables above in your own processing.
                 $__powerscriptOptions = [ordered]@{}
                 {{assignments}}
+                """;
+            parameterSummary = """
                 $__powerscriptOptionSummary = 'Parameters: ' + (ConvertTo-Json -InputObject $__powerscriptOptions -Depth 4 -Compress)
                 $__powerscriptContent += "`n" + $__powerscriptOptionSummary
+                # Diagnostics go to stderr; stdout is reserved for the result.
                 [Console]::Error.WriteLine($__powerscriptOptionSummary)
                 """;
         }
@@ -327,10 +344,14 @@ public static partial class ScriptTemplates
             {declaration}
             [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
             $ErrorActionPreference = 'Stop'
-            {input}
+            {retrieval}
             {parameters}
 
-            # Replace the example task below with your own processing.
+            # Example processing; replace with your own task.
+            {input}
+            {parameterSummary}
+
+            {DescribeOutputContract(options)}
             {output}
 
             """;
@@ -338,12 +359,23 @@ public static partial class ScriptTemplates
 
     private static string CreatePython(ScriptTemplateOptions options)
     {
+        var retrieval = options.Input switch
+        {
+            "text" => "# Input text.\ninput_text = request['text']",
+            "files" when options.MinFiles == 1 && options.MaxFiles == 1 =>
+                "# Input file.\ninput_file = Path(request['files'][0])",
+            "files" => "# Input files.\ninput_files = [Path(path) for path in request['files']]",
+            "image" or "audio" => $"# Input {options.Input}.\nmedia = request['{options.Input}']",
+            _ => "# No input.",
+        };
         var input = options.Input switch
         {
-            "text" => options.Output == "text" ? "content = request['text'].upper()" : "content = request['text']",
-            "files" => "content = '\\n'.join(f'{Path(path).name} ({Path(path).stat().st_size} bytes)' for path in request['files'])",
-            "image" or "audio" => $$"""
-                media = request['{{options.Input}}']
+            "text" => options.Output == "text" ? "content = input_text.upper()" : "content = input_text",
+            "files" when options.MinFiles == 1 && options.MaxFiles == 1 => """
+                content = f'{input_file.name} ({input_file.stat().st_size} bytes)'
+                """,
+            "files" => "content = '\\n'.join(f'{path.name} ({path.stat().st_size} bytes)' for path in input_files)",
+            "image" or "audio" => """
                 items = media if isinstance(media, list) else [media]
                 summaries = []
                 for item in items:
@@ -379,11 +411,16 @@ public static partial class ScriptTemplates
             "image" or "audio" => CreatePythonMedia(options.Output),
             _ => """print('Completed input inspection.\n' + content, file=sys.stderr)""",
         };
-        var parameters = options.Parameters is { Count: > 0 } ? """
-            # Options stay typed; use parameters['name'] in your own processing.
+        var parameters = options.Parameters is { Count: > 0 } ? $$"""
+            # Retrieve parameters; edit their definitions in script.py.tool.json.
             parameters = request['parameters']
+            {{string.Join(Environment.NewLine, options.Parameters.Select(parameter =>
+                $"# parameter_{parameter.Name} contains parameter \"{parameter.Name}\" ({parameter.Schema.Type}).\nparameter_{parameter.Name} = parameters.get('{parameter.Name}')"))}}
+            """ : string.Empty;
+        var parameterSummary = options.Parameters is { Count: > 0 } ? """
             option_summary = 'Parameters: ' + json.dumps(parameters, ensure_ascii=False)
             content += '\n' + option_summary
+            # Diagnostics go to stderr; stdout is reserved for the result.
             print(option_summary, file=sys.stderr)
             """ : string.Empty;
         var imports = new List<string> { "import json", "import sys" };
@@ -404,19 +441,47 @@ public static partial class ScriptTemplates
         }
 
         return $"""
-            # Read the schema-validated request; no entry function is required.
+            # Edit script.py.tool.json to change the input, options or output contract.
             # Example: {DescribeExample(options)}
             {string.Join(Environment.NewLine, imports)}
 
+            # Retrieve the Host request into request.
             request = json.load(sys.stdin)
-            {input}
+            {retrieval}
             {parameters}
 
-            # Replace the example task below with your own processing.
+            # Example processing; replace with your own task.
+            {input}
+            {parameterSummary}
+
+            {DescribeOutputContract(options)}
             {output}
 
             """;
     }
+
+    private static string DescribeOutputContract(ScriptTemplateOptions options) => options.Output switch
+    {
+        "text" => options.Runtime == "python"
+            ? """
+                # Result: print() writes plain text to stdout, not a JSON wrapper, and adds a newline.
+                # Use sys.stdout.write(content) for no extra newline; send diagnostics to stderr.
+                """
+            : """
+                # Result: Write-Output writes plain text to stdout, not a JSON wrapper, and adds a newline.
+                # Use [Console]::Out.Write(...) for no extra newline; send diagnostics to stderr.
+                """,
+        "files" => """
+            # Save generated files in the temporary workspace, not the script folder.
+            # Result: return one JSON object with a 'files' array of absolute paths, even for one file.
+            # Keep stdout JSON-only; send diagnostic messages to stderr.
+            """,
+        "image" or "audio" => $"""
+            # Result: return one JSON object with an '{options.Output}' field matching the descriptor.
+            # Keep stdout JSON-only; send diagnostic messages to stderr.
+            """,
+        _ => "# No result data is returned; write completion messages to stderr.",
+    };
 
     private static string DescribeExample(ScriptTemplateOptions options)
     {
@@ -489,6 +554,7 @@ public static partial class ScriptTemplates
         `POWERSCRIPTS_FILES` contains the complete newline-separated selection.
         Python executes top-level statements and reads the complete request with `json.load(sys.stdin)`.
         Use `request["files"]`, `request["text"]` and `request["parameters"]` as declared.
+        For exactly one file, the template extracts `$Files[0]` or `request["files"][0]` for you.
         Parameters retain JSON boolean and integer types; Python does not receive keyword arguments.
         Text output is literal stdout. File output is a JSON object `{"files": ["absolute path"]}`.
         No-output scripts emit no result; send diagnostics to stderr.

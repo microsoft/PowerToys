@@ -10,6 +10,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using ManagedCommon;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using PowerScripts.UI.ViewModels;
 
@@ -25,20 +26,6 @@ public sealed partial class PowerScriptTemplatesPage
     private string CliInput => CliArguments.Where(argument => argument.SourceIndex == 1)
         .Select(argument => argument.InputType).FirstOrDefault() ?? "none";
 
-    private static IEnumerable<string> PossibleCliInputs(PowerScriptOperationTemplate template)
-    {
-        yield return "none";
-        if (template.Input == "text" || template.Parameters.Count > 0)
-        {
-            yield return "text";
-        }
-
-        if (template.Input == "files")
-        {
-            yield return "files";
-        }
-    }
-
     private void UpdateCliArguments()
     {
         var cli = SelectedCliContent;
@@ -51,12 +38,14 @@ public sealed partial class PowerScriptTemplatesPage
         {
             argument.PropertyChanged -= CliArgument_PropertyChanged;
             argument.Value.PropertyChanged -= CliValue_PropertyChanged;
+            argument.DefaultValue.PropertyChanged -= CliValue_PropertyChanged;
         }
 
         CliArguments.Clear();
         _cliDraftId = cli?.Id;
         if (cli is null)
         {
+            PopulateCliInputChoices();
             return;
         }
 
@@ -83,27 +72,78 @@ public sealed partial class PowerScriptTemplatesPage
             CliArguments.Add(argument);
             argument.PropertyChanged += CliArgument_PropertyChanged;
             argument.Value.PropertyChanged += CliValue_PropertyChanged;
+            argument.DefaultValue.PropertyChanged += CliValue_PropertyChanged;
         }
+
+        PopulateCliInputChoices();
+    }
+
+    private void PopulateCliInputChoices()
+    {
+        _syncingCliSources = true;
+        try
+        {
+            CliInputComboBox.Items.Clear();
+            var none = new ComboBoxItem { Content = GetString("PowerScripts_CliNoInput") };
+            AutomationProperties.SetAutomationId(none, "PowerScriptsCliInput_none");
+            CliInputComboBox.Items.Add(none);
+            foreach (var argument in CliArguments)
+            {
+                var item = new ComboBoxItem { Content = argument.Value.Label, Tag = argument };
+                AutomationProperties.SetAutomationId(item, "PowerScriptsCliInput_" + argument.Name);
+                CliInputComboBox.Items.Add(item);
+            }
+
+            CliInputComboBox.IsEnabled = CliArguments.Count > 0;
+        }
+        finally
+        {
+            _syncingCliSources = false;
+        }
+    }
+
+    private void CliInput_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingCliSources || !IsCliContent)
+        {
+            return;
+        }
+
+        var selected = (CliInputComboBox.SelectedItem as ComboBoxItem)?.Tag as PowerScriptCliArgument;
+        _syncingCliSources = true;
+        try
+        {
+            foreach (var argument in CliArguments)
+            {
+                argument.IsInput = argument == selected;
+            }
+        }
+        finally
+        {
+            _syncingCliSources = false;
+        }
+
+        UpdateOptions();
     }
 
     private void CliValue_PropertyChanged(object sender, PropertyChangedEventArgs e) => UpdateCreateButton();
 
     private void CliArgument_PropertyChanged(object sender, PropertyChangedEventArgs e)
     {
-        if (_syncingCliSources || e.PropertyName != nameof(PowerScriptCliArgument.SourceIndex) || sender is not PowerScriptCliArgument changed)
+        if (_syncingCliSources || sender is not PowerScriptCliArgument changed ||
+            e.PropertyName is not (nameof(PowerScriptCliArgument.SourceIndex) or nameof(PowerScriptCliArgument.UseDefaultValue)))
         {
             return;
         }
 
-        // One script can only take one kind of input, so picking a new one releases the others.
         if (changed.IsInput)
         {
             _syncingCliSources = true;
             try
             {
-                foreach (var other in CliArguments.Where(argument => argument != changed && argument.IsInput && argument.InputType != changed.InputType).ToList())
+                foreach (var other in CliArguments.Where(argument => argument != changed && argument.IsInput).ToList())
                 {
-                    other.SourceIndex = 0;
+                    other.IsInput = false;
                 }
             }
             finally
@@ -128,7 +168,7 @@ public sealed partial class PowerScriptTemplatesPage
             return false;
         }
 
-        if (CliArguments.Where(argument => argument.SourceIndex == 1).Select(argument => argument.InputType).Distinct(StringComparer.Ordinal).Count() > 1)
+        if (CliArguments.Count(argument => argument.IsInput) > 1)
         {
             error = PowerScriptsViewModel.GetResourceString("PowerScripts_CliArgumentMixedInput");
             return false;
@@ -136,7 +176,7 @@ public sealed partial class PowerScriptTemplatesPage
 
         foreach (var argument in CliArguments)
         {
-            if (argument.IsFixed && !argument.Value.TryValidateForCreate(out error))
+            if (!argument.TryValidateForCreate(out error))
             {
                 return false;
             }
@@ -181,7 +221,8 @@ public sealed partial class PowerScriptTemplatesPage
             var file = await picker.PickSingleFileAsync();
             if (file is not null && CliArguments.Contains(argument))
             {
-                argument.Value.TextValue = file.Path;
+                var value = button.CommandParameter as string == "default" ? argument.DefaultValue : argument.Value;
+                value.TextValue = file.Path;
             }
         }
         catch (Exception ex)

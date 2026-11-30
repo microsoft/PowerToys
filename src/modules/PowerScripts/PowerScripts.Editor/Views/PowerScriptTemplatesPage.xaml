@@ -235,7 +235,11 @@
                         x:Uid="PowerScripts_NewScript_ParamFileTypes"
                         AutomationProperties.AutomationId="{x:Bind ControlId('FileTypes')}"
                         Text="{x:Bind FileExtensions, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                        Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(IsFile), Mode=OneWay}" />
+                        Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(IsFile), Mode=OneWay}">
+                        <TextBox.Description>
+                            <TextBlock x:Uid="PowerScripts_NewScript_FileTypesHint" Style="{StaticResource HintTextStyle}" />
+                        </TextBox.Description>
+                    </TextBox>
                     <StackPanel Spacing="8" Visibility="{x:Bind views:PowerScriptTemplatesPage.HasTypeVisibility(TypeIndex), Mode=OneWay}">
                         <StackPanel>
                             <CheckBox
@@ -299,6 +303,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <ContentPresenter
                     Width="28"
@@ -315,23 +320,23 @@
                     Spacing="1">
                     <TextBlock
                         Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Text="{x:Bind Value.DisplayLabel}"
+                        Text="{x:Bind DisplayLabel, Mode=OneWay}"
                         TextWrapping="Wrap" />
                     <TextBlock
                         Style="{StaticResource HintTextStyle}"
                         Text="{x:Bind Value.Description}"
                         Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(Value.HasDescription)}" />
                 </StackPanel>
-                <tkcontrols:Segmented
+                <ToggleSwitch
+                    x:Uid="PowerScripts_CliAskMode"
                     Grid.Column="2"
+                    MinWidth="0"
+                    HorizontalAlignment="Right"
                     VerticalAlignment="Top"
                     AutomationProperties.AutomationId="{x:Bind ControlId('Source')}"
                     AutomationProperties.Name="{x:Bind Value.Label}"
-                    SelectedIndex="{x:Bind SourceIndex, Mode=TwoWay}">
-                    <tkcontrols:SegmentedItem x:Uid="PowerScripts_NewScript_SourceFixed" />
-                    <tkcontrols:SegmentedItem x:Uid="PowerScripts_NewScript_SourceInput" IsEnabled="{x:Bind CanUseInput, Mode=OneWay}" />
-                    <tkcontrols:SegmentedItem x:Uid="PowerScripts_NewScript_SourceAsk" />
-                </tkcontrols:Segmented>
+                    IsOn="{x:Bind AskWhenRun, Mode=TwoWay}"
+                    Visibility="{x:Bind views:PowerScriptTemplatesPage.InvertBoolToVisibility(IsInput), Mode=OneWay}" />
                 <Grid
                     Grid.Row="1"
                     Grid.Column="1"
@@ -346,15 +351,62 @@
                             Glyph="{x:Bind InputGlyph}" />
                         <TextBlock Style="{StaticResource HintTextStyle}" Text="{x:Bind InputNote}" />
                     </StackPanel>
-                    <StackPanel
-                        Orientation="Horizontal"
-                        Spacing="8"
-                        Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(IsAsk), Mode=OneWay}">
-                        <FontIcon
-                            FontSize="14"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Glyph="&#xE897;" />
-                        <TextBlock x:Uid="PowerScripts_NewScript_AskNote" Style="{StaticResource HintTextStyle}" />
+                    <StackPanel Spacing="8" Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(IsAsk), Mode=OneWay}">
+                        <CheckBox
+                            x:Uid="PowerScripts_CliUseDefault"
+                            AutomationProperties.AutomationId="{x:Bind ControlId('UseDefault')}"
+                            AutomationProperties.Name="{x:Bind DefaultLabel}"
+                            IsChecked="{x:Bind UseDefaultValue, Mode=TwoWay}" />
+                        <TextBlock
+                            x:Uid="PowerScripts_CliNoDefault"
+                            Style="{StaticResource HintTextStyle}"
+                            Visibility="{x:Bind views:PowerScriptTemplatesPage.InvertBoolToVisibility(UseDefaultValue), Mode=OneWay}" />
+                        <Grid Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(UseDefaultValue), Mode=OneWay}">
+                            <TextBox
+                                x:Uid="PowerScripts_CliDefaultValue"
+                                AutomationProperties.AutomationId="{x:Bind ControlId('DefaultText')}"
+                                AutomationProperties.Name="{x:Bind DefaultLabel}"
+                                Text="{x:Bind DefaultValue.TextValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(DefaultValue.IsText)}" />
+                            <TextBox
+                                x:Uid="PowerScripts_CliDefaultValue"
+                                AutomationProperties.AutomationId="{x:Bind ControlId('DefaultInteger')}"
+                                AutomationProperties.Name="{x:Bind DefaultLabel}"
+                                InputScope="Number"
+                                Text="{x:Bind DefaultValue.TextValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(DefaultValue.IsInteger)}" />
+                            <ToggleSwitch
+                                AutomationProperties.AutomationId="{x:Bind ControlId('DefaultBoolean')}"
+                                AutomationProperties.Name="{x:Bind DefaultLabel}"
+                                IsOn="{x:Bind DefaultValue.BooleanValue, Mode=TwoWay}"
+                                Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(DefaultValue.IsBoolean)}" />
+                            <ComboBox
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="{x:Bind ControlId('DefaultChoice')}"
+                                AutomationProperties.Name="{x:Bind DefaultLabel}"
+                                ItemsSource="{x:Bind DefaultValue.Choices}"
+                                SelectedItem="{x:Bind SelectedDefaultChoice, Mode=TwoWay}"
+                                Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(DefaultValue.IsChoice)}" />
+                            <Grid ColumnSpacing="8" Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(DefaultValue.IsFile)}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox
+                                    x:Uid="PowerScripts_CliDefaultValue"
+                                    AutomationProperties.AutomationId="{x:Bind ControlId('DefaultFile')}"
+                                    AutomationProperties.Name="{x:Bind DefaultLabel}"
+                                    Text="{x:Bind DefaultValue.TextValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <Button
+                                    x:Uid="PowerScripts_RunBrowse"
+                                    Grid.Column="1"
+                                    AutomationProperties.AutomationId="{x:Bind ControlId('DefaultBrowse')}"
+                                    AutomationProperties.Name="{x:Bind DefaultLabel}"
+                                    Click="CliBrowseFile_Click"
+                                    CommandParameter="default"
+                                    Tag="{x:Bind}" />
+                            </Grid>
+                        </Grid>
                     </StackPanel>
                     <Grid Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(IsFixed), Mode=OneWay}">
                         <TextBox
@@ -403,14 +455,19 @@
                         </Grid>
                     </Grid>
                 </Grid>
+                <TextBlock
+                    x:Uid="PowerScripts_CliEmptyFixed"
+                    Grid.Row="2"
+                    Grid.Column="1"
+                    Grid.ColumnSpan="2"
+                    Style="{StaticResource HintTextStyle}"
+                    Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(ShowsEmptyValueHint), Mode=OneWay}" />
             </Grid>
         </DataTemplate>
     </Page.Resources>
 
     <ScrollViewer>
-        <Grid
-            MaxWidth="1144"
-            Padding="32,28,32,32">
+        <Grid MaxWidth="1144" Padding="32,28,32,32">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -589,6 +646,13 @@
                                                 ScrollViewer.VerticalScrollMode="Disabled"
                                                 SelectionChanged="InputPicker_SelectionChanged"
                                                 SelectionMode="Single" />
+                                            <ComboBox
+                                                x:Name="CliInputComboBox"
+                                                x:Uid="PowerScripts_CliInput"
+                                                HorizontalAlignment="Stretch"
+                                                AutomationProperties.AutomationId="PowerScriptsCliInput"
+                                                SelectionChanged="CliInput_SelectionChanged"
+                                                Visibility="Collapsed" />
                                             <TextBlock
                                                 x:Name="InputDescription"
                                                 AutomationProperties.LiveSetting="Polite"
@@ -598,30 +662,46 @@
                                                 Margin="0,10,0,0"
                                                 Spacing="6"
                                                 Visibility="Collapsed">
-                                                <Grid ColumnSpacing="12">
+                                                <TextBox
+                                                    x:Name="FileExtensionsTextBox"
+                                                    x:Uid="PowerScripts_NewScript_FileTypes"
+                                                    AutomationProperties.AutomationId="PowerScriptsTemplateFileExtensions"
+                                                    TextChanged="Field_TextChanged">
+                                                    <TextBox.Description>
+                                                        <TextBlock x:Uid="PowerScripts_NewScript_FileTypesHint" Style="{StaticResource HintTextStyle}" />
+                                                    </TextBox.Description>
+                                                </TextBox>
+                                                <ComboBox
+                                                    x:Name="FileCountPresetComboBox"
+                                                    x:Uid="PowerScripts_NewScript_FileCountPreset"
+                                                    HorizontalAlignment="Stretch"
+                                                    AutomationProperties.AutomationId="PowerScriptsTemplateFileCountPreset"
+                                                    SelectedIndex="1"
+                                                    SelectionChanged="FileCountPreset_SelectionChanged">
+                                                    <ComboBoxItem x:Uid="PowerScripts_NewScript_SingleFile" AutomationProperties.AutomationId="PowerScriptsTemplateFileCount_single" />
+                                                    <ComboBoxItem x:Uid="PowerScripts_NewScript_MultipleFiles" AutomationProperties.AutomationId="PowerScriptsTemplateFileCount_multiple" />
+                                                    <ComboBoxItem x:Uid="PowerScripts_NewScript_CustomFileCount" AutomationProperties.AutomationId="PowerScriptsTemplateFileCount_custom" />
+                                                </ComboBox>
+                                                <Grid
+                                                    x:Name="CustomFileCounts"
+                                                    ColumnSpacing="12"
+                                                    Visibility="Collapsed">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="100" />
-                                                        <ColumnDefinition Width="120" />
+                                                        <ColumnDefinition Width="*" />
                                                     </Grid.ColumnDefinitions>
-                                                    <TextBox
-                                                        x:Name="FileExtensionsTextBox"
-                                                        x:Uid="PowerScripts_NewScript_FileTypes"
-                                                        AutomationProperties.AutomationId="PowerScriptsTemplateFileExtensions"
-                                                        TextChanged="Field_TextChanged" />
                                                     <NumberBox
                                                         x:Name="MinimumFilesNumberBox"
                                                         x:Uid="PowerScripts_NewScript_MinFiles"
-                                                        Grid.Column="1"
                                                         AutomationProperties.AutomationId="PowerScriptsTemplateMinimumFiles"
-                                                        Minimum="0"
+                                                        Minimum="1"
                                                         SpinButtonPlacementMode="Compact"
                                                         ValueChanged="FileCount_ValueChanged"
                                                         Value="1" />
                                                     <NumberBox
                                                         x:Name="MaximumFilesNumberBox"
                                                         x:Uid="PowerScripts_NewScript_MaxFiles"
-                                                        Grid.Column="2"
+                                                        Grid.Column="1"
                                                         AutomationProperties.AutomationId="PowerScriptsTemplateMaximumFiles"
                                                         Minimum="0"
                                                         SpinButtonPlacementMode="Compact"

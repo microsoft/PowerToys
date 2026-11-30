@@ -25,8 +25,9 @@ public static partial class PowerShellCliTemplates
         its own installation root; editing a script literal cannot redirect the host action.
         With MXC off, the generated script's literal selects the installation.
         Executables are never selected through PATH or a runtime parameter.
-        For each argument, creation can save a fixed value, use the primary script input, or
-        expose a named script parameter. Only exposed parameters appear in the descriptor.
+        Select at most one argument to receive the primary script input. For the other
+        arguments, choose Fixed or Ask. Ask can include a typed default; without one,
+        callers must provide a value. Only exposed parameters appear in the descriptor.
         Fixed values are stored in the reviewed script and descriptor; do not put secrets in them.
         Arguments remain individual native arguments; no command string is evaluated.
 
@@ -98,10 +99,26 @@ public static partial class PowerShellCliTemplates
 
         return options with
         {
-            Parameters = definitions.Where(parameter => bindings[parameter.Name].Source == "parameter").Concat(options.Parameters ?? []).ToArray(),
+            Parameters = definitions.Where(parameter => bindings[parameter.Name].Source == "parameter")
+                .Select(parameter => ConfigureRuntimeParameter(parameter, bindings[parameter.Name]))
+                .Concat(options.Parameters ?? []).ToArray(),
             Description = string.IsNullOrWhiteSpace(options.Description) ? template.Description : options.Description,
             MaxFiles = input == "files" && !template.SupportsFileBatch && options.MaxFiles == 0 ? 1 : options.MaxFiles,
         };
+    }
+
+    private static ScriptTemplateParameter ConfigureRuntimeParameter(ScriptTemplateParameter parameter, PowerShellCliBinding binding)
+    {
+        if (binding.UseDefault is null)
+        {
+            return parameter;
+        }
+
+        var schema = JsonSerializer.Deserialize<JsonSchemaProperty>(
+            JsonSerializer.Serialize(parameter.Schema, ToolDescriptorParser.JsonOptions),
+            ToolDescriptorParser.JsonOptions)!;
+        schema.Default = binding.UseDefault.Value ? binding.DefaultValue.Clone() : default;
+        return parameter with { Schema = schema, Required = parameter.Required || !binding.UseDefault.Value };
     }
 
     internal static HostCliPermission CreateHostPermission(ScriptTemplateOptions options) =>
@@ -173,16 +190,20 @@ public static partial class PowerShellCliTemplates
             assignments.Add($"$Files = @(${file.Name})");
         }
 
-        var declaration = declarations.Count == 0 ? string.Empty : "param(\n    " + string.Join(",\n    ", declarations) + "\n)";
+        var declaration = declarations.Count == 0 ? string.Empty :
+            "param(\n    " + string.Join(",\n    ", declarations) + "\n)";
         var redirectInput = template.StandardInput is null ? string.Empty : """
             $__powerscriptStartInfo.RedirectStandardInput = $true
             $__powerscriptStartInfo.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
             """;
         var writeInput = template.StandardInput is null ? string.Empty : $$"""
+            # Pass the declared input to the module CLI, then close stdin so it can finish.
             $__powerscriptProcess.StandardInput.Write({{template.StandardInput}})
             $__powerscriptProcess.StandardInput.Close()
             """;
         var hostRequest = hostExecution ? string.Empty : $$"""
+            # With sandboxing on, stdout carries one terminal request; the Host runs the CLI and returns its result.
+            # Do not add other stdout output before this handoff.
             if ($env:{{HostCliBroker.EnvironmentVariable}}) {
                 $__powerscriptHostValues = @{
                     {{string.Join(Environment.NewLine, Arguments(template).Select(parameter =>
@@ -207,6 +228,7 @@ public static partial class PowerShellCliTemplates
             if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'This module CLI template requires PowerShell 7 or later.' }
             $__powerscriptExecutable = Join-Path {{Quote(installationRoot ?? InstallationDirectory())}} {{Quote(template.Executable)}}
             if (-not (Test-Path -LiteralPath $__powerscriptExecutable -PathType Leaf)) { throw "Module CLI is not installed: $__powerscriptExecutable" }
+            # Retrieve input file paths into $Files when provided.
             if ($env:POWERSCRIPTS_FILES) { $Files = @($env:POWERSCRIPTS_FILES -split "`n" | Where-Object { $_ }) }
             {{string.Join(Environment.NewLine, assignments)}}
             {{hostRequest}}
@@ -231,11 +253,15 @@ public static partial class PowerShellCliTemplates
                 {{writeInput}}
                 $__powerscriptProcess.WaitForExit()
                 $__powerscriptOutput = $__powerscriptStdout.GetAwaiter().GetResult()
+                # Forward diagnostics to stderr, keeping them out of the returned result.
                 [Console]::Error.Write($__powerscriptStderr.GetAwaiter().GetResult())
                 if ($__powerscriptProcess.ExitCode -ne 0) {
                     if (-not [string]::IsNullOrWhiteSpace($__powerscriptOutput)) { [Console]::Error.WriteLine($__powerscriptOutput) }
                     throw "Module CLI failed with exit code $($__powerscriptProcess.ExitCode)."
                 }
+                {{(template.Output == "files" ? "# Result: return one JSON object with a 'files' array of absolute paths." :
+                    template.Output == "none" ? "# This action returns no data; native status messages go to stderr." :
+                    "# Result: forward native stdout as text, without adding a JSON 'text' wrapper.")}}
                 {{template.OutputScript ?? "[Console]::Write($__powerscriptOutput)"}}
             } finally {
                 $__powerscriptProcess.Dispose()
@@ -278,6 +304,28 @@ public static partial class PowerShellCliTemplates
                 (binding.Source != "fixed" && binding.Value.ValueKind != JsonValueKind.Undefined))
             {
                 throw new ArgumentException($"Choose fixed, input or parameter for '{parameter.Name}'; only fixed bindings accept a value.", nameof(configured));
+            }
+
+            if ((binding.Source != "parameter" && binding.UseDefault is not null) ||
+                (binding.UseDefault != true && binding.DefaultValue.ValueKind != JsonValueKind.Undefined))
+            {
+                throw new ArgumentException($"Only runtime bindings accept a default value for '{parameter.Name}'.", nameof(configured));
+            }
+
+            if (binding.UseDefault == true)
+            {
+                if (binding.DefaultValue.ValueKind == JsonValueKind.Undefined)
+                {
+                    throw new ArgumentException($"Provide the selected default value for '{parameter.Name}'.", nameof(configured));
+                }
+
+                ScriptSchema.Validate(parameter.Schema, binding.DefaultValue, parameter.Name);
+                if (binding.DefaultValue.ValueKind == JsonValueKind.String &&
+                    (binding.DefaultValue.GetString()!.Contains('\0') ||
+                        (parameter.Required && string.IsNullOrWhiteSpace(binding.DefaultValue.GetString()))))
+                {
+                    throw new ArgumentException($"A valid default value is required for '{parameter.Name}'.", nameof(configured));
+                }
             }
 
             if (binding.Source == "fixed")
