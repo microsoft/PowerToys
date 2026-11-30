@@ -68,9 +68,35 @@ public class ProgramCliParsingTests
     }
 
     [TestMethod]
-    [DataRow("--use-pt-config", "--expire-at", "2020-01-01")]
-    [DataRow("--pid", "1234", "--expire-at", "2020-01-01")]
-    public void BuildRootCommand_PastExpireAtWithConfigOrPid_ReportsFutureError(params string[] args)
+    [DataRow("--use-pt-config", "--expire-at", "2000-01-01T00:00:00Z")]
+    [DataRow("--pid", "1234", "--expire-at", "2000-01-01T00:00:00Z")]
+    [DataRow("--use-parent-pid", "--expire-at", "2000-01-01T00:00:00Z")]
+    public void BuildRootCommand_PastExpireAtWithConfigOrPid_AllowsPrecedenceWithNoErrors(params string[] args)
+    {
+        ParseResult parseResult = Parse(args, TimeZoneInfo.Utc);
+
+        Assert.AreEqual(0, parseResult.Errors.Count);
+    }
+
+    [TestMethod]
+    [DataRow("--use-pt-config", "--expire-at", "not-a-date")]
+    [DataRow("--pid", "1234", "--expire-at", "not-a-date")]
+    [DataRow("--use-parent-pid", "--expire-at", "not-a-date")]
+    public void BuildRootCommand_InvalidExpireAtWithConfigOrPid_ReportsParseError(params string[] args)
+    {
+        ParseResult parseResult = Parse(args, TimeZoneInfo.Utc);
+
+        Assert.AreEqual(1, parseResult.Errors.Count);
+        Assert.IsTrue(
+            parseResult.Errors[0].Message.Contains("Date and time value in --expire-at could not be parsed correctly", StringComparison.Ordinal),
+            $"Unexpected error message: {parseResult.Errors[0].Message}");
+    }
+
+    [TestMethod]
+    [DataRow("--pid", "0", "--expire-at", "2020-01-01")]
+    [DataRow("--use-pt-config", "false", "--expire-at", "2020-01-01")]
+    [DataRow("--use-parent-pid", "false", "--expire-at", "2020-01-01")]
+    public void BuildRootCommand_PastExpireAtWithInactiveConfigOrPid_ReportsFutureError(params string[] args)
     {
         ParseResult parseResult = Parse(args, TimeZoneInfo.Utc);
 

@@ -200,12 +200,7 @@ namespace Awake
                             return expirationDateTime;
 
                         case ExpirationTimeParseStatus.InThePast:
-                            {
-                                string errorMessage = FormatPastExpirationError(rawValue);
-                                Logger.LogError(errorMessage);
-                                result.AddError(errorMessage);
-                                return null;
-                            }
+                            return null;
 
                         default:
                             {
@@ -255,6 +250,43 @@ namespace Awake
                 expireAtOption,
                 parentPidOption,
             ];
+
+            rootCommand.Validators.Add(commandResult =>
+            {
+                OptionResult? expireAtResult = commandResult.GetResult(expireAtOption);
+                if (expireAtResult is null || expireAtResult.Tokens.Count == 0 || expireAtResult.Errors.Any())
+                {
+                    return;
+                }
+
+                OptionResult? configResult = commandResult.GetResult(configOption);
+                OptionResult? pidResult = commandResult.GetResult(pidOption);
+                OptionResult? parentPidResult = commandResult.GetResult(parentPidOption);
+
+                bool usePtConfig = configResult is not null && !configResult.Errors.Any() && configResult.GetValueOrDefault<bool>();
+                int pid = pidResult is not null && !pidResult.Errors.Any() ? pidResult.GetValueOrDefault<int>() : 0;
+                bool useParentPid = parentPidResult is not null && !parentPidResult.Errors.Any() && parentPidResult.GetValueOrDefault<bool>();
+
+                if (usePtConfig || pid != 0 || useParentPid)
+                {
+                    return;
+                }
+
+                string rawValue = expireAtResult.Tokens[0].Value;
+                ExpirationTimeParseStatus status = ExpirationTimeParser.TryParse(
+                    rawValue,
+                    clock.GetLocalNow(),
+                    effectiveCulture,
+                    clock.LocalTimeZone,
+                    out _);
+
+                if (status == ExpirationTimeParseStatus.InThePast)
+                {
+                    string errorMessage = FormatPastExpirationError(rawValue);
+                    Logger.LogError(errorMessage);
+                    commandResult.AddError(errorMessage);
+                }
+            });
 
             rootCommand.Description = Core.Constants.AppName;
             rootCommand.SetAction(parseResult => HandleCommandLineArguments(
@@ -363,13 +395,7 @@ namespace Awake
                 return;
             }
 
-            if (pid == 0 && !useParentPid)
-            {
-                Logger.LogInfo("No PID specified. Allocating console...");
-                Bridge.FreeConsole();
-                AllocateLocalConsole();
-            }
-            else
+            if (pid != 0 || useParentPid)
             {
                 Logger.LogInfo("Starting with PID binding.");
                 _startedFromPowerToys = true;
@@ -452,6 +478,7 @@ namespace Awake
                     if (!Manager.SetExpirableKeepAwake(expireAt.Value, displayOn))
                     {
                         string errorMessage = FormatPastExpirationError(expireAt.Value.ToString("O", CultureInfo.InvariantCulture));
+                        Console.Error.WriteLine(errorMessage);
                         Logger.LogError(errorMessage);
                         LogCLITelemetry(successful: false);
                         Exit(errorMessage, 1);
@@ -471,6 +498,13 @@ namespace Awake
                         Manager.SetTimedKeepAwake(timeLimit, displayOn);
                     }
                 }
+            }
+
+            if (pid == 0 && !useParentPid)
+            {
+                Logger.LogInfo("No PID specified. Allocating console...");
+                Bridge.FreeConsole();
+                AllocateLocalConsole();
             }
         }
 
@@ -631,8 +665,14 @@ namespace Awake
                         if (settings.Properties.ExpirationDateTime <= DateTimeOffset.Now
                             || !Manager.SetExpirableKeepAwake(settings.Properties.ExpirationDateTime, settings.Properties.KeepDisplayOn))
                         {
-                            settings.Properties.ExpirationDateTime = DateTimeOffset.Now.AddMinutes(5);
-                            _settingsUtils.SaveSettings(JsonSerializer.Serialize(settings), Core.Constants.AppName);
+                            AwakeSettings? latestSettings = _settingsUtils.GetSettings<AwakeSettings>(Core.Constants.AppName);
+                            if (latestSettings != null
+                                && latestSettings.Properties.Mode == AwakeMode.EXPIRABLE
+                                && latestSettings.Properties.ExpirationDateTime == settings.Properties.ExpirationDateTime)
+                            {
+                                latestSettings.Properties.ExpirationDateTime = DateTimeOffset.Now.AddMinutes(5);
+                                _settingsUtils.SaveSettings(JsonSerializer.Serialize(latestSettings), Core.Constants.AppName);
+                            }
 
                             // Return here - the FileSystemWatcher will re-trigger ProcessSettings
                             // with the corrected expiration time, which will then call SetExpirableKeepAwake.
