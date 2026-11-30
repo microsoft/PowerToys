@@ -155,6 +155,13 @@ public partial class PowerAccent : IDisposable
         if (uppercase)
         {
             characters = ToUpper(characters);
+
+            if (sortByUsage)
+            {
+                // Some lowercase letters share an uppercase form (σ and ς both become Σ).
+                // Keep the first in mapping order so the usage sort does not stack duplicates.
+                characters = characters.Distinct().ToArray();
+            }
         }
 
         return sortByUsage

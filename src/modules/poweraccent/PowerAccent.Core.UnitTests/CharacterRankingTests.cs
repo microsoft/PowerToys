@@ -14,6 +14,7 @@ public sealed class CharacterRankingTests
     private static readonly string[] ExpectedLowerMappingOrder = ["α", "ω"];
     private static readonly string[] ExpectedUpperMappingOrder = ["Α", "Ω"];
     private static readonly string[] ExpectedSortingDisabled = ["Α", "ẞ"];
+    private static readonly string[] ExpectedSigmaDeduplicated = ["Σ", "Ϛ"];
 
     [TestMethod]
     public void FrequencyUsesDisplayedCase()
@@ -39,5 +40,14 @@ public sealed class CharacterRankingTests
         var result = RankCharacters(["α", "ϑ", "ß"], true, false, c => c == "ẞ" ? 2u : 1u, _ => 0);
 
         CollectionAssert.AreEqual(ExpectedSortingDisabled, result);
+    }
+
+    [TestMethod]
+    public void UppercaseDuplicatesAreRemovedBeforeUsageSort()
+    {
+        string[] mapped = ["σ", "ς", "ϛ"];
+        var result = RankCharacters(mapped, true, true, c => c == "Σ" ? 2u : 1u, _ => 0);
+
+        CollectionAssert.AreEqual(ExpectedSigmaDeduplicated, result);
     }
 }
