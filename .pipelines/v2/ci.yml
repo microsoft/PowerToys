@@ -4,24 +4,67 @@ trigger:
     include:
       - main
       - stable
-#  paths:
-#    exclude:
-#      - doc/*
-#      - temp/*
-#      - tools/*
-#      - '**.md'
+  # Keep the push and PR exclusions in sync. Some docs, such as doc/images, are build inputs.
+  paths:
+    exclude:
+      - .claude
+      - .github/agents
+      - .github/CODEOWNERS
+      - .github/copilot-instructions.md
+      - .github/copilot-workspace
+      - .github/dependabot.yml
+      - .github/instructions
+      - .github/ISSUE_TEMPLATE
+      - .github/policies
+      - .github/prompts
+      - .github/pull_request_template.md
+      - .github/review-tools
+      - .github/skills
+      - AGENTS.md
+      - CODE_OF_CONDUCT.md
+      - COMMUNITY.md
+      - CONTRIBUTING.md
+      - DATA_AND_PRIVACY.md
+      - SECURITY.md
+      - SUPPORT.md
+      - doc/devdocs
+      - doc/devdocs-website
+      - doc/dsc
+      - doc/gpo
+      - doc/specs
+      - doc/thirdPartyRunPlugins.md
 
 pr:
-# Used to filter this to main & stable. However, this would bypass CI for stacked PRs.
-#  branches:
-#    include:
-#      - main
-#      - stable
+  # Do not limit target branches: stacked PRs also need build validation.
   drafts: false
-#  paths:
-#    exclude:
-#      - '**.md'
-#      - doc
+  paths:
+    exclude:
+      - .claude
+      - .github/agents
+      - .github/CODEOWNERS
+      - .github/copilot-instructions.md
+      - .github/copilot-workspace
+      - .github/dependabot.yml
+      - .github/instructions
+      - .github/ISSUE_TEMPLATE
+      - .github/policies
+      - .github/prompts
+      - .github/pull_request_template.md
+      - .github/review-tools
+      - .github/skills
+      - AGENTS.md
+      - CODE_OF_CONDUCT.md
+      - COMMUNITY.md
+      - CONTRIBUTING.md
+      - DATA_AND_PRIVACY.md
+      - SECURITY.md
+      - SUPPORT.md
+      - doc/devdocs
+      - doc/devdocs-website
+      - doc/dsc
+      - doc/gpo
+      - doc/specs
+      - doc/thirdPartyRunPlugins.md
 
 name: $(BuildDefinitionName)_$(date:yyMM).$(date:dd)$(rev:rrr)
 
