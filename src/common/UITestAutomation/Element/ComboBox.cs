@@ -1,39 +1,51 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-namespace Microsoft.PowerToys.UITest
+namespace Microsoft.PowerToys.UITest;
+
+/// <summary>
+/// WinUI/WPF <c>ComboBox</c> (UIA ControlType <c>ComboBox</c>). Selection is driven CLI-first:
+/// <see cref="Select"/> expands via <c>winapp ui invoke</c> then clicks the chosen item, while
+/// editable combo boxes can be set directly with <see cref="SelectByText"/>
+/// (<c>winapp ui set-value</c>).
+/// </summary>
+/// <remarks>
+/// The dropdown items live in a popup that the owning process surfaces as a separate window
+/// (e.g. Settings' <c>PopupHost</c>). Process-scoped sessions (<see cref="Session.FromProcess"/>)
+/// see those items because every search re-resolves via <c>-a</c>; a window-scoped (<c>-w</c>)
+/// session may not, in which case prefer <see cref="SelectByText"/>.
+/// </remarks>
+public class ComboBox : Element
 {
-    public class ComboBox : Element
+    public ComboBox()
     {
-        private static readonly string ExpectedControlType = "ControlType.ComboBox";
+        TargetControlType = "ComboBox";
+    }
 
-        /// <summary>
-        /// Initializes a new instance of the <see cref="ComboBox"/> class.
-        /// </summary>
-        public ComboBox()
-        {
-            this.TargetControlType = ComboBox.ExpectedControlType;
-        }
+    /// <summary>Currently selected item text via <c>winapp ui get-value</c> (SelectionPattern fallback).</summary>
+    public string SelectedText => GetValue();
 
-        /// <summary>
-        /// Select the item of the ComboBox.
-        /// </summary>
-        /// <param name="value">The text to select from the list view.</param>
-        public void Select(string value)
-        {
-            this.Find<NavigationViewItem>(value).Click();
-        }
+    /// <summary>
+    /// Expand the combo box (CLI <c>invoke</c> toggles ExpandCollapse) and click the item whose
+    /// Name matches <paramref name="itemName"/>.
+    /// </summary>
+    public ComboBox Select(string itemName, int timeoutMS = 5000)
+    {
+        EnsureBound();
+        Click();
+        Thread.Sleep(150);
+        Owner!.Find<Element>(By.Name(itemName), timeoutMS).Click();
+        return this;
+    }
 
-        /// <summary>
-        /// Select a text item from the ComboBox.
-        /// </summary>
-        /// <param name="value">The text to select from the ComboBox.</param>
-        public void SelectTxt(string value)
-        {
-            this.Click(); // First click to expand the ComboBox
-            Thread.Sleep(100); // Wait for the dropdown to appear
-            this.Find<Element>(value).Click(); // Find and click the text item using basic Element type
-        }
+    /// <summary>
+    /// Set the combo box value directly via <c>winapp ui set-value</c> (UIA ValuePattern). Works
+    /// for editable combo boxes; for non-editable combos use <see cref="Select"/>.
+    /// </summary>
+    public ComboBox SelectByText(string text)
+    {
+        WinappCli.InvokeAssertSuccess(BuildSetValueArguments(text));
+        return this;
     }
 }
