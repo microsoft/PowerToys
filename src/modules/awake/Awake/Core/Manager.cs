@@ -84,14 +84,15 @@ namespace Awake.Core
 
         internal static void StartMonitor()
         {
+            CancellationToken monitorToken = _monitorTokenSource.Token;
             Thread monitorThread = new(() =>
             {
                 Thread.CurrentThread.IsBackground = false;
                 try
                 {
-                    while (!_monitorTokenSource.Token.IsCancellationRequested)
+                    while (!monitorToken.IsCancellationRequested)
                     {
-                        ExecutionState state = _stateQueue.Take(_monitorTokenSource.Token);
+                        ExecutionState state = _stateQueue.Take(monitorToken);
 
                         Logger.LogInfo($"Setting state to {state}");
 
@@ -338,8 +339,18 @@ namespace Awake.Core
             Logger.LogInfo($"Expirable keep-awake starting...");
             Logger.LogInfo($"Starting expirable log for {expireAt}");
 
+            TimeSpan remainingTime;
+
             lock (StateLock)
             {
+                DateTimeOffset commitTime = DateTimeOffset.Now;
+                remainingTime = expireAt - commitTime;
+                if (remainingTime <= TimeSpan.Zero)
+                {
+                    Logger.LogError($"The specified target date and time is not in the future. Current time: {commitTime}, Target time: {expireAt}");
+                    return false;
+                }
+
                 _stateQueue.Add(ComputeAwakeState(keepDisplayOn));
 
                 IsDisplayOn = keepDisplayOn;
@@ -348,12 +359,6 @@ namespace Awake.Core
             }
 
             SetModeShellIcon();
-
-            TimeSpan remainingTime = expireAt - DateTimeOffset.Now;
-            if (remainingTime < TimeSpan.Zero)
-            {
-                remainingTime = TimeSpan.Zero;
-            }
 
             _timerSubscription = Observable.Timer(remainingTime).Subscribe(
                 _ => HandleTimerCompletion("expirable"));

@@ -3,13 +3,17 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Concurrent;
+using System.Reflection;
 using Awake.Core;
+using Awake.Core.Models;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Awake.UnitTests;
 
 [TestClass]
+[DoNotParallelize]
 public class ManagerExpirableTests
 {
     [TestMethod]
@@ -22,5 +26,64 @@ public class ManagerExpirableTests
 
         Assert.IsFalse(started);
         Assert.AreEqual(previousMode, Manager.CurrentOperatingMode);
+    }
+
+    [TestMethod]
+    public void SetExpirableKeepAwake_WhenActiveSessionExistsAndExpireAtIsInThePast_PreservesActiveSessionAndTimer()
+    {
+        bool previousUsePtConfig = Manager.IsUsingPowerToysConfig;
+        BlockingCollection<ExecutionState> stateQueue = GetStateQueue();
+
+        try
+        {
+            Manager.IsUsingPowerToysConfig = false;
+
+            DateTimeOffset future = DateTimeOffset.Now.AddHours(1);
+            Assert.IsTrue(Manager.SetExpirableKeepAwake(future, keepDisplayOn: true));
+
+            DrainStateQueue(stateQueue);
+
+            IDisposable timerBefore = GetTimerSubscription();
+            Assert.IsNotNull(timerBefore);
+
+            bool started = Manager.SetExpirableKeepAwake(DateTimeOffset.Now.AddMinutes(-5), keepDisplayOn: false);
+
+            Assert.IsFalse(started);
+            Assert.AreEqual(AwakeMode.EXPIRABLE, Manager.CurrentOperatingMode);
+            Assert.AreEqual(future, GetExpireAt());
+            Assert.AreEqual(0, stateQueue.Count);
+            Assert.AreSame(timerBefore, GetTimerSubscription());
+        }
+        finally
+        {
+            Manager.CancelExistingThread();
+            Manager.IsUsingPowerToysConfig = previousUsePtConfig;
+            DrainStateQueue(stateQueue);
+        }
+    }
+
+    private static BlockingCollection<ExecutionState> GetStateQueue()
+    {
+        FieldInfo field = typeof(Manager).GetField("_stateQueue", BindingFlags.Static | BindingFlags.NonPublic);
+        return (BlockingCollection<ExecutionState>)field.GetValue(null);
+    }
+
+    private static IDisposable GetTimerSubscription()
+    {
+        FieldInfo field = typeof(Manager).GetField("_timerSubscription", BindingFlags.Static | BindingFlags.NonPublic);
+        return (IDisposable)field.GetValue(null);
+    }
+
+    private static DateTimeOffset GetExpireAt()
+    {
+        PropertyInfo property = typeof(Manager).GetProperty("ExpireAt", BindingFlags.Static | BindingFlags.NonPublic);
+        return (DateTimeOffset)property.GetValue(null);
+    }
+
+    private static void DrainStateQueue(BlockingCollection<ExecutionState> stateQueue)
+    {
+        while (stateQueue.TryTake(out _))
+        {
+        }
     }
 }
