@@ -2,497 +2,632 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
-using System.Globalization;
-using System.Threading.Tasks;
-using System.Xml.Linq;
+using System.Drawing;
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Windows.Devices.Printers;
+using static MouseUtils.UITests.MouseUtilsTestHelper;
 
-namespace MouseUtils.UITests
+namespace MouseUtils.UITests;
+
+[TestClass]
+public class MouseHighlighterTests : UITestBase
 {
-    [TestClass]
-    public class MouseHighlighterTests : UITestBase
+    private const string ModuleName = "MouseHighlighter";
+    private const string ToggleId = "MouseUtils_MouseHighlighterToggleId";
+    private const string WindowClass = "MouseHighlighter";
+    private static readonly IDisposable ModuleSettings = SettingsConfigHelper.PreserveModuleSettings(ModuleName);
+    private static IDisposable? clientAreaAnimations;
+
+    static MouseHighlighterTests()
     {
-        [TestMethod("MouseUtils.MouseHighlighter.EnableMouseHighlighter")]
-        [TestCategory("Mouse Utils #17")]
-        [TestCategory("Mouse Utils #18")]
-        [TestCategory("Mouse Utils #19")]
-        [TestCategory("Mouse Utils #20")]
-        [TestCategory("Mouse Utils #21")]
-        public void TestEnableMouseHighlighter()
+    }
+
+    public MouseHighlighterTests()
+        : base(PowerToysModule.PowerToysSettings, enableModules: new[] { ModuleName })
+    {
+    }
+
+    [ClassInitialize]
+    public static void PrepareClass(TestContext testContext)
+    {
+        _ = testContext;
+        clientAreaAnimations = MouseUtilsTestHelper.PreserveClientAreaAnimationsEnabled();
+    }
+
+    [ClassCleanup]
+    public static void RestoreClassState()
+    {
+        DisposeAll(clientAreaAnimations, ModuleSettings);
+    }
+
+    protected override void PrepareTestState()
+    {
+        var configuration = TestContext.TestName switch
         {
-            LaunchFromSetting();
-            var foundCustom0 = this.Find<Custom>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.FindMyMouse));
-            if (foundCustom0 != null)
-            {
-                foundCustom0.Find<ToggleSwitch>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.FindMyMouseToggle)).Toggle(false);
-            }
-            else
-            {
-                Assert.Fail("Find My Mouse custom not found.");
-            }
+            nameof(ChangedShortcutTogglesAndDisabledModuleRejectsActivation) => new HighlighterConfiguration(ShortcutCode: (int)Key.O),
+            nameof(CircleAlphaRadiusAndFadeTimingAreApplied) => new HighlighterConfiguration(
+                LeftColor: "#80FF0000",
+                RightColor: "#8000FF00",
+                Radius: 100,
+                FadeDelayMs: 2_000,
+                FadeDurationMs: 4_000),
+            nameof(SpotlightModeUsesAlwaysColorAndRadius) => new HighlighterConfiguration(
+                AlwaysColor: "#80FF0000",
+                Radius: 80,
+                SpotlightMode: true),
+            nameof(RippleQuickClickUsesSizeIntensityAndDuration) => RippleConfiguration(),
+            nameof(RippleHeldIndicatorFollowsDragWhenEnabled) => RippleConfiguration(showDragTrail: true),
+            nameof(RippleHeldIndicatorStaysAtPressWhenDisabled) => RippleConfiguration(showDragTrail: false),
+            nameof(RippleRightReleasePulseIsDrawn) => RippleConfiguration(showReleasePulse: true),
+            nameof(AutoActivateStartsVisible) => new HighlighterConfiguration(AutoActivate: true),
+            _ => new HighlighterConfiguration(),
+        };
 
-            var settings = new MouseHighlighterSettings();
-            settings.PrimaryButtonHighlightColor = "FFFF0000";
-            settings.SecondaryButtonHighlightColor = "FF00FF00";
-            settings.AlwaysHighlightColor = "004cFF71";
-            settings.Radius = "50";
-            settings.FadeDelay = "0";
-            settings.FadeDuration = "90";
+        MouseUtilsTestHelper.ReplaceModuleSettings(ModuleName, CreateSettings(configuration));
+    }
 
-            var foundCustom = this.Find<Custom>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseHighlighter));
-            if (foundCustom != null)
-            {
-                foundCustom.Find<ToggleSwitch>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseHighlighterToggle)).Toggle(true);
-                foundCustom.Find<ToggleSwitch>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseHighlighterToggle)).Toggle(false);
+    [TestCleanup]
+    public async Task CleanupInput()
+    {
+        await CaptureFailureArtifactsBeforeCleanupAsync();
+        MouseHelper.LeftUp();
+        MouseHelper.RightUp();
+        KeyboardHelper.ReleaseKey(Key.LWin);
+        KeyboardHelper.ReleaseKey(Key.Shift);
+    }
 
-                var xy = Session.GetMousePosition();
-                Session.MoveMouseTo(xy.Item1, xy.Item2 - 100);
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    [TestCategory("Mouse Utils #17")]
+    [TestCategory("Mouse Utils #18")]
+    [TestCategory("Mouse Utils #19")]
+    [TestCategory("Mouse Utils #20")]
+    public void CircleClicksAndDragsFollowCursor()
+    {
+        var window = MouseUtilsTestHelper.WaitForWindowClass(WindowClass);
+        WindowHelper.MinimizeWindow(new IntPtr(Session.WindowHandle));
+        using var activationWatcher = new WindowShowWatcher(WindowClass, window.Hwnd.ToInt64());
+        KeyboardHelper.SendKeys(Key.LWin, Key.Shift, Key.H);
+        Assert.IsTrue(activationWatcher.Wait(5_000), "The default Win+Shift+H shortcut did not show Mouse Highlighter.");
+        var (centerX, centerY) = WindowHelper.GetScreenCenter();
+        MouseHelper.MoveTo(centerX, centerY);
 
-                Session.PerformMouseAction(MouseActionType.ScrollDown);
-                Session.PerformMouseAction(MouseActionType.ScrollDown);
-                Session.PerformMouseAction(MouseActionType.ScrollDown);
-                foundCustom.Find<ToggleSwitch>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseHighlighterToggle)).Toggle(true);
+        MouseHelper.LeftDown();
+        AssertPixelNear(centerX + 25, centerY, Color.Red, 5, "left-button circle");
+        MouseHelper.MoveBy(180, 100, steps: 20, delayMs: 20);
+        var moved = MouseHelper.GetMousePosition();
+        AssertColorNearPoint(moved.X, moved.Y, Color.Red, 45, "left-button circle did not follow the drag");
+        MouseHelper.LeftUp();
 
-                // Change the shortcut key for MouseHighlighter
-                // [TestCase]Change activation shortcut and test it
-                var activationShortcutButton = foundCustom.Find<Button>("Activation shortcut");
-                Assert.IsNotNull(activationShortcutButton);
+        MouseHelper.MoveTo(centerX, centerY);
+        MouseHelper.RightDown();
+        AssertPixelNear(centerX + 25, centerY, Color.Lime, 5, "right-button circle");
+        MouseHelper.MoveBy(-180, 100, steps: 20, delayMs: 20);
+        moved = MouseHelper.GetMousePosition();
+        AssertColorNearPoint(moved.X, moved.Y, Color.Lime, 45, "right-button circle did not follow the drag");
+        MouseHelper.RightUp();
 
-                activationShortcutButton.Click();
-                Task.Delay(500).Wait();
-                var activationShortcutWindow = Session.Find<Window>("Activation shortcut");
-                Assert.IsNotNull(activationShortcutWindow);
+        KeyboardHelper.SendKeys(Key.LWin, Key.Shift, Key.H);
+        Assert.IsTrue(activationWatcher.WaitForHidden(5_000), "The default shortcut did not hide Mouse Highlighter.");
+        using var deactivatedClick = new WindowShowWatcher(WindowClass, window.Hwnd.ToInt64());
+        MouseHelper.LeftClickAt(centerX, centerY);
+        Assert.IsFalse(deactivatedClick.Wait(1_000), "A click showed Mouse Highlighter after the shortcut toggled it off.");
+    }
 
-                // Invalid shortcut key
-                Session.SendKeySequence(Key.H);
-
-                // IOUtil.SimulateKeyPress(0x41);
-                var invalidShortcutText = activationShortcutWindow.Find<TextBlock>("Invalid shortcut");
-                Assert.IsNotNull(invalidShortcutText);
-
-                // IOUtil.SimulateShortcut(0x5B, 0x10, 0x45);
-                Session.SendKeys(Key.Win, Key.Shift, Key.H);
-
-                // Assert.IsNull(activationShortcutWindow.Find<TextBlock>("Invalid shortcut"));
-                var saveButton = activationShortcutWindow.Find<Button>("Save");
-                Assert.IsNotNull(saveButton);
-                saveButton.Click(false, 500, 1000);
-
-                SetMouseHighlighterAppearanceBehavior(ref foundCustom, ref settings);
-
-                var xy0 = Session.GetMousePosition();
-                Session.MoveMouseTo(xy0.Item1 - 100, xy0.Item2);
-                Session.PerformMouseAction(MouseActionType.LeftClick);
-
-                // Check the mouse highlighter is enabled
-                Session.SendKeys(Key.Win, Key.Shift, Key.H);
-
-                // IOUtil.SimulateShortcut(0x5B, 0x10, 0x45);
-                Task.Delay(1000).Wait();
-
-                // MouseSimulator.LeftClick();
-                // [Test Case] Press the activation shortcut and press left and right click somewhere, verifying the highlights are applied.
-                // [Test Case] Press the activation shortcut again and verify no highlights appear when the mouse buttons are clicked.
-                VerifyMouseHighlighterAppears(ref settings, "leftClick");
-                VerifyMouseHighlighterAppears(ref settings, "rightClick");
-
-                // Disable mouse highlighter
-                Session.SendKeys(Key.Win, Key.Shift, Key.H);
-                Task.Delay(1000).Wait();
-
-                VerifyMouseHighlighterNotAppears(ref settings, "leftClick");
-                VerifyMouseHighlighterNotAppears(ref settings, "rightClick");
-
-                // [Test Case] Disable Mouse Highlighter and verify that the module is not activated when you press the activation shortcut.
-                foundCustom.Find<ToggleSwitch>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseHighlighterToggle)).Toggle(false);
-                xy = Session.GetMousePosition();
-                Session.MoveMouseTo(xy.Item1 - 100, xy.Item2);
-
-                Session.SendKeys(Key.Win, Key.Shift, Key.H);
-                Task.Delay(1000).Wait();
-
-                VerifyMouseHighlighterNotAppears(ref settings, "leftClick");
-                VerifyMouseHighlighterNotAppears(ref settings, "rightClick");
-
-                // [Test Case] With left mouse button pressed, drag the mouse and verify the highlight is dragged with the pointer.
-                // [Test Case] With right mouse button pressed, drag the mouse and verify the highlight is dragged with the pointer.
-                foundCustom.Find<ToggleSwitch>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseHighlighterToggle)).Toggle(true);
-                xy = Session.GetMousePosition();
-                Session.MoveMouseTo(xy.Item1 - 100, xy.Item2);
-
-                Session.SendKeys(Key.Win, Key.Shift, Key.H);
-                Task.Delay(1000).Wait();
-                VerifyMouseHighlighterDrag(ref settings, "leftClick");
-                VerifyMouseHighlighterDrag(ref settings, "rightClick");
-            }
-            else
-            {
-                Assert.Fail("Mouse Highlighter Custom not found.");
-            }
-
-            Task.Delay(500).Wait();
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    [TestCategory("Mouse Utils #21")]
+    [TestCategory("Mouse Utils #22")]
+    public void ChangedShortcutTogglesAndDisabledModuleRejectsActivation()
+    {
+        var window = MouseUtilsTestHelper.WaitForWindowClass(WindowClass);
+        using (var enabledWatcher = new WindowShowWatcher(WindowClass, window.Hwnd.ToInt64()))
+        {
+            KeyboardHelper.SendKeys(Key.LWin, Key.Shift, Key.O);
+            Assert.IsTrue(enabledWatcher.Wait(5_000), "Changed Win+Shift+O shortcut did not show Mouse Highlighter.");
+            KeyboardHelper.SendKeys(Key.LWin, Key.Shift, Key.O);
+            Assert.IsTrue(enabledWatcher.WaitForHidden(5_000), "Changed shortcut did not hide Mouse Highlighter.");
         }
 
-        [TestMethod("MouseUtils.MouseHighlighter.MouseHighlighterDifferentSettings")]
-        [TestCategory("Mouse Utils #22")]
-        [TestCategory("Mouse Utils #23")]
-        [TestCategory("Mouse Utils #24")]
-        public void TestMouseHighlighterDifferentSettings()
+        MouseUtilsTestHelper.NavigateToMouseUtilities(this);
+        MouseUtilsTestHelper.SetModuleEnabled(this, ToggleId, false);
+        Assert.IsTrue(
+            NamedEventHelper.WaitUntilUnavailable(NamedEventHelper.MouseHighlighterToggle),
+            "Mouse Highlighter trigger event remained available after disabling the module.");
+        using var disabledWatcher = new WindowShowWatcher(WindowClass);
+        KeyboardHelper.SendKeys(Key.LWin, Key.Shift, Key.O);
+        Assert.IsFalse(disabledWatcher.Wait(1_500), "Mouse Highlighter appeared from its shortcut while disabled.");
+    }
+
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    [TestCategory("Mouse Utils #23")]
+    [TestCategory("Mouse Utils #24")]
+    public void CircleAlphaRadiusAndFadeTimingAreApplied()
+    {
+        MouseUtilsTestHelper.RunWithClientAreaAnimationsEnabled(() =>
         {
-            LaunchFromSetting();
-            var foundCustom0 = this.Find<Custom>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.FindMyMouse));
-            if (foundCustom0 != null)
-            {
-                foundCustom0.Find<ToggleSwitch>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.FindMyMouseToggle)).Toggle(false);
-            }
-            else
-            {
-                Assert.Fail("Find My Mouse custom not found.");
-            }
+            WindowHelper.MinimizeWindow(new IntPtr(Session.WindowHandle));
+            var (centerX, centerY) = WindowHelper.GetScreenCenter();
+            MouseHelper.MoveTo(centerX, centerY);
+            var inner = (X: centerX + 60, Y: centerY);
+            var fadePoint = (X: centerX + 35, Y: centerY);
+            var outer = (X: centerX + 130, Y: centerY);
+            var innerBase = GetStablePixel(inner.X, inner.Y);
+            var fadeBase = GetStablePixel(fadePoint.X, fadePoint.Y);
+            var outerBase = GetStablePixel(outer.X, outer.Y);
+            Activate();
 
-            var settings = new MouseHighlighterSettings();
-            settings.PrimaryButtonHighlightColor = "FF000000";
-            settings.SecondaryButtonHighlightColor = "FFFFFFFF";
-            settings.AlwaysHighlightColor = "004cFF71";
-            settings.Radius = "70";
-            settings.FadeDelay = "0";
-            settings.FadeDuration = "90";
+            MouseHelper.LeftDown();
+            var expectedInner = Blend(Color.Red, innerBase, 128);
+            var expectedFadePoint = Blend(Color.Red, fadeBase, 128);
+            AssertPixelNear(inner.X, inner.Y, expectedInner, 5, "semi-transparent left circle inside its 100px radius and 70px pressed radius");
+            AssertPixelNear(fadePoint.X, fadePoint.Y, expectedFadePoint, 5, "semi-transparent left circle inside its pressed radius");
+            AssertPixelNear(outer.X, outer.Y, outerBase, 5, "desktop outside the configured 100px radius");
+            var fullContrast = ColorDistance(expectedFadePoint, fadeBase);
+            var fadeStopwatch = System.Diagnostics.Stopwatch.StartNew();
+            MouseHelper.LeftUp();
 
-            var foundCustom = this.Find<Custom>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseHighlighter));
-            if (foundCustom != null)
-            {
-                foundCustom.Find<ToggleSwitch>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseHighlighterToggle)).Toggle(true);
-                foundCustom.Find<ToggleSwitch>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseHighlighterToggle)).Toggle(false);
+            var fadeStarted = WaitHelper.WaitForStable(
+                () => WindowHelper.GetPixelColor(fadePoint.X, fadePoint.Y),
+                color => ColorDistance(color, fadeBase) <= fullContrast * 0.9,
+                4_000,
+                pollIntervalMS: 20);
+            Assert.IsTrue(fadeStarted.Succeeded, "The circle did not begin fading after the button was released.");
+            var fadeStartedAt = fadeStopwatch.Elapsed;
+            Assert.IsTrue(
+                fadeStartedAt >= TimeSpan.FromSeconds(1.4) && fadeStartedAt <= TimeSpan.FromSeconds(3.5),
+                $"Configured 2-second fade delay began after {fadeStartedAt.TotalSeconds:F1}s; expected 1.4-3.5s.");
+            var fadeCompleted = WaitHelper.WaitForStable(
+                () => WindowHelper.GetPixelColor(fadePoint.X, fadePoint.Y),
+                color => IsNear(color, fadeBase, 5),
+                7_000,
+                requiredConsecutiveMatches: 3,
+                pollIntervalMS: 50);
+            Assert.IsTrue(fadeCompleted.Succeeded, "Circle did not return to the desktop color after its configured fade duration.");
+            var observedFadeDuration = fadeStopwatch.Elapsed - fadeStartedAt;
+            Assert.IsTrue(
+                observedFadeDuration >= TimeSpan.FromSeconds(1.5) && observedFadeDuration <= TimeSpan.FromSeconds(6.5),
+                $"Configured 4-second fade completed {observedFadeDuration.TotalSeconds:F1}s after its first visible transition; expected 1.5-6.5s.");
 
-                var xy = Session.GetMousePosition();
-                Session.MoveMouseTo(xy.Item1, xy.Item2 - 100);
+            MouseHelper.RightDown();
+            var expectedRight = Blend(Color.Lime, fadeBase, 128);
+            AssertPixelNear(fadePoint.X, fadePoint.Y, expectedRight, 5, "semi-transparent right circle inside its 70px radius");
+            MouseHelper.RightUp();
+        });
+    }
 
-                Session.PerformMouseAction(MouseActionType.ScrollDown);
-                Session.PerformMouseAction(MouseActionType.ScrollDown);
-                Session.PerformMouseAction(MouseActionType.ScrollDown);
-                foundCustom.Find<ToggleSwitch>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseHighlighterToggle)).Toggle(true);
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    public void SpotlightModeUsesAlwaysColorAndRadius()
+    {
+        WindowHelper.MinimizeWindow(new IntPtr(Session.WindowHandle));
+        var (centerX, centerY) = WindowHelper.GetScreenCenter();
+        MouseHelper.MoveTo(centerX, centerY);
+        var inside = (X: centerX + 40, Y: centerY);
+        var outside = (X: centerX + 120, Y: centerY);
+        var insideBase = GetStablePixel(inside.X, inside.Y);
+        var outsideBase = GetStablePixel(outside.X, outside.Y);
+        var monitor = MonitorInfo.GetPrimary();
+        Assert.IsNotNull(monitor, "No primary monitor was reported.");
+        using var desktopBaseline = CaptureMonitor(monitor);
+        MouseHelper.MoveTo(centerX, centerY);
+        Activate();
 
-                // Change the shortcut key for MouseHighlighter
-                // [TestCase] Test the different settings and verify they apply - Change activation shortcut and test it
-                // [Test Case] Test the different settings and verify they apply - Left button highlight color
-                // [Test Case] Test the different settings and verify they apply - Right button highlight color
-                // [Test Case] Test the different settings and verify they apply - Radius
-                var activationShortcutButton = foundCustom.Find<Button>("Activation shortcut");
-                Assert.IsNotNull(activationShortcutButton);
+        AssertPixelNear(inside.X, inside.Y, insideBase, 5, "transparent Spotlight hole inside the configured radius");
+        AssertPixelNear(outside.X, outside.Y, Blend(Color.Red, outsideBase, 128), 5, "Spotlight tint outside the configured radius");
 
-                activationShortcutButton.Click();
-                Task.Delay(500).Wait();
-                var activationShortcutWindow = Session.Find<Window>("Activation shortcut");
-                Assert.IsNotNull(activationShortcutWindow);
+        MouseHelper.MoveBy(160, 80, steps: 20, delayMs: 20);
+        var moved = MouseHelper.GetMousePosition();
+        Assert.IsTrue(
+            Distance(moved.X, moved.Y, centerX, centerY) > 50,
+            $"Relative input did not move the cursor far enough: ({centerX},{centerY}) -> ({moved.X},{moved.Y}).");
 
-                // Invalid shortcut key
-                Session.SendKeySequence(Key.H);
+        var movedInside = (X: moved.X + 30, Y: moved.Y);
+        var movedOutside = (X: moved.X + 120, Y: moved.Y);
+        Assert.IsTrue(
+            movedInside.X >= monitor.Left && movedInside.X < monitor.Right &&
+            movedOutside.X >= monitor.Left && movedOutside.X < monitor.Right &&
+            moved.Y >= monitor.Top && moved.Y < monitor.Bottom,
+            $"Relative input ended too close to the primary monitor edge for Spotlight sampling: ({moved.X},{moved.Y}).");
+        var movedInsideBase = desktopBaseline.GetPixel(movedInside.X - monitor.Left, movedInside.Y - monitor.Top);
+        var movedOutsideBase = desktopBaseline.GetPixel(movedOutside.X - monitor.Left, movedOutside.Y - monitor.Top);
+        AssertPixelNear(movedInside.X, movedInside.Y, movedInsideBase, 5, "transparent Spotlight hole after cursor movement");
+        AssertPixelNear(movedOutside.X, movedOutside.Y, Blend(Color.Red, movedOutsideBase, 128), 5, "Spotlight tint after cursor movement");
+    }
 
-                // IOUtil.SimulateKeyPress(0x41);
-                var invalidShortcutText = activationShortcutWindow.Find<TextBlock>("Invalid shortcut");
-                Assert.IsNotNull(invalidShortcutText);
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    public void RippleQuickClickUsesSizeIntensityAndDuration()
+    {
+        WindowHelper.MinimizeWindow(new IntPtr(Session.WindowHandle));
+        var (centerX, centerY) = WindowHelper.GetScreenCenter();
+        var nearPoint = (X: centerX + 10, Y: centerY);
+        var farPoint = (X: centerX + 100, Y: centerY);
+        const double rendererRadiusScale = 1.4;
+        const int minimumChangedAnnulusPixels = 12;
+        var defaultMaximumRadius = (int)Math.Ceiling(60 * rendererRadiusScale);
+        var configuredMaximumRadius = (int)Math.Ceiling(120 * rendererRadiusScale);
+        var captureRadius = configuredMaximumRadius + 10;
+        MouseHelper.MoveTo(centerX - 250, centerY - 200);
+        var nearBase = GetStablePixel(nearPoint.X, nearPoint.Y);
+        var farBase = GetStablePixel(farPoint.X, farPoint.Y);
+        using var outerBaseline = CaptureSquare(centerX, centerY, captureRadius);
+        MouseHelper.MoveTo(centerX, centerY);
+        Activate();
 
-                // IOUtil.SimulateShortcut(0x5B, 0x10, 0x45);
-                Session.SendKeys(Key.Win, Key.Shift, Key.O);
-
-                // Assert.IsNull(activationShortcutWindow.Find<TextBlock>("Invalid shortcut"));
-                var saveButton = activationShortcutWindow.Find<Button>("Save");
-                Assert.IsNotNull(saveButton);
-                saveButton.Click(false, 500, 1000);
-
-                SetMouseHighlighterAppearanceBehavior(ref foundCustom, ref settings);
-
-                var xy0 = Session.GetMousePosition();
-                Session.MoveMouseTo(xy0.Item1 - 100, xy0.Item2);
-                Session.PerformMouseAction(MouseActionType.LeftClick);
-
-                // Check the mouse highlighter is enabled
-                Session.SendKeys(Key.Win, Key.Shift, Key.O);
-
-                Task.Delay(1000).Wait();
-
-                VerifyMouseHighlighterAppears(ref settings, "leftClick");
-                VerifyMouseHighlighterAppears(ref settings, "rightClick");
-            }
-            else
-            {
-                Assert.Fail("Mouse Highlighter Custom not found.");
-            }
-
-            Task.Delay(500).Wait();
-        }
-
-        private void VerifyMouseHighlighterDrag(ref MouseHighlighterSettings settings, string action = "leftClick")
+        var expectedHighIntensityGlow = Blend(Color.Magenta, nearBase, 95);
+        var observedNearGlow = false;
+        var observedOuterRipple = false;
+        var maximumChangedOuterSamples = 0;
+        for (var attempt = 1; attempt <= 3 && !observedOuterRipple; attempt++)
         {
-            Task.Delay(500).Wait();
-            string expectedColor = string.Empty;
-            if (action == "leftClick")
+            MouseHelper.MoveTo(centerX, centerY);
+            MouseHelper.LeftClick();
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            MouseHelper.MoveTo(centerX + 250, centerY + 200);
+            var attemptObservedNearGlow = WaitHelper.WaitForStable(
+                () => WindowHelper.GetPixelColor(nearPoint.X, nearPoint.Y),
+                color => IsNear(color, expectedHighIntensityGlow, 20),
+                750,
+                requiredConsecutiveMatches: 1,
+                pollIntervalMS: 10).Succeeded;
+            observedNearGlow |= attemptObservedNearGlow;
+
+            if (attemptObservedNearGlow)
             {
-                IOUtil.SimulateMouseDown(true);
-                expectedColor = settings.PrimaryButtonHighlightColor.Substring(2);
-            }
-            else if (action == "rightClick")
-            {
-                IOUtil.SimulateMouseDown(false);
-                expectedColor = settings.SecondaryButtonHighlightColor.Substring(2);
-            }
-            else
-            {
-                Assert.Fail("Invalid action specified.");
-            }
-
-            expectedColor = "#" + expectedColor;
-            Task.Delay(100).Wait();
-            var location = Session.GetMousePosition();
-            int radius = int.Parse(settings.Radius, CultureInfo.InvariantCulture);
-            var colorLeftClick = this.GetPixelColorString(location.Item1, location.Item2);
-            Assert.AreEqual(expectedColor, colorLeftClick);
-
-            var colorLeftClick2 = this.GetPixelColorString(location.Item1 + radius - 1, location.Item2);
-
-            Assert.AreEqual(expectedColor, colorLeftClick2);
-
-            var colorBackground = this.GetPixelColorString(location.Item1 + radius + 50, location.Item2 + radius + 50);
-            Assert.AreNotEqual(expectedColor, colorBackground);
-
-            // Drag the mouse
-            // Session.MoveMouseTo(location.Item1 - 400, location.Item2);
-            for (int i = 0; i < 500; i++)
-            {
-                IOUtil.MoveMouseBy(-1, 0);
-                Task.Delay(10).Wait();
-            }
-
-            Task.Delay(2000).Wait();
-
-            location = Session.GetMousePosition();
-            colorLeftClick = this.GetPixelColorString(location.Item1, location.Item2);
-            Assert.AreEqual(expectedColor, colorLeftClick);
-
-            colorLeftClick2 = this.GetPixelColorString(location.Item1 + radius - 1, location.Item2);
-
-            Assert.AreEqual(expectedColor, colorLeftClick2);
-
-            colorBackground = this.GetPixelColorString(location.Item1 + radius + 50, location.Item2 + radius + 50);
-            Assert.AreNotEqual(expectedColor, colorBackground);
-
-            if (action == "leftClick")
-            {
-                IOUtil.SimulateMouseUp(true);
-            }
-            else if (action == "rightClick")
-            {
-                IOUtil.SimulateMouseUp(false);
-            }
-
-            int duration = int.Parse(settings.FadeDuration, CultureInfo.InvariantCulture);
-            Task.Delay(duration + 100).Wait();
-            colorLeftClick = this.GetPixelColorString(location.Item1, location.Item2);
-            Assert.AreNotEqual("#" + settings.PrimaryButtonHighlightColor, colorLeftClick);
-        }
-
-        private void VerifyMouseHighlighterNotAppears(ref MouseHighlighterSettings settings, string action = "leftClick")
-        {
-            Task.Delay(500).Wait();
-            string expectedColor = string.Empty;
-            if (action == "leftClick")
-            {
-                // MouseSimulator.LeftDown();
-                Session.PerformMouseAction(MouseActionType.LeftDown);
-                expectedColor = settings.PrimaryButtonHighlightColor.Substring(2);
-            }
-            else if (action == "rightClick")
-            {
-                // MouseSimulator.RightDown();
-                Session.PerformMouseAction(MouseActionType.RightDown);
-                expectedColor = settings.SecondaryButtonHighlightColor.Substring(2);
-            }
-            else
-            {
-                Assert.Fail("Invalid action specified.");
-            }
-
-            expectedColor = "#" + expectedColor;
-            var location = Session.GetMousePosition();
-            int radius = int.Parse(settings.Radius, CultureInfo.InvariantCulture);
-            var colorLeftClick = this.GetPixelColorString(location.Item1, location.Item2);
-            Assert.AreNotEqual(expectedColor, colorLeftClick);
-            var colorLeftClick2 = this.GetPixelColorString(location.Item1 + radius - 1, location.Item2);
-            Assert.AreNotEqual(expectedColor, colorLeftClick2);
-            if (action == "leftClick")
-            {
-                Session.PerformMouseAction(MouseActionType.LeftUp);
-            }
-            else if (action == "rightClick")
-            {
-                Session.PerformMouseAction(MouseActionType.RightUp);
-            }
-        }
-
-        private void VerifyMouseHighlighterAppears(ref MouseHighlighterSettings settings, string action = "leftClick")
-        {
-            Task.Delay(500).Wait();
-            string expectedColor = string.Empty;
-            if (action == "leftClick")
-            {
-                // MouseSimulator.LeftDown();
-                Session.PerformMouseAction(MouseActionType.LeftDown);
-                expectedColor = settings.PrimaryButtonHighlightColor.Substring(2);
-            }
-            else if (action == "rightClick")
-            {
-                // MouseSimulator.RightDown();
-                Session.PerformMouseAction(MouseActionType.RightDown);
-                expectedColor = settings.SecondaryButtonHighlightColor.Substring(2);
-            }
-            else
-            {
-                Assert.Fail("Invalid action specified.");
-            }
-
-            expectedColor = "#" + expectedColor;
-
-            var location = Session.GetMousePosition();
-            int radius = int.Parse(settings.Radius, CultureInfo.InvariantCulture);
-            var colorLeftClick = this.GetPixelColorString(location.Item1, location.Item2);
-            Assert.AreEqual(expectedColor, colorLeftClick);
-
-            var colorLeftClick2 = this.GetPixelColorString(location.Item1 + radius - 1, location.Item2);
-
-            Assert.AreEqual(expectedColor, colorLeftClick2);
-            Task.Delay(500).Wait();
-
-            var colorBackground = this.GetPixelColorString(location.Item1 + radius + 50, location.Item2 + radius + 50);
-            Assert.AreNotEqual(expectedColor, colorBackground);
-            if (action == "leftClick")
-            {
-                // MouseSimulator.LeftUp();
-                Session.PerformMouseAction(MouseActionType.LeftUp);
-            }
-            else if (action == "rightClick")
-            {
-                // MouseSimulator.RightUp();
-                Session.PerformMouseAction(MouseActionType.RightUp);
-            }
-
-            int duration = int.Parse(settings.FadeDuration, CultureInfo.InvariantCulture);
-            Task.Delay(duration + 100).Wait();
-            colorLeftClick = this.GetPixelColorString(location.Item1, location.Item2);
-            Assert.AreNotEqual("#" + settings.PrimaryButtonHighlightColor, colorLeftClick);
-        }
-
-        private void SetColor(ref Custom foundCustom, string colorName = "Primary button highlight color", string colorValue = "000000", string opacity = "0")
-        {
-            Assert.IsNotNull(foundCustom);
-            var groupAppearanceBehavior = foundCustom.Find<Group>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseHighlighterAppearanceBehavior));
-            if (groupAppearanceBehavior != null)
-            {
-                if (foundCustom.FindAll<TextBox>("Fade duration (ms) Minimum0").Count == 0)
+                if (stopwatch.ElapsedMilliseconds < 900)
                 {
-                    groupAppearanceBehavior.Click();
+                    Thread.Sleep(900 - (int)stopwatch.ElapsedMilliseconds);
                 }
 
-                // Set primary button highlight color
-                var primaryButtonHighlightColor = foundCustom.Find<Group>(colorName);
-                Assert.IsNotNull(primaryButtonHighlightColor);
-
-                var button = primaryButtonHighlightColor.Find<Button>(By.XPath(".//Button"));
-                Assert.IsNotNull(button);
-                button.Click(false, 500, 700);
-
-                var popupWindow = Session.Find<Window>("Popup");
-                Assert.IsNotNull(popupWindow);
-                var colorModelComboBox = this.Find<ComboBox>("Color model");
-                Assert.IsNotNull(colorModelComboBox);
-                colorModelComboBox.Click(false, 500, 700);
-                var selectedItem = colorModelComboBox.Find<NavigationViewItem>("RGB");
-                selectedItem.Click();
-                var rgbHexEdit = this.Find<TextBox>("RGB hex");
-                Assert.IsNotNull(rgbHexEdit);
-                Task.Delay(500).Wait();
-                rgbHexEdit.SetText(colorValue);
-                int retry = 5;
-                while (retry > 0)
-                {
-                    Task.Delay(500).Wait();
-                    rgbHexEdit.SetText(colorValue);
-                    Task.Delay(500).Wait();
-                    string rgbHex = rgbHexEdit.Text;
-                    bool isValid = rgbHex.StartsWith('#') && rgbHex.Length == 9 && rgbHex.Substring(1) == colorValue;
-                    Task.Delay(500).Wait();
-                    if (isValid)
+                var outerRipple = WaitHelper.WaitForStable(
+                    () =>
                     {
-                        break;
-                    }
+                        using var current = CaptureSquare(centerX, centerY, captureRadius);
+                        return CountRipplePixels(
+                            outerBaseline,
+                            current,
+                            minimumRadius: defaultMaximumRadius + 4,
+                            maximumRadius: configuredMaximumRadius + 4);
+                    },
+                    changedPixels =>
+                    {
+                        maximumChangedOuterSamples = Math.Max(maximumChangedOuterSamples, changedPixels);
+                        return changedPixels >= minimumChangedAnnulusPixels;
+                    },
+                    900,
+                    requiredConsecutiveMatches: 1,
+                    pollIntervalMS: 20);
+                observedOuterRipple = outerRipple.Succeeded;
+            }
 
-                    retry--;
-                }
-
-                Task.Delay(500).Wait();
-                button.Click();
+            if (!observedOuterRipple && attempt < 3)
+            {
+                MouseUtilsTestHelper.Step(
+                    this,
+                    $"Ripple click attempt {attempt}/3 did not expose the complete configured effect; retrying after it clears");
+                Assert.IsTrue(
+                    WaitForRippleToClear(nearPoint, farPoint, nearBase, farBase, 3_000),
+                    "Ripple did not clear before retrying the complete click effect.");
             }
         }
 
-        private void SetMouseHighlighterAppearanceBehavior(ref Custom foundCustom, ref MouseHighlighterSettings settings)
+        Assert.IsTrue(observedNearGlow, "The configured high-intensity Ripple glow did not render near the click point.");
+        string rippleMessage =
+            $"The configured 120px, 1.8-second Ripple was absent outside the default maximum radius after 900ms on three complete attempts; " +
+            $"annulus={defaultMaximumRadius + 4}-{configuredMaximumRadius + 4}px, maximum changed pixels={maximumChangedOuterSamples}.";
+        Assert.IsTrue(observedOuterRipple, rippleMessage);
+        Assert.IsTrue(
+            WaitForRippleToClear(nearPoint, farPoint, nearBase, farBase, 2_000),
+            "Ripple remained after its configured 1.8-second duration.");
+    }
+
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    public void RippleHeldIndicatorFollowsDragWhenEnabled()
+    {
+        AssertRippleDragTrail(expectedToFollow: true);
+    }
+
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    public void RippleHeldIndicatorStaysAtPressWhenDisabled()
+    {
+        AssertRippleDragTrail(expectedToFollow: false);
+    }
+
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    public void RippleRightReleasePulseIsDrawn()
+    {
+        WindowHelper.MinimizeWindow(new IntPtr(Session.WindowHandle));
+        var (centerX, centerY) = WindowHelper.GetScreenCenter();
+        MouseHelper.MoveTo(centerX, centerY);
+        Activate();
+
+        MouseHelper.RightDown();
+        Thread.Sleep(350);
+        const int captureRadius = 55;
+        using var heldFrame = CaptureSquare(centerX, centerY, captureRadius);
+        MouseHelper.RightUp();
+        MouseHelper.MoveTo(centerX + 250, centerY + 200);
+        var releasePulse = WaitHelper.WaitForStable(
+            () =>
+            {
+                using var current = CaptureSquare(centerX, centerY, captureRadius);
+                return CountAxisPixelsTowardColor(heldFrame, current, Color.Yellow, minimumRadius: 18, maximumRadius: 50);
+            },
+            changedPixels => changedPixels >= 20,
+            1_500,
+            pollIntervalMS: 20);
+        Assert.IsTrue(
+            releasePulse.Succeeded,
+            $"Right-button release did not draw the configured yellow crosshair lines; maximum qualifying axis pixels={releasePulse.LastObservation}.");
+    }
+
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    public void AutoActivateStartsVisible()
+    {
+        Assert.IsTrue(
+            WaitHelper.WaitForStable(
+                () => WindowControl.IsAnyWindowOfClassVisible(WindowClass),
+                visible => visible,
+                10_000,
+                requiredConsecutiveMatches: 3).Succeeded,
+            "Mouse Highlighter did not start visible when auto-activate was enabled.");
+    }
+
+    private static HighlighterConfiguration RippleConfiguration(bool showDragTrail = true, bool showReleasePulse = true) => new(
+        LeftColor: "#FFFF00FF",
+        RightColor: "#FFFFFF00",
+        AlwaysColor: "#00000000",
+        RippleMode: true,
+        RippleSize: 120,
+        RippleIntensity: 1.35,
+        RippleDurationMs: 1_800,
+        RippleShowDragTrail: showDragTrail,
+        RippleShowReleasePulse: showReleasePulse);
+
+    private static string CreateSettings(HighlighterConfiguration configuration) => $$"""
         {
-            Assert.IsNotNull(foundCustom);
-            var groupAppearanceBehavior = foundCustom.Find<Group>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseHighlighterAppearanceBehavior));
-            if (groupAppearanceBehavior != null)
-            {
-                // groupAppearanceBehavior.Click();
-                if (foundCustom.FindAll<TextBox>(settings.GetElementName(MouseHighlighterSettings.SettingsUIElements.FadeDurationEdit)).Count == 0)
-                {
-                    groupAppearanceBehavior.Click();
-                }
+          "name": "MouseHighlighter",
+          "version": "1.2",
+          "properties": {
+            "activation_shortcut": { "win": true, "ctrl": false, "alt": false, "shift": true, "code": {{configuration.ShortcutCode}}, "key": "" },
+            "left_button_click_color": { "value": "{{configuration.LeftColor}}" },
+            "right_button_click_color": { "value": "{{configuration.RightColor}}" },
+            "always_color": { "value": "{{configuration.AlwaysColor}}" },
+            "highlight_radius": { "value": {{configuration.Radius}} },
+            "highlight_fade_delay_ms": { "value": {{configuration.FadeDelayMs}} },
+            "highlight_fade_duration_ms": { "value": {{configuration.FadeDurationMs}} },
+            "auto_activate": { "value": {{configuration.AutoActivate.ToString().ToLowerInvariant()}} },
+            "spotlight_mode": { "value": {{configuration.SpotlightMode.ToString().ToLowerInvariant()}} },
+            "ripple_mode": { "value": {{configuration.RippleMode.ToString().ToLowerInvariant()}} },
+            "ripple_size": { "value": {{configuration.RippleSize}} },
+            "ripple_intensity": { "value": {{configuration.RippleIntensity.ToString(System.Globalization.CultureInfo.InvariantCulture)}} },
+            "ripple_duration_ms": { "value": {{configuration.RippleDurationMs}} },
+            "ripple_show_drag_trail": { "value": {{configuration.RippleShowDragTrail.ToString().ToLowerInvariant()}} },
+            "ripple_show_release_pulse": { "value": {{configuration.RippleShowReleasePulse.ToString().ToLowerInvariant()}} }
+          }
+        }
+        """;
 
-                // Set primary button highlight color
-                SetColor(ref foundCustom, settings.GetElementName(MouseHighlighterSettings.SettingsUIElements.PrimaryButtonHighlightColorGroup), settings.PrimaryButtonHighlightColor);
+    private static void Activate()
+    {
+        Assert.IsTrue(
+            NamedEventHelper.WaitAndSignal(NamedEventHelper.MouseHighlighterToggle),
+            "Mouse Highlighter did not create or respond to its trigger event.");
+        Assert.IsTrue(
+            WaitHelper.WaitForStable(
+                () => WindowControl.IsAnyWindowOfClassVisible(WindowClass),
+                visible => visible,
+                5_000,
+                requiredConsecutiveMatches: 2).Succeeded,
+            "Mouse Highlighter window did not become visible.");
+    }
 
-                // Set secondary button highlight color
-                SetColor(ref foundCustom, settings.GetElementName(MouseHighlighterSettings.SettingsUIElements.SecondaryButtonHighlightColorGroup), settings.SecondaryButtonHighlightColor);
+    private void AssertRippleDragTrail(bool expectedToFollow)
+    {
+        WindowHelper.MinimizeWindow(new IntPtr(Session.WindowHandle));
+        var (centerX, centerY) = WindowHelper.GetScreenCenter();
+        MouseHelper.MoveTo(centerX, centerY);
+        Activate();
 
-                // Set the duration to duration ms
-                var fadeDurationEdit = foundCustom.Find<TextBox>(settings.GetElementName(MouseHighlighterSettings.SettingsUIElements.FadeDurationEdit));
-                Assert.IsNotNull(fadeDurationEdit);
-                fadeDurationEdit.SetText(settings.FadeDuration);
-                Assert.AreEqual(settings.FadeDuration, fadeDurationEdit.Text);
-
-                // Set Fade delay(ms)
-                var fadeDelayEdit = foundCustom.Find<TextBox>(settings.GetElementName(MouseHighlighterSettings.SettingsUIElements.FadeDelayEdit));
-                Assert.IsNotNull(fadeDelayEdit);
-                fadeDelayEdit.SetText(settings.FadeDelay);
-                Assert.AreEqual(settings.FadeDelay, fadeDelayEdit.Text);
-
-                // Set the fade radius (px)
-                var fadeRadiusEdit = foundCustom.Find<TextBox>(settings.GetElementName(MouseHighlighterSettings.SettingsUIElements.RadiusEdit));
-                Assert.IsNotNull(fadeRadiusEdit);
-                fadeRadiusEdit.SetText(settings.Radius);
-                Assert.AreEqual(settings.Radius, fadeRadiusEdit.Text);
-
-                // Set always highlight color
-                SetColor(ref foundCustom, settings.GetElementName(MouseHighlighterSettings.SettingsUIElements.AlwaysHighlightColorGroup), settings.AlwaysHighlightColor);
-            }
-            else
-            {
-                Assert.Fail("MouseHighlighter Appearance & behavior group not found.");
-            }
+        MouseHelper.LeftDown();
+        Thread.Sleep(350);
+        AssertRippleRingNear(centerX, centerY, "held Ripple indicator did not appear at the press point");
+        MouseHelper.MoveBy(180, 80, steps: 20, delayMs: 20);
+        var moved = MouseHelper.GetMousePosition();
+        if (expectedToFollow)
+        {
+            AssertRippleRingNear(moved.X, moved.Y, "held Ripple indicator did not follow the drag");
+        }
+        else
+        {
+            AssertRippleRingNear(centerX, centerY, "held Ripple indicator moved despite drag trail being disabled");
         }
 
-        private void LaunchFromSetting(bool showWarning = false, bool launchAsAdmin = false)
-        {
-            this.Session.SetMainWindowSize(WindowSize.Large);
+        MouseHelper.LeftUp();
+    }
 
-            // Goto Mouse utilities setting page
-            if (this.FindAll(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseUtilitiesNavItem)).Count == 0)
+    private static void AssertRippleRingNear(int centerX, int centerY, string message)
+    {
+        // The configured 120px ripple renders its held magenta ring across radii 42-69; requiring
+        // magenta to dominate green by 30 rejects neutral desktop pixels without demanding exact alpha.
+        const int heldRingMinimumRadius = 42;
+        const int heldRingRadiusCount = 28;
+        const int magentaChannelDominance = 30;
+        Assert.IsTrue(
+            WaitHelper.WaitForStable(
+                () => Enumerable.Range(heldRingMinimumRadius, heldRingRadiusCount)
+                    .SelectMany(radius => new[]
+                    {
+                        WindowHelper.GetPixelColor(centerX + radius, centerY),
+                        WindowHelper.GetPixelColor(centerX - radius, centerY),
+                        WindowHelper.GetPixelColor(centerX, centerY + radius),
+                        WindowHelper.GetPixelColor(centerX, centerY - radius),
+                    })
+                    .Count(color => color.R > color.G + magentaChannelDominance && color.B > color.G + magentaChannelDominance),
+                count => count >= 2,
+                1_500,
+                requiredConsecutiveMatches: 1,
+                pollIntervalMS: 30).Succeeded,
+            message);
+    }
+
+    private static void AssertColorNearPoint(int centerX, int centerY, Color expected, int searchRadius, string message)
+    {
+        Assert.IsTrue(
+            WaitHelper.WaitForStable(
+                () => Enumerable.Range(-searchRadius, (searchRadius * 2) + 1)
+                    .Where(offset => offset % 5 == 0)
+                    .SelectMany(offset => new[]
+                    {
+                        WindowHelper.GetPixelColor(centerX + offset, centerY),
+                        WindowHelper.GetPixelColor(centerX, centerY + offset),
+                    })
+                    .Any(color => IsNear(color, expected, 5)),
+                found => found,
+                2_000,
+                requiredConsecutiveMatches: 1,
+                pollIntervalMS: 50).Succeeded,
+            message);
+    }
+
+    private static bool WaitForRippleToClear(
+        (int X, int Y) nearPoint,
+        (int X, int Y) farPoint,
+        Color nearBase,
+        Color farBase,
+        int timeoutMs) =>
+        WaitHelper.WaitForStable(
+            () => new
             {
-                // Expand Input / Output list-group if needed
-                this.Find(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.InputOutputNavItem)).Click();
-            }
+                Near = WindowHelper.GetPixelColor(nearPoint.X, nearPoint.Y),
+                Far = WindowHelper.GetPixelColor(farPoint.X, farPoint.Y),
+            },
+            sample => sample is not null && IsNear(sample.Near, nearBase, 5) && IsNear(sample.Far, farBase, 5),
+            timeoutMs,
+            requiredConsecutiveMatches: 5,
+            pollIntervalMS: 50).Succeeded;
 
-            this.Find(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseUtilitiesNavItem)).Click();
+    private static Bitmap CaptureSquare(int centerX, int centerY, int radius)
+    {
+        var bitmap = new Bitmap((radius * 2) + 1, (radius * 2) + 1);
+        try
+        {
+            using var graphics = Graphics.FromImage(bitmap);
+            graphics.CopyFromScreen(centerX - radius, centerY - radius, 0, 0, bitmap.Size);
+            return bitmap;
+        }
+        catch
+        {
+            bitmap.Dispose();
+            throw;
         }
     }
+
+    private static Bitmap CaptureMonitor(MonitorInfo.Monitor monitor)
+    {
+        var bitmap = new Bitmap(monitor.Width, monitor.Height);
+        try
+        {
+            using var graphics = Graphics.FromImage(bitmap);
+            graphics.CopyFromScreen(monitor.Left, monitor.Top, 0, 0, bitmap.Size);
+            return bitmap;
+        }
+        catch
+        {
+            bitmap.Dispose();
+            throw;
+        }
+    }
+
+    private static int CountRipplePixels(Bitmap baseline, Bitmap current, int minimumRadius, int maximumRadius)
+    {
+        const int minimumColorDistanceImprovement = 6;
+        var center = baseline.Width / 2;
+        var minimumSquared = minimumRadius * minimumRadius;
+        var maximumSquared = maximumRadius * maximumRadius;
+        var count = 0;
+        for (var y = 0; y < baseline.Height; y++)
+        {
+            var deltaY = y - center;
+            for (var x = 0; x < baseline.Width; x++)
+            {
+                var deltaX = x - center;
+                var distanceSquared = (deltaX * deltaX) + (deltaY * deltaY);
+                if (distanceSquared < minimumSquared || distanceSquared > maximumSquared)
+                {
+                    continue;
+                }
+
+                var before = baseline.GetPixel(x, y);
+                var after = current.GetPixel(x, y);
+                if (ColorDistance(after, Color.Magenta) <= ColorDistance(before, Color.Magenta) - minimumColorDistanceImprovement)
+                {
+                    count++;
+                }
+            }
+        }
+
+        return count;
+    }
+
+    private static int CountAxisPixelsTowardColor(Bitmap baseline, Bitmap current, Color target, int minimumRadius, int maximumRadius)
+    {
+        var center = baseline.Width / 2;
+        var count = 0;
+        for (var radius = minimumRadius; radius <= maximumRadius; radius++)
+        {
+            for (var bandOffset = -2; bandOffset <= 2; bandOffset++)
+            {
+                var points = new[]
+                {
+                    (X: center + radius, Y: center + bandOffset),
+                    (X: center - radius, Y: center + bandOffset),
+                    (X: center + bandOffset, Y: center + radius),
+                    (X: center + bandOffset, Y: center - radius),
+                };
+                foreach (var point in points)
+                {
+                    var beforeDistance = ColorDistance(baseline.GetPixel(point.X, point.Y), target);
+                    var afterDistance = ColorDistance(current.GetPixel(point.X, point.Y), target);
+                    if (afterDistance <= 60 && afterDistance <= beforeDistance - 20)
+                    {
+                        count++;
+                    }
+                }
+            }
+        }
+
+        return count;
+    }
+
+    private static double ColorDistance(Color first, Color second)
+    {
+        var red = first.R - second.R;
+        var green = first.G - second.G;
+        var blue = first.B - second.B;
+        return Math.Sqrt((red * red) + (green * green) + (blue * blue));
+    }
+
+    private sealed record HighlighterConfiguration(
+        int ShortcutCode = (int)Key.H,
+        string LeftColor = "#FFFF0000",
+        string RightColor = "#FF00FF00",
+        string AlwaysColor = "#00000000",
+        int Radius = 50,
+        int FadeDelayMs = 100,
+        int FadeDurationMs = 300,
+        bool AutoActivate = false,
+        bool SpotlightMode = false,
+        bool RippleMode = false,
+        int RippleSize = 60,
+        double RippleIntensity = 0.7,
+        int RippleDurationMs = 480,
+        bool RippleShowDragTrail = true,
+        bool RippleShowReleasePulse = true);
 }

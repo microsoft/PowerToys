@@ -1,79 +1,45 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.Threading.Tasks;
+namespace Microsoft.PowerToys.UITest;
 
-namespace Microsoft.PowerToys.UITest
+/// <summary>Edit / TextBox control. Drives via <c>winapp ui set-value</c> and <c>get-value</c>.</summary>
+public class TextBox : Element
 {
-    /// <summary>
-    /// Represents a TextBox in the UI test environment.
-    /// TextBox represents a control that can be used to display and edit plain text (single or multi-line).
-    /// </summary>
-    public class TextBox : Element
+    public TextBox()
     {
-        private static readonly string ExpectedControlType = "ControlType.Edit";
+        TargetControlType = "Edit";
+    }
 
-        /// <summary>
-        /// Initializes a new instance of the <see cref="TextBox"/> class.
-        /// </summary>
-        public TextBox()
+    /// <summary>Set the textbox content via winappcli's <c>set-value</c> (UIA ValuePattern).</summary>
+    public TextBox SetText(string value)
+    {
+        WinappCli.InvokeAssertSuccess(BuildSetValueArguments(value));
+        return this;
+    }
+
+    /// <summary>Current text content via <c>winapp ui get-value</c>.</summary>
+    public string Value
+    {
+        get
         {
-            this.TargetControlType = TextBox.ExpectedControlType;
-        }
-
-        /// <summary>
-        /// Sets the text of the textbox.
-        /// </summary>
-        /// <param name="value">The text to set.</param>
-        /// <param name="clearText">A value indicating whether to clear the text before setting it. Default value is true</param>
-        /// <param name="charDelayMS">Delay in milliseconds between each character. Default is 0 (no delay).</param>
-        /// <returns>The current TextBox instance.</returns>
-        public TextBox SetText(string value, bool clearText = true, int charDelayMS = 0)
-        {
-            if (clearText)
+            EnsureBound();
+            var r = WinappCli.Invoke("ui", "get-value", Selector, Owner!.TargetFlag, Owner!.TargetValue, "--json");
+            if (!r.Success)
             {
-                PerformAction((actions, windowElement) =>
-                {
-                    // select all text and delete it
-                    windowElement.SendKeys(OpenQA.Selenium.Keys.Control + "a");
-                    windowElement.SendKeys(OpenQA.Selenium.Keys.Delete);
-                });
-                Task.Delay(500).Wait();
+                return string.Empty;
             }
 
-            // TODO: CmdPal bug – when inputting text, characters are swallowed too quickly.
-            // This should be fixed within CmdPal itself.
-            // Temporary workaround: introduce a delay between character inputs to avoid the issue
-            if (charDelayMS > 0 || EnvironmentConfig.IsInPipeline)
+            try
             {
-                // Send text character by character with delay (if specified or in pipeline)
-                PerformAction((actions, windowElement) =>
-                {
-                    foreach (char c in value)
-                    {
-                        windowElement.SendKeys(c.ToString());
-                        if (charDelayMS > 0)
-                        {
-                            Task.Delay(charDelayMS).Wait();
-                        }
-                        else if (EnvironmentConfig.IsInPipeline)
-                        {
-                            Task.Delay(50).Wait();
-                        }
-                    }
-                });
+                using var doc = System.Text.Json.JsonDocument.Parse(r.StdOut);
+                return doc.RootElement.TryGetProperty("text", out var t) ? (t.GetString() ?? string.Empty) : string.Empty;
             }
-            else
+            catch
             {
-                // No character delay - send all text at once (original behavior)
-                PerformAction((actions, windowElement) =>
-                {
-                    windowElement.SendKeys(value);
-                });
+                return string.Empty;
             }
-
-            return this;
         }
     }
 }

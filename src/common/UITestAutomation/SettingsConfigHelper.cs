@@ -1,173 +1,293 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
-using System.IO;
-using System.Linq;
 using System.Text.Json;
-using Microsoft.PowerToys.Settings.UI.Library;
-using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
-using Microsoft.PowerToys.Settings.UI.Library.Utilities;
+using System.Text.Json.Nodes;
 
-namespace Microsoft.PowerToys.UITest
+namespace Microsoft.PowerToys.UITest;
+
+/// <summary>
+/// Lightweight helpers for preparing PowerToys settings JSON before a test launches a module.
+/// Reads/writes the JSON files directly with System.Text.Json so the harness keeps zero product
+/// dependencies — unlike the legacy helper, which referenced <c>Settings.UI.Library</c>.
+/// </summary>
+public static class SettingsConfigHelper
 {
+    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+    private static readonly string[] KnownModuleNames =
+    [
+        "AdvancedPaste",
+        "AlwaysOnTop",
+        "Awake",
+        "CmdNotFound",
+        "CmdPal",
+        "ColorPicker",
+        "CropAndLock",
+        "CursorWrap",
+        "EnvironmentVariables",
+        "FancyZones",
+        "File Explorer Preview",
+        "File Locksmith",
+        "FindMyMouse",
+        "GrabAndMove",
+        "Hosts",
+        "Image Resizer",
+        "Keyboard Manager",
+        "LightSwitch",
+        "Measure Tool",
+        "MouseHighlighter",
+        "MouseJump",
+        "MousePointerCrosshairs",
+        "MouseWithoutBorders",
+        "NewPlus",
+        "Peek",
+        "PowerDisplay",
+        "PowerRename",
+        "PowerToys Run",
+        "QuickAccent",
+        "RegistryPreview",
+        "Shortcut Guide",
+        "TextExtractor",
+        "Workspaces",
+        "ZoomIt",
+    ];
+
+    /// <summary>Root of the per-user PowerToys settings: <c>%LocalAppData%\Microsoft\PowerToys</c>.</summary>
+    public static string PowerToysSettingsRoot => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Microsoft",
+        "PowerToys");
+
+    private static string GlobalSettingsPath => Path.Combine(PowerToysSettingsRoot, "settings.json");
+
     /// <summary>
-    /// Helper class for configuring PowerToys settings for UI tests.
+    /// Snapshot a module's <c>settings.json</c> and restore its exact bytes on disposal, deleting the
+    /// file instead when the test created it. Use before a suite mutates persistent profile settings.
     /// </summary>
-    public class SettingsConfigHelper
+    public static IDisposable PreserveModuleSettings(string moduleName)
     {
-        private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
-        private static readonly SettingsUtils SettingsUtils = SettingsUtils.Default;
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleName);
+        return PreserveFile(Path.Combine(PowerToysSettingsRoot, moduleName, "settings.json"));
+    }
 
-        /// <summary>
-        /// Configures global PowerToys settings to enable only specified modules and disable all others.
-        /// </summary>
-        /// <param name="modulesToEnable">Array of module names to enable (e.g., "Peek", "FancyZones"). All other modules will be disabled. If null or empty, all modules will be disabled.</param>
-        /// <exception cref="InvalidOperationException">Thrown when settings file operations fail.</exception>
-        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "This is test code and will not be trimmed")]
-        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "This is test code and will not be AOT compiled")]
-        public static void ConfigureGlobalModuleSettings(params string[]? modulesToEnable)
+    /// <summary>Snapshot an arbitrary file and restore its exact bytes or prior absence on disposal.</summary>
+    public static IDisposable PreserveFile(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return new FileSnapshot(path);
+    }
+
+    internal static IDisposable PreserveFirstRunSettings() => PreserveFirstRunSettings(PowerToysSettingsRoot);
+
+    internal static IDisposable PreserveFirstRunSettings(string settingsRoot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(settingsRoot);
+
+        var globalSettings = PreserveFile(Path.Combine(settingsRoot, "settings.json"));
+        try
         {
-            modulesToEnable ??= Array.Empty<string>();
+            var oobeSettings = PreserveFile(Path.Combine(settingsRoot, "oobe_settings.json"));
+            return new CompositeSnapshot(globalSettings, oobeSettings);
+        }
+        catch
+        {
+            globalSettings.Dispose();
+            throw;
+        }
+    }
 
-            try
+    /// <summary>
+    /// Enable exactly the named modules in the global <c>settings.json</c> and disable every other
+    /// known or already-listed module. Module names are the keys under <c>"enabled"</c>
+    /// (e.g. "FancyZones", "ColorPicker", "Peek"). Creates the file and keys when missing.
+    /// </summary>
+    public static void ConfigureGlobalModuleSettings(params string[]? modulesToEnable)
+    {
+        modulesToEnable ??= Array.Empty<string>();
+        Directory.CreateDirectory(PowerToysSettingsRoot);
+
+        var root = File.Exists(GlobalSettingsPath)
+            ? (JsonNode.Parse(File.ReadAllText(GlobalSettingsPath)) as JsonObject) ?? new JsonObject()
+            : new JsonObject();
+
+        ConfigureGlobalModuleSettings(root, modulesToEnable);
+        File.WriteAllText(GlobalSettingsPath, root.ToJsonString(Indented));
+    }
+
+    internal static void ConfigureGlobalModuleSettings(JsonObject root, params string[] modulesToEnable)
+    {
+        if (root["enabled"] is not JsonObject enabled)
+        {
+            enabled = new JsonObject();
+            root["enabled"] = enabled;
+        }
+
+        var requestedModules = modulesToEnable.ToHashSet(StringComparer.Ordinal);
+
+        foreach (var key in enabled.Select(kv => kv.Key).ToList())
+        {
+            enabled[key] = requestedModules.Contains(key);
+        }
+
+        foreach (var module in KnownModuleNames)
+        {
+            enabled[module] = requestedModules.Contains(module);
+        }
+
+        foreach (var module in requestedModules)
+        {
+            enabled[module] = true;
+        }
+    }
+
+    /// <summary>
+    /// Suppress the first-run "Welcome to PowerToys" (OOBE) and "What's new" (SCOOBE) windows. On a
+    /// fresh profile (e.g. a CI agent) the runner opens one of these centered, topmost windows, which
+    /// steals centre-screen mouse gestures (a coordinate measurement at screen-centre lands on the
+    /// Welcome window instead of the module overlay → empty result). Mirrors the runner's own gating:
+    /// marks OOBE as already opened (<c>oobe_settings.json</c> → <c>openedAtFirstLaunch=true</c>) and
+    /// disables the what's-new-after-updates setting (<c>settings.json</c> →
+    /// <c>show_whats_new_after_updates=false</c>, which the runner honours regardless of version).
+    /// Best-effort — never blocks a test from launching.
+    /// </summary>
+    public static void SuppressFirstRunExperience()
+    {
+        try
+        {
+            Directory.CreateDirectory(PowerToysSettingsRoot);
+
+            // OOBE: mark as already opened so the runner skips the Welcome window.
+            var oobe = new JsonObject { ["openedAtFirstLaunch"] = true };
+            File.WriteAllText(Path.Combine(PowerToysSettingsRoot, "oobe_settings.json"), oobe.ToJsonString(Indented));
+
+            // SCOOBE: disable "what's new after updates" (version-independent) in the general settings.
+            var root = File.Exists(GlobalSettingsPath)
+                ? (JsonNode.Parse(File.ReadAllText(GlobalSettingsPath)) as JsonObject) ?? new JsonObject()
+                : new JsonObject();
+            root["show_whats_new_after_updates"] = false;
+            File.WriteAllText(GlobalSettingsPath, root.ToJsonString(Indented));
+        }
+        catch
+        {
+            // Best-effort — a fresh-run window is a nuisance, not a reason to fail the test setup.
+        }
+    }
+
+    /// <summary>
+    /// Update a module's <c>settings.json</c>
+    /// (<c>%LocalAppData%\Microsoft\PowerToys\&lt;module&gt;\settings.json</c>). Seeds the file from
+    /// <paramref name="defaultSettingsContent"/> when it doesn't exist, then applies
+    /// <paramref name="updateSettingsAction"/> to the parsed object and writes it back.
+    /// </summary>
+    public static void UpdateModuleSettings(
+        string moduleName,
+        string defaultSettingsContent,
+        Action<JsonObject> updateSettingsAction)
+    {
+        ArgumentNullException.ThrowIfNull(moduleName);
+        ArgumentNullException.ThrowIfNull(updateSettingsAction);
+
+        var moduleDir = Path.Combine(PowerToysSettingsRoot, moduleName);
+        var settingsPath = Path.Combine(moduleDir, "settings.json");
+        Directory.CreateDirectory(moduleDir);
+
+        var existing = File.Exists(settingsPath) ? File.ReadAllText(settingsPath) : string.Empty;
+
+        JsonObject settings;
+        if (string.IsNullOrWhiteSpace(existing))
+        {
+            if (string.IsNullOrWhiteSpace(defaultSettingsContent))
             {
-                GeneralSettings settings;
+                throw new ArgumentException(
+                    "Default settings content must be provided when the file doesn't exist.",
+                    nameof(defaultSettingsContent));
+            }
+
+            settings = (JsonNode.Parse(defaultSettingsContent) as JsonObject)
+                       ?? throw new InvalidOperationException($"Default settings for '{moduleName}' is not a JSON object.");
+        }
+        else
+        {
+            settings = (JsonNode.Parse(existing) as JsonObject)
+                       ?? throw new InvalidOperationException($"Existing settings for '{moduleName}' is not a JSON object.");
+        }
+
+        updateSettingsAction(settings);
+
+        File.WriteAllText(settingsPath, settings.ToJsonString(Indented));
+    }
+
+    private sealed class FileSnapshot : IDisposable
+    {
+        private readonly string path;
+        private readonly bool existed;
+        private readonly byte[]? content;
+        private bool disposed;
+
+        public FileSnapshot(string path)
+        {
+            this.path = path;
+            existed = File.Exists(path);
+            content = existed ? File.ReadAllBytes(path) : null;
+        }
+
+        public void Dispose()
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            disposed = true;
+            if (existed)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllBytes(path, content!);
+            }
+            else
+            {
                 try
                 {
-                    settings = SettingsUtils.GetSettingsOrDefault<GeneralSettings>();
+                    File.Delete(path);
+                }
+                catch (DirectoryNotFoundException)
+                {
+                    // A missing parent already satisfies the snapshot's original file absence.
+                }
+            }
+        }
+    }
+
+    private sealed class CompositeSnapshot(params IDisposable[] snapshots) : IDisposable
+    {
+        private bool disposed;
+
+        public void Dispose()
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            disposed = true;
+            List<Exception>? failures = null;
+            foreach (var snapshot in snapshots.Reverse())
+            {
+                try
+                {
+                    snapshot.Dispose();
                 }
                 catch (Exception ex)
                 {
-                    Debug.WriteLine($"Failed to load settings, creating defaults: {ex.Message}");
-                    settings = new GeneralSettings();
+                    failures ??= [];
+                    failures.Add(ex);
                 }
-
-                string settingsJson = settings.ToJsonString();
-                using (JsonDocument doc = JsonDocument.Parse(settingsJson))
-                {
-                    var options = new JsonSerializerOptions { WriteIndented = true };
-                    var root = doc.RootElement.Clone();
-
-                    if (root.TryGetProperty("enabled", out var enabledElement))
-                    {
-                        var enabledModules = new Dictionary<string, bool>();
-
-                        foreach (var property in enabledElement.EnumerateObject())
-                        {
-                            string moduleName = property.Name;
-
-                            bool shouldEnable = Array.Exists(modulesToEnable, m => string.Equals(m, moduleName, StringComparison.Ordinal));
-                            enabledModules[moduleName] = shouldEnable;
-                        }
-
-                        var settingsDict = JsonSerializer.Deserialize<Dictionary<string, object>>(settingsJson);
-                        if (settingsDict != null)
-                        {
-                            settingsDict["enabled"] = enabledModules;
-                            settingsJson = JsonSerializer.Serialize(settingsDict, IndentedJsonOptions);
-                        }
-                    }
-                }
-
-                SettingsUtils.SaveSettings(settingsJson);
-
-                string enabledList = modulesToEnable.Length > 0 ? string.Join(", ", modulesToEnable) : "none";
-                Debug.WriteLine($"Successfully updated global settings");
-                Debug.WriteLine($"Enabled modules: {enabledList}");
             }
-            catch (Exception ex)
+
+            if (failures is not null)
             {
-                Debug.WriteLine($"ERROR in ConfigureGlobalModuleSettings: {ex.Message}");
-                throw new InvalidOperationException($"Failed to configure global module settings: {ex.Message}", ex);
-            }
-        }
-
-        /// <summary>
-        /// Updates a module's settings file. If the file doesn't exist, creates it with default content.
-        /// If the file exists, reads it and applies the provided update function to modify the settings.
-        /// </summary>
-        /// <param name="moduleName">The name of the module (e.g., "Peek", "FancyZones").</param>
-        /// <param name="defaultSettingsContent">The default JSON content to use if the settings file doesn't exist.</param>
-        /// <param name="updateSettingsAction">
-        /// A callback function that modifies the settings dictionary. The function receives the deserialized settings
-        /// and should modify it in-place. The function should accept a Dictionary&lt;string, object&gt; and not return a value.
-        /// Example: (settings) => { ((Dictionary&lt;string, object&gt;)settings["properties"])["SomeSetting"] = newValue; }
-        /// </param>
-        /// <exception cref="ArgumentNullException">Thrown when moduleName or updateSettingsAction is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when settings file operations fail.</exception>
-        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "This is test code and will not be trimmed")]
-        [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "This is test code and will not be AOT compiled")]
-        public static void UpdateModuleSettings(
-            string moduleName,
-            string defaultSettingsContent,
-            Action<Dictionary<string, object>> updateSettingsAction)
-        {
-            ArgumentNullException.ThrowIfNull(moduleName);
-            ArgumentNullException.ThrowIfNull(updateSettingsAction);
-
-            try
-            {
-                // Build the path to the module settings file
-                string powerToysSettingsDirectory = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "Microsoft",
-                    "PowerToys");
-
-                string moduleDirectory = Path.Combine(powerToysSettingsDirectory, moduleName);
-                string settingsPath = Path.Combine(moduleDirectory, "settings.json");
-
-                // Ensure directory exists
-                Directory.CreateDirectory(moduleDirectory);
-
-                // Read existing settings or use default
-                string existingJson = string.Empty;
-                if (File.Exists(settingsPath))
-                {
-                    existingJson = File.ReadAllText(settingsPath);
-                }
-
-                Dictionary<string, object>? settings;
-
-                // If file doesn't exist or is empty, create from defaults
-                if (string.IsNullOrWhiteSpace(existingJson))
-                {
-                    if (string.IsNullOrWhiteSpace(defaultSettingsContent))
-                    {
-                        throw new ArgumentException("Default settings content must be provided when file doesn't exist.", nameof(defaultSettingsContent));
-                    }
-
-                    settings = JsonSerializer.Deserialize<Dictionary<string, object>>(defaultSettingsContent)
-                               ?? throw new InvalidOperationException($"Failed to deserialize default settings for {moduleName}");
-
-                    Debug.WriteLine($"Created default settings for {moduleName} at {settingsPath}");
-                }
-                else
-                {
-                    // Parse existing settings
-                    settings = JsonSerializer.Deserialize<Dictionary<string, object>>(existingJson)
-                               ?? throw new InvalidOperationException($"Failed to deserialize existing settings for {moduleName}");
-
-                    Debug.WriteLine($"Loaded existing settings for {moduleName} from {settingsPath}");
-                }
-
-                // Apply the update action to modify settings
-                updateSettingsAction(settings);
-
-                // Serialize and save the updated settings using SettingsUtils
-                string updatedJson = JsonSerializer.Serialize(settings, IndentedJsonOptions);
-                SettingsUtils.SaveSettings(updatedJson, moduleName);
-
-                Debug.WriteLine($"Successfully updated settings for {moduleName}");
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"ERROR in UpdateModuleSettings for {moduleName}: {ex.Message}");
-                throw new InvalidOperationException($"Failed to update settings for {moduleName}: {ex.Message}", ex);
+                throw new AggregateException("One or more PowerToys settings files could not be restored.", failures);
             }
         }
     }
