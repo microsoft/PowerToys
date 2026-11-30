@@ -101,7 +101,7 @@ function Get-ReleaseNotesFile {
 function Test-ReleaseNotesInstallerLinks {
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Tag, [Parameter(Mandatory)][string]$Version)
     $content = Get-Content -LiteralPath $Path -Raw
-    if ($content -match '(?m)^ {0,3}#(?:[ \t]+|$)') {
+    if ($content -match '(?m)^ {0,3}#(?:[ \t]+|\r?$)|^ {0,3}\S[^\r\n]*\r?\n {0,3}=+[ \t]*\r?$') {
         throw "Release notes must not contain an H1 title; use the GitHub release title instead."
     }
 

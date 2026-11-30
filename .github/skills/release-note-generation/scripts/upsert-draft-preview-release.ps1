@@ -39,17 +39,23 @@ $releaseTitle = Get-PowerToysReleaseTitle -Tag $Tag -SourceBranch $SourceBranch 
 function Get-ManagedBlock {
     param([Parameter(Mandatory)][string]$Body)
 
+    $newline = if ($Body.Contains("`r`n")) { "`r`n" } else { "`n" }
     $start = $Body.IndexOf($beginMarker, [StringComparison]::Ordinal)
     $end = $Body.IndexOf($endMarker, [StringComparison]::Ordinal)
     if ($start -ge 0 -and $end -gt $start) {
         $block = $Body.Substring($start, ($end + $endMarker.Length) - $start)
     }
     else {
-        $block = "$beginMarker`n$($Body.Trim())`n$endMarker"
+        $block = "$beginMarker$newline$($Body.Trim([char[]]"`r`n"))$newline$endMarker"
     }
 
-    $heading = [regex]::new('\A' + [regex]::Escape($beginMarker) + '\s*# [^\r\n]*(?:\r?\n|$)\s*')
-    return $heading.Replace($block, "$beginMarker`n", 1)
+    $heading = [regex]::new(
+        '\A' + [regex]::Escape($beginMarker) + '\r?\n(?:[ \t]*\r?\n)*' +
+            '(?: {0,3}#(?:[ \t]+[^\r\n]*|(?=\r?\n|$))(?:\r?\n|$)|' +
+            ' {0,3}\S[^\r\n]*\r?\n {0,3}=+[ \t]*(?:\r?\n|$))' +
+            '(?:[ \t]*\r?\n)*'
+    )
+    return $heading.Replace($block, "$beginMarker$newline", 1)
 }
 
 function Merge-ReleaseBody {
