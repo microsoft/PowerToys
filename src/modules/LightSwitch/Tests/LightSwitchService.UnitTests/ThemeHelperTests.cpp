@@ -96,21 +96,20 @@ namespace LightSwitchServiceUnitTests
             TemporaryRegistryKey personalization;
             TemporaryRegistryKey state;
             SetDword(personalization.key, L"ColorPrevalence", 1);
-            bool changed = false;
+            SetDword(personalization.key, L"SystemUsesLightTheme", 1);
             DWORD value = 0;
 
-            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, state.key, false, true, changed));
-            Assert::IsTrue(changed);
+            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, state.key, false, true));
             Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, GetDword(personalization.key, L"ColorPrevalence", value));
             Assert::AreEqual<DWORD>(0, value);
 
             // Reapplying light must not replace the saved choice with the light theme's 0.
-            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, state.key, true, true, changed));
+            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, state.key, true, true));
             Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, GetDword(state.key, SAVED_COLOR_PREVALENCE_VALUE, value));
             Assert::AreEqual<DWORD>(1, value);
 
-            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, state.key, true, false, changed));
-            Assert::IsTrue(changed);
+            SetDword(personalization.key, L"SystemUsesLightTheme", 0);
+            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, state.key, true, false));
             Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, GetDword(personalization.key, L"ColorPrevalence", value));
             Assert::AreEqual<DWORD>(1, value);
             Assert::AreEqual<LSTATUS>(ERROR_FILE_NOT_FOUND, GetDword(state.key, SAVED_COLOR_PREVALENCE_VALUE, value));
@@ -121,21 +120,77 @@ namespace LightSwitchServiceUnitTests
             TemporaryRegistryKey personalization;
             TemporaryRegistryKey state;
             SetDword(personalization.key, L"ColorPrevalence", 0);
+            SetDword(personalization.key, L"SystemUsesLightTheme", 0);
             SetDword(state.key, SAVED_COLOR_PREVALENCE_VALUE, 1);
-            bool changed = true;
             DWORD value = 1;
 
             // Reapplying dark keeps a choice the user made while dark.
-            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, state.key, false, false, changed));
-            Assert::IsFalse(changed);
+            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, state.key, false, false));
             Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, GetDword(personalization.key, L"ColorPrevalence", value));
             Assert::AreEqual<DWORD>(0, value);
 
             Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, RegDeleteValueW(state.key, SAVED_COLOR_PREVALENCE_VALUE));
-            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, state.key, true, false, changed));
-            Assert::IsFalse(changed);
+            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, state.key, true, false));
             Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, GetDword(personalization.key, L"ColorPrevalence", value));
             Assert::AreEqual<DWORD>(0, value);
+        }
+
+        TEST_METHOD (AccentColorIsNotRestoredUntilWindowsConfirmsDark)
+        {
+            TemporaryRegistryKey personalization;
+            TemporaryRegistryKey state;
+            SetDword(personalization.key, L"ColorPrevalence", 0);
+            SetDword(state.key, SAVED_COLOR_PREVALENCE_VALUE, 1);
+            DWORD value = 1;
+
+            // Another editor switched back to light, or the theme cannot be read.
+            for (const bool missingTheme : { false, true })
+            {
+                if (missingTheme)
+                    Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, RegDeleteValueW(personalization.key, L"SystemUsesLightTheme"));
+                else
+                    SetDword(personalization.key, L"SystemUsesLightTheme", 1);
+                Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, state.key, true, false));
+                Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, GetDword(personalization.key, L"ColorPrevalence", value));
+                Assert::AreEqual<DWORD>(0, value);
+                Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, GetDword(state.key, SAVED_COLOR_PREVALENCE_VALUE, value));
+                Assert::AreEqual<DWORD>(1, value);
+            }
+        }
+
+        TEST_METHOD (AccentColorChangedWhileLightIsKept)
+        {
+            TemporaryRegistryKey personalization;
+            TemporaryRegistryKey state;
+            SetDword(personalization.key, L"ColorPrevalence", 1);
+            SetDword(personalization.key, L"SystemUsesLightTheme", 0);
+            SetDword(state.key, SAVED_COLOR_PREVALENCE_VALUE, 0);
+            DWORD value = 0;
+
+            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, state.key, true, false));
+            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, GetDword(personalization.key, L"ColorPrevalence", value));
+            Assert::AreEqual<DWORD>(1, value);
+            Assert::AreEqual<LSTATUS>(ERROR_FILE_NOT_FOUND, GetDword(state.key, SAVED_COLOR_PREVALENCE_VALUE, value));
+        }
+
+        TEST_METHOD (DarkThemeDiscardsTheSavedAccentColor)
+        {
+            TemporaryRegistryKey personalization;
+            TemporaryRegistryKey state;
+            SetDword(personalization.key, L"SystemUsesLightTheme", 1);
+            SetDword(state.key, SAVED_COLOR_PREVALENCE_VALUE, 1);
+            DWORD value = 0;
+
+            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::DiscardSavedColorPrevalenceIfDark(personalization.key, state.key));
+            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, GetDword(state.key, SAVED_COLOR_PREVALENCE_VALUE, value));
+            Assert::AreEqual<DWORD>(1, value);
+
+            SetDword(personalization.key, L"SystemUsesLightTheme", 0);
+            for (int attempt = 0; attempt < 2; ++attempt)
+            {
+                Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::DiscardSavedColorPrevalenceIfDark(personalization.key, state.key));
+                Assert::AreEqual<LSTATUS>(ERROR_FILE_NOT_FOUND, GetDword(state.key, SAVED_COLOR_PREVALENCE_VALUE, value));
+            }
         }
 
         TEST_METHOD (UnknownPreviousThemeClearsAccentColorWithoutSaving)
@@ -144,18 +199,18 @@ namespace LightSwitchServiceUnitTests
             TemporaryRegistryKey state;
             SetDword(personalization.key, L"ColorPrevalence", 1);
             SetDword(state.key, SAVED_COLOR_PREVALENCE_VALUE, 0);
-            bool changed = false;
             DWORD value = 1;
 
-            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, state.key, std::nullopt, true, changed));
-            Assert::IsTrue(changed);
+            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, state.key, std::nullopt, true));
             Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, GetDword(personalization.key, L"ColorPrevalence", value));
             Assert::AreEqual<DWORD>(0, value);
             Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, GetDword(state.key, SAVED_COLOR_PREVALENCE_VALUE, value));
             Assert::AreEqual<DWORD>(0, value);
 
-            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, nullptr, false, true, changed));
-            Assert::IsTrue(changed);
+            SetDword(personalization.key, L"ColorPrevalence", 1);
+            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, LightSwitchThemeHelpers::UpdateColorPrevalence(personalization.key, nullptr, false, true));
+            Assert::AreEqual<LSTATUS>(ERROR_SUCCESS, GetDword(personalization.key, L"ColorPrevalence", value));
+            Assert::AreEqual<DWORD>(0, value);
         }
 
         TEST_METHOD (NightLightBinaryValuesDistinguishOnAndOff)
