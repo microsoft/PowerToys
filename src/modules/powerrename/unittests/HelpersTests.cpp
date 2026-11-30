@@ -830,4 +830,209 @@ namespace HelpersTests
             Assert::AreEqual(L"file_15EER", result);
         }
     };
+
+    TEST_CLASS(GetTrimmedFileNameRegressionTests)
+    {
+    public:
+        TEST_METHOD(EmptyInputReturnsEmptyName)
+        {
+            wchar_t result[4] = { L'x', L'y', L'z', L'\0' };
+            Assert::AreEqual(S_OK, GetTrimmedFileName(result, ARRAYSIZE(result), L""));
+            Assert::AreEqual(L"", result);
+        }
+
+        TEST_METHOD(WhitespaceOnlyReturnsEmptyName)
+        {
+            wchar_t result[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTrimmedFileName(result, ARRAYSIZE(result), L" \t \u3000 "));
+            Assert::AreEqual(L"", result);
+        }
+
+        TEST_METHOD(OnlyDotsReturnsEmptyName)
+        {
+            wchar_t result[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTrimmedFileName(result, ARRAYSIZE(result), L"..."));
+            Assert::AreEqual(L"", result);
+        }
+
+        TEST_METHOD(TrimsLeadingSpacesAndTrailingDots)
+        {
+            wchar_t result[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTrimmedFileName(result, ARRAYSIZE(result), L" \u3000File Name.  "));
+            Assert::AreEqual(L"File Name", result);
+        }
+
+        TEST_METHOD(PreservesInternalUnicodeWhitespace)
+        {
+            wchar_t result[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTrimmedFileName(result, ARRAYSIZE(result), L"  123\u3000AB.txt  "));
+            Assert::AreEqual(L"123\u3000AB.txt", result);
+        }
+
+        TEST_METHOD(PreservesInteriorDots)
+        {
+            wchar_t result[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTrimmedFileName(result, ARRAYSIZE(result), L"  a.b.c.. "));
+            Assert::AreEqual(L"a.b.c", result);
+        }
+
+        TEST_METHOD(InsufficientBufferFailsWithoutTruncation)
+        {
+            wchar_t result[3] = { L'x', L'y', L'\0' };
+            Assert::AreEqual(STRSAFE_E_INSUFFICIENT_BUFFER, GetTrimmedFileName(result, ARRAYSIZE(result), L"long"));
+            Assert::AreEqual(L"xy", result);
+        }
+
+        TEST_METHOD(ExactFitIncludesTerminator)
+        {
+            wchar_t result[5] = {};
+            Assert::AreEqual(S_OK, GetTrimmedFileName(result, ARRAYSIZE(result), L" ABCD "));
+            Assert::AreEqual(L"ABCD", result);
+        }
+
+        TEST_METHOD(RejectsNullSource)
+        {
+            wchar_t result[MAX_PATH] = {};
+            Assert::AreEqual(E_INVALIDARG, GetTrimmedFileName(result, ARRAYSIZE(result), nullptr));
+        }
+
+        TEST_METHOD(RejectsNullResult)
+        {
+            Assert::AreEqual(E_INVALIDARG, GetTrimmedFileName(nullptr, 10, L"hello"));
+        }
+
+        TEST_METHOD(RejectsZeroCapacity)
+        {
+            wchar_t result[MAX_PATH] = {};
+            Assert::AreEqual(E_INVALIDARG, GetTrimmedFileName(result, 0, L"hello"));
+        }
+
+        TEST_METHOD(TrimsInPlaceWithoutOverlapCorruption)
+        {
+            wchar_t buffer[] = L"  hello.. ";
+            Assert::AreEqual(S_OK, GetTrimmedFileName(buffer, ARRAYSIZE(buffer), buffer));
+            Assert::AreEqual(L"hello", buffer);
+        }
+    };
+
+    TEST_CLASS(DatePatternUseTests)
+    {
+    public:
+        TEST_METHOD(UnsetReplaceTermDoesNotDereferenceNull)
+        {
+            Assert::IsFalse(isFileTimeUsed(nullptr));
+        }
+
+        TEST_METHOD(EmptyReplacementDoesNotUseFileTime)
+        {
+            Assert::IsFalse(isFileTimeUsed(L""));
+            Assert::IsFalse(isFileTimeUsed(L"no date placeholder"));
+            Assert::IsFalse(isFileTimeUsed(L"Y M D h m s f H T t"));
+        }
+
+        TEST_METHOD(EverySupportedTokenIndicatesFileTimeUse)
+        {
+            for (const wchar_t* token : {
+                L"$Y", L"$M", L"$D", L"$h", L"$m", L"$s", L"$f", L"$H", L"$T", L"$t"
+            })
+            {
+                Assert::IsTrue(isFileTimeUsed(token));
+            }
+        }
+
+        TEST_METHOD(DateTokensCanAppearInsideReplacementText)
+        {
+            for (const wchar_t* text : {
+                L"img_$YYYY", L"report-$MM-$DD", L"at-$h-$m-$s",
+                L"file_$f", L"$H:$m $TT", L"$t.txt", L"prefix $D suffix"
+            })
+            {
+                Assert::IsTrue(isFileTimeUsed(text));
+            }
+        }
+
+        TEST_METHOD(EscapedDollarPairsDoNotCreateFalseDateReferences)
+        {
+            for (const wchar_t* escaped : {
+                L"$$Y", L"$$M", L"$$D", L"$$h", L"$$m", L"$$s",
+                L"$$f", L"$$H", L"$$T", L"$$t", L"$$$$Y", L"$$$$D"
+            })
+            {
+                Assert::IsFalse(isFileTimeUsed(escaped));
+            }
+        }
+
+        TEST_METHOD(EscapedPairFollowedByRealTokenStillMatches)
+        {
+            Assert::IsTrue(isFileTimeUsed(L"$$$Y"));
+            Assert::IsTrue(isFileTimeUsed(L"$$$D"));
+            Assert::IsTrue(isFileTimeUsed(L"price$$ then $Y"));
+            Assert::IsTrue(isFileTimeUsed(L"$$$$$M"));
+        }
+
+        TEST_METHOD(PlainDollarAndTrailingDollarAreIgnored)
+        {
+            for (const wchar_t* text : { L"$", L"$$", L"$$$", L"cost$", L"abc$$" })
+            {
+                Assert::IsFalse(isFileTimeUsed(text));
+            }
+        }
+
+        TEST_METHOD(DollarPatternMatchingDoesNotChangeCase)
+        {
+            // Unlike a filename-case operation, token matching is intentional:
+            // date placeholders use the casing of the documented patterns.
+            Assert::IsTrue(isFileTimeUsed(L"$Y"));
+            Assert::IsTrue(isFileTimeUsed(L"$m"));
+            Assert::IsTrue(isFileTimeUsed(L"$M"));
+            Assert::IsTrue(isFileTimeUsed(L"$h"));
+            Assert::IsTrue(isFileTimeUsed(L"$H"));
+        }
+
+        TEST_METHOD(ControlCharactersBeforeValidTokenDoNotCauseExceptions)
+        {
+            std::wstring text(L"prefix\n\r\t$Y");
+            Assert::IsTrue(isFileTimeUsed(text.c_str()));
+            text.assign(L"prefix\n\r\tvalue");
+            Assert::IsFalse(isFileTimeUsed(text.c_str()));
+        }
+
+        TEST_METHOD(UnicodeReplacementTextIsSupported)
+        {
+            Assert::IsTrue(isFileTimeUsed(L"\u65E5\u672C\u8A9E_$Y"));
+            Assert::IsTrue(isFileTimeUsed(L"\U00010428$M"));
+            Assert::IsFalse(isFileTimeUsed(L"\U00010428 no date"));
+        }
+
+        TEST_METHOD(LongNonMatchingReplacementDoesNotThrow)
+        {
+            std::wstring replacement(2048, L'x');
+            Assert::IsFalse(isFileTimeUsed(replacement.c_str()));
+            replacement.append(L"_$D");
+            Assert::IsTrue(isFileTimeUsed(replacement.c_str()));
+        }
+
+        TEST_METHOD(DeterministicMixedInputDoesNotCauseErrors)
+        {
+            // Only the true caller's input should determine the result. The
+            // pattern matcher must not retain mutable state between invocations.
+            unsigned long seed = 0x5A17u;
+            for (int trial = 0; trial < 1024; ++trial)
+            {
+                std::wstring input;
+                const size_t length = static_cast<size_t>(seed % 70);
+                for (size_t index = 0; index < length; ++index)
+                {
+                    seed = seed * 1664525u + 1013904223u;
+                    static constexpr wchar_t alphabet[] = L"abcXYZ$YMh0_";
+                    input.push_back(alphabet[seed % (ARRAYSIZE(alphabet) - 1)]);
+                }
+
+                const bool first = isFileTimeUsed(input.c_str());
+                const bool second = isFileTimeUsed(input.c_str());
+                Assert::AreEqual(first, second);
+                Assert::IsFalse(isFileTimeUsed(nullptr));
+            }
+        }
+    };
 }

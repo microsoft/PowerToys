@@ -6,6 +6,8 @@
 #include "MockPowerRenameManagerEvents.h"
 #include "TestFileHelper.h"
 #include "Helpers.h"
+#include "Renaming.h"
+#include "PowerRenameRegEx.h"
 
 #define DEFAULT_FLAGS 0
 
@@ -241,6 +243,102 @@ namespace PowerRenameManagerTests
             RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"foo", L"bar", SYSTEMTIME{ 2020, 7, 3, 22, 15, 6, 42, 453 }, DEFAULT_FLAGS | ExcludeSubfolders);
         }
 
+        TEST_METHOD(InvalidReplacementPathRejectedDuringTitleCase)
+        {
+            rename_pairs renamePairs[] = {
+                { L"foo.txt", L"draft/report.txt", true, false, 0 },
+            };
+            RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"foo", L"draft/report", SYSTEMTIME{}, Titlecase);
+        }
+
+        TEST_METHOD(InvalidReplacementPathRejectedDuringCapitalizeEachWord)
+        {
+            rename_pairs renamePairs[] = {
+                { L"foo.txt", L"draft/report.txt", true, false, 0 },
+            };
+            RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"foo", L"draft/report", SYSTEMTIME{}, Capitalized);
+        }
+
+        TEST_METHOD(InvalidBackslashInReplacementIsNotSilentlyDiscarded)
+        {
+            rename_pairs renamePairs[] = {
+                { L"foo.txt", L"draft\\report.txt", true, false, 0 },
+            };
+            RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"foo", L"draft\\report", SYSTEMTIME{}, Capitalized);
+        }
+
+        TEST_METHOD(NameOnlyTitleCasePreservesOriginalExtensionAfterEmptyReplacement)
+        {
+            rename_pairs renamePairs[] = {
+                { L"foo.TXT", L".TXT", true, true, 0 },
+            };
+            RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"foo", L"", SYSTEMTIME{}, NameOnly | Titlecase);
+        }
+
+        TEST_METHOD(NameOnlyCapitalizedPreservesOriginalExtensionAfterEmptyReplacement)
+        {
+            rename_pairs renamePairs[] = {
+                { L"foo.TXT", L".TXT", true, true, 0 },
+            };
+            RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"foo", L"", SYSTEMTIME{}, NameOnly | Capitalized);
+        }
+
+        TEST_METHOD(NameOnlyTitleCasePreservesMixedCaseExtension)
+        {
+            rename_pairs renamePairs[] = {
+                { L"foo.TXt", L"New.TXt", true, true, 0 },
+            };
+            RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"foo", L"new", SYSTEMTIME{}, NameOnly | Titlecase);
+        }
+
+        TEST_METHOD(NameOnlyCapitalizeEachWordPreservesMixedCaseExtension)
+        {
+            rename_pairs renamePairs[] = {
+                { L"foo.TXt", L"New.TXt", true, true, 0 },
+            };
+            RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"foo", L"new", SYSTEMTIME{}, NameOnly | Capitalized);
+        }
+
+        TEST_METHOD(FormattingOnlyTitleCasePreservesLeadingUnicodeWhitespace)
+        {
+            rename_pairs renamePairs[] = {
+                { L"\u3000123.txt", L"123.txt", true, false, 0 },
+            };
+            RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"", L"", SYSTEMTIME{}, Titlecase);
+        }
+
+        TEST_METHOD(FormattingOnlyCapitalizePreservesLeadingUnicodeWhitespace)
+        {
+            rename_pairs renamePairs[] = {
+                { L"\u3000123.txt", L"123.txt", true, false, 0 },
+            };
+            RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"", L"", SYSTEMTIME{}, Capitalized);
+        }
+
+        TEST_METHOD(FormattingOnlyExtensionModeDoesNotTrimLeadingUnicodeWhitespace)
+        {
+            rename_pairs renamePairs[] = {
+                { L"\u3000123.txt", L"123.txt", true, false, 0 },
+            };
+            RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"", L"", SYSTEMTIME{}, ExtensionOnly | Titlecase);
+        }
+
+        TEST_METHOD(FormattingOnlyTitleCaseTransformsLettersWithoutTrimmingWhitespace)
+        {
+            rename_pairs renamePairs[] = {
+                { L"\u3000hello.txt", L"\u3000Hello.txt", true, true, 0 },
+            };
+            RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"", L"", SYSTEMTIME{}, Titlecase);
+        }
+
+        TEST_METHOD(ExtensionOnlyLowercaseDoesNotTouchTheStem)
+        {
+            rename_pairs renamePairs[] = {
+                { L"MiXeD.TXT", L"MiXeD.txt", true, true, 0 },
+            };
+            RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"TXT", L"TXT", SYSTEMTIME{}, ExtensionOnly | Lowercase);
+        }
+
         TEST_METHOD (VerifyUppercaseTransform)
         {
             rename_pairs renamePairs[] = {
@@ -328,6 +426,310 @@ namespace PowerRenameManagerTests
             RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"foo", L"bar", SYSTEMTIME{ 2020, 7, 3, 22, 15, 6, 42, 453 }, DEFAULT_FLAGS | Lowercase | ExtensionOnly);
         }
 
+        struct PreviewExpectation
+        {
+            const wchar_t* original;
+            const wchar_t* search;
+            const wchar_t* replacement;
+            DWORD flags;
+            bool isFolder;
+            const wchar_t* expectedName;
+            PowerRenameItemRenameStatus expectedStatus;
+            bool expectedWouldRename;
+        };
+
+        static void VerifyPreview(const PreviewExpectation& expectation)
+        {
+            CComPtr<IPowerRenameRegEx> expression;
+            Assert::AreEqual(S_OK, CPowerRenameRegEx::s_CreateInstance(&expression));
+            Assert::AreEqual(S_OK, expression->PutFlags(expectation.flags));
+            Assert::AreEqual(S_OK, expression->PutSearchTerm(expectation.search));
+            Assert::AreEqual(S_OK, expression->PutReplaceTerm(expectation.replacement));
+
+            CComPtr<IPowerRenameItem> item;
+            const std::wstring path = std::wstring(L"C:\\PowerRenameTests\\") + expectation.original;
+            Assert::AreEqual(S_OK, CMockPowerRenameItem::CreateInstance(path.c_str(),
+                                                                         expectation.original,
+                                                                         0,
+                                                                         expectation.isFolder,
+                                                                         SYSTEMTIME{},
+                                                                         &item));
+
+            unsigned long index = 0;
+            const bool wouldRename = DoRename(expression, index, item);
+            Assert::AreEqual(expectation.expectedWouldRename, wouldRename);
+
+            PowerRenameItemRenameStatus status = PowerRenameItemRenameStatus::Init;
+            Assert::AreEqual(S_OK, item->GetStatus(&status));
+            Assert::AreEqual(expectation.expectedStatus, status);
+
+            PWSTR newName = nullptr;
+            Assert::AreEqual(S_OK, item->GetNewName(&newName));
+            if (expectation.expectedName == nullptr)
+            {
+                Assert::IsNull(newName);
+            }
+            else
+            {
+                Assert::IsNotNull(newName);
+                Assert::AreEqual(expectation.expectedName, newName);
+            }
+
+            CoTaskMemFree(newName);
+        }
+
+        TEST_METHOD(PreviewRejectsPathSeparatorsAndForbiddenCharacters)
+        {
+            // A previously observed regression silently converted draft/report
+            // into Report after filesystem::path::stem removed the prefix.
+            // Every forbidden Win32 filename character should remain invalid.
+            constexpr wchar_t invalidCharacters[] = L"<>:\"/\\|?*";
+            for (const wchar_t* c = invalidCharacters; *c != L'\0'; ++c)
+            {
+                const std::wstring replacement = std::wstring(L"draft") + *c + L"report";
+                const std::wstring expectedName = replacement + L".txt";
+                for (DWORD flags : { DWORD{ 0 }, DWORD{ Titlecase }, DWORD{ Capitalized }, DWORD{ Uppercase }, DWORD{ Lowercase } })
+                {
+                    VerifyPreview({ L"foo.txt", L"foo", replacement.c_str(), flags, false,
+                                    expectedName.c_str(), PowerRenameItemRenameStatus::ItemNameInvalidChar, false });
+                }
+            }
+        }
+
+        TEST_METHOD(PreviewRejectsControlCharacters)
+        {
+            // Invalid control codes must be rejected before any attempt to use
+            // filesystem path manipulation or rename operations.
+            for (wchar_t control = 1; control < 32; ++control)
+            {
+                const std::wstring replacement = std::wstring(L"bad") + control + L"name";
+                const std::wstring expectedName = replacement + L".txt";
+                for (const DWORD flags : { DWORD{ Titlecase }, DWORD{ Capitalized }, DWORD{ Uppercase } })
+                {
+                    VerifyPreview({ L"foo.txt", L"foo", replacement.c_str(), flags, false,
+                                    expectedName.c_str(), PowerRenameItemRenameStatus::ItemNameInvalidChar, false });
+                }
+            }
+        }
+
+        TEST_METHOD(PreviewPreservesExtensionAcrossNameOnlyCaseFormats)
+        {
+            // These cases cover replacement of the entire stem, replacement
+            // by an empty stem, and mixed-case extension preservation.
+            const PreviewExpectation scenarios[] = {
+                { L"foo.TxT", L"foo", L"hello", NameOnly | Uppercase, false,
+                  L"HELLO.TxT", PowerRenameItemRenameStatus::ShouldRename, true },
+                { L"foo.TxT", L"foo", L"HELLO", NameOnly | Lowercase, false,
+                  L"hello.TxT", PowerRenameItemRenameStatus::ShouldRename, true },
+                { L"foo.TxT", L"foo", L"hello WORLD", NameOnly | Titlecase, false,
+                  L"Hello World.TxT", PowerRenameItemRenameStatus::ShouldRename, true },
+                { L"foo.TxT", L"foo", L"hello WORLD", NameOnly | Capitalized, false,
+                  L"Hello World.TxT", PowerRenameItemRenameStatus::ShouldRename, true },
+                { L"foo.TXT", L"foo", L"", NameOnly | Titlecase, false,
+                  L".TXT", PowerRenameItemRenameStatus::ShouldRename, true },
+                { L"foo.TXT", L"foo", L"", NameOnly | Capitalized, false,
+                  L".TXT", PowerRenameItemRenameStatus::ShouldRename, true },
+            };
+
+            for (const auto& scenario : scenarios)
+            {
+                VerifyPreview(scenario);
+            }
+        }
+
+        TEST_METHOD(PreviewDoesNotAlterStemInExtensionOnlyMode)
+        {
+            const PreviewExpectation scenarios[] = {
+                { L"MiXeD.TXT", L"TXT", L"TXT", ExtensionOnly | Lowercase, false,
+                  L"MiXeD.txt", PowerRenameItemRenameStatus::ShouldRename, true },
+                { L"MiXeD.txt", L"txt", L"txt", ExtensionOnly | Uppercase, false,
+                  L"MiXeD.TXT", PowerRenameItemRenameStatus::ShouldRename, true },
+                { L"MiXeD.txt", L"txt", L"txt", ExtensionOnly | Titlecase, false,
+                  nullptr, PowerRenameItemRenameStatus::ShouldRename, false },
+                { L"MiXeD.txt", L"txt", L"txt", ExtensionOnly | Capitalized, false,
+                  nullptr, PowerRenameItemRenameStatus::ShouldRename, false },
+            };
+
+            for (const auto& scenario : scenarios)
+            {
+                VerifyPreview(scenario);
+            }
+        }
+
+        TEST_METHOD(FormattingOnlyPreservesExistingUnicodeWhitespace)
+        {
+            const PreviewExpectation scenarios[] = {
+                { L"\u3000123.txt", L"", L"", Titlecase, false,
+                  nullptr, PowerRenameItemRenameStatus::ShouldRename, false },
+                { L"\u3000123.txt", L"", L"", Capitalized, false,
+                  nullptr, PowerRenameItemRenameStatus::ShouldRename, false },
+                { L"\u3000123.txt", L"", L"", ExtensionOnly | Titlecase, false,
+                  nullptr, PowerRenameItemRenameStatus::ShouldRename, false },
+                { L"\u3000hello.txt", L"", L"", Titlecase, false,
+                  L"\u3000Hello.txt", PowerRenameItemRenameStatus::ShouldRename, true },
+                { L"\u3000hello.txt", L"", L"", Capitalized, false,
+                  L"\u3000Hello.txt", PowerRenameItemRenameStatus::ShouldRename, true },
+            };
+
+            for (const auto& scenario : scenarios)
+            {
+                VerifyPreview(scenario);
+            }
+        }
+
+        TEST_METHOD(UnicodeCasingPreservesFilenameScope)
+        {
+            const PreviewExpectation scenarios[] = {
+                { L"\u03A6\u03A9\u03A3.TXT", L"", L"", Lowercase | NameOnly, false,
+                  L"\u03C6\u03C9\u03C2.TXT", PowerRenameItemRenameStatus::ShouldRename, true },
+                { L"\U00010428 TEST.TXT", L"", L"", Uppercase | NameOnly, false,
+                  L"\U00010400 TEST.TXT", PowerRenameItemRenameStatus::ShouldRename, true },
+                { L"stra\u00DFe.TxT", L"", L"", Uppercase | NameOnly, false,
+                  L"STRASSE.TxT", PowerRenameItemRenameStatus::ShouldRename, true },
+                { L"MiXeD.\u03A3\u03A3", L"", L"", Lowercase | ExtensionOnly, false,
+                  L"MiXeD.\u03C3\u03C2", PowerRenameItemRenameStatus::ShouldRename, true },
+            };
+
+            for (const auto& scenario : scenarios)
+            {
+                VerifyPreview(scenario);
+            }
+        }
+        // Exercise the item-path update logic without invoking Shell file operations.
+        // These tests guard the parent/child bookkeeping used when the UI stays open.
+        struct TreeEntry
+        {
+            const wchar_t* path;
+            const wchar_t* name;
+            UINT depth;
+            bool folder;
+        };
+
+        static void CheckChildPath(IPowerRenameItem* item, PCWSTR expected)
+        {
+            PWSTR actual = nullptr;
+            Assert::AreEqual(S_OK, item->GetPath(&actual));
+            Assert::IsNotNull(actual);
+            Assert::AreEqual(expected, actual);
+            CoTaskMemFree(actual);
+        }
+
+        static void VerifyUpdatedTree(const TreeEntry* entries, size_t count,
+                                      PCWSTR renamedParent, const wchar_t* const* expectedPaths)
+        {
+            CComPtr<IPowerRenameManager> manager;
+            Assert::AreEqual(S_OK, CPowerRenameManager::s_CreateInstance(&manager));
+
+            std::vector<CComPtr<IPowerRenameItem>> items;
+            items.reserve(count);
+            for (size_t i = 0; i < count; ++i)
+            {
+                CComPtr<IPowerRenameItem> item;
+                Assert::AreEqual(S_OK, CMockPowerRenameItem::CreateInstance(
+                    entries[i].path, entries[i].name, entries[i].depth, entries[i].folder,
+                    SYSTEMTIME{}, &item));
+                Assert::AreEqual(S_OK, manager->AddItem(item));
+                items.push_back(std::move(item));
+            }
+
+            int parentId = -1;
+            Assert::AreEqual(S_OK, items.front()->GetId(&parentId));
+            Assert::AreEqual(S_OK, items.front()->PutPath(renamedParent));
+            Assert::AreEqual(S_OK, manager->UpdateChildrenPath(parentId, wcslen(entries[0].path)));
+
+            for (size_t i = 0; i < count; ++i)
+            {
+                CheckChildPath(items[i], expectedPaths[i]);
+            }
+
+            Assert::AreEqual(S_OK, manager->Shutdown());
+        }
+
+        TEST_METHOD(UpdateChildrenPathUpdatesDirectChild)
+        {
+            const TreeEntry inputs[] = {
+                { L"C:\\demo\\old", L"old", 0, true },
+                { L"C:\\demo\\old\\child.txt", L"child.txt", 1, false }
+            };
+            const wchar_t* expected[] = { L"C:\\demo\\renamed", L"C:\\demo\\renamed\\child.txt" };
+            VerifyUpdatedTree(inputs, ARRAYSIZE(inputs), L"C:\\demo\\renamed", expected);
+        }
+
+        TEST_METHOD(UpdateChildrenPathUpdatesNestedSubfolder)
+        {
+            const TreeEntry inputs[] = {
+                { L"C:\\demo\\old", L"old", 0, true },
+                { L"C:\\demo\\old\\level-one", L"level-one", 1, true },
+                { L"C:\\demo\\old\\level-one\\level-two.txt", L"level-two.txt", 2, false }
+            };
+            const wchar_t* expected[] = {
+                L"C:\\demo\\renamed", L"C:\\demo\\renamed\\level-one",
+                L"C:\\demo\\renamed\\level-one\\level-two.txt"
+            };
+            VerifyUpdatedTree(inputs, ARRAYSIZE(inputs), L"C:\\demo\\renamed", expected);
+        }
+
+        TEST_METHOD(UpdateChildrenPathKeepsUnrelatedSiblingUnchanged)
+        {
+            const TreeEntry inputs[] = {
+                { L"C:\\demo\\old", L"old", 0, true },
+                { L"C:\\demo\\old\\first.txt", L"first.txt", 1, false },
+                { L"C:\\demo\\old\\second.txt", L"second.txt", 1, false },
+                { L"C:\\demo\\another", L"another", 0, true },
+                { L"C:\\demo\\another\\unrelated.txt", L"unrelated.txt", 1, false }
+            };
+            const wchar_t* expected[] = {
+                L"C:\\demo\\renamed", L"C:\\demo\\renamed\\first.txt",
+                L"C:\\demo\\renamed\\second.txt", L"C:\\demo\\another",
+                L"C:\\demo\\another\\unrelated.txt"
+            };
+            VerifyUpdatedTree(inputs, ARRAYSIZE(inputs), L"C:\\demo\\renamed", expected);
+        }
+
+        TEST_METHOD(UpdateChildrenPathCanHandleLongerNewParentName)
+        {
+            const TreeEntry inputs[] = {
+                { L"C:\\d\\a", L"a", 0, true },
+                { L"C:\\d\\a\\child.txt", L"child.txt", 1, false }
+            };
+            const wchar_t* expected[] = {
+                L"C:\\d\\new-longer-name", L"C:\\d\\new-longer-name\\child.txt"
+            };
+            VerifyUpdatedTree(inputs, ARRAYSIZE(inputs), L"C:\\d\\new-longer-name", expected);
+        }
+
+        TEST_METHOD(UpdateChildrenPathCanHandleShorterNewParentName)
+        {
+            const TreeEntry inputs[] = {
+                { L"C:\\demo\\old-long-name", L"old-long-name", 0, true },
+                { L"C:\\demo\\old-long-name\\child.txt", L"child.txt", 1, false }
+            };
+            const wchar_t* expected[] = {
+                L"C:\\demo\\short", L"C:\\demo\\short\\child.txt"
+            };
+            VerifyUpdatedTree(inputs, ARRAYSIZE(inputs), L"C:\\demo\\short", expected);
+        }
+
+        TEST_METHOD(UpdateChildrenPathPreservesUnicodeInChildPaths)
+        {
+            const TreeEntry inputs[] = {
+                { L"C:\\demo\\\u03A6\u03A9\u03A3", L"\u03A6\u03A9\u03A3", 0, true },
+                { L"C:\\demo\\\u03A6\u03A9\u03A3\\\U00010428.txt", L"\U00010428.txt", 1, false }
+            };
+            const wchar_t* expected[] = {
+                L"C:\\demo\\\u03A6\u03C9\u03C2", L"C:\\demo\\\u03A6\u03C9\u03C2\\\U00010428.txt"
+            };
+            VerifyUpdatedTree(inputs, ARRAYSIZE(inputs), L"C:\\demo\\\u03A6\u03C9\u03C2", expected);
+        }
+
+        TEST_METHOD(UpdateChildrenPathDoesNotChangeParentOnlySelection)
+        {
+            const TreeEntry inputs[] = {
+                { L"C:\\demo\\old", L"old", 0, true }
+            };
+            const wchar_t* expected[] = { L"C:\\demo\\renamed" };
+            VerifyUpdatedTree(inputs, ARRAYSIZE(inputs), L"C:\\demo\\renamed", expected);
+        }
         TEST_METHOD (VerifyFileAttributesNoPadding)
         {
             rename_pairs renamePairs[] = {

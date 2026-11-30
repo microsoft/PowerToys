@@ -3,6 +3,7 @@
 #include "pch.h"
 
 #include "Helpers.h"
+#include "SecureRandomStrings.h"
 
 #include <common\utils\string_utils.h>
 
@@ -61,14 +62,16 @@ struct Randomizer
             return "";
         }
 
-        std::string result;
-        std::random_device rd;
-        std::mt19937 generator(rd());
-        std::uniform_int_distribution<> distribution(0, static_cast<int>(chars.size()) - 1);
-
-        for (int i = 0; i < options.length.value_or(10); ++i)
+        const int requestedLength = options.length.value_or(10);
+        if (requestedLength < 1 || requestedLength > 255)
         {
-            result += chars[distribution(generator)];
+            return "";
+        }
+
+        std::string result;
+        if (!PowerRenameLib::RandomStrings::Generate(chars, static_cast<size_t>(requestedLength), result))
+        {
+            return "";
         }
 
         return result;

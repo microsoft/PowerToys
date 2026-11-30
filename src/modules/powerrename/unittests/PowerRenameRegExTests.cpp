@@ -2,6 +2,7 @@
 #include "powerrename/lib/Settings.h"
 #include <PowerRenameInterfaces.h>
 #include <PowerRenameRegEx.h>
+#include "Helpers.h"
 #include "MockPowerRenameRegExEvents.h"
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
@@ -255,5 +256,134 @@ TEST_METHOD (Verify12and24HourTimeFormats)
     }
 }
 
+        TEST_METHOD(UnicodeUppercaseHandlesSupplementaryLetters)
+        {
+            wchar_t output[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTransformedFileName(output, ARRAYSIZE(output), L"\U00010428 TEST.txt", Uppercase, false));
+            Assert::AreEqual(L"\U00010400 TEST.TXT", output);
+        }
+
+        TEST_METHOD(UnicodeLowercaseHandlesSupplementaryLetters)
+        {
+            wchar_t output[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTransformedFileName(output, ARRAYSIZE(output), L"\U00010400 TEST.TXT", Lowercase, false));
+            Assert::AreEqual(L"\U00010428 test.txt", output);
+        }
+
+        TEST_METHOD(UnicodeLowercaseHandlesGreekFinalSigma)
+        {
+            wchar_t output[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTransformedFileName(output, ARRAYSIZE(output), L"\u03A6\u03A9\u03A3.TXT", Lowercase, false));
+            Assert::AreEqual(L"\u03C6\u03C9\u03C2.txt", output);
+        }
+
+        TEST_METHOD(UnicodeLowercaseHandlesGreekFinalSigmaInStemOnly)
+        {
+            wchar_t output[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTransformedFileName(output, ARRAYSIZE(output), L"\u03A6\u03A9\u03A3.TXT", Lowercase | NameOnly, false));
+            Assert::AreEqual(L"\u03C6\u03C9\u03C2.TXT", output);
+        }
+
+        TEST_METHOD(UnicodeLowercaseHandlesGreekFinalSigmaInExtensionOnly)
+        {
+            wchar_t output[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTransformedFileName(output, ARRAYSIZE(output), L"Keep.\u03A3\u03A3", Lowercase | ExtensionOnly, false));
+            Assert::AreEqual(L"Keep.\u03C3\u03C2", output);
+        }
+
+        TEST_METHOD(UnicodeUppercaseHandlesGermanSharpSExpansion)
+        {
+            wchar_t output[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTransformedFileName(output, ARRAYSIZE(output), L"stra\u00DFe.txt", Uppercase, false));
+            Assert::AreEqual(L"STRASSE.TXT", output);
+        }
+
+        TEST_METHOD(UnicodeUppercasePreservesExtensionWhenNameOnly)
+        {
+            wchar_t output[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTransformedFileName(output, ARRAYSIZE(output), L"stra\u00DFe.TxT", Uppercase | NameOnly, false));
+            Assert::AreEqual(L"STRASSE.TxT", output);
+        }
+
+        TEST_METHOD(UnicodeLowercasePreservesExtensionWhenNameOnly)
+        {
+            wchar_t output[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTransformedFileName(output, ARRAYSIZE(output), L"\U00010400 TEST.TxT", Lowercase | NameOnly, false));
+            Assert::AreEqual(L"\U00010428 test.TxT", output);
+        }
+
+        TEST_METHOD(UnicodeUppercasePreservesStemWhenExtensionOnly)
+        {
+            wchar_t output[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTransformedFileName(output, ARRAYSIZE(output), L"Mixed.\u00DFtxt", Uppercase | ExtensionOnly, false));
+            Assert::AreEqual(L"Mixed.SSTXT", output);
+        }
+
+        TEST_METHOD(UnicodeExtensionOnlyWithMissingExtensionIsNoOp)
+        {
+            wchar_t output[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTransformedFileName(output, ARRAYSIZE(output), L"UNCHANGED", Lowercase | ExtensionOnly, false));
+            Assert::AreEqual(L"UNCHANGED", output);
+        }
+
+        TEST_METHOD(UnicodeFolderCaseMappingDoesNotSplitAtDot)
+        {
+            wchar_t output[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTransformedFileName(output, ARRAYSIZE(output), L"stra\u00DFe.folder", Uppercase, true));
+            Assert::AreEqual(L"STRASSE.FOLDER", output);
+        }
+
+        TEST_METHOD(UnicodeLetterAndCombiningMarkStayTogether)
+        {
+            wchar_t output[MAX_PATH] = {};
+            Assert::AreEqual(S_OK, GetTransformedFileName(output, ARRAYSIZE(output), L"\u03A6\u03A9\u03A3\u0301.TXT", Lowercase | NameOnly, false));
+            Assert::AreEqual(L"\u03C6\u03C9\u03C2\u0301.TXT", output);
+        }
+
+        TEST_METHOD(UnicodeEmptyInputRoundTrips)
+        {
+            wchar_t output[MAX_PATH] = { L'x', L'\0' };
+            Assert::AreEqual(S_OK, GetTransformedFileName(output, ARRAYSIZE(output), L"", Uppercase, false));
+            Assert::AreEqual(L"", output);
+        }
+
+        TEST_METHOD(UnicodeNullInputIsRejected)
+        {
+            wchar_t output[MAX_PATH] = {};
+            Assert::AreEqual(E_INVALIDARG, GetTransformedFileName(output, ARRAYSIZE(output), nullptr, Uppercase, false));
+        }
+
+        TEST_METHOD(UnicodeNullOutputIsRejected)
+        {
+            Assert::AreEqual(E_INVALIDARG, GetTransformedFileName(nullptr, MAX_PATH, L"TEXT", Uppercase, false));
+        }
+
+        TEST_METHOD(UnicodeZeroCapacityIsRejected)
+        {
+            wchar_t output[4] = {};
+            Assert::AreEqual(E_INVALIDARG, GetTransformedFileName(output, 0, L"TEXT", Lowercase, false));
+        }
+
+        TEST_METHOD(UnicodeExpansionChecksOutputCapacity)
+        {
+            wchar_t output[5] = {};
+            Assert::AreEqual(STRSAFE_E_INSUFFICIENT_BUFFER, GetTransformedFileName(output, ARRAYSIZE(output), L"stra\u00DFe", Uppercase, false));
+        }
+
+        TEST_METHOD(UnicodeCasingIsIdempotent)
+        {
+            wchar_t first[MAX_PATH] = {};
+            wchar_t second[MAX_PATH] = {};
+            const wchar_t* inputs[] = { L"\u03A6\u03A9\u03A3", L"\U00010428 TEST", L"stra\u00DFe.txt" };
+            for (const auto* input : inputs)
+            {
+                for (const auto flags : { Uppercase, Lowercase })
+                {
+                    Assert::AreEqual(S_OK, GetTransformedFileName(first, ARRAYSIZE(first), input, flags, false));
+                    Assert::AreEqual(S_OK, GetTransformedFileName(second, ARRAYSIZE(second), first, flags, false));
+                    Assert::AreEqual(std::wstring(first), std::wstring(second));
+                }
+            }
+        }
 };
 }

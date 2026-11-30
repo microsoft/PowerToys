@@ -752,6 +752,12 @@
                 Content="&#xE897;"
                 FontFamily="{ThemeResource SymbolThemeFontFamily}" />
 
+            <Button
+                x:Name="button_export_preview"
+                x:Uid="ExportRenamePreviewButton"
+                Height="32"
+                Click="ExportRenamePreview" />
+
             <!--<Button Content="&#xE728;"
                         FontFamily="{ThemeResource SymbolThemeFontFamily}"
                         ToolTipService.ToolTip="Presets"

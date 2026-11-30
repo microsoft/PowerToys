@@ -7,6 +7,9 @@
 #include "helpers.h"
 #include "trace.h"
 #include <Renaming.h>
+#include "RenameBatchPlanner.h"
+#include "RenameDependencyGraph.h"
+#include "RenameChildPath.h"
 
 namespace fs = std::filesystem;
 
@@ -109,6 +112,7 @@ IFACEMETHODIMP CPowerRenameManager::UpdateChildrenPath(_In_ int parentId, _In_ s
         PWSTR renamedPath = nullptr;
         winrt::check_hresult(parentIt->second->GetPath(&renamedPath));
         std::wstring renamedPathStr{ renamedPath };
+        CoTaskMemFree(renamedPath);
 
         for (auto it = ++parentIt; it != m_renameItems.end(); ++it)
         {
@@ -121,9 +125,18 @@ IFACEMETHODIMP CPowerRenameManager::UpdateChildrenPath(_In_ int parentId, _In_ s
                 PWSTR path = nullptr;
                 winrt::check_hresult(it->second->GetPath(&path));
                 std::wstring pathStr{ path };
+                CoTaskMemFree(path);
 
-                std::wstring newPath = pathStr.replace(0, oldParentPathSize, renamedPath);
-                it->second->PutPath(newPath.c_str());
+                // Validate the component boundary before changing a descendant.
+                // A prefix such as "C:\Project" must never rewrite the sibling
+                // "C:\ProjectBackup" just because its length matches.
+                std::wstring rebased;
+                if (PowerRenameLib::ChildPaths::TryRebase(pathStr, oldParentPathSize,
+                                                         renamedPathStr, rebased) ==
+                    PowerRenameLib::ChildPaths::RebaseResult::Rebased)
+                {
+                    it->second->PutPath(rebased.c_str());
+                }
             }
             else
             {
@@ -660,6 +673,13 @@ HRESULT CPowerRenameManager::_PerformFileOperation()
     // Wait for existing regex thread to finish
     _WaitForRegExWorkerThread();
 
+    // Each operation gets a fresh start gate, including when Rename() is
+    // invoked repeatedly while the PowerRename window stays open.
+    if (!ResetEvent(m_startFileOpWorkerEvent))
+    {
+        return HRESULT_FROM_WIN32(GetLastError());
+    }
+
     // Create worker thread which will perform the actual rename
     HRESULT hr = _CreateFileOpWorkerThread();
     if (SUCCEEDED(hr))
@@ -694,10 +714,14 @@ HRESULT CPowerRenameManager::_PerformFileOperation()
             }
         }
 
+        // Release the kernel handle after each operation; otherwise every
+        // subsequent Apply in a long-lived PowerRename window leaks a handle.
+        CloseHandle(m_fileOpWorkerThreadHandle);
+        m_fileOpWorkerThreadHandle = nullptr;
         _OnRenameCompleted();
     }
 
-    return S_OK;
+    return hr;
 }
 
 HRESULT CPowerRenameManager::_CreateFileOpWorkerThread()
@@ -707,8 +731,11 @@ HRESULT CPowerRenameManager::_CreateFileOpWorkerThread()
     if (pwtd)
     {
         pwtd->hwndManager = m_hwndMessage;
-        pwtd->startEvent = m_startRegExWorkerEvent;
+        // The regex event may already be signaled. File operations must wait
+        // for their own gate rather than starting before the UI is ready.
+        pwtd->startEvent = m_startFileOpWorkerEvent;
         pwtd->cancelEvent = nullptr;
+        pwtd->hwndParent = m_hwndParent;
         pwtd->spsrm = this;
         m_fileOpWorkerThreadHandle = CreateThread(nullptr, 0, s_fileOpWorkerThread, pwtd, 0, nullptr);
         hr = E_FAIL;
@@ -810,10 +837,12 @@ DWORD WINAPI CPowerRenameManager::s_fileOpWorkerThread(_In_ void* pv)
                                                     PWSTR originalName = nullptr;
                                                     winrt::check_hresult(spItem->GetOriginalName(&originalName));
                                                     std::wstring originalNameStr{ originalName };
+                                                    CoTaskMemFree(originalName);
 
                                                     PWSTR path = nullptr;
                                                     winrt::check_hresult(spItem->GetPath(&path));
                                                     std::wstring pathStr{ path };
+                                                    CoTaskMemFree(path);
                                                     size_t oldPathSize = pathStr.size();
 
                                                     auto fileNamePos = pathStr.find_last_of(L"\\");
@@ -950,6 +979,11 @@ DWORD WINAPI CPowerRenameManager::s_regexWorkerThread(_In_ void* pv)
                 unsigned long itemEnumIndex = 0;
                 winrt::check_hresult(pwtd->spsrm->GetItemCount(&itemCount));
 
+                DWORD previewFlags = 0;
+                winrt::check_hresult(spRenameRegEx->GetFlags(&previewFlags));
+                std::vector<PowerRenameLib::BatchPlanning::Candidate> previewCandidates;
+                previewCandidates.reserve(itemCount);
+
                 for (UINT u = 0; u < itemCount; u++)
                 {
                     // Check if cancel event is signaled
@@ -965,6 +999,60 @@ DWORD WINAPI CPowerRenameManager::s_regexWorkerThread(_In_ void* pv)
                     winrt::check_hresult(pwtd->spsrm->GetItemByIndex(u, &spItem));
 
                     DoRename(spRenameRegEx, itemEnumIndex, spItem);
+
+                    // Build an immutable, string-only snapshot after each item
+                    // has completed its preview. No filesystem mutation occurs.
+                    PWSTR originalPath = nullptr;
+                    PWSTR proposedName = nullptr;
+                    bool eligible = false;
+                    std::wstring path;
+                    std::wstring leaf;
+                    if (SUCCEEDED(spItem->GetPath(&originalPath)) && originalPath)
+                    {
+                        path.assign(originalPath);
+                    }
+                    if (SUCCEEDED(spItem->GetNewName(&proposedName)) && proposedName)
+                    {
+                        leaf.assign(proposedName);
+                        (void)spItem->ShouldRenameItem(previewFlags, &eligible);
+                    }
+                    CoTaskMemFree(originalPath);
+                    CoTaskMemFree(proposedName);
+                    previewCandidates.push_back({ std::move(path), std::move(leaf), eligible });
+                }
+
+                // Only check a fully completed preview. A changed search term
+                // cancels the worker, so a partial snapshot must never flag
+                // an item from the previous input as a collision.
+                if (previewCandidates.size() == itemCount &&
+                    WaitForSingleObject(pwtd->cancelEvent, 0) == WAIT_TIMEOUT)
+                {
+                    const auto report = PowerRenameLib::BatchPlanning::Analyze(previewCandidates);
+                    const auto dependencies = PowerRenameLib::BatchPlanning::AnalyzeDependencies(report);
+                    std::vector<bool> cycleMember(itemCount, false);
+                    for (const auto& cycle : dependencies.cycles)
+                    {
+                        for (const size_t index : cycle)
+                        {
+                            cycleMember[index] = true;
+                        }
+                    }
+
+                    for (UINT u = 0; u < itemCount; ++u)
+                    {
+                        // Only definite duplicate destinations are surfaced
+                        // here. Chains, swaps and external existing files need
+                        // separate IFileOperation-aware handling.
+                        if (report.items[u].reason == PowerRenameLib::BatchPlanning::Reason::DuplicateDestination ||
+                            cycleMember[u])
+                        {
+                            CComPtr<IPowerRenameItem> duplicate;
+                            if (SUCCEEDED(pwtd->spsrm->GetItemByIndex(u, &duplicate)))
+                            {
+                                duplicate->PutStatus(PowerRenameItemRenameStatus::ItemNameAlreadyExists);
+                            }
+                        }
+                    }
                 }
             }
 

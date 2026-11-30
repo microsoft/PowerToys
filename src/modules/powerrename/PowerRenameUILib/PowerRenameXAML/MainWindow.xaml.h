@@ -143,6 +143,8 @@ namespace winrt::PowerRenameUI::implementation
         void ToggleAll();
         void SwitchView();
         void Rename(bool closeWindow);
+        void ExportRenamePreview(winrt::Windows::Foundation::IInspectable const&,
+                                 winrt::Microsoft::UI::Xaml::RoutedEventArgs const&);
         HRESULT ReadSettings();
         HRESULT WriteSettings();
         HRESULT OpenSettingsApp();

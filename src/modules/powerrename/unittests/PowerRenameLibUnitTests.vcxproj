@@ -52,6 +52,22 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="HelpersTests.cpp" />
+    <ClCompile Include="Win32FilenameRulesTests.cpp" />
+    <ClCompile Include="RenameBatchPlannerTests.cpp" />
+    <ClCompile Include="RenameDependencyGraphTests.cpp" />
+    <ClCompile Include="SecureRandomStringsTests.cpp" />
+    <ClCompile Include="RenamePreviewExportTests.cpp" />
+    <ClCompile Include="RenamePreviewFileWriterTests.cpp" />
+    <ClCompile Include="RenameChildPathTests.cpp" />
+    <ClCompile Include="RenamePlanDiagnosticsTests.cpp" />
+    <ClCompile Include="RenameConflictSuggestionsTests.cpp" />
+    <ClCompile Include="RenamePreviewSnapshotTests.cpp" />
+    <ClCompile Include="RenameOutcomeJournalTests.cpp" />
+    <ClCompile Include="RenameStagingPlannerTests.cpp" />
+    <ClCompile Include="RenameOutcomeCsvReaderTests.cpp" />
+    <ClCompile Include="RandomizerTests.cpp" />
+    <ClCompile Include="EnumeratingTests.cpp" />
+    <ClCompile Include="UnicodeWordCaseTests.cpp" />
     <ClCompile Include="MockPowerRenameItem.cpp" />
     <ClCompile Include="MockPowerRenameManagerEvents.cpp" />
     <ClCompile Include="MockPowerRenameRegExEvents.cpp" />

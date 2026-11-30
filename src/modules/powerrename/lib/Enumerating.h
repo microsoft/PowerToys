@@ -2,6 +2,10 @@
 
 #include "pch.h"
 
+#include <algorithm>
+#include <cstdint>
+#include <limits>
+
 struct EnumSpan
 {
     size_t offset = 0;
@@ -36,23 +40,37 @@ struct Enumerator
     {
     }
 
-    inline int32_t enumerate(const unsigned long index) const { return start + static_cast<int32_t>(index * increment); }
+    inline int32_t enumerate(const unsigned long index) const
+    {
+        // The original mixed signed/unsigned multiplication could overflow and
+        // produce unrelated negative counter values. Saturate at the documented
+        // 32-bit counter boundary instead of invoking undefined signed behavior.
+        const int64_t value = static_cast<int64_t>(start) +
+                              static_cast<int64_t>(index) * static_cast<int64_t>(increment);
+        return static_cast<int32_t>(std::clamp(value,
+                                               static_cast<int64_t>(std::numeric_limits<int32_t>::min()),
+                                               static_cast<int64_t>(std::numeric_limits<int32_t>::max())));
+    }
 
     inline size_t printTo(wchar_t* buf, const size_t bufSize, const unsigned long index) const
     {
-        const int32_t enumeratedIndex = enumerate(index);
-        wchar_t format[32];
-        swprintf_s(format, sizeof(format) / sizeof(wchar_t), L"%%0%ud", padding);
-
-        //swprintf panics when the buffer is too small, so we're checking the required buffer size ahead of printing to it and falling back to 0 padding in case it cannot fit. Note that we must use swprintf with nullptr buf, because the _s version panics on it as well.
-        const size_t requiredBufSize = swprintf(nullptr, 0, format, enumeratedIndex) + 1ull;
-        const bool fitsBuf = requiredBufSize < bufSize;
-        if (!fitsBuf)
+        if (buf == nullptr || bufSize == 0)
         {
-            swprintf_s(format, sizeof(format) / sizeof(wchar_t), L"%%%ud", 0);
+            return 0;
         }
 
-        return swprintf_s(buf, bufSize, format, enumeratedIndex);
+        buf[0] = L'\0';
+        const int32_t number = enumerate(index);
+        const std::wstring unpadded = std::to_wstring(number);
+        if (unpadded.size() >= bufSize)
+        {
+            return 0;
+        }
+
+        const size_t paddedWidth = std::max(unpadded.size(), static_cast<size_t>(padding));
+        const int width = paddedWidth < bufSize ? static_cast<int>(padding) : 0;
+        const int written = swprintf_s(buf, bufSize, L"%0*d", width, number);
+        return written < 0 ? 0 : static_cast<size_t>(written);
     }
 
     EnumSpan replaceStrSpan;

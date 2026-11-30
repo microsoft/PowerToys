@@ -32,6 +32,14 @@ static bool IsSameName(_In_ PCWSTR first, _In_ PCWSTR second)
     return normalize(first) == normalize(second);
 }
 
+// Validate the candidate before the formatter can interpret a separator as a path.
+// Otherwise std::filesystem::path::stem() would discard part of the replacement.
+static bool ContainsInvalidFilenameCharacters(_In_opt_ PCWSTR name)
+{
+    return name != nullptr &&
+           !PowerRenameLib::FilenameRules::ValidateLeaf(name).valid();
+}
+
 bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnumIndex, CComPtr<IPowerRenameItem>& spItem)
 {
     bool wouldRename = false;
@@ -197,13 +205,17 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
 
     PWSTR newNameToUse = nullptr;
 
+    // A formatting-only operation must not silently trim whitespace that was
+    // already present in the original name (including non-ASCII whitespace).
+    const bool formattingOnly = newName == nullptr && (flags & (Uppercase | Lowercase | Titlecase | Capitalized));
+
     // newName == nullptr likely means we have an empty search string.  We should leave newNameToUse
     // as nullptr so we clear the renamed column
     // Except string transformation is selected.
 
-    if (newName == nullptr && (flags & Uppercase || flags & Lowercase || flags & Titlecase || flags & Capitalized))
+    if (formattingOnly)
     {
-        SHStrDup(sourceName, &newName);
+        winrt::check_hresult(SHStrDup(sourceName, &newName));
     }
 
     if (newName != nullptr)
@@ -240,23 +252,98 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
     }
 
     wchar_t trimmedName[MAX_PATH] = { 0 };
-    if (newNameToUse != nullptr)
+    if (newNameToUse != nullptr && !formattingOnly)
     {
         winrt::check_hresult(GetTrimmedFileName(trimmedName, ARRAYSIZE(trimmedName), newNameToUse));
         newNameToUse = trimmedName;
     }
 
     wchar_t transformedName[MAX_PATH] = { 0 };
-    if (newNameToUse != nullptr && (flags & Uppercase || flags & Lowercase || flags & Titlecase || flags & Capitalized))
+    if (newNameToUse != nullptr &&
+        (flags & (Uppercase | Lowercase | Titlecase | Capitalized)) &&
+        !ContainsInvalidFilenameCharacters(newNameToUse))
     {
+        // The original extension must not become formatting input in NameOnly mode.
+        // In particular, the name ".TXT" is a dotfile to filesystem::path, not a
+        // filename with a .TXT extension; transforming it changes the extension.
+        // ExtensionOnly also needs explicit boundaries for empty replacements.
+        auto transformCandidate = [&]() -> HRESULT {
+            if (isFolder || !(flags & (NameOnly | ExtensionOnly)))
+            {
+                return GetTransformedFileName(transformedName, ARRAYSIZE(transformedName), newNameToUse, flags, isFolder);
+            }
+
+            if (flags & NameOnly)
+            {
+                const std::wstring originalExtension = fs::path(originalName).extension().wstring();
+                std::wstring replacementStem(newNameToUse);
+                if (replacementStem.size() < originalExtension.size())
+                {
+                    return E_INVALIDARG;
+                }
+
+                replacementStem.resize(replacementStem.size() - originalExtension.size());
+                wchar_t formattedStem[MAX_PATH] = {};
+                const HRESULT hr = GetTransformedFileName(formattedStem,
+                                                          ARRAYSIZE(formattedStem),
+                                                          replacementStem.c_str(),
+                                                          flags & ~(NameOnly | ExtensionOnly),
+                                                          true);
+                if (FAILED(hr))
+                {
+                    return hr;
+                }
+
+                return StringCchPrintf(transformedName, ARRAYSIZE(transformedName), L"%s%s", formattedStem, originalExtension.c_str());
+            }
+
+            // Titlecase and Capitalized deliberately do not format extensions.
+            // They must not unexpectedly format the stem when the replacement
+            // removes the final dot (or when the file has no extension).
+            if (!(flags & (Uppercase | Lowercase)))
+            {
+                return StringCchCopy(transformedName, ARRAYSIZE(transformedName), newNameToUse);
+            }
+
+            const std::wstring originalStem = fs::path(originalName).stem().wstring();
+            const std::wstring originalExtension = fs::path(originalName).extension().wstring();
+            if (originalExtension.empty() || std::wstring(newNameToUse) == originalStem)
+            {
+                return StringCchCopy(transformedName, ARRAYSIZE(transformedName), newNameToUse);
+            }
+
+            const std::wstring candidate(newNameToUse);
+            if (candidate.size() < originalStem.size() + 1)
+            {
+                return E_INVALIDARG;
+            }
+
+            const std::wstring replacementExtension = candidate.substr(originalStem.size() + 1);
+            wchar_t formattedExtension[MAX_PATH] = {};
+            const HRESULT hr = GetTransformedFileName(formattedExtension,
+                                                      ARRAYSIZE(formattedExtension),
+                                                      replacementExtension.c_str(),
+                                                      flags & ~(NameOnly | ExtensionOnly),
+                                                      true);
+            if (FAILED(hr))
+            {
+                return hr;
+            }
+
+            return StringCchPrintf(transformedName, ARRAYSIZE(transformedName), L"%s.%s", originalStem.c_str(), formattedExtension);
+        };
+
         try
         {
-            winrt::check_hresult(GetTransformedFileName(transformedName, ARRAYSIZE(transformedName), newNameToUse, flags, isFolder));
+            winrt::check_hresult(transformCandidate());
+            newNameToUse = transformedName;
         }
         catch (...)
         {
+            // Never substitute an uninitialized output buffer after a failed
+            // conversion. Keep the original name and make this a no-op instead.
+            newNameToUse = nullptr;
         }
-        newNameToUse = transformedName;
     }
 
     // No change from originalName so set newName to
@@ -270,21 +357,12 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
     if (newNameToUse != nullptr)
     {
         wouldRename = true;
-        std::wstring newNameToUseWstr{ newNameToUse };
         PWSTR path = nullptr;
-        spItem->GetPath(&path);
+        winrt::check_hresult(spItem->GetPath(&path));
 
-        // Following characters cannot be used for file names.
-        // Ref https://learn.microsoft.com/windows/win32/fileio/naming-a-file#naming-conventions
-        if (newNameToUseWstr.contains('<') ||
-            newNameToUseWstr.contains('>') ||
-            newNameToUseWstr.contains(':') ||
-            newNameToUseWstr.contains('"') ||
-            newNameToUseWstr.contains('\\') ||
-            newNameToUseWstr.contains('/') ||
-            newNameToUseWstr.contains('|') ||
-            newNameToUseWstr.contains('?') ||
-            newNameToUseWstr.contains('*'))
+        // Reject invalid replacement text instead of allowing case formatting
+        // to interpret a separator as a directory and discard that prefix.
+        if (ContainsInvalidFilenameCharacters(newNameToUse))
         {
             spItem->PutStatus(PowerRenameItemRenameStatus::ItemNameInvalidChar);
             wouldRename = false;
@@ -297,6 +375,8 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
             spItem->PutStatus(PowerRenameItemRenameStatus::ItemNameTooLong);
             wouldRename = false;
         }
+
+        CoTaskMemFree(path);
     }
 
     winrt::check_hresult(spItem->PutNewName(newNameToUse));

@@ -571,4 +571,28 @@
   <data name="MetadataCheatSheet_VersionId" xml:space="preserve">
     <value>Version identifier</value>
   </data>
+  <data name="ExportRenamePreviewButton.Content" xml:space="preserve">
+    <value>Export preview</value>
+  </data>
+  <data name="ExportRenamePreviewButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Export rename preview to CSV or JSON</value>
+  </data>
+  <data name="ExportRenamePreview_CsvFilter" xml:space="preserve">
+    <value>CSV (UTF-8)</value>
+  </data>
+  <data name="ExportRenamePreview_JsonFilter" xml:space="preserve">
+    <value>JSON (UTF-8)</value>
+  </data>
+  <data name="ExportRenamePreview_DefaultFileName" xml:space="preserve">
+    <value>PowerRename-preview.csv</value>
+  </data>
+  <data name="ExportRenamePreview_ErrorOpenDialog" xml:space="preserve">
+    <value>Could not open the export dialog.</value>
+  </data>
+  <data name="ExportRenamePreview_ErrorSerialize" xml:space="preserve">
+    <value>The preview could not be exported. Check invalid Unicode or output size.</value>
+  </data>
+  <data name="ExportRenamePreview_ErrorSave" xml:space="preserve">
+    <value>Could not save the preview file to the selected location.</value>
+  </data>
 </root>

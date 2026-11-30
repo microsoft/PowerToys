@@ -8,8 +8,289 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <algorithm>
+#include <icu.h>
+#include <string_view>
+
+#pragma comment(lib, "icu.lib")
 
 namespace fs = std::filesystem;
+// ICU applies Unicode case mappings to whole strings rather than individual
+// UTF-16 code units. That covers supplementary-plane letters, expansions, and
+// context-sensitive mappings such as Greek final sigma.
+static HRESULT MapUnicodeCase(_In_ PCWSTR source, bool uppercase, std::wstring& output)
+{
+    if (source == nullptr)
+    {
+        return E_INVALIDARG;
+    }
+
+    const std::u16string input(std::wstring_view(source).begin(), std::wstring_view(source).end());
+    if (input.size() > INT32_MAX)
+    {
+        return E_INVALIDARG;
+    }
+
+    UErrorCode status = U_ZERO_ERROR;
+    auto convert = [&](UChar* target, int32_t capacity) {
+        if (uppercase)
+        {
+            return u_strToUpper(target, capacity, input.data(), static_cast<int32_t>(input.size()), nullptr, &status);
+        }
+        return u_strToLower(target, capacity, input.data(), static_cast<int32_t>(input.size()), nullptr, &status);
+    };
+
+    // The first call determines the output size: casing can expand a character
+    // (for example, German sharp s may expand to two letters).
+    const int32_t mappedLength = convert(nullptr, 0);
+    if ((status != U_BUFFER_OVERFLOW_ERROR && U_FAILURE(status)) ||
+        mappedLength < 0 || mappedLength == INT32_MAX)
+    {
+        return E_FAIL;
+    }
+
+    std::u16string mapped(static_cast<size_t>(mappedLength) + 1, u'\0');
+    status = U_ZERO_ERROR;
+    const int32_t actualLength = convert(mapped.data(), static_cast<int32_t>(mapped.size()));
+    if (U_FAILURE(status) || actualLength < 0 || actualLength > mappedLength)
+    {
+        return E_FAIL;
+    }
+
+    mapped.resize(static_cast<size_t>(actualLength));
+    output.assign(mapped.begin(), mapped.end());
+    return S_OK;
+}
+
+static HRESULT TransformScopedUnicodeCase(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source, DWORD flags, bool isFolder)
+{
+    if (result == nullptr || source == nullptr || cchMax == 0)
+    {
+        return E_INVALIDARG;
+    }
+
+    std::wstring prefix;
+    std::wstring target(source);
+    std::wstring suffix;
+    if (!isFolder)
+    {
+        // Interpret the original scope before transforming. The rest of the
+        // filename must be copied verbatim, especially when the replacement
+        // consists only of a dot-prefixed extension.
+        const fs::path candidate(source);
+        if (flags & NameOnly)
+        {
+            target = candidate.stem().wstring();
+            suffix = candidate.extension().wstring();
+        }
+        else if (flags & ExtensionOnly)
+        {
+            suffix.clear();
+            const std::wstring extension = candidate.extension().wstring();
+            if (extension.empty())
+            {
+                return StringCchCopy(result, cchMax, source);
+            }
+
+            prefix = candidate.stem().wstring();
+            target = extension;
+        }
+    }
+
+    std::wstring mapped;
+    const HRESULT hr = MapUnicodeCase(target.c_str(), (flags & Uppercase) != 0, mapped);
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+
+    const std::wstring complete = prefix + mapped + suffix;
+    return StringCchCopy(result, cchMax, complete.c_str());
+}
+
+// Word boundaries must be based on Unicode *code points*, not UTF-16 code
+// units. In particular, punctuation following a supplementary-plane letter is
+// not the same as a punctuation character inside a UTF-16 surrogate pair.
+static HRESULT TitlecaseUnicodeWord(const std::u16string& text, std::u16string& output)
+{
+    if (text.size() > INT32_MAX)
+    {
+        return E_INVALIDARG;
+    }
+
+    UErrorCode status = U_ZERO_ERROR;
+    std::unique_ptr<UCaseMap, decltype(&ucasemap_close)> mapper(
+        ucasemap_open(nullptr, U_TITLECASE_WHOLE_STRING | U_TITLECASE_NO_BREAK_ADJUSTMENT, &status),
+        ucasemap_close);
+    if (U_FAILURE(status) || !mapper)
+    {
+        return E_FAIL;
+    }
+
+    auto map = [&](UChar* destination, int32_t capacity) {
+        return ucasemap_toTitle(mapper.get(), destination, capacity,
+                                text.data(), static_cast<int32_t>(text.size()), &status);
+    };
+
+    const int32_t required = map(nullptr, 0);
+    if ((status != U_BUFFER_OVERFLOW_ERROR && U_FAILURE(status)) ||
+        required < 0 || required == INT32_MAX)
+    {
+        return E_FAIL;
+    }
+
+    output.resize(static_cast<size_t>(required) + 1);
+    status = U_ZERO_ERROR;
+    const int32_t written = map(output.data(), static_cast<int32_t>(output.size()));
+    if (U_FAILURE(status) || written < 0 || written > required)
+    {
+        return E_FAIL;
+    }
+
+    output.resize(static_cast<size_t>(written));
+    return S_OK;
+}
+
+static HRESULT UnicodeWordCase(std::u16string_view original, bool useTitlecase, std::u16string& output)
+{
+    if (original.size() > INT32_MAX)
+    {
+        return E_INVALIDARG;
+    }
+
+    struct WordSpan
+    {
+        int32_t begin;
+        int32_t end;
+    };
+
+    std::vector<WordSpan> words;
+    words.reserve(8);
+    int32_t wordStart = -1;
+    UChar32 previous = U_SENTINEL;
+    const int32_t length = static_cast<int32_t>(original.size());
+    for (int32_t i = 0; i < length;)
+    {
+        const int32_t start = i;
+        UChar32 codePoint = U_SENTINEL;
+        U16_NEXT(original.data(), i, length, codePoint);
+
+        bool boundary = u_isUWhiteSpace(codePoint) || u_ispunct(codePoint);
+        if (codePoint == U'\'')
+        {
+            // Keep an apostrophe within a contraction: I'll, you've, y'all.
+            // A leading quote or a possessive apostrophe remains a separator.
+            UChar32 next = U_SENTINEL;
+            if (i < length)
+            {
+                int32_t lookahead = i;
+                U16_NEXT(original.data(), lookahead, length, next);
+            }
+
+            boundary = !(u_isalnum(previous) && u_isalnum(next));
+        }
+
+        if (boundary)
+        {
+            if (wordStart >= 0)
+            {
+                words.push_back({ wordStart, start });
+                wordStart = -1;
+            }
+        }
+        else if (wordStart < 0)
+        {
+            wordStart = start;
+        }
+
+        previous = codePoint;
+    }
+
+    if (wordStart >= 0)
+    {
+        words.push_back({ wordStart, length });
+    }
+
+    // PowerRename's existing Title Case keeps short connector words lowercase
+    // except at the beginning or end. Capitalize Each Word has no exceptions.
+    constexpr std::wstring_view exceptions[] = {
+        L"a", L"an", L"to", L"the", L"at", L"by", L"for", L"in", L"of",
+        L"on", L"up", L"and", L"as", L"but", L"or", L"nor"
+    };
+
+    output.clear();
+    output.reserve(original.size());
+    int32_t position = 0;
+    for (size_t wordIndex = 0; wordIndex < words.size(); ++wordIndex)
+    {
+        const WordSpan word = words[wordIndex];
+        output.append(original.substr(static_cast<size_t>(position),
+                                      static_cast<size_t>(word.begin - position)));
+        const auto token = original.substr(static_cast<size_t>(word.begin),
+                                           static_cast<size_t>(word.end - word.begin));
+        const std::wstring tokenString(token.begin(), token.end());
+        std::wstring lowered;
+        HRESULT hr = MapUnicodeCase(tokenString.c_str(), false, lowered);
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+
+        const bool isConnector = std::find(std::begin(exceptions), std::end(exceptions),
+                                           std::wstring_view(lowered)) != std::end(exceptions);
+        const bool keepLowercase = useTitlecase && wordIndex > 0 &&
+                                   wordIndex + 1 < words.size() && isConnector;
+        if (keepLowercase)
+        {
+            output.append(lowered.begin(), lowered.end());
+        }
+        else
+        {
+            std::u16string title;
+            hr = TitlecaseUnicodeWord(std::u16string(token), title);
+            if (FAILED(hr))
+            {
+                return hr;
+            }
+
+            output.append(title);
+        }
+
+        position = word.end;
+    }
+
+    output.append(original.substr(static_cast<size_t>(position)));
+    return S_OK;
+}
+
+static HRESULT TransformUnicodeWordCase(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source, DWORD flags, bool isFolder)
+{
+    if (result == nullptr || source == nullptr || cchMax == 0)
+    {
+        return E_INVALIDARG;
+    }
+
+    if (flags & ExtensionOnly)
+    {
+        return StringCchCopy(result, cchMax, source);
+    }
+
+    // Convert the stem only. The original extension, including its case and
+    // spelling, is reattached without passing through the case mapper.
+    const fs::path input(source);
+    const std::wstring stem = isFolder ? std::wstring(source) : input.stem().wstring();
+    const std::wstring extension = isFolder ? L"" : input.extension().wstring();
+    const std::u16string utf16Stem(stem.begin(), stem.end());
+    std::u16string transformed;
+    const HRESULT hr = UnicodeWordCase(utf16Stem, (flags & Titlecase) != 0, transformed);
+    if (FAILED(hr))
+    {
+        return hr;
+    }
+
+    std::wstring complete(transformed.begin(), transformed.end());
+    complete += extension;
+    return StringCchCopy(result, cchMax, complete.c_str());
+}
 
 namespace
 {
@@ -64,225 +345,52 @@ namespace
 
 HRESULT GetTrimmedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source)
 {
-    HRESULT hr = E_INVALIDARG;
-    if (source)
+    if (source == nullptr || result == nullptr || cchMax == 0)
     {
-        PWSTR newName = nullptr;
-        hr = SHStrDup(source, &newName);
-        if (SUCCEEDED(hr))
-        {
-            size_t firstValidIndex = 0, lastValidIndex = wcslen(newName) - 1;
-            while (firstValidIndex <= lastValidIndex && iswspace(newName[firstValidIndex]))
-            {
-                firstValidIndex++;
-            }
-            while (firstValidIndex <= lastValidIndex && (iswspace(newName[lastValidIndex]) || newName[lastValidIndex] == L'.'))
-            {
-                lastValidIndex--;
-            }
-            newName[lastValidIndex + 1] = '\0';
-
-            hr = StringCchCopy(result, cchMax, newName + firstValidIndex);
-        }
-        CoTaskMemFree(newName);
+        return E_INVALIDARG;
     }
 
-    return hr;
+    // Use an exclusive end index. In particular, an empty input must never
+    // calculate wcslen(source) - 1, which would underflow size_t.
+    const size_t sourceLength = wcslen(source);
+    size_t firstValidIndex = 0;
+    size_t endIndex = sourceLength;
+    while (firstValidIndex < endIndex && iswspace(source[firstValidIndex]))
+    {
+        ++firstValidIndex;
+    }
+
+    while (endIndex > firstValidIndex && (iswspace(source[endIndex - 1]) || source[endIndex - 1] == L'.'))
+    {
+        --endIndex;
+    }
+
+    const size_t trimmedLength = endIndex - firstValidIndex;
+    if (trimmedLength >= cchMax)
+    {
+        return STRSAFE_E_INSUFFICIENT_BUFFER;
+    }
+
+    // memmove also supports callers that trim in place (result == source).
+    memmove(result, source + firstValidIndex, trimmedLength * sizeof(wchar_t));
+    result[trimmedLength] = L'\0';
+    return S_OK;
 }
 
 HRESULT GetTransformedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source, DWORD flags, bool isFolder)
 {
-    std::locale::global(std::locale(""));
     HRESULT hr = E_INVALIDARG;
-
-    auto contractionOrSingleQuotedWordCheck = [](std::wstring stem, size_t i) {
-        return !i || stem[i - 1] != '\'' || (i == 1 || iswpunct(stem[i - 2]) || iswspace(stem[i - 2]));
-    };
 
     if (source && flags)
     {
-        if (flags & Uppercase)
+        if (flags & (Uppercase | Lowercase))
         {
-            if (isFolder)
-            {
-                hr = StringCchCopy(result, cchMax, source);
-                if (SUCCEEDED(hr))
-                {
-                    std::transform(result, result + wcslen(result), result, ::towupper);
-                }
-            }
-            else
-            {
-                if (flags & NameOnly)
-                {
-                    std::wstring stem = fs::path(source).stem().wstring();
-                    std::transform(stem.begin(), stem.end(), stem.begin(), ::towupper);
-                    hr = StringCchPrintf(result, cchMax, L"%s%s", stem.c_str(), fs::path(source).extension().c_str());
-                }
-                else if (flags & ExtensionOnly)
-                {
-                    std::wstring extension = fs::path(source).extension().wstring();
-                    if (!extension.empty())
-                    {
-                        std::transform(extension.begin(), extension.end(), extension.begin(), ::towupper);
-                        hr = StringCchPrintf(result, cchMax, L"%s%s", fs::path(source).stem().c_str(), extension.c_str());
-                    }
-                    else
-                    {
-                        hr = StringCchCopy(result, cchMax, source);
-                        if (SUCCEEDED(hr))
-                        {
-                            std::transform(result, result + wcslen(result), result, ::towupper);
-                        }
-                    }
-                }
-                else
-                {
-                    hr = StringCchCopy(result, cchMax, source);
-                    if (SUCCEEDED(hr))
-                    {
-                        std::transform(result, result + wcslen(result), result, ::towupper);
-                    }
-                }
-            }
+            // Map complete UTF-16 spans, preserving the requested file scope.
+            return TransformScopedUnicodeCase(result, cchMax, source, flags, isFolder);
         }
-        else if (flags & Lowercase)
+        else if (flags & (Titlecase | Capitalized))
         {
-            if (isFolder)
-            {
-                hr = StringCchCopy(result, cchMax, source);
-                if (SUCCEEDED(hr))
-                {
-                    std::transform(result, result + wcslen(result), result, ::towlower);
-                }
-            }
-            else
-            {
-                if (flags & NameOnly)
-                {
-                    std::wstring stem = fs::path(source).stem().wstring();
-                    std::transform(stem.begin(), stem.end(), stem.begin(), ::towlower);
-                    hr = StringCchPrintf(result, cchMax, L"%s%s", stem.c_str(), fs::path(source).extension().c_str());
-                }
-                else if (flags & ExtensionOnly)
-                {
-                    std::wstring extension = fs::path(source).extension().wstring();
-                    if (!extension.empty())
-                    {
-                        std::transform(extension.begin(), extension.end(), extension.begin(), ::towlower);
-                        hr = StringCchPrintf(result, cchMax, L"%s%s", fs::path(source).stem().c_str(), extension.c_str());
-                    }
-                    else
-                    {
-                        hr = StringCchCopy(result, cchMax, source);
-                        if (SUCCEEDED(hr))
-                        {
-                            std::transform(result, result + wcslen(result), result, ::towlower);
-                        }
-                    }
-                }
-                else
-                {
-                    hr = StringCchCopy(result, cchMax, source);
-                    if (SUCCEEDED(hr))
-                    {
-                        std::transform(result, result + wcslen(result), result, ::towlower);
-                    }
-                }
-            }
-        }
-        else if (flags & Titlecase)
-        {
-            if (!(flags & ExtensionOnly))
-            {
-                std::vector<std::wstring> exceptions = { L"a", L"an", L"to", L"the", L"at", L"by", L"for", L"in", L"of", L"on", L"up", L"and", L"as", L"but", L"or", L"nor" };
-                std::wstring stem = isFolder ? source : fs::path(source).stem().wstring();
-                std::wstring extension = isFolder ? L"" : fs::path(source).extension().wstring();
-
-                size_t stemLength = stem.length();
-                bool isFirstWord = true;
-
-                while (stemLength > 0 && (iswspace(stem[stemLength - 1]) || iswpunct(stem[stemLength - 1])))
-                {
-                    stemLength--;
-                }
-
-                for (size_t i = 0; i < stemLength; i++)
-                {
-                    if (!i || iswspace(stem[i - 1]) || (iswpunct(stem[i - 1]) && contractionOrSingleQuotedWordCheck(stem, i)))
-                    {
-                        if (iswspace(stem[i]) || iswpunct(stem[i]))
-                        {
-                            continue;
-                        }
-                        size_t wordLength = 0;
-                        while (i + wordLength < stemLength && !iswspace(stem[i + wordLength]) && !iswpunct(stem[i + wordLength]))
-                        {
-                            wordLength++;
-                        }
-
-                        auto subStr = stem.substr(i, wordLength);
-                        std::transform(subStr.begin(), subStr.end(), subStr.begin(), ::towlower);
-                        if (isFirstWord || i + wordLength == stemLength || std::find(exceptions.begin(), exceptions.end(), subStr) == exceptions.end())
-                        {
-                            stem[i] = towupper(stem[i]);
-                            isFirstWord = false;
-                        }
-                        else
-                        {
-                            stem[i] = towlower(stem[i]);
-                        }
-                    }
-                    else
-                    {
-                        stem[i] = towlower(stem[i]);
-                    }
-                }
-                hr = StringCchPrintf(result, cchMax, L"%s%s", stem.c_str(), extension.c_str());
-            }
-            else
-            {
-                hr = StringCchCopy(result, cchMax, source);
-            }
-        }
-        else if (flags & Capitalized)
-        {
-            if (!(flags & ExtensionOnly))
-            {
-                std::wstring stem = isFolder ? source : fs::path(source).stem().wstring();
-                std::wstring extension = isFolder ? L"" : fs::path(source).extension().wstring();
-
-                size_t stemLength = stem.length();
-
-                while (stemLength > 0 && (iswspace(stem[stemLength - 1]) || iswpunct(stem[stemLength - 1])))
-                {
-                    stemLength--;
-                }
-
-                for (size_t i = 0; i < stemLength; i++)
-                {
-                    if (!i || iswspace(stem[i - 1]) || (iswpunct(stem[i - 1]) && contractionOrSingleQuotedWordCheck(stem, i)))
-                    {
-                        if (iswspace(stem[i]) || iswpunct(stem[i]))
-                        {
-                            continue;
-                        }
-                        else
-                        {
-                            stem[i] = towupper(stem[i]);
-                        }
-                    }
-                    else
-                    {
-                        stem[i] = towlower(stem[i]);
-                    }
-                }
-                hr = StringCchPrintf(result, cchMax, L"%s%s", stem.c_str(), extension.c_str());
-            }
-            else
-            {
-                hr = StringCchCopy(result, cchMax, source);
-            }
+            return TransformUnicodeWordCase(result, cchMax, source, flags, isFolder);
         }
         else
         {
@@ -295,6 +403,13 @@ HRESULT GetTransformedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR sour
 
 bool isFileTimeUsed(_In_ PCWSTR source)
 {
+    // GetReplaceTerm may legitimately return null when replacement text has
+    // not been configured. regex_search on a null C string is undefined.
+    if (source == nullptr || source[0] == L'\0')
+    {
+        return false;
+    }
+
     bool used = false;
     static const std::array patterns = {
         std::wregex{ L"(([^\\$]|^)(\\$\\$)*)\\$Y" }, 

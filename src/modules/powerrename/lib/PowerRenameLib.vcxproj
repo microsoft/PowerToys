@@ -38,6 +38,19 @@
   <ItemGroup>
     <ClInclude Include="Enumerating.h" />
     <ClInclude Include="Helpers.h" />
+    <ClInclude Include="Win32FilenameRules.h" />
+    <ClInclude Include="RenameBatchPlanner.h" />
+    <ClInclude Include="RenameDependencyGraph.h" />
+    <ClInclude Include="SecureRandomStrings.h" />
+    <ClInclude Include="RenamePreviewExport.h" />
+    <ClInclude Include="RenamePreviewFileWriter.h" />
+    <ClInclude Include="RenameChildPath.h" />
+    <ClInclude Include="RenamePlanDiagnostics.h" />
+    <ClInclude Include="RenameConflictSuggestions.h" />
+    <ClInclude Include="RenamePreviewSnapshot.h" />
+    <ClInclude Include="RenameOutcomeJournal.h" />
+    <ClInclude Include="RenameStagingPlanner.h" />
+    <ClInclude Include="RenameOutcomeCsvReader.h" />
     <ClInclude Include="MRUListHandler.h" />
     <ClInclude Include="PowerRenameEnum.h" />
     <ClInclude Include="PowerRenameItem.h" />
@@ -62,6 +75,19 @@
   <ItemGroup>
     <ClCompile Include="Enumerating.cpp" />
     <ClCompile Include="Helpers.cpp" />
+    <ClCompile Include="Win32FilenameRules.cpp" />
+    <ClCompile Include="RenameBatchPlanner.cpp" />
+    <ClCompile Include="RenameDependencyGraph.cpp" />
+    <ClCompile Include="SecureRandomStrings.cpp" />
+    <ClCompile Include="RenamePreviewExport.cpp" />
+    <ClCompile Include="RenamePreviewFileWriter.cpp" />
+    <ClCompile Include="RenameChildPath.cpp" />
+    <ClCompile Include="RenamePlanDiagnostics.cpp" />
+    <ClCompile Include="RenameConflictSuggestions.cpp" />
+    <ClCompile Include="RenamePreviewSnapshot.cpp" />
+    <ClCompile Include="RenameOutcomeJournal.cpp" />
+    <ClCompile Include="RenameStagingPlanner.cpp" />
+    <ClCompile Include="RenameOutcomeCsvReader.cpp" />
     <ClCompile Include="MRUListHandler.cpp" />
     <ClCompile Include="PowerRenameEnum.cpp" />
     <ClCompile Include="PowerRenameItem.cpp" />

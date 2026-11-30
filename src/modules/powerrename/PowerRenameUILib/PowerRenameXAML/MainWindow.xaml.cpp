@@ -7,6 +7,9 @@
 #include <settings.h>
 #include <trace.h>
 #include <Helpers.h>
+#include <RenamePreviewExport.h>
+#include <RenamePreviewFileWriter.h>
+#include <shobjidl.h>
 
 #include <common/logger/call_tracer.h>
 #include <common/logger/logger.h>
@@ -915,6 +918,156 @@ namespace winrt::PowerRenameUI::implementation
         // a rename is actually performed.  Not when the user
         // closes/cancels the dialog.
         WriteSettings();
+    }
+
+    void MainWindow::ExportRenamePreview(winrt::Windows::Foundation::IInspectable const&,
+                                         winrt::Microsoft::UI::Xaml::RoutedEventArgs const&)
+    {
+        if (!m_prManager)
+        {
+            return;
+        }
+
+        // Export is opt-in: never produce a file or read sensitive paths until
+        // the user explicitly clicks Export preview and chooses a destination.
+        auto resourceFactory = winrt::get_activation_factory<ResourceManager, IResourceManagerFactory>();
+        ResourceManager resourceManager = resourceFactory.CreateInstance(L"PowerToys.PowerRename.pri");
+        const auto csvFilterText = resourceManager.MainResourceMap().GetValue(L"Resources/ExportRenamePreview_CsvFilter").ValueAsString();
+        const auto jsonFilterText = resourceManager.MainResourceMap().GetValue(L"Resources/ExportRenamePreview_JsonFilter").ValueAsString();
+        const auto defaultFileName = resourceManager.MainResourceMap().GetValue(L"Resources/ExportRenamePreview_DefaultFileName").ValueAsString();
+
+        CComPtr<IFileSaveDialog> saveDialog;
+        HRESULT hr = CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                      IID_PPV_ARGS(&saveDialog));
+        if (FAILED(hr))
+        {
+            const auto message = resourceManager.MainResourceMap().GetValue(L"Resources/ExportRenamePreview_ErrorOpenDialog").ValueAsString();
+            MessageBoxW(m_window, message.c_str(), L"PowerRename", MB_ICONERROR);
+            return;
+        }
+
+        const COMDLG_FILTERSPEC formats[] = {
+            { csvFilterText.c_str(), L"*.csv" },
+            { jsonFilterText.c_str(), L"*.json" },
+        };
+        saveDialog->SetFileTypes(ARRAYSIZE(formats), formats);
+        saveDialog->SetFileTypeIndex(1);
+        saveDialog->SetDefaultExtension(L"csv");
+        saveDialog->SetFileName(defaultFileName.c_str());
+        if (saveDialog->Show(m_window) != S_OK)
+        {
+            return; // User canceled the dialog; do not read or write a file.
+        }
+
+        CComPtr<IShellItem> location;
+        if (FAILED(saveDialog->GetResult(&location)))
+        {
+            return;
+        }
+        PWSTR chosenPath = nullptr;
+        if (FAILED(location->GetDisplayName(SIGDN_FILESYSPATH, &chosenPath)) || !chosenPath)
+        {
+            CoTaskMemFree(chosenPath);
+            return;
+        }
+        const std::wstring destination(chosenPath);
+        CoTaskMemFree(chosenPath);
+
+        UINT filterIndex = 1;
+        saveDialog->GetFileTypeIndex(&filterIndex);
+        PowerRenameLib::PreviewExport::Options exportOptions;
+        exportOptions.format = filterIndex == 2 ?
+                                   PowerRenameLib::PreviewExport::Format::Json :
+                                   PowerRenameLib::PreviewExport::Format::Csv;
+
+        std::vector<PowerRenameLib::PreviewExport::Row> rows;
+        UINT count = 0;
+        if (FAILED(m_prManager->GetItemCount(&count)))
+        {
+            return;
+        }
+        rows.reserve(count);
+
+        CComPtr<IPowerRenameRegEx> renameRegEx;
+        DWORD flags = 0;
+        if (SUCCEEDED(m_prManager->GetRenameRegEx(&renameRegEx)) && renameRegEx)
+        {
+            renameRegEx->GetFlags(&flags);
+        }
+
+        for (UINT i = 0; i < count; ++i)
+        {
+            CComPtr<IPowerRenameItem> item;
+            if (FAILED(m_prManager->GetItemByIndex(i, &item)) || !item)
+            {
+                return;
+            }
+
+            // Every COM-allocated string is freed even if a field is absent.
+            struct ComString
+            {
+                PWSTR value = nullptr;
+                ~ComString() { CoTaskMemFree(value); }
+            };
+            ComString path;
+            ComString proposed;
+            if (FAILED(item->GetPath(&path.value)) || !path.value ||
+                FAILED(item->GetNewName(&proposed.value)))
+            {
+                return;
+            }
+
+            PowerRenameLib::PreviewExport::Row row;
+            row.originalPath = path.value;
+            row.proposedName = proposed.value ? proposed.value : L"";
+            item->GetIsFolder(&row.isFolder);
+            item->GetSelected(&row.selected);
+
+            PowerRenameItemRenameStatus itemStatus = PowerRenameItemRenameStatus::Init;
+            item->GetStatus(&itemStatus);
+            bool shouldRename = false;
+            item->ShouldRenameItem(flags, &shouldRename);
+            if (!row.selected)
+            {
+                row.status = PowerRenameLib::PreviewExport::Status::NotSelected;
+            }
+            else if (itemStatus == PowerRenameItemRenameStatus::ItemNameInvalidChar)
+            {
+                row.status = PowerRenameLib::PreviewExport::Status::InvalidName;
+            }
+            else if (itemStatus == PowerRenameItemRenameStatus::ItemNameTooLong)
+            {
+                row.status = PowerRenameLib::PreviewExport::Status::TooLong;
+            }
+            else if (itemStatus == PowerRenameItemRenameStatus::ItemNameAlreadyExists)
+            {
+                row.status = PowerRenameLib::PreviewExport::Status::DestinationOccupied;
+            }
+            else if (shouldRename)
+            {
+                row.status = PowerRenameLib::PreviewExport::Status::Ready;
+            }
+            else
+            {
+                row.status = PowerRenameLib::PreviewExport::Status::Unchanged;
+            }
+            rows.push_back(std::move(row));
+        }
+
+        std::string contents;
+        if (!PowerRenameLib::PreviewExport::Serialize(rows, contents, exportOptions))
+        {
+            const auto message = resourceManager.MainResourceMap().GetValue(L"Resources/ExportRenamePreview_ErrorSerialize").ValueAsString();
+            MessageBoxW(m_window, message.c_str(), L"PowerRename", MB_ICONERROR);
+            return;
+        }
+
+        const auto result = PowerRenameLib::PreviewExport::WriteToSelectedPath(destination, contents);
+        if (result != PowerRenameLib::PreviewExport::WriteResult::Success)
+        {
+            const auto message = resourceManager.MainResourceMap().GetValue(L"Resources/ExportRenamePreview_ErrorSave").ValueAsString();
+            MessageBoxW(m_window, message.c_str(), L"PowerRename", MB_ICONERROR);
+        }
     }
 
     HRESULT MainWindow::ReadSettings()
