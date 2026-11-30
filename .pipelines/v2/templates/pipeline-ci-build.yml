@@ -9,6 +9,9 @@ variables:
     value: false
 
 parameters:
+  - name: enableMetadataOnlyPrFastPath
+    type: boolean
+    default: false
   - name: umdfHidArm64Image
     type: string
     default: disabled
@@ -71,13 +74,51 @@ parameters:
     default: 'Microsoft.WindowsAppSDK'
 
 stages:
+  - ${{ if parameters.enableMetadataOnlyPrFastPath }}:
+    - stage: Classify
+      displayName: Classify pull request changes
+      dependsOn: []
+      condition: eq(variables['Build.Reason'], 'PullRequest')
+      jobs:
+        - job: Changes
+          displayName: Determine whether compilation is required
+          pool:
+            name: ${{ iif(eq(variables['System.CollectionId'], 'cb55739e-4afe-46a3-970f-1b49d8ee7564'), 'SHINE-INT-L', 'SHINE-OSS-L') }}
+            demands: ImageOverride -equals SHINE-VS18-Latest
+          steps:
+            - checkout: self
+              clean: true
+              fetchDepth: 2
+              fetchTags: false
+            - pwsh: |
+                $metadataOnly = & '.pipelines\Resolve-CiMetadataOnly.ps1' `
+                  -RepoRoot $env:BUILD_SOURCESDIRECTORY `
+                  -SourceBranch $env:BUILD_SOURCEBRANCH `
+                  -SourceVersion $env:BUILD_SOURCEVERSION
+                $metadataOnly = ($metadataOnly -ceq $true).ToString().ToLowerInvariant()
+                Write-Host "Metadata-only pull request: $metadataOnly"
+                Write-Host "##vso[task.setvariable variable=metadataOnly;isOutput=true]$metadataOnly"
+                # Git diff uses exit code 1 to report an ordinary difference.
+                exit 0
+              name: classify
+              displayName: Check the pull request merge commit
+
   - ${{ each platform in parameters.buildPlatforms }}:
     - stage: Build_${{ platform }}
       displayName: Build ${{ platform }}
-      dependsOn: []
+      ${{ if parameters.enableMetadataOnlyPrFastPath }}:
+        dependsOn: Classify
+        condition: not(canceled())
+        variables:
+          CiMetadataOnly: $[ and(eq(stageDependencies.Classify.Changes.result, 'Succeeded'), eq(stageDependencies.Classify.Changes.outputs['classify.metadataOnly'], 'true')) ]
+      ${{ else }}:
+        dependsOn: []
       jobs:
         - template: job-build-project.yml
           parameters:
+            ${{ if parameters.enableMetadataOnlyPrFastPath }}:
+              jobDisplayName: Compile
+              condition: and(not(failed()), not(canceled()), ne(variables['CiMetadataOnly'], 'true'))
             pool:
               ${{ if eq(variables['System.CollectionId'], 'cb55739e-4afe-46a3-970f-1b49d8ee7564') }}:
                 name: SHINE-INT-L
@@ -110,7 +151,8 @@ stages:
               dependsOn:
                 - Resolve
               # Resolve is skipped outside PR builds; the ordinary build must still run.
-              condition: and(not(failed()), not(canceled()))
+              ${{ if not(parameters.enableMetadataOnlyPrFastPath) }}:
+                condition: and(not(failed()), not(canceled()))
               mwbRuntimeCondition: and(succeeded(), eq(variables['MwbSandboxSelected'], 'true'))
               umdfHidCondition: and(succeeded(), eq(variables['UmdfHidSelected'], 'true'))
               umdfDisplayCondition: and(succeeded(), eq(variables['UmdfDisplaySelected'], 'true'))
@@ -127,11 +169,45 @@ stages:
               metaPackageName: ${{ parameters.metaPackageName }}
             timeoutInMinutes: 90
 
+        - ${{ if parameters.enableMetadataOnlyPrFastPath }}:
+          # GitHub requires the existing stage, job and matrix display names, even on metadata-only PRs.
+          - job: BuildGate
+            displayName: Build
+            dependsOn: Build
+            condition: not(canceled())
+            pool:
+              name: ${{ iif(eq(variables['System.CollectionId'], 'cb55739e-4afe-46a3-970f-1b49d8ee7564'), 'SHINE-INT-L', 'SHINE-OSS-L') }}
+              demands: ImageOverride -equals SHINE-VS18-Latest
+            strategy:
+              matrix:
+                Release_${{ platform }}:
+                  BuildPlatform: ${{ platform }}
+            variables:
+              CiBuildResult: $[ dependencies.Build.result ]
+            steps:
+              - checkout: none
+              - pwsh: |
+                  if ($env:CI_BUILD_RESULT -ceq 'Succeeded') {
+                      Write-Host 'Compilation succeeded.'
+                  }
+                  elseif ($env:CI_BUILD_RESULT -ceq 'Skipped' -and $env:CI_METADATA_ONLY -ieq 'true') {
+                      Write-Host 'Compilation not required: the PR only changes non-build metadata.'
+                  }
+                  else {
+                      throw "Compilation did not succeed (result: $env:CI_BUILD_RESULT)."
+                  }
+                displayName: Report validated build result
+                env:
+                  CI_BUILD_RESULT: $(CiBuildResult)
+                  CI_METADATA_ONLY: $(CiMetadataOnly)
+
         - ${{ if eq(parameters.runAffectedUiTests, true) }}:
           - template: job-resolve-ui-tests.yml
             parameters:
               buildPlatform: ${{ platform }}
               routeUmdfArm64: ${{ ne(parameters.umdfHidArm64Image, 'disabled') }}
+              ${{ if parameters.enableMetadataOnlyPrFastPath }}:
+                condition: and(eq(variables['Build.Reason'], 'PullRequest'), ne(variables['CiMetadataOnly'], 'true'))
 
           - ${{ if eq(platform, 'x64') }}:
             - template: job-test-project.yml
@@ -177,7 +253,11 @@ stages:
 
   - stage: Build_SDK
     displayName: Build Command Palette Toolkit SDK
-    dependsOn: []
+    ${{ if parameters.enableMetadataOnlyPrFastPath }}:
+      dependsOn: Classify
+      condition: and(not(canceled()), not(and(eq(dependencies.Classify.result, 'Succeeded'), eq(dependencies.Classify.outputs['Changes.classify.metadataOnly'], 'true'))))
+    ${{ else }}:
+      dependsOn: []
     jobs:
       - template: job-build-sdk.yml
         parameters:
@@ -197,7 +277,11 @@ stages:
   - ${{ if eq(parameters.runCppCodeAnalysis, true) }}:
     - stage: CppCodeAnalysis
       displayName: C++ code analysis
-      dependsOn: []
+      ${{ if parameters.enableMetadataOnlyPrFastPath }}:
+        dependsOn: Classify
+        condition: and(not(canceled()), not(and(eq(dependencies.Classify.result, 'Succeeded'), eq(dependencies.Classify.outputs['Changes.classify.metadataOnly'], 'true'))))
+      ${{ else }}:
+        dependsOn: []
       jobs:
         - template: job-analyze-cpp.yml
           parameters:

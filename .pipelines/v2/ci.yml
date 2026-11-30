@@ -4,67 +4,24 @@ trigger:
     include:
       - main
       - stable
-  # Keep the push and PR exclusions in sync. Some docs, such as doc/images, are build inputs.
-  paths:
-    exclude:
-      - .claude
-      - .github/agents
-      - .github/CODEOWNERS
-      - .github/copilot-instructions.md
-      - .github/copilot-workspace
-      - .github/dependabot.yml
-      - .github/instructions
-      - .github/ISSUE_TEMPLATE
-      - .github/policies
-      - .github/prompts
-      - .github/pull_request_template.md
-      - .github/review-tools
-      - .github/skills
-      - AGENTS.md
-      - CODE_OF_CONDUCT.md
-      - COMMUNITY.md
-      - CONTRIBUTING.md
-      - DATA_AND_PRIVACY.md
-      - SECURITY.md
-      - SUPPORT.md
-      - doc/devdocs
-      - doc/devdocs-website
-      - doc/dsc
-      - doc/gpo
-      - doc/specs
-      - doc/thirdPartyRunPlugins.md
+#  paths:
+#    exclude:
+#      - doc/*
+#      - temp/*
+#      - tools/*
+#      - '**.md'
 
 pr:
-  # Do not limit target branches: stacked PRs also need build validation.
+# Used to filter this to main & stable. However, this would bypass CI for stacked PRs.
+#  branches:
+#    include:
+#      - main
+#      - stable
   drafts: false
-  paths:
-    exclude:
-      - .claude
-      - .github/agents
-      - .github/CODEOWNERS
-      - .github/copilot-instructions.md
-      - .github/copilot-workspace
-      - .github/dependabot.yml
-      - .github/instructions
-      - .github/ISSUE_TEMPLATE
-      - .github/policies
-      - .github/prompts
-      - .github/pull_request_template.md
-      - .github/review-tools
-      - .github/skills
-      - AGENTS.md
-      - CODE_OF_CONDUCT.md
-      - COMMUNITY.md
-      - CONTRIBUTING.md
-      - DATA_AND_PRIVACY.md
-      - SECURITY.md
-      - SUPPORT.md
-      - doc/devdocs
-      - doc/devdocs-website
-      - doc/dsc
-      - doc/gpo
-      - doc/specs
-      - doc/thirdPartyRunPlugins.md
+#  paths:
+#    exclude:
+#      - '**.md'
+#      - doc
 
 name: $(BuildDefinitionName)_$(date:yyMM).$(date:dd)$(rev:rrr)
 
@@ -94,6 +51,7 @@ parameters:
 extends:
   template: templates/pipeline-ci-build.yml
   parameters:
+    enableMetadataOnlyPrFastPath: true
     buildPlatforms: ${{ parameters.buildPlatforms }}
     # This image is verified in the internal pool only; public PR CI keeps ARM64 HID opt-in.
     ${{ if eq(variables['System.CollectionId'], 'cb55739e-4afe-46a3-970f-1b49d8ee7564') }}:
