@@ -157,6 +157,71 @@ public class ExpirationTimeParserTests
         CultureInfo finnish = CultureInfo.GetCultureInfo("fi-FI");
         AssertSuccess("17.00", utcNow, finnish, TimeZoneInfo.Utc, new DateTimeOffset(2026, 11, 22, 17, 0, 0, TimeSpan.Zero));
         AssertSuccess("08.30", utcNow, finnish, TimeZoneInfo.Utc, new DateTimeOffset(2026, 11, 23, 8, 30, 0, TimeSpan.Zero));
+
+        CultureInfo saudiArabic = CultureInfo.GetCultureInfo("ar-SA");
+        AssertSuccess("08:00", utcNow, saudiArabic, TimeZoneInfo.Utc, new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero));
+        AssertSuccess("00:30+14:00", utcNow, saudiArabic, TimeZoneInfo.Utc, new DateTimeOffset(2026, 11, 24, 0, 30, 0, TimeSpan.FromHours(14)));
+    }
+
+    [TestMethod]
+    public void TryParse_WeekdayWithTime_DoesNotRollToNextDay()
+    {
+        DateTime today = DateTime.SpecifyKind(DateTime.Today, DateTimeKind.Unspecified);
+        string todayWeekday = today.ToString("dddd", UsCulture);
+        string todayAbbrev = today.ToString("ddd", UsCulture);
+        DateTimeOffset afternoonToday = new(today.AddHours(14), Eastern.GetUtcOffset(today.AddHours(14)));
+        DateTimeOffset morningToday = new(today.AddHours(6), Eastern.GetUtcOffset(today.AddHours(6)));
+        DateTimeOffset expectedMorning = new(today.AddHours(8), Eastern.GetUtcOffset(today.AddHours(8)));
+
+        Assert.AreEqual(
+            ExpirationTimeParseStatus.InThePast,
+            ExpirationTimeParser.TryParse($"{todayWeekday} 08:00", afternoonToday, UsCulture, Eastern, out _));
+        Assert.AreEqual(
+            ExpirationTimeParseStatus.InThePast,
+            ExpirationTimeParser.TryParse($"{todayAbbrev} 08:00", afternoonToday, UsCulture, Eastern, out _));
+        DateTime utcToday = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Unspecified);
+        string utcTodayWeekday = utcToday.ToString("dddd", UsCulture);
+        Assert.AreEqual(
+            ExpirationTimeParseStatus.InThePast,
+            ExpirationTimeParser.TryParse($"{utcTodayWeekday} 08:00+00:00", new DateTimeOffset(utcToday.AddHours(14), TimeSpan.Zero), UsCulture, Eastern, out _));
+
+        AssertSuccess($"{todayWeekday} 08:00", morningToday, UsCulture, Eastern, expectedMorning);
+
+        ExpirationTimeParseStatus expectedMondayStatus = today.DayOfWeek == DayOfWeek.Monday
+            ? ExpirationTimeParseStatus.InThePast
+            : ExpirationTimeParseStatus.InvalidFormat;
+        Assert.AreEqual(
+            expectedMondayStatus,
+            ExpirationTimeParser.TryParse("Monday 08:00", afternoonToday, UsCulture, Eastern, out _));
+    }
+
+    [TestMethod]
+    public void TryParse_Iso2400_PreservesNextDayCarry()
+    {
+        TimeZoneInfo cuba = TimeZoneInfo.FindSystemTimeZoneById("Cuba Standard Time");
+        DateTimeOffset cubaFirst0030 = new(2026, 11, 1, 0, 30, 0, TimeSpan.FromHours(-4));
+
+        AssertSuccess("24:00", cubaFirst0030, UsCulture, cuba, new DateTimeOffset(2026, 11, 2, 0, 0, 0, TimeSpan.FromHours(-5)));
+        AssertSuccess("24:00:00", BaseNow, UsCulture, Eastern, new DateTimeOffset(2026, 11, 23, 0, 0, 0, TimeSpan.FromHours(-5)));
+        AssertSuccess("24:00Z", BaseNow, UsCulture, Eastern, new DateTimeOffset(2026, 11, 23, 0, 0, 0, TimeSpan.Zero));
+        AssertSuccess("24:00+02:00", BaseNow, UsCulture, Eastern, new DateTimeOffset(2026, 11, 23, 0, 0, 0, TimeSpan.FromHours(2)));
+        AssertSuccess("24:00+14:00", new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.Zero), UsCulture, Eastern, new DateTimeOffset(2026, 11, 24, 0, 0, 0, TimeSpan.FromHours(14)));
+
+        Assert.AreEqual(
+            ExpirationTimeParseStatus.InvalidFormat,
+            ExpirationTimeParser.TryParse("24:00", new DateTimeOffset(9999, 12, 31, 10, 0, 0, TimeSpan.Zero), UsCulture, TimeZoneInfo.Utc, out _));
+    }
+
+    [TestMethod]
+    public void TryParse_TimeOnlyWithExtremeOffsets_DoesNotDependOnHostZone()
+    {
+        DateTimeOffset utcNoon = new(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
+        TimeZoneInfo utcMinus11 = TimeZoneInfo.CreateCustomTimeZone("UTC-11", TimeSpan.FromHours(-11), "UTC-11", "UTC-11");
+
+        AssertSuccess("00:30+14:00", utcNoon, UsCulture, utcMinus11, new DateTimeOffset(2026, 11, 24, 0, 30, 0, TimeSpan.FromHours(14)));
+        AssertSuccess("03:00+14:00", utcNoon, UsCulture, utcMinus11, new DateTimeOffset(2026, 11, 23, 3, 0, 0, TimeSpan.FromHours(14)));
+        AssertSuccess("23:30-14:00", utcNoon, UsCulture, Tokyo, new DateTimeOffset(2026, 11, 21, 23, 30, 0, TimeSpan.FromHours(-14)));
+        AssertSuccess("00:30Z", utcNoon, UsCulture, utcMinus11, new DateTimeOffset(2026, 11, 23, 0, 30, 0, TimeSpan.Zero));
     }
 
     private static void AssertSuccess(

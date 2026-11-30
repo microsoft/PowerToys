@@ -9,6 +9,10 @@ namespace Awake.Core;
 
 internal static class ExpirationTimeParser
 {
+    private const DateTimeStyles UtcStyles = DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.AdjustToUniversal;
+    private static readonly DateTime ProbeDateMonday = new(2000, 1, 3);
+    private static readonly DateTime ProbeDateTuesday = new(2000, 1, 4);
+
     internal static ExpirationTimeParseStatus TryParse(
         string? value,
         DateTimeOffset now,
@@ -23,49 +27,23 @@ internal static class ExpirationTimeParser
             return ExpirationTimeParseStatus.InvalidFormat;
         }
 
-        if (DateTime.TryParse(
-            value,
-            culture,
-            DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.NoCurrentDateDefault,
-            out DateTime parsedNoDefault))
+        if (DateTime.TryParse(value, culture, UtcStyles, out DateTime parsedStandalone))
         {
-            // Compare with and without NoCurrentDateDefault to exclude literal 0001-01-01 dates
-            // while keeping time-only offsets that cross midnight onto 0001-01-02.
-            bool isTimeOnly = DateTime.TryParse(value, culture, DateTimeStyles.AllowWhiteSpaces, out DateTime parsedWithDefault)
-                && parsedNoDefault.Date != parsedWithDefault.Date;
-
-            if (isTimeOnly)
+            if (TryParseTimeOnly(value, culture, parsedStandalone.Kind == DateTimeKind.Unspecified, out TimeSpan elapsedFromDate, out TimeSpan? fixedOffset))
             {
                 try
                 {
-                    DateTimeOffset anchoredNow;
-                    TimeSpan timeOfDay;
-                    TimeSpan? fixedOffset = null;
+                    DateTimeOffset anchoredNow = fixedOffset.HasValue
+                        ? now.ToOffset(fixedOffset.Value)
+                        : TimeZoneInfo.ConvertTime(now, timeZone);
 
-                    if (parsedNoDefault.Kind == DateTimeKind.Unspecified)
-                    {
-                        anchoredNow = TimeZoneInfo.ConvertTime(now, timeZone);
-                        timeOfDay = parsedNoDefault.TimeOfDay;
-                    }
-                    else
-                    {
-                        if (!DateTimeOffset.TryParse(value, culture, DateTimeStyles.AllowWhiteSpaces, out DateTimeOffset parsedTimeOffset))
-                        {
-                            return ExpirationTimeParseStatus.InvalidFormat;
-                        }
-
-                        anchoredNow = now.ToOffset(parsedTimeOffset.Offset);
-                        timeOfDay = parsedTimeOffset.TimeOfDay;
-                        fixedOffset = parsedTimeOffset.Offset;
-                    }
-
-                    DateTime todayDateTime = anchoredNow.Date + timeOfDay;
-                    DateTimeOffset candidate = new(todayDateTime, fixedOffset ?? timeZone.GetUtcOffset(todayDateTime));
+                    DateTime candidateLocal = anchoredNow.Date + elapsedFromDate;
+                    DateTimeOffset candidate = new(candidateLocal, fixedOffset ?? timeZone.GetUtcOffset(candidateLocal));
 
                     if (candidate <= now)
                     {
-                        DateTime tomorrowDateTime = anchoredNow.Date.AddDays(1) + timeOfDay;
-                        candidate = new DateTimeOffset(tomorrowDateTime, fixedOffset ?? timeZone.GetUtcOffset(tomorrowDateTime));
+                        DateTime tomorrowLocal = candidateLocal.AddDays(1);
+                        candidate = new DateTimeOffset(tomorrowLocal, fixedOffset ?? timeZone.GetUtcOffset(tomorrowLocal));
                     }
 
                     expirationDateTime = candidate;
@@ -77,11 +55,11 @@ internal static class ExpirationTimeParser
                 }
             }
 
-            if (parsedNoDefault.Kind == DateTimeKind.Unspecified)
+            if (parsedStandalone.Kind == DateTimeKind.Unspecified)
             {
                 try
                 {
-                    DateTimeOffset localCandidate = new(parsedNoDefault, timeZone.GetUtcOffset(parsedNoDefault));
+                    DateTimeOffset localCandidate = new(parsedStandalone, timeZone.GetUtcOffset(parsedStandalone));
                     if (localCandidate <= now)
                     {
                         return ExpirationTimeParseStatus.InThePast;
@@ -92,7 +70,7 @@ internal static class ExpirationTimeParser
                 }
                 catch (ArgumentOutOfRangeException)
                 {
-                    return parsedNoDefault.Year == 1
+                    return parsedStandalone.Year == 1
                         ? ExpirationTimeParseStatus.InThePast
                         : ExpirationTimeParseStatus.InvalidFormat;
                 }
@@ -111,5 +89,54 @@ internal static class ExpirationTimeParser
 
         expirationDateTime = parsedOffset;
         return ExpirationTimeParseStatus.Success;
+    }
+
+    private static bool TryParseTimeOnly(
+        string value,
+        CultureInfo culture,
+        bool isUnspecifiedKind,
+        out TimeSpan elapsedFromDate,
+        out TimeSpan? fixedOffset)
+    {
+        elapsedFromDate = default;
+        fixedOffset = null;
+
+        string mondayPrefix = ProbeDateMonday.ToString("d", culture);
+        string tuesdayPrefix = ProbeDateTuesday.ToString("d", culture);
+
+        if (isUnspecifiedKind)
+        {
+            if (DateTime.TryParse($"{mondayPrefix} {value}", culture, UtcStyles, out DateTime first)
+                && DateTime.TryParse($"{tuesdayPrefix} {value}", culture, UtcStyles, out DateTime second)
+                && first.Kind == DateTimeKind.Unspecified
+                && second.Kind == DateTimeKind.Unspecified
+                && second - first == TimeSpan.FromDays(1))
+            {
+                TimeSpan delta = first - ProbeDateMonday;
+                if (delta >= TimeSpan.Zero && delta <= TimeSpan.FromDays(1))
+                {
+                    elapsedFromDate = delta;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        if (DateTimeOffset.TryParse($"{mondayPrefix} {value}", culture, DateTimeStyles.AllowWhiteSpaces, out DateTimeOffset firstOffset)
+            && DateTimeOffset.TryParse($"{tuesdayPrefix} {value}", culture, DateTimeStyles.AllowWhiteSpaces, out DateTimeOffset secondOffset)
+            && secondOffset.DateTime - firstOffset.DateTime == TimeSpan.FromDays(1)
+            && firstOffset.Offset == secondOffset.Offset)
+        {
+            TimeSpan delta = firstOffset.DateTime - ProbeDateMonday;
+            if (delta >= TimeSpan.Zero && delta <= TimeSpan.FromDays(1))
+            {
+                elapsedFromDate = delta;
+                fixedOffset = firstOffset.Offset;
+                return true;
+            }
+        }
+
+        return false;
     }
 }
