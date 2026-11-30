@@ -115,10 +115,15 @@ public sealed class SettingsPersistenceTests
     }
 
     [TestMethod]
-    public void SharingViolationDuringSaveIsRetriedThroughRealSettingsUtils()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void WriteFailureDuringSaveIsRetriedThroughRealSettingsUtils(bool unauthorizedAccess)
     {
         var fileSystem = new MockFileSystem();
-        var file = new SharingViolationOnceFile(fileSystem);
+        Exception firstWriteFailure = unauthorizedAccess
+            ? new UnauthorizedAccessException("Synthetic first-write access failure.")
+            : new IOException("The process cannot access the file because it is being used by another process.", unchecked((int)0x80070020));
+        var file = new FailFirstWriteFile(fileSystem, firstWriteFailure);
         var settingsUtils = new SettingsUtils(file, new SettingPath(fileSystem.Directory, fileSystem.Path));
         var scheduler = new QueuedSaveScheduler();
         var settings = new MwbSettings(settingsUtils, CreateSettings(RequestedKey), new PassthroughPairingKeyCodec(), scheduler);
@@ -184,11 +189,14 @@ public sealed class SettingsPersistenceTests
         }
     }
 
-    private sealed class SharingViolationOnceFile : MockFile
+    private sealed class FailFirstWriteFile : MockFile
     {
-        public SharingViolationOnceFile(MockFileSystem fileSystem)
+        private readonly Exception firstWriteFailure;
+
+        public FailFirstWriteFile(MockFileSystem fileSystem, Exception firstWriteFailure)
             : base(fileSystem)
         {
+            this.firstWriteFailure = firstWriteFailure;
         }
 
         public int WriteAttempts { get; private set; }
@@ -197,8 +205,7 @@ public sealed class SettingsPersistenceTests
         {
             if (++WriteAttempts == 1)
             {
-                // Mirrors a concurrent Settings/Quick Access read holding the file with FileShare.Read.
-                throw new IOException("The process cannot access the file because it is being used by another process.", unchecked((int)0x80070020));
+                throw firstWriteFailure;
             }
 
             base.WriteAllText(path, contents);
