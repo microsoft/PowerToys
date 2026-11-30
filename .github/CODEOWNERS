@@ -15,5 +15,6 @@ LICENSE @microsoft/powertoys-code-owners
 SECURITY.md @microsoft/powertoys-code-owners
 CODE_OF_CONDUCT.md @microsoft/powertoys-code-owners
 
-# all the Command Palette files should have Mike review them
+# Command Palette ownership
 /src/modules/cmdpal @zadjii-msft
+/src/modules/cmdpal/Tests/ @zadjii-msft @khmyznikov
