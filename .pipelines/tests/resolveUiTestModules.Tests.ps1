@@ -8,16 +8,13 @@ function New-UITestProject {
         [Parameter(Mandatory)]
         [string] $RelativePath,
 
-        [ValidateSet('Next', 'Legacy', 'None')]
-        [string] $Framework = 'Next'
+        [switch] $WithoutFramework
     )
 
     $path = Join-Path $TestDrive $RelativePath
     New-Item -ItemType Directory -Path (Split-Path $path) -Force | Out-Null
-    $projectReference = switch ($Framework) {
-        'Next' { '<ProjectReference Include="..\UITestAutomation.Next\UITestAutomation.Next.csproj" />' }
-        'Legacy' { '<ProjectReference Include="..\UITestAutomation\UITestAutomation.csproj" />' }
-        default { '' }
+    $projectReference = if (-not $WithoutFramework) {
+        '<ProjectReference Include="..\UITestAutomation\UITestAutomation.csproj" />'
     }
     @"
 <Project Sdk="Microsoft.NET.Sdk">
@@ -29,6 +26,37 @@ function New-UITestProject {
 }
 
 Describe 'resolveUiTestModules' {
+    It 'selects both driver suites for a shared fixture change <File>' -TestCases @(
+        @{ File = '.pipelines/umdf/UmdfBuild.Common.ps1' }
+        @{ File = '.pipelines\umdf\UmdfDriver.Common.ps1' }
+        @{ File = '.pipelines/v2/templates/job-test-arm64.yml' }
+    ) {
+        param($File)
+        New-UITestProject 'src\modules\powerdisplay\PowerDisplay.UITests\PowerDisplay.UITests.csproj'
+        New-UITestProject 'src\modules\GrabAndMove\Tests\GrabAndMove.UITests\GrabAndMove.UITests.csproj'
+        $result = & $scriptPath -RepoRoot $TestDrive -ChangedFile $File
+        $result.UiTestModules | Should Be @('GrabAndMove.UITests', 'PowerDisplay.UITests')
+    }
+
+    It 'selects Grab and Move for its driver-only change' {
+        New-UITestProject 'src\modules\GrabAndMove\Tests\GrabAndMove.UITests\GrabAndMove.UITests.csproj'
+        $result = & $scriptPath -RepoRoot $TestDrive -ChangedFile '.pipelines/umdf-hid-smoke/Manage-SmokeDriver.ps1'
+        $result.UiTestModules | Should Be @('GrabAndMove.UITests')
+    }
+
+    It 'selects Power Display for a fixture-only change <File>' -TestCases @(
+        @{ File = '.pipelines/powerdisplay-idd-poc/Fixture.cpp' }
+        @{ File = '.pipelines\powerdisplay-idd-poc\Manage-Poc.ps1' }
+        @{ File = '.pipelines/v2/templates/steps-build-umdf-display.yml' }
+    ) {
+        param($File)
+        New-UITestProject 'src\modules\powerdisplay\PowerDisplay.UITests\PowerDisplay.UITests.csproj'
+        $result = & $scriptPath -RepoRoot $TestDrive -ChangedFile $File
+        $result.TouchedModules | Should Be @('powerdisplay')
+        $result.UiTestModules | Should Be @('PowerDisplay.UITests')
+        $result.InfrastructureChanged | Should Be $false
+    }
+
     It 'selects the UI tests for a touched module' {
         New-UITestProject 'src\modules\FileLocksmith\Tests\FileLocksmith.UITests\FileLocksmith.UITests.csproj'
 
@@ -42,23 +70,21 @@ Describe 'resolveUiTestModules' {
         $result.UiTestModules | Should Be @('FileLocksmith.UITests')
     }
 
-    It 'selects projects using the Next framework and ignores legacy siblings' {
-        New-UITestProject 'src\modules\fancyzones\FancyZones.UITests\FancyZones.UITests.csproj' -Framework Legacy
-        New-UITestProject 'src\modules\fancyzones\FancyZones.UITests.Next\FancyZones.UITests.Next.csproj'
-        New-UITestProject 'src\modules\fancyzones\FancyZonesEditor.UITests\FancyZonesEditor.UITests.csproj' -Framework Legacy
-        New-UITestProject 'src\modules\fancyzones\FancyZonesEditor.UITests.Next\FancyZonesEditor.UITests.Next.csproj'
+    It 'selects all UI test projects using the shared framework' {
+        New-UITestProject 'src\modules\fancyzones\FancyZones.UITests\FancyZones.UITests.csproj'
+        New-UITestProject 'src\modules\fancyzones\FancyZonesEditor.UITests\FancyZonesEditor.UITests.csproj'
 
         $result = & $scriptPath -RepoRoot $TestDrive -ChangedFile 'src/modules/fancyzones/dll/FancyZones.cpp'
 
         $result.UiTestModules | Should Be @(
-            'FancyZones.UITests.Next',
-            'FancyZonesEditor.UITests.Next'
+            'FancyZones.UITests',
+            'FancyZonesEditor.UITests'
         )
     }
 
-    It 'ignores modules with only legacy UI tests and non-module changes' {
-        New-UITestProject 'src\modules\Example\Tests\Example.UITests\Example.UITests.csproj' -Framework Legacy
-        New-UITestProject 'src\modules\Example\Tests\Example.UnitTests\Example.UnitTests.csproj' -Framework None
+    It 'ignores projects without the UI test framework and non-module changes' {
+        New-UITestProject 'src\modules\Example\Tests\Example.UITests\Example.UITests.csproj' -WithoutFramework
+        New-UITestProject 'src\modules\Example\Tests\Example.UnitTests\Example.UnitTests.csproj' -WithoutFramework
 
         $result = & $scriptPath -RepoRoot $TestDrive -ChangedFile @(
             'doc/devdocs/modules/example.md',
@@ -69,7 +95,7 @@ Describe 'resolveUiTestModules' {
         @($result.UiTestModules).Count | Should Be 0
     }
 
-    It 'selects MWB alongside other affected Release suites' {
+    It 'skips the temporarily disabled MWB suite but keeps other affected suites' {
         New-UITestProject 'src\modules\MouseWithoutBorders\Tests\MouseWithoutBorders.UITests\MouseWithoutBorders.UITests.csproj'
         New-UITestProject 'src\modules\FileLocksmith\Tests\FileLocksmith.UITests\FileLocksmith.UITests.csproj'
 
@@ -79,6 +105,56 @@ Describe 'resolveUiTestModules' {
         )
 
         $result.TouchedModules | Should Be @('FileLocksmith', 'MouseWithoutBorders')
-        $result.UiTestModules | Should Be @('FileLocksmith.UITests', 'MouseWithoutBorders.UITests')
+        $result.UiTestModules | Should Be @('FileLocksmith.UITests')
+    }
+
+    It 'selects the smoke set when UI-test infrastructure changes' {
+        New-UITestProject 'src\modules\CropAndLock\Tests\CropAndLock.UITests\CropAndLock.UITests.csproj'
+        New-UITestProject 'src\modules\Hosts\Hosts.UITests\Hosts.UITests.csproj'
+        New-UITestProject 'src\modules\ZoomIt\Tests\ZoomIt.UITests\ZoomIt.UITests.csproj'
+        New-UITestProject 'src\modules\GrabAndMove\Tests\GrabAndMove.UITests\GrabAndMove.UITests.csproj'
+        New-UITestProject 'src\modules\powerdisplay\PowerDisplay.UITests\PowerDisplay.UITests.csproj'
+
+        foreach ($file in @(
+            '.pipelines/v2/templates/job-test-project.yml',
+            '.pipelines\signSparsePackages.ps1',
+            '.pipelines\UiTestArtifacts.Common.ps1',
+            'src/common/UITestAutomation/Session.cs'
+        )) {
+            $result = & $scriptPath -RepoRoot $TestDrive -ChangedFile $file
+
+            $result.InfrastructureChanged | Should Be $true
+            $expected = @('CropAndLock.UITests', 'Hosts.UITests')
+            if ($file -eq '.pipelines/v2/templates/job-test-project.yml') {
+                $expected = @('CropAndLock.UITests', 'GrabAndMove.UITests', 'Hosts.UITests', 'PowerDisplay.UITests')
+            }
+            $result.UiTestModules | Should Be $expected
+        }
+    }
+
+    It 'merges the smoke set with touched module UI tests' {
+        New-UITestProject 'src\modules\CropAndLock\Tests\CropAndLock.UITests\CropAndLock.UITests.csproj'
+        New-UITestProject 'src\modules\Hosts\Hosts.UITests\Hosts.UITests.csproj'
+        New-UITestProject 'src\modules\ZoomIt\Tests\ZoomIt.UITests\ZoomIt.UITests.csproj'
+
+        $result = & $scriptPath -RepoRoot $TestDrive -ChangedFile @(
+            '.pipelines/resolveUiTestModules.ps1',
+            'src/modules/ZoomIt/ZoomIt/Zoomit.cpp',
+            'src/modules/Hosts/HostsUILib/Host.cs'
+        )
+
+        $result.UiTestModules | Should Be @('CropAndLock.UITests', 'Hosts.UITests', 'ZoomIt.UITests')
+    }
+
+    It 'does not select the smoke set for unrelated pipeline changes' {
+        New-UITestProject 'src\modules\CropAndLock\Tests\CropAndLock.UITests\CropAndLock.UITests.csproj'
+
+        $result = & $scriptPath -RepoRoot $TestDrive -ChangedFile @(
+            '.pipelines/v2/templates/job-build-project.yml',
+            'src/common/logger/logger.cpp'
+        )
+
+        $result.InfrastructureChanged | Should Be $false
+        @($result.UiTestModules).Count | Should Be 0
     }
 }

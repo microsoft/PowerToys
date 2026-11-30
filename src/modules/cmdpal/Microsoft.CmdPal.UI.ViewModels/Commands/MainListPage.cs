@@ -9,6 +9,7 @@
 using System.Collections.Immutable;
 using System.Collections.Specialized;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.Messaging;
 using ManagedCommon;
 using Microsoft.CmdPal.Common.Helpers;
@@ -18,6 +19,7 @@ using Microsoft.CmdPal.Ext.Apps;
 using Microsoft.CmdPal.Ext.Apps.Programs;
 using Microsoft.CmdPal.UI.ViewModels.Commands;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
+using Microsoft.CmdPal.UI.ViewModels.Models;
 using Microsoft.CmdPal.UI.ViewModels.Properties;
 using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.CommandPalette.Extensions;
@@ -41,15 +43,28 @@ public sealed partial class MainListPage : DynamicListPage,
     private static readonly TimeSpan RaiseItemsChangedThrottleForUserInput = TimeSpan.FromMilliseconds(50);
 
     private readonly FallbackUpdateManager _fallbackUpdateManager;
+    private readonly FallbackResultQueryManager _fallbackResultQueryManager;
     private readonly ThrottledDebouncedAction _refreshThrottledDebouncedAction;
     private readonly TopLevelCommandManager _tlcManager;
     private readonly AliasManager _aliasManager;
     private readonly ISettingsService _settingsService;
     private readonly IAppStateService _appStateService;
-    private readonly IListPage _allAppsPage;
-    private readonly ScoringFunction<IListItem> _scoringFunction;
-    private readonly ScoringFunction<IListItem> _fallbackScoringFunction;
+    private readonly InProcObject<IListPage> _allAppsPage;
+    private readonly ScoringFunction<InProcObject<IListItem>> _scoringFunction;
+    private readonly ScoringFunction<InProcObject<IListItem>> _fallbackScoringFunction;
     private readonly IFuzzyMatcherProvider _fuzzyMatcherProvider;
+    private readonly Dictionary<string, FallbackResultState> _fallbackResultSnapshots = new(StringComparer.Ordinal);
+
+    // Snapshot identity is reference identity: two snapshots from one extension can look
+    // equal but stand for different result sets.
+    private readonly Dictionary<IFallbackCommandResult, FallbackSnapshotLease> _fallbackSnapshotLeases = new(ReferenceEqualityComparer.Instance);
+
+    // Snapshots that are closed. A late progress report can still name one, and reopening
+    // it would hand out dead extension objects. This is a weak table, not a set, because
+    // the entries must not keep closed snapshots alive for the life of the process.
+    private readonly ConditionalWeakTable<IFallbackCommandResult, object> _retiredFallbackSnapshots = new();
+    private readonly Lock _fallbackSnapshotLeaseLock = new();
+    private readonly Lock _queryGenerationLock = new();
 
     // All main-page search telemetry state and emission is owned by this dedicated type, keeping
     // MainListPage responsible for producing results rather than for tracking telemetry bookkeeping.
@@ -69,8 +84,8 @@ public sealed partial class MainListPage : DynamicListPage,
     private RecentCommandsPlacement _recentCommandsOnHome;
     private int _recentCommandsDisplayLimit = SettingsModel.DefaultRecentCommandsDisplayLimit;
 
-    private RoScored<IListItem>[]? _filteredItems;
-    private RoScored<IListItem>[]? _filteredApps;
+    private RoScored<InProcObject<IListItem>>[]? _filteredItems;
+    private RoScored<InProcObject<IListItem>>[]? _filteredApps;
 
     // Published with _filteredApps so filtering uses the query that produced the scores.
     private int _filteredAppsQueryLength;
@@ -78,12 +93,14 @@ public sealed partial class MainListPage : DynamicListPage,
     // Global/special fallbacks are scored on the render path, not at keystroke time, because
     // their titles resolve asynchronously. We snapshot the source list and query together so a
     // superseding keystroke replaces both atomically.
-    private IReadOnlyList<IListItem>? _globalFallbackSources;
+    private IReadOnlyList<InProcObject<IListItem>>? _globalFallbackSources;
     private FuzzyQuery _globalFallbackQuery;
 
     // Common fallbacks use query-independent scores, so freezing them is safe; only their live
     // titles decide whether they render.
-    private IEnumerable<RoScored<IListItem>>? _fallbackItems;
+    private RoScored<InProcObject<IListItem>>[]? _fallbackItems;
+    private InProcObject<IListItem>[]? _fallbackResultItems;
+    private IReadOnlyList<TopLevelViewModel> _fallbackResultSourceOrder = [];
 
     private bool _includeApps;
     private bool _filteredItemsIncludesApps;
@@ -122,7 +139,7 @@ public sealed partial class MainListPage : DynamicListPage,
             fuzzyMatcherProvider,
             settingsService,
             appStateService,
-            AllAppsCommandProvider.Page)
+            new(AllAppsCommandProvider.Page))
     {
     }
 
@@ -134,7 +151,7 @@ public sealed partial class MainListPage : DynamicListPage,
         IFuzzyMatcherProvider fuzzyMatcherProvider,
         ISettingsService settingsService,
         IAppStateService appStateService,
-        IListPage allAppsPage)
+        InProcObject<IListPage> allAppsPage)
     {
         Id = "com.microsoft.cmdpal.home";
         Title = Resources.builtin_home_name;
@@ -190,11 +207,14 @@ public sealed partial class MainListPage : DynamicListPage,
             RaiseItemsChangedThrottle);
 
         _fallbackUpdateManager = new FallbackUpdateManager(() => RequestRefresh(fullRefresh: false));
+        _fallbackResultQueryManager = new FallbackResultQueryManager(
+            PublishFallbackResultSnapshot,
+            DiscardFallbackResultSnapshot);
         _appStateService.StateChanged += AppStateService_StateChanged;
 
         // The all apps page will kick off a BG thread to start loading apps.
         // We just want to know when it is done.
-        _allAppsPage.PropChanged += AllApps_PropChanged;
+        _allAppsPage.Safe.PropChanged += AllApps_PropChanged;
 
         WeakReferenceMessenger.Default.Register<ClearSearchMessage>(this);
         WeakReferenceMessenger.Default.Register<UpdateFallbackItemsMessage>(this);
@@ -219,7 +239,7 @@ public sealed partial class MainListPage : DynamicListPage,
         if (e.PropertyName == nameof(IListPage.IsLoading))
         {
             IsLoading = ActuallyLoading();
-            if (!_allAppsPage.IsLoading && _recentCommandsOnHome != RecentCommandsPlacement.Hidden)
+            if (!_allAppsPage.Safe.IsLoading && _recentCommandsOnHome != RecentCommandsPlacement.Hidden)
             {
                 InvalidateDefaultView();
                 RequestRefresh(fullRefresh: false);
@@ -237,6 +257,21 @@ public sealed partial class MainListPage : DynamicListPage,
     {
         _includeApps = _tlcManager.IsProviderActive(AllAppsCommandProvider.WellKnownId);
         InvalidateDefaultView();
+        if (!string.IsNullOrWhiteSpace(SearchText))
+        {
+            lock (_tlcManager.TopLevelCommands)
+            {
+                ClearResults();
+
+                // Reserve this generation before queuing work so a later keystroke cancels it.
+                var token = BeginQuery();
+                var currentSearch = SearchText;
+                _ = Task.Run(() => UpdateSearchTextCore(currentSearch, currentSearch, isUserInput: false, token));
+            }
+
+            return;
+        }
+
         if (_includeApps != _filteredItemsIncludesApps)
         {
             ReapplySearchInBackground();
@@ -269,7 +304,16 @@ public sealed partial class MainListPage : DynamicListPage,
             _fullRefreshRequested.Set();
         }
 
-        _refreshThrottledDebouncedAction.Invoke(interval);
+        // A typed query's refresh is due soon and renders every change made before it, so other
+        // refreshes join it rather than push it back. Typing again still reschedules it.
+        if (interval.HasValue)
+        {
+            _refreshThrottledDebouncedAction.InvokePriority(interval);
+        }
+        else
+        {
+            _refreshThrottledDebouncedAction.Invoke();
+        }
     }
 
     private void ReapplySearchInBackground()
@@ -337,7 +381,7 @@ public sealed partial class MainListPage : DynamicListPage,
         var validScoredFallbacks = ScoreDeferredFallbacks(_globalFallbackSources, _globalFallbackQuery, _scoringFunction);
 
         var validFallbacks = _fallbackItems?
-            .Where(s => !string.IsNullOrWhiteSpace(s.Item.Title))
+            .Where(s => !string.IsNullOrWhiteSpace(s.Item.Safe.Title))
             .ToList();
 
         // Remove fuzzy-only app matches for short queries so frecency-boosted weak matches don't
@@ -351,7 +395,16 @@ public sealed partial class MainListPage : DynamicListPage,
             validFallbacks,
             _resultsSeparator,
             _fallbacksSeparator,
-            AppResultLimit);
+            AppResultLimit,
+            _fallbackResultItems);
+
+        foreach (var fallbackResultItem in result.OfType<FallbackResultListItem>())
+        {
+            // A row that reaches the rendered list keeps its reference until a
+            // ListItemViewModel takes over. Rows that do not reach the list give theirs
+            // back when the query that built them is retired.
+            fallbackResultItem.MarkPublished();
+        }
 
         // Snapshot the rendered order plus every scored input and the query length together, so
         // selection telemetry resolves an invoked item's rank, tier, and query length from this one
@@ -369,10 +422,10 @@ public sealed partial class MainListPage : DynamicListPage,
 
     // Scores the current global-fallback snapshot against its query, dropping any whose title is
     // still empty. Static so it can be unit tested with a fake slow source.
-    internal static List<RoScored<IListItem>>? ScoreDeferredFallbacks(
-        IReadOnlyList<IListItem>? sources,
+    internal static List<RoScored<InProcObject<IListItem>>>? ScoreDeferredFallbacks(
+        IReadOnlyList<InProcObject<IListItem>>? sources,
         in FuzzyQuery query,
-        ScoringFunction<IListItem> scoringFunction)
+        ScoringFunction<InProcObject<IListItem>> scoringFunction)
     {
         if (sources is null || sources.Count == 0)
         {
@@ -385,15 +438,15 @@ public sealed partial class MainListPage : DynamicListPage,
             return null;
         }
 
-        List<RoScored<IListItem>>? valid = null;
+        List<RoScored<InProcObject<IListItem>>>? valid = null;
         foreach (var s in scored)
         {
-            if (string.IsNullOrWhiteSpace(s.Item.Title))
+            if (string.IsNullOrWhiteSpace(s.Item.Safe.Title))
             {
                 continue;
             }
 
-            valid ??= new List<RoScored<IListItem>>(scored.Length);
+            valid ??= new List<RoScored<InProcObject<IListItem>>>(scored.Length);
             valid.Add(s);
         }
 
@@ -401,8 +454,8 @@ public sealed partial class MainListPage : DynamicListPage,
     }
 
     // Returns a filtered view of the scored array without reordering it.
-    internal static IList<RoScored<IListItem>>? FilterAppsForShortQueries(
-        RoScored<IListItem>[]? scoredApps,
+    internal static IList<RoScored<InProcObject<IListItem>>>? FilterAppsForShortQueries(
+        RoScored<InProcObject<IListItem>>[]? scoredApps,
         int queryLength)
     {
         if (scoredApps is null || scoredApps.Length == 0)
@@ -418,11 +471,11 @@ public sealed partial class MainListPage : DynamicListPage,
         var keep = GetHighConfidenceAppsCount(scoredApps, ShortQueryAppFilterMinTier);
         return keep == scoredApps.Length
             ? scoredApps
-            : new ArraySegment<RoScored<IListItem>>(scoredApps, 0, keep);
+            : new ArraySegment<RoScored<InProcObject<IListItem>>>(scoredApps, 0, keep);
     }
 
     // Qualifying apps form a contiguous prefix because the array is already sorted by score.
-    internal static int GetHighConfidenceAppsCount(IReadOnlyList<RoScored<IListItem>> scored, RankTier minTier)
+    internal static int GetHighConfidenceAppsCount(IReadOnlyList<RoScored<InProcObject<IListItem>>> scored, RankTier minTier)
     {
         var min = (int)minTier;
         for (var i = 0; i < scored.Count; i++)
@@ -437,7 +490,7 @@ public sealed partial class MainListPage : DynamicListPage,
     }
 
     // Applies the short-query filter and result limit to the telemetry count.
-    internal static int GetVisibleAppCount(RoScored<IListItem>[]? scoredApps, int queryLength, int appResultLimit)
+    internal static int GetVisibleAppCount(RoScored<InProcObject<IListItem>>[]? scoredApps, int queryLength, int appResultLimit)
     {
         if (scoredApps is null || scoredApps.Length == 0)
         {
@@ -473,7 +526,7 @@ public sealed partial class MainListPage : DynamicListPage,
         var result = new IListItem[pinnedCount + recentCount + regularCount + sectionCount];
         var writeIndex = 0;
 
-        void AppendSection(Separator separator, IListItem[] items)
+        void AppendSection(Separator separator, InProcObject<IListItem>[] items)
         {
             if (items.Length == 0)
             {
@@ -481,8 +534,10 @@ public sealed partial class MainListPage : DynamicListPage,
             }
 
             result[writeIndex++] = separator;
-            Array.Copy(items, 0, result, writeIndex, items.Length);
-            writeIndex += items.Length;
+            foreach (var item in items)
+            {
+                result[writeIndex++] = item.Safe;
+            }
         }
 
         if (_recentCommandsOnHome == RecentCommandsPlacement.BeforePinned)
@@ -543,10 +598,10 @@ public sealed partial class MainListPage : DynamicListPage,
             recentCommandsFirst: _recentCommandsOnHome == RecentCommandsPlacement.BeforePinned);
 
         var recent = sections.Recent
-            .Select(item => (IListItem)RecentCommandListItem.CreateOrReuse(
+            .Select(item => new InProcObject<IListItem>(RecentCommandListItem.CreateOrReuse(
                 existing?.Recent,
                 item,
-                IdForTopLevelOrAppItem(item)))
+                IdForTopLevelOrAppItem(item))))
             .ToArray();
         return new(generation, [.. sections.Pinned], recent, [.. sections.Regular]);
     }
@@ -563,6 +618,9 @@ public sealed partial class MainListPage : DynamicListPage,
         _filteredAppsQueryLength = 0;
         _fallbackItems = null;
         _globalFallbackSources = null;
+        _fallbackResultItems = null;
+        _fallbackResultSourceOrder = [];
+        CloseFallbackResultSnapshots();
 
         // Clear the paired query too, so both are reset together.
         _globalFallbackQuery = default;
@@ -580,15 +638,31 @@ public sealed partial class MainListPage : DynamicListPage,
         UpdateSearchTextCore(oldSearch, newSearch, isUserInput: true);
     }
 
-    private void UpdateSearchTextCore(string oldSearch, string newSearch, bool isUserInput)
+    private CancellationToken BeginQuery()
+    {
+        CancellationTokenSource? previousCancellationTokenSource;
+        CancellationToken token;
+        lock (_queryGenerationLock)
+        {
+            var nextCancellationTokenSource = new CancellationTokenSource();
+            previousCancellationTokenSource = _cancellationTokenSource;
+            _cancellationTokenSource = nextCancellationTokenSource;
+            token = nextCancellationTokenSource.Token;
+        }
+
+        previousCancellationTokenSource?.Cancel();
+        previousCancellationTokenSource?.Dispose();
+        return token;
+    }
+
+    private void UpdateSearchTextCore(string oldSearch, string newSearch, bool isUserInput) =>
+        UpdateSearchTextCore(oldSearch, newSearch, isUserInput, BeginQuery());
+
+    private void UpdateSearchTextCore(string oldSearch, string newSearch, bool isUserInput, CancellationToken token)
     {
         var stopwatch = Stopwatch.StartNew();
 
-        _cancellationTokenSource?.Cancel();
-        _cancellationTokenSource?.Dispose();
-        _cancellationTokenSource = new CancellationTokenSource();
-
-        var token = _cancellationTokenSource.Token;
+        var queryId = Guid.NewGuid().ToString("N");
         if (token.IsCancellationRequested)
         {
             return;
@@ -632,10 +706,12 @@ public sealed partial class MainListPage : DynamicListPage,
 
         // Inputs captured under the lock so the heavy scoring below can run off it. GetItems()
         // takes the same lock, so it now only contends with the short snapshot and publish sections.
-        IReadOnlyList<IListItem> itemsSource;
-        IReadOnlyList<IListItem> appsSource;
-        IReadOnlyList<IListItem> fallbackSource;
-        IListItem[] globalFallbackSources;
+        IReadOnlyList<InProcObject<IListItem>> itemsSource;
+        IReadOnlyList<InProcObject<IListItem>> appsSource;
+        IReadOnlyList<InProcObject<IListItem>> fallbackSource;
+        InProcObject<IListItem>[] globalFallbackSources;
+        TopLevelViewModel[] fallbackResultSources;
+        var passiveFallbacks = new List<TopLevelViewModel>();
         bool includeAppsSnapshot;
         bool tookFullCatalog = false;
 
@@ -648,9 +724,10 @@ public sealed partial class MainListPage : DynamicListPage,
             }
 
             // prefilter fallbacks
-            var configuredGlobalFallbackIds = _settingsService.Settings.GetGlobalFallbacks();
-            var specialFallbacks = new List<TopLevelViewModel>(configuredGlobalFallbackIds.Length);
-            var commonFallbacks = new List<TopLevelViewModel>(Math.Max(commands.Count - configuredGlobalFallbackIds.Length, 0));
+            var specialFallbacks = new List<TopLevelViewModel>();
+            var commonFallbacks = new List<TopLevelViewModel>(commands.Count);
+            var activeFallbacks = new List<TopLevelViewModel>();
+            var resultFallbacks = new List<TopLevelViewModel>();
 
             foreach (var s in commands)
             {
@@ -659,7 +736,32 @@ public sealed partial class MainListPage : DynamicListPage,
                     continue;
                 }
 
-                if (configuredGlobalFallbackIds.Contains(s.Id))
+                if (s.IsFallbackV2)
+                {
+                    if (!s.IsEnabled)
+                    {
+                        continue;
+                    }
+
+                    if (s.IsPassiveFallback)
+                    {
+                        passiveFallbacks.Add(s);
+                    }
+                    else if (s.HasFallbackQueryHandler)
+                    {
+                        resultFallbacks.Add(s);
+                    }
+                    else
+                    {
+                        continue;
+                    }
+                }
+                else
+                {
+                    activeFallbacks.Add(s);
+                }
+
+                if (s.IncludeInGlobalResults)
                 {
                     specialFallbacks.Add(s);
                 }
@@ -669,7 +771,7 @@ public sealed partial class MainListPage : DynamicListPage,
                 }
             }
 
-            _fallbackUpdateManager.BeginUpdate(SearchText, [.. specialFallbacks, .. commonFallbacks], token);
+            _fallbackUpdateManager.BeginUpdate(newSearch, queryId, activeFallbacks, token);
 
             if (token.IsCancellationRequested)
             {
@@ -701,17 +803,13 @@ public sealed partial class MainListPage : DynamicListPage,
 
             var prevFilteredItems = reset ? null : _filteredItems;
             var prevApps = reset ? null : _filteredApps;
-            var prevFallbacks = reset ? null : _fallbackItems;
 
-            IEnumerable<IListItem> newFilteredItems = prevFilteredItems is not null
+            IEnumerable<InProcObject<IListItem>> newFilteredItems = prevFilteredItems is not null
                 ? prevFilteredItems.Select(s => s.Item)
-                : Enumerable.Empty<IListItem>();
-            IEnumerable<IListItem> newApps = prevApps is not null
+                : Enumerable.Empty<InProcObject<IListItem>>();
+            IEnumerable<InProcObject<IListItem>> newApps = prevApps is not null
                 ? prevApps.Select(s => s.Item)
-                : Enumerable.Empty<IListItem>();
-            IEnumerable<IListItem> newFallbacks = prevFallbacks is not null
-                ? prevFallbacks.Select(s => s.Item)
-                : Enumerable.Empty<IListItem>();
+                : Enumerable.Empty<InProcObject<IListItem>>();
 
             if (token.IsCancellationRequested)
             {
@@ -723,12 +821,7 @@ public sealed partial class MainListPage : DynamicListPage,
             if (!newFilteredItems.Any() && !newApps.Any())
             {
                 tookFullCatalog = true;
-                newFilteredItems = commands.Where(s => !s.IsFallback);
-
-                // Fallbacks are always included in the list, even if they
-                // don't match the search text. But we don't want to
-                // consider them when filtering the list.
-                newFallbacks = commonFallbacks;
+                newFilteredItems = commands.Where(s => !s.IsFallback).Select(item => new InProcObject<IListItem>(item));
 
                 if (token.IsCancellationRequested)
                 {
@@ -737,14 +830,15 @@ public sealed partial class MainListPage : DynamicListPage,
 
                 if (includeAppsSnapshot)
                 {
-                    var allNewApps = _allAppsPage.GetItems().Cast<AppListItem>().ToList();
+                    var allNewApps = _allAppsPage.Safe.GetItems().Cast<AppListItem>()
+                        .Select(item => new InProcObject<IListItem>(item)).ToList();
 
                     // We need to remove pinned apps from allNewApps so they don't show twice.
                     var pinnedCommandIds = _settingsService.Settings.GetPinnedCommandIds(AllAppsCommandProvider.WellKnownId);
 
                     if (pinnedCommandIds.Count > 0)
                     {
-                        newApps = allNewApps.Where(li => li.Command != null && !pinnedCommandIds.Contains(li.Command.Id));
+                        newApps = allNewApps.Where(li => li.Safe.Command != null && !pinnedCommandIds.Contains(li.Safe.Command.Id));
                     }
                     else
                     {
@@ -762,14 +856,26 @@ public sealed partial class MainListPage : DynamicListPage,
             // touch the live TopLevelCommands collection or the app provider.
             itemsSource = MaterializeSource(newFilteredItems);
             appsSource = MaterializeSource(newApps);
-            fallbackSource = MaterializeSource(newFallbacks);
-            globalFallbackSources = [.. specialFallbacks];
+
+            // A longer query can start matching a fallback that didn't match its prefix.
+            fallbackSource = commonFallbacks.Select(item => new InProcObject<IListItem>(item)).ToArray();
+            globalFallbackSources = [.. specialFallbacks.Select(item => new InProcObject<IListItem>(item))];
+            fallbackResultSources = [.. resultFallbacks];
+            _fallbackResultSourceOrder = OrderFallbackResultSources(
+                fallbackResultSources,
+                _settingsService.Settings.FallbackRanks,
+                static source => source.FallbackKey,
+                static source => source.Id);
+            CloseFallbackResultSnapshots();
+            _fallbackResultItems = null;
         }
 
         if (token.IsCancellationRequested)
         {
             return;
         }
+
+        _fallbackResultQueryManager.BeginUpdate(newSearch, queryId, fallbackResultSources, token);
 
         // ===== SCORING PHASE (off the lock) =====
         // The dominant apps pass is parallelized, commands and fallbacks stay serial, and none of
@@ -791,12 +897,12 @@ public sealed partial class MainListPage : DynamicListPage,
         // Every installed app belongs to the well-known AllApps provider, so its weight is constant
         // for the whole pass and we resolve it once instead of once per app.
         var appsProviderWeight = ResolveProviderSearchWeight(settings, AllAppsCommandProvider.WellKnownId);
-        Func<IListItem, ProviderSearchWeight> commandsProviderLookup = item => ResolveProviderSearchWeight(settings, item);
-        Func<IListItem, ProviderSearchWeight> appsProviderLookup = _ => appsProviderWeight;
+        Func<InProcObject<IListItem>, ProviderSearchWeight> commandsProviderLookup = item => ResolveProviderSearchWeight(settings, item);
+        Func<InProcObject<IListItem>, ProviderSearchWeight> appsProviderLookup = _ => appsProviderWeight;
 
-        ScoringFunction<IListItem> commandsScorer = (in FuzzyQuery q, IListItem item) =>
+        ScoringFunction<InProcObject<IListItem>> commandsScorer = (in FuzzyQuery q, InProcObject<IListItem> item) =>
             ScoreTopLevelItem(in q, item, recent, matcher, commandsProviderLookup, scoringNow);
-        ScoringFunction<IListItem> appsScorer = (in FuzzyQuery q, IListItem item) =>
+        ScoringFunction<InProcObject<IListItem>> appsScorer = (in FuzzyQuery q, InProcObject<IListItem> item) =>
             ScoreTopLevelItem(in q, item, recent, matcher, appsProviderLookup, scoringNow);
 
         var scoredFilteredItems = InternalListHelpers.FilterListWithScores(itemsSource, searchQuery, commandsScorer);
@@ -808,12 +914,24 @@ public sealed partial class MainListPage : DynamicListPage,
 
         var scoredFallbackItems = InternalListHelpers.FilterListWithScores(fallbackSource, searchQuery, _fallbackScoringFunction);
 
+        // calculate passive regex fallback matches here, outside of the lock.
+        var passiveMatches = new bool[passiveFallbacks.Count];
+        for (var i = 0; i < passiveFallbacks.Count; i++)
+        {
+            if (token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            passiveMatches[i] = passiveFallbacks[i].MatchesPassiveQuery(newSearch);
+        }
+
         if (token.IsCancellationRequested)
         {
             return;
         }
 
-        RoScored<IListItem>[]? scoredApps = null;
+        RoScored<InProcObject<IListItem>>[]? scoredApps = null;
         if (appsSource.Count > 0)
         {
             scoredApps = InternalListHelpers.FilterListWithScoresParallel(appsSource, searchQuery, appsScorer);
@@ -829,7 +947,7 @@ public sealed partial class MainListPage : DynamicListPage,
 #endif
 
         // ===== PUBLISH PHASE (under lock) =====
-        // The critical section is the field swaps only. Telemetry debounce and refresh throttling
+        // Publish passive titles and invocations with the result snapshot. Telemetry debounce and refresh throttling
         // happen after the lock so _searchTelemetryLock never nests under the commands lock.
         var deterministicResultCount = 0;
         lock (commands)
@@ -844,6 +962,11 @@ public sealed partial class MainListPage : DynamicListPage,
             if (tookFullCatalog)
             {
                 _filteredItemsIncludesApps = includeAppsSnapshot;
+            }
+
+            for (var i = 0; i < passiveFallbacks.Count; i++)
+            {
+                passiveFallbacks[i].PreparePassiveFallback(newSearch, queryId, passiveMatches[i], token);
             }
 
             _filteredItems = scoredFilteredItems;
@@ -900,12 +1023,361 @@ public sealed partial class MainListPage : DynamicListPage,
 
     // Materializes a source into a stable, indexable snapshot so scoring can run off the lock.
     // Anything already an IReadOnlyList passes through; lazy LINQ over live data gets copied.
-    private static IReadOnlyList<IListItem> MaterializeSource(IEnumerable<IListItem> items)
-        => items as IReadOnlyList<IListItem> ?? items.ToArray();
+    private static IReadOnlyList<InProcObject<IListItem>> MaterializeSource(IEnumerable<InProcObject<IListItem>> items)
+        => items as IReadOnlyList<InProcObject<IListItem>> ?? items.ToArray();
 
     private bool ActuallyLoading()
     {
-        return _allAppsPage.IsLoading || _tlcManager.IsLoading;
+        return _allAppsPage.Safe.IsLoading || _tlcManager.IsLoading;
+    }
+
+    private void PublishFallbackResultSnapshot(
+        TopLevelViewModel source,
+        IFallbackCommandResult snapshot,
+        bool isFinal,
+        uint maximumItemCount,
+        CancellationToken queryToken)
+    {
+        if (queryToken.IsCancellationRequested)
+        {
+            DiscardFallbackResultSnapshot(snapshot);
+            return;
+        }
+
+        FallbackResultState nextState;
+        try
+        {
+            nextState = CreateFallbackResultState(
+                source,
+                snapshot,
+                isFinal,
+                maximumItemCount,
+                queryToken);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError($"Fallback result source '{source.Id}' returned an invalid snapshot.", ex);
+            RemoveFallbackResultSource(source, queryToken);
+            return;
+        }
+
+        FallbackResultState? oldState = null;
+        lock (_tlcManager.TopLevelCommands)
+        {
+            if (queryToken.IsCancellationRequested)
+            {
+                ReleaseUnpublishedWrapperLeases(nextState);
+                nextState.Lease.ReleaseOwner();
+                return;
+            }
+
+            _fallbackResultSnapshots.TryGetValue(source.FallbackKey, out oldState);
+            _fallbackResultSnapshots[source.FallbackKey] = nextState;
+            _fallbackResultItems = BuildFallbackResultItems();
+        }
+
+        if (oldState is not null)
+        {
+            ReleaseUnpublishedWrapperLeases(oldState);
+            oldState.Lease.ReleaseOwner();
+        }
+
+        RequestRefresh(fullRefresh: false);
+    }
+
+    private FallbackResultState CreateFallbackResultState(
+        TopLevelViewModel source,
+        IFallbackCommandResult snapshot,
+        bool isFinal,
+        uint maximumItemCount,
+        CancellationToken queryToken)
+    {
+        var snapshotLease = AcquireSnapshotOwner(snapshot);
+        List<InProcObject<IListItem>> sourceItems = [];
+        try
+        {
+            var rawItems = snapshot.Items ?? [];
+            var acceptedItemLimit = (int)Math.Min(maximumItemCount, int.MaxValue);
+            sourceItems = new List<InProcObject<IListItem>>(Math.Min(rawItems.Length, acceptedItemLimit) + 1);
+            var stableIds = new HashSet<string>(StringComparer.Ordinal);
+            var sourceTitle = string.IsNullOrWhiteSpace(source.DisplayTitle) ? source.ExtensionName : source.DisplayTitle;
+            var sourceAttribution = source.IncludeInGlobalResults ? sourceTitle : null;
+            for (var index = 0; index < rawItems.Length && sourceItems.Count < acceptedItemLimit; index++)
+            {
+                var item = rawItems[index];
+                if (item is null)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var command = item.Command;
+                    if (string.IsNullOrWhiteSpace(item.Title) || command is not (IInvokableCommand or IPage))
+                    {
+                        continue;
+                    }
+
+                    var stableId = command.Id;
+                    if (!string.IsNullOrEmpty(stableId) && !stableIds.Add(stableId))
+                    {
+                        continue;
+                    }
+
+                    sourceItems.Add(new(new FallbackResultListItem(item, source, snapshotLease, queryToken, sourceAttribution)));
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogError($"Fallback result source '{source.Id}' returned an invalid item.", ex);
+                }
+            }
+
+            if (isFinal && snapshot.HasMoreItems)
+            {
+                var acceptedDisplayCount = sourceItems.Count;
+                var loadMoreCommand = new LoadMoreFallbackResultsCommand(
+                    source.Id,
+                    () => _fallbackResultQueryManager.LoadMore(source, snapshotLease, acceptedDisplayCount, queryToken));
+                var loadMoreItem = new ListItem(loadMoreCommand)
+                {
+                    Title = Properties.Resources.fallback_load_more,
+                    Icon = source.Icon,
+                };
+                sourceItems.Add(new(new FallbackResultListItem(loadMoreItem, source, snapshotLease, queryToken, sourceAttribution)));
+            }
+
+            return new FallbackResultState(snapshot, snapshotLease, sourceItems.ToArray(), sourceTitle, source.IncludeInGlobalResults);
+        }
+        catch
+        {
+            foreach (var item in sourceItems)
+            {
+                (item.Safe as FallbackResultListItem)?.ReleaseIfUnpublished();
+            }
+
+            snapshotLease.ReleaseOwner();
+            throw;
+        }
+    }
+
+    private void DiscardFallbackResultSnapshot(IFallbackCommandResult snapshot)
+    {
+        lock (_fallbackSnapshotLeaseLock)
+        {
+            if (_fallbackSnapshotLeases.ContainsKey(snapshot)
+                || _retiredFallbackSnapshots.TryGetValue(snapshot, out _))
+            {
+                return;
+            }
+
+            _retiredFallbackSnapshots.Add(snapshot, new object());
+        }
+
+        FallbackSnapshotLease.CloseSnapshot(snapshot);
+    }
+
+    private InProcObject<IListItem>[] BuildFallbackResultItems()
+    {
+        var rendered = new List<InProcObject<IListItem>>();
+        foreach (var source in _fallbackResultSourceOrder)
+        {
+            if (!_fallbackResultSnapshots.TryGetValue(source.FallbackKey, out var state))
+            {
+                continue;
+            }
+
+            if (state.Items.Length == 0)
+            {
+                continue;
+            }
+
+            if (!state.IncludeInGlobalResults)
+            {
+                rendered.Add(new(new Separator(state.SourceTitle)));
+            }
+
+            rendered.AddRange(state.Items);
+        }
+
+        return [.. rendered];
+    }
+
+    private void RemoveFallbackResultSource(TopLevelViewModel source, CancellationToken queryToken)
+    {
+        FallbackResultState? oldState = null;
+        lock (_tlcManager.TopLevelCommands)
+        {
+            if (queryToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (_fallbackResultSnapshots.Remove(source.FallbackKey, out oldState))
+            {
+                _fallbackResultItems = BuildFallbackResultItems();
+            }
+        }
+
+        if (oldState is not null)
+        {
+            ReleaseUnpublishedWrapperLeases(oldState);
+            oldState.Lease.ReleaseOwner();
+            RequestRefresh(fullRefresh: false);
+        }
+    }
+
+    internal static IReadOnlyList<T> OrderFallbackResultSources<T>(
+        IReadOnlyList<T> sources,
+        string[] fallbackRanks,
+        Func<T, string> idSelector,
+        Func<T, string>? legacyIdSelector = null)
+    {
+        return sources
+            .Select((source, index) => new
+            {
+                Source = source,
+                OriginalIndex = index,
+                Rank = ResolveFallbackRank(source, fallbackRanks, idSelector, legacyIdSelector),
+            })
+            .OrderBy(entry => entry.Rank < 0 ? int.MaxValue : entry.Rank)
+            .ThenBy(entry => entry.OriginalIndex)
+            .Select(entry => entry.Source)
+            .ToArray();
+    }
+
+    private static int ResolveFallbackRank<T>(
+        T source,
+        string[] fallbackRanks,
+        Func<T, string> idSelector,
+        Func<T, string>? legacyIdSelector)
+    {
+        var rank = Array.IndexOf(fallbackRanks, idSelector(source));
+        return rank >= 0 || legacyIdSelector is null
+            ? rank
+            : Array.IndexOf(fallbackRanks, legacyIdSelector(source));
+    }
+
+    /// <summary>
+    /// Drops every published snapshot and gives back the references the page holds.
+    /// </summary>
+    /// <remarks>
+    /// Releasing a reference can close an object in the extension process, which is a
+    /// cross-process call. The keystroke path must not wait for that, so it runs the
+    /// release on a pool thread. Shutdown passes true, because the process must not end
+    /// with the calls still pending.
+    /// </remarks>
+    private void CloseFallbackResultSnapshots(bool synchronously = false)
+    {
+        FallbackSnapshotLease[] leases;
+        lock (_tlcManager.TopLevelCommands)
+        {
+            leases = _fallbackResultSnapshots.Values.Select(state => state.Lease).ToArray();
+            foreach (var state in _fallbackResultSnapshots.Values)
+            {
+                ReleaseUnpublishedWrapperLeases(state);
+            }
+
+            _fallbackResultSnapshots.Clear();
+        }
+
+        if (leases.Length == 0)
+        {
+            return;
+        }
+
+        if (synchronously)
+        {
+            ReleaseOwners(leases);
+            return;
+        }
+
+        _ = Task.Run(() => ReleaseOwners(leases));
+
+        static void ReleaseOwners(FallbackSnapshotLease[] leases)
+        {
+            foreach (var lease in leases)
+            {
+                lease.ReleaseOwner();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Drops one snapshot state and gives back the reference the page holds for it.
+    /// </summary>
+    private static void RetireFallbackResultState(FallbackResultState state)
+    {
+        ReleaseUnpublishedWrapperLeases(state);
+        state.Lease.ReleaseOwner();
+    }
+
+    private sealed record FallbackResultState(
+        IFallbackCommandResult Snapshot,
+        FallbackSnapshotLease Lease,
+        InProcObject<IListItem>[] Items,
+        string SourceTitle,
+        bool IncludeInGlobalResults);
+
+    private FallbackSnapshotLease AcquireSnapshotOwner(IFallbackCommandResult snapshot)
+    {
+        lock (_fallbackSnapshotLeaseLock)
+        {
+            if (_retiredFallbackSnapshots.TryGetValue(snapshot, out _))
+            {
+                throw new InvalidOperationException("The fallback result snapshot was already retired.");
+            }
+
+            if (_fallbackSnapshotLeases.TryGetValue(snapshot, out var existing)
+                && existing.TryAcquireOwner())
+            {
+                return existing;
+            }
+
+            // A result wrapper can release its lease from a finalizer after the page is collected.
+            // Do not keep the page's managed snapshot registry alive only through that finalizer.
+            var owner = new WeakReference<MainListPage>(this);
+            var created = new FallbackSnapshotLease(snapshot, lease =>
+            {
+                if (owner.TryGetTarget(out var page))
+                {
+                    page.OnSnapshotLeaseReleased(lease);
+                }
+                else
+                {
+                    lease.CloseSnapshot();
+                }
+            });
+            _fallbackSnapshotLeases[snapshot] = created;
+            return created;
+        }
+    }
+
+    private void OnSnapshotLeaseReleased(FallbackSnapshotLease lease)
+    {
+        var shouldClose = false;
+        lock (_fallbackSnapshotLeaseLock)
+        {
+            if (_fallbackSnapshotLeases.TryGetValue(lease.Snapshot, out var current)
+                && ReferenceEquals(current, lease))
+            {
+                _fallbackSnapshotLeases.Remove(lease.Snapshot);
+                _retiredFallbackSnapshots.Add(lease.Snapshot, new object());
+                shouldClose = true;
+            }
+        }
+
+        if (shouldClose)
+        {
+            lease.CloseSnapshot();
+        }
+    }
+
+    private static void ReleaseUnpublishedWrapperLeases(FallbackResultState state)
+    {
+        foreach (var item in state.Items)
+        {
+            (item.Safe as FallbackResultListItem)?.ReleaseIfUnpublished();
+        }
     }
 
     // Almost verbatim ListHelpers.ScoreListItem. Fallbacks tier by the same title match as any
@@ -913,13 +1385,13 @@ public sealed partial class MainListPage : DynamicListPage,
     // the handler stays available instead of dropping.
     internal static int ScoreTopLevelItem(
         in FuzzyQuery query,
-        IListItem topLevelOrAppItem,
+        InProcObject<IListItem> topLevelOrAppItem,
         IRecentCommandsManager history,
         IPrecomputedFuzzyMatcher precomputedFuzzyMatcher,
-        Func<IListItem, ProviderSearchWeight>? providerWeightLookup = null,
+        Func<InProcObject<IListItem>, ProviderSearchWeight>? providerWeightLookup = null,
         DateTimeOffset? now = null)
     {
-        var title = topLevelOrAppItem.Title;
+        var title = topLevelOrAppItem.Safe.Title;
         if (string.IsNullOrWhiteSpace(title))
         {
             return 0;
@@ -931,7 +1403,7 @@ public sealed partial class MainListPage : DynamicListPage,
         var id = IdForTopLevelOrAppItem(topLevelOrAppItem);
 
         FuzzyTarget? extensionDisplayNameTarget = null;
-        if (topLevelOrAppItem is TopLevelViewModel topLevel)
+        if (topLevelOrAppItem.Safe is TopLevelViewModel topLevel)
         {
             isFallback = topLevel.IsFallback;
             extensionDisplayNameTarget = topLevel.GetExtensionNameTarget(precomputedFuzzyMatcher);
@@ -947,27 +1419,28 @@ public sealed partial class MainListPage : DynamicListPage,
         // Handle whitespace query separately - FuzzySearch doesn't handle it well
         if (string.IsNullOrWhiteSpace(query.Original))
         {
-            return ScoreWhitespaceQuery(query.Original, title, topLevelOrAppItem.Subtitle, isFallback);
+            return ScoreWhitespaceQuery(query.Original, title, topLevelOrAppItem.Safe.Subtitle, isFallback);
         }
 
         // Get precomputed targets
-        var (titleTarget, subtitleTarget) = topLevelOrAppItem is IPrecomputedListItem precomputedItem
+        var (titleTarget, subtitleTarget) = topLevelOrAppItem.Safe is IPrecomputedListItem precomputedItem
             ? (precomputedItem.GetTitleTarget(precomputedFuzzyMatcher), precomputedItem.GetSubtitleTarget(precomputedFuzzyMatcher))
-            : (precomputedFuzzyMatcher.PrecomputeTarget(title), precomputedFuzzyMatcher.PrecomputeTarget(topLevelOrAppItem.Subtitle));
+            : (precomputedFuzzyMatcher.PrecomputeTarget(title), precomputedFuzzyMatcher.PrecomputeTarget(topLevelOrAppItem.Safe.Subtitle));
 
         // Score components. Keep the raw matcher scores so "did this signal match at
         // all" is decided before the historical subtitle penalty (which can push a real
         // subtitle match below zero).
         var nameScore = precomputedFuzzyMatcher.Score(query, titleTarget);
         var rawSubtitleScore = precomputedFuzzyMatcher.Score(query, subtitleTarget);
-        var rawExtensionScore = extensionDisplayNameTarget is { } extTarget ? precomputedFuzzyMatcher.Score(query, extTarget) : 0;
+        var rawExtensionScore = nameScore <= 0 && rawSubtitleScore <= 0 && extensionDisplayNameTarget is { } extTarget
+            ? precomputedFuzzyMatcher.Score(query, extTarget)
+            : 0;
 
         var descriptionScore = (rawSubtitleScore - 4) / 2.0;
         var extensionScore = rawExtensionScore / 1.5;
 
-        // Lexical quality preserves the previous relative weighting of the signals: best
-        // of title/description (plus the fallback floor), then a smaller extension-name
-        // contribution added on top so items matching both title AND extension bubble up.
+        // Extension names keep commands discoverable when neither title nor subtitle matches,
+        // but must not boost an existing match over an equally relevant app.
         var lexicalQuality = Math.Max(Math.Max(nameScore, descriptionScore), isFallback ? 1 : 0) + extensionScore;
 
         var matchedLexically = nameScore > 0 || rawSubtitleScore > 0 || rawExtensionScore > 0;
@@ -1009,14 +1482,18 @@ public sealed partial class MainListPage : DynamicListPage,
         return (int)(baseScore * 10);
     }
 
-    private static int ScoreFallbackItem(IListItem topLevelOrAppItem, string[] fallbackRanks)
+    private static int ScoreFallbackItem(InProcObject<IListItem> topLevelOrAppItem, string[] fallbackRanks)
     {
         // Default to 1 so it always shows in list.
         var finalScore = 1;
 
-        if (topLevelOrAppItem is TopLevelViewModel topLevelViewModel)
+        if (topLevelOrAppItem.Safe is TopLevelViewModel topLevelViewModel)
         {
-            var index = Array.IndexOf(fallbackRanks, topLevelViewModel.Id);
+            var index = Array.IndexOf(fallbackRanks, topLevelViewModel.FallbackKey);
+            if (index < 0)
+            {
+                index = Array.IndexOf(fallbackRanks, topLevelViewModel.Id);
+            }
 
             if (index >= 0)
             {
@@ -1027,7 +1504,7 @@ public sealed partial class MainListPage : DynamicListPage,
         return finalScore;
     }
 
-    public void UpdateHistory(IListItem topLevelOrAppItem)
+    public void UpdateHistory(InProcObject<IListItem> topLevelOrAppItem)
     {
         var id = IdForTopLevelOrAppItem(topLevelOrAppItem);
         _appStateService.UpdateState(state => state with
@@ -1038,20 +1515,20 @@ public sealed partial class MainListPage : DynamicListPage,
         _searchTelemetry.ReportSelection(topLevelOrAppItem, _resultsSeparator, _fallbacksSeparator);
     }
 
-    internal static string IdForTopLevelOrAppItem(IListItem topLevelOrAppItem)
+    internal static string IdForTopLevelOrAppItem(InProcObject<IListItem> topLevelOrAppItem)
     {
-        if (topLevelOrAppItem is RecentCommandListItem recentItem)
+        if (topLevelOrAppItem.Safe is RecentCommandListItem recentItem)
         {
             return recentItem.CommandId;
         }
-        else if (topLevelOrAppItem is TopLevelViewModel topLevel)
+        else if (topLevelOrAppItem.Safe is TopLevelViewModel topLevel)
         {
             return topLevel.Id;
         }
         else
         {
             // we've got an app here
-            return topLevelOrAppItem.Command?.Id ?? string.Empty;
+            return topLevelOrAppItem.Safe.Command?.Id ?? string.Empty;
         }
     }
 
@@ -1059,12 +1536,12 @@ public sealed partial class MainListPage : DynamicListPage,
     // carry their own provider id; installed apps all belong to the well-known "AllApps"
     // provider, so app items are weighted by that provider's setting. The static overloads take a
     // settings snapshot so the hot path resolves against one captured SettingsModel.
-    private ProviderSearchWeight ResolveProviderSearchWeight(IListItem topLevelOrAppItem)
+    private ProviderSearchWeight ResolveProviderSearchWeight(InProcObject<IListItem> topLevelOrAppItem)
         => ResolveProviderSearchWeight(_settingsService.Settings, topLevelOrAppItem);
 
-    private static ProviderSearchWeight ResolveProviderSearchWeight(SettingsModel settings, IListItem topLevelOrAppItem)
+    private static ProviderSearchWeight ResolveProviderSearchWeight(SettingsModel settings, InProcObject<IListItem> topLevelOrAppItem)
     {
-        var providerId = topLevelOrAppItem is TopLevelViewModel topLevel
+        var providerId = topLevelOrAppItem.Safe is TopLevelViewModel topLevel
             ? topLevel.CommandProviderId
             : AllAppsCommandProvider.WellKnownId;
 
@@ -1167,7 +1644,9 @@ public sealed partial class MainListPage : DynamicListPage,
     {
         _cancellationTokenSource?.Cancel();
         _cancellationTokenSource?.Dispose();
+        CloseFallbackResultSnapshots(synchronously: true);
         _fallbackUpdateManager.Dispose();
+        _fallbackResultQueryManager.Dispose();
         _searchTelemetry.Dispose();
 
         _tlcManager.PropertyChanged -= TlcManager_PropertyChanged;
@@ -1175,7 +1654,7 @@ public sealed partial class MainListPage : DynamicListPage,
         _tlcManager.PinnedCommandsChanged -= PinnedCommands_Changed;
         _appStateService.StateChanged -= AppStateService_StateChanged;
 
-        _allAppsPage.PropChanged -= AllApps_PropChanged;
+        _allAppsPage.Safe.PropChanged -= AllApps_PropChanged;
 
         if (_settingsService is not null)
         {
@@ -1188,7 +1667,7 @@ public sealed partial class MainListPage : DynamicListPage,
 
     private sealed record DefaultViewCache(
         int Generation,
-        IListItem[] Pinned,
-        IListItem[] Recent,
-        IListItem[] Regular);
+        InProcObject<IListItem>[] Pinned,
+        InProcObject<IListItem>[] Recent,
+        InProcObject<IListItem>[] Regular);
 }
