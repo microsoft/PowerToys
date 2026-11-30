@@ -54,7 +54,7 @@ public partial class PowerAccent : IDisposable
         _keyboardListener = new KeyboardListener();
         _keyboardListener.InitHook();
         _settingService = new SettingsService(_keyboardListener);
-        _usageInfo = new CharactersUsageInfo();
+        _usageInfo = new CharactersUsageInfo(() => _settingService.SortByUsageFrequency);
 
         SetEvents();
     }
@@ -420,15 +420,13 @@ public partial class PowerAccent : IDisposable
 
     public void SaveUsageInfo()
     {
-        if (_settingService.SortByUsageFrequency)
-        {
-            _usageInfo.Save();
-        }
+        _usageInfo.Save();
     }
 
     public void Dispose()
     {
         _keyboardListener.UnInitHook();
+        _usageInfo.Dispose();
         GC.SuppressFinalize(this);
     }
 

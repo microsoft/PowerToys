@@ -242,7 +242,7 @@ public class SettingsService
         }
     }
 
-    private bool _sortByUsageFrequency;
+    private volatile bool _sortByUsageFrequency;
 
     public bool SortByUsageFrequency
     {
