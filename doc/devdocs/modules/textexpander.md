@@ -40,6 +40,10 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
 - The mutex `Local\PowerToys.TextExpander.SingleInstance` plus `.<instance>` allows one engine per
   session. The engine exits with the runner or on the exit event. Shutdown cancels unanswered prompts
   and choices, then waits up to 10 s for the worker to finish any clipboard restoration.
+- The engine opens the runner's process before anything that can be slow, such as reading the
+  library, so a runner that closes while the engine starts is still seen to go. A runner already gone
+  when the engine looks, or whose id a newer process now has, ends the engine at once. An engine
+  asked to stop that is still running 15 s later ends itself.
 
 ## How an expansion works
 

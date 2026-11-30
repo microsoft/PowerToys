@@ -22,6 +22,9 @@ internal static class Program
     // Keep in sync with ENGINE_EXIT_TIMEOUT_MS: a paste may settle for five seconds before restoring the clipboard.
     private const int WorkerDrainTimeoutMs = 10_000;
 
+    // How long an engine asked to stop by its host gets before it ends itself: the worker's drain, and then some.
+    private const int ExitDeadlineMs = WorkerDrainTimeoutMs + 5_000;
+
     // How long, at most, the window a prompt was answered for gets to come back to the front.
     private const int PromptRefocusTimeoutMs = 350;
 
@@ -75,6 +78,31 @@ internal static class Program
             return 0;
         }
 
+        // Before anything that can take a while, such as reading a library on a drive that's slow to answer: a runner that
+        // closes meanwhile is still seen to go. One that's already gone leaves this engine nothing to run for.
+        _hostLink = HostLink.Create(args);
+        if (_hostLink is { HostExited: true })
+        {
+            _hostLink.Dispose();
+            return 0;
+        }
+
+        IntPtr hwnd = CreateMessageWindow();
+        if (hwnd == IntPtr.Zero)
+        {
+            Error(EngineText.Get("Error_MessageWindow", "Text Expander couldn't start because Windows didn't let it create a window it needs. Restart PowerToys to try again."));
+            return 1;
+        }
+
+        Clipboard.OwnerWindow = hwnd;
+
+        // A request to stop that comes while the engine is still starting waits for the message loop, or closes the error
+        // below. The deadline ends an engine that is held up for longer, as by that library.
+        _hostLink?.Start(
+            () => Native.PostMessageW(hwnd, RequestShutdownMessage, IntPtr.Zero, IntPtr.Zero),
+            ExitDeadlineMs,
+            static () => _ = Native.TerminateProcess(Native.GetCurrentProcess(), 1));
+
         if (!InputTarget.ApplyIntegrityCeiling())
         {
             Error(EngineText.Get("Error_Elevated", "Text Expander can't run as administrator. Restart PowerToys without administrator rights."));
@@ -99,22 +127,19 @@ internal static class Program
             ReportSnippetTransitionFailure("load the initial snippet library", initialLoad);
         }
 
-        IntPtr hwnd = CreateMessageWindow();
-        if (hwnd == IntPtr.Zero)
+        // The runner may have closed while the library loaded: then nothing is hooked, and the exit is the ordinary one.
+        if (_hostLink is { StopRequested: true })
         {
-            Error(EngineText.Get("Error_MessageWindow", "Text Expander couldn't start because Windows didn't let it create a window it needs. Restart PowerToys to try again."));
-            return 1;
+            _hostSettings?.Dispose();
+            _store.Dispose();
+            _hostLink.Dispose();
+            return 0;
         }
-
-        Clipboard.OwnerWindow = hwnd;
 
         ConfigureInjection(settings);
 
         // Settings can change while the initial library loads, even when the first settings read succeeded.
         _hostSettings?.StartWatching(OnHostSettingsChanged, readAgain: true);
-
-        _hostLink = HostLink.Create(args);
-        _hostLink?.Start(() => Native.PostMessageW(hwnd, RequestShutdownMessage, IntPtr.Zero, IntPtr.Zero));
 
         _hook = new KeyboardHook(_store);
         if (!_hook.Install())

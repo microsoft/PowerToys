@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Globalization;
+using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
 namespace Microsoft.PowerToys.TextExpander;
@@ -11,6 +12,8 @@ namespace Microsoft.PowerToys.TextExpander;
 /// Links this process lifetime to the PowerToys runner: stops when the named exit event is signaled or the
 /// host process exits. Either request posts the ordinary shutdown message to our own message window, so the
 /// exit unwinds through the normal path that waits for the expansion worker and restores the clipboard.
+/// A host that exited before the link was made counts as exited, so an engine still starting when the runner
+/// closes doesn't go on without it.
 /// </summary>
 internal sealed class HostLink : IDisposable
 {
@@ -62,7 +65,7 @@ internal sealed class HostLink : IDisposable
         return string.Empty;
     }
 
-    private readonly EventWaitHandle _exitEvent;
+    private readonly EventWaitHandle? _exitEvent;
     private readonly ManualResetEvent? _hostExited;
     private readonly ManualResetEvent _disposing = new(false);
     private Thread? _watcher;
@@ -73,23 +76,39 @@ internal sealed class HostLink : IDisposable
     /// <summary>Gets the host process being watched, or null when running unhosted.</summary>
     public int? HostProcessId { get; }
 
-    private HostLink(string exitEventName, EventWaitHandle exitEvent, int? hostProcessId, ManualResetEvent? hostExited)
+    /// <summary>
+    /// Gets a value indicating whether the host process named on the command line had already exited when the link was
+    /// made: no process has its id, or the one that has it started after this one and so can't be the host.
+    /// </summary>
+    public bool HostExited { get; }
+
+    /// <summary>Gets a value indicating whether the link has asked this process to stop.</summary>
+    public bool StopRequested => Volatile.Read(ref _requested) != 0;
+
+    private HostLink(string exitEventName, EventWaitHandle? exitEvent, int? hostProcessId, ManualResetEvent? hostExited, bool hostAlreadyExited)
     {
         ExitEventName = exitEventName;
         _exitEvent = exitEvent;
         HostProcessId = hostProcessId;
         _hostExited = hostExited;
+        HostExited = hostAlreadyExited;
     }
 
     /// <summary>
-    /// Creates the link, or returns null when the event could not be created — an engine that
-    /// cannot be asked to stop is still a working engine, so this never blocks startup.
+    /// Creates the link, or returns null when there is nothing to watch: no host process and no exit event. An engine
+    /// that cannot be asked to stop is still a working engine, so this never blocks startup.
     /// </summary>
-    public static HostLink? Create(string[] args)
+    public static HostLink? Create(string[] args) => Create(args, OwnStartTime());
+
+    /// <summary>
+    /// Creates the link for a process that started at <paramref name="startedAt"/> (a FILETIME, or null when unknown):
+    /// a process with the host's id that started later took over the id of a host that has exited.
+    /// </summary>
+    internal static HostLink? Create(string[] args, long? startedAt)
     {
         string name = ParseExitEventName(args);
 
-        EventWaitHandle exitEvent;
+        EventWaitHandle? exitEvent = null;
         try
         {
             // Auto-reset and unset, matching the shim's CreateEvent; either side may create it first.
@@ -97,24 +116,37 @@ internal sealed class HostLink : IDisposable
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or WaitHandleCannotBeOpenedException or ArgumentException)
         {
-            return null;
+            // The host process still tells when to stop.
         }
 
         int? hostPid = ParseHostProcessId(args);
-        ManualResetEvent? hostExited = hostPid is int pid ? TryWatchProcess(pid) : null;
+        ManualResetEvent? hostExited = null;
+        bool hostAlreadyExited = hostPid is int pid && !HostIsRunning(pid, startedAt, out hostExited);
+        if (exitEvent is null && hostExited is null && !hostAlreadyExited)
+        {
+            return null;
+        }
 
-        return new HostLink(name, exitEvent, hostPid, hostExited);
+        return new HostLink(name, exitEvent, hostPid, hostExited, hostAlreadyExited);
     }
 
     /// <summary>
-    /// Starts watching. <paramref name="requestShutdown"/> is invoked at most once, on a
-    /// background thread, and must not block.
+    /// Starts watching. <paramref name="requestShutdown"/> is invoked at most once, on a background thread, and must not
+    /// block. A host that had already exited asks at once.
     /// </summary>
-    public void Start(Action requestShutdown)
+    public void Start(Action requestShutdown) => Start(requestShutdown, Timeout.Infinite, static () => { });
+
+    /// <summary>
+    /// Starts watching, as <see cref="Start(Action)"/> does. If the process is still running
+    /// <paramref name="exitTimeoutMs"/> after it was asked to stop, <paramref name="forceExit"/> ends it, so nothing the
+    /// engine waits on, such as a library on a drive that doesn't answer, keeps it running without its host.
+    /// </summary>
+    public void Start(Action requestShutdown, int exitTimeoutMs, Action forceExit)
     {
         ArgumentNullException.ThrowIfNull(requestShutdown);
+        ArgumentNullException.ThrowIfNull(forceExit);
 
-        _watcher = new Thread(() => Watch(requestShutdown))
+        _watcher = new Thread(() => Watch(requestShutdown, exitTimeoutMs, forceExit))
         {
             IsBackground = true,
             Name = "GTE Host Link",
@@ -122,29 +154,55 @@ internal sealed class HostLink : IDisposable
         _watcher.Start();
     }
 
-    private void Watch(Action requestShutdown)
+    private void Watch(Action requestShutdown, int exitTimeoutMs, Action forceExit)
     {
-        // Index 0 is our own disposal, so Dispose unblocks the wait instead of leaving a thread
-        // parked on a handle it is about to close.
-        var handles = _hostExited is null
-            ? new WaitHandle[] { _disposing, _exitEvent }
-            : new WaitHandle[] { _disposing, _exitEvent, _hostExited };
-
-        try
+        if (!HostExited)
         {
-            if (WaitHandle.WaitAny(handles) == 0)
+            // Index 0 is our own disposal, so Dispose unblocks the wait instead of leaving a thread
+            // parked on a handle it is about to close.
+            var handles = new List<WaitHandle>(3) { _disposing };
+            if (_exitEvent is not null)
             {
-                return; // disposing
+                handles.Add(_exitEvent);
             }
 
-            if (Interlocked.Exchange(ref _requested, 1) == 0)
+            if (_hostExited is not null)
             {
-                requestShutdown();
+                handles.Add(_hostExited);
+            }
+
+            try
+            {
+                if (WaitHandle.WaitAny(handles.ToArray()) == 0)
+                {
+                    return; // disposing
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                // Raced with Dispose; nothing left to do.
+                return;
             }
         }
-        catch (ObjectDisposedException)
+
+        if (Interlocked.Exchange(ref _requested, 1) != 0)
         {
-            // Raced with Dispose; nothing left to do.
+            return;
+        }
+
+        requestShutdown();
+        if (exitTimeoutMs != Timeout.Infinite)
+        {
+            // A thread of its own that the link's disposal doesn't stop: what holds the engine up can come after it.
+            new Thread(() =>
+            {
+                Thread.Sleep(exitTimeoutMs);
+                forceExit();
+            })
+            {
+                IsBackground = true,
+                Name = "GTE Exit Deadline",
+            }.Start();
         }
     }
 
@@ -211,22 +269,39 @@ internal sealed class HostLink : IDisposable
     // ── Host process ─────────────────────────────────────────
 
     /// <summary>
-    /// Opens the host for SYNCHRONIZE only and wraps it as a wait handle; null when the process can't be
-    /// opened or has gone, which never blocks startup.
+    /// Opens the host for waiting. Returns false when it has already exited: no process has its id, the process has
+    /// exited, or the one with its id started after <paramref name="startedAt"/> and so took the id over. Otherwise
+    /// <paramref name="exited"/> is set once the host exits, or is null when the host can't be opened for waiting,
+    /// as when it belongs to another user, which never blocks startup.
     /// </summary>
-    private static ManualResetEvent? TryWatchProcess(int pid)
+    private static bool HostIsRunning(int pid, long? startedAt, out ManualResetEvent? exited)
     {
-        IntPtr raw = Native.OpenProcess(Native.SYNCHRONIZE, false, (uint)pid);
+        exited = null;
+        IntPtr raw = Native.OpenProcess(Native.SYNCHRONIZE | Native.PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+        int error = raw == IntPtr.Zero ? Marshal.GetLastWin32Error() : Native.ERROR_SUCCESS;
+        if (error == Native.ERROR_ACCESS_DENIED)
+        {
+            // Waiting is all that's needed; without the start time, the id is taken to still be the host's.
+            raw = Native.OpenProcess(Native.SYNCHRONIZE, false, (uint)pid);
+            error = raw == IntPtr.Zero ? Marshal.GetLastWin32Error() : Native.ERROR_SUCCESS;
+        }
+
         if (raw == IntPtr.Zero)
         {
-            return null;
+            return error != Native.ERROR_INVALID_PARAMETER;
         }
 
         var safe = new SafeWaitHandle(raw, ownsHandle: true);
         if (safe.IsInvalid)
         {
             safe.Dispose();
-            return null;
+            return true;
+        }
+
+        if (startedAt is long ownStart && Native.GetProcessTimes(raw, out long hostStart, out _, out _, out _) && hostStart > ownStart)
+        {
+            safe.Dispose();
+            return false;
         }
 
         // Assigning SafeWaitHandle does NOT close the handle the constructor made -- in .NET
@@ -238,8 +313,19 @@ internal sealed class HostLink : IDisposable
             wait.SafeWaitHandle = safe;
         }
 
-        return wait;
+        if (wait.WaitOne(0))
+        {
+            wait.Dispose();
+            return false;
+        }
+
+        exited = wait;
+        return true;
     }
+
+    /// <summary>When this process started, as a FILETIME, or null when it can't be read.</summary>
+    private static long? OwnStartTime()
+        => Native.GetProcessTimes(Native.GetCurrentProcess(), out long started, out _, out _, out _) ? started : null;
 
     public void Dispose()
     {
@@ -254,7 +340,7 @@ internal sealed class HostLink : IDisposable
         _watcher?.Join(500);
         _watcher = null;
 
-        _exitEvent.Dispose();
+        _exitEvent?.Dispose();
         _hostExited?.Dispose();
         _disposing.Dispose();
     }

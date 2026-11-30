@@ -573,6 +573,21 @@ internal static class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool CloseHandle(IntPtr hObject);
 
+    // ── Host process (see HostLink) ──────────────────────────
+    public const int ERROR_ACCESS_DENIED = 5;
+
+    /// <summary>What <see cref="OpenProcess"/> fails with when no running process has the id.</summary>
+    public const int ERROR_INVALID_PARAMETER = 87;
+
+    /// <summary>Gets when a process started, as a FILETIME; needs <see cref="PROCESS_QUERY_LIMITED_INFORMATION"/>.</summary>
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetProcessTimes(IntPtr hProcess, out long lpCreationTime, out long lpExitTime, out long lpKernelTime, out long lpUserTime);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);
+
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
