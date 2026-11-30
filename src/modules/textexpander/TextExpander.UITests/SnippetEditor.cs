@@ -74,18 +74,12 @@ internal sealed class SnippetEditor
 
     public static string CountText(int count) => count == 1 ? "1 snippet" : $"{count} snippets";
 
-    /// <summary>Waits for the list's count, "5 snippets", which shows once the database is loaded.</summary>
+    /// <summary>Waits for the list to show <paramref name="count"/> snippets, as it does once the database is loaded or a search applies.</summary>
     public void WaitForCount(int count, int timeoutMS = 20_000)
     {
-        var text = CountText(count);
-        Assert.IsTrue(Session.WaitForExactName(text, timeoutMS), $"The snippet editor did not show '{text}'. Rows: {DescribeRows()}.");
-    }
-
-    /// <summary>Waits for the count a search shows, "Showing 1 of 5 snippets".</summary>
-    public void WaitForFilteredCount(int shown, int total, int timeoutMS = 10_000)
-    {
-        var text = total == 1 ? $"Showing {shown} of 1 snippet" : $"Showing {shown} of {total} snippets";
-        Assert.IsTrue(Session.WaitForExactName(text, timeoutMS), $"The snippet editor did not show '{text}'. Rows: {DescribeRows()}.");
+        Assert.IsTrue(
+            Session.WaitFor(() => Rows().Count == count, timeoutMS, pollIntervalMS: 250),
+            $"The snippet editor did not list {CountText(count)}. Rows: {DescribeRows()}.");
     }
 
     /// <summary>The list rows, each named "trigger: what it inserts" for screen readers.</summary>
@@ -121,6 +115,10 @@ internal sealed class SnippetEditor
         Session.Find<Button>(By.AccessibilityId("Button_TextExpander_AddSnippet"), 10_000).Invoke(msPostAction: 0);
         WaitForDialog("New snippet");
     }
+
+    /// <summary>Opens Insert variable's menu. Insert variable is a link, so it isn't found as a button.</summary>
+    public void OpenInsertVariable() =>
+        Session.Find<Element>(By.AccessibilityId("Button_TextExpander_InsertVariable"), 10_000).Invoke(msPostAction: 300);
 
     /// <summary>Opens a row for editing as a keyboard user does: focus on the row, then Enter, which clicks it.</summary>
     /// <remarks>

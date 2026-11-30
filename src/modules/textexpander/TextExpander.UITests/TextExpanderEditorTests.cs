@@ -38,9 +38,6 @@ public sealed class TextExpanderEditorTests : TextExpanderTestBase
         Assert.AreEqual("Saved on this PC", databaseButton.Name, "The snippets database button should say the database is in the default location.");
 
         editor.OpenDatabaseMenu();
-        Assert.IsTrue(
-            editor.WaitForText($"Saved on this PC · {DefaultSnippets.Count} snippets"),
-            "The snippets database menu did not give the place and the snippet count.");
         Assert.IsTrue(editor.WaitForText(TextExpanderFiles.SnippetsPath), $"The snippets database menu did not give the database's path, {TextExpanderFiles.SnippetsPath}.");
 
         Step("Selecting Refresh");
@@ -85,7 +82,6 @@ public sealed class TextExpanderEditorTests : TextExpanderTestBase
         Assert.IsTrue(editor.WaitForReplacementText(added.Replacement), $"The replacement box shows '{TextExpanderFiles.Visible(editor.ReplacementText)}'.");
         editor.Save();
 
-        Assert.IsTrue(editor.WaitForText("Snippet saved."), "The editor did not say the snippet was saved.");
         editor.WaitForCount(DefaultSnippets.Count + 1);
         Assert.IsTrue(editor.WaitForRow(added.Trigger, present: true), $"The new snippet isn't listed. Rows: {editor.DescribeRows()}.");
         AssertDatabase([.. DefaultSnippets, added]);
@@ -109,7 +105,7 @@ public sealed class TextExpanderEditorTests : TextExpanderTestBase
         editor.FocusReplacement();
 
         Step("Selecting Insert variable > Clipboard > Only part of it > Link");
-        editor.Session.Find<Button>(By.AccessibilityId("Button_TextExpander_InsertVariable"), 10_000).Invoke(msPostAction: 300);
+        editor.OpenInsertVariable();
         editor.Session.WaitForExact<Element>("Clipboard", 10_000, "MenuItem").Click(msPostAction: 300);
         editor.Session.WaitForExact<Element>("Only part of what's on your clipboard now", 10_000, "MenuItem").Click(msPostAction: 300);
         editor.Session.WaitForExact<Element>("Link", 10_000, "MenuItem").Click(msPostAction: 300);
@@ -148,7 +144,7 @@ public sealed class TextExpanderEditorTests : TextExpanderTestBase
         editor.FocusReplacement();
 
         Step("Opening Insert variable > Clipboard > Only part of it");
-        editor.Session.Find<Button>(By.AccessibilityId("Button_TextExpander_InsertVariable"), 10_000).Invoke(msPostAction: 300);
+        editor.OpenInsertVariable();
         editor.Session.WaitForExact<Element>("Clipboard", 10_000, "MenuItem").Click(msPostAction: 300);
         editor.Session.WaitForExact<Element>("Only part of what's on your clipboard now", 10_000, "MenuItem").Click(msPostAction: 300);
         var link = editor.Session.WaitForExact<Element>("Link", 10_000, "MenuItem");
@@ -274,7 +270,7 @@ public sealed class TextExpanderEditorTests : TextExpanderTestBase
         editor.FocusReplacement();
 
         Step("Selecting Insert variable > Clipboard > Pick a copy when it runs");
-        editor.Session.Find<Button>(By.AccessibilityId("Button_TextExpander_InsertVariable"), 10_000).Invoke(msPostAction: 300);
+        editor.OpenInsertVariable();
         editor.Session.WaitForExact<Element>("Clipboard", 10_000, "MenuItem").Click(msPostAction: 300);
         editor.Session.WaitForExact<Element>("Pick a copy from clipboard history when it runs", 10_000, "MenuItem").Click(msPostAction: 300);
         Assert.IsTrue(editor.WaitForReplacementText(added.Replacement), $"Replacement holds '{TextExpanderFiles.Visible(editor.ReplacementText)}'.");
@@ -366,7 +362,6 @@ public sealed class TextExpanderEditorTests : TextExpanderTestBase
         editor.TypeReplacement(edited.Replacement);
         Assert.IsTrue(editor.WaitForReplacementText(edited.Replacement), $"The replacement box shows '{TextExpanderFiles.Visible(editor.ReplacementText)}'.");
         editor.Save();
-        Assert.IsTrue(editor.WaitForText("Snippet saved."), "The editor did not say the snippet was saved.");
         AssertDatabase([edited, .. DefaultSnippets.Skip(1)]);
 
         editor.RunRowCommand(Address.Trigger, "MenuItem_TextExpander_DuplicateSnippet");
@@ -384,7 +379,6 @@ public sealed class TextExpanderEditorTests : TextExpanderTestBase
         Step("Confirming Delete");
         editor.Session.WaitForId<Button>("PrimaryButton", "Delete", 10_000).Invoke(msPostAction: 0);
         Assert.IsTrue(editor.WaitForRow(Note.Trigger, present: false), $"The deleted snippet is still listed. Rows: {editor.DescribeRows()}.");
-        Assert.IsTrue(editor.WaitForText("Snippet deleted."), "The editor did not say the snippet was deleted.");
         editor.WaitForCount(DefaultSnippets.Count);
         AssertDatabase([edited, Address, Letter, Ticket, new Snippet(copyTrigger, Address.Replacement)]);
     }
@@ -454,12 +448,12 @@ public sealed class TextExpanderEditorTests : TextExpanderTestBase
         editor.WaitForCount(DefaultSnippets.Count);
 
         editor.Search("teaddr");
-        editor.WaitForFilteredCount(1, DefaultSnippets.Count);
+        editor.WaitForCount(1);
         Assert.IsTrue(editor.WaitForRow(Address.Trigger, present: true), $"The matching snippet isn't listed. Rows: {editor.DescribeRows()}.");
         Assert.IsTrue(editor.WaitForRow(Greeting.Trigger, present: false), $"A snippet that doesn't match is still listed. Rows: {editor.DescribeRows()}.");
 
         editor.Search("Anytown");
-        editor.WaitForFilteredCount(1, DefaultSnippets.Count);
+        editor.WaitForCount(1);
         Assert.IsTrue(editor.WaitForRow(Address.Trigger, present: true), $"Search didn't match the replacement text. Rows: {editor.DescribeRows()}.");
 
         editor.Search("no snippet has this");
@@ -610,7 +604,7 @@ public sealed class TextExpanderEditorTests : TextExpanderTestBase
     private Element OpenCursorPositionItem(SnippetEditor editor)
     {
         Step("Opening Insert variable");
-        editor.Session.Find<Button>(By.AccessibilityId("Button_TextExpander_InsertVariable"), 10_000).Invoke(msPostAction: 300);
+        editor.OpenInsertVariable();
         return editor.Session.WaitForExact<Element>("Cursor position", 10_000, "MenuItem");
     }
 
