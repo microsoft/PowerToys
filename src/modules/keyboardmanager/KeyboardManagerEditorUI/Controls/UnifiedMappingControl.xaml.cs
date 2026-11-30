@@ -272,6 +272,11 @@ namespace KeyboardManagerEditorUI.Controls
             RaiseValidationStateChanged();
         }
 
+        private void ConditionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            RaiseValidationStateChanged();
+        }
+
         private void ActionKeyToggleBtn_Checked(object sender, RoutedEventArgs e)
         {
             if (ActionKeyToggleBtn.IsChecked == true)

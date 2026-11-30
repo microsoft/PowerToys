@@ -150,6 +150,7 @@
                 Margin="0,4,0,0"
                 HorizontalAlignment="Stretch"
                 SelectedIndex="0"
+                SelectionChanged="ConditionComboBox_SelectionChanged"
                 Visibility="Collapsed">
                 <ComboBoxItem x:Uid="Condition_Always" />
                 <ComboBoxItem x:Uid="Condition_Alone" />

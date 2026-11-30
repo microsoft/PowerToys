@@ -14,6 +14,10 @@ namespace KeyboardManagerEditorUI.Helpers
 {
     public static class ValidationHelper
     {
+        private const int VkLWin = 0x5B;
+        private const int VkDisabled = 0x100;
+        private const int VkWinBoth = 0x104;
+
         public static readonly Dictionary<ValidationErrorType, (string Title, string Message)> ValidationMessages = new()
         {
             { ValidationErrorType.EmptyOriginalKeys, (ResourceHelper.GetString("Validation_EmptyOriginalKeys_Title"), ResourceHelper.GetString("Validation_EmptyOriginalKeys_Message")) },
@@ -287,30 +291,56 @@ namespace KeyboardManagerEditorUI.Helpers
                 return Array.Empty<int>();
             }
 
-            var originalKeys = new HashSet<int>();
-            var targetKeys = new HashSet<int>();
+            var validMappings = new List<(int OriginalKey, ShortcutKeyMapping Mapping, bool IsAlone)>();
+            var aloneSourceKeys = new HashSet<int>();
 
             foreach (ShortcutKeyMapping mapping in mappings)
             {
-                // App-specific remaps leave the key usable in every other app.
-                if (!TryGetSingleKey(mapping.OriginalKeys, out int originalKey) || originalKey == 0 ||
-                    !string.IsNullOrEmpty(mapping.TargetApp) || !HasValidSingleKeyTarget(mapping))
+                // Single-key remaps always route through the global single-key engine tables,
+                // even if TargetApp still holds metadata from an earlier shortcut edit.
+                if (mapping == null ||
+                    !TryGetSingleKey(mapping.OriginalKeys, out int originalKey) || originalKey == 0 ||
+                    !HasValidSingleKeyTarget(mapping))
+                {
+                    continue;
+                }
+
+                bool isAlone = mapping.OperationType == ShortcutOperationType.RemapShortcut &&
+                               mapping.Condition == SingleKeyRemapCondition.Alone;
+                validMappings.Add((originalKey, mapping, isAlone));
+
+                if (isAlone)
+                {
+                    aloneSourceKeys.Add(originalKey);
+                }
+            }
+
+            var originalKeys = new HashSet<int>();
+            var targetKeys = new HashSet<int>();
+
+            foreach ((int originalKey, ShortcutKeyMapping mapping, bool isAlone) in validMappings)
+            {
+                // HandleSingleKeyAloneRemapEvent runs first and replays the source key with KBM's
+                // injected flag during combinations, so an Alone mapping shadows any Always or text
+                // mapping on the same source key.
+                if (!isAlone && aloneSourceKeys.Contains(originalKey))
                 {
                     continue;
                 }
 
                 // An "alone" remap only replaces a lone tap; the key still works when held or
                 // combined with other keys, so it remains reachable.
-                if (mapping.Condition != SingleKeyRemapCondition.Alone)
+                if (!isAlone)
                 {
                     originalKeys.Add(originalKey);
                 }
 
                 if (mapping.OperationType == ShortcutOperationType.RemapShortcut &&
                     TryGetSingleKey(mapping.TargetKeys, out int targetKey) &&
-                    targetKey != 0)
+                    targetKey != 0 &&
+                    targetKey != VkDisabled)
                 {
-                    targetKeys.Add(targetKey);
+                    targetKeys.Add(NormalizeTargetKey(targetKey));
                 }
             }
 
@@ -351,7 +381,6 @@ namespace KeyboardManagerEditorUI.Helpers
 
             return TryGetSingleKey(mapping.OriginalKeys, out int originalKey) &&
                    originalKey != 0 &&
-                   string.IsNullOrEmpty(mapping.TargetApp) &&
                    HasValidSingleKeyTarget(mapping);
         }
 
@@ -464,6 +493,13 @@ namespace KeyboardManagerEditorUI.Helpers
             return keyCode == VK_SHIFT || keyCode == VK_CONTROL || keyCode == VK_MENU || keyCode == VK_WIN_BOTH;
         }
 
+        /// <summary>
+        /// Normalizes artificial target key codes to match the engine's injected virtual key
+        /// (<c>Helpers::FilterArtificialKeys</c>), keeping source keys untouched.
+        /// </summary>
+        private static int NormalizeTargetKey(int keyCode) =>
+            keyCode == VkWinBoth ? VkLWin : keyCode;
+
         private static bool HasValidSingleKeyTarget(ShortcutKeyMapping mapping)
         {
             if (mapping.OperationType == ShortcutOperationType.RemapText)
@@ -477,7 +513,7 @@ namespace KeyboardManagerEditorUI.Helpers
             }
 
             string[] targetKeys = mapping.TargetKeys.Split(';', StringSplitOptions.RemoveEmptyEntries);
-            return targetKeys.Length > 0 && targetKeys.All(key => int.TryParse(key, out int keyCode) && keyCode != 0);
+            return targetKeys.Length > 0 && targetKeys.All(key => TryParseKeyCode(key, out int keyCode) && keyCode != 0);
         }
 
         private static bool TryGetSingleKey(string keyCodes, out int keyCode)
@@ -489,7 +525,25 @@ namespace KeyboardManagerEditorUI.Helpers
             }
 
             string[] keys = keyCodes.Split(';', StringSplitOptions.RemoveEmptyEntries);
-            return keys.Length == 1 && int.TryParse(keys[0], out keyCode);
+            return keys.Length == 1 && TryParseKeyCode(keys[0], out keyCode);
+        }
+
+        private static bool TryParseKeyCode(string keyCodeText, out int keyCode)
+        {
+            string trimmed = keyCodeText.Trim();
+            if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out keyCode))
+            {
+                return true;
+            }
+
+            if (uint.TryParse(trimmed, NumberStyles.None, CultureInfo.InvariantCulture, out uint unsignedKeyCode))
+            {
+                keyCode = unchecked((int)unsignedKeyCode);
+                return true;
+            }
+
+            keyCode = 0;
+            return false;
         }
 
         private static string BuildKeyCodeString(List<string> keys, KeyboardMappingService mappingService)
