@@ -3,28 +3,30 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
+using PowerToysExtension.Properties;
 
 namespace PowerToysExtension.Helpers;
 
 /// <summary>
-/// Returns a module command when the query fuzzy-matches its title or subtitle.
+/// Returns matching module commands under one PowerToys fallback section.
 /// </summary>
 internal sealed partial class PowerToysFallbackResultSource : FallbackResultsItem
 {
-    private readonly ICommand _command;
+    private readonly IListItem[] _items;
 
-    public PowerToysFallbackResultSource(ICommand command, string title, string subtitle, IIconInfo? icon, IContextItem[]? moreCommands)
-        : base(title, $"{command.Id}.fallback")
+    public PowerToysFallbackResultSource(IListItem[] items)
+        : base(Resources.PowerToys_DisplayName, "com.microsoft.powertoys.fallback")
     {
-        _command = command;
-        Title = title ?? string.Empty;
-        Subtitle = subtitle ?? string.Empty;
-        Icon = icon;
-        MoreCommands = moreCommands ?? Array.Empty<IContextItem>();
+        _items = items;
+        Title = Resources.PowerToys_DisplayName;
+        Subtitle = Resources.PowerToys_Subtitle;
+        Icon = PowerToysResourcesHelper.ProviderIcon();
     }
 
     protected override Task<IFallbackCommandResult> QueryAsync(
@@ -38,21 +40,47 @@ internal sealed partial class PowerToysFallbackResultSource : FallbackResultsIte
             return Task.FromResult<IFallbackCommandResult>(new FallbackQueryResult(args.Query, args.QueryId, []));
         }
 
-        var titleMatch = Common.Search.FuzzSearch.StringMatcher.FuzzyMatch(args.Query, Title);
-        var subtitleMatch = Common.Search.FuzzSearch.StringMatcher.FuzzyMatch(args.Query, Subtitle);
-        var matches = (titleMatch.Success && titleMatch.Score > 0) || (subtitleMatch.Success && subtitleMatch.Score > 0);
-        cancellationToken.ThrowIfCancellationRequested();
-        IListItem[] items = matches
-            ? [
-                new ListItem(_command)
+        var matches = new List<IListItem>();
+        foreach (var item in _items)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (item?.Command is not ICommand command)
+            {
+                continue;
+            }
+
+            var titleMatch = Common.Search.FuzzSearch.StringMatcher.FuzzyMatch(args.Query, item.Title);
+            var subtitleMatch = Common.Search.FuzzSearch.StringMatcher.FuzzyMatch(args.Query, item.Subtitle);
+            if ((titleMatch.Success && titleMatch.Score > 0) || (subtitleMatch.Success && subtitleMatch.Score > 0))
+            {
+                matches.Add(new ListItem(command)
                 {
-                    Title = Title,
-                    Subtitle = Subtitle,
-                    Icon = Icon,
-                    MoreCommands = MoreCommands,
-                },
-            ]
-            : [];
-        return Task.FromResult<IFallbackCommandResult>(new FallbackQueryResult(args.Query, args.QueryId, items));
+                    Title = item.Title,
+                    Subtitle = item.Subtitle,
+                    Icon = item.Icon,
+                    MoreCommands = item.MoreCommands ?? Array.Empty<IContextItem>(),
+                });
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var items = matches.ToArray();
+        var count = (int)Math.Min(args.RequestedItemCount, (uint)items.Length);
+        return Task.FromResult<IFallbackCommandResult>(CreateResult(args.Query, args.QueryId, items, count));
+    }
+
+    private static FallbackQueryResult CreateResult(string query, string queryId, IListItem[] items, int count)
+    {
+        return new FallbackQueryResult(
+            query,
+            queryId,
+            items.Take(count).ToArray(),
+            count < items.Length,
+            (requestedItemCount, cancellationToken, progress) =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var additionalCount = (int)Math.Min(requestedItemCount, (uint)(items.Length - count));
+                return Task.FromResult<IFallbackCommandResult>(CreateResult(query, queryId, items, count + additionalCount));
+            });
     }
 }
