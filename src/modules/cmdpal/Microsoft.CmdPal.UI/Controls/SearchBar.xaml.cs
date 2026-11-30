@@ -180,12 +180,6 @@ public sealed partial class SearchBar : UserControl, INotifyPropertyChanged, ICu
         }));
     }
 
-    private void ClearSearchButton_Click(object sender, RoutedEventArgs e)
-    {
-        ClearSearch();
-        FilterBox.Focus(FocusState.Programmatic);
-    }
-
     private void FilterBox_KeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (e.Handled)
