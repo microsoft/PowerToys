@@ -32,6 +32,35 @@ tools:
   edit: false
   github: false
   cli-proxy: false
+jobs:
+  activation:
+    steps:
+      - name: Require complete daily AI credit accounting
+        id: strict-daily-aic
+        uses: actions/github-script@v9.0.0
+        env:
+          GH_AW_WORKFLOW_NAME: AI Issue Triage
+          GH_AW_WORKFLOW_ID: issue-triage
+          GH_AW_GITHUB_TOKEN: ${{ github.token }}
+          GH_AW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_AW_MAX_DAILY_AI_CREDITS: "300"
+          # The runtime's fallback estimates the entire run from the agent cap,
+          # but detection has a separate budget. Recheck without that fallback.
+          GH_AW_MAX_AI_CREDITS: "0"
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const path = require('path');
+            const actionsDir = path.join(process.env.RUNNER_TEMP, 'gh-aw', 'actions');
+            const { setupGlobals } = require(path.join(actionsDir, 'setup_globals.cjs'));
+            setupGlobals(core, github, context, exec, io, getOctokit);
+            const { main } = require(path.join(actionsDir, 'check_daily_aic_workflow_guardrail.cjs'));
+            await main();
+      - name: Block activation without verified budget headroom
+        if: steps.strict-daily-aic.outputs.daily_ai_credits_guardrail_status != 'under_budget'
+        run: |
+          echo "::error::Daily AI credit accounting did not verify available budget; agent startup is blocked."
+          exit 1
 steps:
   - name: Set up Python
     uses: actions/setup-python@v7.0.0

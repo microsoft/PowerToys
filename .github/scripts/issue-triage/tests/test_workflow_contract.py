@@ -45,7 +45,7 @@ class WorkflowContractTests(unittest.TestCase):
             r'\s*"type":\s*"boolean"',
         )
 
-    def test_daily_guardrail_receives_conservative_per_run_budget(self):
+    def test_generated_guardrail_receives_agent_budget(self):
         source = WORKFLOW_SOURCE.read_text(encoding="utf-8")
         generated = WORKFLOW_LOCK.read_text(encoding="utf-8")
         per_run = re.search(r"^max-ai-credits: (\d+)$", source, re.MULTILINE)
@@ -60,6 +60,46 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn(f'GH_AW_MAX_AI_CREDITS: "{per_run.group(1)}"', guardrail)
         self.assertIn(f'GH_AW_MAX_DAILY_AI_CREDITS: "{daily.group(1)}"', guardrail)
         self.assertNotIn("continue-on-error:", guardrail)
+        agent = generated.split("\n  agent:\n", 1)[1].split(
+            "\n  conclusion:\n", 1
+        )[0]
+        self.assertIn(f'GH_AW_MAX_AI_CREDITS="{per_run.group(1)}"', agent)
+
+    def test_activation_rechecks_usage_without_agent_only_fallback(self):
+        source = WORKFLOW_SOURCE.read_text(encoding="utf-8")
+        generated = WORKFLOW_LOCK.read_text(encoding="utf-8")
+
+        for workflow in (source, generated):
+            strict_check = workflow.split(
+                "- name: Require complete daily AI credit accounting\n", 1
+            )[1].split("\nsteps:", 1)[0].split("      - name:", 1)[0]
+            self.assertIn('GH_AW_MAX_AI_CREDITS: "0"', strict_check)
+            self.assertIn('GH_AW_MAX_DAILY_AI_CREDITS: "300"', strict_check)
+            self.assertIn("GH_AW_GITHUB_TOKEN: ${{ github.token }}", strict_check)
+            self.assertIn("check_daily_aic_workflow_guardrail.cjs", strict_check)
+            self.assertIn("await main();", strict_check)
+            self.assertNotIn("continue-on-error:", strict_check)
+            self.assertNotIn("if:", strict_check)
+        activation = generated.split("\n  activation:\n", 1)[1].split(
+            "\n  agent:\n", 1
+        )[0]
+        self.assertIn("Require complete daily AI credit accounting", activation)
+        self.assertLess(
+            activation.index("Check daily workflow token guardrail"),
+            activation.index("Require complete daily AI credit accounting"),
+        )
+        agent_header = generated.split("\n  agent:\n", 1)[1].split(
+            "    runs-on:", 1
+        )[0]
+        self.assertIn("needs: activation", agent_header)
+        self.assertNotIn("always()", agent_header)
+        self.assertNotIn("!cancelled()", agent_header)
+        self.assertIn(
+            "if: steps.strict-daily-aic.outputs.daily_ai_credits_guardrail_status "
+            "!= 'under_budget'",
+            activation,
+        )
+        self.assertIn("exit 1", activation)
 
     def test_compiler_and_runtime_versions_match(self):
         generated = WORKFLOW_LOCK.read_text(encoding="utf-8")

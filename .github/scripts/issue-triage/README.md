@@ -65,10 +65,12 @@ that retain `Needs-Author-Feedback` for seven days without activity.
   issue; comments and reopen events do not trigger it.
 - Per-user rate limits, daily AI-credit limits, and per-issue concurrency bound
   repeated issue creation or edits.
-- When a cancelled run has no usage accounting, the daily guardrail counts its
-  full 10-credit per-run maximum as a conservative estimate instead of treating
-  it as zero or blocking every subsequent run. Permission and rate-limit errors
-  still fail closed.
+- Activation rechecks daily accounting with usage estimation disabled. The
+  runtime's generated guardrail estimates an entire run from the agent's
+  10-credit cap, but detection has a separate allowance (400 credits by default).
+  Missing agent or detection usage therefore blocks activation rather than
+  undercounting the daily total. Permission and rate-limit errors also fail
+  closed. The agent's 10-credit cap and the 300-credit daily limit are unchanged.
 - The agent has no shell or GitHub API tools. It publishes through the typed
   `safeoutputs` MCP tool, preserving JSON booleans without CLI serialization.
   Copilot's file-write tool is explicitly denied.
