@@ -104,6 +104,11 @@ internal static class ExpirationTimeParser
         string mondayPrefix = ProbeDateMonday.ToString("d", culture);
         string tuesdayPrefix = ProbeDateTuesday.ToString("d", culture);
 
+        if (!DateTime.TryParse(mondayPrefix, culture, UtcStyles, out DateTime probeBase))
+        {
+            return false;
+        }
+
         if (isUnspecifiedKind)
         {
             if (DateTime.TryParse($"{mondayPrefix} {value}", culture, UtcStyles, out DateTime first)
@@ -112,7 +117,7 @@ internal static class ExpirationTimeParser
                 && second.Kind == DateTimeKind.Unspecified
                 && second - first == TimeSpan.FromDays(1))
             {
-                TimeSpan delta = first - ProbeDateMonday;
+                TimeSpan delta = first - probeBase;
                 if (delta >= TimeSpan.Zero && delta <= TimeSpan.FromDays(1))
                 {
                     elapsedFromDate = delta;
@@ -128,7 +133,7 @@ internal static class ExpirationTimeParser
             && secondOffset.DateTime - firstOffset.DateTime == TimeSpan.FromDays(1)
             && firstOffset.Offset == secondOffset.Offset)
         {
-            TimeSpan delta = firstOffset.DateTime - ProbeDateMonday;
+            TimeSpan delta = firstOffset.DateTime - probeBase;
             if (delta >= TimeSpan.Zero && delta <= TimeSpan.FromDays(1))
             {
                 elapsedFromDate = delta;

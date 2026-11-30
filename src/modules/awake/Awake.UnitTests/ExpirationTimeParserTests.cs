@@ -161,38 +161,54 @@ public class ExpirationTimeParserTests
         CultureInfo saudiArabic = CultureInfo.GetCultureInfo("ar-SA");
         AssertSuccess("08:00", utcNow, saudiArabic, TimeZoneInfo.Utc, new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero));
         AssertSuccess("00:30+14:00", utcNow, saudiArabic, TimeZoneInfo.Utc, new DateTimeOffset(2026, 11, 24, 0, 30, 0, TimeSpan.FromHours(14)));
+
+        CultureInfo japanese = new("ja-JP");
+        japanese.DateTimeFormat.Calendar = new JapaneseCalendar();
+        AssertSuccess("08:00", utcNow, japanese, TimeZoneInfo.Utc, new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.Zero));
+        AssertSuccess("00:30+14:00", utcNow, japanese, TimeZoneInfo.Utc, new DateTimeOffset(2026, 11, 24, 0, 30, 0, TimeSpan.FromHours(14)));
     }
 
     [TestMethod]
     public void TryParse_WeekdayWithTime_DoesNotRollToNextDay()
     {
-        DateTime today = DateTime.SpecifyKind(DateTime.Today, DateTimeKind.Unspecified);
-        string todayWeekday = today.ToString("dddd", UsCulture);
-        string todayAbbrev = today.ToString("ddd", UsCulture);
-        DateTimeOffset afternoonToday = new(today.AddHours(14), Eastern.GetUtcOffset(today.AddHours(14)));
-        DateTimeOffset morningToday = new(today.AddHours(6), Eastern.GetUtcOffset(today.AddHours(6)));
-        DateTimeOffset expectedMorning = new(today.AddHours(8), Eastern.GetUtcOffset(today.AddHours(8)));
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            DateTime localTodaySnapshot = DateTime.Today;
+            DateTime utcTodaySnapshot = DateTime.UtcNow.Date;
 
-        Assert.AreEqual(
-            ExpirationTimeParseStatus.InThePast,
-            ExpirationTimeParser.TryParse($"{todayWeekday} 08:00", afternoonToday, UsCulture, Eastern, out _));
-        Assert.AreEqual(
-            ExpirationTimeParseStatus.InThePast,
-            ExpirationTimeParser.TryParse($"{todayAbbrev} 08:00", afternoonToday, UsCulture, Eastern, out _));
-        DateTime utcToday = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Unspecified);
-        string utcTodayWeekday = utcToday.ToString("dddd", UsCulture);
-        Assert.AreEqual(
-            ExpirationTimeParseStatus.InThePast,
-            ExpirationTimeParser.TryParse($"{utcTodayWeekday} 08:00+00:00", new DateTimeOffset(utcToday.AddHours(14), TimeSpan.Zero), UsCulture, Eastern, out _));
+            DateTime today = DateTime.SpecifyKind(localTodaySnapshot, DateTimeKind.Unspecified);
+            DateTime utcToday = DateTime.SpecifyKind(utcTodaySnapshot, DateTimeKind.Unspecified);
+            string todayWeekday = today.ToString("dddd", UsCulture);
+            string todayAbbrev = today.ToString("ddd", UsCulture);
+            string tomorrowWeekday = today.AddDays(1).ToString("dddd", UsCulture);
+            string utcTodayWeekday = utcToday.ToString("dddd", UsCulture);
 
-        AssertSuccess($"{todayWeekday} 08:00", morningToday, UsCulture, Eastern, expectedMorning);
+            DateTimeOffset afternoonToday = new(today.AddHours(14), Eastern.GetUtcOffset(today.AddHours(14)));
+            DateTimeOffset morningToday = new(today.AddHours(6), Eastern.GetUtcOffset(today.AddHours(6)));
+            DateTimeOffset expectedMorning = new(today.AddHours(8), Eastern.GetUtcOffset(today.AddHours(8)));
 
-        ExpirationTimeParseStatus expectedMondayStatus = today.DayOfWeek == DayOfWeek.Monday
-            ? ExpirationTimeParseStatus.InThePast
-            : ExpirationTimeParseStatus.InvalidFormat;
-        Assert.AreEqual(
-            expectedMondayStatus,
-            ExpirationTimeParser.TryParse("Monday 08:00", afternoonToday, UsCulture, Eastern, out _));
+            ExpirationTimeParseStatus fullWeekdayPast = ExpirationTimeParser.TryParse($"{todayWeekday} 08:00", afternoonToday, UsCulture, Eastern, out _);
+            ExpirationTimeParseStatus abbrevWeekdayPast = ExpirationTimeParser.TryParse($"{todayAbbrev} 08:00", afternoonToday, UsCulture, Eastern, out _);
+            ExpirationTimeParseStatus offsetWeekdayPast = ExpirationTimeParser.TryParse($"{utcTodayWeekday} 08:00+00:00", new DateTimeOffset(utcToday.AddHours(14), TimeSpan.Zero), UsCulture, Eastern, out _);
+            ExpirationTimeParseStatus morningStatus = ExpirationTimeParser.TryParse($"{todayWeekday} 08:00", morningToday, UsCulture, Eastern, out DateTimeOffset morningResult);
+            ExpirationTimeParseStatus tomorrowWeekdayStatus = ExpirationTimeParser.TryParse($"{tomorrowWeekday} 08:00", afternoonToday, UsCulture, Eastern, out _);
+
+            if (DateTime.Today != localTodaySnapshot || DateTime.UtcNow.Date != utcTodaySnapshot)
+            {
+                continue;
+            }
+
+            Assert.AreEqual(ExpirationTimeParseStatus.InThePast, fullWeekdayPast);
+            Assert.AreEqual(ExpirationTimeParseStatus.InThePast, abbrevWeekdayPast);
+            Assert.AreEqual(ExpirationTimeParseStatus.InThePast, offsetWeekdayPast);
+            Assert.AreEqual(ExpirationTimeParseStatus.Success, morningStatus);
+            Assert.AreEqual(expectedMorning, morningResult);
+            Assert.AreEqual(expectedMorning.Offset, morningResult.Offset);
+            Assert.AreEqual(ExpirationTimeParseStatus.InvalidFormat, tomorrowWeekdayStatus);
+            return;
+        }
+
+        Assert.Fail("Local or UTC date rolled over during every retry attempt.");
     }
 
     [TestMethod]
