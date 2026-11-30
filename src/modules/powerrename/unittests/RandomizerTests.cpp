@@ -27,12 +27,15 @@ namespace PowerRenameRandomizerTests
         TEST_METHOD(RecognizesDocumentedTokensExactly)
         {
             constexpr ValidTokenCase cases[] = {
+                { L"${rstringalnum=0}", 0, true, false, false, false },
                 { L"${rstringalnum=1}", 1, true, false, false, false },
                 { L"${rstringalnum=9}", 9, true, false, false, false },
                 { L"${rstringalnum=255}", 255, true, false, false, false },
+                { L"${rstringalpha=0}", 0, false, true, false, false },
                 { L"${rstringalpha=1}", 1, false, true, false, false },
                 { L"${rstringalpha=13}", 13, false, true, false, false },
                 { L"${rstringalpha=255}", 255, false, true, false, false },
+                { L"${rstringdigit=0}", 0, false, false, true, false },
                 { L"${rstringdigit=1}", 1, false, false, true, false },
                 { L"${rstringdigit=36}", 36, false, false, true, false },
                 { L"${rstringdigit=255}", 255, false, false, true, false },
@@ -70,18 +73,15 @@ namespace PowerRenameRandomizerTests
                 L"${foo}",
                 L"${rstringalnum}",
                 L"${rstringalnum=}",
-                L"${rstringalnum=0}",
                 L"${rstringalnum=-1}",
                 L"${rstringalnum=+1}",
                 L"${rstringalnum=256}",
                 L"${rstringalnum=99999999999999999999999999}",
                 L"${rstringalnum=1x}",
-                L"${rstringalpha=0}",
                 L"${rstringalpha=-1}",
                 L"${rstringalpha=256}",
                 L"${rstringalpha=1.5}",
                 L"${rstringalpha=1  }",
-                L"${rstringdigit=0}",
                 L"${rstringdigit=-1}",
                 L"${rstringdigit=+1}",
                 L"${rstringdigit=256}",
@@ -273,12 +273,26 @@ namespace PowerRenameRandomizerTests
 
         TEST_METHOD(InvalidLengthsReturnEmptyWithoutAllocation)
         {
-            for (const int length : { -2147483647, -1, 0, 256, 2147483647 })
+            for (const int length : { -2147483647, -1, 256, 2147483647 })
             {
                 RandomizerOptions options;
                 options.digit = true;
                 options.length = length;
                 Assert::IsTrue(Randomizer(options).randomize().empty());
+            }
+        }
+
+        TEST_METHOD(ZeroLengthTokensRemainValidAndGenerateEmptyStrings)
+        {
+            const std::wstring replacement = L"${rstringalnum=0}${rstringalpha=0}${rstringdigit=0}";
+            const auto parsed = parseRandomizerOptions(replacement);
+            Assert::AreEqual(size_t{ 3 }, parsed.size());
+            for (const auto& option : parsed)
+            {
+                Assert::IsTrue(option.isValid());
+                Assert::IsTrue(option.length.has_value());
+                Assert::AreEqual(0, *option.length);
+                Assert::IsTrue(Randomizer(option).randomize().empty());
             }
         }
 

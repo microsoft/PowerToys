@@ -63,8 +63,13 @@ struct Randomizer
         }
 
         const int requestedLength = options.length.value_or(10);
-        if (requestedLength < 1 || requestedLength > 255)
+        if (requestedLength < 0 || requestedLength > 255)
         {
+            return "";
+        }
+        if (requestedLength == 0)
+        {
+            // The documented existing zero-length behavior is intentional.
             return "";
         }
 

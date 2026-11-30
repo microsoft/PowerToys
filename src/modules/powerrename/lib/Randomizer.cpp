@@ -42,11 +42,8 @@ namespace
             value = value * 10 + numericDigit;
         }
 
-        if (value == 0)
-        {
-            return std::nullopt;
-        }
-
+        // A zero-length token is valid for compatibility with the existing
+        // replacement behavior: it contributes an empty string.
         return value;
     }
 

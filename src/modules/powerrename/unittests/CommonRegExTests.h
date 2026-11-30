@@ -543,6 +543,47 @@ TEST_METHOD (VerifyRandomizerRegExZeroValue)
     CoTaskMemFree(result);
 }
 
+TEST_METHOD(VerifyConsecutiveZeroLengthRandomTokens)
+{
+    CComPtr<IPowerRenameRegEx> renameRegEx;
+    Assert::IsTrue(CPowerRenameRegEx::s_CreateInstance(&renameRegEx) == S_OK);
+    Assert::IsTrue(renameRegEx->PutFlags(RandomizeItems) == S_OK);
+    Assert::IsTrue(renameRegEx->PutSearchTerm(L"original") == S_OK);
+    Assert::IsTrue(renameRegEx->PutReplaceTerm(L"prefix${rstringalnum=0}_${rstringalpha=0}_${rstringdigit=0}suffix") == S_OK);
+
+    unsigned long index = 0;
+    PWSTR result = nullptr;
+    Assert::IsTrue(renameRegEx->Replace(L"original", &result, index) == S_OK);
+    Assert::IsNotNull(result);
+    const std::wstring actual(result);
+    CoTaskMemFree(result);
+    Assert::AreEqual(L"prefix__suffix", actual.c_str());
+    Assert::AreEqual(1ul, index);
+}
+
+TEST_METHOD(VerifyMixedEnumerationAndZeroLengthRandomTokens)
+{
+    CComPtr<IPowerRenameRegEx> renameRegEx;
+    Assert::IsTrue(CPowerRenameRegEx::s_CreateInstance(&renameRegEx) == S_OK);
+    Assert::IsTrue(renameRegEx->PutFlags(EnumerateItems | RandomizeItems) == S_OK);
+    Assert::IsTrue(renameRegEx->PutSearchTerm(L"original") == S_OK);
+    Assert::IsTrue(renameRegEx->PutReplaceTerm(L"${start=7,padding=3}-${rstringdigit=0}-${start=12}-${rstringdigit=3}-${rstringalpha=0}") == S_OK);
+
+    unsigned long index = 0;
+    const std::wregex patterns[] = { std::wregex(L"007--12-[0-9]{3}-"),
+                                    std::wregex(L"008--13-[0-9]{3}-") };
+    for (const auto& pattern : patterns)
+    {
+        PWSTR result = nullptr;
+        Assert::IsTrue(renameRegEx->Replace(L"original", &result, index) == S_OK);
+        Assert::IsNotNull(result);
+        const std::wstring actual(result);
+        CoTaskMemFree(result);
+        Assert::IsTrue(std::regex_match(actual, pattern));
+    }
+    Assert::AreEqual(2ul, index);
+}
+
 TEST_METHOD (VerifyRandomizerRegExChar)
 {
     CComPtr<IPowerRenameRegEx> renameRegEx;

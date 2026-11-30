@@ -77,7 +77,7 @@ namespace
                 FailInvariant();
             }
 
-            if (option.length && (*option.length <= 0 || *option.length > 255))
+            if (option.length && (*option.length < 0 || *option.length > 255))
             {
                 FailInvariant();
             }
