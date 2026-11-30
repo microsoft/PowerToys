@@ -2,37 +2,30 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-namespace Microsoft.PowerToys.UITest
+namespace Microsoft.PowerToys.UITest;
+
+/// <summary>
+/// WinUI/WPF <c>RadioButton</c> (UIA ControlType <c>RadioButton</c>). Selected state is read via
+/// <c>winapp ui get-property IsSelected</c>; selection is performed via <c>winapp ui invoke</c>.
+/// </summary>
+public class RadioButton : Element
 {
-    /// <summary>
-    /// Represents a radio button UI element in the application.
-    /// </summary>
-    public class RadioButton : Element
+    public RadioButton()
     {
-        private static readonly string ExpectedControlType = "ControlType.RadioButton";
+        TargetControlType = "RadioButton";
+    }
 
-        /// <summary>
-        /// Initializes a new instance of the <see cref="RadioButton"/> class.
-        /// </summary>
-        public RadioButton()
+    /// <summary>True when this radio button is the selected option (UIA SelectionItemPattern.IsSelected).</summary>
+    public bool IsSelected => Selected;
+
+    /// <summary>Select this radio button if it isn't already selected.</summary>
+    public RadioButton Select()
+    {
+        if (!IsSelected)
         {
-            this.TargetControlType = RadioButton.ExpectedControlType;
+            Click();
         }
 
-        /// <summary>
-        /// Gets a value indicating whether the RadioButton is selected.
-        /// </summary>
-        public bool IsSelected => this.Selected;
-
-        /// <summary>
-        /// Select the RadioButton.
-        /// </summary>
-        public void Select()
-        {
-            if (!this.IsSelected)
-            {
-                this.Click();
-            }
-        }
+        return this;
     }
 }

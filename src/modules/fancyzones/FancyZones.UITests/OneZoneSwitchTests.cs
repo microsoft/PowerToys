@@ -1,335 +1,295 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
-using FancyZonesEditor.Models;
+using FancyZones.UITests.Utils;
 using FancyZonesEditorCommon.Data;
-using Microsoft.FancyZones.UITests.Utils;
-using Microsoft.FancyZonesEditor.UITests.Utils;
-using Microsoft.FancyZonesEditor.UnitTests.Utils;
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using static FancyZones.UITests.Utils.FancyZonesSettingsSeed;
 
-namespace UITests_FancyZones
+namespace FancyZones.UITests;
+
+/// <summary>
+/// Port of the legacy <c>OneZoneSwitchTests</c>: snap two windows into the same zone and verify the
+/// "switch between windows in the current zone" shortcut.
+/// </summary>
+/// <remarks>
+/// The legacy suite snapped the Hosts File Editor and the Settings window. Both are WinUI 3 windows
+/// that move themselves rather than running the standard <c>DefWindowProc</c> move loop, so
+/// FancyZones never observes the drag and neither window ever snaps (see <see cref="DragWindowTests"/>).
+/// The port snaps two File Explorer windows opened at different folders instead: classic Win32
+/// windows tracked by HWND, so delayed title updates cannot change their identity. Since two Explorer
+/// windows share one <c>app-zone-history.json</c> entry, each exact HWND is verified through the
+/// <c>FancyZones_zones</c> property the product stamps when it assigns that window to a zone.
+/// </remarks>
+[TestClass]
+public class OneZoneSwitchTests : UITestBase
 {
-    [TestClass]
-    public class OneZoneSwitchTests : UITestBase
+    private const long RightZoneBitmask = 1L << 1;
+
+    private readonly FancyZonesFiles files = new();
+
+    public OneZoneSwitchTests()
+        : base(PowerToysModule.PowerToysSettings, WindowSize.UnSpecified, [ModuleName])
     {
-        private static readonly int SubZones = 2;
-        private static readonly IOTestHelper AppZoneHistory = new FancyZonesEditorFiles().AppZoneHistoryIOHelper;
-        private static string powertoysWindowName = "PowerToys Settings"; // set powertoys settings window name
+    }
 
-        public OneZoneSwitchTests()
-            : base(PowerToysModule.PowerToysSettings, WindowSize.Medium)
+    protected override IReadOnlyList<string> StaleProcessNames => FancyZonesTestHelper.StaleProcessNames;
+
+    [TestCleanup]
+    public async Task CleanupTest()
+    {
+        await CaptureFailureArtifactsBeforeCleanupAsync();
+
+        MouseHelper.LeftUp();
+        KeyboardHelper.ReleaseKey(Key.LShift);
+
+        FancyZonesTestHelper.CloseLayoutEditor(this);
+        FancyZonesTestHelper.CloseExplorerWindows();
+        files.RestoreAll();
+    }
+
+    /// <summary>
+    /// Verifies that after snapping two windows into one zone, Win+PageDown switches the active window
+    /// back to the previously snapped one.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("FancyZones")]
+    [TestCategory("FancyZones #Switch between windows in the current zone #1")]
+    public void TestSwitchWindow()
+    {
+        Arrange(windowSwitching: true);
+        var (previousWindow, activeWindow) = SnapBothWindowsToOneZone();
+
+        Assert.IsTrue(
+            FancyZonesTestHelper.WaitForForegroundWindow(activeWindow, 5_000),
+            $"The last snapped window ({DescribeWindow(activeWindow)}) should be active, but {WindowControl.GetForegroundWindowInfo()} is.");
+
+        FancyZonesTestHelper.Step(this, "Sending Win+PageDown to switch within the zone");
+        KeyboardHelper.SendKeys(Key.LWin, Key.PageDown);
+
+        Assert.IsTrue(
+            FancyZonesTestHelper.WaitForForegroundWindow(previousWindow, 5_000),
+            $"Win+PageDown should switch to {DescribeWindow(previousWindow)}, but {WindowControl.GetForegroundWindowInfo()} is active.");
+    }
+
+    /// <summary>
+    /// Verifies that a window remains correctly snapped after switching virtual desktops and can still
+    /// be switched with Win+PageDown.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("FancyZones")]
+    [TestCategory("FancyZones #Switch between windows in the current zone #2")]
+    public void TestSwitchAfterDesktopChange()
+    {
+        Arrange(windowSwitching: true);
+        var (previousWindow, activeWindow) = SnapBothWindowsToOneZone();
+
+        Assert.IsTrue(
+            FancyZonesTestHelper.WaitForForegroundWindow(activeWindow, 5_000),
+            $"The last snapped window ({DescribeWindow(activeWindow)}) should be active before changing desktops.");
+
+        try
         {
+            FancyZonesTestHelper.Step(this, "Creating a virtual desktop and returning to the original one");
+            KeyboardHelper.SendKeys(Key.Ctrl, Key.LWin, Key.D);
+            Thread.Sleep(1500);
+            KeyboardHelper.SendKeys(Key.Ctrl, Key.LWin, Key.Left);
+            Thread.Sleep(1500);
+
+            Assert.IsTrue(
+                FancyZonesTestHelper.WaitForForegroundWindow(activeWindow, 10_000),
+                $"{DescribeWindow(activeWindow)} should still be active after returning to the original desktop.");
+
+            FancyZonesTestHelper.Step(this, "Sending Win+PageDown to switch within the zone");
+            KeyboardHelper.SendKeys(Key.LWin, Key.PageDown);
+
+            Assert.IsTrue(
+                FancyZonesTestHelper.WaitForForegroundWindow(previousWindow, 5_000),
+                $"Win+PageDown should switch to {DescribeWindow(previousWindow)} after the desktop change.");
         }
-
-        [TestInitialize]
-        public void TestInitialize()
+        finally
         {
-            // kill all processes related to FancyZones Editor to ensure a clean state
-            Session.KillAllProcessesByName("PowerToys.FancyZonesEditor");
-            AppZoneHistory.DeleteFile();
-
-            RestartScopeExe("Hosts");
-            FancyZonesEditorHelper.Files.Restore();
-
-            // Set a custom layout with 1 subzones and clear app zone history
-            SetupCustomLayouts();
-
-            // get PowerToys window Name
-            powertoysWindowName = ZoneSwitchHelper.GetActiveWindowTitle();
-
-            // Launch FancyZones
-            LaunchFancyZones();
-
-            // Launch the Hosts File Editor
-            LaunchFromSetting();
+            CloseExtraVirtualDesktop();
         }
+    }
 
-        /// <summary>
-        /// Test switching between two snapped windows using keyboard shortcuts in FancyZones
-        /// <list type="bullet">
-        /// <item>
-        /// <description>Verifies that after snapping two windows, the active window switches correctly using Win+PageDown.</description>
-        /// </item>
-        /// </list>
-        /// </summary>
-        [TestMethod]
-        [TestCategory("FancyZones #Switch between windows in the current zone #1")]
-        public void TestSwitchWindow()
+    /// <summary>
+    /// Verifies that Win+PageDown does not switch windows when the window-switching shortcut is
+    /// disabled in the FancyZones settings.
+    /// </summary>
+    [TestMethod]
+    [TestCategory("FancyZones")]
+    [TestCategory("FancyZones #Switch between windows in the current zone #3")]
+    public void TestSwitchShortCutDisable()
+    {
+        Arrange(windowSwitching: false);
+        var (_, activeWindow) = SnapBothWindowsToOneZone();
+
+        Assert.IsTrue(
+            FancyZonesTestHelper.WaitForForegroundWindow(activeWindow, 5_000),
+            $"The last snapped window ({DescribeWindow(activeWindow)}) should be active.");
+
+        FancyZonesTestHelper.Step(this, "Sending Win+PageDown with window switching disabled");
+        KeyboardHelper.SendKeys(Key.LWin, Key.PageDown);
+        Thread.Sleep(2000);
+
+        Assert.IsTrue(
+            FancyZonesTestHelper.WaitForForegroundWindow(activeWindow, 5_000),
+            $"Win+PageDown must not switch windows while the shortcut is disabled, but {WindowControl.GetForegroundWindowInfo()} became active.");
+    }
+
+    private void Arrange(bool windowSwitching)
+    {
+        FancyZonesTestHelper.Step(this, $"Seeding a two-zone layout (window switching: {windowSwitching})");
+
+        files.AppZoneHistory.Delete();
+        files.AppliedLayouts.Delete();
+        files.CustomLayouts.Write(new CustomLayouts().Serialize(LayoutFixtures.TwoZoneColumns));
+
+        new FancyZonesSettingsSeed()
+            .Set(Setting.ShiftDrag, true)
+            .Set(Setting.MouseSwitch, false)
+            .Set(Setting.MakeDraggedWindowTransparent, false)
+            .Set(Setting.ShowZoneNumber, false)
+            .Set(Setting.WindowSwitching, windowSwitching)
+            .Set(Setting.AllowChildWindowSnap, true)
+            .Set(Setting.AllowPopupWindowSnap, true)
+            .Apply();
+
+        // Resets the FancyZones editor toggle state, not the settings — see DragWindowTests.Arrange.
+        FancyZonesTestHelper.Step(this, "Restarting PowerToys to reset the FancyZones editor toggle state");
+        FancyZonesTestHelper.RestartPowerToys(this);
+
+        FancyZonesTestHelper.EnsureFancyZonesRunning(this);
+        FancyZonesTestHelper.ApplyLayoutThroughEditor(
+            this,
+            By.Name(FancyZonesTestHelper.LayoutName.CustomColumn),
+            LayoutFixtures.CustomColumnUuid);
+
+        WindowHelper.MinimizeWindow(new IntPtr(Session.WindowHandle));
+        Thread.Sleep(500);
+    }
+
+    /// <summary>
+    /// Snap two Explorer windows into the same (right) zone and confirm both landed there. Returns the
+    /// two HWNDs, oldest first.
+    /// </summary>
+    private (IntPtr PreviousWindow, IntPtr ActiveWindow) SnapBothWindowsToOneZone()
+    {
+        var first = FancyZonesTestHelper.OpenExplorerWindow(this, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        var second = FancyZonesTestHelper.OpenExplorerWindow(this, Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+
+        var firstTitle = FancyZonesTestHelper.GetWindowTitle(first);
+        var secondTitle = FancyZonesTestHelper.GetWindowTitle(second);
+
+        var (targetX, targetY) = RightZoneCenter();
+        var firstZone = SnapWindowToPoint(first, targetX, targetY, firstTitle);
+        var secondZone = SnapWindowToPoint(second, targetX, targetY, secondTitle);
+
+        var firstBounds = WindowHelper.GetWindowBounds(first);
+        var secondBounds = WindowHelper.GetWindowBounds(second);
+        FancyZonesTestHelper.Step(this, $"Snapped bounds: '{firstTitle}' {firstBounds}, '{secondTitle}' {secondBounds}");
+
+        Assert.AreEqual(
+            RightZoneBitmask,
+            firstZone,
+            $"'{firstTitle}' should be stamped into the right zone, but its bitmask is 0x{firstZone:X}.");
+        Assert.AreEqual(
+            firstZone,
+            secondZone,
+            $"Both windows should occupy the same zone, but their bitmasks are 0x{firstZone:X} and 0x{secondZone:X}.");
+
+        return (first, second);
+    }
+
+    /// <summary>Centre of the right-hand zone of the seeded two-column layout.</summary>
+    private static (int X, int Y) RightZoneCenter()
+    {
+        var (_, _, width, height) = FancyZonesTestHelper.ScreenBounds();
+        return (3 * width / 4, height / 2);
+    }
+
+    /// <summary>Shift-drag a window by its title bar and drop it on the given point so it snaps.</summary>
+    /// <remarks>
+    /// Verified and retried because this is setup, not the behaviour under test: a drop that races the
+    /// zone highlight leaves the window unsnapped at the drop point, which would otherwise surface as a
+    /// confusing "both windows should occupy the same zone" failure in the switching assertions.
+    /// </remarks>
+    private long SnapWindowToPoint(IntPtr window, int targetX, int targetY, string label)
+    {
+        const int attempts = 3;
+
+        for (var attempt = 1; attempt <= attempts; attempt++)
         {
-            var (preWindow, postWindow) = SnapToOneZone();
+            FancyZonesTestHelper.Step(this, $"Snapping '{label}' to ({targetX},{targetY})");
 
-            string? activeWindowTitle = ZoneSwitchHelper.GetActiveWindowTitle();
-            Assert.AreEqual(postWindow, activeWindowTitle);
+            WindowControl.TryBringToForeground(window);
+            WindowHelper.RestoreWindow(window);
+            WindowHelper.SetWindowSize(window, WindowSize.Medium);
+            Thread.Sleep(500);
 
-            // switch to the previous window by shortcut win+page down
-            SendKeys(Key.Win, Key.PageDown);
-
-            activeWindowTitle = ZoneSwitchHelper.GetActiveWindowTitle();
-            Assert.AreEqual(preWindow, activeWindowTitle);
-
-            Clean(); // close the windows
-        }
-
-        /// <summary>
-        /// Test window switch behavior across virtual desktops in FancyZones
-        /// <list type="bullet">
-        /// <item>
-        /// <description>Verifies that a window remains correctly snapped after switching desktops and can be switched using Win+PageDown.</description>
-        /// </item>
-        /// </summary>
-        [TestMethod("FancyZones.Settings.TestSwitchAfterDesktopChange")]
-        [TestCategory("FancyZones #Switch between windows in the current zone #2")]
-        public void TestSwitchAfterDesktopChange()
-        {
-            var (preWindow, postWindow) = SnapToOneZone();
-
-            string? windowTitle = ZoneSwitchHelper.GetActiveWindowTitle();
-            Assert.AreEqual(postWindow, windowTitle);
-
-            // Add virtual desktop
-            SendKeys(Key.Ctrl, Key.Win, Key.D);
-
-            // return back
-            SendKeys(Key.Ctrl, Key.Win, Key.Left);
-            Task.Delay(500).Wait(); // Optional: Wait for a moment to ensure window switch
-            string? returnWindowTitle = ZoneSwitchHelper.GetActiveWindowTitle();
-            Assert.AreEqual(postWindow, returnWindowTitle);
-
-            // check shortcut
-            SendKeys(Key.Win, Key.PageDown);
-            string? activeWindowTitle = ZoneSwitchHelper.GetActiveWindowTitle();
-            Assert.AreEqual(preWindow, activeWindowTitle);
-
-            // close the virtual desktop
-            SendKeys(Key.Ctrl, Key.Win, Key.Right);
-            Task.Delay(500).Wait(); // Optional: Wait for a moment to ensure window switch
-            SendKeys(Key.Ctrl, Key.Win, Key.F4);
-            Task.Delay(500).Wait(); // Optional: Wait for a moment to ensure window switch
-
-            Clean(); // close the windows
-        }
-
-        /// <summary>
-        /// Test window switching shortcut behavior when the shortcut is disabled in FancyZones settings
-        /// <list type="bullet">
-        /// <item>
-        /// <description>Verifies that pressing Win+PageDown does not switch to the previously snapped window when the shortcut is disabled.</description>
-        /// </item>
-        /// </list>
-        /// </summary>
-        [TestMethod("FancyZones.Settings.TestSwitchShortCutDisable")]
-        [TestCategory("FancyZones #Switch between windows in the current zone #3")]
-        public void TestSwitchShortCutDisable()
-        {
-            var (preWindow, postWindow) = SnapToOneZone();
-
-            string? activeWindowTitle = ZoneSwitchHelper.GetActiveWindowTitle();
-            Assert.AreEqual(postWindow, activeWindowTitle);
-
-            // switch to the previous window by shortcut win+page down
-            SendKeys(Key.Win, Key.PageDown);
-            Task.Delay(500).Wait(); // Optional: Wait for a moment to ensure window switch
-
-            activeWindowTitle = ZoneSwitchHelper.GetActiveWindowTitle();
-            Assert.AreEqual(postWindow, activeWindowTitle);
-
-            Clean(); // close the windows
-        }
-
-        private (string PreWindow, string PostWindow) SnapToOneZone()
-        {
-            this.Session.Attach(PowerToysModule.Hosts, WindowSize.Large_Vertical);
-
-            var hostsView = Find<Pane>(By.Name("Non Client Input Sink Window"));
-            hostsView.DoubleClick(); // maximize the window
-
-            var rect = Session.GetMainWindowRect();
-            var (targetX, targetY) = ZoneSwitchHelper.GetScreenMargins(rect, 4);
-
-            // Snap first window (Hosts) to left zone using shift+drag with direct mouse movement
-            var hostsRect = hostsView.Rect ?? throw new InvalidOperationException("Failed to get hosts window rect");
-            int hostsStartX = hostsRect.Left + 70;
-            int hostsStartY = hostsRect.Top + 25;
-
-            // For a 2-column layout, left zone is at approximately 1/4 of screen width
-            int hostsEndX = rect.Left + (3 * (rect.Right - rect.Left) / 4);
-            int hostsEndY = rect.Top + ((rect.Bottom - rect.Top) / 2);
-
-            Session.MoveMouseTo(hostsStartX, hostsStartY);
-            Session.PerformMouseAction(MouseActionType.LeftDown);
-            Session.PressKey(Key.Shift);
-            Session.MoveMouseTo(hostsEndX, hostsEndY);
-            Session.PerformMouseAction(MouseActionType.LeftUp);
-            Session.ReleaseKey(Key.Shift);
-            Task.Delay(500).Wait(); // Wait for snap to complete
-
-            string preWindow = ZoneSwitchHelper.GetActiveWindowTitle();
-
-            // Attach the PowerToys settings window to the front
-            Session.Attach(powertoysWindowName, WindowSize.UnSpecified);
-            string windowNameFront = ZoneSwitchHelper.GetActiveWindowTitle();
-            Pane settingsView = Find<Pane>(By.Name("Non Client Input Sink Window"));
-            settingsView.DoubleClick(); // maximize the window
-
-            var windowRect = Session.GetMainWindowRect();
-            var settingsRect = settingsView.Rect ?? throw new InvalidOperationException("Failed to get settings window rect");
-            int settingsStartX = settingsRect.Left + 70;
-            int settingsStartY = settingsRect.Top + 25;
-
-            // For a 2-column layout, right zone is at approximately 3/4 of screen width
-            int settingsEndX = windowRect.Left + (3 * (windowRect.Right - windowRect.Left) / 4);
-            int settingsEndY = windowRect.Top + ((windowRect.Bottom - windowRect.Top) / 2);
-
-            Session.MoveMouseTo(settingsStartX, settingsStartY);
-            Session.PerformMouseAction(MouseActionType.LeftDown);
-            Session.PressKey(Key.Shift);
-            Session.MoveMouseTo(settingsEndX, settingsEndY);
-            Session.PerformMouseAction(MouseActionType.LeftUp);
-            Session.ReleaseKey(Key.Shift);
-            Task.Delay(500).Wait(); // Wait for snap to complete
-
-            string appZoneHistoryJson = AppZoneHistory.GetData();
-
-            string? zoneIndexOfFileWindow = ZoneSwitchHelper.GetZoneIndexSetByAppName("PowerToys.Hosts.exe", appZoneHistoryJson);
-            string? zoneIndexOfPowertoys = ZoneSwitchHelper.GetZoneIndexSetByAppName("PowerToys.Settings.exe", appZoneHistoryJson);
-
-            // check the AppZoneHistory layout is set and in the same zone
-            Assert.AreEqual(zoneIndexOfPowertoys, zoneIndexOfFileWindow);
-
-            return (preWindow, powertoysWindowName);
-        }
-
-        private static readonly CustomLayouts.CustomLayoutListWrapper CustomLayoutsList = new CustomLayouts.CustomLayoutListWrapper
-        {
-            CustomLayouts = new List<CustomLayouts.CustomLayoutWrapper>
+            if (!FancyZonesTestHelper.WaitForZonesOverlayHidden())
             {
-                new CustomLayouts.CustomLayoutWrapper
-                {
-                    Uuid = "{63F09977-D327-4DAC-98F4-0C886CAE9517}",
-                    Type = CustomLayout.Grid.TypeToString(),
-                    Name = "Custom Column",
-                    Info = new CustomLayouts().ToJsonElement(new CustomLayouts.GridInfoWrapper
-                    {
-                        Rows = 1,
-                        Columns = SubZones,
-                        RowsPercentage = new List<int> { 10000 },
-                        ColumnsPercentage = new List<int> { 5000, 5000 },
-                        CellChildMap = new int[][] { [0, 1] },
-                        SensitivityRadius = 20,
-                        ShowSpacing = true,
-                        Spacing = 10,
-                    }),
-                },
-            },
-        };
-
-        // clean window
-        private void Clean()
-        {
-            // Close First window
-            SendKeys(Key.Alt, Key.F4);
-
-            // Close Second window
-            SendKeys(Key.Alt, Key.F4);
-
-            // clean app zone history file
-            AppZoneHistory.DeleteFile();
-        }
-
-        // Setup custom layout with 1 subzones
-        private void SetupCustomLayouts()
-        {
-            var customLayouts = new CustomLayouts();
-            var customLayoutListWrapper = CustomLayoutsList;
-            FancyZonesEditorHelper.Files.CustomLayoutsIOHelper.WriteData(customLayouts.Serialize(customLayoutListWrapper));
-        }
-
-        // launch FancyZones settings page
-        private void LaunchFancyZones()
-        {
-            // Goto FancyZones setting page
-            if (this.FindAll<NavigationViewItem>("FancyZones").Count == 0)
-            {
-                // Expand Advanced list-group if needed
-                this.Find<NavigationViewItem>("Windowing & Layouts").Click();
+                FancyZonesTestHelper.Step(this, $"The previous overlay did not hide before regrabbing '{label}' (attempt {attempt}/{attempts})");
+                MouseHelper.LeftUp();
+                KeyboardHelper.ReleaseKey(Key.LShift);
+                continue;
             }
 
-            this.Find<NavigationViewItem>("FancyZones").Click();
-            Find<ToggleSwitch>(By.AccessibilityId("EnableFancyZonesToggleSwitch")).Toggle(true);
-            this.Session.SetMainWindowSize(WindowSize.Large);
-
-            // fixed settings
-            this.Find<CheckBox>("Hold Shift key to activate zones while dragging a window").SetCheck(true, 500);
-
-            // should bind mouse to suitable zone for scrolling
-            Find<Element>(By.AccessibilityId("HeaderPresenter")).Click();
-            this.Scroll(9, "Down"); // Pull the setting page up to make sure the setting is visible
-            bool switchWindowEnable = TestContext.TestName == "TestSwitchShortCutDisable" ? false : true;
-
-            this.Find<ToggleSwitch>("FancyZonesWindowSwitchingToggle").Toggle(switchWindowEnable);
-
-            // Go back and forth to make sure settings applied
-            this.Find<NavigationViewItem>("Workspaces").Click();
-            Task.Delay(200).Wait();
-            this.Find<NavigationViewItem>("FancyZones").Click();
-
-            this.Find<Button>("Open layout editor").Click(false, 500, 5000);
-            this.Session.Attach(PowerToysModule.FancyZone);
-
-            // pipeline machine may have an unstable delays, causing the custom layout to be unavailable as we set. then A retry is required.
-            // Console.WriteLine($"after launch, Custom layout data: {customLayoutData}");
-            try
+            if (!FancyZonesTestHelper.BeginWindowDrag(this, window, targetX, targetY))
             {
-                // Set the FancyZones layout to a custom layout
-                this.Find<Element>(By.Name("Custom Column")).Click();
-            }
-            catch (Exception)
-            {
-                // Console.WriteLine($"[Exception] Failed to attach to FancyZones window. Retrying...{ex.Message}");
-                this.Find<Microsoft.PowerToys.UITest.Button>("Close").Click();
-                this.Session.Attach(PowerToysModule.PowerToysSettings);
-                SetupCustomLayouts();
-                this.Find<Microsoft.PowerToys.UITest.Button>("Open layout editor").Click(false, 5000, 5000);
-                this.Session.Attach(PowerToysModule.FancyZone);
-
-                // customLayoutData = FancyZonesEditorHelper.Files.CustomLayoutsIOHelper.GetData();
-                // Console.WriteLine($"after retry, Custom layout data: {customLayoutData}");
-
-                // Set the FancyZones layout to a custom layout
-                this.Find<Element>(By.Name("Custom Column")).Click();
+                FancyZonesTestHelper.Step(this, $"Could not acquire '{label}' by its title bar (attempt {attempt}/{attempts})");
+                MouseHelper.LeftUp();
+                KeyboardHelper.ReleaseKey(Key.LShift);
+                Thread.Sleep(500);
+                continue;
             }
 
-            // Close layout editor window
-            SendKeys(Key.Alt, Key.F4);
-            this.Session.Attach(powertoysWindowName);
+            var zonesActivated = FancyZonesTestHelper.ActivateZonesWithShiftDuringDrag(this);
+            MouseHelper.LeftUp();
+
+            if (!zonesActivated)
+            {
+                KeyboardHelper.ReleaseKey(Key.LShift);
+                FancyZonesTestHelper.WaitForZonesOverlayHidden();
+                FancyZonesTestHelper.Step(this, $"'{label}' never showed a stable overlay (attempt {attempt}/{attempts}); regrabbing");
+                Thread.Sleep(500);
+                continue;
+            }
+
+            // Keep Shift down until MoveSizeEnd stamps this exact HWND. Releasing it immediately
+            // after the asynchronous mouse-up can disable snapping before MOVESIZEEND is delivered.
+            var zoneReady = FancyZonesTestHelper.WaitForZoneBitmask(window, RightZoneBitmask, 5_000);
+            KeyboardHelper.ReleaseKey(Key.LShift);
+            var zoneBitmask = FancyZonesTestHelper.GetZoneBitmask(window);
+            var after = WindowHelper.GetWindowBounds(window);
+            if (zoneReady)
+            {
+                FancyZonesTestHelper.Step(this, $"'{label}' snapped with zone bitmask 0x{zoneBitmask:X} at {after}");
+                return zoneBitmask;
+            }
+
+            FancyZonesTestHelper.Step(
+                this,
+                $"'{label}' was not stamped as zoned at {after}; overlay activated={zonesActivated} (attempt {attempt}/{attempts})");
+            FancyZonesTestHelper.WaitForZonesOverlayHidden();
         }
 
-        private void LaunchFromSetting(bool showWarning = false, bool launchAsAdmin = false)
-        {
-            // Goto Hosts File Editor setting page
-            if (this.FindAll<NavigationViewItem>("Hosts File Editor").Count == 0)
-            {
-                // Expand Advanced list-group if needed
-                this.Find<NavigationViewItem>("Advanced").Click();
-            }
+        Assert.Fail($"Could not snap '{label}' after {attempts} attempts.");
+        return 0;
+    }
 
-            this.Find<NavigationViewItem>("Hosts File Editor").Click();
-            Task.Delay(1000).Wait();
+    private static string DescribeWindow(IntPtr window) =>
+        $"'{FancyZonesTestHelper.GetWindowTitle(window)}' (HWND {window})";
 
-            this.Find<ToggleSwitch>("Hosts File Editor").Toggle(true);
-            this.Find<ToggleSwitch>("Open as administrator").Toggle(launchAsAdmin);
-            this.Find<ToggleSwitch>("Show a warning at startup").Toggle(showWarning);
-
-            // launch Hosts File Editor
-            this.Find<Button>("Open Hosts File Editor").Click();
-
-            Task.Delay(5000).Wait();
-        }
+    private void CloseExtraVirtualDesktop()
+    {
+        FancyZonesTestHelper.Step(this, "Closing the extra virtual desktop");
+        KeyboardHelper.SendKeys(Key.Ctrl, Key.LWin, Key.Right);
+        Thread.Sleep(1000);
+        KeyboardHelper.SendKeys(Key.Ctrl, Key.LWin, Key.F4);
+        Thread.Sleep(1000);
     }
 }
