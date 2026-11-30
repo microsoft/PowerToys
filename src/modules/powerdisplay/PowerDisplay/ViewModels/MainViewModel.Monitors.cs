@@ -216,33 +216,63 @@ public partial class MainViewModel
     {
         CancelPendingLinkedBrightnessCommit();
 
-        // Dispose old ViewModels to unsubscribe PropertyChanged handlers
-        foreach (var vm in Monitors)
-        {
-            vm.Dispose();
-        }
-
-        Monitors.Clear();
-
-        // Load settings to check for hidden monitors
         var settings = _settingsUtils.GetSettingsOrDefault<PowerDisplaySettings>(PowerDisplaySettings.ModuleName);
         var hiddenMonitorIds = GetHiddenMonitorIds(settings);
 
-        foreach (var monitor in monitors)
-        {
-            // Skip monitors that are marked as hidden in settings
-            if (hiddenMonitorIds.Contains(monitor.Id))
-            {
-                continue;
-            }
+        var discoveredVisible = monitors
+            .Where(monitor => !hiddenMonitorIds.Contains(monitor.Id))
+            .ToList();
 
-            var vm = new MonitorViewModel(monitor, _monitorManager, this);
-            ApplyFeatureVisibility(vm, settings);
-            Monitors.Add(vm);
+        // Keep cards for monitors that are still in the active topology but were not
+        // materialized this pass (typically DDC/CI unreadiness). They stay on screen
+        // until a later retry resolves them or they leave the inventory entirely.
+        IReadOnlyList<string> unresolved;
+        try
+        {
+            unresolved = _monitorManager.GetUnresolvedActiveDisplayIds();
         }
+        catch (Exception ex)
+        {
+            Logger.LogWarning($"[UpdateMonitorList] Could not evaluate unresolved displays: {ex.Message}");
+            unresolved = Array.Empty<string>();
+        }
+
+        var unresolvedSet = new HashSet<string>(unresolved, MonitorIdComparer.Instance);
+        var discoveredIds = new HashSet<string>(
+            discoveredVisible.Select(monitor => monitor.Id),
+            MonitorIdComparer.Instance);
+
+        var incoming = discoveredVisible
+            .Select(monitor => new MonitorListEntry(monitor.Id, monitor, monitor.MonitorNumber))
+            .Concat(Monitors
+                .Where(vm => unresolvedSet.Contains(vm.Id)
+                    && !discoveredIds.Contains(vm.Id)
+                    && !hiddenMonitorIds.Contains(vm.Id))
+                .Select(vm => new MonitorListEntry(vm.Id, Model: null, vm.MonitorNumber)))
+            .OrderBy(entry => entry.MonitorNumber)
+            .ToList();
+
+        MonitorListReconciler.Reconcile(
+            Monitors,
+            incoming,
+            vm => vm.Id,
+            entry => entry.Id,
+            entry => CreateMonitorViewModel(entry.Model!, settings),
+            (vm, entry) =>
+            {
+                if (entry.Model is not null)
+                {
+                    vm.UpdateFromDiscovered(entry.Model);
+                    ApplyFeatureVisibility(vm, settings);
+                }
+            },
+            vm => vm.Dispose());
 
         OnPropertyChanged(nameof(HasMonitors));
         OnPropertyChanged(nameof(ShowNoMonitorsMessage));
+        OnPropertyChanged(nameof(ShowScanningPlaceholder));
+        OnPropertyChanged(nameof(ShowBackgroundScanningIndicator));
+        OnPropertyChanged(nameof(IsInteractionEnabled));
         OnPropertyChanged(nameof(ShowLinkLevelsToggle));
         RecomputeLinkedBrightnessAvailability();
 
@@ -252,6 +282,15 @@ public partial class MainViewModel
         // Note: RestoreMonitorSettingsAsync is now called from InitializeAsync/CompleteInitializationAsync
         // to ensure scanning state is maintained until restore completes
     }
+
+    private MonitorViewModel CreateMonitorViewModel(Monitor monitor, PowerDisplaySettings settings)
+    {
+        var vm = new MonitorViewModel(monitor, _monitorManager, this);
+        ApplyFeatureVisibility(vm, settings);
+        return vm;
+    }
+
+    private readonly record struct MonitorListEntry(string Id, Monitor? Model, int MonitorNumber);
 
     /// <summary>
     /// Re-read display modes after a resolution, refresh-rate, or Extend/Duplicate change made
