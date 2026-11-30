@@ -5,6 +5,7 @@
 using System;
 using System.CommandLine;
 using System.Globalization;
+using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Awake.UnitTests;
@@ -102,6 +103,20 @@ public class ProgramCliParsingTests
 
         Assert.AreEqual(1, parseResult.Errors.Count);
         Assert.AreEqual("Date and time value in --expire-at must be in the future. Value used: 2020-01-01.", parseResult.Errors[0].Message);
+    }
+
+    [TestMethod]
+    [DataRow("--pid", "not-a-pid", "--expire-at", "2020-01-01")]
+    [DataRow("--pid", "999999999999", "--expire-at", "2020-01-01")]
+    [DataRow("--use-pt-config", "--pid", "not-a-pid", "--expire-at", "2020-01-01")]
+    public void BuildRootCommand_InvalidPidWithPastExpireAt_DoesNotThrowAndReportsPidError(params string[] args)
+    {
+        ParseResult parseResult = Parse(args, TimeZoneInfo.Utc);
+
+        Assert.IsTrue(parseResult.Errors.Count > 0);
+        Assert.IsTrue(
+            parseResult.Errors.Any(e => e.Message.Contains("PID value in --pid could not be parsed correctly", StringComparison.Ordinal)),
+            $"Expected PID parse error, got: {string.Join(" | ", parseResult.Errors.Select(e => e.Message))}");
     }
 
     private static ParseResult Parse(string[] args, TimeZoneInfo timeZone)

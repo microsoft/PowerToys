@@ -173,6 +173,14 @@ namespace Awake
                 Required = false,
             };
 
+            Option<bool> parentPidOption = new("--use-parent-pid", "-u")
+            {
+                Description = Resources.AWAKE_CMD_PARENT_PID_OPTION,
+                DefaultValueFactory = _ => false,
+                Arity = ArgumentArity.ZeroOrOne,
+                Required = false,
+            };
+
             Option<DateTimeOffset?> expireAtOption = new("--expire-at", "-e")
             {
                 Description = Resources.AWAKE_CMD_HELP_EXPIRE_AT_OPTION,
@@ -200,7 +208,17 @@ namespace Awake
                             return expirationDateTime;
 
                         case ExpirationTimeParseStatus.InThePast:
-                            return null;
+                            {
+                                if (HasHigherPrecedenceOption(result.Parent?.Parent as CommandResult, configOption, pidOption, parentPidOption))
+                                {
+                                    return null;
+                                }
+
+                                string errorMessage = FormatPastExpirationError(rawValue);
+                                Logger.LogError(errorMessage);
+                                result.AddError(errorMessage);
+                                return null;
+                            }
 
                         default:
                             {
@@ -211,14 +229,6 @@ namespace Awake
                             }
                     }
                 },
-            };
-
-            Option<bool> parentPidOption = new("--use-parent-pid", "-u")
-            {
-                Description = Resources.AWAKE_CMD_PARENT_PID_OPTION,
-                DefaultValueFactory = _ => false,
-                Arity = ArgumentArity.ZeroOrOne,
-                Required = false,
             };
 
             timeOption.Validators.Add(result =>
@@ -251,43 +261,6 @@ namespace Awake
                 parentPidOption,
             ];
 
-            rootCommand.Validators.Add(commandResult =>
-            {
-                OptionResult? expireAtResult = commandResult.GetResult(expireAtOption);
-                if (expireAtResult is null || expireAtResult.Tokens.Count == 0 || expireAtResult.Errors.Any())
-                {
-                    return;
-                }
-
-                OptionResult? configResult = commandResult.GetResult(configOption);
-                OptionResult? pidResult = commandResult.GetResult(pidOption);
-                OptionResult? parentPidResult = commandResult.GetResult(parentPidOption);
-
-                bool usePtConfig = configResult is not null && !configResult.Errors.Any() && configResult.GetValueOrDefault<bool>();
-                int pid = pidResult is not null && !pidResult.Errors.Any() ? pidResult.GetValueOrDefault<int>() : 0;
-                bool useParentPid = parentPidResult is not null && !parentPidResult.Errors.Any() && parentPidResult.GetValueOrDefault<bool>();
-
-                if (usePtConfig || pid != 0 || useParentPid)
-                {
-                    return;
-                }
-
-                string rawValue = expireAtResult.Tokens[0].Value;
-                ExpirationTimeParseStatus status = ExpirationTimeParser.TryParse(
-                    rawValue,
-                    clock.GetLocalNow(),
-                    effectiveCulture,
-                    clock.LocalTimeZone,
-                    out _);
-
-                if (status == ExpirationTimeParseStatus.InThePast)
-                {
-                    string errorMessage = FormatPastExpirationError(rawValue);
-                    Logger.LogError(errorMessage);
-                    commandResult.AddError(errorMessage);
-                }
-            });
-
             rootCommand.Description = Core.Constants.AppName;
             rootCommand.SetAction(parseResult => HandleCommandLineArguments(
                 parseResult.GetValue(configOption),
@@ -298,6 +271,46 @@ namespace Awake
                 parseResult.GetValue(parentPidOption)));
 
             return rootCommand;
+        }
+
+        private static bool HasHigherPrecedenceOption(
+            CommandResult? commandResult,
+            Option<bool> configOption,
+            Option<int> pidOption,
+            Option<bool> parentPidOption)
+        {
+            if (commandResult is null)
+            {
+                return false;
+            }
+
+            if (IsBoolOptionEnabled(commandResult.GetResult(configOption))
+                || IsBoolOptionEnabled(commandResult.GetResult(parentPidOption)))
+            {
+                return true;
+            }
+
+            OptionResult? pidResult = commandResult.GetResult(pidOption);
+            return pidResult is not null
+                && !pidResult.Implicit
+                && pidResult.Tokens.Count > 0
+                && int.TryParse(pidResult.Tokens[0].Value, out int pid)
+                && pid != 0;
+        }
+
+        private static bool IsBoolOptionEnabled(OptionResult? optionResult)
+        {
+            if (optionResult is null || optionResult.Implicit)
+            {
+                return false;
+            }
+
+            if (optionResult.Tokens.Count == 0)
+            {
+                return true;
+            }
+
+            return bool.TryParse(optionResult.Tokens[0].Value, out bool value) && value;
         }
 
         private static string FormatPastExpirationError(string value)
