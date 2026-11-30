@@ -6,29 +6,27 @@ namespace Microsoft.CmdPal.Common.Text;
 
 public struct FuzzyTargetCache
 {
-    private string? _lastRaw;
-    private uint _schemaId;
-    private FuzzyTarget _target;
+    // Scoring reads this while property-change handlers invalidate it on other threads.
+    // Publishing the key and target as one immutable reference keeps each lookup consistent.
+    private Entry? _entry;
 
     public FuzzyTarget GetOrUpdate(IPrecomputedFuzzyMatcher matcher, string? raw)
     {
         raw ??= string.Empty;
+        var schemaId = matcher.SchemaId;
 
-        if (_schemaId == matcher.SchemaId && string.Equals(_lastRaw, raw, StringComparison.Ordinal))
+        var entry = Volatile.Read(ref _entry);
+        if (entry is not null && entry.SchemaId == schemaId && string.Equals(entry.Raw, raw, StringComparison.Ordinal))
         {
-            return _target;
+            return entry.Target;
         }
 
-        _target = matcher.PrecomputeTarget(raw);
-        _schemaId = matcher.SchemaId;
-        _lastRaw = raw;
-        return _target;
+        var target = matcher.PrecomputeTarget(raw);
+        Volatile.Write(ref _entry, new Entry(raw, schemaId, target));
+        return target;
     }
 
-    public void Invalidate()
-    {
-        _lastRaw = null;
-        _target = default;
-        _schemaId = 0;
-    }
+    public void Invalidate() => Volatile.Write(ref _entry, null);
+
+    private sealed record Entry(string Raw, uint SchemaId, FuzzyTarget Target);
 }
