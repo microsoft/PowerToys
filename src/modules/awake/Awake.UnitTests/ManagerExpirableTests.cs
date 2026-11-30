@@ -32,6 +32,8 @@ public class ManagerExpirableTests
     public void SetExpirableKeepAwake_WhenActiveSessionExistsAndExpireAtIsInThePast_PreservesActiveSessionAndTimer()
     {
         bool previousUsePtConfig = Manager.IsUsingPowerToysConfig;
+        bool previousIsDisplayOn = GetIsDisplayOn();
+        DateTimeOffset previousExpireAt = GetExpireAt();
         BlockingCollection<ExecutionState> stateQueue = GetStateQueue();
 
         try
@@ -56,7 +58,9 @@ public class ManagerExpirableTests
         }
         finally
         {
-            Manager.CancelExistingThread();
+            Manager.SetPassiveKeepAwake(updateSettings: false);
+            SetIsDisplayOn(previousIsDisplayOn);
+            SetExpireAt(previousExpireAt);
             Manager.IsUsingPowerToysConfig = previousUsePtConfig;
             DrainStateQueue(stateQueue);
         }
@@ -74,10 +78,28 @@ public class ManagerExpirableTests
         return (IDisposable)field.GetValue(null);
     }
 
+    private static bool GetIsDisplayOn()
+    {
+        PropertyInfo property = typeof(Manager).GetProperty("IsDisplayOn", BindingFlags.Static | BindingFlags.NonPublic);
+        return (bool)property.GetValue(null);
+    }
+
+    private static void SetIsDisplayOn(bool value)
+    {
+        PropertyInfo property = typeof(Manager).GetProperty("IsDisplayOn", BindingFlags.Static | BindingFlags.NonPublic);
+        property.SetValue(null, value);
+    }
+
     private static DateTimeOffset GetExpireAt()
     {
         PropertyInfo property = typeof(Manager).GetProperty("ExpireAt", BindingFlags.Static | BindingFlags.NonPublic);
         return (DateTimeOffset)property.GetValue(null);
+    }
+
+    private static void SetExpireAt(DateTimeOffset value)
+    {
+        PropertyInfo property = typeof(Manager).GetProperty("ExpireAt", BindingFlags.Static | BindingFlags.NonPublic);
+        property.SetValue(null, value);
     }
 
     private static void DrainStateQueue(BlockingCollection<ExecutionState> stateQueue)
