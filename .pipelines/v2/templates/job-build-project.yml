@@ -23,9 +23,6 @@ parameters:
   - name: jobName
     type: string
     default: 'Build'
-  - name: jobDisplayName
-    type: string
-    default: 'Build'
   - name: condition
     type: string
     default: ''
@@ -173,7 +170,7 @@ jobs:
       RestoreAdditionalProjectSourcesArg: '/p:RestoreAdditionalProjectSources="$(Build.SourcesDirectory)\localpackages\NugetPackages" /p:IgnoreExperimentalWarnings=true'
     ${{ else }}:
       RestoreAdditionalProjectSourcesArg: ''
-  displayName: ${{ parameters.jobDisplayName }}
+  displayName: Build
   timeoutInMinutes: ${{ parameters.timeoutInMinutes }}
   cancelTimeoutInMinutes: ${{ parameters.cancelTimeoutInMinutes }}
   templateContext: # Required when this template is hosted in 1ES PT
