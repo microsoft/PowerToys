@@ -73,9 +73,8 @@ EnvironmentVariableUILib            # Abstracted UI methods and implementations
 
 ## UI tests
 
-**Do not run this suite on a working machine.** Use a disposable VM: the PATH scenario temporarily
-replaces the current user's PATH with `path1;path2;path3`. Stopping the test host, a timeout, or a
-machine reset can leave that PATH in place until recovery runs.
+Use a disposable test desktop: this suite owns the Runner, Settings and the module's profile
+files while running. The three smoke tests no longer apply a profile or replace User PATH.
 
 `src\modules\EnvironmentVariables\EnvironmentVariables.UITests` uses `UITestAutomation.Next`
 and winappcli. Test variables and profiles have unique names; cleanup restores
@@ -90,18 +89,23 @@ even if stopping the editor or one restore fails, reports failures, and retains 
 until restoration succeeds. Do not delete the journal to bypass recovery or attach it to a public
 issue: it contains the original user state.
 
-Coverage of [the UI-test checklist](https://github.com/microsoft/PowerToys/issues/40680):
+The [module automation checklist](../../../.github/skills/powertoys-verification/references/release-checklist/environment-variables.md)
+assigns requirements to backend tests, these three UI smokes and residual human checks.
+The [original UI-test issue](https://github.com/microsoft/PowerToys/issues/40680) is historical;
+it is not a requirement to repeat every backend permutation through the UI.
 
-| Checklist items | Automated scenario |
+| UI boundary | Smoke test |
 | --- | --- |
-| 2 | Non-elevated launch, enabled User Add button, disabled System Add and edit controls |
-| 3-5 (User) | Create, edit, and remove a User variable; verify registry and Applied variables |
-| 6-10, 20 | Create an empty profile, edit it, create an enabled two-variable profile, switch/unapply profiles, and delete both from UI and `profiles.json` |
-| 11-13 | Override a dedicated existing User variable, verify its backup, and restore it on unapply |
-| 14-16 | Verify combined PATH and separate profile PATH entries; move, insert, and delete entries |
-| 17-19 | Apply profile PATH, reopen the editor with the profile still enabled, then delete it and verify restoration |
+| Settings launch, token and permission bindings | `StandardUserCannotEditSystemVariables` |
+| Default-variable dialogs, native write and live Applied refresh | `UserVariableCrudUpdatesAppliedVariables` |
+| Profile dialog, PATH row binding/LostFocus, Save and real process reopen | `ProfilePathRowEditPersistsAcrossReopen` |
 
-Item 1 and the System-variable repetition of items 3-5 remain **manual-only**. The local VM
+Profile switching, backup/restore, projection, validation and PATH-menu permutations
+are tested below the UI in `EnvironmentVariablesUILib.Tests`; the smokes do not repeat them.
+Keep the backend tests and their physical-file/registry adapter gates in release evidence:
+three passing UI tests alone do not prove the full checklist.
+
+Elevated launch and System-variable Add/Edit/Remove remain **human checks**. The local VM
 workflow requires a true standard-user test host; the current harness cannot approve credential
 prompts on the UAC secure desktop or automate an elevated editor across that boundary. The suite
 does not weaken UAC, store credentials, or report these scenarios as passing/skipped automated tests.
