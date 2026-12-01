@@ -779,6 +779,80 @@ namespace KeyboardManagerEditorUI.UnitTests
             Assert.AreEqual("old", File.ReadAllText(target));
         }
 
+        // A hand-edited or damaged settings.json can list entries that are not strings. The engine
+        // skips them; the editor must too, instead of failing every action that reads the list.
+        [TestMethod]
+        public void GetProfiles_SkipsListEntriesThatAreNotStrings()
+        {
+            WriteSettingsJson(ListWithEntriesThatAreNotStrings, "\"default\"");
+
+            // "Work" has no file here, so it can only come from the list, after the bad entries.
+            CollectionAssert.AreEqual(new List<string> { "default", "Work" }, new List<string>(ProfileManager.GetProfiles()));
+        }
+
+        [TestMethod]
+        public void SetActiveProfile_Works_WhenTheListHasEntriesThatAreNotStrings()
+        {
+            WriteSettingsJson(ListWithEntriesThatAreNotStrings, "\"default\"");
+            File.WriteAllText(Path.Combine(_directory, "Work.json"), "{}");
+
+            Assert.IsTrue(ProfileManager.SetActiveProfile("Work"));
+
+            Assert.AreEqual("Work", ProfileManager.GetActiveProfile());
+            Assert.AreEqual(ListWithEntriesThatAreNotStrings, ReadConfigurationListJson());
+        }
+
+        [TestMethod]
+        public void CreateProfile_Works_WhenTheListHasEntriesThatAreNotStrings()
+        {
+            WriteSettingsJson(ListWithEntriesThatAreNotStrings, "\"default\"");
+
+            Assert.IsTrue(ProfileManager.CreateProfile("Play", copyFromActive: false));
+
+            Assert.IsTrue(File.Exists(Path.Combine(_directory, "Play.json")));
+            Assert.AreEqual("[\"default\",7,{\"a\":1},null,\"Work\",\"Play\"]", ReadConfigurationListJson());
+        }
+
+        [TestMethod]
+        public void DeleteProfile_Works_WhenTheListHasEntriesThatAreNotStrings()
+        {
+            WriteSettingsJson(ListWithEntriesThatAreNotStrings, "\"Work\"");
+            File.WriteAllText(Path.Combine(_directory, "Work.json"), "{}");
+
+            Assert.AreEqual(ProfileManager.ProfileDeleteResult.Deleted, ProfileManager.DeleteProfileWithResult("Work"));
+
+            Assert.IsFalse(File.Exists(Path.Combine(_directory, "Work.json")));
+            Assert.AreEqual("default", ProfileManager.GetActiveProfile());
+            Assert.AreEqual("[\"default\",7,{\"a\":1},null]", ReadConfigurationListJson());
+            AssertNoLeftoverFiles();
+        }
+
+        // An active profile value that is not a string names no profile, so "default" is active, as
+        // for the engine. It must not look like an unreadable file (the live reload would retry
+        // forever) and must not block a delete.
+        [TestMethod]
+        public void ActiveProfileValueThatIsNotAString_CountsAsDefault()
+        {
+            WriteSettingsJson("[\"default\",\"Work\"]", "7");
+            File.WriteAllText(Path.Combine(_directory, "Work.json"), "{}");
+
+            Assert.IsTrue(ProfileManager.TryGetActiveProfile(out string active));
+            Assert.AreEqual("default", active);
+            Assert.AreEqual("default", ProfileManager.GetActiveProfile());
+            Assert.AreEqual(ProfileManager.ProfileDeleteResult.Deleted, ProfileManager.DeleteProfileWithResult("Work"));
+            Assert.AreEqual("[\"default\"]", ReadConfigurationListJson());
+        }
+
+        private const string ListWithEntriesThatAreNotStrings = "[\"default\",7,{\"a\":1},null,\"Work\"]";
+
+        private void WriteSettingsJson(string configurationListJson, string activeValueJson) =>
+            File.WriteAllText(
+                Path.Combine(_directory, "settings.json"),
+                "{\"properties\":{\"activeConfiguration\":{\"value\":" + activeValueJson + "},\"keyboardConfigurations\":{\"value\":" + configurationListJson + "}},\"name\":\"Keyboard Manager\",\"version\":\"1.0\"}");
+
+        private string ReadConfigurationListJson() =>
+            System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(_directory, "settings.json")))!["properties"]!["keyboardConfigurations"]!["value"]!.ToJsonString();
+
         // Opens path for reading without delete sharing, as a native reader does, and closes it on
         // another thread after millisecondsHeld. Disposing waits for that.
         internal static IDisposable HoldOpenBriefly(string path, int millisecondsHeld)

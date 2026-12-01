@@ -153,7 +153,7 @@ namespace KeyboardManagerEditorUI.Settings
                 {
                     foreach (JsonNode? item in configs)
                     {
-                        string? name = item?.GetValue<string>();
+                        string? name = AsString(item);
                         if (!string.IsNullOrEmpty(name) && !names.Contains(name, StringComparer.OrdinalIgnoreCase))
                         {
                             names.Add(name);
@@ -329,7 +329,7 @@ namespace KeyboardManagerEditorUI.Settings
         {
             try
             {
-                string? active = ReadSettingsRoot()?["properties"]?["activeConfiguration"]?["value"]?.GetValue<string>();
+                string? active = AsString(ReadSettingsRoot()?["properties"]?["activeConfiguration"]?["value"]);
                 return string.IsNullOrEmpty(active) ? DefaultProfile : active;
             }
             catch (Exception ex)
@@ -349,7 +349,7 @@ namespace KeyboardManagerEditorUI.Settings
         {
             try
             {
-                string? active = ReadSettingsRoot()?["properties"]?["activeConfiguration"]?["value"]?.GetValue<string>();
+                string? active = AsString(ReadSettingsRoot()?["properties"]?["activeConfiguration"]?["value"]);
                 profile = string.IsNullOrEmpty(active) ? DefaultProfile : active;
                 return true;
             }
@@ -686,7 +686,7 @@ namespace KeyboardManagerEditorUI.Settings
                     // commit-time validation in SwitchActiveProfile. Basing the decision purely on the
                     // fresh value also avoids wrongly forcing "default" when an in-between switch moved the
                     // active profile to a different, still-valid one.
-                    string? currentActive = properties["activeConfiguration"]?["value"]?.GetValue<string>();
+                    string? currentActive = AsString(properties["activeConfiguration"]?["value"]);
                     bool activeIsDeleted = !string.IsNullOrEmpty(currentActive)
                         && currentActive.Equals(profile, StringComparison.OrdinalIgnoreCase);
                     if (activeIsDeleted)
@@ -874,7 +874,7 @@ namespace KeyboardManagerEditorUI.Settings
             {
                 foreach (JsonNode? item in configs)
                 {
-                    if (item?.GetValue<string>() is string name)
+                    if (AsString(item) is string name)
                     {
                         registered.Add(name);
                     }
@@ -954,6 +954,12 @@ namespace KeyboardManagerEditorUI.Settings
             }
         }
 
+        // The text of a settings.json value, or null when it is missing or not a string. A hand-edited
+        // or damaged file can hold a number, an object or an array where a profile name belongs; such
+        // a value names no profile (the engine skips it too) and must not make the whole read fail.
+        private static string? AsString(JsonNode? node) =>
+            node is JsonValue value && value.TryGetValue(out string? text) ? text : null;
+
         private static JsonObject EnsureObject(JsonObject parent, string key)
         {
             if (parent[key] is JsonObject existing)
@@ -980,7 +986,7 @@ namespace KeyboardManagerEditorUI.Settings
                 holder["value"] = array;
             }
 
-            if (!array.Any(n => string.Equals(n?.GetValue<string>(), profile, StringComparison.OrdinalIgnoreCase)))
+            if (!array.Any(n => string.Equals(AsString(n), profile, StringComparison.OrdinalIgnoreCase)))
             {
                 array.Add(profile);
             }
@@ -995,7 +1001,7 @@ namespace KeyboardManagerEditorUI.Settings
 
             for (int i = array.Count - 1; i >= 0; i--)
             {
-                if (string.Equals(array[i]?.GetValue<string>(), profile, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(AsString(array[i]), profile, StringComparison.OrdinalIgnoreCase))
                 {
                     array.RemoveAt(i);
                 }
