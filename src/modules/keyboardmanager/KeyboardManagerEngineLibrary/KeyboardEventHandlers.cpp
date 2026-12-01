@@ -2805,6 +2805,15 @@ namespace KeyboardEventHandlers
         // auto-repeat or a key-up follows what was decided at the first key-down of its press.
         SequencePressStep sequencePressStep = ResolveSequencePress(ii, data, state);
 
+        // If key has suppress flag, then suppress it. Also while remapping is suspended: these are
+        // Keyboard Manager's own events, and they are still sent then (the hook procedure answers a
+        // suppressed Num Lock key-down with them, and the auto-repeat of a Num Lock press that a
+        // sequence replaced is suppressed below while suspended, too).
+        if (data->lParam->dwExtraInfo == KeyboardManagerConstants::KEYBOARDMANAGER_SUPPRESS_FLAG)
+        {
+            return 1;
+        }
+
         if (remappingSuspended)
         {
             // Remapping is bypassed, so a key pressed now reaches the system. Remember that: when
@@ -2817,12 +2826,6 @@ namespace KeyboardEventHandlers
 
             // The rest of a press that a sequence replaced stays suppressed: the system never saw its key-down.
             return sequencePressStep == SequencePressStep::Suppress ? 1 : 0;
-        }
-
-        // If key has suppress flag, then suppress it
-        if (data->lParam->dwExtraInfo == KeyboardManagerConstants::KEYBOARDMANAGER_SUPPRESS_FLAG)
-        {
-            return 1;
         }
 
         // Auto-repeat or key-up of a press the key-sequence remap already decided on.

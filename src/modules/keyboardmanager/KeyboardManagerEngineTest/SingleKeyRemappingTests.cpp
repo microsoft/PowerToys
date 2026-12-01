@@ -12,6 +12,7 @@
 #include "TestHelpers.h"
 #include <common/interop/shared_constants.h>
 #include <keyboardmanager/common/Helpers.h>
+#include <keyboardmanager/common/KeyboardEventHandlers.h>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -3401,6 +3402,42 @@ namespace RemappingLogicTests
             Assert::IsTrue(testState.GetActivatedApp() == KeyboardManagerConstants::NoActivatedApp);
             Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_LSHIFT), ToText(DeliveredFrom(first)).c_str());
             Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_LCONTROL));
+        }
+
+        // Num Lock has a sequence remap and is held when remapping gets bypassed (a settings reload,
+        // or the editor window). Its auto-repeat is still suppressed, and for a suppressed Num Lock
+        // key-down the hook procedure sends Num Lock up and down, marked to be suppressed, to put the
+        // Num Lock state back. Those two events are Keyboard Manager's own and must be suppressed
+        // while remapping is bypassed too: they reached the app.
+        TEST_METHOD (SequenceRemap_NumLockHeldWhileRemappingIsSuspended_ItsStateResetEventsAreSuppressed)
+        {
+            constexpr WORD numLockScanCode = 0x45;
+            ReloadSequenceRemaps({ { VK_NUMLOCK, { 0x41, 0x42 } } });
+            AdvanceTime(100000);
+
+            SendKey(VK_NUMLOCK, false, numLockScanCode);
+            Assert::AreEqual((size_t)4, SequenceEvents());
+
+            remappingSuspended = true;
+            AdvanceTime(500);
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+            SendKey(VK_NUMLOCK, false, numLockScanCode);
+            Assert::IsTrue(DeliveredFrom(first).empty(), ToText(DeliveredFrom(first)).c_str());
+
+            // What KeyboardManager::HookProc does after it suppressed a Num Lock key-down
+            KeyboardEventHandlers::SetNumLockToPreviousState(mockedInputHandler);
+            Assert::IsTrue(DeliveredFrom(first).empty(), ToText(DeliveredFrom(first)).c_str());
+        }
+
+        // An event marked to be suppressed is suppressed while remapping is bypassed, as it is otherwise
+        TEST_METHOD (SuppressFlaggedEvent_WhileRemappingIsSuspended_IsSuppressed)
+        {
+            remappingSuspended = true;
+            std::vector<INPUT> inputs{
+                { .type = INPUT_KEYBOARD, .ki = { .wVk = VK_NUMLOCK, .dwExtraInfo = KeyboardManagerConstants::KEYBOARDMANAGER_SUPPRESS_FLAG } },
+            };
+            mockedInputHandler.SendVirtualInput(inputs);
+            Assert::AreEqual((size_t)0, mockedInputHandler.GetDeliveredEvents().size());
         }
     };
 }
