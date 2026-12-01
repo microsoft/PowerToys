@@ -652,6 +652,14 @@
   <data name="NewProfileNameBox.PlaceholderText" xml:space="preserve">
     <value>e.g., Mac keyboard</value>
   </data>
+  <data name="NewProfileNameError_NotAllowed" xml:space="preserve">
+    <value>This name can't be used. A profile name can't contain a period or any of \ / : * ? " &lt; &gt; |, and can't be a name that Windows or Keyboard Manager keeps for itself (such as CON, settings or deviceProfiles).</value>
+    <comment>{Locked="CON","settings","deviceProfiles"} Shown in the New profile dialog when the entered name is refused. CON, settings and deviceProfiles are examples of reserved names and must stay as they are.</comment>
+  </data>
+  <data name="NewProfileNameError_AlreadyExists_Format" xml:space="preserve">
+    <value>A profile named "{0}" already exists. Upper and lower case letters count as the same. Enter a different name.</value>
+    <comment>Shown in the New profile dialog. {0} is the profile name the user entered.</comment>
+  </data>
   <data name="CopyCurrentProfileCheckBox_Format" xml:space="preserve">
     <value>Start from a copy of "{0}" (turned-off remappings aren't copied)</value>
     <comment>{0} is the profile that will be copied: the one shown when this dialog opened.</comment>
@@ -709,6 +717,9 @@
   </data>
   <data name="AutoSwitchBtn_Text.Text" xml:space="preserve">
     <value>Auto-switch</value>
+  </data>
+  <data name="AutoSwitchBtn.AutomationProperties.Name" xml:space="preserve">
+    <value>Auto-switch: assign profiles to keyboards</value>
   </data>
   <data name="AutoSwitchDialog.Title" xml:space="preserve">
     <value>Per-keyboard auto-switch</value>

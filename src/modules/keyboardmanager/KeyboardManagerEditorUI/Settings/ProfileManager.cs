@@ -37,6 +37,20 @@ namespace KeyboardManagerEditorUI.Settings
             NotFullyRestored,
         }
 
+        /// <summary>What <see cref="CheckNewProfileName(string)"/> found.</summary>
+        public enum ProfileNameCheck
+        {
+            /// <summary>A profile can be created with this name.</summary>
+            Valid,
+
+            /// <summary>The name is empty, has a character a file name can't have or a period, or is
+            /// a name that Windows or Keyboard Manager reserves.</summary>
+            NotAllowed,
+
+            /// <summary>A profile with this name exists (letter case does not count).</summary>
+            AlreadyExists,
+        }
+
         internal const string DefaultProfile = "default";
 
         // Named event the KBM engine waits on; signaling it makes the engine reload its settings.
@@ -420,6 +434,31 @@ namespace KeyboardManagerEditorUI.Settings
         }
 
         /// <summary>
+        /// Tells whether <see cref="CreateProfile(string, string?)"/> would refuse
+        /// <paramref name="profile"/> because of the name itself, and why, so that the dialog can say
+        /// so while the user can still correct the name. Creates nothing, and a create can still
+        /// fail afterwards for another reason.
+        /// </summary>
+        public static ProfileNameCheck CheckNewProfileName(string profile)
+        {
+            if (!IsValidProfileName(profile))
+            {
+                return ProfileNameCheck.NotAllowed;
+            }
+
+            return ProfileExists(profile) ? ProfileNameCheck.AlreadyExists : ProfileNameCheck.Valid;
+        }
+
+        // Whether a profile with this id exists, for a create. "default" is the built-in profile: it
+        // always exists for the user, even without a file. Profile ids are file names, so ids
+        // differing only in case are the same profile, and a registered profile whose file is
+        // missing still counts as existing.
+        private static bool ProfileExists(string profile) =>
+            profile.Equals(DefaultProfile, StringComparison.OrdinalIgnoreCase) ||
+            File.Exists(ConfigPath(profile)) ||
+            GetProfiles().Any(p => p.Equals(profile, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>
         /// Creates a new profile config file (empty, or copied from the current active profile) and
         /// registers it in settings.json. Does not switch to it. Returns false on invalid name or if
         /// a profile with that name already exists.
@@ -452,10 +491,7 @@ namespace KeyboardManagerEditorUI.Settings
             bool created = false;
             try
             {
-                // Profile ids are file names, so ids differing only in case are the same profile. A
-                // registered profile whose file is missing still counts as existing.
-                if (File.Exists(target) ||
-                    GetProfiles().Any(p => p.Equals(profile, StringComparison.OrdinalIgnoreCase)))
+                if (ProfileExists(profile))
                 {
                     Logger.LogWarning($"ProfileManager.CreateProfile: '{profile}' already exists");
                     return false;

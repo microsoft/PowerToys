@@ -843,6 +843,45 @@ namespace KeyboardManagerEditorUI.UnitTests
             Assert.AreEqual("[\"default\"]", ReadConfigurationListJson());
         }
 
+        // The New profile dialog asks this before it closes, so that it can say what is wrong with
+        // the name. It must agree with what CreateProfile refuses.
+        [DataTestMethod]
+        [DataRow("")]
+        [DataRow("   ")]
+        [DataRow("v1.2")]
+        [DataRow("a/b")]
+        [DataRow("what?")]
+        [DataRow("settings")]
+        [DataRow("editorSettingsX")]
+        [DataRow("deviceProfiles")]
+        [DataRow("profileMetadata")]
+        [DataRow("COM1")]
+        public void CheckNewProfileName_RefusesNamesThatAreNotAllowed(string name)
+        {
+            Assert.AreEqual(ProfileManager.ProfileNameCheck.NotAllowed, ProfileManager.CheckNewProfileName(name));
+            Assert.IsFalse(ProfileManager.CreateProfile(name, copyFromActive: false));
+        }
+
+        [TestMethod]
+        public void CheckNewProfileName_ReportsAnExistingProfileInAnyLetterCase()
+        {
+            Assert.IsTrue(ProfileManager.CreateProfile("Work", copyFromActive: false));
+
+            Assert.AreEqual(ProfileManager.ProfileNameCheck.AlreadyExists, ProfileManager.CheckNewProfileName("Work"));
+            Assert.AreEqual(ProfileManager.ProfileNameCheck.AlreadyExists, ProfileManager.CheckNewProfileName("work"));
+            Assert.AreEqual(ProfileManager.ProfileNameCheck.AlreadyExists, ProfileManager.CheckNewProfileName("default"));
+            Assert.AreEqual(ProfileManager.ProfileNameCheck.AlreadyExists, ProfileManager.CheckNewProfileName("Default"));
+        }
+
+        [TestMethod]
+        public void CheckNewProfileName_AcceptsANewName_AndCreatesNothing()
+        {
+            Assert.AreEqual(ProfileManager.ProfileNameCheck.Valid, ProfileManager.CheckNewProfileName("Mac keyboard"));
+
+            Assert.IsFalse(File.Exists(Path.Combine(_directory, "Mac keyboard.json")));
+            Assert.IsTrue(ProfileManager.CreateProfile("Mac keyboard", copyFromActive: false));
+        }
+
         private const string ListWithEntriesThatAreNotStrings = "[\"default\",7,{\"a\":1},null,\"Work\"]";
 
         private void WriteSettingsJson(string configurationListJson, string activeValueJson) =>

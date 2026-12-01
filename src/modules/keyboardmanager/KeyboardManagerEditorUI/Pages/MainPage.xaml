@@ -180,6 +180,7 @@
                         -->
                         <Button
                             x:Name="AutoSwitchBtn"
+                            x:Uid="AutoSwitchBtn"
                             Height="32"
                             Click="AutoSwitchBtn_Click">
                             <TextBlock x:Uid="AutoSwitchBtn_Text" VerticalAlignment="Center" />
@@ -929,13 +930,26 @@
                     <TextBlock x:Name="BulkDeleteConfirmationText" TextWrapping="Wrap" />
                 </ContentDialog>
 
-                <!--  Dialog for creating a new profile  -->
+                <!--
+                    Dialog for creating a new profile. Create is enabled only while a name is entered,
+                    and a name that can't be used is reported here, with the dialog still open.
+                -->
                 <ContentDialog
                     x:Name="NewProfileDialog"
                     x:Uid="NewProfileDialog"
-                    DefaultButton="Primary">
+                    DefaultButton="Primary"
+                    IsPrimaryButtonEnabled="False"
+                    PrimaryButtonClick="NewProfileDialog_PrimaryButtonClick">
                     <StackPanel Spacing="12">
-                        <TextBox x:Name="NewProfileNameBox" x:Uid="NewProfileNameBox" />
+                        <TextBox
+                            x:Name="NewProfileNameBox"
+                            x:Uid="NewProfileNameBox"
+                            TextChanged="NewProfileNameBox_TextChanged" />
+                        <InfoBar
+                            x:Name="NewProfileNameError"
+                            IsClosable="False"
+                            IsOpen="False"
+                            Severity="Error" />
                         <CheckBox x:Name="CopyCurrentProfileCheckBox" />
                     </StackPanel>
                 </ContentDialog>

@@ -649,6 +649,8 @@ namespace KeyboardManagerEditorUI.Pages
             // profile the user saw.
             string copySource = _mappingService?.ConfigurationName ?? ProfileManager.GetActiveProfile();
             NewProfileNameBox.Text = string.Empty;
+            NewProfileNameError.IsOpen = false;
+            NewProfileDialog.IsPrimaryButtonEnabled = false;
             CopyCurrentProfileCheckBox.IsChecked = false;
             CopyCurrentProfileCheckBox.Content = string.Format(
                 CultureInfo.CurrentCulture,
@@ -680,6 +682,41 @@ namespace KeyboardManagerEditorUI.Pages
                     ResourceHelper.GetString("ProfileCreateFailed_Title"),
                     string.Format(CultureInfo.CurrentCulture, CompositeFormat.Parse(ResourceHelper.GetString("ProfileCreateFailed_Format")), name));
             }
+        }
+
+        // Create needs a name. A message about the previous name no longer applies once it is edited.
+        private void NewProfileNameBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            NewProfileDialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(NewProfileNameBox.Text);
+            NewProfileNameError.IsOpen = false;
+        }
+
+        // A name that can't be used keeps the dialog open, with the typed name still in the box and a
+        // message that says what is wrong, instead of closing it and reporting a failed create.
+        private void NewProfileDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
+        {
+            string name = NewProfileNameBox.Text.Trim();
+            string? message = ProfileManager.CheckNewProfileName(name) switch
+            {
+                ProfileManager.ProfileNameCheck.NotAllowed => ResourceHelper.GetString("NewProfileNameError_NotAllowed"),
+                ProfileManager.ProfileNameCheck.AlreadyExists => string.Format(
+                    CultureInfo.CurrentCulture,
+                    CompositeFormat.Parse(ResourceHelper.GetString("NewProfileNameError_AlreadyExists_Format")),
+                    name),
+                _ => null,
+            };
+            if (message == null)
+            {
+                return;
+            }
+
+            args.Cancel = true;
+
+            // Closed first, so that a second refusal in a row opens it again and is announced too.
+            NewProfileNameError.IsOpen = false;
+            NewProfileNameError.Message = message;
+            NewProfileNameError.IsOpen = true;
+            NewProfileNameBox.Focus(FocusState.Programmatic);
         }
 
         private async void DeleteProfileBtn_Click(object sender, RoutedEventArgs e)
