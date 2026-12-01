@@ -3355,5 +3355,52 @@ namespace RemappingLogicTests
             AssertDeliveredFrom(first, { { 0x41, false }, { 0x41, true } });
             Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_CAPITAL));
         }
+
+        // An app-specific shortcut remap with AltGr (Right Alt, which comes with Left Ctrl) is invoked:
+        // Left Ctrl+Right Alt+Q -> Left Shift+V. A key sequence leaves such a remap invoked (its
+        // modifiers are not put back while AltGr is held), so the app it belongs to must stay on
+        // record too: the release of the shortcut is looked up in the tables of that app, also when
+        // another window has the focus by then. Forgetting the app left the remap invoked and its
+        // Left Shift down.
+        TEST_METHOD (SequenceRemap_WhileAppSpecificAltGrShortcutRemapIsActive_KeepsTheActivatedApp)
+        {
+            const std::wstring app = L"testprocess1.exe";
+            Shortcut src;
+            src.SetKey(VK_LCONTROL);
+            src.SetKey(VK_RMENU);
+            src.SetKey(0x51);
+            Shortcut dest;
+            dest.SetKey(VK_LSHIFT);
+            dest.SetKey(0x56);
+            testState.AddAppSpecificShortcut(app, src, dest);
+            mockedInputHandler.SetForegroundProcess(app);
+            ReloadSequenceRemaps({ { VK_F1, { 0x41, 0x42 } } });
+
+            // AltGr: Left Ctrl down, then Right Alt down
+            SendKey(VK_LCONTROL, false);
+            SendKey(VK_RMENU, false);
+            SendKey(0x51, false);
+            SendKey(0x51, true);
+            Assert::IsTrue(testState.appSpecificShortcutReMap[app][src].isShortcutInvoked);
+            Assert::IsTrue(testState.GetActivatedApp() == app);
+            Assert::AreEqual(true, mockedInputHandler.GetVirtualKeyState(VK_LSHIFT));
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+
+            SendKey(VK_F1, false);
+            SendKey(VK_F1, true);
+            Assert::IsTrue(DeliveredFrom(first, { 0x41, 0x42 }) == KeyTrace{ { 0x41, false }, { 0x41, true }, { 0x42, false }, { 0x42, true } }, ToText(DeliveredFrom(first)).c_str());
+            Assert::IsTrue(testState.appSpecificShortcutReMap[app][src].isShortcutInvoked);
+            Assert::IsTrue(testState.GetActivatedApp() == app);
+
+            // Another window gets the focus before the keys are released: the remap still ends.
+            // (Right Alt is released in any case, which also ends the AltGr handling for the next test.)
+            mockedInputHandler.SetForegroundProcess(L"testprocess2.exe");
+            SendKey(VK_RMENU, true);
+            SendKey(VK_LCONTROL, true);
+            Assert::IsFalse(testState.appSpecificShortcutReMap[app][src].isShortcutInvoked);
+            Assert::IsTrue(testState.GetActivatedApp() == KeyboardManagerConstants::NoActivatedApp);
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_LSHIFT), ToText(DeliveredFrom(first)).c_str());
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_LCONTROL));
+        }
     };
 }

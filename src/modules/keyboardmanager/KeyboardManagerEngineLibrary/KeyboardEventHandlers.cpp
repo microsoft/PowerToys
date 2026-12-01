@@ -862,6 +862,10 @@ namespace KeyboardEventHandlers
             // so the reset applies to exactly the invocations that the events put back. Nothing is
             // changed after the send: hook calls nested in it may start a new invocation, and that
             // one must stay.
+            // While AltGr is held the remap stays invoked (its modifiers were not put back), and so
+            // does the app it belongs to: the release of the shortcut is looked up in the tables of
+            // the activated app, and with that forgotten it would be looked up by the window that has
+            // the focus then, which may be another one.
             for (const RevertedShortcutRemap& reverted : revertedShortcutRemaps)
             {
                 if (!isAltRightKeyInvoked)
@@ -869,12 +873,12 @@ namespace KeyboardEventHandlers
                     reverted.remap->isShortcutInvoked = false;
                     reverted.remap->modifierKeysInvoked.Reset();
                     reverted.remap->isOriginalActionKeyPressed = false;
-                }
 
-                // If app specific shortcut has finished invoking, reset the target application
-                if (reverted.appSpecific)
-                {
-                    state.SetActivatedApp(KeyboardManagerConstants::NoActivatedApp);
+                    // If app specific shortcut has finished invoking, reset the target application
+                    if (reverted.appSpecific)
+                    {
+                        state.SetActivatedApp(KeyboardManagerConstants::NoActivatedApp);
+                    }
                 }
             }
         }
@@ -914,7 +918,8 @@ namespace KeyboardEventHandlers
                         reverted.remap->isOriginalActionKeyPressed = reverted.isOriginalActionKeyPressed;
                     }
 
-                    appRestored = appRestored || reverted.appSpecific;
+                    // The activated app was only reset above when AltGr was not held
+                    appRestored = appRestored || (reverted.appSpecific && !isAltRightKeyInvoked);
                 }
 
                 if (appRestored && state.GetActivatedApp() == KeyboardManagerConstants::NoActivatedApp)
