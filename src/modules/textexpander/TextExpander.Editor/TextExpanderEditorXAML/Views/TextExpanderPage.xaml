@@ -1045,10 +1045,8 @@
                                 Opened="PromptFlyout_Opened"
                                 Placement="BottomEdgeAlignedLeft"
                                 ShouldConstrainToRootBounds="True">
-                                <!--  The page sizes and places the content against the token (TextExpanderPromptPlacement).  -->
                                 <Flyout.FlyoutPresenterStyle>
                                     <Style TargetType="FlyoutPresenter">
-                                        <Setter Property="MaxWidth" Value="Infinity" />
                                         <Setter Property="Padding" Value="0" />
                                         <Setter Property="Background" Value="{ThemeResource TeachingTipBackgroundBrush}" />
                                     </Style>
@@ -1060,6 +1058,7 @@
                                     VerticalScrollBarVisibility="Auto">
                                     <StackPanel
                                         x:Name="PromptFlyoutContent"
+                                        Width="320"
                                         Padding="12"
                                         PreviewKeyDown="PromptFlyoutContent_PreviewKeyDown">
                                         <TextBlock
@@ -1086,116 +1085,7 @@
                                             x:Uid="TextExpander_PromptFlyout_Required"
                                             Margin="0,4,0,0"
                                             AutomationProperties.AutomationId="Toggle_TextExpander_PromptRequired"
-                                            IsOn="True"
-                                            Toggled="PromptRequired_Toggled" />
-                                        <!--
-                                            The window the snippet asks in, drawn at its own width and scaled down: the question over an
-                                            empty box, with OK off while a required answer is blank. Only to look at, so it takes no input
-                                            or focus. A ScrollViewer, unlike a panel, has an automation peer to carry the preview's name.
-                                        -->
-                                        <ScrollViewer
-                                            x:Name="PromptPreview"
-                                            x:Uid="TextExpander_PromptFlyout_Preview"
-                                            Margin="0,8,0,0"
-                                            IsHitTestVisible="False"
-                                            VerticalScrollBarVisibility="Disabled">
-                                            <Border
-                                                Padding="10"
-                                                Background="{ThemeResource PromptPreviewBackdropBrush}"
-                                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="{StaticResource ControlCornerRadius}">
-                                                <!--  The mockup's size, however wide the flyout.  -->
-                                                <Viewbox MaxWidth="288">
-                                                    <Grid
-                                                        Width="420"
-                                                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-                                                        BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
-                                                        BorderThickness="1"
-                                                        CornerRadius="{StaticResource OverlayCornerRadius}">
-                                                        <Grid.RowDefinitions>
-                                                            <RowDefinition Height="Auto" />
-                                                            <RowDefinition Height="Auto" />
-                                                            <RowDefinition Height="Auto" />
-                                                        </Grid.RowDefinitions>
-                                                        <Border
-                                                            Grid.RowSpan="2"
-                                                            Background="{ThemeResource LayerFillColorAltBrush}"
-                                                            CornerRadius="7,7,0,0" />
-                                                        <Grid
-                                                            Height="32"
-                                                            Padding="16,0,0,0"
-                                                            ColumnSpacing="12">
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="Auto" />
-                                                                <ColumnDefinition Width="*" />
-                                                                <ColumnDefinition Width="46" />
-                                                            </Grid.ColumnDefinitions>
-                                                            <Image
-                                                                x:Name="PromptPreviewIcon"
-                                                                Width="16"
-                                                                Height="16"
-                                                                AutomationProperties.AccessibilityView="Raw" />
-                                                            <TextBlock
-                                                                x:Uid="TextExpander_PromptFlyout_PreviewTitle"
-                                                                Grid.Column="1"
-                                                                VerticalAlignment="Center"
-                                                                Style="{ThemeResource CaptionTextBlockStyle}" />
-                                                            <FontIcon
-                                                                Grid.Column="2"
-                                                                AutomationProperties.AccessibilityView="Raw"
-                                                                FontSize="10"
-                                                                Glyph="&#xE8BB;" />
-                                                        </Grid>
-                                                        <StackPanel
-                                                            Grid.Row="1"
-                                                            Margin="24,12,24,24"
-                                                            Spacing="8">
-                                                            <Grid>
-                                                                <TextBlock x:Name="PromptPreviewLabel" TextWrapping="Wrap" />
-                                                                <TextBlock
-                                                                    x:Name="PromptPreviewPlaceholder"
-                                                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                                                    Text="{x:Bind PromptQuestionBox.PlaceholderText}"
-                                                                    TextWrapping="Wrap" />
-                                                            </Grid>
-                                                            <!--  The answer box, focused, as the window opens.  -->
-                                                            <Border
-                                                                Height="32"
-                                                                Background="{ThemeResource TextControlBackgroundFocused}"
-                                                                BorderBrush="{ThemeResource TextControlBorderBrushFocused}"
-                                                                BorderThickness="{ThemeResource TextControlBorderThemeThicknessFocused}"
-                                                                CornerRadius="{StaticResource ControlCornerRadius}" />
-                                                        </StackPanel>
-                                                        <Grid
-                                                            Grid.Row="2"
-                                                            Padding="24"
-                                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                                            BorderThickness="0,1,0,0"
-                                                            ColumnSpacing="8">
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="*" />
-                                                                <ColumnDefinition Width="*" />
-                                                            </Grid.ColumnDefinitions>
-                                                            <Button
-                                                                x:Name="PromptPreviewOk"
-                                                                x:Uid="TextExpander_PromptFlyout_PreviewOk"
-                                                                HorizontalAlignment="Stretch"
-                                                                AutomationProperties.AccessibilityView="Raw"
-                                                                IsEnabled="False"
-                                                                IsTabStop="False"
-                                                                Style="{StaticResource AccentButtonStyle}" />
-                                                            <Button
-                                                                x:Uid="TextExpander_PromptFlyout_PreviewCancel"
-                                                                Grid.Column="1"
-                                                                HorizontalAlignment="Stretch"
-                                                                AutomationProperties.AccessibilityView="Raw"
-                                                                IsTabStop="False" />
-                                                        </Grid>
-                                                    </Grid>
-                                                </Viewbox>
-                                            </Border>
-                                        </ScrollViewer>
+                                            IsOn="True" />
                                         <Grid Margin="0,12,0,0" ColumnSpacing="8">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />

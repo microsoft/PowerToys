@@ -29,6 +29,7 @@ internal static class EngineText
 
     private static Func<string, string>? CreateLoader()
     {
+        PowerToysLanguage.Apply();
         try
         {
             return new ResourceLoader("PowerToys.TextExpander.pri").GetString;

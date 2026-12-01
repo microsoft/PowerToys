@@ -49,6 +49,12 @@ internal sealed class InsertionGuard : IDisposable
     /// <summary>The most key events held: reaching it ends the guard.</summary>
     internal const int MaxHeld = 256;
 
+    /// <summary>The most drain rounds <see cref="AwaitEnd"/> runs before ending the guard so continuous input cannot keep it draining.</summary>
+    internal const int MaxDrainRounds = 8;
+
+    // Covers the largest drain batch (up to 8 restored modifiers + MaxHeld keys + marker).
+    private const int MaxReplayLookahead = MaxHeld + 16;
+
     /// <summary>The flag on injected input, <c>LLKHF_INJECTED</c>.</summary>
     private const uint Injected = 0x10;
 
@@ -494,45 +500,69 @@ internal sealed class InsertionGuard : IDisposable
     public (bool Completed, long InputGeneration) AwaitEnd(bool markerSent, Native.INPUT[] pressAgain, bool matchReturnedKeys = true)
     {
         int awaited = 2;
-        while (markerSent)
+        int rounds = 0;
+        long drainDeadline = Clock() + HoldCapMs;
+        ReplayBatch? activeReplay = null;
+        Native.INPUT[]? activeBatch = null;
+        try
         {
-            Native.INPUT[] batch;
-            ReplayBatch replay;
-            IntPtr target;
-            lock (_lock)
+            while (markerSent)
             {
-                if (!Wait(MarkerWaitMs, () => _over || _markers >= awaited))
+                Native.INPUT[] batch;
+                IntPtr target;
+                lock (_lock)
                 {
-                    break;
+                    if (!Wait(MarkerWaitMs, () => _over || _markers >= awaited))
+                    {
+                        break;
+                    }
+
+                    // The drain marker arrived (or the guard ended): the hook has observed the previous batch.
+                    if (activeReplay is not null)
+                    {
+                        EndResendLocked(activeReplay);
+                        activeReplay = null;
+                    }
+
+                    if (activeBatch is not null)
+                    {
+                        Array.Clear(activeBatch);
+                        activeBatch = null;
+                    }
+
+                    if (_over)
+                    {
+                        return (false, 0);
+                    }
+
+                    if (_held.Count == 0 && pressAgain.Length == 0)
+                    {
+                        long generation = _inputGeneration();
+                        DiscardLocked(EndLocked());
+                        return (true, generation);
+                    }
+
+                    if (rounds >= MaxDrainRounds || (rounds > 0 && Clock() >= drainDeadline))
+                    {
+                        break;
+                    }
+
+                    rounds++;
+
+                    // Kept, so the hook knows them coming back: zeroed once the next round or the end replaces them.
+                    _matchReturnedKeys = matchReturnedKeys;
+                    _mode = Mode.Draining;
+                    DiscardLocked(_expected);
+                    _expected = _held;
+                    _held = [];
+                    _next = 0;
+                    batch = [.. pressAgain, .. _expected.Select(ToInput), Marker(_id)];
+                    activeReplay = BeginResendLocked(batch, _expected);
+                    activeBatch = batch;
+                    target = _target;
+                    awaited = _markers + 1;
                 }
 
-                if (_over)
-                {
-                    return (false, 0);
-                }
-
-                if (_held.Count == 0 && pressAgain.Length == 0)
-                {
-                    long generation = _inputGeneration();
-                    DiscardLocked(EndLocked());
-                    return (true, generation);
-                }
-
-                // Kept, so the hook knows them coming back: zeroed once the next round or the end replaces them.
-                _matchReturnedKeys = matchReturnedKeys;
-                _mode = Mode.Draining;
-                DiscardLocked(_expected);
-                _expected = _held;
-                _held = [];
-                _next = 0;
-                batch = [.. pressAgain, .. _expected.Select(ToInput), Marker(_id)];
-                replay = BeginResendLocked(batch, _expected);
-                target = _target;
-                awaited = _markers + 1;
-            }
-
-            try
-            {
                 if (!TargetInFront(target))
                 {
                     Drop();
@@ -540,14 +570,26 @@ internal sealed class InsertionGuard : IDisposable
                 }
 
                 markerSent = Resend(batch) == (uint)batch.Length;
+                if (!markerSent)
+                {
+                    // Short send or failure: no tail marker was queued for this batch.
+                    break;
+                }
+
+                pressAgain = [];
             }
-            finally
+        }
+        finally
+        {
+            if (activeReplay is not null)
             {
-                EndResend(replay);
-                Array.Clear(batch);
+                EndResend(activeReplay);
             }
 
-            pressAgain = [];
+            if (activeBatch is not null)
+            {
+                Array.Clear(activeBatch);
+            }
         }
 
         Abandon();
@@ -654,9 +696,9 @@ internal sealed class InsertionGuard : IDisposable
             {
                 foreach (ReplayBatch replay in _replays)
                 {
-                    // An earlier hook can consume one of the expired batch's events. Recognize the remainder
+                    // An earlier hook can consume one of the batch's events. Recognize the remainder
                     // instead of holding it again, with a bounded search on the hook thread.
-                    int end = Math.Min(replay.Keys.Length, replay.Next + (replay.FromExpiry ? MaxHeld : 1));
+                    int end = Math.Min(replay.Keys.Length, replay.Next + MaxReplayLookahead);
                     int index = replay.Next;
                     while (index < end && !SameInput(replay.Keys[index], key))
                     {
@@ -781,6 +823,24 @@ internal sealed class InsertionGuard : IDisposable
                 {
                     _next++;
                     passes = true;
+                }
+                else if (replayed)
+                {
+                    int index = _next + 1;
+                    while (index < _expected.Count && !SameKey(_expected[index], key))
+                    {
+                        index++;
+                    }
+
+                    if (index < _expected.Count)
+                    {
+                        _next = index + 1;
+                        passes = true;
+                    }
+                    else if (remapped)
+                    {
+                        passes = true;
+                    }
                 }
                 else if (remapped)
                 {
@@ -1463,7 +1523,7 @@ internal sealed class InsertionGuard : IDisposable
         }
 
         _replays.Add(replay);
-        _resending++;
+        Volatile.Write(ref _resending, _resending + 1);
         return replay;
     }
 
@@ -1471,11 +1531,16 @@ internal sealed class InsertionGuard : IDisposable
     {
         lock (_lock)
         {
-            _replays.Remove(replay);
-            _resending--;
-            QueueDiscardedReleasesLocked();
-            Monitor.PulseAll(_lock);
+            EndResendLocked(replay);
         }
+    }
+
+    private void EndResendLocked(ReplayBatch replay)
+    {
+        _replays.Remove(replay);
+        Volatile.Write(ref _resending, _resending - 1);
+        QueueDiscardedReleasesLocked();
+        Monitor.PulseAll(_lock);
     }
 
     private uint ResendWhileAlive(Native.INPUT[] keys, List<Native.KBDLLHOOKSTRUCT> source, ExpiryReplay? expiry)

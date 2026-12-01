@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
@@ -41,6 +42,39 @@ public sealed partial class EngineTextTests
 
         CollectionAssert.AreEquivalent(resources.Keys.ToArray(), calls.Select(call => call.Groups["key"].Value).Distinct().ToArray(), "Every resource is used.");
         Assert.AreEqual("fallback", EngineText.Get("No_Such_String", "fallback"), "A missing resource falls back to the English.");
+    }
+
+    [TestMethod]
+    public void PowerToysLanguageReadsOverrideAndComputesRtlWithoutMutatingCurrentCulture()
+    {
+        using ScratchDirectory scratch = ScratchDirectory.Create();
+        string missing = Path.Combine(scratch.Path, "missing.json");
+        Assert.IsNull(PowerToysLanguage.LoadLanguage(missing));
+
+        string languageFile = Path.Combine(scratch.Path, "language.json");
+        File.WriteAllText(languageFile, """{"language": "  ar-SA  "}""");
+        Assert.AreEqual("ar-SA", PowerToysLanguage.LoadLanguage(languageFile));
+
+        File.WriteAllText(languageFile, """{"language": ""}""");
+        Assert.IsNull(PowerToysLanguage.LoadLanguage(languageFile));
+
+        File.WriteAllText(languageFile, """{"language": 42}""");
+        Assert.IsNull(PowerToysLanguage.LoadLanguage(languageFile));
+
+        File.WriteAllText(languageFile, "{broken");
+        Assert.IsNull(PowerToysLanguage.LoadLanguage(languageFile));
+
+        CultureInfo english = CultureInfo.GetCultureInfo("en-US");
+        CultureInfo arabic = CultureInfo.GetCultureInfo("ar-SA");
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+
+        Assert.IsTrue(PowerToysLanguage.IsRightToLeft("ar-SA", english));
+        Assert.IsTrue(PowerToysLanguage.IsRightToLeft("he-IL", english));
+        Assert.IsFalse(PowerToysLanguage.IsRightToLeft("en-US", arabic));
+        Assert.IsTrue(PowerToysLanguage.IsRightToLeft(null, arabic));
+        Assert.IsFalse(PowerToysLanguage.IsRightToLeft(null, english));
+        Assert.IsTrue(PowerToysLanguage.IsRightToLeft("invalid culture!", arabic));
+        Assert.AreEqual(originalCulture, CultureInfo.CurrentCulture);
     }
 
     [GeneratedRegex("""EngineText\.Get\(\s*"(?<key>[^"]+)",\s*"(?<english>(?:[^"\\]|\\.)*)"\)""")]

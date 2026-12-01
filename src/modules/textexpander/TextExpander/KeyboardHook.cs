@@ -58,6 +58,7 @@ internal sealed class KeyboardHook : IDisposable
     private char[] _buffer = new char[MinimumBufferCapacity];
     private int _count;
     private (IntPtr Window, IntPtr Focus) _bufferTarget;
+    private bool _focusIsEditClass;
 
     // The last key typed nothing yet: a dead key, whose accent the app keeps for the next key. Guarded by _bufferLock.
     private bool _afterDeadKey;
@@ -132,6 +133,15 @@ internal sealed class KeyboardHook : IDisposable
 
     /// <summary>Gets what the check of the window in front says about a key typed there. Tests pass their own.</summary>
     internal Func<ForegroundCapture>? CaptureForeground { get; init; }
+
+    /// <summary>Gets the foreground window reader used by <see cref="ForegroundChanged"/> and authorization refreshes. Tests pass their own.</summary>
+    internal Func<IntPtr> GetForeground { get; init; } = Native.GetForegroundWindow;
+
+    /// <summary>Gets the optional process-id resolver override used by authorization refreshes in tests.</summary>
+    internal Func<IntPtr, uint>? ProcessIdFor { get; init; }
+
+    /// <summary>Gets the optional target-authorization predicate override used in tests.</summary>
+    internal Func<IntPtr, uint, bool>? CanDriveWindow { get; init; }
 
     /// <summary>Gets whether a standard password box has the focus, where keys don't count. Tests pass their own.</summary>
     internal Func<bool>? InPasswordBox { get; init; }
@@ -468,15 +478,16 @@ internal sealed class KeyboardHook : IDisposable
 
     private bool HandleKeyLocked(Native.KBDLLHOOKSTRUCT data)
     {
+        bool isModifier = IsModifierKey(data.VkCode);
         IntPtr window = Native.GetForegroundWindow();
         uint processId = 0;
         uint thread = window == IntPtr.Zero ? 0 : Native.GetWindowThreadProcessId(window, out processId);
         ForegroundCapture capture = CaptureForeground?.Invoke()
-            ?? (thread == 0 || processId == 0 ? ForegroundCapture.Refused : CaptureForWindow(window, processId));
+            ?? (thread == 0 || processId == 0 ? ForegroundCapture.Refused : CaptureForWindow(window, processId, isModifier));
         if (capture == ForegroundCapture.Refused)
         {
             ResetBuffer();
-            ClearUndo();
+            ClearOrDiscardUndo(isModifier);
             return false;
         }
 
@@ -484,29 +495,51 @@ internal sealed class KeyboardHook : IDisposable
         if (_bufferTarget != (window, focus))
         {
             _bufferTarget = (window, focus);
+            _focusIsEditClass = IsEditClassWindow(focus);
             ResetBuffer();
-            ClearUndo();
+            ClearOrDiscardUndo(isModifier);
         }
 
-        if (InPasswordBox?.Invoke() ?? IsFocusedPasswordEdit(focus))
+        if (InPasswordBox?.Invoke() ?? (_focusIsEditClass && (Native.GetWindowLongW(focus, Native.GWL_STYLE) & Native.ES_PASSWORD) != 0))
         {
             ResetBuffer();
-            ClearUndo();
+            ClearOrDiscardUndo(isModifier);
             return false;
         }
+
+        // Read the 8 left/right modifier keys once into a stack keyboard state and derive all modifier flags from it.
+        Span<byte> keyboardState = stackalloc byte[256];
+        keyboardState.Clear();
+        bool shift = ReadModifierState(keyboardState, Native.VK_SHIFT, Native.VK_LSHIFT, Native.VK_RSHIFT);
+        bool ctrl = ReadModifierState(keyboardState, Native.VK_CONTROL, Native.VK_LCONTROL, Native.VK_RCONTROL);
+        bool alt = ReadModifierState(keyboardState, Native.VK_MENU, Native.VK_LMENU, Native.VK_RMENU);
+        bool win = ReadModifierState(keyboardState, 0, Native.VK_LWIN, Native.VK_RWIN);
 
         return ProcessKeyLocked(
             data.VkCode,
             data.ScanCode,
-            ctrl: IsDown(Native.VK_CONTROL),
-            alt: IsDown(Native.VK_MENU),
-            shift: IsDown(Native.VK_SHIFT),
-            win: IsDown(Native.VK_LWIN) || IsDown(Native.VK_RWIN),
+            ctrl,
+            alt,
+            shift,
+            win,
             mayExpand: capture == ForegroundCapture.Authorized,
             key: data,
-            window,
-            focus,
-            thread);
+            targetWindow: window,
+            focusedWindow: focus,
+            thread: thread,
+            keyboardState: keyboardState);
+    }
+
+    private void ClearOrDiscardUndo(bool isModifier)
+    {
+        if (isModifier)
+        {
+            DiscardUndo();
+        }
+        else
+        {
+            ClearUndo();
+        }
     }
 
     /// <summary>
@@ -522,7 +555,7 @@ internal sealed class KeyboardHook : IDisposable
         }
     }
 
-    private bool ProcessKeyLocked(uint vk, uint scanCode, bool ctrl, bool alt, bool shift, bool win, bool mayExpand, Native.KBDLLHOOKSTRUCT? key, IntPtr targetWindow = default, IntPtr focusedWindow = default, uint thread = 0)
+    private bool ProcessKeyLocked(uint vk, uint scanCode, bool ctrl, bool alt, bool shift, bool win, bool mayExpand, Native.KBDLLHOOKSTRUCT? key, IntPtr targetWindow = default, IntPtr focusedWindow = default, uint thread = 0, scoped Span<byte> keyboardState = default)
     {
         if (vk == Native.VK_BACK)
         {
@@ -618,7 +651,7 @@ internal sealed class KeyboardHook : IDisposable
         }
 
         Span<char> typed = stackalloc char[8];
-        int written = Decode is { } decode ? decode(vk, scanCode, typed) : DecodeWithLayout(vk, scanCode, typed, thread);
+        int written = Decode is { } decode ? decode(vk, scanCode, typed) : DecodeWithLayout(vk, scanCode, typed, thread, keyboardState);
         if (written < 0)
         {
             _afterDeadKey = true;
@@ -760,7 +793,7 @@ internal sealed class KeyboardHook : IDisposable
     /// miss. <c>stackalloc</c> costs a pointer bump and is zeroed by the runtime.
     /// </para>
     /// </summary>
-    private static unsafe int DecodeWithLayout(uint vk, uint scanCode, Span<char> typed, uint thread)
+    private static unsafe int DecodeWithLayout(uint vk, uint scanCode, Span<char> typed, uint thread, scoped Span<byte> keyboardState)
     {
         // Unicode-injected input (touch keyboard, emoji picker, remote desktop, automation)
         // carries the character in scanCode rather than a real virtual key, and ToUnicodeEx
@@ -779,15 +812,16 @@ internal sealed class KeyboardHook : IDisposable
 
         IntPtr layout = Native.GetKeyboardLayout(thread);
 
-        Span<byte> state = stackalloc byte[256];
-        state.Clear();
-        SetKeyState(state, Native.VK_SHIFT, Native.VK_LSHIFT, Native.VK_RSHIFT);
-        SetKeyState(state, Native.VK_CONTROL, Native.VK_LCONTROL, Native.VK_RCONTROL);
-        SetKeyState(state, Native.VK_MENU, Native.VK_LMENU, Native.VK_RMENU);
-        if ((Native.GetKeyState(Native.VK_CAPITAL) & 1) != 0)
+        scoped Span<byte> state = keyboardState.Length >= 256 ? keyboardState : stackalloc byte[256];
+        if (keyboardState.Length < 256)
         {
-            state[Native.VK_CAPITAL] = 0x01;
+            state.Clear();
+            _ = ReadModifierState(state, Native.VK_SHIFT, Native.VK_LSHIFT, Native.VK_RSHIFT);
+            _ = ReadModifierState(state, Native.VK_CONTROL, Native.VK_LCONTROL, Native.VK_RCONTROL);
+            _ = ReadModifierState(state, Native.VK_MENU, Native.VK_LMENU, Native.VK_RMENU);
         }
+
+        state[Native.VK_CAPITAL] = (byte)((Native.GetKeyState(Native.VK_CAPITAL) & 1) != 0 ? 0x01 : 0x00);
 
         int written;
         fixed (byte* statePtr = state)
@@ -817,27 +851,32 @@ internal sealed class KeyboardHook : IDisposable
         return count;
     }
 
-    private static void SetKeyState(Span<byte> state, int generic, int left, int right)
+    private static bool ReadModifierState(Span<byte> state, int generic, int left, int right)
     {
-        if (IsDown(generic))
-        {
-            state[generic] = 0x80;
-        }
-
-        if (IsDown(left))
+        bool leftDown = IsDown(left);
+        bool rightDown = IsDown(right);
+        if (leftDown)
         {
             state[left] = 0x80;
         }
 
-        if (IsDown(right))
+        if (rightDown)
         {
             state[right] = 0x80;
         }
+
+        bool any = leftDown || rightDown;
+        if (any && generic != 0)
+        {
+            state[generic] = 0x80;
+        }
+
+        return any;
     }
 
     private static bool IsDown(int vk) => (Native.GetAsyncKeyState(vk) & 0x8000) != 0;
 
-    private static unsafe bool IsFocusedPasswordEdit(IntPtr focus)
+    private static unsafe bool IsEditClassWindow(IntPtr focus)
     {
         if (focus == IntPtr.Zero)
         {
@@ -851,22 +890,19 @@ internal sealed class KeyboardHook : IDisposable
             length = Native.GetClassNameW(focus, classNamePointer, className.Length);
         }
 
-        if (length <= 0)
-        {
-            return false;
-        }
-
-        return IsPasswordEditControl(className[..length], Native.GetWindowLongW(focus, Native.GWL_STYLE));
+        return length > 0 && IsEditControlClass(className[..length]);
     }
 
-    internal static bool IsPasswordEditControl(ReadOnlySpan<char> className, int style)
-        => (style & Native.ES_PASSWORD) != 0
-            && (className.Equals("Edit", StringComparison.OrdinalIgnoreCase)
-                || className.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase)
+    internal static bool IsEditControlClass(ReadOnlySpan<char> className)
+        => className.Equals("Edit", StringComparison.OrdinalIgnoreCase)
+            || className.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase)
 
-                // WinForms TextBox and MaskedTextBox: "WindowsForms10.EDIT.app.0.<hash>". The class
-                // name and style are enough; the hook never sends messages to another process.
-                || className.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase));
+            // WinForms TextBox and MaskedTextBox: "WindowsForms10.EDIT.app.0.<hash>". The class
+            // name and style are enough; the hook never sends messages to another process.
+            || className.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsPasswordEditControl(ReadOnlySpan<char> className, int style)
+        => (style & Native.ES_PASSWORD) != 0 && IsEditControlClass(className);
 
     /// <summary>Ctrl+Z on its own. Ctrl+Shift+Z is redo in many apps, and Ctrl+Alt is AltGr.</summary>
     internal static bool IsUndoChord(uint vk, bool ctrl, bool alt, bool shift, bool win)
@@ -935,15 +971,20 @@ internal sealed class KeyboardHook : IDisposable
 
     internal void ForegroundChanged(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
     {
-        ResetBuffer();
+        lock (_bufferLock)
+        {
+            _bufferTarget = default;
+            _focusIsEditClass = false;
+            ClearBufferLocked();
+        }
+
         Guard.ForegroundChanged(hwnd);
 
         // Ends undo without moving the input generation: a foreground change moves no caret by itself,
         // queued work checks its window before typing, and focus coming back after a prompt must not
         // cancel the expansion that asked.
         DiscardUndo();
-        Volatile.Write(ref _requestedAuthorizationWindow, IntPtr.Zero);
-        RefreshTargetAuthorization(Native.GetForegroundWindow(), asynchronous: true);
+        RefreshTargetAuthorization(GetForeground(), asynchronous: true);
     }
 
     /// <summary>
@@ -953,14 +994,14 @@ internal sealed class KeyboardHook : IDisposable
     /// raises it while GetForegroundWindow still reports the window it is leaving. Either way, the one actually in front is
     /// checked, off this path and once, and its keys are kept meanwhile: the first one may start a trigger.
     /// </summary>
-    internal ForegroundCapture CaptureForWindow(IntPtr foreground, uint foregroundProcessId)
+    internal ForegroundCapture CaptureForWindow(IntPtr foreground, uint foregroundProcessId, bool isModifier = false)
     {
         TargetAuthorization authorization = Volatile.Read(ref _targetAuthorization);
         if (NeedsAuthorization(foreground, authorization, Volatile.Read(ref _requestedAuthorizationWindow)))
         {
             // Whatever was typed before went into another window.
             ResetBuffer();
-            ClearUndo();
+            ClearOrDiscardUndo(isModifier);
             Volatile.Write(ref _requestedAuthorizationWindow, foreground);
             RequestAuthorization(foreground);
         }
@@ -975,23 +1016,40 @@ internal sealed class KeyboardHook : IDisposable
         Func<IntPtr, uint, bool>? canDriveWindow = null,
         Func<IntPtr>? getForegroundWindow = null)
     {
-        processIdFor ??= static window => Native.GetWindowThreadProcessId(window, out uint processId) == 0 ? 0 : processId;
-        canDriveWindow ??= static (window, processId) => InputTarget.CanDrive(window) && !InputTarget.IsPowerToysSettings(processId);
-        getForegroundWindow ??= Native.GetForegroundWindow;
-
-        var pending = new TargetAuthorization(IntPtr.Zero, 0, false);
-        Volatile.Write(ref _targetAuthorization, pending);
+        processIdFor ??= ProcessIdFor ?? (static window => Native.GetWindowThreadProcessId(window, out uint processId) == 0 ? 0 : processId);
+        canDriveWindow ??= CanDriveWindow ?? (static (window, processId) => InputTarget.CanDrive(window) && !InputTarget.IsPowerToysSettings(processId));
+        getForegroundWindow ??= GetForeground;
 
         if (window == IntPtr.Zero)
         {
+            Volatile.Write(ref _requestedAuthorizationWindow, IntPtr.Zero);
+            Volatile.Write(ref _targetAuthorization, new TargetAuthorization(IntPtr.Zero, 0, false));
             return;
         }
 
         uint processId = processIdFor(window);
         if (processId == 0)
         {
+            Volatile.Write(ref _requestedAuthorizationWindow, IntPtr.Zero);
+            Volatile.Write(ref _targetAuthorization, new TargetAuthorization(IntPtr.Zero, 0, false));
             return;
         }
+
+        // Preserve an already-completed authorization for the same window and process so a duplicate foreground event
+        // does not drop an authorized window back to Pending.
+        TargetAuthorization current = Volatile.Read(ref _targetAuthorization);
+        if (current.Window == window && current.ProcessId == processId && current.CanDrive)
+        {
+            Volatile.Write(ref _requestedAuthorizationWindow, window);
+            return;
+        }
+
+        var pending = new TargetAuthorization(IntPtr.Zero, 0, false);
+
+        // Publish _requestedAuthorizationWindow before writing pending so CaptureForWindow never observes pending with
+        // an empty requested window and spawns a duplicate check.
+        Volatile.Write(ref _requestedAuthorizationWindow, window);
+        Volatile.Write(ref _targetAuthorization, pending);
 
         void CheckAuthorization()
         {

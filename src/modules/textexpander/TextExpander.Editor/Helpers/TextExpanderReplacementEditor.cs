@@ -35,7 +35,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         private bool _updating;
         private bool _composing;
         private bool _recolorQueued;
-        private bool _hasTransientEdit;
         private (int Start, int End)? _variableSelectedByClick;
         private (int Start, int End) _pasteSelection;
         private long _pasteRevision;
@@ -172,7 +171,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         {
             _pasteRevision++;
             _composing = false;
-            _hasTransientEdit = false;
             _variableSelectedByClick = null;
             Update(() => _box.Document.SetText(TextSetOptions.None, TextExpanderTokenText.ToEditor(text)));
             _text = ReadText();
@@ -221,60 +219,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
             Replace(start, end, variable, start, start + variable.Length);
             return true;
-        }
-
-        /// <summary>
-        /// Shows a provisional edit without adding it to undo history. Complete or cancel it before
-        /// allowing ordinary editor input again.
-        /// </summary>
-        public void BeginTransientEdit(string text, int selectionStart, int selectionEnd)
-        {
-            OnContentChanged();
-            if (_hasTransientEdit)
-            {
-                throw new InvalidOperationException("A transient replacement edit is already active.");
-            }
-
-            _history.EndRun();
-            _pasteRevision++;
-            _hasTransientEdit = true;
-            ApplyWithoutHistory(text, selectionStart, selectionEnd);
-        }
-
-        /// <summary>Commits a provisional edit as one undo step.</summary>
-        public void CompleteTransientEdit(string text, int selectionStart, int selectionEnd)
-        {
-            if (!_hasTransientEdit)
-            {
-                throw new InvalidOperationException("No transient replacement edit is active.");
-            }
-
-            ApplyWithoutHistory(text, selectionStart, selectionEnd);
-            _history.Record(_text);
-            _history.EndRun();
-            _hasTransientEdit = false;
-        }
-
-        /// <summary>Shows a provisional edit's latest text, still without an undo step.</summary>
-        public void UpdateTransientEdit(string text, int selectionStart, int selectionEnd)
-        {
-            if (_hasTransientEdit)
-            {
-                ApplyWithoutHistory(text, selectionStart, selectionEnd);
-            }
-        }
-
-        /// <summary>Restores the text and selection from before a provisional edit without an undo step.</summary>
-        public void CancelTransientEdit(string text, int selectionStart, int selectionEnd)
-        {
-            if (!_hasTransientEdit)
-            {
-                return;
-            }
-
-            ApplyWithoutHistory(text, selectionStart, selectionEnd);
-            _history.EndRun();
-            _hasTransientEdit = false;
         }
 
         /// <summary>
@@ -451,7 +395,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         private void OnContentChanged()
         {
-            if (!_updating && !_composing && !_hasTransientEdit)
+            if (!_updating && !_composing)
             {
                 Commit();
             }
@@ -532,27 +476,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             Recolor();
             Select(selectionStart, selectionEnd);
             TextChanged?.Invoke(this, EventArgs.Empty);
-        }
-
-        private void ApplyWithoutHistory(string text, int selectionStart, int selectionEnd)
-        {
-            text ??= string.Empty;
-            string before = _text;
-            (int start, int removed, string inserted) = TextExpanderTokenText.Diff(_text, text);
-            Update(() => _box.Document.GetRange(start, start + removed).SetText(TextSetOptions.None, TextExpanderTokenText.ToEditor(inserted)));
-            _text = ReadText();
-            if (!string.Equals(_text, text, StringComparison.Ordinal))
-            {
-                Update(() => _box.Document.SetText(TextSetOptions.None, TextExpanderTokenText.ToEditor(text)));
-                _text = ReadText();
-            }
-
-            Recolor();
-            Select(selectionStart, selectionEnd);
-            if (!string.Equals(before, _text, StringComparison.Ordinal))
-            {
-                TextChanged?.Invoke(this, EventArgs.Empty);
-            }
         }
 
         private (int Start, int End) GetSelection()
@@ -804,7 +727,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         private PasteTarget? CapturePasteTarget()
         {
-            if (_updating || _composing || _hasTransientEdit || _currentEdit() is not { } edit)
+            if (_updating || _composing || _currentEdit() is not { } edit)
             {
                 return null;
             }

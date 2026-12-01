@@ -11,10 +11,10 @@ namespace Microsoft.PowerToys.TextExpander;
 
 internal static class Program
 {
-    private const string ManagedSwitch = "--managed";
     private const string DiagnosticsSwitch = "--diagnostics";
     private const string DiagnosticsFileSwitch = "--diagnostics-file";
     private const string WindowClassName = "PowerToys.TextExpander.MessageWindow";
+    private const uint WmEndSession = 0x0016;
 
     // Session-local, like the runner's instance mutex and the exit event: each signed-in session runs its own engine.
     private const string MutexName = @"Local\PowerToys.TextExpander.SingleInstance";
@@ -51,8 +51,6 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        _ = args.Contains(ManagedSwitch, StringComparer.OrdinalIgnoreCase);
-
         string instanceSuffix = HostLink.ParseInstanceSuffix(args);
         _windowClassName = WindowClassName + instanceSuffix;
 
@@ -78,100 +76,110 @@ internal static class Program
             return 0;
         }
 
-        // Before anything that can take a while, such as reading a library on a drive that's slow to answer: a runner that
-        // closes meanwhile is still seen to go. One that's already gone leaves this engine nothing to run for.
-        _hostLink = HostLink.Create(args);
-        if (_hostLink is { HostExited: true })
+        IntPtr hwnd = IntPtr.Zero;
+        CancellationTokenSource? shutdown = null;
+        try
         {
-            _hostLink.Dispose();
+            // Before anything that can take a while, such as reading a library on a drive that's slow to answer: a runner that
+            // closes meanwhile is still seen to go. One that's already gone leaves this engine nothing to run for.
+            _hostLink = HostLink.Create(args);
+            if (_hostLink is { HostExited: true })
+            {
+                return 0;
+            }
+
+            hwnd = CreateMessageWindow();
+            if (hwnd == IntPtr.Zero)
+            {
+                Error(EngineText.Get("Error_MessageWindow", "Text Expander couldn't start because Windows didn't let it create a window it needs. Restart PowerToys to try again."));
+                return 1;
+            }
+
+            Clipboard.OwnerWindow = hwnd;
+
+            // A request to stop that comes while the engine is still starting waits for the message loop, or closes the error
+            // below. The deadline ends an engine that is held up for longer, as by that library.
+            _hostLink?.Start(
+                () => Native.PostMessageW(hwnd, RequestShutdownMessage, IntPtr.Zero, IntPtr.Zero),
+                ExitDeadlineMs,
+                static () => _ = Native.TerminateProcess(Native.GetCurrentProcess(), 1));
+
+            if (!InputTarget.ApplyIntegrityCeiling())
+            {
+                Error(EngineText.Get("Error_Elevated", "Text Expander can't run as administrator. Restart PowerToys without administrator rights."));
+                return 1;
+            }
+
+            _hostSettings = HostSettings.Create(args);
+
+            // One read for both the snippets library and the options. Settings that can't be read here, not written yet or
+            // broken, mean the defaults, since no library is in use yet to keep; they're read again shortly, and on each change.
+            HostSettings.Values? settings = _hostSettings?.Read();
+            SnippetPathResolution resolution = SnippetStore.ResolveConfiguredPathInfo(
+                settings?.SnippetsPath,
+                HostSettings.DataFolder(_hostSettings?.FilePath));
+            _store = new SnippetStore(resolution.FilePath, resolution.IsDefault, settings?.CaseSensitive ?? true);
+
+            // Start watching before reading so startup performs a single disk read without missing changes. A snippets
+            // file that can't be loaded yet (e.g., OneDrive before sign-in) leaves Text Expander running and retrying quietly.
+            SnippetStore.TransitionResult initialLoad = _store.StartWatchingAndLoad();
+            if (!initialLoad.Succeeded)
+            {
+                ReportSnippetTransitionFailure("load the initial snippet library", initialLoad);
+            }
+
+            // The runner may have closed while the library loaded: then nothing is hooked, and the exit is the ordinary one.
+            if (_hostLink is { StopRequested: true })
+            {
+                return 0;
+            }
+
+            ConfigureInjection(settings);
+
+            // Settings can change while the initial library loads, even when the first settings read succeeded.
+            _hostSettings?.StartWatching(OnHostSettingsChanged, readAgain: true);
+
+            _hook = new KeyboardHook(_store);
+            if (!_hook.Install())
+            {
+                Error(EngineText.Get("Error_KeyboardHook", "Text Expander couldn't start watching what you type. Another app may be blocking it. Restart PowerToys to try again."));
+                return 1;
+            }
+
+            shutdown = new CancellationTokenSource();
+            CancellationToken shutdownToken = shutdown.Token;
+            _worker = new Thread(() => ExpansionLoop(shutdownToken))
+            {
+                IsBackground = true,
+                Name = "PowerToys Text Expander",
+            };
+            _worker.Start();
+
+            RunMessageLoop();
             return 0;
         }
-
-        IntPtr hwnd = CreateMessageWindow();
-        if (hwnd == IntPtr.Zero)
+        finally
         {
-            Error(EngineText.Get("Error_MessageWindow", "Text Expander couldn't start because Windows didn't let it create a window it needs. Restart PowerToys to try again."));
-            return 1;
-        }
+            shutdown?.Cancel();
+            _hook?.Dispose();
+            _hook = null;
+            _worker?.Join(WorkerDrainTimeoutMs);
+            _worker = null;
+            shutdown?.Dispose();
 
-        Clipboard.OwnerWindow = hwnd;
-
-        // A request to stop that comes while the engine is still starting waits for the message loop, or closes the error
-        // below. The deadline ends an engine that is held up for longer, as by that library.
-        _hostLink?.Start(
-            () => Native.PostMessageW(hwnd, RequestShutdownMessage, IntPtr.Zero, IntPtr.Zero),
-            ExitDeadlineMs,
-            static () => _ = Native.TerminateProcess(Native.GetCurrentProcess(), 1));
-
-        if (!InputTarget.ApplyIntegrityCeiling())
-        {
-            Error(EngineText.Get("Error_Elevated", "Text Expander can't run as administrator. Restart PowerToys without administrator rights."));
-            return 1;
-        }
-
-        _hostSettings = HostSettings.Create(args);
-
-        // One read for both the snippets library and the options. Settings that can't be read here, not written yet or
-        // broken, mean the defaults, since no library is in use yet to keep; they're read again shortly, and on each change.
-        HostSettings.Values? settings = _hostSettings?.Read();
-        SnippetPathResolution resolution = SnippetStore.ResolveConfiguredPathInfo(
-            settings?.SnippetsPath,
-            HostSettings.DataFolder(_hostSettings?.FilePath));
-        _store = new SnippetStore(resolution.FilePath, resolution.IsDefault);
-
-        // A snippets file that can't be loaded yet, such as one in OneDrive before OneDrive starts at sign-in, leaves
-        // Text Expander running with no snippets. Once it's watching, the store keeps trying quietly.
-        SnippetStore.TransitionResult initialLoad = _store.Load();
-        if (!initialLoad.Succeeded)
-        {
-            ReportSnippetTransitionFailure("load the initial snippet library", initialLoad);
-        }
-
-        // The runner may have closed while the library loaded: then nothing is hooked, and the exit is the ordinary one.
-        if (_hostLink is { StopRequested: true })
-        {
+            _hostLink?.Dispose();
+            _hostLink = null;
             _hostSettings?.Dispose();
-            _store.Dispose();
-            _hostLink.Dispose();
-            return 0;
+            _hostSettings = null;
+            _store?.Dispose();
+            _store = null;
+
+            Clipboard.OwnerWindow = IntPtr.Zero;
+            if (hwnd != IntPtr.Zero)
+            {
+                _ = Native.DestroyWindow(hwnd);
+            }
         }
-
-        ConfigureInjection(settings);
-
-        // Settings can change while the initial library loads, even when the first settings read succeeded.
-        _hostSettings?.StartWatching(OnHostSettingsChanged, readAgain: true);
-
-        _hook = new KeyboardHook(_store);
-        if (!_hook.Install())
-        {
-            Error(EngineText.Get("Error_KeyboardHook", "Text Expander couldn't start watching what you type. Another app may be blocking it. Restart PowerToys to try again."));
-            return 1;
-        }
-
-        using var shutdown = new CancellationTokenSource();
-        _worker = new Thread(() => ExpansionLoop(shutdown.Token))
-        {
-            IsBackground = true,
-            Name = "PowerToys Text Expander",
-        };
-        _worker.Start();
-
-        SnippetStore.TransitionResult watchResult = _store.StartWatching();
-        if (!watchResult.Succeeded)
-        {
-            ReportSnippetTransitionFailure("close the initial snippet watcher handoff", watchResult);
-        }
-
-        RunMessageLoop();
-
-        shutdown.Cancel();
-        _hook.Dispose();
-        _worker.Join(WorkerDrainTimeoutMs);
-
-        _hostLink?.Dispose();
-        _hostSettings?.Dispose();
-        _store.Dispose();
-        return 0;
     }
 
     /// <summary>Only a policy that turns Text Expander off stops the engine; one that isn't configured leaves it to the user.</summary>
@@ -183,7 +191,8 @@ internal static class Program
     {
         if (settings is { } values)
         {
-            ApplyHostSettings(values, _store);
+            // CaseSensitive was already passed to SnippetStore's constructor, so avoid a redundant reload on startup.
+            ApplyHostSettings(values, store: null);
         }
 
         ApplyEnvironmentOverrides();
@@ -347,6 +356,16 @@ internal static class Program
             return IntPtr.Zero;
         }
 
+        if (msg == WmEndSession)
+        {
+            if (ShouldQuitOnSessionEnd(msg, wParam))
+            {
+                Native.PostQuitMessage(0);
+            }
+
+            return IntPtr.Zero;
+        }
+
         if (msg == Native.WM_DESTROY)
         {
             Native.PostQuitMessage(0);
@@ -356,6 +375,9 @@ internal static class Program
         _ = RefreshCultureOnRegionChange(msg, lParam);
         return Native.DefWindowProcW(hwnd, msg, wParam, lParam);
     }
+
+    internal static bool ShouldQuitOnSessionEnd(uint msg, IntPtr wParam)
+        => msg == WmEndSession && wParam != IntPtr.Zero;
 
     /// <summary>
     /// Reads the user's culture again when Region settings change. .NET keeps it, with the date and time formats,
@@ -452,7 +474,7 @@ internal static class Program
     /// <paramref name="notify"/>, so nothing is typed, read from the keyboard, the clipboard or clipboard history, asked,
     /// chosen or shown.
     /// </summary>
-    internal static bool TryExpand(KeyboardHook hook, PendingExpansion work, ReplaceText? replace = null, Func<int, bool>? isKeyDown = null, Func<PromptRequest, IntPtr, Action?, string?>? ask = null, Func<ClipboardChoice, IntPtr, Action?, string?>? choose = null, Func<string?>? readClipboard = null, Func<ClipboardHistory>? readHistory = null, Action<IntPtr, IReadOnlyList<ClipboardGap>>? notify = null, CancellationToken cancellationToken = default)
+    internal static bool TryExpand(KeyboardHook hook, PendingExpansion work, ReplaceText? replace = null, Func<int, bool>? isKeyDown = null, Func<PromptRequest, IntPtr, Action?, string?>? ask = null, Func<ClipboardChoice, IntPtr, Action?, string?>? choose = null, Func<string?>? readClipboard = null, Func<ClipboardHistory>? readHistory = null, Action<IntPtr, IReadOnlyList<ClipboardGap>>? notify = null, Action? forwardUndo = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         readClipboard ??= Clipboard.GetText;
@@ -463,10 +485,38 @@ internal static class Program
 
         if (work.IsUndo)
         {
+            void ForwardSwallowedUndo()
+            {
+                if (!InputUnchanged())
+                {
+                    return;
+                }
+
+                if (work.TargetWindow != IntPtr.Zero && Native.GetForegroundWindow() != work.TargetWindow)
+                {
+                    return;
+                }
+
+                if (forwardUndo is not null)
+                {
+                    forwardUndo();
+                    return;
+                }
+
+                // Unit tests supplying a fake replace without forwardUndo should never inject real global input.
+                if (replace is not null)
+                {
+                    return;
+                }
+
+                _ = Injector.ForwardUndoChord(work.TargetWindow, work.FocusedWindow, isKeyDown);
+            }
+
             // Ctrl is normally still held from the Ctrl+Z that asked for this. Backspaces sent now
             // would arrive as Ctrl+Backspace, which deletes whole words in most editors.
             if (!Injector.WaitForModifierRelease(Injector.UndoModifierReleaseTimeoutMs, isKeyDown))
             {
+                ForwardSwallowedUndo();
                 return false;
             }
 
@@ -477,7 +527,23 @@ internal static class Program
             }
 
             // A $|$ left the caret inside the expansion; it goes back to the end before the expansion is erased.
-            return ReplaceSnippet(Injector.CountDeletableUnits(work.Replacement), work.Trigger, cursorLeft: 0, cursorRight: work.CursorLeft, givenBack: 0, fromClipboard: false, swallowed: string.Empty, typedPrefix: string.Empty);
+            bool refusedBeforeEdit = false;
+            bool undone = ReplaceSnippet(
+                Injector.CountDeletableUnits(work.Replacement),
+                work.Trigger,
+                cursorLeft: 0,
+                cursorRight: work.CursorLeft,
+                givenBack: 0,
+                fromClipboard: false,
+                swallowed: string.Empty,
+                typedPrefix: string.Empty,
+                onUndoRefused: () => refusedBeforeEdit = true);
+            if (!undone && refusedBeforeEdit)
+            {
+                ForwardSwallowedUndo();
+            }
+
+            return undone;
         }
 
         // Before any prompt, so nobody answers questions for an expansion that can no longer happen.
@@ -569,11 +635,17 @@ internal static class Program
 
         return inserted;
 
-        bool ReplaceSnippet(int backspaces, string input, int cursorLeft, int cursorRight, int givenBack, bool fromClipboard, string swallowed, string? typedPrefix = null, string caretSuffix = "", Action<string, int>? record = null, Action<NativeEdit.Undo>? recordNative = null)
+        bool ReplaceSnippet(int backspaces, string input, int cursorLeft, int cursorRight, int givenBack, bool fromClipboard, string swallowed, string? typedPrefix = null, string caretSuffix = "", Action<string, int>? record = null, Action<NativeEdit.Undo>? recordNative = null, Action? onUndoRefused = null)
         {
             if (replace is not null)
             {
-                return replace(backspaces, input, work.TargetWindow, cursorLeft, cursorRight, hook.Guard, work.InputGeneration, record, givenBack, fromClipboard, swallowed);
+                bool replaced = replace(backspaces, input, work.TargetWindow, cursorLeft, cursorRight, hook.Guard, work.InputGeneration, record, givenBack, fromClipboard, swallowed);
+                if (!replaced && work.IsUndo)
+                {
+                    onUndoRefused?.Invoke();
+                }
+
+                return replaced;
             }
 
             NativeEdit? editor = typedPrefix is null ? null : NativeEdit.ForWindow(work.FocusedWindow);
@@ -584,11 +656,12 @@ internal static class Program
 
             if (work.IsUndo && (editor is null || work.VerifiedUndo is null))
             {
+                onUndoRefused?.Invoke();
                 return false;
             }
 
             NativeEdit.Operation? edit = editor is null ? null : new(editor, typedPrefix!, caretSuffix, work.VerifiedUndo, recordNative);
-            return Injector.Replace(backspaces, input, work.TargetWindow, work.FocusedWindow, cursorLeft, cursorRight, hook.Guard, work.InputGeneration, givenBack, fromClipboard, swallowed, edit);
+            return Injector.Replace(backspaces, input, work.TargetWindow, work.FocusedWindow, cursorLeft, cursorRight, hook.Guard, work.InputGeneration, givenBack, fromClipboard, swallowed, edit, onUndoRefused);
         }
     }
 

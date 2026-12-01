@@ -1332,6 +1332,111 @@ public sealed class InsertionGuardTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AwaitEndBoundsDrainRoundsAndWallClockDeadlineWhenInputKeepsArriving(bool advanceClock)
+    {
+        long now = 0;
+        int drainRounds = 0;
+        using var guard = new InsertionGuard(() => 1, _ => true) { Clock = () => now };
+        guard.Resend = inputs =>
+        {
+            // Only count drain batches (ending with a marker); final Abandon() sends without a marker.
+            bool hasMarker = inputs.Length > 0 && inputs[^1].U.Ki.WVk == InsertionGuard.MarkerVk;
+            if (hasMarker)
+            {
+                drainRounds++;
+            }
+
+            foreach (Native.INPUT input in inputs)
+            {
+                if (input.U.Ki.WVk == InsertionGuard.MarkerVk)
+                {
+                    if (advanceClock)
+                    {
+                        now += InsertionGuard.HoldCapMs / 2;
+                    }
+
+                    // Keep injecting fresh user input before each drain marker arrives.
+                    _ = guard.Swallows(FakeTextBox.UserKey('z', up: false));
+                }
+
+                _ = guard.Swallows(FakeTextBox.ToHookEvent(input));
+            }
+
+            return (uint)inputs.Length;
+        };
+
+        byte id = guard.Begin(1, Target);
+        Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
+        Assert.IsTrue(guard.Swallows(FakeTextBox.UserKey('a', up: false)));
+        Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
+
+        (bool completed, long generation) = guard.AwaitEnd(markerSent: true, []);
+
+        Assert.IsFalse(completed);
+        Assert.AreEqual(0L, generation);
+        Assert.AreEqual(advanceClock ? 2 : InsertionGuard.MaxDrainRounds, drainRounds);
+        Assert.IsFalse(guard.Swallows(FakeTextBox.UserKey('c', up: false)), "The guard must exit Draining once bounded.");
+    }
+
+    [TestMethod]
+    public void QueuedDrainKeepsReplayActiveUntilMarkerAndToleratesAnEarlierHookEatingAKey()
+    {
+        using var queued = new ManualResetEventSlim();
+        Native.INPUT[]? batch = null;
+        int sends = 0;
+        using var guard = new InsertionGuard(() => 5, _ => true)
+        {
+            Clock = static () => 0,
+            ModifierIsDown = static _ => true,
+            Resend = keys =>
+            {
+                Interlocked.Increment(ref sends);
+                batch = [.. keys];
+                queued.Set();
+                return (uint)keys.Length; // Queued asynchronously, like Windows SendInput.
+            },
+        };
+
+        Assert.IsFalse(guard.Swallows(FakeTextBox.UserVk(Native.VK_LSHIFT, up: false)));
+        byte id = guard.Begin(5, Target);
+        Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
+        Assert.IsTrue(guard.Swallows(FakeTextBox.UserKey('a', up: false)));
+        Assert.IsTrue(guard.Swallows(FakeTextBox.UserKey('a', up: true)));
+        Assert.IsTrue(guard.Swallows(FakeTextBox.UserVk(Native.VK_LSHIFT, up: true)));
+        Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
+
+        (bool Completed, long InputGeneration) drained = default;
+        var worker = new Thread(() => drained = guard.AwaitEnd(markerSent: true, []));
+        worker.Start();
+        try
+        {
+            Assert.IsTrue(queued.Wait(TimeSpan.FromSeconds(5)));
+            Assert.IsTrue(
+                SpinWait.SpinUntil(() => (worker.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0, TimeSpan.FromSeconds(1)),
+                "AwaitEnd should keep waiting for the drain marker after Resend returns.");
+            Assert.IsNotNull(batch);
+
+            // Simulate an earlier hook eating batch[0] (a-down): a-up and LShift-up must still match and pass.
+            Assert.IsFalse(guard.Swallows(FakeTextBox.ToHookEvent(batch[1])), "a-up must pass via lookahead instead of being re-held.");
+            Assert.IsFalse(guard.Swallows(FakeTextBox.ToHookEvent(batch[2])), "LShift-up must still match the active replay batch.");
+            Assert.IsTrue(guard.Swallows(FakeTextBox.ToHookEvent(batch[^1])), "The tail marker finishes the drain.");
+
+            Assert.IsTrue(worker.Join(TimeSpan.FromSeconds(5)));
+            Assert.IsTrue(drained.Completed);
+            Assert.AreEqual(5L, drained.InputGeneration);
+        }
+        finally
+        {
+            guard.Dispose();
+            Assert.IsTrue(worker.Join(TimeSpan.FromSeconds(5)));
+        }
+
+        Assert.AreEqual(1, Volatile.Read(ref sends), "No extra drain round or duplicate modifier cleanup should be sent.");
+    }
+
+    [TestMethod]
     public void WarmingUpTheHoldTouchesNothingElse()
     {
         // Run as the hook is installed, on a guard of its own.

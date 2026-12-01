@@ -43,8 +43,7 @@ public partial class App : Application
             SystemBackdrop = new Microsoft.UI.Xaml.Media.MicaBackdrop(),
         };
 
-        // The engine project copies app.ico beside both executables in WinUI3Apps; the prompt window uses it too.
-        string icon = Path.Combine(AppContext.BaseDirectory, "app.ico");
+        string icon = Path.Combine(AppContext.BaseDirectory, "PowerToys.TextExpander.ico");
         if (File.Exists(icon))
         {
             _window.AppWindow.SetIcon(icon);
@@ -75,19 +74,29 @@ public partial class App : Application
                 ActivateEditor();
             }
         };
-        _window.Closed += (_, _) => EditorWindow = null;
+        _window.Closed += (_, _) =>
+        {
+            EditorWindow = null;
+            _window = null;
+        };
         ActivateEditor();
     }
 
     internal void ActivateEditor()
     {
-        if (_window is null)
+        WindowEx window = _window;
+        if (window is null)
         {
             return;
         }
 
-        _window.DispatcherQueue.TryEnqueue(() =>
+        window.DispatcherQueue.TryEnqueue(() =>
         {
+            if (_window is null)
+            {
+                return;
+            }
+
             if (_window.AppWindow.Presenter is OverlappedPresenter presenter
                 && presenter.State == OverlappedPresenterState.Minimized)
             {

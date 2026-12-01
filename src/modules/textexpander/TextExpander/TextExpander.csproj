@@ -65,7 +65,8 @@
 
   <ItemGroup>
     <Content Include="app.ico">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      <Link>PowerToys.TextExpander.ico</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
 

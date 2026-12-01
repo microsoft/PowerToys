@@ -2,7 +2,7 @@
 
 #include <Windows.h>
 
-#include <cctype>
+#include <algorithm>
 #include <cstdint>
 #include <cwchar>
 #include <cwctype>
@@ -23,6 +23,241 @@ inline constexpr wchar_t SnippetFileName[] =
 
 // Matches SnippetPathResolution's encoding for literal picker paths.
 inline constexpr std::wstring_view LiteralPathPrefix = L"literal:\"";
+
+// Win32 file identity (volume serial + 64-bit file index) matching the same
+// underlying file across case variants, hardlinks, and file symbolic links.
+struct FileIdentity {
+  DWORD volumeSerialNumber{0};
+  DWORD fileIndexHigh{0};
+  DWORD fileIndexLow{0};
+
+  constexpr bool operator==(const FileIdentity &other) const noexcept = default;
+};
+
+// Transient errors on live files owned by other running modules (e.g., rotating
+// logs, temporary files removed mid-walk, or exclusively locked files).
+inline constexpr bool IsTransientFileError(DWORD code) noexcept {
+  switch (code) {
+  case ERROR_FILE_NOT_FOUND:
+  case ERROR_PATH_NOT_FOUND:
+  case ERROR_SHARING_VIOLATION:
+  case ERROR_LOCK_VIOLATION:
+    return true;
+  default:
+    return false;
+  }
+}
+
+inline bool IsTransientFileError(const std::error_code &error) noexcept {
+  return error.category() == std::system_category() &&
+         IsTransientFileError(static_cast<DWORD>(error.value()));
+}
+
+// Network, disconnected-drive, device, and access errors produced when probing
+// an unreachable external path (e.g., an offline UNC share or unmounted drive).
+inline constexpr bool IsUnreachableExternalWin32Error(DWORD code) noexcept {
+  switch (code) {
+  case ERROR_FILE_NOT_FOUND:
+  case ERROR_PATH_NOT_FOUND:
+  case ERROR_ACCESS_DENIED:
+  case ERROR_INVALID_DRIVE:
+  case ERROR_NOT_READY:
+  case ERROR_WRONG_DISK:
+  case ERROR_REM_NOT_LIST:
+  case ERROR_BAD_NETPATH:
+  case ERROR_NETWORK_BUSY:
+  case ERROR_DEV_NOT_EXIST:
+  case ERROR_UNEXP_NET_ERR:
+  case ERROR_NETNAME_DELETED:
+  case ERROR_NETWORK_ACCESS_DENIED:
+  case ERROR_BAD_NET_NAME:
+  case ERROR_REQ_NOT_ACCEP:
+  case ERROR_SEM_TIMEOUT:
+  case ERROR_INVALID_NAME:
+  case ERROR_BAD_PATHNAME:
+  case ERROR_UNRECOGNIZED_VOLUME:
+  case ERROR_NO_MEDIA_IN_DRIVE:
+  case ERROR_NO_NET_OR_BAD_PATH:
+  case ERROR_EXTENDED_ERROR:
+  case ERROR_NO_NETWORK:
+  case ERROR_CONNECTION_REFUSED:
+  case ERROR_NETWORK_UNREACHABLE:
+  case ERROR_HOST_UNREACHABLE:
+  case ERROR_DOWNGRADE_DETECTED:
+  case ERROR_LOGON_FAILURE:
+  case ERROR_TRUSTED_RELATIONSHIP_FAILURE:
+  case ERROR_CANT_ACCESS_FILE:
+  case ERROR_BAD_USERNAME:
+    return true;
+  default:
+    return false;
+  }
+}
+
+inline bool IsUnreachableExternalError(const std::error_code &error) noexcept {
+  return error.category() == std::system_category() &&
+         IsUnreachableExternalWin32Error(static_cast<DWORD>(error.value()));
+}
+
+inline std::filesystem::path
+StripExtendedPathPrefix(const std::filesystem::path &path) {
+  const std::wstring raw = path.wstring();
+  if (raw.size() >= 8 && _wcsnicmp(raw.c_str(), L"\\\\?\\UNC\\", 8) == 0) {
+    return std::filesystem::path(L"\\\\" + raw.substr(8));
+  }
+  if (raw.size() >= 4 && (raw.compare(0, 4, L"\\\\?\\") == 0 ||
+                          raw.compare(0, 4, L"\\\\.\\") == 0)) {
+    return std::filesystem::path(raw.substr(4));
+  }
+  return path;
+}
+
+inline std::vector<std::wstring>
+SplitNormalizedComponents(const std::filesystem::path &path) {
+  std::vector<std::wstring> parts;
+  for (const auto &part : path.lexically_normal()) {
+    const std::wstring text = part.wstring();
+    if (!text.empty() && text != L"." && text != L"\\" && text != L"/") {
+      parts.push_back(text);
+    }
+  }
+  return parts;
+}
+
+// Case-insensitive lexical containment check on Windows paths. Conservatively
+// returns true if either path is not absolute so ambiguous errors fail closed.
+inline bool IsLexicallyInside(const std::filesystem::path &candidate,
+                              const std::filesystem::path &root) {
+  const std::filesystem::path cleanCandidate =
+      StripExtendedPathPrefix(candidate).lexically_normal();
+  const std::filesystem::path cleanRoot =
+      StripExtendedPathPrefix(root).lexically_normal();
+
+  if (!cleanCandidate.is_absolute() || !cleanRoot.is_absolute()) {
+    return true;
+  }
+
+  const auto candidateParts = SplitNormalizedComponents(cleanCandidate);
+  const auto rootParts = SplitNormalizedComponents(cleanRoot);
+  if (rootParts.empty() || candidateParts.size() < rootParts.size()) {
+    return false;
+  }
+
+  for (size_t i = 0; i < rootParts.size(); ++i) {
+    if (_wcsicmp(candidateParts[i].c_str(), rootParts[i].c_str()) != 0) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+// Checks lexical containment against both raw and weakly-canonical settingsRoot
+// so 8.3 short-path vs long-path differences never misclassify a local path.
+inline bool
+IsLexicallyInsideSettingsRoot(const std::filesystem::path &candidate,
+                              const std::filesystem::path &settingsRoot) {
+  if (IsLexicallyInside(candidate, settingsRoot)) {
+    return true;
+  }
+
+  std::error_code error;
+  const std::filesystem::path canonicalRoot =
+      std::filesystem::weakly_canonical(settingsRoot, error);
+  return !error && IsLexicallyInside(candidate, canonicalRoot);
+}
+
+// Queries a regular file's Win32 identity using metadata-only access (desired
+// access 0), which works even when another process holds an exclusive read/write
+// lock. Follows file symlinks (matching std::filesystem::equivalent semantics).
+inline bool TryGetFileIdentity(const std::filesystem::path &file,
+                               FileIdentity &identity, DWORD &win32Error) {
+  win32Error = ERROR_SUCCESS;
+  HANDLE handle = CreateFileW(
+      file.c_str(), 0,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+      OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (handle == INVALID_HANDLE_VALUE) {
+    win32Error = GetLastError();
+    return false;
+  }
+
+  BY_HANDLE_FILE_INFORMATION info{};
+  const BOOL ok = GetFileInformationByHandle(handle, &info);
+  if (!ok) {
+    win32Error = GetLastError();
+  }
+  CloseHandle(handle);
+
+  if (!ok) {
+    return false;
+  }
+
+  if ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+    win32Error = ERROR_DIRECTORY;
+    return false;
+  }
+
+  identity.volumeSerialNumber = info.dwVolumeSerialNumber;
+  identity.fileIndexHigh = info.nFileIndexHigh;
+  identity.fileIndexLow = info.nFileIndexLow;
+  return true;
+}
+
+// Pre-collects Win32 file identities for any existing snippet files so copying
+// and exclusion can match hardlinks and file symlinks without repeated live
+// filesystem walks. Tolerates non-existent files and unreachable offline
+// external paths (UNC/unmounted drives lexically outside settingsRoot).
+inline bool
+CollectSnippetFileIdentities(const std::filesystem::path &settingsRoot,
+                             const std::vector<std::filesystem::path> &snippetFiles,
+                             std::vector<FileIdentity> &identities) {
+  identities.clear();
+  for (const std::filesystem::path &snippetFile : snippetFiles) {
+    FileIdentity id{};
+    DWORD win32Error = ERROR_SUCCESS;
+    if (TryGetFileIdentity(snippetFile, id, win32Error)) {
+      if (std::find(identities.begin(), identities.end(), id) ==
+          identities.end()) {
+        identities.push_back(id);
+      }
+      continue;
+    }
+
+    if (win32Error == ERROR_FILE_NOT_FOUND ||
+        win32Error == ERROR_PATH_NOT_FOUND || win32Error == ERROR_DIRECTORY) {
+      continue;
+    }
+
+    if (IsUnreachableExternalWin32Error(win32Error) &&
+        !IsLexicallyInsideSettingsRoot(snippetFile, settingsRoot)) {
+      continue;
+    }
+
+    return false;
+  }
+
+  return true;
+}
+
+inline bool
+ShouldExcludeByIdentity(const std::filesystem::path &filePath,
+                        const std::vector<FileIdentity> *excludedFileIds) {
+  if (!excludedFileIds || excludedFileIds->empty()) {
+    return false;
+  }
+
+  FileIdentity id{};
+  DWORD win32Error = ERROR_SUCCESS;
+  if (!TryGetFileIdentity(filePath, id, win32Error)) {
+    // Fail closed for privacy: do not copy a file whose identity cannot be
+    // verified against the excluded snippet file IDs.
+    return true;
+  }
+
+  return std::find(excludedFileIds->begin(), excludedFileIds->end(), id) !=
+         excludedFileIds->end();
+}
 
 // Whether a file is a snippets file, or a copy Text Expander makes of one, for
 // a snippets file named <base>.json: backups
@@ -45,24 +280,23 @@ inline bool IsSnippetFileFamily(const std::wstring &fileName,
           startsWithBase(std::wstring_view(fileName).substr(1)));
 }
 
-// Copies the settings tree for a report without going through directory links
-// (symbolic links and junctions). The exclusions below walk the tree the same
-// way, so a link can't bring a snippet folder into the report under a path they
-// never look at. A link to a file is copied as the file it points to, which the
-// exclusions recognize by identity. Fails on any error, so a report is never
-// made from a partial copy.
 inline bool
-CopyWithoutDirectoryLinks(const std::filesystem::path &source,
-                          const std::filesystem::path &destination) {
+CopyDirectoryWithoutLinks(const std::filesystem::path &source,
+                          const std::filesystem::path &destination,
+                          const std::vector<FileIdentity> *excludedFileIds,
+                          bool isRoot) {
   namespace fs = std::filesystem;
 
   std::error_code error;
-  fs::create_directories(destination, error);
+  fs::directory_iterator entry(source, error);
   if (error) {
+    if (!isRoot && IsTransientFileError(error)) {
+      return true;
+    }
     return false;
   }
 
-  fs::directory_iterator entry(source, error);
+  fs::create_directories(destination, error);
   if (error) {
     return false;
   }
@@ -82,6 +316,10 @@ CopyWithoutDirectoryLinks(const std::filesystem::path &source,
     const fs::path target = destination / entry->path().filename();
     fs::file_status link = entry->symlink_status(error);
     if (error) {
+      if (IsTransientFileError(error)) {
+        error.clear();
+        continue;
+      }
       return false;
     }
 
@@ -91,9 +329,19 @@ CopyWithoutDirectoryLinks(const std::filesystem::path &source,
       std::error_code targetError;
       if (fs::is_regular_file(fs::status(entry->path(), targetError)) &&
           !targetError) {
+        if (ShouldExcludeByIdentity(entry->path(), excludedFileIds)) {
+          continue;
+        }
+
         fs::copy_file(entry->path(), target,
                       fs::copy_options::overwrite_existing, error);
         if (error) {
+          if (IsTransientFileError(error)) {
+            std::error_code removeError;
+            fs::remove(target, removeError);
+            error.clear();
+            continue;
+          }
           return false;
         }
       }
@@ -102,16 +350,27 @@ CopyWithoutDirectoryLinks(const std::filesystem::path &source,
     }
 
     if (fs::is_directory(link)) {
-      if (!CopyWithoutDirectoryLinks(entry->path(), target)) {
+      if (!CopyDirectoryWithoutLinks(entry->path(), target, excludedFileIds,
+                                     false)) {
         return false;
       }
 
       continue;
     }
 
+    if (ShouldExcludeByIdentity(entry->path(), excludedFileIds)) {
+      continue;
+    }
+
     fs::copy_file(entry->path(), target, fs::copy_options::overwrite_existing,
                   error);
     if (error) {
+      if (IsTransientFileError(error)) {
+        std::error_code removeError;
+        fs::remove(target, removeError);
+        error.clear();
+        continue;
+      }
       return false;
     }
   }
@@ -119,27 +378,45 @@ CopyWithoutDirectoryLinks(const std::filesystem::path &source,
   return !error;
 }
 
-inline bool ExcludeCopiedSnippetFile(const std::filesystem::path &settingsRoot,
-                                     const std::filesystem::path &reportRoot,
-                                     const std::filesystem::path &sourceFile) {
+// Copies the settings tree for a report without going through directory links
+// (symbolic links and junctions). When excludedFileIds is provided, files whose
+// Win32 file identity matches (including hardlinks and file symlinks) are
+// skipped during copy so no second live settingsRoot walk is needed. Tolerates
+// transient missing/locked files owned by unrelated running modules.
+inline bool
+CopyWithoutDirectoryLinks(
+    const std::filesystem::path &source,
+    const std::filesystem::path &destination,
+    const std::vector<FileIdentity> *excludedFileIds = nullptr) {
+  return CopyDirectoryWithoutLinks(source, destination, excludedFileIds, true);
+}
+
+// Removes staged files in reportRoot whose live counterparts in settingsRoot
+// match any of the given Win32 file identities. Walks the static reportRoot
+// once instead of walking live settingsRoot per snippet file, and tolerates
+// transient live file errors on unrelated entries.
+inline bool ExcludeCopiedSnippetIdentities(
+    const std::filesystem::path &settingsRoot,
+    const std::filesystem::path &reportRoot,
+    const std::vector<FileIdentity> &identities) {
   namespace fs = std::filesystem;
 
+  if (identities.empty()) {
+    return true;
+  }
+
   std::error_code error;
-  if (!fs::exists(sourceFile, error)) {
+  if (!fs::exists(reportRoot, error)) {
     return !error;
   }
 
-  fs::path source = fs::canonical(sourceFile, error);
+  const fs::path canonicalReportRoot = fs::canonical(reportRoot, error);
   if (error) {
     return false;
   }
 
-  fs::path root = fs::canonical(settingsRoot, error);
-  if (error) {
-    return false;
-  }
-
-  fs::recursive_directory_iterator entry(root, error);
+  std::vector<fs::path> toRemove;
+  fs::recursive_directory_iterator entry(canonicalReportRoot, error);
   if (error) {
     return false;
   }
@@ -150,7 +427,7 @@ inline bool ExcludeCopiedSnippetFile(const std::filesystem::path &settingsRoot,
       return false;
     }
 
-    bool regularFile = entry->is_regular_file(error);
+    const bool regularFile = entry->is_regular_file(error);
     if (error) {
       return false;
     }
@@ -158,27 +435,53 @@ inline bool ExcludeCopiedSnippetFile(const std::filesystem::path &settingsRoot,
       continue;
     }
 
-    bool sameFile = fs::equivalent(source, entry->path(), error);
-    if (error) {
-      return false;
-    }
-    if (!sameFile) {
-      continue;
-    }
-
-    fs::path relative = entry->path().lexically_relative(root);
+    const fs::path relative =
+        entry->path().lexically_relative(canonicalReportRoot);
     if (relative.empty() || relative.is_absolute() ||
         *relative.begin() == L"..") {
       return false;
     }
 
-    fs::remove_all(reportRoot / relative, error);
+    FileIdentity liveIdentity{};
+    DWORD win32Error = ERROR_SUCCESS;
+    if (!TryGetFileIdentity(settingsRoot / relative, liveIdentity,
+                            win32Error)) {
+      if (IsTransientFileError(win32Error) || win32Error == ERROR_DIRECTORY ||
+          win32Error == ERROR_ACCESS_DENIED) {
+        continue;
+      }
+      return false;
+    }
+
+    if (std::find(identities.begin(), identities.end(), liveIdentity) !=
+        identities.end()) {
+      toRemove.push_back(entry->path());
+    }
+  }
+
+  if (error) {
+    return false;
+  }
+
+  for (const fs::path &path : toRemove) {
+    fs::remove_all(path, error);
     if (error) {
       return false;
     }
   }
 
-  return !error;
+  return true;
+}
+
+inline bool ExcludeCopiedSnippetFile(const std::filesystem::path &settingsRoot,
+                                     const std::filesystem::path &reportRoot,
+                                     const std::filesystem::path &sourceFile) {
+  std::vector<FileIdentity> identities;
+  if (!CollectSnippetFileIdentities(settingsRoot, {sourceFile}, identities)) {
+    return false;
+  }
+
+  return ExcludeCopiedSnippetIdentities(settingsRoot, reportRoot, identities);
 }
 
 // Reads a location setting the way the engine reads snippets_path: a string,
@@ -268,18 +571,30 @@ ReadLocationSetting(const winrt::Windows::Data::Json::JsonObject &properties,
 // it's there, so one that was moved, renamed or deleted still has its backups
 // and temporary files beside it left out; the default-named file beside it goes
 // too. A folder that earlier builds kept in the setting has that file in it.
+// If location points to an unreachable external path (e.g., offline UNC share
+// or disconnected drive lexically outside settingsRoot), treats it as
+// non-existent/external instead of aborting report generation.
 inline bool SnippetFilesAt(const std::filesystem::path &location,
+                           const std::filesystem::path &settingsRoot,
                            std::vector<std::filesystem::path> &snippetFiles) {
   namespace fs = std::filesystem;
 
   std::error_code error;
   bool exists = fs::exists(location, error);
   if (error) {
+    if (IsUnreachableExternalError(error) &&
+        !IsLexicallyInsideSettingsRoot(location, settingsRoot)) {
+      return true;
+    }
     return false;
   }
 
   bool isDirectory = exists && fs::is_directory(location, error);
   if (error) {
+    if (IsUnreachableExternalError(error) &&
+        !IsLexicallyInsideSettingsRoot(location, settingsRoot)) {
+      return true;
+    }
     return false;
   }
 
@@ -335,7 +650,8 @@ ResolveSnippetFiles(const std::filesystem::path &settingsRoot,
   JsonObject properties = propertiesValue.GetObjectW();
   fs::path configured;
   return ReadLocationSetting(properties, L"snippets_path", configured) &&
-         (configured.empty() || SnippetFilesAt(configured, snippetFiles));
+         (configured.empty() ||
+          SnippetFilesAt(configured, settingsRoot, snippetFiles));
 }
 
 // Removes from a folder of the report, if it's there, each file or folder that
@@ -394,8 +710,14 @@ inline bool ExcludeSnippetFileFamilies(
   }
 
   for (const fs::path &snippetFile : snippetFiles) {
-    fs::path folder = fs::weakly_canonical(snippetFile.parent_path(), error);
+    const fs::path parent = snippetFile.parent_path();
+    fs::path folder = fs::weakly_canonical(parent, error);
     if (error) {
+      if (IsUnreachableExternalError(error) &&
+          !IsLexicallyInsideSettingsRoot(parent, settingsRoot)) {
+        error.clear();
+        continue;
+      }
       return false;
     }
 
@@ -443,13 +765,91 @@ inline constexpr std::uint64_t MaxSnippetFileSize = 0x7FFFFFC7;
 // "replacement" is the longest marker: each character can be six bytes as \uXXXX, plus quotes.
 inline constexpr size_t MaxEncodedMarkerBytes = 2 + 6 * 11;
 
-// Decode only short escaped strings, not the surrounding file: snippets may
-// have comments and trailing commas, and other report files need not be JSON.
+enum class PendingKey { None, Snippets, Entry };
+
+inline constexpr bool IsJsonWhitespace(char ch) noexcept {
+  return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n';
+}
+
+inline constexpr char ToLowerAscii(char ch) noexcept {
+  return (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch - 'A' + 'a') : ch;
+}
+
+inline constexpr int HexDigitValue(char ch) noexcept {
+  if (ch >= '0' && ch <= '9') {
+    return ch - '0';
+  }
+  if (ch >= 'a' && ch <= 'f') {
+    return 10 + (ch - 'a');
+  }
+  if (ch >= 'A' && ch <= 'F') {
+    return 10 + (ch - 'A');
+  }
+  return -1;
+}
+
+// Pure C++ decoder for short quoted JSON key names containing ASCII letters and
+// \uXXXX escapes, avoiding WinRT JSON parsing overhead and tolerating arbitrary
+// non-JSON bytes such as Windows paths ("\users\").
+inline bool TryDecodeMarkerKey(std::string_view inner, std::string &decoded) {
+  decoded.clear();
+  for (size_t i = 0; i < inner.size(); ++i) {
+    if (decoded.size() >= 11) {
+      return false;
+    }
+
+    const unsigned char raw = static_cast<unsigned char>(inner[i]);
+    if (raw == '\\') {
+      if (i + 5 >= inner.size() || inner[i + 1] != 'u') {
+        return false;
+      }
+
+      const int d0 = HexDigitValue(inner[i + 2]);
+      const int d1 = HexDigitValue(inner[i + 3]);
+      const int d2 = HexDigitValue(inner[i + 4]);
+      const int d3 = HexDigitValue(inner[i + 5]);
+      if (d0 < 0 || d1 < 0 || d2 < 0 || d3 < 0) {
+        return false;
+      }
+
+      const unsigned int codeUnit =
+          (static_cast<unsigned int>(d0) << 12) |
+          (static_cast<unsigned int>(d1) << 8) |
+          (static_cast<unsigned int>(d2) << 4) |
+          static_cast<unsigned int>(d3);
+      if (codeUnit > 0x7F) {
+        return false;
+      }
+
+      const char ch = static_cast<char>(codeUnit);
+      if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'))) {
+        return false;
+      }
+
+      decoded.push_back(ToLowerAscii(ch));
+      i += 5;
+    } else if ((raw >= 'a' && raw <= 'z') || (raw >= 'A' && raw <= 'Z')) {
+      decoded.push_back(ToLowerAscii(static_cast<char>(raw)));
+    } else {
+      return false;
+    }
+  }
+
+  return decoded == "snippets" || decoded == "trigger" ||
+         decoded == "replacement";
+}
+
+// Decode only short escaped JSON property keys ("..."\s*:), not the surrounding
+// file: snippets may have comments and trailing commas, and other report files
+// need not be JSON.
 inline void ObserveEscapedSnippetMarkers(std::string_view text, bool &snippets,
-                                         bool &entry) {
+                                         bool &entry, PendingKey &pending) {
   if (text.find("\\u") == std::string_view::npos) {
     return;
   }
+
+  std::string decoded;
+  decoded.reserve(12);
 
   // Inspect each quote independently. A chunk may begin inside an unrelated
   // string, so treating its first quote as an opening must not hide a later one.
@@ -460,46 +860,74 @@ inline void ObserveEscapedSnippetMarkers(std::string_view text, bool &snippets,
     for (size_t offset = 1;
          offset < MaxEncodedMarkerBytes && offset < text.size() - start;
          ++offset) {
-      const char character = text[start + offset];
-      if (character == '\\') {
-        if (offset + 1 < text.size() - start && text[start + offset + 1] == 'u') {
-          unicodeEscape = true;
+      const unsigned char ch = static_cast<unsigned char>(text[start + offset]);
+      if (ch == '\\') {
+        if (offset + 5 >= text.size() - start ||
+            text[start + offset + 1] != 'u') {
+          break;
         }
-        ++offset; // An escaped quote does not close the string.
-      } else if (character == '"') {
-        if (unicodeEscape) {
-          using namespace winrt::Windows::Data::Json;
-          try {
-            JsonValue decoded{nullptr};
-            if (JsonValue::TryParse(winrt::to_hstring(text.substr(start, offset + 1)), decoded)) {
-              const auto name = decoded.GetString();
-              const int length = static_cast<int>(name.size());
-              snippets = snippets || CompareStringOrdinal(name.c_str(), length,
-                                                          L"snippets", 8, TRUE) == CSTR_EQUAL;
-              entry = entry || CompareStringOrdinal(name.c_str(), length,
-                                                    L"trigger", 7, TRUE) == CSTR_EQUAL ||
-                      CompareStringOrdinal(name.c_str(), length,
-                                           L"replacement", 11, TRUE) == CSTR_EQUAL;
+        unicodeEscape = true;
+        offset += 5;
+      } else if (ch == '"') {
+        if (unicodeEscape &&
+            TryDecodeMarkerKey(text.substr(start + 1, offset - 1), decoded)) {
+          const bool isSnippets = decoded == "snippets";
+          if ((isSnippets && !snippets) || (!isSnippets && !entry)) {
+            size_t after = start + offset + 1;
+            while (after < text.size() && IsJsonWhitespace(text[after])) {
+              ++after;
             }
-          } catch (const winrt::hresult_error &) {
-            // Unrelated log or binary bytes need not be valid UTF-8 strings.
+
+            if (after == text.size()) {
+              pending = isSnippets ? PendingKey::Snippets : PendingKey::Entry;
+            } else if (text[after] == ':') {
+              if (isSnippets) {
+                snippets = true;
+              } else {
+                entry = true;
+              }
+            }
           }
         }
+        break;
+      } else if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'))) {
         break;
       }
     }
   }
 }
 
-// Whether a file holds snippets: "snippets" plus "trigger" or "replacement", quoted,
-// in any case, including JSON-escaped spellings. The editor keeps entries without
-// a trigger too. Its name doesn't matter, since
-// the editor and the engine use a snippets file of any name, such as work.txt,
-// and its backups and copies are named after it. Only escaped marker strings
-// are parsed; the file itself may have comments and trailing commas. Bytes are
-// read a piece at a time, so a large log is never held in memory whole.
-// A file that can't be read to the end, or is larger than the engine reads,
-// counts.
+inline void ObserveLiteralKey(std::string_view lowerText,
+                              std::string_view quotedKey, bool &found,
+                              PendingKey &pending, PendingKey kind) {
+  if (found) {
+    return;
+  }
+
+  for (size_t pos = lowerText.find(quotedKey);
+       pos != std::string_view::npos;
+       pos = lowerText.find(quotedKey, pos + 1)) {
+    size_t after = pos + quotedKey.size();
+    while (after < lowerText.size() && IsJsonWhitespace(lowerText[after])) {
+      ++after;
+    }
+
+    if (after == lowerText.size()) {
+      pending = kind;
+    } else if (lowerText[after] == ':') {
+      found = true;
+      return;
+    }
+  }
+}
+
+// Whether a file holds snippets: JSON property keys "snippets"\s*: plus
+// "trigger"\s*: or "replacement"\s*:, in any case, including \uXXXX-escaped
+// spellings. Requiring a trailing colon avoids false deletions of prose logs
+// that merely mention those words. The editor keeps entries without a trigger
+// too, and snippet files can have any name. Bytes are read a piece at a time,
+// so a large log is never held in memory whole. A file that can't be read to
+// the end, or is larger than the engine reads, counts.
 inline bool HoldsSnippets(const std::filesystem::path &file) {
   std::error_code error;
   const std::uint64_t size = std::filesystem::file_size(file, error);
@@ -517,10 +945,35 @@ inline bool HoldsSnippets(const std::filesystem::path &file) {
   std::uint64_t read = 0;
   bool snippets = false;
   bool entry = false;
+  PendingKey pending = PendingKey::None;
   while (stream && !(snippets && entry)) {
     stream.read(chunk.data(), static_cast<std::streamsize>(chunk.size()));
     const size_t count = static_cast<size_t>(stream.gcount());
+    if (count == 0) {
+      break;
+    }
     read += count;
+
+    if (pending != PendingKey::None) {
+      size_t index = 0;
+      while (index < count && IsJsonWhitespace(chunk[index])) {
+        ++index;
+      }
+      if (index < count) {
+        if (chunk[index] == ':') {
+          if (pending == PendingKey::Snippets) {
+            snippets = true;
+          } else {
+            entry = true;
+          }
+        }
+        pending = PendingKey::None;
+      }
+    }
+
+    if (snippets && entry) {
+      break;
+    }
 
     text.assign(carry);
     text.append(chunk, 0, count);
@@ -531,16 +984,22 @@ inline bool HoldsSnippets(const std::filesystem::path &file) {
                            ? text.size() - (MaxEncodedMarkerBytes - 1)
                            : 0,
                  std::string::npos);
-    ObserveEscapedSnippetMarkers(text, snippets, entry);
+    ObserveEscapedSnippetMarkers(text, snippets, entry, pending);
 
-    // The ordinary literal markers still use the byte-search fast path.
-    for (char &ch : text) {
-      ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (!(snippets && entry)) {
+      // The ordinary literal markers still use the byte-search fast path.
+      for (char &ch : text) {
+        ch = ToLowerAscii(ch);
+      }
+
+      ObserveLiteralKey(text, snippetsKey, snippets, pending,
+                        PendingKey::Snippets);
+      if (!entry) {
+        ObserveLiteralKey(text, triggerKey, entry, pending, PendingKey::Entry);
+        ObserveLiteralKey(text, replacementKey, entry, pending,
+                          PendingKey::Entry);
+      }
     }
-
-    snippets = snippets || text.find(snippetsKey) != std::string::npos;
-    entry = entry || text.find(triggerKey) != std::string::npos ||
-            text.find(replacementKey) != std::string::npos;
   }
 
   return (snippets && entry) || read != size;
@@ -549,19 +1008,34 @@ inline bool HoldsSnippets(const std::filesystem::path &file) {
 // Leaves the user's snippets out of a report: the snippets files and the copies
 // Text Expander makes of them, wherever they are in the copied settings,
 // everything in its TextExpander folder that IsKeptInReport doesn't keep, and
-// any other file that HoldsSnippets.
-inline bool
-ExcludeConfiguredSnippetFile(const std::filesystem::path &settingsRoot,
-                             const std::filesystem::path &reportRoot) {
+// any other file that HoldsSnippets. When alreadyExcludedIds is provided by a
+// caller that passed the same IDs to CopyWithoutDirectoryLinks, only newly
+// discovered file identities (if settings.json changed mid-run) are checked.
+inline bool ExcludeConfiguredSnippetFile(
+    const std::filesystem::path &settingsRoot,
+    const std::filesystem::path &reportRoot,
+    const std::vector<FileIdentity> *alreadyExcludedIds = nullptr) {
   std::vector<std::filesystem::path> snippetFiles;
   if (!ResolveSnippetFiles(settingsRoot, snippetFiles)) {
     return false;
   }
 
-  for (const std::filesystem::path &snippetFile : snippetFiles) {
-    if (!ExcludeCopiedSnippetFile(settingsRoot, reportRoot, snippetFile)) {
-      return false;
+  std::vector<FileIdentity> currentIds;
+  if (!CollectSnippetFileIdentities(settingsRoot, snippetFiles, currentIds)) {
+    return false;
+  }
+
+  std::vector<FileIdentity> remainingIds;
+  for (const FileIdentity &id : currentIds) {
+    if (!alreadyExcludedIds ||
+        std::find(alreadyExcludedIds->begin(), alreadyExcludedIds->end(), id) ==
+            alreadyExcludedIds->end()) {
+      remainingIds.push_back(id);
     }
+  }
+
+  if (!ExcludeCopiedSnippetIdentities(settingsRoot, reportRoot, remainingIds)) {
+    return false;
   }
 
   // Move snippets database and Sync from another PC leave the file they used

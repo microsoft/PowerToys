@@ -34,7 +34,6 @@ namespace ViewModelTests
         private static readonly string[] RowShortcutModifiers = { null, "Control" };
         private static readonly string[] RowShortcutHandlers = { "DeleteShortcut_Invoked", "DuplicateShortcut_Invoked" };
         private static readonly string[] ErrorBarHandlers = { "ReloadSnippets_Click", "UseSnippetsFile_Click" };
-        private static readonly string[] PromptBackdrops = { "{ThemeResource SmokeFillColorDefault}", "{ThemeResource SolidBackgroundFillColorBaseAlt}", "{ThemeResource SystemColorWindowColor}" };
         private static readonly string[] SnippetFolderButtons = { "Button_TextExpander_OpenSnippetFile", "Button_TextExpander_ReloadSnippets", "Button_TextExpander_MoveSnippets", "Button_TextExpander_UseSnippetsFile" };
 
         // A string the code loads by a name written out in full.
@@ -94,7 +93,6 @@ namespace ViewModelTests
             "TextExpander_Variable_Cursor_OnlyOne.Text",
             "TextExpander_PromptFlyout.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name",
             "TextExpander_PromptFlyout_Question.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name",
-            "TextExpander_PromptFlyout_Preview.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name",
             "TextExpander_PromptFlyout_QuestionRequired",
             "TextExpander_PromptFlyout_InvalidQuestion",
             "TextExpander_PromptFlyout_Add",
@@ -274,13 +272,12 @@ namespace ViewModelTests
         }
 
         [TestMethod]
-        public void PromptWindowAddsOrCancelsAndPreviewsTheWindowOutOfReach()
+        public void PromptWindowCommitsDirectlyWithoutPreviewMockupOrTransientDraft()
         {
             XElement flyout = WithName(Xml(EditorPage), "PromptFlyout");
             XElement required = WithName(flyout, "PromptRequired");
             Assert.AreEqual("ToggleSwitch", required.Name.LocalName);
             Assert.AreEqual("True", (string)required.Attribute("IsOn"), "A new question is required by default.");
-            Assert.AreEqual("PromptRequired_Toggled", (string)required.Attribute("Toggled"));
 
             XElement add = WithName(flyout, "PromptAddButton");
             Assert.AreEqual("PromptAdd_Click", (string)add.Attribute("Click"));
@@ -290,45 +287,28 @@ namespace ViewModelTests
             // Opaque, as a teaching tip is: acrylic let the Save button behind it show through.
             Assert.IsTrue(flyout.Descendants().Any(setter => (string)setter.Attribute("Property") == "Background" && (string)setter.Attribute("Value") == "{ThemeResource TeachingTipBackgroundBrush}"));
 
-            // Only to look at: it has a name for screen readers, and nothing in it can be clicked, typed in or tabbed to.
-            XElement preview = WithName(flyout, "PromptPreview");
-            Assert.AreEqual("TextExpander_PromptFlyout_Preview", (string)preview.Attribute(Uid));
-            Assert.AreEqual("False", (string)preview.Attribute("IsHitTestVisible"));
-            Assert.AreEqual("{ThemeResource PromptPreviewBackdropBrush}", (string)preview.Elements().Single().Attribute("Background"));
+            // No decorative preview mockup or custom backdrop brush remains in the flyout.
+            Assert.IsFalse(flyout.Descendants().Any(element => (string)element.Attribute(Name) == "PromptPreview"));
+            Assert.IsFalse(Xml(EditorAppMarkup).Descendants().Any(element => (string)element.Attribute(XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml")) == "PromptPreviewBackdropBrush"));
 
-            // The mockup's mid-grey in dark; in light a pale grey, since smoke over a light flyout looked like a disabled overlay.
-            string[] backdrops = Xml(EditorAppMarkup).Descendants()
-                .Where(element => (string)element.Attribute(XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml")) == "PromptPreviewBackdropBrush")
-                .Select(brush => (string)brush.Attribute("Color"))
-                .ToArray();
-            CollectionAssert.AreEqual(PromptBackdrops, backdrops, "Default (dark), Light and HighContrast.");
-            Assert.IsFalse(preview.Descendants().Any(element => element.Name.LocalName is "TextBox" or "CheckBox" or "ToggleSwitch"));
-            foreach (XElement button in preview.Descendants().Where(element => element.Name.LocalName == "Button"))
-            {
-                Assert.AreEqual("False", (string)button.Attribute("IsTabStop"));
-                Assert.AreEqual("Raw", (string)button.Attribute("AutomationProperties.AccessibilityView"));
-            }
-
-            // Typing follows the question in the token and the preview, but no draft is an undo step, and an error
+            // Commits directly on Add/Update like ClipboardFlyout without transient-draft plumbing, and an error
             // waits until adding is refused.
             string code = Text(EditorPage + ".cs");
-            StringAssert.Contains(Member(code, "private void UpdatePromptDraft("), "_replacementEditor.UpdateTransientEdit(");
-            Assert.IsFalse(Member(Text(ReplacementEditor), "public void UpdateTransientEdit(").Contains("_history", StringComparison.Ordinal));
+            string commit = Member(code, "private bool TryCommitPromptEdit(");
+            StringAssert.Contains(commit, "_replacementEditor.InsertVariableAt(");
+            StringAssert.Contains(commit, "_replacementEditor.ReplaceVariable(");
+            Assert.IsFalse(Text(ReplacementEditor).Contains("TransientEdit", StringComparison.Ordinal));
             StringAssert.Contains(Member(code, "private void PromptQuestionBox_TextChanged("), "if (PromptQuestionError.Visibility == Visibility.Visible)");
         }
 
         [TestMethod]
-        public void PromptWindowSaysUpdateForAnExistingQuestionAndAsksTheExampleUntilOneIsTyped()
+        public void PromptWindowSaysUpdateForAnExistingQuestion()
         {
-            // Reopening a question used to offer Add; and an empty question's token said a hardcoded "Question"
-            // while the box and the preview showed their translated example.
             string begin = Member(Text(EditorPage + ".cs"), "private void BeginPromptEdit(");
             StringAssert.Contains(begin, "session.IsNew ? \"TextExpander_PromptFlyout_Add\" : \"TextExpander_PromptFlyout_Update\"");
 
-            string code = Text(EditorPage + ".cs");
-            StringAssert.Contains(code, "TextExpanderPromptEditSession.BeginNew(_replacementEditor.Text, start, end, PromptQuestionBox.PlaceholderText)");
-            StringAssert.Contains(Member(code, "private void UpdatePromptDraft("), "PromptQuestionBox.PlaceholderText");
-            Assert.AreEqual("{x:Bind PromptQuestionBox.PlaceholderText}", (string)WithName(Xml(EditorPage), "PromptPreviewPlaceholder").Attribute("Text"));
+            string configure = Member(Text(EditorPage + ".cs"), "private void ConfigurePromptVariable_Click(");
+            StringAssert.Contains(configure, "TextExpanderPromptEditSession.BeginNew(_replacementEditor.Text, start, end)");
         }
 
         [TestMethod]
@@ -354,16 +334,14 @@ namespace ViewModelTests
         [TestMethod]
         public void PromptWindowIsPlacedAgainstTheTokenWithinTheWindow()
         {
-            // It covered the token's line and the dialog's buttons by half; the token's bounds were measured from
-            // the text inside the box's border and padding.
-            string show = Member(Text(EditorPage + ".cs"), "private void ShowPromptFlyout(");
-            StringAssert.Contains(show, "TextExpanderPromptPlacement.Place(");
-            StringAssert.Contains(show, "PromptFlyoutScroller.MaxHeight =");
-
-            // V3-08, V3-09: it covers Save and Cancel, and Insert variable, completely or not at all.
-            StringAssert.Contains(show, "PromptFlyoutScroller.MinHeight =");
-            StringAssert.Contains(show, "save, cancel, BoundsOf(InsertVariableButton)");
-            StringAssert.Contains(show, "FlyoutPlacementMode.TopEdgeAlignedLeft : FlyoutPlacementMode.BottomEdgeAlignedLeft");
+            // Uses standard WinUI Flyout placement constrained to the root bounds (just like ClipboardFlyout),
+            // without reflecting private ContentDialog template parts.
+            string code = Text(EditorPage + ".cs");
+            string show = Member(code, "private void ShowPromptFlyout(");
+            StringAssert.Contains(show, "_replacementEditor.BoundsForRange(session.ReplaceStart, session.ReplaceEnd)");
+            StringAssert.Contains(show, "FlyoutPlacementMode.BottomEdgeAlignedLeft");
+            Assert.IsFalse(code.Contains("TextExpanderPromptPlacement", StringComparison.Ordinal));
+            Assert.IsFalse(code.Contains("DialogSpace", StringComparison.Ordinal));
             StringAssert.Contains(Member(Text(ReplacementEditor), "public Rect? BoundsForRange("), "view.Padding.Top - view.VerticalOffset");
         }
 
@@ -653,6 +631,68 @@ namespace ViewModelTests
             StringAssert.Contains(Member(code, "internal bool AskToDiscardBeforeClosing("), "_isSnippetDialogOpen && AskToDiscardChanges()");
             StringAssert.Contains(Member(code, "private void KeepEditing_Click("), "_closeWindowOnDiscard = false;");
             StringAssert.Contains(Member(code, "private void DiscardChanges_Click("), "App.EditorWindow?.Close();");
+        }
+
+        [TestMethod]
+        public void DialogsAndPickersShareAReentrancyGuardAndBlockShortcutsWhileOpen()
+        {
+            string code = Text(EditorPage + ".cs");
+            string gate = Member(code, "private async Task RunExclusiveDialogAsync(");
+            StringAssert.Contains(gate, "_isDialogOrPickerOpen");
+            StringAssert.Contains(gate, "_isDialogOrPickerOpen = true;");
+            StringAssert.Contains(gate, "_isDialogOrPickerOpen = false;");
+
+            foreach (string gatedFlow in new[]
+            {
+                "private async System.Threading.Tasks.Task ShowSnippetDialogAsync(",
+                "private async Task DeleteSnippetAsync(",
+                "private async void MoveSnippets_Click(",
+                "private async void UseSnippetsFile_Click(",
+                "private async void OpenSnippetsFile_Click(",
+            })
+            {
+                StringAssert.Contains(Member(code, gatedFlow), "RunExclusiveDialogAsync(", gatedFlow);
+            }
+
+            foreach (string guardedEntry in new[]
+            {
+                "private async void AddSnippet_Click(",
+                "private async void SnippetList_ItemClick(",
+                "private async void DeleteShortcut_Invoked(",
+                "private async void DuplicateShortcut_Invoked(",
+                "private void SearchShortcut_Invoked(",
+            })
+            {
+                StringAssert.Contains(Member(code, guardedEntry), "_isDialogOrPickerOpen", guardedEntry);
+            }
+        }
+
+        [TestMethod]
+        public void EditorCopiesAndLoadsPowerToysTextExpanderIcon()
+        {
+            XDocument project = Xml(EditorProject);
+            XElement iconContent = project.Descendants().Single(element => element.Name.LocalName == "Content" && (string)element.Attribute("Include") == @"..\TextExpander\app.ico");
+            Assert.AreEqual("PowerToys.TextExpander.ico", iconContent.Elements().Single(element => element.Name.LocalName == "Link").Value);
+            Assert.AreEqual("PreserveNewest", iconContent.Elements().Single(element => element.Name.LocalName == "CopyToOutputDirectory").Value);
+
+            string app = Text(EditorApp);
+            string page = Text(EditorPage + ".cs");
+            StringAssert.Contains(app, "\"PowerToys.TextExpander.ico\"");
+            StringAssert.Contains(page, "\"PowerToys.TextExpander.ico\"");
+            Assert.IsFalse(app.Contains("\"app.ico\"", StringComparison.Ordinal));
+            Assert.IsFalse(page.Contains("\"app.ico\"", StringComparison.Ordinal));
+        }
+
+        [TestMethod]
+        public void PageLifecycleUnsubscribesXamlRootAndClearsClosedWindow()
+        {
+            string page = Text(EditorPage + ".cs");
+            StringAssert.Contains(page, "_xamlRoot.Changed += XamlRoot_Changed;");
+            StringAssert.Contains(page, "_xamlRoot.Changed -= XamlRoot_Changed;");
+
+            string app = Text(EditorApp);
+            StringAssert.Contains(app, "EditorWindow = null;");
+            StringAssert.Contains(app, "_window = null;");
         }
 
         private static XElement RowTemplate()

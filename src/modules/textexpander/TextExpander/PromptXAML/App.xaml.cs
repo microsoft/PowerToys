@@ -14,6 +14,8 @@ public partial class PromptApp : Application
 {
     public PromptApp()
     {
+        PowerToysLanguage.Apply();
+
         // The prompt thread stays up between prompts, because Application.Start can't run twice in
         // one process. Without this, closing the first prompt window would end it.
         DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;

@@ -330,23 +330,38 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
         printf("Failed to delete temp folder\n");
     }
 
+    const path settingsRoot(settingsRootPath);
+    std::vector<path> resolvedSnippetFiles;
+    std::vector<TextExpanderPrivacy::FileIdentity> excludedSnippetFileIds;
     try
     {
-        // Directory links aren't followed, the same way the snippet exclusion below walks the
-        // tree, so a link can't bring snippets into the report under a path it never checks.
-        if (!TextExpanderPrivacy::CopyWithoutDirectoryLinks(path(settingsRootPath), reportDir))
+        // Resolve live Text Expander snippet locations and pre-collect their Win32 file
+        // identities before copying so hardlinks and file symlinks are skipped in-flight
+        // without walking live settingsRoot again later.
+        if (!TextExpanderPrivacy::ResolveSnippetFiles(settingsRoot, resolvedSnippetFiles) ||
+            !TextExpanderPrivacy::CollectSnippetFileIdentities(settingsRoot, resolvedSnippetFiles, excludedSnippetFileIds))
+        {
+            printf("Failed to exclude the Text Expander snippet file from the bug report\n");
+            DeleteFolder(reportDir);
+            return 1;
+        }
+
+        // Directory links aren't followed, so a link can't bring snippets into the report.
+        if (!TextExpanderPrivacy::CopyWithoutDirectoryLinks(settingsRoot, reportDir, &excludedSnippetFileIds))
         {
             printf("Failed to copy PowerToys folder\n");
+            DeleteFolder(reportDir);
             return 1;
         }
 
         // Remove updates folder contents so the final snippet check doesn't read the installers there
         DeleteFolder(reportDir / "Updates");
     }
-	
+
     catch (...)
     {
         printf("Failed to copy PowerToys folder\n");
+        DeleteFolder(reportDir);
         return 1;
     }
 
@@ -402,7 +417,7 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
     try
     {
         // Check all staged files for snippets before the sanitizer can change their contents.
-        if (!TextExpanderPrivacy::ExcludeConfiguredSnippetFile(path(settingsRootPath), reportDir))
+        if (!TextExpanderPrivacy::ExcludeConfiguredSnippetFile(settingsRoot, reportDir, &excludedSnippetFileIds))
         {
             printf("Failed to exclude the Text Expander snippet file from the bug report\n");
             DeleteFolder(reportDir);

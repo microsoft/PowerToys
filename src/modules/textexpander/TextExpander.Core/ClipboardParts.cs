@@ -4,7 +4,9 @@
 
 #nullable enable
 
+using System.Buffers;
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Microsoft.PowerToys.TextExpander;
@@ -28,9 +30,10 @@ public static class ClipboardParts
     private const string LinkTrailingPunctuation = ".,;:!?'\"*\u3001\u3002\uFF0C\uFF0E";
 
     // Without backtracking, so text built to make a pattern work hard still takes linear time. A control character ends a
-    // link, so one hidden in a copied link, such as Ctrl+O, isn't taken along.
+    // link, so one hidden in a copied link, such as Ctrl+O, isn't taken along. Backticks are excluded as Markdown code
+    // delimiters and are not valid unencoded URI characters.
     private static readonly Regex LinkPattern = new(
-        @"(?:https?://|www\.)[^\s<>""\p{Cc}]+",
+        @"(?:https?://|www\.)[^\s<>""`\p{Cc}]+",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     private static readonly Regex EmailPattern = new(
@@ -126,15 +129,118 @@ public static class ClipboardParts
         var spans = new List<(int Start, int End)>();
         foreach ((int start, int matchEnd) in Matches(LinkPattern, text))
         {
+            bool isWww = text[start] is 'w' or 'W';
+            if (start > 0 && !CanStartLinkAfter(text, start, isWww))
+            {
+                continue;
+            }
+
             int end = TrimLink(text, start, matchEnd);
-            int prefix = text[start] is 'w' or 'W' ? 4 : text.IndexOf("//", start, StringComparison.Ordinal) + 2 - start;
-            if (end - start > prefix)
+            int prefix = isWww ? 4 : text.IndexOf("//", start, StringComparison.Ordinal) + 2 - start;
+            if (end - start > prefix && HasValidLinkHost(text.AsSpan(start + prefix, end - start - prefix), isWww))
             {
                 spans.Add((start, end));
             }
         }
 
         return spans;
+    }
+
+    private static bool CanStartLinkAfter(string text, int index, bool isWww)
+    {
+        char previous = text[index - 1];
+        if (previous == '@')
+        {
+            return false;
+        }
+
+        if (previous == '_')
+        {
+            if (!isWww)
+            {
+                return true;
+            }
+
+            // Allow Markdown underscore wrappers around www. links, but reject embedded identifiers such as foo_www.bar.
+            int opening = index - 1;
+            while (opening > 0 && text[opening - 1] == '_')
+            {
+                opening--;
+            }
+
+            return opening == 0 || !WordBoundaryRules.EndsInWord(text.AsSpan(0, opening));
+        }
+
+        return !WordBoundaryRules.EndsInWord(text.AsSpan(0, index));
+    }
+
+    private static bool HasValidLinkHost(ReadOnlySpan<char> afterPrefix, bool isWww)
+    {
+        int authorityEnd = afterPrefix.IndexOfAny('/', '?', '#');
+        ReadOnlySpan<char> host = authorityEnd < 0 ? afterPrefix : afterPrefix[..authorityEnd];
+        if (host.IsEmpty)
+        {
+            return false;
+        }
+
+        if (!isWww)
+        {
+            int at = host.LastIndexOf('@');
+            if (at == 0)
+            {
+                return false;
+            }
+
+            if (at > 0)
+            {
+                host = host[(at + 1)..];
+                if (host.IsEmpty)
+                {
+                    return false;
+                }
+            }
+        }
+        else if (host.Contains('@'))
+        {
+            return false;
+        }
+
+        if (host[0] == '[')
+        {
+            if (isWww)
+            {
+                return false;
+            }
+
+            int closeBracket = host.IndexOf(']');
+            if (closeBracket <= 1 || (closeBracket < host.Length - 1 && host[closeBracket + 1] != ':'))
+            {
+                return false;
+            }
+
+            foreach (char character in host[1..closeBracket])
+            {
+                if (char.IsLetterOrDigit(character))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        int colon = host.IndexOf(':');
+        if (colon >= 0)
+        {
+            host = host[..colon];
+            if (host.IsEmpty)
+            {
+                return false;
+            }
+        }
+
+        return Rune.DecodeFromUtf16(host, out Rune first, out _) == OperationStatus.Done
+            && Rune.IsLetterOrDigit(first);
     }
 
     private static int TrimLocalLinkWrappers(string text, int start, int end, bool includeBrackets)
@@ -500,7 +606,7 @@ public static class ClipboardParts
 
             bool isPhone = digits >= MinPhoneDigits && digits <= MaxPhoneDigits
                 && (plus || brackets || separators.Count > 0)
-                && (end >= text.Length || !char.IsLetterOrDigit(text[end]))
+                && CanEndPhoneBefore(text, end)
                 && (plus || brackets || (!IsDate(groups, separators) && !IsGroupedNumber(groups, separators, format)
                     && !(groups.Count == 2 && separators[0] is '.' or ',')));
             if (isPhone)
@@ -563,6 +669,11 @@ public static class ClipboardParts
     private static bool CanStartPhoneAfter(string text, int index)
         => !WordBoundaryRules.EndsInWord(text.AsSpan(0, index))
             && text[index - 1] is not ('@' or '/' or '.' or ',' or '+' or '-');
+
+    private static bool CanEndPhoneBefore(string text, int end)
+        => end >= text.Length
+            || (Rune.DecodeFromUtf16(text.AsSpan(end), out Rune next, out _) == OperationStatus.Done
+                && !WordBoundaryRules.IsWordCharacter(next));
 
     private static bool IsPhoneSeparator(char character)
         => character is ' ' or '\u00A0' or '\u202F' or '-' or '\u2010' or '\u2011' or '.' or '/';

@@ -724,5 +724,100 @@ namespace BugReportToolUnitTests
             RemoveDirectoryW(symlink.c_str());
             Assert::IsTrue(linkLeftOut, L"A directory link brought snippets into the report");
         }
+
+        TEST_METHOD(OfflineUncSnippetsPathDoesNotAbortExclusion)
+        {
+            const fs::path otherLog = fs::path(L"OtherModule") / L"Logs" / L"app.log";
+            Assert::IsTrue(WriteText(settings / otherLog, "normal diagnostic log"), L"Could not create unrelated module log fixture");
+
+            const std::wstring offlineUnc = L"\\\\nonexistent-host.invalid\\share\\snips.json";
+            Assert::IsTrue(MakeReport("{\"snippets_path\":{\"value\":" + JsonString(offlineUnc) + "}}"),
+                           L"An offline UNC snippets_path should not abort report exclusion");
+            Assert::IsTrue(TextExpanderPrivacy::ExcludeCopiedSnippetFile(settings, report, offlineUnc),
+                           L"ExcludeCopiedSnippetFile should tolerate an offline UNC path outside settingsRoot");
+            Assert::IsFalse(fs::exists(report / L"TextExpander" / L"PowerToysTextExpanderSnippets.json"),
+                            L"Default snippets file was not excluded when snippets_path points to an offline UNC path");
+            Assert::IsTrue(fs::exists(report / L"TextExpander" / L"settings.json") && fs::exists(report / otherLog),
+                           L"Expected report files were not kept when snippets_path points to an offline UNC path");
+        }
+
+        TEST_METHOD(ProseWordsInUnrelatedModuleLogAreNotDeleted)
+        {
+            const std::string proseLog =
+                std::string(R"([INFO] Loaded "snippets" cache and applied "replacement" policy; "trigger" skipped)") + "\n" +
+                R"(Path="C:\users\alice\snippets" and "\u0073nippets" "\u0072eplacement")" + "\n";
+            const fs::path otherLog = fs::path(L"OtherModule") / L"Logs" / L"app.log";
+            Assert::IsTrue(WriteText(settings / otherLog, proseLog.c_str()), L"Could not create unrelated prose log fixture");
+
+            Assert::IsTrue(MakeReport("{}"), L"Could not prepare report with unrelated module prose log");
+            Assert::IsTrue(fs::exists(report / otherLog), L"Unrelated module log containing prose words was falsely deleted");
+            Assert::AreEqual(proseLog, ReadText(report / otherLog), L"Unrelated module log content changed unexpectedly");
+        }
+
+        TEST_METHOD(JsonSnippetFilesWithKeyColonsAndEscapedKeysAreDeleted)
+        {
+            constexpr size_t chunkSize = 64 * 1024;
+            const std::string colonAcrossBoundary =
+                std::string(chunkSize - 12, ' ') + R"({"snippets"  : [{"trigger":"!team"}]})";
+            Assert::IsTrue(WriteText(configuredFolder / L"json-spaced.json", R"({"snippets" : [{"trigger"  : "!team", "replacement" : "secret"}]})") &&
+                               WriteText(configuredFolder / L"json-escaped.json", R"({"snip\u0070ets" : [{"tri\u0067ger" : "!team"}]})") &&
+                               WriteText(configuredFolder / L"json-escaped-replacement.json", R"({"\u0073nippets" : [{"\u0072eplacement" : "secret"}]})") &&
+                               WriteText(configuredFolder / L"colon-across-boundary.json", colonAcrossBoundary.c_str()),
+                           L"Could not create JSON snippet fixtures");
+
+            const std::vector<SettingsCase> cases{ { L"default database", "{}" } };
+            AssertExcluded(cases,
+                           {
+                               L"Shared\\json-spaced.json",
+                               L"Shared\\json-escaped.json",
+                               L"Shared\\json-escaped-replacement.json",
+                               L"Shared\\colon-across-boundary.json",
+                           },
+                           L"A real JSON snippet file was not deleted",
+                           { L"TextExpander\\settings.json" });
+        }
+
+        TEST_METHOD(CopyWithPreCollectedFileIdentitiesExcludesHardlinkAndToleratesLockedLog)
+        {
+            const fs::path externalSnippet = root / L"external" / L"private.txt";
+            const fs::path hardlink = configuredFolder / L"hardlink.txt";
+            const fs::path normalLog = fs::path(L"OtherModule") / L"Logs" / L"normal.log";
+            const fs::path lockedLog = fs::path(L"OtherModule") / L"Logs" / L"locked.log";
+            Assert::IsTrue(WriteText(externalSnippet, "plain private text without json markers") &&
+                               WriteText(settings / normalLog, "normal log entry") &&
+                               WriteText(settings / lockedLog, "locked log entry") &&
+                               WriteSettings(settings, "{\"snippets_path\":{\"value\":" + JsonString(externalSnippet.wstring()) + "}}"),
+                           L"Could not create hardlink and locked-log fixtures");
+
+            fs::create_directories(hardlink.parent_path());
+            const bool hardlinkCreated = CreateHardLinkW(hardlink.c_str(), externalSnippet.c_str(), nullptr) != FALSE;
+
+            std::vector<fs::path> snippetFiles;
+            std::vector<TextExpanderPrivacy::FileIdentity> excludedIds;
+            Assert::IsTrue(TextExpanderPrivacy::ResolveSnippetFiles(settings, snippetFiles) &&
+                               TextExpanderPrivacy::CollectSnippetFileIdentities(settings, snippetFiles, excludedIds),
+                           L"Could not pre-collect snippet file identities");
+
+            HANDLE exclusiveLock = CreateFileW((settings / lockedLog).c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            std::error_code removeError;
+            fs::remove_all(report, removeError);
+            const bool copied = exclusiveLock != INVALID_HANDLE_VALUE &&
+                                TextExpanderPrivacy::CopyWithoutDirectoryLinks(settings, report, &excludedIds);
+            const bool excluded = copied && TextExpanderPrivacy::ExcludeConfiguredSnippetFile(settings, report, &excludedIds);
+            if (exclusiveLock != INVALID_HANDLE_VALUE)
+            {
+                CloseHandle(exclusiveLock);
+            }
+
+            Assert::IsTrue(copied, L"CopyWithoutDirectoryLinks aborted on a locked unrelated file");
+            Assert::IsTrue(excluded, L"ExcludeConfiguredSnippetFile failed with pre-collected identities");
+            if (hardlinkCreated)
+            {
+                Assert::IsFalse(fs::exists(report / L"Shared" / L"hardlink.txt"), L"Hardlink to configured snippet file was copied into the report");
+            }
+            Assert::IsTrue(fs::exists(report / normalLog) && fs::exists(report / L"TextExpander" / L"settings.json"),
+                           L"Unrelated normal files were not preserved when another file was locked");
+            Assert::IsFalse(fs::exists(report / lockedLog), L"Locked file should have been skipped during copy");
+        }
     };
 }

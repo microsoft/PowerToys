@@ -10,7 +10,6 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using CommunityToolkit.WinUI;
 using Microsoft.PowerToys.TextExpander.Editor.Helpers;
 using Microsoft.PowerToys.TextExpander.Editor.ViewModels;
 using Microsoft.PowerToys.TextExpander.Storage;
@@ -52,8 +51,10 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         private bool _allowDialogClose;
         private bool _showDiscardWarning;
         private int _editingRevision;
+        private bool _isDialogOrPickerOpen;
         private bool _isSnippetDialogOpen;
         private bool _isTriggerInvalid;
+        private XamlRoot _xamlRoot;
         private double _dialogRoom = double.NaN;
         private TextExpanderPromptEditSession _promptEditSession;
         private PromptFlyoutCloseIntent _promptFlyoutCloseIntent;
@@ -95,12 +96,11 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             BuildVariableMenu();
             BuildDateFormatGuide();
 
-            // The title bar and the prompt preview show the window's icon, which the engine project copies beside this app.
+            // The title bar shows the window's icon, copied beside this app as PowerToys.TextExpander.ico.
             AppTitleBar.Title = ResourceLoaderInstance.ResourceLoader.GetString("TextExpander_EditorTitle");
-            string icon = Path.Combine(AppContext.BaseDirectory, "app.ico");
+            string icon = Path.Combine(AppContext.BaseDirectory, "PowerToys.TextExpander.ico");
             if (File.Exists(icon))
             {
-                PromptPreviewIcon.Source = new BitmapImage(new Uri(icon));
                 AppTitleBar.IconSource = new ImageIconSource { ImageSource = new BitmapImage(new Uri(icon)) };
             }
 
@@ -117,21 +117,35 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             var dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
 
             // While shown, the list picks up the starter snippets the engine writes when it first starts.
+            // Events are subscribed only while the page is loaded so Windows doesn't keep a closed page alive.
             Loaded += (_, _) =>
             {
                 ViewModel.Dispatch = action => dispatcher.TryEnqueue(() => action());
                 ViewModel.WatchSettings();
-            };
-            Unloaded += (_, _) => ViewModel.Dispose();
+                _uiSettings.ColorValuesChanged += UISettings_ColorValuesChanged;
+                global::Windows.ApplicationModel.DataTransfer.Clipboard.HistoryEnabledChanged += ClipboardHistory_EnabledChanged;
+                if (_xamlRoot != null)
+                {
+                    _xamlRoot.Changed -= XamlRoot_Changed;
+                }
 
-            // Only while the page is shown, so Windows doesn't keep a closed page alive.
-            Loaded += (_, _) => _uiSettings.ColorValuesChanged += UISettings_ColorValuesChanged;
-            Loaded += (_, _) => XamlRoot.Changed += (_, _) => FitSnippetDialog();
-            Loaded += (_, _) => global::Windows.ApplicationModel.DataTransfer.Clipboard.HistoryEnabledChanged += ClipboardHistory_EnabledChanged;
+                _xamlRoot = XamlRoot;
+                if (_xamlRoot != null)
+                {
+                    _xamlRoot.Changed += XamlRoot_Changed;
+                }
+            };
             Unloaded += (_, _) =>
             {
+                ViewModel.Dispose();
                 _uiSettings.ColorValuesChanged -= UISettings_ColorValuesChanged;
                 global::Windows.ApplicationModel.DataTransfer.Clipboard.HistoryEnabledChanged -= ClipboardHistory_EnabledChanged;
+                if (_xamlRoot != null)
+                {
+                    _xamlRoot.Changed -= XamlRoot_Changed;
+                    _xamlRoot = null;
+                }
+
                 CancelPromptEdit();
             };
             SnippetDialog.Opened += (_, _) => _replacementEditor.Recolor();
@@ -462,13 +476,13 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
         private void ConfigurePromptVariable_Click(object sender, RoutedEventArgs e)
         {
-            if (_promptEditSession != null)
+            if (_promptEditSession != null || _clipboardEdit != null)
             {
                 return;
             }
 
             (int start, int end) = _replacementEditor.Selection;
-            BeginPromptEdit(TextExpanderPromptEditSession.BeginNew(_replacementEditor.Text, start, end, PromptQuestionBox.PlaceholderText));
+            BeginPromptEdit(TextExpanderPromptEditSession.BeginNew(_replacementEditor.Text, start, end));
         }
 
         /// <summary>Fills the Clipboard panel's lists: which copy, and what to insert from it.</summary>
@@ -654,6 +668,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         private void ReplacementEditor_PromptEditRequested(object sender, TextExpanderPromptEditRequestedEventArgs e)
         {
             if (_promptEditSession == null
+                && _clipboardEdit == null
                 && TextExpanderPromptEditSession.TryBeginExisting(_replacementEditor.Text, e.Start, e.End, out TextExpanderPromptEditSession session))
             {
                 BeginPromptEdit(session);
@@ -668,8 +683,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             PromptRequired.IsOn = session.RequireAnswer;
             PromptAddButton.Content = ResourceLoaderInstance.ResourceLoader.GetString(session.IsNew ? "TextExpander_PromptFlyout_Add" : "TextExpander_PromptFlyout_Update");
             ClearPromptValidation();
-            _replacementEditor.BeginTransientEdit(session.InitialText, session.TokenStart, session.TokenEnd);
-            UpdatePromptDraft();
 
             PromptFlyout.XamlRoot = XamlRoot;
             bool queued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
@@ -694,57 +707,23 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             }
         }
 
-        /// <summary>Shows the question flyout as <see cref="TextExpanderPromptPlacement"/> places it against the token.</summary>
+        /// <summary>Shows the question flyout against the prompt token or insertion point, constrained to the window.</summary>
         private void ShowPromptFlyout(TextExpanderPromptEditSession session)
         {
-            if (_replacementEditor.BoundsForRange(session.TokenStart, session.TokenEnd) is not Rect token)
+            Rect box = BoundsOf(ReplacementBox);
+            if (_replacementEditor.BoundsForRange(session.ReplaceStart, session.ReplaceEnd) is Rect anchor)
+            {
+                PromptFlyout.ShowAt(ReplacementBox, new FlyoutShowOptions
+                {
+                    Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft,
+                    Position = new Point(Math.Max(0, anchor.X - box.X), Math.Max(0, anchor.Bottom - box.Y)),
+                    ShowMode = FlyoutShowMode.Standard,
+                });
+            }
+            else
             {
                 PromptFlyout.ShowAt(ReplacementBox);
-                return;
             }
-
-            // Measured as it will show, with its preview and without, at the width it will have.
-            Rect box = BoundsOf(ReplacementBox);
-            (Rect save, Rect cancel) = DialogButtons();
-            Thickness border = ThemeThickness("FlyoutBorderThemeThickness");
-            PromptFlyoutContent.Width = Math.Max(0, TextExpanderPromptPlacement.Span(box, save, cancel, XamlRoot.Size).Width - border.Left - border.Right);
-            double Height(bool preview)
-            {
-                PromptPreview.Visibility = preview ? Visibility.Visible : Visibility.Collapsed;
-                PromptFlyoutContent.Measure(new Size(PromptFlyoutContent.Width, double.PositiveInfinity));
-                return PromptFlyoutContent.DesiredSize.Height + border.Top + border.Bottom;
-            }
-
-            TextExpanderPromptPlacement placement = TextExpanderPromptPlacement.Place(token, box, XamlRoot.Size, Height(true), Height(false), save, cancel, BoundsOf(InsertVariableButton));
-
-            // Capped, so the flyout never grows over the token, which WinUI would do to keep it in the window, and
-            // grown when it would otherwise cut through a button.
-            PromptPreview.Visibility = placement.ShowsPreview ? Visibility.Visible : Visibility.Collapsed;
-            PromptFlyoutScroller.MinHeight = Math.Max(0, placement.MinHeight - border.Top - border.Bottom);
-            PromptFlyoutScroller.MaxHeight = Math.Max(0, placement.MaxHeight - border.Top - border.Bottom);
-            PromptFlyout.ShowAt(ReplacementBox, new FlyoutShowOptions
-            {
-                Placement = placement.Above ? FlyoutPlacementMode.TopEdgeAlignedLeft : FlyoutPlacementMode.BottomEdgeAlignedLeft,
-                Position = new Point(placement.X - box.X, placement.Y - box.Y),
-                ShowMode = FlyoutShowMode.Standard,
-            });
-        }
-
-        /// <summary>
-        /// Gets the dialog's Save and Cancel from its command row, since an InfoBar in the content has a CloseButton too,
-        /// or the content's bottom edge for both, which keeps the flyout in the content.
-        /// </summary>
-        private (Rect Save, Rect Cancel) DialogButtons()
-        {
-            FrameworkElement commands = SnippetDialogContent.FindAscendant("DialogSpace")?.FindDescendant("CommandSpace");
-            if (commands?.FindDescendant("PrimaryButton") is FrameworkElement save && commands.FindDescendant("CloseButton") is FrameworkElement cancel)
-            {
-                return (BoundsOf(save), BoundsOf(cancel));
-            }
-
-            Rect content = BoundsOf(SnippetDialogContent);
-            var bottom = new Rect(content.X, content.Bottom, content.Width, 0);
-            return (bottom, bottom);
         }
 
         private static Rect BoundsOf(FrameworkElement element)
@@ -759,8 +738,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 return;
             }
 
-            UpdatePromptDraft();
-
             // An error shows only once adding is refused (Add, Enter or a click outside); then it follows the typing.
             if (PromptQuestionError.Visibility == Visibility.Visible)
             {
@@ -774,28 +751,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                     ShowPromptValidation(error, refocus: false);
                 }
             }
-        }
-
-        private void PromptRequired_Toggled(object sender, RoutedEventArgs e) => UpdatePromptDraft();
-
-        /// <summary>
-        /// Shows the question as it's typed: in the token, as the snippet will read, and in the preview, as the
-        /// window will ask it when the snippet runs.
-        /// </summary>
-        private void UpdatePromptDraft()
-        {
-            if (_promptEditSession == null)
-            {
-                return;
-            }
-
-            (string text, int tokenStart, int tokenEnd) = _promptEditSession.Draft(PromptQuestionBox.Text, PromptRequired.IsOn, PromptQuestionBox.PlaceholderText);
-            _replacementEditor.UpdateTransientEdit(text, tokenStart, tokenEnd);
-            PromptPreviewLabel.Text = PromptQuestionBox.Text.Trim();
-            PromptPreviewPlaceholder.Visibility = PromptPreviewLabel.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-
-            // As in the window: OK waits for a required answer.
-            PromptPreviewOk.IsEnabled = !PromptRequired.IsOn;
         }
 
         private void PromptFlyoutContent_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
@@ -848,7 +803,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 return true;
             }
 
-            TextExpanderPromptEditDecision decision = _promptEditSession.Resolve(
+            TextExpanderPromptEditSession session = _promptEditSession;
+            TextExpanderPromptEditDecision decision = session.Resolve(
                 reason,
                 PromptQuestionBox.Text,
                 PromptRequired.IsOn);
@@ -858,7 +814,15 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 return false;
             }
 
-            _replacementEditor.CompleteTransientEdit(decision.Text, decision.SelectionStart, decision.SelectionEnd);
+            if (session.IsNew)
+            {
+                _replacementEditor.InsertVariableAt(decision.Token, session.ReplaceStart, session.ReplaceEnd, selectEditablePart: false);
+            }
+            else if (!string.Equals(decision.Token, session.OriginalToken, StringComparison.Ordinal))
+            {
+                _replacementEditor.ReplaceVariable(session.ReplaceStart, session.ReplaceEnd, session.OriginalToken, decision.Token);
+            }
+
             _promptEditSession = null;
             _promptFlyoutCloseIntent = PromptFlyoutCloseIntent.Commit;
             ClearPromptValidation();
@@ -877,11 +841,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 return;
             }
 
-            TextExpanderPromptEditDecision decision = _promptEditSession.Resolve(
-                TextExpanderPromptEditCloseReason.Cancel,
-                PromptQuestionBox.Text,
-                PromptRequired.IsOn);
-            _replacementEditor.CancelTransientEdit(decision.Text, decision.SelectionStart, decision.SelectionEnd);
             _promptEditSession = null;
             _promptFlyoutCloseIntent = PromptFlyoutCloseIntent.Cancel;
             ClearPromptValidation();
@@ -936,7 +895,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
         private async void AddSnippet_Click(object sender, RoutedEventArgs e)
         {
-            if (!ViewModel.CanEditSnippets)
+            if (_isDialogOrPickerOpen || !ViewModel.CanEditSnippets)
             {
                 return;
             }
@@ -946,7 +905,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
         private async void StarterSnippet_Click(object sender, RoutedEventArgs e)
         {
-            if (!ViewModel.CanEditSnippets)
+            if (_isDialogOrPickerOpen || !ViewModel.CanEditSnippets)
             {
                 return;
             }
@@ -974,10 +933,10 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             SnippetSearchBox.Focus(FocusState.Programmatic);
         }
 
-        /// <summary>Ctrl+F goes to the search in the title bar, as in Keyboard Manager, unless the snippet dialog is open.</summary>
+        /// <summary>Ctrl+F goes to the search in the title bar, as in Keyboard Manager, unless a dialog or picker is open.</summary>
         private void SearchShortcut_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
-            if (!_isSnippetDialogOpen)
+            if (!_isDialogOrPickerOpen)
             {
                 SnippetSearchBox.Focus(FocusState.Keyboard);
                 SnippetSearchBox.SelectAll();
@@ -1012,27 +971,37 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         private async void OpenSnippetsFile_Click(object sender, RoutedEventArgs e)
         {
             SnippetFolderFlyout.Hide();
-            if (!ViewModel.CanEditSnippets)
+            if (_isDialogOrPickerOpen || !ViewModel.CanEditSnippets)
             {
                 return;
             }
 
-            string error = ViewModel.OpenSnippetsFile();
-            if (error != null)
+            await RunExclusiveDialogAsync(async () =>
             {
-                await ShowErrorAsync(error, "TextExpander_OpenSnippetsErrorDialog_Title");
-            }
+                string error = ViewModel.OpenSnippetsFile();
+                if (error != null)
+                {
+                    await ShowErrorCoreAsync(error, "TextExpander_OpenSnippetsErrorDialog_Title");
+                }
+            });
         }
 
         private async void SnippetList_ItemClick(object sender, ItemClickEventArgs e)
-            => await EditSnippetAsync(e.ClickedItem as TextExpanderSnippetViewModel);
+        {
+            if (_isDialogOrPickerOpen)
+            {
+                return;
+            }
+
+            await EditSnippetAsync(e.ClickedItem as TextExpanderSnippetViewModel);
+        }
 
         private async void EditSnippet_Click(object sender, RoutedEventArgs e)
             => await EditSnippetAsync(GetSnippetFromSender(sender));
 
         private async Task EditSnippetAsync(TextExpanderSnippetViewModel row)
         {
-            if (!ViewModel.CanEditSnippets)
+            if (_isDialogOrPickerOpen || !ViewModel.CanEditSnippets)
             {
                 return;
             }
@@ -1049,7 +1018,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
         private async Task DuplicateSnippetAsync(TextExpanderSnippetViewModel row)
         {
-            if (!ViewModel.CanEditSnippets)
+            if (_isDialogOrPickerOpen || !ViewModel.CanEditSnippets)
             {
                 return;
             }
@@ -1069,63 +1038,68 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
         private async Task DeleteSnippetAsync(TextExpanderSnippetViewModel row)
         {
-            if (!ViewModel.CanEditSnippets)
+            if (_isDialogOrPickerOpen || !ViewModel.CanEditSnippets)
             {
                 return;
             }
 
-            TextExpanderSnippetViewModel snippet = await GetListedSnippetAsync(row);
-            if (snippet == null)
+            await RunExclusiveDialogAsync(async () =>
             {
-                return;
-            }
-
-            var resourceLoader = ResourceLoaderInstance.ResourceLoader;
-
-            // Confirm, because there is no undo and the file is the only copy.
-            var confirm = new ContentDialog
-            {
-                XamlRoot = XamlRoot,
-                Title = resourceLoader.GetString("TextExpander_DeleteSnippetDialog_Title"),
-                Content = string.Format(
-                    CultureInfo.CurrentCulture,
-                    resourceLoader.GetString("TextExpander_DeleteSnippetDialog_Content"),
-                    snippet.Trigger),
-                PrimaryButtonText = resourceLoader.GetString("TextExpander_DeleteSnippetDialog_PrimaryButtonText"),
-                CloseButtonText = resourceLoader.GetString("TextExpander_DeleteSnippetDialog_CloseButtonText"),
-                DefaultButton = ContentDialogButton.Close,
-            };
-
-            if (await confirm.ShowAsync() != ContentDialogResult.Primary)
-            {
-                return;
-            }
-
-            // Its place in the list, for the row the focus goes to once it's gone.
-            int place = ViewModel.FilteredSnippets.IndexOf(snippet);
-
-            // Refused if the list reloaded while this asked, since the row may name another snippet now.
-            string error = ViewModel.DeleteSnippet(snippet);
-            if (error != null)
-            {
-                await ShowErrorAsync(error);
-            }
-            else
-            {
-                AnnounceSnippetChange("TextExpander_SnippetDeleted");
-                FocusRowWhenShown(() =>
+                string problem = ViewModel.ValidateRow(row);
+                if (problem != null)
                 {
-                    // The next row, or the one before when it was last.
-                    var rows = ViewModel.FilteredSnippets;
-                    return rows.Count == 0 ? null : rows[Math.Clamp(place, 0, rows.Count - 1)];
-                });
-            }
+                    await ShowErrorCoreAsync(problem);
+                    return;
+                }
+
+                TextExpanderSnippetViewModel snippet = row;
+                var resourceLoader = ResourceLoaderInstance.ResourceLoader;
+
+                // Confirm, because there is no undo and the file is the only copy.
+                var confirm = new ContentDialog
+                {
+                    XamlRoot = XamlRoot,
+                    Title = resourceLoader.GetString("TextExpander_DeleteSnippetDialog_Title"),
+                    Content = string.Format(
+                        CultureInfo.CurrentCulture,
+                        resourceLoader.GetString("TextExpander_DeleteSnippetDialog_Content"),
+                        snippet.Trigger),
+                    PrimaryButtonText = resourceLoader.GetString("TextExpander_DeleteSnippetDialog_PrimaryButtonText"),
+                    CloseButtonText = resourceLoader.GetString("TextExpander_DeleteSnippetDialog_CloseButtonText"),
+                    DefaultButton = ContentDialogButton.Close,
+                };
+
+                if (await confirm.ShowAsync() != ContentDialogResult.Primary)
+                {
+                    return;
+                }
+
+                // Its place in the list, for the row the focus goes to once it's gone.
+                int place = ViewModel.FilteredSnippets.IndexOf(snippet);
+
+                // Refused if the list reloaded while this asked, since the row may name another snippet now.
+                string error = ViewModel.DeleteSnippet(snippet);
+                if (error != null)
+                {
+                    await ShowErrorCoreAsync(error);
+                }
+                else
+                {
+                    AnnounceSnippetChange("TextExpander_SnippetDeleted");
+                    FocusRowWhenShown(() =>
+                    {
+                        // The next row, or the one before when it was last.
+                        var rows = ViewModel.FilteredSnippets;
+                        return rows.Count == 0 ? null : rows[Math.Clamp(place, 0, rows.Count - 1)];
+                    });
+                }
+            });
         }
 
         /// <summary>Delete deletes the snippet whose row has the focus, after asking, as its menu's Delete does.</summary>
         private async void DeleteShortcut_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
-            if (_isSnippetDialogOpen || FocusedRow() is not { } row)
+            if (_isDialogOrPickerOpen || FocusedRow() is not { } row)
             {
                 return;
             }
@@ -1137,7 +1111,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         /// <summary>Ctrl+D duplicates the snippet whose row has the focus, as its menu's Duplicate does.</summary>
         private async void DuplicateShortcut_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
-            if (_isSnippetDialogOpen || FocusedRow() is not { } row)
+            if (_isDialogOrPickerOpen || FocusedRow() is not { } row)
             {
                 return;
             }
@@ -1153,7 +1127,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         /// </summary>
         private void SnippetList_ContextRequested(UIElement sender, ContextRequestedEventArgs args)
         {
-            if (args.Handled || RowOf(args.OriginalSource as DependencyObject) is not { } row || MoreOptionsButton(row.Container) is not { Flyout: FlyoutBase menu } button)
+            if (_isDialogOrPickerOpen || args.Handled || RowOf(args.OriginalSource as DependencyObject) is not { } row || MoreOptionsButton(row.Container) is not { Flyout: FlyoutBase menu } button)
             {
                 return;
             }
@@ -1256,69 +1230,72 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
         private async System.Threading.Tasks.Task ShowSnippetDialogAsync(int? id, string trigger, string replacement)
         {
-            if (!ViewModel.CanEditSnippets)
+            if (_isDialogOrPickerOpen || !ViewModel.CanEditSnippets)
             {
                 return;
             }
 
-            _editingId = id;
-            _editingRevision = ViewModel.SnippetRevision;
-            _isSnippetDialogOpen = true;
-            _originalSnippet = new TextExpanderSnippetViewModel(id ?? -1, trigger ?? string.Empty, replacement ?? string.Empty);
-            _allowDialogClose = false;
-            _closeWindowOnDiscard = false;
-            ShowDiscardWarning = false;
-            _lastEditedField = TriggerBox;
-            CancelPromptEdit();
-            SetSnippetStatus(string.Empty);
-            TriggerBox.Text = trigger ?? string.Empty;
-            _replacementEditor.SetText(replacement ?? string.Empty);
-
-            SnippetDialog.XamlRoot = XamlRoot;
-            SnippetDialog.Title = ResourceLoaderInstance.ResourceLoader.GetString(id.HasValue ? "TextExpander_SnippetDialog_EditTitle" : "TextExpander_SnippetDialog_NewTitle");
-            FitSnippetDialog();
-            _clipboardHistory = TextExpanderClipboardHistory.Read();
-            Validate();
-
-            ContentDialogResult result;
-            _savedSnippetId = null;
-            try
+            await RunExclusiveDialogAsync(async () =>
             {
-                result = await SnippetDialog.ShowAsync();
-            }
-            finally
-            {
-                _isSnippetDialogOpen = false;
-                _editingId = null;
+                _editingId = id;
+                _editingRevision = ViewModel.SnippetRevision;
+                _isSnippetDialogOpen = true;
+                _originalSnippet = new TextExpanderSnippetViewModel(id ?? -1, trigger ?? string.Empty, replacement ?? string.Empty);
+                _allowDialogClose = false;
+                _closeWindowOnDiscard = false;
+                ShowDiscardWarning = false;
+                _lastEditedField = TriggerBox;
                 CancelPromptEdit();
-                _nearMissTimer?.Stop();
-                _nearMissAnnounced = null;
+                SetSnippetStatus(string.Empty);
+                TriggerBox.Text = trigger ?? string.Empty;
+                _replacementEditor.SetText(replacement ?? string.Empty);
 
-                // Lets go of the texts kept for undo.
-                _replacementEditor.ClearHistory();
-            }
+                SnippetDialog.XamlRoot = XamlRoot;
+                SnippetDialog.Title = ResourceLoaderInstance.ResourceLoader.GetString(id.HasValue ? "TextExpander_SnippetDialog_EditTitle" : "TextExpander_SnippetDialog_NewTitle");
+                FitSnippetDialog();
+                _clipboardHistory = TextExpanderClipboardHistory.Read();
+                Validate();
 
-            if (result == ContentDialogResult.Primary)
-            {
-                AnnounceSnippetChange("TextExpander_SnippetSaved");
-
-                // On the row of the snippet just saved: edited, added or duplicated.
-                if (_savedSnippetId is int saved)
+                ContentDialogResult result;
+                _savedSnippetId = null;
+                try
                 {
-                    FocusRowWhenShown(() =>
-                    {
-                        foreach (TextExpanderSnippetViewModel row in ViewModel.FilteredSnippets)
-                        {
-                            if (row.Id == saved)
-                            {
-                                return row;
-                            }
-                        }
-
-                        return null;
-                    });
+                    result = await SnippetDialog.ShowAsync();
                 }
-            }
+                finally
+                {
+                    _isSnippetDialogOpen = false;
+                    _editingId = null;
+                    CancelPromptEdit();
+                    _nearMissTimer?.Stop();
+                    _nearMissAnnounced = null;
+
+                    // Lets go of the texts kept for undo.
+                    _replacementEditor.ClearHistory();
+                }
+
+                if (result == ContentDialogResult.Primary)
+                {
+                    AnnounceSnippetChange("TextExpander_SnippetSaved");
+
+                    // On the row of the snippet just saved: edited, added or duplicated.
+                    if (_savedSnippetId is int saved)
+                    {
+                        FocusRowWhenShown(() =>
+                        {
+                            foreach (TextExpanderSnippetViewModel row in ViewModel.FilteredSnippets)
+                            {
+                                if (row.Id == saved)
+                                {
+                                    return row;
+                                }
+                            }
+
+                            return null;
+                        });
+                    }
+                }
+            });
         }
 
         private void SnippetDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
@@ -1488,63 +1465,18 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         private async void MoveSnippets_Click(object sender, RoutedEventArgs e)
         {
             SnippetFolderFlyout.Hide();
-            var picker = new FileSavePicker(EditorWindowId())
+            await RunExclusiveDialogAsync(async () =>
             {
-                SuggestedFileName = Path.GetFileName(ViewModel.SnippetsFilePath),
-                DefaultFileExtension = SnippetsFileExtension,
-            };
-            picker.FileTypeChoices.Add(ResourceLoaderInstance.ResourceLoader.GetString("TextExpander_SnippetFile_FileType"), new List<string> { SnippetsFileExtension });
-            if (ViewModel.SnippetsPickerFolder is string folder && Directory.Exists(folder))
-            {
-                picker.SuggestedFolder = folder;
-            }
-            else
-            {
-                picker.SuggestedStartLocation = PickerLocationId.DocumentsLibrary;
-            }
-
-            string path = (await picker.PickSaveFileAsync())?.Path;
-            if (string.IsNullOrEmpty(path))
-            {
-                return;
-            }
-
-            TextExpanderFileConflictChoice choice = TextExpanderFileConflictChoice.ReplaceFile;
-            if (ViewModel.FileHasSnippets(path))
-            {
-                TextExpanderFileConflictChoice? selected = await ConfirmFileHasSnippetsAsync(path);
-                if (!selected.HasValue)
+                if (App.EditorWindow == null)
                 {
                     return;
                 }
 
-                choice = selected.Value;
-            }
-
-            string error = ViewModel.MoveSnippetsTo(path, choice, out string status);
-            if (error != null)
-            {
-                await ShowStorageErrorAsync(error);
-                return;
-            }
-
-            // Moving onto the database already in use changes nothing, so the status bar stays as it was.
-            if (status != null)
-            {
-                SetSnippetStatus(status, "textExpanderSnippetStorageChanged");
-            }
-        }
-
-        /// <summary>
-        /// Uses a snippets file picked in the Open dialog, from the flyout or the error bar. A file that isn't one says so,
-        /// and Choose a different file opens the dialog again.
-        /// </summary>
-        private async void UseSnippetsFile_Click(object sender, RoutedEventArgs e)
-        {
-            SnippetFolderFlyout.Hide();
-            while (true)
-            {
-                var picker = new FileOpenPicker(EditorWindowId());
+                var picker = new FileSavePicker(EditorWindowId())
+                {
+                    SuggestedFileName = Path.GetFileName(ViewModel.SnippetsFilePath),
+                    DefaultFileExtension = SnippetsFileExtension,
+                };
                 picker.FileTypeChoices.Add(ResourceLoaderInstance.ResourceLoader.GetString("TextExpander_SnippetFile_FileType"), new List<string> { SnippetsFileExtension });
                 if (ViewModel.SnippetsPickerFolder is string folder && Directory.Exists(folder))
                 {
@@ -1555,44 +1487,115 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                     picker.SuggestedStartLocation = PickerLocationId.DocumentsLibrary;
                 }
 
-                string path = (await picker.PickSingleFileAsync())?.Path;
+                string path = (await picker.PickSaveFileAsync())?.Path;
                 if (string.IsNullOrEmpty(path))
                 {
                     return;
                 }
 
-                string error = ViewModel.UseSnippetsFile(path, out string status);
-                if (error == null)
+                TextExpanderFileConflictChoice choice = TextExpanderFileConflictChoice.ReplaceFile;
+                if (ViewModel.FileHasSnippets(path))
                 {
-                    SetSnippetStatus(status, "textExpanderSnippetStorageChanged");
-                    return;
+                    TextExpanderFileConflictChoice? selected = await ConfirmFileHasSnippetsAsync(path);
+                    if (!selected.HasValue)
+                    {
+                        return;
+                    }
+
+                    choice = selected.Value;
                 }
 
-                var resources = ResourceLoaderInstance.ResourceLoader;
-                if (error != string.Format(CultureInfo.CurrentCulture, resources.GetString("TextExpander_SnippetFile_NotSnippets"), Path.GetFileName(path)))
+                string error = ViewModel.MoveSnippetsTo(path, choice, out string status);
+                if (error != null)
                 {
                     await ShowStorageErrorAsync(error);
                     return;
                 }
 
-                var refused = new ContentDialog
+                // Moving onto the database already in use changes nothing, so the status bar stays as it was.
+                if (status != null)
                 {
-                    XamlRoot = XamlRoot,
-                    Title = error,
-                    PrimaryButtonText = resources.GetString("TextExpander_SnippetFile_ChooseDifferent"),
-                    CloseButtonText = resources.GetString("TextExpander_Dialog_Close"),
-                    DefaultButton = ContentDialogButton.Primary,
-                };
-                if (await refused.ShowAsync() != ContentDialogResult.Primary)
+                    SetSnippetStatus(status, "textExpanderSnippetStorageChanged");
+                }
+            });
+        }
+
+        /// <summary>
+        /// Uses a snippets file picked in the Open dialog, from the flyout or the error bar. A file that isn't one says so,
+        /// and Choose a different file opens the dialog again.
+        /// </summary>
+        private async void UseSnippetsFile_Click(object sender, RoutedEventArgs e)
+        {
+            SnippetFolderFlyout.Hide();
+            await RunExclusiveDialogAsync(async () =>
+            {
+                if (App.EditorWindow == null)
                 {
                     return;
                 }
-            }
+
+                while (true)
+                {
+                    var picker = new FileOpenPicker(EditorWindowId());
+                    picker.FileTypeChoices.Add(ResourceLoaderInstance.ResourceLoader.GetString("TextExpander_SnippetFile_FileType"), new List<string> { SnippetsFileExtension });
+                    if (ViewModel.SnippetsPickerFolder is string folder && Directory.Exists(folder))
+                    {
+                        picker.SuggestedFolder = folder;
+                    }
+                    else
+                    {
+                        picker.SuggestedStartLocation = PickerLocationId.DocumentsLibrary;
+                    }
+
+                    string path = (await picker.PickSingleFileAsync())?.Path;
+                    if (string.IsNullOrEmpty(path))
+                    {
+                        return;
+                    }
+
+                    string error = ViewModel.UseSnippetsFile(path, out string status);
+                    if (error == null)
+                    {
+                        SetSnippetStatus(status, "textExpanderSnippetStorageChanged");
+                        return;
+                    }
+
+                    var resources = ResourceLoaderInstance.ResourceLoader;
+                    if (error != string.Format(CultureInfo.CurrentCulture, resources.GetString("TextExpander_SnippetFile_NotSnippets"), Path.GetFileName(path)))
+                    {
+                        await ShowStorageErrorAsync(error);
+                        return;
+                    }
+
+                    if (XamlRoot == null)
+                    {
+                        return;
+                    }
+
+                    var refused = new ContentDialog
+                    {
+                        XamlRoot = XamlRoot,
+                        Title = error,
+                        PrimaryButtonText = resources.GetString("TextExpander_SnippetFile_ChooseDifferent"),
+                        CloseButtonText = resources.GetString("TextExpander_Dialog_Close"),
+                        DefaultButton = ContentDialogButton.Primary,
+                    };
+                    if (await refused.ShowAsync() != ContentDialogResult.Primary)
+                    {
+                        return;
+                    }
+                }
+            });
         }
 
-        /// <summary>Asks whether to use the snippets already in the file at <paramref name="path"/> or replace them; null for Cancel, the default.</summary>
+        /// <summary>Asks whether to use the snippets already in the file at <paramref name="path"/> or replace them; null for Cancel, the default. Caller must hold <see cref="RunExclusiveDialogAsync"/>.</summary>
         private async Task<TextExpanderFileConflictChoice?> ConfirmFileHasSnippetsAsync(string path)
         {
+            if (XamlRoot == null)
+            {
+                return null;
+            }
+
             var resources = ResourceLoaderInstance.ResourceLoader;
             var confirm = new ContentDialog
             {
@@ -1655,8 +1658,14 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             }
         }
 
+        /// <summary>Shows a storage error dialog. Caller must hold <see cref="RunExclusiveDialogAsync"/>.</summary>
         private async Task ShowStorageErrorAsync(string error)
         {
+            if (XamlRoot == null)
+            {
+                return;
+            }
+
             var resources = ResourceLoaderInstance.ResourceLoader;
             var dialog = new ContentDialog
             {
@@ -1716,6 +1725,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             double rest = SnippetDialogContent.ActualHeight - SnippetPreviewText.ActualHeight;
             SnippetPreviewText.MaxLines = double.IsNaN(_dialogRoom) ? 8 : Math.Clamp((int)((_dialogRoom - rest) / PreviewLineHeight), 1, 8);
         }
+
+        private void XamlRoot_Changed(XamlRoot sender, XamlRootChangedEventArgs args) => FitSnippetDialog();
 
         /// <summary>Sizes the dialog's content as Keyboard Manager's, 760 wide, or as wide as the window leaves room for.</summary>
         private void FitSnippetDialog()
@@ -1882,10 +1893,42 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         private void UISettings_ColorValuesChanged(UISettings sender, object args)
             => DispatcherQueue.TryEnqueue(() => _replacementEditor.Recolor());
 
-        private async System.Threading.Tasks.Task ShowErrorAsync(
+        /// <summary>
+        /// Serializes all ContentDialog and file picker flows on the UI thread so WinUI never throws 0x80000019
+        /// when two dialogs compete for the same XamlRoot.
+        /// </summary>
+        private async Task RunExclusiveDialogAsync(Func<Task> action)
+        {
+            if (_isDialogOrPickerOpen || XamlRoot == null)
+            {
+                return;
+            }
+
+            _isDialogOrPickerOpen = true;
+            try
+            {
+                await action();
+            }
+            finally
+            {
+                _isDialogOrPickerOpen = false;
+            }
+        }
+
+        private Task ShowErrorAsync(
+            string message,
+            string titleResourceKey = "TextExpander_SaveSnippetsErrorDialog_Title")
+            => RunExclusiveDialogAsync(() => ShowErrorCoreAsync(message, titleResourceKey));
+
+        private async Task ShowErrorCoreAsync(
             string message,
             string titleResourceKey = "TextExpander_SaveSnippetsErrorDialog_Title")
         {
+            if (XamlRoot == null)
+            {
+                return;
+            }
+
             var resourceLoader = ResourceLoaderInstance.ResourceLoader;
 
             var dialog = new ContentDialog

@@ -7,14 +7,12 @@ using System;
 namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 {
     /// <summary>
-    /// Holds a prompt edit apart from the flyout. A new prompt is shown as a syntactically safe
-    /// provisional token, but that token is never a valid commit until the user enters a question.
+    /// Holds a prompt edit apart from the flyout. Changes are committed directly to the replacement
+    /// when the user confirms a valid question; cancelling leaves the replacement untouched.
     /// </summary>
     internal sealed class TextExpanderPromptEditSession
     {
         private readonly string _originalText;
-        private readonly int _replaceStart;
-        private readonly int _replaceEnd;
         private readonly int _originalSelectionStart;
         private readonly int _originalSelectionEnd;
 
@@ -24,31 +22,27 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             int replaceEnd,
             int originalSelectionStart,
             int originalSelectionEnd,
-            string initialText,
-            int tokenStart,
-            int tokenEnd,
+            string originalToken,
             string question,
             bool requireAnswer,
             bool isNew)
         {
             _originalText = originalText;
-            _replaceStart = replaceStart;
-            _replaceEnd = replaceEnd;
+            ReplaceStart = replaceStart;
+            ReplaceEnd = replaceEnd;
             _originalSelectionStart = originalSelectionStart;
             _originalSelectionEnd = originalSelectionEnd;
-            InitialText = initialText;
-            TokenStart = tokenStart;
-            TokenEnd = tokenEnd;
+            OriginalToken = originalToken;
             Question = question;
             RequireAnswer = requireAnswer;
             IsNew = isNew;
         }
 
-        public string InitialText { get; }
+        public int ReplaceStart { get; }
 
-        public int TokenStart { get; }
+        public int ReplaceEnd { get; }
 
-        public int TokenEnd { get; }
+        public string OriginalToken { get; }
 
         public string Question { get; }
 
@@ -56,21 +50,20 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         public bool IsNew { get; }
 
-        /// <summary>Begins a new prompt at the selection, shown as a token that asks <paramref name="example"/> until a question is typed.</summary>
-        public static TextExpanderPromptEditSession BeginNew(string text, int selectionStart, int selectionEnd, string example)
+        /// <summary>Begins a new prompt at the selection, committing directly when confirmed.</summary>
+        public static TextExpanderPromptEditSession BeginNew(string text, int selectionStart, int selectionEnd)
         {
             text ??= string.Empty;
-            (int start, int end) = TextExpanderTokenText.InsertionRange(text, selectionStart, selectionEnd);
-            string provisional = TextExpanderPromptToken.Provisional(example, requireAnswer: true);
+            int normalizedStart = Math.Min(selectionStart, selectionEnd);
+            int normalizedEnd = Math.Max(selectionStart, selectionEnd);
+            (int start, int end) = TextExpanderTokenText.InsertionRange(text, normalizedStart, normalizedEnd);
             return new TextExpanderPromptEditSession(
                 text,
                 start,
                 end,
-                Math.Min(selectionStart, selectionEnd),
-                Math.Max(selectionStart, selectionEnd),
-                Replace(text, start, end, provisional),
-                start,
-                start + provisional.Length,
+                normalizedStart,
+                normalizedEnd,
+                originalToken: null,
                 string.Empty,
                 requireAnswer: true,
                 isNew: true);
@@ -92,9 +85,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 end,
                 start,
                 end,
-                text,
-                start,
-                end,
+                text[start..end],
                 question,
                 requireAnswer,
                 isNew: false);
@@ -105,16 +96,17 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         {
             if (reason == TextExpanderPromptEditCloseReason.Cancel)
             {
-                int cancelSelectionStart = IsNew ? _originalSelectionStart : _replaceStart;
-                int cancelSelectionEnd = IsNew ? _originalSelectionEnd : _replaceEnd;
+                int cancelSelectionStart = IsNew ? _originalSelectionStart : ReplaceStart;
+                int cancelSelectionEnd = IsNew ? _originalSelectionEnd : ReplaceEnd;
                 return new TextExpanderPromptEditDecision(
                     TextExpanderPromptEditDecisionKind.Cancel,
                     TextExpanderPromptValidationError.None,
                     _originalText,
+                    OriginalToken,
                     cancelSelectionStart,
                     cancelSelectionEnd,
-                    _replaceStart,
-                    _replaceEnd);
+                    ReplaceStart,
+                    ReplaceEnd);
             }
 
             TextExpanderPromptValidationError error = TextExpanderPromptToken.Validate(question);
@@ -123,11 +115,12 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 return new TextExpanderPromptEditDecision(
                     TextExpanderPromptEditDecisionKind.KeepOpen,
                     error,
-                    InitialText,
-                    TokenStart,
-                    TokenEnd,
-                    TokenStart,
-                    TokenEnd);
+                    _originalText,
+                    OriginalToken,
+                    ReplaceStart,
+                    ReplaceEnd,
+                    ReplaceStart,
+                    ReplaceEnd);
             }
 
             if (!IsNew
@@ -138,41 +131,26 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                     TextExpanderPromptEditDecisionKind.Commit,
                     TextExpanderPromptValidationError.None,
                     _originalText,
-                    _replaceStart,
-                    _replaceEnd,
-                    _replaceStart,
-                    _replaceEnd);
+                    OriginalToken,
+                    ReplaceStart,
+                    ReplaceEnd,
+                    ReplaceStart,
+                    ReplaceEnd);
             }
 
             string token = TextExpanderPromptToken.Build(question, requireAnswer);
-            string text = Replace(_originalText, _replaceStart, _replaceEnd, token);
-            int selectionStart = IsNew ? _replaceStart + token.Length : _replaceStart;
-            int selectionEnd = IsNew ? selectionStart : _replaceStart + token.Length;
+            string text = Replace(_originalText, ReplaceStart, ReplaceEnd, token);
+            int selectionStart = IsNew ? ReplaceStart + token.Length : ReplaceStart;
+            int selectionEnd = IsNew ? selectionStart : ReplaceStart + token.Length;
             return new TextExpanderPromptEditDecision(
                 TextExpanderPromptEditDecisionKind.Commit,
                 TextExpanderPromptValidationError.None,
                 text,
+                token,
                 selectionStart,
                 selectionEnd,
-                _replaceStart,
-                _replaceStart + token.Length);
-        }
-
-        /// <summary>
-        /// Gets the replacement as it reads while the question is typed: with the token as Add would write it, or
-        /// with the provisional token, asking <paramref name="example"/>, while the question can't be written.
-        /// Drafts never reach the undo history.
-        /// </summary>
-        public (string Text, int TokenStart, int TokenEnd) Draft(string question, bool requireAnswer, string example)
-        {
-            TextExpanderPromptEditDecision decision = Resolve(TextExpanderPromptEditCloseReason.Enter, question, requireAnswer);
-            if (decision.Kind == TextExpanderPromptEditDecisionKind.Commit)
-            {
-                return (decision.Text, decision.TokenStart, decision.TokenEnd);
-            }
-
-            string token = TextExpanderPromptToken.Provisional(example, requireAnswer);
-            return (Replace(_originalText, _replaceStart, _replaceEnd, token), _replaceStart, _replaceStart + token.Length);
+                ReplaceStart,
+                ReplaceStart + token.Length);
         }
 
         private static string Replace(string text, int start, int end, string replacement)

@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Diagnostics;
-using System.Globalization;
 using System.Runtime.InteropServices;
 
 namespace Microsoft.PowerToys.TextExpander;
@@ -370,7 +369,7 @@ internal static class NoticeBubble
 
         uint dpi = Native.GetDpiForMonitor(monitor, Native.MDT_EFFECTIVE_DPI, out uint dpiX, out _) == 0 && dpiX > 0 ? dpiX : 96;
         _painter ??= new NoticePainter();
-        NoticePainter.Frame frame = _painter.Paint(notice.Heading, notice.Message, caret, info.RcWork, dpi, TextScale(), NoticeTheme.Current(), CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft);
+        NoticePainter.Frame frame = _painter.Paint(notice.Heading, notice.Message, caret, info.RcWork, dpi, TextScale(), NoticeTheme.Current(), PowerToysLanguage.IsRightToLeft());
         if (Requests.Overtaken(generation))
         {
             frame.Dispose();

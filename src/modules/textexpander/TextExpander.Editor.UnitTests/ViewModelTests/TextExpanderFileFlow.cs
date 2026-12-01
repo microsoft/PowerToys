@@ -612,7 +612,7 @@ namespace ViewModelTests
 
             public void ReplaceFile(string source, string destination, string backup) => _files.ReplaceFile(source, destination, backup);
 
-            public HandleBoundFileDeletionResult DeleteOwnedFile(string path, byte[] expectedBytes) => _files.DeleteOwnedFile(path, expectedBytes);
+            public void DeleteFile(string path) => _files.DeleteFile(path);
 
             public IDisposable WatchForFiles(string folder, IReadOnlyList<string> fileNames, Action changed, Func<bool> needsRetry = null)
             {

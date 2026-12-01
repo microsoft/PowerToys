@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Diagnostics;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -17,128 +18,250 @@ internal static class PromptHost
 {
     private const int StartTimeoutMs = 10_000;
 
-    private static readonly object StartLock = new();
-    private static volatile DispatcherQueue? _dispatcher;
-    private static bool _unavailable;
+    private static readonly Starter<DispatcherQueue> Host = new(StartPromptThread, TimeSpan.FromMilliseconds(StartTimeoutMs));
 
     /// <summary>
     /// Asks <paramref name="request"/> in the prompt window. Returns false when the window can't be
-    /// shown, so the caller can fall back to the classic box. Otherwise <paramref name="answer"/> is
-    /// the answer, or null when the user cancelled.
+    /// shown. Otherwise <paramref name="answer"/> is the answer, or null when the user cancelled.
     /// </summary>
     public static bool TryAsk(PromptRequest request, IntPtr target, Action? accepted, out string? answer, CancellationToken cancellationToken = default)
-        => TryShow(done => new PromptWindow(request, target, done).Open(), accepted, out answer, cancellationToken);
+        => TryShow(
+            (onAccepted, onDone) =>
+            {
+                var window = new PromptWindow(request, target, onAccepted, onDone);
+                window.Open();
+                return window.Cancel;
+            },
+            accepted,
+            out answer,
+            cancellationToken);
 
     /// <summary>
     /// Asks for <paramref name="choice"/> in the choice window. Returns false when the window can't be shown. Otherwise
     /// <paramref name="chosen"/> is what was picked, or null when the user cancelled.
     /// </summary>
     public static bool TryChoose(ClipboardChoice choice, IntPtr target, Action? accepted, out string? chosen, CancellationToken cancellationToken = default)
-        => TryShow(done => new ClipboardChoiceWindow(choice, target, done).Open(), accepted, out chosen, cancellationToken);
+        => TryShow(
+            (onAccepted, onDone) =>
+            {
+                var window = new ClipboardChoiceWindow(choice, target, onAccepted, onDone);
+                window.Open();
+                return window.Cancel;
+            },
+            accepted,
+            out chosen,
+            cancellationToken);
 
     /// <summary>
-    /// Opens a window on the prompt thread with <paramref name="open"/>, which passes the window what to call, once, with
-    /// its result, and waits for it. <paramref name="accepted"/> runs on the prompt thread when the result isn't null.
+    /// Opens a window on the prompt thread with <paramref name="open"/>, which receives a callback to run before
+    /// closing when accepted and a callback to call once after closing with the result, and returns an action that
+    /// closes the open window on cancellation.
     /// </summary>
-    private static bool TryShow(Action<Action<string?>> open, Action? accepted, out string? answer, CancellationToken cancellationToken)
+    private static bool TryShow(Func<Action, Action<string?>, Action?> open, Action? accepted, out string? answer, CancellationToken cancellationToken)
     {
         answer = null;
-        DispatcherQueue? dispatcher = EnsureStarted(cancellationToken);
+        DispatcherQueue? dispatcher = Host.EnsureStarted(cancellationToken);
         if (dispatcher is null)
         {
             return false;
         }
 
+        return TryShowOnDispatcher(action => dispatcher.TryEnqueue(() => action()), open, accepted, out answer, cancellationToken);
+    }
+
+    /// <summary>
+    /// Dispatches <paramref name="open"/> onto the prompt thread via <paramref name="enqueue"/> and waits for the
+    /// result. If <paramref name="cancellationToken"/> fires while the window is open, dispatches its close action
+    /// so an orphaned topmost window never stays on screen. Exposed for unit tests.
+    /// </summary>
+    internal static bool TryShowOnDispatcher(
+        Func<Action, bool> enqueue,
+        Func<Action, Action<string?>, Action?> open,
+        Action? accepted,
+        out string? answer,
+        CancellationToken cancellationToken)
+    {
+        answer = null;
+        cancellationToken.ThrowIfCancellationRequested();
+
         // A window can complete after shutdown released the worker. Its callback must not signal a disposed wait handle.
         var done = new TaskCompletionSource<(bool Opened, string? Answer)>(TaskCreationOptions.RunContinuationsAsynchronously);
-        bool queued = dispatcher.TryEnqueue(() =>
+        Action? cancelWindow = null;
+        int cancelDispatched = 0;
+
+        void DispatchCancel()
         {
-            if (cancellationToken.IsCancellationRequested)
+            if (Interlocked.Exchange(ref cancelDispatched, 1) != 0)
+            {
+                return;
+            }
+
+            _ = enqueue(() =>
+            {
+                Action? cancel = cancelWindow;
+                cancelWindow = null;
+                cancel?.Invoke();
+            });
+        }
+
+        bool queued = enqueue(() =>
+        {
+            if (cancellationToken.IsCancellationRequested || Volatile.Read(ref cancelDispatched) != 0)
             {
                 return;
             }
 
             try
             {
-                open(typed =>
-                {
-                    if (typed is not null && !cancellationToken.IsCancellationRequested)
+                cancelWindow = open(
+                    () =>
                     {
-                        accepted?.Invoke();
-                    }
+                        if (!cancellationToken.IsCancellationRequested)
+                        {
+                            accepted?.Invoke();
+                        }
+                    },
+                    typed =>
+                    {
+                        cancelWindow = null;
+                        done.TrySetResult((Opened: true, Answer: typed));
+                    });
 
-                    done.TrySetResult((Opened: true, Answer: typed));
-                });
+                if (cancellationToken.IsCancellationRequested || Volatile.Read(ref cancelDispatched) != 0)
+                {
+                    Action? cancel = cancelWindow;
+                    cancelWindow = null;
+                    cancel?.Invoke();
+                }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // A window that can't open falls back to the classic box rather than losing the snippet.
+                Trace.TraceWarning($"Text Expander couldn't open its prompt window ({ex.GetType().Name}, 0x{ex.HResult:X8}).");
                 done.TrySetResult((Opened: false, Answer: null));
             }
         });
 
         if (!queued)
         {
+            Trace.TraceWarning("Text Expander couldn't enqueue its prompt window onto the prompt thread.");
             return false;
         }
 
-        (bool opened, string? result) = done.Task.WaitAsync(cancellationToken).GetAwaiter().GetResult();
-        answer = result;
-        return opened;
+        using (cancellationToken.Register(DispatchCancel))
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                (bool opened, string? result) = done.Task.WaitAsync(cancellationToken).GetAwaiter().GetResult();
+                cancellationToken.ThrowIfCancellationRequested();
+                answer = result;
+                return opened;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                DispatchCancel();
+                throw;
+            }
+        }
     }
 
-    private static DispatcherQueue? EnsureStarted(CancellationToken cancellationToken)
+    private static void StartPromptThread(TaskCompletionSource<DispatcherQueue?> ready)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        lock (StartLock)
+        var thread = new Thread(() =>
         {
-            if (_dispatcher is not null || _unavailable)
+            try
             {
-                return _dispatcher;
+                WinRT.ComWrappersSupport.InitializeComWrappers();
+                Application.Start(callbackParams =>
+                {
+                    _ = callbackParams;
+                    DispatcherQueue queue = DispatcherQueue.GetForCurrentThread();
+                    SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
+                    _ = new PromptApp();
+                    ready.TrySetResult(queue);
+                });
+            }
+            catch (Exception ex)
+            {
+                Trace.TraceWarning($"Text Expander couldn't start its prompt host ({ex.GetType().Name}, 0x{ex.HResult:X8}).");
+            }
+            finally
+            {
+                ready.TrySetResult(null);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "PowerToys Text Expander prompt",
+        };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+    }
+
+    /// <summary>
+    /// Guarantees the prompt host is launched at most once per process, even if a caller cancels or times out while
+    /// startup is still running, and reuses the single ready signal once startup finishes.
+    /// </summary>
+    internal sealed class Starter<T>
+        where T : class
+    {
+        private readonly object _lock = new();
+        private readonly Action<TaskCompletionSource<T?>> _launch;
+        private readonly TimeSpan _timeout;
+        private TaskCompletionSource<T?>? _ready;
+        private volatile bool _timedOut;
+
+        public Starter(Action<TaskCompletionSource<T?>> launch, TimeSpan timeout)
+        {
+            _launch = launch;
+            _timeout = timeout;
+        }
+
+        public T? EnsureStarted(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            Task<T?> readyTask;
+            lock (_lock)
+            {
+                if (_ready is null)
+                {
+                    var tcs = new TaskCompletionSource<T?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _ready = tcs;
+                    try
+                    {
+                        _launch(tcs);
+                    }
+                    catch (Exception ex)
+                    {
+                        Trace.TraceWarning($"Text Expander couldn't launch its prompt thread ({ex.GetType().Name}, 0x{ex.HResult:X8}).");
+                        tcs.TrySetResult(null);
+                    }
+                }
+
+                readyTask = _ready.Task;
             }
 
-            var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var thread = new Thread(() =>
+            if (readyTask.IsCompleted)
             {
-                try
-                {
-                    WinRT.ComWrappersSupport.InitializeComWrappers();
-                    Application.Start(start =>
-                    {
-                        DispatcherQueue queue = DispatcherQueue.GetForCurrentThread();
-                        SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
-                        _ = new PromptApp();
-                        _dispatcher = queue;
-                        ready.TrySetResult(true);
-                    });
-                }
-                catch (Exception)
-                {
-                    // Without the Windows App SDK runtime, prompts use the classic box.
-                }
-                finally
-                {
-                    ready.TrySetResult(true);
-                }
-            })
+                return readyTask.GetAwaiter().GetResult();
+            }
+
+            if (_timedOut)
             {
-                IsBackground = true,
-                Name = "PowerToys Text Expander prompt",
-            };
-            thread.SetApartmentState(ApartmentState.STA);
-            thread.Start();
+                return null;
+            }
 
             try
             {
-                _ = ready.Task.WaitAsync(TimeSpan.FromMilliseconds(StartTimeoutMs), cancellationToken).GetAwaiter().GetResult();
-                _unavailable = _dispatcher is null;
+                return readyTask.WaitAsync(_timeout, cancellationToken).GetAwaiter().GetResult();
             }
             catch (TimeoutException)
             {
-                _unavailable = true;
+                _timedOut = true;
+                Trace.TraceWarning($"Text Expander's prompt host timed out after {(int)_timeout.TotalMilliseconds} ms.");
+                return null;
             }
-
-            return _dispatcher;
         }
     }
 }

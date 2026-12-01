@@ -216,24 +216,12 @@ internal static class Native
 
     // ── Windows / message pump ───────────────────────────────
     public const int WM_DESTROY = 0x0002;
-    public const int WM_CLOSE = 0x0010;
     public const int WM_SETTINGCHANGE = 0x001A;
-    public const int WM_COMMAND = 0x0111;
-    public const int WM_SETFONT = 0x0030;
-    public const int EN_CHANGE = 0x0300;
 
     public const int WS_OVERLAPPED = 0x00000000;
-    public const int WS_CAPTION = 0x00C00000;
-    public const int WS_SYSMENU = 0x00080000;
-    public const int WS_VISIBLE = 0x10000000;
-    public const int WS_CHILD = 0x40000000;
-    public const int WS_TABSTOP = 0x00010000;
     public const int WS_EX_TOPMOST = 0x00000008;
     public const int WS_EX_TOOLWINDOW = 0x00000080;
-    public const int WS_EX_CLIENTEDGE = 0x00000200;
     public const int ES_AUTOHSCROLL = 0x0080;
-    public const int BS_DEFPUSHBUTTON = 0x0001;
-    public const int SS_LEFT = 0x00000000;
 
     public const int SW_HIDE = 0;
     public const int SW_SHOW = 5;
@@ -314,9 +302,6 @@ internal static class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern IntPtr SendMessageW(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
-
     public const uint WM_NULL = 0x0000;
     public const uint SMTO_BLOCK = 0x0001;
     public const uint SMTO_ABORTIFHUNG = 0x0002;
@@ -350,25 +335,6 @@ internal static class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool SetForegroundWindow(IntPtr hWnd);
 
-    [DllImport("user32.dll")]
-    public static extern IntPtr SetFocus(IntPtr hWnd);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static extern bool EnableWindow(IntPtr hWnd, [MarshalAs(UnmanagedType.Bool)] bool bEnable);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern int GetWindowTextW(IntPtr hWnd, [Out] char[] lpString, int nMaxCount);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern int GetWindowTextLengthW(IntPtr hWnd);
-
-    [DllImport("user32.dll")]
-    public static extern int GetSystemMetrics(int nIndex);
-
-    public const int SM_CXSCREEN = 0;
-    public const int SM_CYSCREEN = 1;
-
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern IntPtr LoadImageW(IntPtr hInst, string name, uint type, int cx, int cy, uint load);
 
@@ -379,9 +345,6 @@ internal static class Native
     // ── DPI, for placing the prompt window on the right screen ──
     public const uint MONITOR_DEFAULTTONEAREST = 2;
     public const int MDT_EFFECTIVE_DPI = 0;
-
-    /// <summary>DPI_AWARENESS_CONTEXT_UNAWARE: Windows scales the thread's windows as bitmaps.</summary>
-    public static readonly IntPtr DPI_AWARENESS_CONTEXT_UNAWARE = new(-1);
 
     [DllImport("user32.dll")]
     public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
@@ -408,14 +371,6 @@ internal static class Native
         public int Bottom;
     }
 
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static extern bool AdjustWindowRectEx(ref RECT lpRect, int dwStyle, [MarshalAs(UnmanagedType.Bool)] bool bMenu, int dwExStyle);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    public static extern bool IsDialogMessageW(IntPtr hDlg, ref MSG lpMsg);
-
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool BringWindowToTop(IntPtr hWnd);
@@ -430,11 +385,6 @@ internal static class Native
     [DllImport("kernel32.dll")]
     public static extern uint GetCurrentThreadId();
 
-    public const int IDOK = 1;
-    public const int IDCANCEL = 2;
-    public const int WS_EX_CONTROLPARENT = 0x00010000;
-    public const int WS_EX_DLGMODALFRAME = 0x00000001;
-
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern uint RegisterWindowMessageW(string lpString);
 
@@ -445,17 +395,11 @@ internal static class Native
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern IntPtr GetModuleHandleW(string? lpModuleName);
 
-    // ── Cursor (for the prompt dialog) ───────────────────────
+    // ── Cursor (for the notice window) ───────────────────────
     public const int IDC_ARROW = 32512;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern IntPtr LoadCursorW(IntPtr hInstance, IntPtr lpCursorName);
-
-    // ── Fonts (for the prompt dialog) ────────────────────────
-    public const int DEFAULT_GUI_FONT = 17;
-
-    [DllImport("gdi32.dll")]
-    public static extern IntPtr GetStockObject(int fnObject);
 
     // ── Message box ──────────────────────────────────────────
     public const uint MB_OK = 0x00000000;
@@ -885,7 +829,4 @@ internal static class Native
     [DllImport("UIAutomationCore.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool UiaClientsAreListening();
-
-    [DllImport("UIAutomationCore.dll")]
-    public static extern int UiaDisconnectProvider(IntPtr pProvider);
 }

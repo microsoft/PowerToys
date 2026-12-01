@@ -331,7 +331,8 @@ public static partial class Variables
 
     /// <summary>True when expanding this snippet asks a question.</summary>
     public static bool NeedsPrompt(string text)
-        => text.Contains("{{prompt", StringComparison.Ordinal);
+        => text.Contains("{{prompt", StringComparison.Ordinal)
+            && SnippetTemplate.Parse(text).Any(token => token.Kind == SnippetTokenKind.Prompt);
 
     /// <summary>
     /// True when a clipboard variable in this snippet may show a window to choose when it runs: a part, which may have two

@@ -25,6 +25,12 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         // The Windows error when no app is set to open a file's type.
         private const int ErrorNoAssociation = 1155;
 
+        // Transient Windows file read errors where releasing the lock may not change the file's size or write time.
+        private const int ErrorSharingViolation = 32;
+        private const int ErrorLockViolation = 33;
+        private const int Win32Facility = unchecked((int)0x80070000);
+        private const int FacilityMask = unchecked((int)0xFFFF0000);
+
         private readonly TextExpanderSettingsUtils _settingsUtils;
         private readonly bool _isElevated;
         private readonly Func<string, string> _getResourceString;
@@ -53,6 +59,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         private int _snippetFileCheckQueued;
         private volatile bool _snippetReadPending;
         private IDisposable _settingsWatch;
+        private long _settingsWatchGeneration;
+        private int _settingsCheckQueued;
         private bool _hasReadSettings;
         private volatile bool _settingsReadPending;
 
@@ -758,6 +766,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             _snippetFileWatch = null;
             _snippetFileWatchPath = file;
             long generation = ++_snippetFileWatchGeneration;
+            Volatile.Write(ref _snippetFileCheckQueued, 0);
             string folder = string.IsNullOrEmpty(file) ? null : Path.GetDirectoryName(file);
             if (!string.IsNullOrEmpty(folder))
             {
@@ -772,17 +781,22 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                         {
                             dispatch(() =>
                             {
-                                Volatile.Write(ref _snippetFileCheckQueued, 0);
-                                SnippetFilesMayHaveChanged();
+                                try
+                                {
+                                    SnippetFilesMayHaveChanged(generation);
+                                }
+                                finally
+                                {
+                                    if (generation == _snippetFileWatchGeneration)
+                                    {
+                                        Volatile.Write(ref _snippetFileCheckQueued, 0);
+                                    }
+                                }
                             });
                         }
                     },
                     needsRetry: () => _snippetReadPending);
                 _snippetFileWatch = watch;
-
-                // The file can change after LoadSnippets reads it but before the watcher becomes active, so check once
-                // after registration.
-                SnippetFilesMayHaveChanged(generation);
             }
         }
 
@@ -802,8 +816,20 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                 // saves clear it; a sync service writing again immediately after a conflict must not hide the warning.
                 SnippetPathResolution resolution = ResolveSnippetsFileInfo();
                 string preferred = resolution.FilePath;
-                if (!_storageEnvironment.FileExists(preferred)
-                    || !string.Equals(preferred, _loadedPath, StringComparison.OrdinalIgnoreCase)
+                if (!_storageEnvironment.FileExists(preferred))
+                {
+                    if (_loadedBytes != null
+                        || !string.Equals(preferred, _loadedPath, StringComparison.OrdinalIgnoreCase)
+                        || !HasSnippetError
+                        || _snippetReadPending)
+                    {
+                        LoadSnippets(clearSaveReview: false);
+                    }
+
+                    return;
+                }
+
+                if (!string.Equals(preferred, _loadedPath, StringComparison.OrdinalIgnoreCase)
                     || _loadedBytes == null)
                 {
                     LoadSnippets(clearSaveReview: false);
@@ -1190,11 +1216,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                     // Saving drops comments and a layout of the file's own, so the first save still keeps those.
                     if (_loadedSavesAsIs.Value)
                     {
-                        HandleBoundFileDeletionResult cleanup = _storageEnvironment.DeleteOwnedFile(backup, _loadedBytes ?? Array.Empty<byte>());
-                        if (!cleanup.Succeeded)
-                        {
-                            Logger.LogWarning($"Kept the Text Expander snippets backup '{backup}': {cleanup.Error?.Message}");
-                        }
+                        TryDeleteArtifact(backup, "Kept the Text Expander snippets backup");
                     }
                 }
 
@@ -1270,9 +1292,26 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             }
             catch (Exception ex) when (IsFileError(ex))
             {
-                _snippetReadPending = true;
+                // Only transient sharing/lock/truncation failures need blind retries on an unchanged stamp.
+                // Missing or unreachable files are detected by FileArrivalWatcher when they arrive.
+                _snippetReadPending = IsTransientFileReadError(ex);
                 throw;
             }
+        }
+
+        private static bool IsTransientFileReadError(Exception ex)
+        {
+            if (ex is EndOfStreamException)
+            {
+                return true;
+            }
+
+            if (ex is not IOException || (ex.HResult & FacilityMask) != Win32Facility)
+            {
+                return false;
+            }
+
+            return (ex.HResult & 0xFFFF) is ErrorSharingViolation or ErrorLockViolation;
         }
 
         /// <summary>Reads with permissive sharing so the engine's watcher does not block the page.</summary>
@@ -1511,12 +1550,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             {
                 if (_storageEnvironment.FileExists(target))
                 {
-                    // Only the temporary file this wrote is deleted, never a file that replaced it.
-                    HandleBoundFileDeletionResult cleanup = _storageEnvironment.DeleteOwnedFile(temp, bytes);
-                    if (!cleanup.Succeeded)
-                    {
-                        Logger.LogWarning($"Could not delete the Text Expander temporary file '{temp}': {cleanup.Error?.Message}");
-                    }
+                    // Only remove the GUID temporary file when the target file still exists.
+                    TryDeleteArtifact(temp, "Could not delete the Text Expander temporary file");
                 }
                 else
                 {
@@ -1657,6 +1692,21 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             OnPropertyChanged(nameof(SnippetFolderLabel));
         }
 
+        private void TryDeleteArtifact(string path, string failurePrefix)
+        {
+            try
+            {
+                if (_storageEnvironment.FileExists(path))
+                {
+                    _storageEnvironment.DeleteFile(path);
+                }
+            }
+            catch (Exception ex) when (IsFileError(ex))
+            {
+                Logger.LogWarning($"{failurePrefix} '{path}': {ex.Message}");
+            }
+        }
+
         private void Save(Action<TextExpanderProperties> update)
         {
             // The engine watches this file, so a save is what applies the change -- no restart.
@@ -1667,10 +1717,34 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         {
             string path = _settingsUtils.GetSettingsFilePath(TextExpanderSettings.ModuleName);
             _settingsWatch?.Dispose();
+            long generation = ++_settingsWatchGeneration;
+            Volatile.Write(ref _settingsCheckQueued, 0);
             _settingsWatch = _storageEnvironment.WatchForFiles(
                 Path.GetDirectoryName(path),
                 new[] { Path.GetFileName(path) },
-                () => _dispatch?.Invoke(RefreshSettings),
+                () =>
+                {
+                    if (_dispatch is { } dispatch && Interlocked.Exchange(ref _settingsCheckQueued, 1) == 0)
+                    {
+                        dispatch(() =>
+                        {
+                            try
+                            {
+                                if (_settingsWatch != null && generation == _settingsWatchGeneration)
+                                {
+                                    RefreshSettings();
+                                }
+                            }
+                            finally
+                            {
+                                if (generation == _settingsWatchGeneration)
+                                {
+                                    Volatile.Write(ref _settingsCheckQueued, 0);
+                                }
+                            }
+                        });
+                    }
+                },
                 needsRetry: () => _settingsReadPending);
 
             // Settings may have changed since construction, before the watcher could observe them.
@@ -1715,10 +1789,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             bool recoveredSettingsRead = _settingsReadError != null;
             _settingsReadError = null;
             _settingsReadPending = false;
-            if (firstRead)
-            {
-                latest = MigrateWordBoundarySpacing(latest);
-            }
 
             if (!firstRead && !reloadSnippets && latest.ToJsonString() == _settings.ToJsonString())
             {
@@ -1757,25 +1827,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             OnPropertyChanged(string.Empty);
         }
 
-        private TextExpanderSettings MigrateWordBoundarySpacing(TextExpanderSettings settings)
-        {
-            // "Keep the space you typed" is no longer exposed. Clear a false saved by an earlier build.
-            if (settings.Properties.WordBoundaryKeepsSpace)
-            {
-                return settings;
-            }
-
-            try
-            {
-                return _settingsUtils.UpdateOptions(properties => properties.WordBoundaryKeepsSpace = true);
-            }
-            catch (Exception ex) when (IsSettingsReadError(ex))
-            {
-                Logger.LogError("Could not migrate Text Expander's word boundary spacing.", ex);
-                return settings;
-            }
-        }
-
         private static bool IsSettingsReadError(Exception error)
             => IsFileError(error) || error is System.Text.Json.JsonException or InvalidOperationException;
 
@@ -1784,6 +1835,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             Dispatch = null;
             _settingsWatch?.Dispose();
             _settingsWatch = null;
+            _settingsWatchGeneration++;
             GC.SuppressFinalize(this);
         }
     }

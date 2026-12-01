@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -23,16 +24,22 @@ public sealed partial class PromptWindow : Window
     private const double EstimatedHeightDip = 209.6;
 
     private readonly PromptWindowChrome _chrome;
+    private readonly Action? _accepted;
     private readonly Action<string?> _done;
     private readonly PromptRequest _request;
-    private bool _finished;
+    private bool _finishing;
+    private bool _closing;
+    private bool _completed;
+    private string? _pendingResult;
 
-    /// <param name="label">The snippet's question.</param>
+    /// <param name="request">The snippet's question.</param>
     /// <param name="target">The window being typed into. The prompt opens on the screen with its caret.</param>
-    /// <param name="done">Called once, on this thread, with the answer, or with null when cancelled.</param>
-    internal PromptWindow(PromptRequest request, IntPtr target, Action<string?> done)
+    /// <param name="accepted">Called synchronously on this thread before hiding/closing when the user accepts an answer.</param>
+    /// <param name="done">Called once, on this thread, after closing, with the answer, or with null when cancelled.</param>
+    internal PromptWindow(PromptRequest request, IntPtr target, Action? accepted, Action<string?> done)
     {
         _request = request;
+        _accepted = accepted;
         _done = done;
         InitializeComponent();
         _chrome = new PromptWindowChrome(this, target, TitleBar, TitleBarIcon, TitleText);
@@ -44,13 +51,16 @@ public sealed partial class PromptWindow : Window
         OkButton.IsEnabled = !request.Required;
 
         // The close button and Alt+F4 cancel, as Esc does.
-        _chrome.OnClose(closing: () => Finish(accepted: false, close: false), closed: () => Complete(null));
+        _chrome.OnClose(closing: () => Finish(accepted: false, close: false), closed: OnClosed);
 
         _chrome.Place(WidthDip, EstimatedHeightDip);
     }
 
     /// <summary>Shows the window and brings it in front of the app the user was typing in.</summary>
     internal void Open() => _chrome.Open();
+
+    /// <summary>Closes the window as cancelled and clears anything typed. Called on the prompt thread.</summary>
+    internal void Cancel() => Finish(accepted: false, close: true);
 
     private void Root_Loaded(object sender, RoutedEventArgs e)
     {
@@ -103,27 +113,66 @@ public sealed partial class PromptWindow : Window
 
     private void Finish(bool accepted, bool close)
     {
-        if (_finished)
+        if (_finishing)
         {
             return;
         }
 
+        _finishing = true;
+        if (accepted)
+        {
+            _accepted?.Invoke();
+        }
+
         string typed = PromptText.Take(() => Answer.Text, () => Answer.Text = string.Empty);
-        Complete(PromptText.Result(accepted, typed));
-        if (close)
+        string? result = PromptText.Result(accepted, typed);
+        _pendingResult = result;
+        if (!close)
+        {
+            return;
+        }
+
+        _closing = true;
+        try
         {
             _chrome.Close();
+        }
+        finally
+        {
+            _closing = false;
+            Complete(result);
+        }
+    }
+
+    private void OnClosed()
+    {
+        if (!_finishing)
+        {
+            _finishing = true;
+            try
+            {
+                Answer.Text = string.Empty;
+            }
+            catch (Exception ex) when (ex is COMException or ObjectDisposedException)
+            {
+            }
+        }
+
+        if (!_closing)
+        {
+            Complete(_pendingResult);
         }
     }
 
     private void Complete(string? answer)
     {
-        if (_finished)
+        if (_completed)
         {
             return;
         }
 
-        _finished = true;
+        _completed = true;
+        _pendingResult = null;
         _done(answer);
     }
 }

@@ -8,10 +8,12 @@ using System.Security.Cryptography;
 namespace Microsoft.PowerToys.TextExpander;
 
 /// <summary>Reads and selects logical UTF-16 ranges in the standard Windows Edit control, on the expansion worker.</summary>
-internal sealed class NativeEdit(Func<NativeEdit.Snapshot?> read, Func<int, int, bool> select, Func<bool> eraseSelection, bool singleLineOnly)
+internal sealed class NativeEdit(Func<NativeEdit.Snapshot?> read, Func<int, int, bool> select, Func<bool> eraseSelection, bool singleLineOnly, Func<bool>? isPassword = null)
 {
     private const int MessageTimeoutMs = 50;
     private const int MaxTextLength = 256 * 1024;
+    private const int EsUppercase = 0x0008;
+    private const int EsLowercase = 0x0010;
     private const uint WmGetText = 0x000D;
     private const uint WmGetTextLength = 0x000E;
     private const uint EmGetSel = 0x00B0;
@@ -30,6 +32,9 @@ internal sealed class NativeEdit(Func<NativeEdit.Snapshot?> read, Func<int, int,
     // Rich Edit can return paragraph breaks in a different representation than it uses for selection offsets.
     // Only use its logical ranges for a single-line document. Other Rich Edit documents keep ordinary insertion.
     internal bool SingleLineOnly => singleLineOnly;
+
+    /// <summary>Gets a value indicating whether the control currently has <see cref="Native.ES_PASSWORD"/> set.</summary>
+    internal bool IsPassword => isPassword?.Invoke() == true;
 
     internal Snapshot? Read()
     {
@@ -64,7 +69,8 @@ internal sealed class NativeEdit(Func<NativeEdit.Snapshot?> read, Func<int, int,
             () => Read(window),
             (start, end) => Request(window, EmSetSel, new IntPtr(start), new IntPtr(end), out _),
             () => EraseSelection(window),
-            singleLineOnly: richEdit);
+            singleLineOnly: richEdit,
+            isPassword: () => (Native.GetWindowLongW(window, Native.GWL_STYLE) & Native.ES_PASSWORD) != 0);
     }
 
     // Classic multiline Edit returns CRLF even when we generated the line break with Enter instead of pasting it.
@@ -81,7 +87,8 @@ internal sealed class NativeEdit(Func<NativeEdit.Snapshot?> read, Func<int, int,
 
     private static unsafe Snapshot? Read(IntPtr window)
     {
-        if ((Native.GetWindowLongW(window, Native.GWL_STYLE) & Native.ES_PASSWORD) != 0
+        int style = Native.GetWindowLongW(window, Native.GWL_STYLE);
+        if ((style & (Native.ES_PASSWORD | EsUppercase | EsLowercase)) != 0
             || !Request(window, WmGetTextLength, IntPtr.Zero, IntPtr.Zero, out IntPtr size)
             || size.ToInt64() is < 0 or > MaxTextLength)
         {

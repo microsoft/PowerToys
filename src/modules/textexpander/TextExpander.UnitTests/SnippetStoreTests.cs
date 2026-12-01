@@ -11,7 +11,6 @@ namespace Microsoft.PowerToys.TextExpander.UnitTests;
 public sealed class SnippetStoreTests
 {
     private static readonly string[] StarterTriggers = ["!ddate", "!ttime", "!ddt", "!isodate", "!mysig", "!myemail"];
-    private static readonly byte[] WinnerBytes = SnippetJson.Bytes("!external=winner");
 
     [TestMethod]
     public void ConfiguredPathIsTheFileOrTheHostDefault()
@@ -283,22 +282,18 @@ public sealed class SnippetStoreTests
     }
 
     [TestMethod]
-    public void FallbackWatcherEventAfterRepointRetriesExhaustRefreshesAndRestartsDesiredTransition()
+    public void FailedRepointKeepsPriorSnapshotAndWatchesDesiredFileSoRepairActivatesImmediately()
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string first = Write(scratch, "first.json", "!first=old");
         string second = Write(scratch, "second.json", "!second=new");
 
-        string[] fallbackContents = ["!first=old"];
         string[] desiredContents = ["!second=new"];
-        Action? raiseFallbackEvent = null;
-        using var firstStop = new ManualResetEventSlim(false);
-        using var secondStop = new ManualResetEventSlim(false);
-        using var fallbackReloaded = new ManualResetEventSlim(false);
+        Action? latestWatcherEvent = null;
+        using var slowRecoveryScheduled = new ManualResetEventSlim(false);
         using var desiredReloaded = new ManualResetEventSlim(false);
         int desiredReadable = 0;
         int desiredAttempts = 0;
-        int stopCount = 0;
 
         byte[] ReadBytes(string path)
         {
@@ -313,32 +308,25 @@ public sealed class SnippetStoreTests
                 return SnippetJson.Bytes(Volatile.Read(ref desiredContents));
             }
 
-            return SnippetJson.Bytes(Volatile.Read(ref fallbackContents));
+            return File.ReadAllBytes(path);
         }
 
         var hooks = new SnippetStore.TestHooks
         {
             WatcherFileEventHandlerRegistered = (_, handler) =>
-                Interlocked.CompareExchange(ref raiseFallbackEvent, handler, null),
+                Interlocked.Exchange(ref latestWatcherEvent, handler),
         };
 
-        using var store = NewStore(first, ReadBytes, hooks, log: message =>
-        {
-            if (message.Contains("Stopped retrying", StringComparison.Ordinal))
-            {
-                (Interlocked.Increment(ref stopCount) == 1 ? firstStop : secondStop).Set();
-            }
-        });
+        using var store = NewStore(
+            first,
+            ReadBytes,
+            hooks,
+            log: SignalWhenLogged("Retrying in 30000 ms.", slowRecoveryScheduled),
+            recoveryInterval: TimeSpan.FromSeconds(30));
         Assert.IsTrue(store.Load().Succeeded);
         Assert.IsTrue(store.StartWatching().Succeeded);
-        Assert.IsNotNull(raiseFallbackEvent);
         store.Reloaded += _ =>
         {
-            if (store.Current.Map.ContainsKey("!fallback"))
-            {
-                fallbackReloaded.Set();
-            }
-
             if (store.Current.Map.ContainsKey("!second"))
             {
                 desiredReloaded.Set();
@@ -346,39 +334,34 @@ public sealed class SnippetStoreTests
         };
 
         Assert.IsFalse(store.Repoint(second).Succeeded);
-        Assert.IsTrue(firstStop.Wait(TimeSpan.FromSeconds(5)), "The first desired retry cycle did not stop.");
-        int attemptsAfterFirstStop = Volatile.Read(ref desiredAttempts);
-        Assert.AreEqual(3, attemptsAfterFirstStop);
-
-        Volatile.Write(ref fallbackContents, ["!fallback=updated"]);
-        raiseFallbackEvent!();
-
-        Assert.IsTrue(fallbackReloaded.Wait(TimeSpan.FromSeconds(5)), "The published fallback watcher did not refresh its live snapshot.");
-        Assert.IsTrue(secondStop.Wait(TimeSpan.FromSeconds(5)), "The fallback event did not restart bounded desired retries.");
-        Assert.AreEqual(attemptsAfterFirstStop + 3, Volatile.Read(ref desiredAttempts));
+        Assert.IsTrue(store.IsWatching, "Single-track watches the desired folder while keeping the prior snapshot live.");
         Assert.AreEqual(first, store.FilePath);
-        Assert.IsTrue(store.Current.Map.ContainsKey("!fallback"));
+        Assert.IsTrue(store.Current.Map.ContainsKey("!first"));
+        Assert.IsTrue(slowRecoveryScheduled.Wait(TimeSpan.FromSeconds(5)), "Fast retries did not degrade to slow recovery.");
+        Assert.AreEqual(3, Volatile.Read(ref desiredAttempts));
+        Assert.IsTrue(store.IsRecoveryArmed);
 
+        // Repairing the desired file fires its watcher and activates it without waiting for the 30s recovery tick.
         Volatile.Write(ref desiredReadable, 1);
-        raiseFallbackEvent();
+        Assert.IsNotNull(latestWatcherEvent);
+        latestWatcherEvent!();
 
-        Assert.IsTrue(desiredReloaded.Wait(TimeSpan.FromSeconds(5)), "The fallback watcher did not recover the desired path.");
+        Assert.IsTrue(desiredReloaded.Wait(TimeSpan.FromSeconds(5)), "The desired watcher did not activate the repaired file.");
         Assert.AreEqual(second, store.FilePath);
         Assert.IsTrue(store.Current.Map.ContainsKey("!second"));
-        Assert.IsFalse(store.Current.Map.ContainsKey("!fallback"));
+        Assert.IsFalse(store.Current.Map.ContainsKey("!first"));
+        Assert.IsTrue(SpinWait.SpinUntil(() => !store.IsRecoveryArmed, TimeSpan.FromSeconds(5)));
     }
 
     [TestMethod]
-    public void FallbackWatcherEventRecoversFailedCaseSensitivityAfterFileBecomesReadable()
+    public void WatcherEventRecoversFailedCaseSensitivityInASingleReadAfterFileBecomesReadable()
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string path = Write(scratch, "snippets.json", "Key=first", "key=second");
 
         string[] contents = ["Key=first", "key=second"];
-        Action? raiseFallbackEvent = null;
-        using var stopped = new ManualResetEventSlim(false);
-        using var desiredReadStarted = new ManualResetEventSlim(false);
-        using var releaseDesiredRead = new ManualResetEventSlim(false);
+        Action? watcherEvent = null;
+        using var slowRecoveryScheduled = new ManualResetEventSlim(false);
         using var recovered = new ManualResetEventSlim(false);
         int failReads = 0;
         int recoveryReads = -100;
@@ -390,33 +373,34 @@ public sealed class SnippetStoreTests
                 throw new IOException("Injected unreadable snippet file.");
             }
 
-            string[] captured = [.. Volatile.Read(ref contents)];
-            if (Volatile.Read(ref recoveryReads) >= 0 && Interlocked.Increment(ref recoveryReads) == 2)
+            if (Volatile.Read(ref recoveryReads) >= 0)
             {
-                desiredReadStarted.Set();
-                if (!releaseDesiredRead.Wait(TimeSpan.FromSeconds(5)))
-                {
-                    throw new IOException("The desired case-sensitivity read gate timed out.");
-                }
+                Interlocked.Increment(ref recoveryReads);
             }
 
-            return SnippetJson.Bytes(captured);
+            return SnippetJson.Bytes(Volatile.Read(ref contents));
         }
 
         var hooks = new SnippetStore.TestHooks
         {
             WatcherFileEventHandlerRegistered = (_, handler) =>
-                Interlocked.CompareExchange(ref raiseFallbackEvent, handler, null),
+                Interlocked.Exchange(ref watcherEvent, handler),
         };
 
-        using var store = NewStore(path, ReadBytes, hooks, log: SignalWhenLogged("Stopped retrying", stopped));
+        using var store = NewStore(
+            path,
+            ReadBytes,
+            hooks,
+            log: SignalWhenLogged("Retrying in 30000 ms.", slowRecoveryScheduled),
+            recoveryInterval: TimeSpan.FromSeconds(30));
         Assert.IsTrue(store.Load().Succeeded);
         Assert.IsTrue(store.StartWatching().Succeeded);
-        Assert.IsNotNull(raiseFallbackEvent);
+        Assert.IsNotNull(watcherEvent);
 
         Volatile.Write(ref failReads, 1);
         Assert.IsFalse(store.SetCaseSensitive(caseSensitive: false).Succeeded);
-        Assert.IsTrue(stopped.Wait(TimeSpan.FromSeconds(5)), "The failed comparison retry cycle did not stop.");
+        Assert.IsTrue(slowRecoveryScheduled.Wait(TimeSpan.FromSeconds(5)), "Fast retries did not degrade to slow recovery.");
+        Assert.AreEqual(2, store.Current.Map.Count, "The prior case-sensitive snapshot stays live until recovery succeeds.");
 
         Volatile.Write(ref contents, ["Key=fallback", "key=desired"]);
         Volatile.Write(ref failReads, 0);
@@ -428,19 +412,13 @@ public sealed class SnippetStoreTests
                 recovered.Set();
             }
         };
-        raiseFallbackEvent!();
+        watcherEvent!();
 
-        Assert.IsTrue(desiredReadStarted.Wait(TimeSpan.FromSeconds(5)), "The fallback reload did not reattempt the desired comparison.");
-        Assert.AreEqual(2, store.Current.Map.Count, "The readable file must first refresh under the still-published comparison.");
-        Assert.AreEqual("fallback", store.Current.Map["Key"]);
-        Assert.AreEqual("desired", store.Current.Map["key"]);
-
-        releaseDesiredRead.Set();
         Assert.IsTrue(recovered.Wait(TimeSpan.FromSeconds(5)), "The desired case-insensitive state was not committed.");
         Assert.AreEqual(1, store.Current.Map.Count);
         Assert.IsTrue(store.Current.Map.TryGetValue("KEY", out string? replacement));
         Assert.AreEqual("desired", replacement);
-        Assert.IsTrue(Volatile.Read(ref recoveryReads) >= 3, "Recovery must include fallback, desired-stage, and watcher-handoff reads.");
+        Assert.AreEqual(1, Volatile.Read(ref recoveryReads), "Single-track reconciliation reads the file once directly under the desired comparison.");
     }
 
     [TestMethod]
@@ -732,20 +710,20 @@ public sealed class SnippetStoreTests
     [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
-    public void FailedRepointOrCaseSensitivityHandoffKeepsPriorStateAndWatcher(bool repoint)
+    public void FailedRepointOrCaseSensitivityHandoffKeepsPriorStateAndWatchesDesiredTarget(bool repoint)
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string first = Write(scratch, "first.json", "Key=first", "key=second");
         string second = Write(scratch, "second.json", "!second=new");
 
-        // The transition's first read stages it; its second, at the watcher handoff, fails.
+        // Single-track watches the desired folder before reading once; a read failure keeps the prior snapshot live.
         int failHandoff = 0;
         int transitionReads = 0;
         byte[] ReadBytes(string path)
         {
             if (Volatile.Read(ref failHandoff) != 0
                 && string.Equals(path, repoint ? second : first, StringComparison.OrdinalIgnoreCase)
-                && Interlocked.Increment(ref transitionReads) == 2)
+                && Interlocked.Increment(ref transitionReads) == 1)
             {
                 throw new IOException("Injected handoff read failure.");
             }
@@ -768,7 +746,7 @@ public sealed class SnippetStoreTests
         Assert.AreEqual(2, store.Current.Map.Count);
         Assert.IsFalse(store.Current.Map.TryGetValue("KEY", out _), "The old case-sensitive lookup must remain live.");
         Assert.IsFalse(store.Current.Map.ContainsKey("!second"));
-        Assert.IsTrue(store.IsWatching, "The prior watcher must remain live until the full handoff commits.");
+        Assert.IsTrue(store.IsWatching, "The desired target remains watched so fixing it activates immediately.");
     }
 
     [TestMethod]
@@ -1276,41 +1254,36 @@ public sealed class SnippetStoreTests
         }
 
         int refuseWatcher = 0;
-        Action? publishedFileChanged = null;
-        using var reloaded = new ManualResetEventSlim(false);
         var hooks = new SnippetStore.TestHooks
         {
-            WatcherFileEventHandlerRegistered = (_, handler) =>
-                Interlocked.CompareExchange(ref publishedFileChanged, handler, null),
             BeforeWatcherActivation = _ =>
             {
                 if (Volatile.Read(ref refuseWatcher) != 0)
                 {
-                    throw new IOException("Injected watcher registration failure after reading the next library.");
+                    throw new IOException("Injected watcher registration failure while switching libraries.");
                 }
             },
-            AfterWatcherReload = _ => reloaded.Set(),
         };
-        using var store = NewStore(current, hooks: hooks, isDefault: true, maxReloadAttempts: 1);
+        using var store = NewStore(current, hooks: hooks, isDefault: true, maxReloadAttempts: 4, recoveryInterval: TimeSpan.FromSeconds(30));
         Assert.IsTrue(store.Load().Succeeded);
         Assert.IsTrue(store.StartWatching().Succeeded);
-        Assert.IsNotNull(publishedFileChanged);
 
         Volatile.Write(ref refuseWatcher, failWatcherRegistration ? 1 : 0);
         Assert.IsFalse(store.Repoint(next).Succeeded);
         Assert.AreEqual(current, store.FilePath);
-        Assert.IsTrue(store.IsWatching, "A failed switch keeps the default library and its watcher active.");
+        Assert.AreEqual("Mine", store.Current.Map["!mine"], "A failed switch keeps the default library's snapshot live.");
+        Assert.AreEqual(!failWatcherRegistration, store.IsWatching);
 
+        // Returning to the default path while an external editor has temporarily deleted it must not recreate the starter.
+        Volatile.Write(ref refuseWatcher, 0);
         string saving = current + ".saving";
         File.WriteAllText(saving, SnippetJson.Of("!saved=Saved"));
         File.Delete(current);
-        publishedFileChanged!();
-        Assert.IsTrue(reloaded.Wait(TimeSpan.FromSeconds(5)), "The retained watcher did not process the deletion.");
+        Assert.IsFalse(store.Repoint(current, isDefault: true).Succeeded);
         Assert.IsFalse(File.Exists(current), "A failed switch must not put starters in the external save's destination.");
         Assert.AreEqual("Mine", store.Current.Map["!mine"]);
 
         File.Move(saving, current, overwrite: false);
-        publishedFileChanged();
         Assert.IsTrue(SpinWait.SpinUntil(() => store.Current.Map.ContainsKey("!saved"), TimeSpan.FromSeconds(5)));
         Assert.AreEqual(1, store.Current.Map.Count, "The saved library contains no starter snippets.");
     }
@@ -1514,136 +1487,43 @@ public sealed class SnippetStoreTests
     }
 
     [TestMethod]
-    public void StarterStagingCleanupDeletesTheOwnedFileAfterAConcurrentWinner()
+    public void StartWatchingAndLoadReadsTheFileOnceAndWatchesChanges()
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
-        string path = Path.Combine(scratch.Path, "snippets.json");
+        string path = Write(scratch, "snippets.json", "!Hi=hello");
+        int reads = 0;
+        byte[] ReadBytes(string file)
+        {
+            Interlocked.Increment(ref reads);
+            return File.ReadAllBytes(file);
+        }
 
-        TextExpanderStarter.FileResult result = TextExpanderStarter.TryCreateFile(
+        using var reloaded = new ManualResetEventSlim(false);
+        using var store = new SnippetStore(
             path,
-            beforeMove: () => File.WriteAllBytes(path, WinnerBytes),
-            beforeStagingCleanup: null,
-            beforeStagingCleanupDisposition: null);
+            isDefault: false,
+            caseSensitive: false,
+            ReadBytes,
+            debounceDelay: TimeSpan.Zero,
+            retryDelay: TimeSpan.FromMilliseconds(10),
+            maxReloadAttempts: 3);
+        store.Reloaded += _ => reloaded.Set();
 
-        HandleBoundFileDeletionResult cleanup = AssertStagingCleanup(result, created: false, HandleBoundFileDeletionStatus.Deleted);
-        StringAssert.StartsWith(cleanup.Path, path + ".tmp-");
-        CollectionAssert.AreEqual(WinnerBytes, File.ReadAllBytes(path));
-        Assert.AreEqual(0, Directory.GetFiles(scratch.Path, "*.tmp-*").Length);
-    }
+        SnippetStore.TransitionResult result = store.StartWatchingAndLoad();
 
-    [TestMethod]
-    public void StarterStagingReplacementBeforeDispositionSurvivesAndIsReported()
-    {
-        using ScratchDirectory scratch = ScratchDirectory.Create();
-        string path = Path.Combine(scratch.Path, "snippets.json");
-        byte[] replacementBytes = System.Text.Encoding.UTF8.GetBytes("!external=staging-replacement\r\n");
-        string replacementPath = string.Empty;
+        Assert.IsTrue(result.Succeeded);
+        Assert.IsTrue(store.IsWatching);
+        Assert.IsFalse(store.IsRecoveryArmed);
+        Assert.AreEqual(1, Volatile.Read(ref reads), "Startup should read the snippets file once after enabling the watcher.");
+        Assert.AreEqual("hello", store.Current.Map["!HI"]);
 
-        TextExpanderStarter.FileResult result = TextExpanderStarter.TryCreateFile(
-            path,
-            beforeMove: () => File.WriteAllBytes(path, WinnerBytes),
-            beforeStagingCleanup: null,
-            beforeStagingCleanupDisposition: stagingPath =>
-            {
-                replacementPath = stagingPath;
-                File.Move(stagingPath, stagingPath + ".owned");
-                File.WriteAllBytes(stagingPath, replacementBytes);
-            });
+        // Applying the same case-sensitivity setting afterwards must be a no-op with zero extra reads.
+        Assert.AreEqual(SnippetStore.TransitionStatus.Unchanged, store.SetCaseSensitive(false).Status);
+        Assert.AreEqual(1, Volatile.Read(ref reads));
 
-        HandleBoundFileDeletionResult cleanup = AssertStagingCleanup(result, created: false, HandleBoundFileDeletionStatus.PathStillPresent, replacementPath);
-        StringAssert.Contains(cleanup.Error?.Message, cleanup.Path);
-        CollectionAssert.AreEqual(WinnerBytes, File.ReadAllBytes(path));
-        CollectionAssert.AreEqual(replacementBytes, File.ReadAllBytes(replacementPath));
-        Assert.IsFalse(File.Exists(replacementPath + ".owned"), "Disposition must delete the verified original staging object after its rename.");
-    }
-
-    [TestMethod]
-    public void StarterPublicationSurvivesAnUnownedStagingReplacementBeforeCleanup()
-    {
-        using ScratchDirectory scratch = ScratchDirectory.Create();
-        string path = Path.Combine(scratch.Path, "snippets.json");
-        byte[] replacementBytes = System.Text.Encoding.UTF8.GetBytes("!external=staging-replacement\r\n");
-        string replacementPath = string.Empty;
-
-        TextExpanderStarter.FileResult result = TextExpanderStarter.TryCreateFile(
-            path,
-            beforeMove: null,
-            beforeStagingCleanup: stagingPath =>
-            {
-                replacementPath = stagingPath;
-                File.WriteAllBytes(stagingPath, replacementBytes);
-            },
-            beforeStagingCleanupDisposition: null);
-
-        AssertStagingCleanup(result, created: true, HandleBoundFileDeletionStatus.IdentityMismatch, replacementPath);
-        Assert.AreEqual(TextExpanderStarter.Content, File.ReadAllText(path));
-        CollectionAssert.AreEqual(replacementBytes, File.ReadAllBytes(replacementPath));
-    }
-
-    [TestMethod]
-    public void StarterStagingCleanupReportsHandleAcquisitionFailure()
-    {
-        using ScratchDirectory scratch = ScratchDirectory.Create();
-        string path = Path.Combine(scratch.Path, "snippets.json");
-        FileStream? blocker = null;
-        string stagingPath = string.Empty;
-
-        try
-        {
-            TextExpanderStarter.FileResult result = TextExpanderStarter.TryCreateFile(
-                path,
-                beforeMove: () =>
-                {
-                    File.WriteAllBytes(path, WinnerBytes);
-                    stagingPath = Directory.GetFiles(scratch.Path, "*.tmp-*").Single();
-                    blocker = new FileStream(stagingPath, FileMode.Open, FileAccess.Read, FileShare.None);
-                },
-                beforeStagingCleanup: null,
-                beforeStagingCleanupDisposition: null);
-
-            AssertStagingCleanup(result, created: false, HandleBoundFileDeletionStatus.HandleAcquisitionFailed, stagingPath);
-            Assert.IsTrue(File.Exists(stagingPath));
-            CollectionAssert.AreEqual(WinnerBytes, File.ReadAllBytes(path));
-        }
-        finally
-        {
-            blocker?.Dispose();
-        }
-
-        Assert.AreEqual(TextExpanderStarter.Content, File.ReadAllText(stagingPath), "The staging file left behind still holds the starter.");
-    }
-
-    [TestMethod]
-    public void StarterStagingCleanupReportsDispositionFailure()
-    {
-        using ScratchDirectory scratch = ScratchDirectory.Create();
-        string path = Path.Combine(scratch.Path, "snippets.json");
-        string stagingPath = string.Empty;
-
-        try
-        {
-            TextExpanderStarter.FileResult result = TextExpanderStarter.TryCreateFile(
-                path,
-                beforeMove: () =>
-                {
-                    File.WriteAllBytes(path, WinnerBytes);
-                    stagingPath = Directory.GetFiles(scratch.Path, "*.tmp-*").Single();
-                    File.SetAttributes(stagingPath, File.GetAttributes(stagingPath) | FileAttributes.ReadOnly);
-                },
-                beforeStagingCleanup: null,
-                beforeStagingCleanupDisposition: null);
-
-            AssertStagingCleanup(result, created: false, HandleBoundFileDeletionStatus.DispositionFailed, stagingPath);
-            Assert.IsTrue(File.Exists(stagingPath));
-            CollectionAssert.AreEqual(WinnerBytes, File.ReadAllBytes(path));
-        }
-        finally
-        {
-            if (!string.IsNullOrEmpty(stagingPath) && File.Exists(stagingPath))
-            {
-                File.SetAttributes(stagingPath, FileAttributes.Normal);
-            }
-        }
+        File.WriteAllText(path, SnippetJson.Of("!Hi=updated"));
+        Assert.IsTrue(reloaded.Wait(TimeSpan.FromSeconds(5)));
+        Assert.AreEqual("updated", store.Current.Map["!HI"]);
     }
 
     [TestMethod]
@@ -1725,23 +1605,4 @@ public sealed class SnippetStoreTests
                 signal.Set();
             }
         };
-
-    private static HandleBoundFileDeletionResult AssertStagingCleanup(
-        TextExpanderStarter.FileResult result,
-        bool created,
-        HandleBoundFileDeletionStatus status,
-        string? stagingPath = null)
-    {
-        Assert.AreEqual(created, result.Created);
-        Assert.IsTrue(result.StagingCleanup.HasValue);
-        HandleBoundFileDeletionResult cleanup = result.StagingCleanup.Value;
-        Assert.AreEqual(status, cleanup.Status);
-        Assert.AreEqual(status == HandleBoundFileDeletionStatus.Deleted, cleanup.Succeeded);
-        if (stagingPath is not null)
-        {
-            Assert.AreEqual(stagingPath, cleanup.Path);
-        }
-
-        return cleanup;
-    }
 }

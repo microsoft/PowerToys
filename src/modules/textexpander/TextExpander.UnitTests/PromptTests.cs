@@ -2,6 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Collections.Concurrent;
+
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.PowerToys.TextExpander.UnitTests;
@@ -11,6 +13,7 @@ namespace Microsoft.PowerToys.TextExpander.UnitTests;
 public sealed class PromptTests
 {
     private static readonly string[] AskedInOrder = ["Name", "Team", "Name"];
+    private static readonly string[] AcceptedThenClosed = ["accepted", "closed"];
 
     [TestMethod]
     public void OkReturnsWhatWasTypedAndCancelReturnsNull()
@@ -95,9 +98,208 @@ public sealed class PromptTests
         int accepted = 0;
 
         Assert.ThrowsException<OperationCanceledException>(() => PromptDialog.Show(request, IntPtr.Zero, () => accepted++, shutdown.Token));
-        Assert.ThrowsException<OperationCanceledException>(() => ClassicPromptDialog.Show(request, () => accepted++, shutdown.Token));
         Assert.ThrowsException<OperationCanceledException>(() => ClipboardChoiceDialog.Show(choice, IntPtr.Zero, () => accepted++, shutdown.Token));
         Assert.AreEqual(0, accepted);
+    }
+
+    [TestMethod]
+    public void PromptHostStartsOnlyOnceAcrossCancellationAndReuse()
+    {
+        int launches = 0;
+        TaskCompletionSource<object?>? pending = null;
+        using var started = new ManualResetEventSlim();
+        var starter = new PromptHost.Starter<object>(
+            tcs =>
+            {
+                Interlocked.Increment(ref launches);
+                pending = tcs;
+                started.Set();
+            },
+            TimeSpan.FromSeconds(5));
+
+        using var cts = new CancellationTokenSource();
+        Task<object?> firstCall = Task.Run(() => starter.EnsureStarted(cts.Token));
+        Assert.IsTrue(started.Wait(TimeSpan.FromSeconds(5)));
+        cts.Cancel();
+
+        try
+        {
+            _ = firstCall.GetAwaiter().GetResult();
+            Assert.Fail("Expected cancellation while startup was still pending.");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        Assert.AreEqual(1, Volatile.Read(ref launches));
+
+        var dispatcher = new object();
+        Assert.IsNotNull(pending);
+        Assert.IsTrue(pending.TrySetResult(dispatcher));
+        Assert.AreSame(dispatcher, starter.EnsureStarted(CancellationToken.None));
+        Assert.AreEqual(1, Volatile.Read(ref launches));
+    }
+
+    [TestMethod]
+    public void PromptHostStartsOnlyOnceAcrossTimeoutAndRecoversWhenReady()
+    {
+        int launches = 0;
+        TaskCompletionSource<object?>? pending = null;
+        var starter = new PromptHost.Starter<object>(
+            tcs =>
+            {
+                Interlocked.Increment(ref launches);
+                pending = tcs;
+            },
+            TimeSpan.FromMilliseconds(30));
+
+        Assert.IsNull(starter.EnsureStarted(CancellationToken.None));
+        Assert.IsNull(starter.EnsureStarted(CancellationToken.None), "A timed-out host must not launch a second thread.");
+        Assert.AreEqual(1, Volatile.Read(ref launches));
+
+        var dispatcher = new object();
+        Assert.IsNotNull(pending);
+        Assert.IsTrue(pending.TrySetResult(dispatcher));
+        Assert.AreSame(dispatcher, starter.EnsureStarted(CancellationToken.None));
+        Assert.AreEqual(1, Volatile.Read(ref launches));
+    }
+
+    [TestMethod]
+    public void PromptHostStartsOnlyOnceWhenLaunchFails()
+    {
+        int launches = 0;
+        var starter = new PromptHost.Starter<object>(
+            _ =>
+            {
+                Interlocked.Increment(ref launches);
+                throw new InvalidOperationException("Simulated launch failure.");
+            },
+            TimeSpan.FromSeconds(5));
+
+        Assert.IsNull(starter.EnsureStarted(CancellationToken.None));
+        Assert.IsNull(starter.EnsureStarted(CancellationToken.None));
+        Assert.AreEqual(1, Volatile.Read(ref launches));
+    }
+
+    [TestMethod]
+    public void CancellingAnOpenPromptDispatchesCloseOnItsThread()
+    {
+        using var queue = new BlockingCollection<Action>();
+        using var opened = new ManualResetEventSlim();
+        using var cts = new CancellationTokenSource();
+        int closeCount = 0;
+        int acceptedCount = 0;
+
+        Task<bool> showTask = Task.Run(() => PromptHost.TryShowOnDispatcher(
+            action =>
+            {
+                queue.Add(action);
+                return true;
+            },
+            (_, onDone) =>
+            {
+                opened.Set();
+                return () =>
+                {
+                    Interlocked.Increment(ref closeCount);
+                    onDone(null);
+                };
+            },
+            () => Interlocked.Increment(ref acceptedCount),
+            out _,
+            cts.Token));
+
+        Assert.IsTrue(queue.TryTake(out Action? openAction, TimeSpan.FromSeconds(5)));
+        openAction();
+        Assert.IsTrue(opened.Wait(TimeSpan.FromSeconds(5)));
+
+        cts.Cancel();
+        Assert.IsTrue(queue.TryTake(out Action? cancelAction, TimeSpan.FromSeconds(5)));
+        cancelAction();
+
+        try
+        {
+            _ = showTask.GetAwaiter().GetResult();
+            Assert.Fail("Expected cancellation when shutdown cancelled an open prompt.");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        Assert.AreEqual(1, Volatile.Read(ref closeCount));
+        Assert.AreEqual(0, Volatile.Read(ref acceptedCount));
+    }
+
+    [TestMethod]
+    public void CancellingDuringPromptOpenClosesWindowImmediately()
+    {
+        using var queue = new BlockingCollection<Action>();
+        using var cts = new CancellationTokenSource();
+        int closeCount = 0;
+
+        Task<bool> showTask = Task.Run(() => PromptHost.TryShowOnDispatcher(
+            action =>
+            {
+                queue.Add(action);
+                return true;
+            },
+            (_, onDone) =>
+            {
+                cts.Cancel();
+                return () =>
+                {
+                    Interlocked.Increment(ref closeCount);
+                    onDone(null);
+                };
+            },
+            accepted: null,
+            out _,
+            cts.Token));
+
+        Assert.IsTrue(queue.TryTake(out Action? openAction, TimeSpan.FromSeconds(5)));
+        openAction();
+
+        try
+        {
+            _ = showTask.GetAwaiter().GetResult();
+            Assert.Fail("Expected cancellation when shutdown raced with opening the prompt.");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        while (queue.TryTake(out Action? extra))
+        {
+            extra();
+        }
+
+        Assert.AreEqual(1, Volatile.Read(ref closeCount));
+    }
+
+    [TestMethod]
+    public void AcceptedCallbackRunsIndependentlyBeforeCloseCompletesAndWakesWorker()
+    {
+        var events = new List<string>();
+        bool opened = PromptHost.TryShowOnDispatcher(
+            action =>
+            {
+                action();
+                return true;
+            },
+            (onAccepted, onDone) =>
+            {
+                onAccepted();
+                events.Add("closed");
+                onDone("Ada");
+                return null;
+            },
+            () => events.Add("accepted"),
+            out string? answer,
+            CancellationToken.None);
+
+        Assert.IsTrue(opened);
+        Assert.AreEqual("Ada", answer);
+        CollectionAssert.AreEqual(AcceptedThenClosed, events);
     }
 
     [TestMethod]

@@ -5,17 +5,28 @@
 namespace Microsoft.PowerToys.TextExpander;
 
 /// <summary>
-/// Asks the user for a {{prompt:Label}} answer: in the Windows 11 prompt window, or in the classic
-/// box if the Windows App SDK can't start. Called on the expansion worker, never the hook's thread.
+/// Asks the user for a {{prompt:Label}} answer in the Windows 11 prompt window, or shows a notice
+/// at the caret if the prompt window couldn't open. Called on the expansion worker, never the hook's thread.
 /// </summary>
 internal static class PromptDialog
 {
-    /// <summary>Returns the answer, or null when cancelled, which cancels the whole snippet.</summary>
-    /// <param name="label">The snippet's question.</param>
+    /// <summary>Returns the answer, or null when cancelled or unavailable, which cancels the whole snippet.</summary>
+    /// <param name="request">The snippet's question.</param>
     /// <param name="target">The window being typed into; the prompt opens on its screen.</param>
     /// <param name="accepted">Runs on the prompt's thread as an answer is accepted, before the prompt goes.</param>
+    /// <param name="cancellationToken">Cancels waiting and closes an open prompt window on shutdown.</param>
     public static string? Show(PromptRequest request, IntPtr target, Action? accepted = null, CancellationToken cancellationToken = default)
-        => PromptHost.TryAsk(request, target, accepted, out string? answer, cancellationToken)
-            ? answer
-            : ClassicPromptDialog.Show(request, accepted, cancellationToken);
+    {
+        if (PromptHost.TryAsk(request, target, accepted, out string? answer, cancellationToken))
+        {
+            return answer;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        NoticeBubble.Show(
+            target,
+            EngineText.Get("Notice_Heading_PromptUnavailable", "Couldn't open the prompt window"),
+            EngineText.Get("Notice_PromptUnavailable", "Text Expander couldn't open the prompt window, so the trigger was left as you typed it."));
+        return null;
+    }
 }

@@ -63,14 +63,23 @@ public sealed class TargetAuthorizationTests
             {
                 Assert.IsTrue(oldReady.Wait(10_000));
                 Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(currentWindow, 20));
-                Assert.AreEqual(1, requests);
+                if (sameWindow)
+                {
+                    Assert.AreEqual(0, requests, "A key in the window already being checked must not spawn a duplicate request.");
+                    hook.RefreshTargetAuthorization(currentWindow, asynchronous: false, _ => 20, (_, _) => latestAllowed, () => currentWindow);
+                }
+                else
+                {
+                    Assert.AreEqual(1, requests);
+                }
+
                 KeyboardHook.ForegroundCapture expected = latestAllowed ? KeyboardHook.ForegroundCapture.Authorized : KeyboardHook.ForegroundCapture.Refused;
                 Assert.AreEqual(expected, hook.CaptureForWindow(currentWindow, 20));
                 resumeOld.Set();
                 Assert.IsTrue(old.Wait(10_000));
                 Assert.AreEqual(expected, hook.CaptureForWindow(currentWindow, 20));
                 Assert.AreEqual(expected, hook.CaptureForWindow(currentWindow, 20));
-                Assert.AreEqual(1, requests, "A completed check, including a refusal, is not requested again on each key.");
+                Assert.AreEqual(sameWindow ? 0 : 1, requests, "A completed check, including a refusal, is not requested again on each key.");
 
                 bool wordMode = WordBoundary.Required;
                 try
@@ -112,69 +121,156 @@ public sealed class TargetAuthorizationTests
         IntPtr window = new(10);
         int requests = 0;
         Task? latest = null;
-        KeyboardHook? hook = null;
-        hook = new KeyboardHook(store)
+        using var hook = new KeyboardHook(store)
         {
-            RequestAuthorization = target =>
+            RequestAuthorization = _ => Interlocked.Increment(ref requests),
+        };
+
+        int lookups = 0;
+        Task old = Task.Run(() => hook.RefreshTargetAuthorization(
+            window,
+            asynchronous: false,
+            _ =>
             {
-                requests++;
-                latest = Task.Run(() => hook!.RefreshTargetAuthorization(
-                    target,
-                    asynchronous: false,
-                    _ => 20,
-                    (_, _) =>
-                    {
-                        latestReady.Set();
-                        Assert.IsTrue(finishLatest.Wait(10_000));
-                        return latestAllowed;
-                    },
-                    () => window));
+                if (++lookups == 2)
+                {
+                    oldReady.Set();
+                    Assert.IsTrue(resumeOld.Wait(10_000));
+                }
+
+                return 20;
+            },
+            (_, _) => true,
+            () => window));
+
+        try
+        {
+            Assert.IsTrue(oldReady.Wait(10_000));
+            Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(window, 20));
+            Assert.AreEqual(0, requests, "CaptureForWindow must not spawn a duplicate check for a window already in flight.");
+
+            latest = Task.Run(() => hook.RefreshTargetAuthorization(
+                window,
+                asynchronous: false,
+                _ => 20,
+                (_, _) =>
+                {
+                    latestReady.Set();
+                    Assert.IsTrue(finishLatest.Wait(10_000));
+                    return latestAllowed;
+                },
+                () => window));
+
+            Assert.IsTrue(latestReady.Wait(10_000));
+            resumeOld.Set();
+            Assert.IsTrue(old.Wait(10_000));
+            Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(window, 20), "Only the newer check may finish its pending request.");
+            Assert.AreEqual(0, requests, "The pending request is not restarted after the older result returns.");
+
+            finishLatest.Set();
+            Assert.IsTrue(latest.Wait(10_000));
+            KeyboardHook.ForegroundCapture expected = latestAllowed ? KeyboardHook.ForegroundCapture.Authorized : KeyboardHook.ForegroundCapture.Refused;
+            Assert.AreEqual(expected, hook.CaptureForWindow(window, 20));
+            Assert.AreEqual(0, requests);
+        }
+        finally
+        {
+            resumeOld.Set();
+            finishLatest.Set();
+            Assert.IsTrue(old.Wait(10_000));
+            Assert.IsTrue(latest is null || latest.Wait(10_000));
+        }
+    }
+
+    [TestMethod]
+    public void FirstKeypressAfterForegroundChangedDoesNotSpawnDuplicateAuthorization()
+    {
+        using ScratchDirectory scratch = ScratchDirectory.Create();
+        using var store = new SnippetStore(Path.Combine(scratch.Path, "snippets.json"));
+        using var checkStarted = new ManualResetEventSlim();
+        using var releaseCheck = new ManualResetEventSlim();
+        IntPtr window = new(42);
+        int duplicateRequests = 0;
+        int authorizationChecks = 0;
+
+        using var hook = new KeyboardHook(store)
+        {
+            GetForeground = () => window,
+            ProcessIdFor = _ => 100,
+            CanDriveWindow = (_, _) =>
+            {
+                Interlocked.Increment(ref authorizationChecks);
+                checkStarted.Set();
+                Assert.IsTrue(releaseCheck.Wait(10_000));
+                return true;
+            },
+            RequestAuthorization = _ => Interlocked.Increment(ref duplicateRequests),
+        };
+
+        try
+        {
+            hook.ForegroundChanged(IntPtr.Zero, Native.EVENT_SYSTEM_FOREGROUND, window, 0, 0, 0, 0);
+            Assert.IsTrue(checkStarted.Wait(10_000));
+
+            Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(window, 100));
+            Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(window, 100));
+            Assert.AreEqual(0, Volatile.Read(ref duplicateRequests), "First keypresses after ForegroundChanged must reuse the in-flight check.");
+
+            releaseCheck.Set();
+            Assert.IsTrue(
+                SpinWait.SpinUntil(() => hook.CaptureForWindow(window, 100) == KeyboardHook.ForegroundCapture.Authorized, TimeSpan.FromSeconds(5)));
+            Assert.AreEqual(1, Volatile.Read(ref authorizationChecks));
+            Assert.AreEqual(0, Volatile.Read(ref duplicateRequests));
+        }
+        finally
+        {
+            releaseCheck.Set();
+        }
+    }
+
+    [TestMethod]
+    public void DuplicateForegroundChangedForAlreadyAuthorizedWindowPreservesAuthorizedState()
+    {
+        using ScratchDirectory scratch = ScratchDirectory.Create();
+        using var store = new SnippetStore(Path.Combine(scratch.Path, "snippets.json"));
+        IntPtr window = new(55);
+        int authorizationChecks = 0;
+
+        using var hook = new KeyboardHook(store)
+        {
+            GetForeground = () => window,
+            ProcessIdFor = _ => 200,
+            CanDriveWindow = (_, _) =>
+            {
+                Interlocked.Increment(ref authorizationChecks);
+                return true;
             },
         };
 
-        using (hook)
+        hook.RefreshTargetAuthorization(window, asynchronous: false);
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Authorized, hook.CaptureForWindow(window, 200));
+        Assert.AreEqual(1, Volatile.Read(ref authorizationChecks));
+
+        hook.ForegroundChanged(IntPtr.Zero, Native.EVENT_SYSTEM_FOREGROUND, window, 0, 0, 0, 0);
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Authorized, hook.CaptureForWindow(window, 200));
+        Assert.AreEqual(1, Volatile.Read(ref authorizationChecks));
+    }
+
+    [TestMethod]
+    public void ModifierKeyDuringWindowCaptureDoesNotAdvanceInputGeneration()
+    {
+        using ScratchDirectory scratch = ScratchDirectory.Create();
+        using var store = new SnippetStore(Path.Combine(scratch.Path, "snippets.json"));
+        using var hook = new KeyboardHook(store)
         {
-            int lookups = 0;
-            Task old = Task.Run(() => hook.RefreshTargetAuthorization(
-                window,
-                asynchronous: false,
-                _ =>
-                {
-                    if (++lookups == 2)
-                    {
-                        oldReady.Set();
-                        Assert.IsTrue(resumeOld.Wait(10_000));
-                    }
+            RequestAuthorization = static _ => { },
+        };
 
-                    return 20;
-                },
-                (_, _) => true,
-                () => window));
+        long before = hook.InputGeneration;
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(new IntPtr(11), 21, isModifier: true));
+        Assert.AreEqual(before, hook.InputGeneration, "A modifier key must not increment InputGeneration via ClearUndo.");
 
-            try
-            {
-                Assert.IsTrue(oldReady.Wait(10_000));
-                Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(window, 20));
-                Assert.IsTrue(latestReady.Wait(10_000));
-                resumeOld.Set();
-                Assert.IsTrue(old.Wait(10_000));
-                Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(window, 20), "Only the newer check may finish its pending request.");
-                Assert.AreEqual(1, requests, "The pending request is not restarted after the older result returns.");
-
-                finishLatest.Set();
-                Assert.IsNotNull(latest);
-                Assert.IsTrue(latest.Wait(10_000));
-                KeyboardHook.ForegroundCapture expected = latestAllowed ? KeyboardHook.ForegroundCapture.Authorized : KeyboardHook.ForegroundCapture.Refused;
-                Assert.AreEqual(expected, hook.CaptureForWindow(window, 20));
-                Assert.AreEqual(1, requests);
-            }
-            finally
-            {
-                resumeOld.Set();
-                finishLatest.Set();
-                Assert.IsTrue(old.Wait(10_000));
-                Assert.IsTrue(latest is not null && latest.Wait(10_000));
-            }
-        }
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(new IntPtr(12), 22, isModifier: false));
+        Assert.IsTrue(hook.InputGeneration > before, "A non-modifier key in a new window still advances InputGeneration.");
     }
 }

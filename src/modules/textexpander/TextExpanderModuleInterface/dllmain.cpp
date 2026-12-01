@@ -12,7 +12,11 @@
 
 #include <shlobj.h>
 #include <algorithm>
+#include <atomic>
+#include <mutex>
 #include <string>
+#include <system_error>
+#include <thread>
 #include <vector>
 
 BOOL APIENTRY DllMain(HMODULE /*hModule*/, DWORD ul_reason_for_call, LPVOID /*lpReserved*/)
@@ -51,9 +55,20 @@ const static wchar_t* ENGINE_WINDOW_CLASS = L"PowerToys.TextExpander.MessageWind
 const static wchar_t* ENGINE_SHUTDOWN_MESSAGE = L"PowerToys.TextExpander.RequestShutdown";
 const static wchar_t* ENGINE_FILE_NAME = L"PowerToys.TextExpander.exe";
 
-// How long an engine asked to exit gets before it's terminated: time to put back a clipboard a paste borrowed.
-// Match Program.WorkerDrainTimeoutMs so an in-flight paste can settle and restore the clipboard.
-const static DWORD ENGINE_EXIT_TIMEOUT_MS = 10000;
+// Wait budgets for graceful engine exit so an in-flight paste can restore the clipboard
+// without starving Runner's main thread or Windows' 5-second WM_ENDSESSION shutdown limit.
+static constexpr DWORD DISABLE_EXIT_TIMEOUT_MS = 5000;
+static constexpr DWORD DISABLE_UNSIGNALED_EXIT_TIMEOUT_MS = 1500;
+static constexpr DWORD DESTROY_EXIT_TIMEOUT_MS = 1500;
+static constexpr DWORD OTHER_ENGINE_EXIT_TIMEOUT_MS = 1500;
+static constexpr DWORD TERMINATE_WAIT_TIMEOUT_MS = 500;
+
+// Bounded elevated-logon retry when Runner starts before Explorer creates the shell window.
+static constexpr DWORD SHELL_RETRY_INTERVAL_MS = 1000;
+static constexpr int SHELL_RETRY_MAX_ATTEMPTS = 10;
+
+// Upper bound for dynamic module path growth in resolve_engine_path().
+static constexpr size_t MAX_MODULE_PATH_CHARS = 32768;
 
 // Where the Settings app writes this module's configuration. Passed explicitly so the
 // dependency is visible on the command line. The engine watches the file, so changes apply live.
@@ -83,15 +98,47 @@ class TextExpander : public PowertoyModuleIface
     std::wstring app_key;
 
 private:
-    bool m_enabled = false;
-    PROCESS_INFORMATION p_info = {};
-
-    bool create_process_from_shell(const std::wstring& application_path, std::wstring& command_line, PROCESS_INFORMATION* process_info)
+    enum class LaunchResult
     {
+        Succeeded,
+        ShellUnavailable,
+        Failed
+    };
+
+    // Serializes public lifecycle transitions (enable/disable/destroy). Never acquired by the
+    // background retry thread or is_enabled(), preventing lock-order inversion during join().
+    std::mutex m_lifecycle_mutex;
+
+    // Protects runtime process/enabled state shared with is_enabled() and the retry thread.
+    mutable std::mutex m_state_mutex;
+    bool m_enabled{ false };
+    bool m_retry_pending{ false };
+    PROCESS_INFORMATION p_info{};
+    HANDLE m_job{ nullptr };
+
+    std::atomic<bool> m_retry_cancelled{ false };
+    HANDLE m_retry_cancel_event{ nullptr };
+    std::thread m_retry_thread;
+
+    static bool create_process_from_shell(
+        const std::wstring& application_path,
+        std::wstring& command_line,
+        PROCESS_INFORMATION* process_info,
+        bool* shell_unavailable)
+    {
+        if (shell_unavailable)
+        {
+            *shell_unavailable = false;
+        }
+
         HWND shell_window = GetShellWindow();
         if (!shell_window)
         {
-            Logger::error(L"PowerToys Text Expander could not find the desktop shell to launch its medium-integrity engine");
+            if (shell_unavailable)
+            {
+                *shell_unavailable = true;
+            }
+            Logger::warn(L"PowerToys Text Expander could not find the desktop shell to launch its medium-integrity engine");
             return false;
         }
 
@@ -100,6 +147,10 @@ private:
         HANDLE shell_process = shell_pid ? OpenProcess(PROCESS_CREATE_PROCESS, FALSE, shell_pid) : nullptr;
         if (!shell_process)
         {
+            if (shell_unavailable && (shell_pid == 0 || !GetShellWindow()))
+            {
+                *shell_unavailable = true;
+            }
             Logger::error(L"PowerToys Text Expander could not open the desktop shell process");
             return false;
         }
@@ -123,30 +174,30 @@ private:
         }
 
         HANDLE parent_process = shell_process;
-        bool attributes_set = UpdateProcThreadAttribute(
+        const bool attributes_set = UpdateProcThreadAttribute(
             attribute_list,
             0,
             PROC_THREAD_ATTRIBUTE_PARENT_PROCESS,
             &parent_process,
             sizeof(parent_process),
             nullptr,
-            nullptr);
+            nullptr) != FALSE;
 
         STARTUPINFOEXW startup_info = {};
         startup_info.StartupInfo.cb = sizeof(startup_info);
         startup_info.lpAttributeList = attribute_list;
 
-        bool created = attributes_set && CreateProcessW(
+        const bool created = attributes_set && (CreateProcessW(
             application_path.c_str(),
             command_line.data(),
             nullptr,
             nullptr,
             FALSE,
-            EXTENDED_STARTUPINFO_PRESENT,
+            EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED,
             nullptr,
             nullptr,
             &startup_info.StartupInfo,
-            process_info);
+            process_info) != FALSE);
 
         DWORD error = created ? ERROR_SUCCESS : GetLastError();
         DeleteProcThreadAttributeList(attribute_list);
@@ -155,11 +206,18 @@ private:
         return created;
     }
 
-    // Closes both handles and clears the record. CreateProcess does not touch
-    // PROCESS_INFORMATION on failure, so without this a failed enable() leaves the previous
+    // Checks whether the tracked engine process handle still refers to a live process.
+    // Caller must hold m_state_mutex.
+    bool is_process_running() const
+    {
+        return p_info.hProcess != nullptr && WaitForSingleObject(p_info.hProcess, 0) == WAIT_TIMEOUT;
+    }
+
+    // Closes the thread, process, and Job Object handles and clears the record. CreateProcess does
+    // not touch PROCESS_INFORMATION on failure, so without this a failed enable() leaves the previous
     // cycle's already-closed handle values in place -- and the next disable() would call
     // TerminateProcess on a handle value Windows may since have recycled into an unrelated
-    // process, then close it twice.
+    // process, then close it twice. Caller must hold m_state_mutex.
     void reset_process_info()
     {
         if (p_info.hThread)
@@ -169,6 +227,11 @@ private:
         if (p_info.hProcess)
         {
             CloseHandle(p_info.hProcess);
+        }
+        if (m_job)
+        {
+            CloseHandle(m_job);
+            m_job = nullptr;
         }
         p_info = {};
     }
@@ -186,16 +249,29 @@ private:
         HINSTANCE self = reinterpret_cast<HINSTANCE>(&__ImageBase);
 
         std::wstring module_path(MAX_PATH, L'\0');
-        DWORD length = GetModuleFileNameW(self, module_path.data(),
-                                          static_cast<DWORD>(module_path.size()));
-
-        // GetModuleFileNameW truncates and reports the buffer size on overflow rather than
-        // failing outright, so a full buffer is indistinguishable from a path that exactly fits.
-        // Treat both as failure: a truncated path is worse than none.
-        if (length == 0 || length >= module_path.size())
+        DWORD length = 0;
+        for (;;)
         {
-            Logger::error(L"PowerToys TextExpander could not resolve its own module path");
-            return {};
+            length = GetModuleFileNameW(self, module_path.data(), static_cast<DWORD>(module_path.size()));
+            if (length == 0)
+            {
+                Logger::error(L"PowerToys TextExpander could not resolve its own module path");
+                return {};
+            }
+
+            if (length < module_path.size())
+            {
+                break;
+            }
+
+            if (module_path.size() >= MAX_MODULE_PATH_CHARS)
+            {
+                Logger::error(L"PowerToys TextExpander module path exceeds maximum supported length");
+                return {};
+            }
+
+            const size_t doubled = module_path.size() * 2;
+            module_path.resize(doubled < MAX_MODULE_PATH_CHARS ? doubled : MAX_MODULE_PATH_CHARS, L'\0');
         }
 
         module_path.resize(length);
@@ -223,7 +299,7 @@ private:
 
         TOKEN_ELEVATION elevation = {};
         DWORD size = 0;
-        bool read = GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size);
+        const bool read = GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size) != FALSE;
         CloseHandle(token);
         return !read || elevation.TokenIsElevated != 0;
     }
@@ -231,7 +307,7 @@ private:
     // Whether process runs a Text Expander engine: a window of the engine's class could belong to any process.
     static bool is_engine_process(HANDLE process)
     {
-        std::wstring path(32768, L'\0');
+        std::wstring path(MAX_MODULE_PATH_CHARS, L'\0');
         DWORD size = static_cast<DWORD>(path.size());
         if (!QueryFullProcessImageNameW(process, 0, path.data(), &size))
         {
@@ -243,15 +319,92 @@ private:
         return _wcsicmp(path.c_str() + (separator == std::wstring::npos ? 0 : separator + 1), ENGINE_FILE_NAME) == 0;
     }
 
-    // Asks every engine PowerToys started in this session to exit, except keep_pid, and terminates any still running
-    // after ENGINE_EXIT_TIMEOUT_MS. One left by an earlier PowerToys session, such as a build from before an update, went
-    // on expanding with Text Expander off: a runner that starts with it off never stops an engine, and the exit event
-    // wakes only one engine. Left running, it would also hold the single-instance mutex this runner's engine needs.
-    static void stop_other_engines(DWORD keep_pid)
+    // Posts a non-blocking shutdown message to any engine process other than keep_pid without
+    // waiting on it, so DLL load never stalls Runner's main thread.
+    static void request_other_engines_shutdown(DWORD keep_pid)
     {
         const UINT shutdown_message = RegisterWindowMessageW(ENGINE_SHUTDOWN_MESSAGE);
+        if (shutdown_message == 0)
+        {
+            return;
+        }
+
         std::vector<DWORD> pids;
-        std::vector<HANDLE> engines;
+        for (HWND window = FindWindowExW(nullptr, nullptr, ENGINE_WINDOW_CLASS, nullptr); window;
+             window = FindWindowExW(nullptr, window, ENGINE_WINDOW_CLASS, nullptr))
+        {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(window, &pid);
+            if (pid == 0 || pid == keep_pid || std::find(pids.begin(), pids.end(), pid) != pids.end())
+            {
+                continue;
+            }
+
+            HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+            if (!process)
+            {
+                continue;
+            }
+
+            const bool is_engine = is_engine_process(process);
+            CloseHandle(process);
+            if (!is_engine)
+            {
+                continue;
+            }
+
+            pids.push_back(pid);
+            Logger::info(L"Asking a Text Expander engine this runner didn't start to exit (process {}).", pid);
+            if (!PostMessageW(window, shutdown_message, 0, 0))
+            {
+                Logger::warn(L"Could not ask Text Expander engine {} to exit. {}", pid, get_last_error_or_default(GetLastError()));
+            }
+        }
+    }
+
+    // Posts RequestShutdown directly to a specific engine PID's message window if present.
+    static bool post_shutdown_to_process(DWORD target_pid)
+    {
+        if (target_pid == 0)
+        {
+            return false;
+        }
+
+        const UINT shutdown_message = RegisterWindowMessageW(ENGINE_SHUTDOWN_MESSAGE);
+        if (shutdown_message == 0)
+        {
+            return false;
+        }
+
+        for (HWND window = FindWindowExW(nullptr, nullptr, ENGINE_WINDOW_CLASS, nullptr); window;
+             window = FindWindowExW(nullptr, window, ENGINE_WINDOW_CLASS, nullptr))
+        {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(window, &pid);
+            if (pid == target_pid)
+            {
+                return PostMessageW(window, shutdown_message, 0, 0) != FALSE;
+            }
+        }
+
+        return false;
+    }
+
+    // Asks every engine PowerToys started in this session to exit, except keep_pid, and terminates any still running
+    // within OTHER_ENGINE_EXIT_TIMEOUT_MS total. Windows that could not be signaled are terminated immediately rather
+    // than waiting out the timeout.
+    static void stop_other_engines(DWORD keep_pid)
+    {
+        struct EngineProcess
+        {
+            DWORD pid{ 0 };
+            HANDLE process{ nullptr };
+            bool signaled{ false };
+        };
+
+        const UINT shutdown_message = RegisterWindowMessageW(ENGINE_SHUTDOWN_MESSAGE);
+        std::vector<DWORD> pids;
+        std::vector<EngineProcess> engines;
         for (HWND window = FindWindowExW(nullptr, nullptr, ENGINE_WINDOW_CLASS, nullptr); window;
              window = FindWindowExW(nullptr, window, ENGINE_WINDOW_CLASS, nullptr))
         {
@@ -277,46 +430,117 @@ private:
 
             // The engine exits as it does for the runner's own request, putting back a clipboard a paste borrowed.
             Logger::info(L"Asking a Text Expander engine this runner didn't start to exit (process {}).", pid);
-            if (shutdown_message == 0 || !PostMessageW(window, shutdown_message, 0, 0))
+            const bool signaled = shutdown_message != 0 && PostMessageW(window, shutdown_message, 0, 0) != FALSE;
+            if (!signaled)
             {
                 Logger::warn(L"Could not ask Text Expander engine {} to exit. {}", pid, get_last_error_or_default(GetLastError()));
             }
 
             pids.push_back(pid);
-            engines.push_back(process);
+            engines.push_back({ pid, process, signaled });
         }
 
-        const ULONGLONG deadline = GetTickCount64() + ENGINE_EXIT_TIMEOUT_MS;
-        for (size_t i = 0; i < engines.size(); ++i)
+        const ULONGLONG deadline = GetTickCount64() + OTHER_ENGINE_EXIT_TIMEOUT_MS;
+        for (const EngineProcess& engine : engines)
         {
-            const ULONGLONG now = GetTickCount64();
-            if (WaitForSingleObject(engines[i], now < deadline ? static_cast<DWORD>(deadline - now) : 0) != WAIT_OBJECT_0)
+            DWORD wait_ms = 0;
+            if (engine.signaled)
             {
-                Logger::warn(L"Text Expander engine {} did not exit when asked; terminating it.", pids[i]);
-                if (TerminateProcess(engines[i], 1))
+                const ULONGLONG now = GetTickCount64();
+                wait_ms = now < deadline ? static_cast<DWORD>(deadline - now) : 0;
+            }
+
+            if (WaitForSingleObject(engine.process, wait_ms) != WAIT_OBJECT_0)
+            {
+                Logger::warn(L"Text Expander engine {} did not exit when asked; terminating it.", engine.pid);
+                if (TerminateProcess(engine.process, 1))
                 {
-                    WaitForSingleObject(engines[i], 500);
+                    WaitForSingleObject(engine.process, TERMINATE_WAIT_TIMEOUT_MS);
                 }
                 else
                 {
-                    Logger::warn(L"Failed to terminate Text Expander engine {}. {}", pids[i], get_last_error_or_default(GetLastError()));
+                    Logger::warn(L"Failed to terminate Text Expander engine {}. {}", engine.pid, get_last_error_or_default(GetLastError()));
                 }
             }
 
-            CloseHandle(engines[i]);
+            CloseHandle(engine.process);
         }
     }
 
-    bool launch_process()
+    // Signals our tracked engine to exit gracefully (event + direct RequestShutdown message if
+    // its window is present), waits up to the caller's budget, and falls back to TerminateProcess.
+    static void stop_owned_process(
+        HANDLE process,
+        DWORD process_id,
+        DWORD signaled_timeout_ms,
+        DWORD unsignaled_timeout_ms)
+    {
+        if (!process)
+        {
+            return;
+        }
+
+        if (WaitForSingleObject(process, 0) == WAIT_OBJECT_0)
+        {
+            return;
+        }
+
+        bool signaled = false;
+
+        HANDLE exitEvent = CreateEventW(nullptr, FALSE, FALSE, CommonSharedConstants::TEXT_EXPANDER_EXIT_EVENT);
+        if (!exitEvent)
+        {
+            Logger::warn(L"Failed to create exit event for PowerToys TextExpander. {}", get_last_error_or_default(GetLastError()));
+        }
+        else
+        {
+            if (!SetEvent(exitEvent))
+            {
+                Logger::warn(L"Failed to signal exit event for PowerToys TextExpander. {}", get_last_error_or_default(GetLastError()));
+            }
+            else
+            {
+                Logger::trace(L"Signaled exit event for PowerToys TextExpander.");
+                signaled = true;
+            }
+
+            CloseHandle(exitEvent);
+        }
+
+        // Also post RequestShutdown directly if the message window exists (non-blocking backup).
+        if (post_shutdown_to_process(process_id))
+        {
+            signaled = true;
+        }
+
+        const DWORD wait_timeout = signaled ? signaled_timeout_ms : unsignaled_timeout_ms;
+        if (WaitForSingleObject(process, wait_timeout) != WAIT_OBJECT_0)
+        {
+            Logger::warn(L"PowerToys TextExpander did not exit within {} ms; terminating it.", wait_timeout);
+            if (!TerminateProcess(process, 1))
+            {
+                Logger::warn(L"Failed to terminate PowerToys TextExpander. {}", get_last_error_or_default(GetLastError()));
+            }
+            else
+            {
+                WaitForSingleObject(process, TERMINATE_WAIT_TIMEOUT_MS);
+            }
+        }
+    }
+
+    // Caller must hold m_state_mutex.
+    LaunchResult launch_process_locked()
     {
         Logger::trace(L"Launching PowerToys TextExpander process");
+        reset_process_info();
+
         unsigned long powertoys_pid = GetCurrentProcessId();
 
         std::wstring application_path = resolve_engine_path();
         if (application_path.empty())
         {
             Logger::error(L"PowerToys TextExpander not started: engine path unresolved");
-            return false;
+            return LaunchResult::Failed;
         }
 
         // The engine watches the runner pid and exits with it, so it never outlives the runner
@@ -329,36 +553,193 @@ private:
         // A runner that isn't elevated has a token the engine can simply inherit, which also works
         // at sign-in, before Explorer has created the shell window. An elevated runner's token must
         // not be passed on, so the engine is then started from the shell, and not at all without one.
-        bool from_shell = runner_may_be_elevated();
+        const bool from_shell = runner_may_be_elevated();
+        bool shell_unavailable = false;
         bool created = false;
         if (from_shell)
         {
-            created = create_process_from_shell(application_path, full_command_path, &p_info);
+            created = create_process_from_shell(application_path, full_command_path, &p_info, &shell_unavailable);
         }
         else
         {
             STARTUPINFOW startup_info = { sizeof(startup_info) };
-            created = CreateProcessW(application_path.c_str(), full_command_path.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup_info, &p_info);
+            created = CreateProcessW(
+                application_path.c_str(),
+                full_command_path.data(),
+                nullptr,
+                nullptr,
+                FALSE,
+                CREATE_SUSPENDED,
+                nullptr,
+                nullptr,
+                &startup_info,
+                &p_info) != FALSE;
         }
 
         if (!created)
         {
             DWORD error = GetLastError();
+            p_info = {};
+            if (shell_unavailable)
+            {
+                return LaunchResult::ShellUnavailable;
+            }
+
             std::wstring message = from_shell ? L"PowerToys Text Expander failed to start as the desktop user with error: " :
                                                 L"PowerToys Text Expander failed to start with error: ";
             message += std::to_wstring(error);
             Logger::error(message);
-            p_info = {};
-            return false;
+            return LaunchResult::Failed;
         }
 
-        // The primary thread handle is not needed.
+        // Assign the suspended engine to an anonymous Job Object so an unexpected Runner crash
+        // or forced kill immediately terminates the medium-IL engine via the kernel.
+        HANDLE job = CreateJobObjectW(nullptr, nullptr);
+        if (!job)
+        {
+            Logger::warn(L"PowerToys Text Expander failed to create job object. {}", get_last_error_or_default(GetLastError()));
+        }
+        else
+        {
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli = {};
+            jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
+            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli)))
+            {
+                Logger::warn(L"PowerToys Text Expander failed to configure job object. {}", get_last_error_or_default(GetLastError()));
+                CloseHandle(job);
+            }
+            else if (!AssignProcessToJobObject(job, p_info.hProcess))
+            {
+                // Ignore gracefully if the process is already in a job disallowing nesting.
+                Logger::warn(L"PowerToys Text Expander failed to assign engine to job object. {}", get_last_error_or_default(GetLastError()));
+                CloseHandle(job);
+            }
+            else
+            {
+                m_job = job;
+            }
+        }
+
+        // Always resume the suspended primary thread before closing the thread handle.
         if (p_info.hThread)
         {
+            if (ResumeThread(p_info.hThread) == static_cast<DWORD>(-1))
+            {
+                Logger::error(L"PowerToys Text Expander failed to resume engine thread. {}", get_last_error_or_default(GetLastError()));
+                TerminateProcess(p_info.hProcess, 1);
+                reset_process_info();
+                return LaunchResult::Failed;
+            }
+
             CloseHandle(p_info.hThread);
             p_info.hThread = nullptr;
         }
-        return true;
+
+        return LaunchResult::Succeeded;
+    }
+
+    bool wait_for_retry_interval() const
+    {
+        if (m_retry_cancel_event)
+        {
+            return WaitForSingleObject(m_retry_cancel_event, SHELL_RETRY_INTERVAL_MS) == WAIT_TIMEOUT &&
+                   !m_retry_cancelled.load(std::memory_order_acquire);
+        }
+
+        constexpr DWORD SLICE_MS = 100;
+        for (DWORD elapsed = 0; elapsed < SHELL_RETRY_INTERVAL_MS; elapsed += SLICE_MS)
+        {
+            if (m_retry_cancelled.load(std::memory_order_acquire))
+            {
+                return false;
+            }
+            Sleep(SLICE_MS);
+        }
+
+        return !m_retry_cancelled.load(std::memory_order_acquire);
+    }
+
+    void retry_shell_launch()
+    {
+        for (int attempt = 1; attempt <= SHELL_RETRY_MAX_ATTEMPTS; ++attempt)
+        {
+            if (!wait_for_retry_interval())
+            {
+                std::scoped_lock lock(m_state_mutex);
+                m_retry_pending = false;
+                return;
+            }
+
+            if (!GetShellWindow())
+            {
+                Logger::trace(L"PowerToys Text Expander waiting for desktop shell (attempt {}/{})", attempt, SHELL_RETRY_MAX_ATTEMPTS);
+                continue;
+            }
+
+            stop_other_engines(0);
+
+            bool launched = false;
+            {
+                std::scoped_lock lock(m_state_mutex);
+                if (m_retry_cancelled.load(std::memory_order_acquire) || !m_enabled)
+                {
+                    m_retry_pending = false;
+                    return;
+                }
+
+                if (is_process_running())
+                {
+                    m_retry_pending = false;
+                    return;
+                }
+
+                const LaunchResult result = launch_process_locked();
+                if (result == LaunchResult::Succeeded)
+                {
+                    m_retry_pending = false;
+                    m_enabled = true;
+                    launched = true;
+                }
+                else if (result == LaunchResult::Failed)
+                {
+                    m_retry_pending = false;
+                    m_enabled = false;
+                    return;
+                }
+            }
+
+            if (launched)
+            {
+                Trace::EnableTextExpander(true);
+                return;
+            }
+        }
+
+        std::scoped_lock lock(m_state_mutex);
+        m_retry_pending = false;
+        if (!m_retry_cancelled.load(std::memory_order_acquire) && !is_process_running())
+        {
+            m_enabled = false;
+            Logger::error(L"PowerToys Text Expander could not find the desktop shell after {} attempts; engine not started.", SHELL_RETRY_MAX_ATTEMPTS);
+        }
+    }
+
+    // Must be called WITHOUT holding m_state_mutex so the retry thread can acquire it and exit.
+    void cancel_retry_thread()
+    {
+        m_retry_cancelled.store(true, std::memory_order_release);
+        if (m_retry_cancel_event)
+        {
+            SetEvent(m_retry_cancel_event);
+        }
+
+        if (m_retry_thread.joinable())
+        {
+            m_retry_thread.join();
+        }
+
+        std::scoped_lock lock(m_state_mutex);
+        m_retry_pending = false;
     }
 
 public:
@@ -368,12 +749,57 @@ public:
         LoggerHelpers::init_logger(app_key, L"ModuleInterface", "TextExpander");
         Logger::info("TextExpander object is constructing");
 
-        // Before the runner decides whether to enable this module: with it off, nothing else would stop them.
-        stop_other_engines(0);
-    };
+        m_retry_cancel_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!m_retry_cancel_event)
+        {
+            Logger::warn(L"PowerToys TextExpander failed to create retry cancel event. {}", get_last_error_or_default(GetLastError()));
+        }
+
+        // Fire-and-forget shutdown request to any orphaned engine from an earlier session
+        // without blocking Runner's main thread during DLL load.
+        request_other_engines_shutdown(0);
+    }
+
+    ~TextExpander()
+    {
+        cancel_retry_thread();
+        {
+            std::scoped_lock lock(m_state_mutex);
+            reset_process_info();
+        }
+
+        if (m_retry_cancel_event)
+        {
+            CloseHandle(m_retry_cancel_event);
+            m_retry_cancel_event = nullptr;
+        }
+    }
 
     virtual void destroy() override
     {
+        {
+            std::scoped_lock lifecycle_lock(m_lifecycle_mutex);
+            cancel_retry_thread();
+
+            HANDLE process = nullptr;
+            DWORD process_id = 0;
+            {
+                std::scoped_lock lock(m_state_mutex);
+                process = p_info.hProcess;
+                process_id = p_info.dwProcessId;
+            }
+
+            if (process)
+            {
+                stop_owned_process(process, process_id, DESTROY_EXIT_TIMEOUT_MS, DESTROY_EXIT_TIMEOUT_MS);
+            }
+
+            // Close hProcess and m_job only after graceful shutdown wait completes.
+            std::scoped_lock lock(m_state_mutex);
+            reset_process_info();
+            m_enabled = false;
+        }
+
         delete this;
     }
 
@@ -417,84 +843,124 @@ public:
         }
     }
 
-    virtual void enable()
+    virtual void enable() override
     {
-        if (m_enabled)
+        std::scoped_lock lifecycle_lock(m_lifecycle_mutex);
+
         {
-            return;
+            std::scoped_lock lock(m_state_mutex);
+            if (m_enabled && (is_process_running() || m_retry_pending))
+            {
+                return;
+            }
+
+            if (m_enabled && !is_process_running())
+            {
+                reset_process_info();
+                m_enabled = false;
+            }
+        }
+
+        // Reap any previously finished retry thread before potentially starting a new one.
+        if (m_retry_thread.joinable())
+        {
+            m_retry_thread.join();
         }
 
         // An engine still running now isn't this runner's, and would keep the one it starts from running.
         stop_other_engines(0);
 
-        // Only report enabled if the engine actually started. Claiming otherwise leaves the UI
-        // showing a module that expands nothing.
-        if (launch_process())
+        bool start_retry = false;
+        bool launched = false;
         {
-            m_enabled = true;
-            Trace::EnableTextExpander(true);
-        }
-    };
-
-    virtual void disable()
-    {
-        if (m_enabled)
-        {
-            Logger::trace(L"Disabling TextExpander... {}", m_enabled);
-
-            // Any other engine first, so the exit event, which wakes only one, reaches this runner's.
-            stop_other_engines(p_info.dwProcessId);
-
-            // Ask the engine to exit first so an in-flight paste can restore the user's
-            // clipboard, then terminate it if it does not exit in time. The terminate fallback
-            // also covers failing to create or signal the event.
-            bool forceTerminate = true;
-
-            auto exitEvent = CreateEventW(nullptr, false, false, CommonSharedConstants::TEXT_EXPANDER_EXIT_EVENT);
-            if (!exitEvent)
+            std::scoped_lock lock(m_state_mutex);
+            const LaunchResult result = launch_process_locked();
+            if (result == LaunchResult::Succeeded)
             {
-                Logger::warn(L"Failed to create exit event for PowerToys TextExpander. {}", get_last_error_or_default(GetLastError()));
+                m_enabled = true;
+                launched = true;
+            }
+            else if (result == LaunchResult::ShellUnavailable)
+            {
+                // Keep m_enabled true while the bounded retry waits for Explorer at elevated logon,
+                // so Runner does not prematurely persist TextExpander as disabled.
+                m_enabled = true;
+                m_retry_pending = true;
+                m_retry_cancelled.store(false, std::memory_order_release);
+                if (m_retry_cancel_event)
+                {
+                    ResetEvent(m_retry_cancel_event);
+                }
+                start_retry = true;
             }
             else
             {
-                if (!SetEvent(exitEvent))
-                {
-                    Logger::warn(L"Failed to signal exit event for PowerToys TextExpander. {}", get_last_error_or_default(GetLastError()));
-                }
-                else
-                {
-                    Logger::trace(L"Signaled exit event for PowerToys TextExpander.");
-                    forceTerminate = WaitForSingleObject(p_info.hProcess, ENGINE_EXIT_TIMEOUT_MS) != WAIT_OBJECT_0;
-                    if (forceTerminate)
-                    {
-                        Logger::warn(L"PowerToys TextExpander did not exit after the exit event; terminating it.");
-                    }
-                }
-
-                CloseHandle(exitEvent);
+                m_enabled = false;
             }
-
-            if (forceTerminate && p_info.hProcess)
-            {
-                if (!TerminateProcess(p_info.hProcess, 1))
-                {
-                    Logger::warn(L"Failed to terminate PowerToys TextExpander. {}", get_last_error_or_default(GetLastError()));
-                }
-                else
-                {
-                    WaitForSingleObject(p_info.hProcess, 500);
-                }
-            }
-
-            reset_process_info();
         }
 
-        m_enabled = false;
+        if (start_retry)
+        {
+            Logger::info(L"PowerToys Text Expander desktop shell not ready yet; scheduling bounded retry.");
+            try
+            {
+                m_retry_thread = std::thread(&TextExpander::retry_shell_launch, this);
+            }
+            catch (const std::system_error& ex)
+            {
+                Logger::error("PowerToys Text Expander failed to start shell retry thread: {}", ex.what());
+                std::scoped_lock lock(m_state_mutex);
+                m_retry_pending = false;
+                m_enabled = false;
+            }
+        }
+        else if (launched)
+        {
+            Trace::EnableTextExpander(true);
+        }
+    }
+
+    virtual void disable() override
+    {
+        std::scoped_lock lifecycle_lock(m_lifecycle_mutex);
+        cancel_retry_thread();
+
+        bool was_enabled = false;
+        HANDLE process = nullptr;
+        DWORD process_id = 0;
+        {
+            std::scoped_lock lock(m_state_mutex);
+            was_enabled = m_enabled;
+            process = p_info.hProcess;
+            process_id = p_info.dwProcessId;
+        }
+
+        if (was_enabled || process)
+        {
+            Logger::trace(L"Disabling TextExpander... {}", was_enabled);
+
+            // Any other engine first, so the exit event, which wakes only one, reaches this runner's.
+            stop_other_engines(process_id);
+
+            if (process)
+            {
+                stop_owned_process(process, process_id, DISABLE_EXIT_TIMEOUT_MS, DISABLE_UNSIGNALED_EXIT_TIMEOUT_MS);
+            }
+        }
+
+        // Close hProcess and m_job only after graceful shutdown wait completes.
+        {
+            std::scoped_lock lock(m_state_mutex);
+            reset_process_info();
+            m_enabled = false;
+        }
+
         Trace::EnableTextExpander(false);
     }
 
     virtual bool is_enabled() override
     {
+        std::scoped_lock lock(m_state_mutex);
         return m_enabled;
     }
 

@@ -9,7 +9,6 @@ using System.Linq;
 using System.Threading;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Utilities;
-using Microsoft.PowerToys.TextExpander.Storage;
 
 namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 {
@@ -51,8 +50,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         public void ReplaceFile(string source, string destination, string backup)
             => File.Replace(source, destination, backup, ignoreMetadataErrors: true);
 
-        public HandleBoundFileDeletionResult DeleteOwnedFile(string path, byte[] expectedBytes)
-            => HandleBoundFileDeletion.TryDelete(path, expectedBytes);
+        public void DeleteFile(string path) => File.Delete(path);
 
         public IDisposable WatchForFiles(string folder, IReadOnlyList<string> fileNames, Action changed, Func<bool> needsRetry = null)
             => new FileArrivalWatcher(folder, fileNames, changed, needsRetry, _pollInterval);

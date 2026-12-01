@@ -1526,6 +1526,108 @@ public sealed class InputAndUndoPolicyTests
         Assert.AreEqual(typed, undo.Trigger);
     }
 
+    [TestMethod]
+    public void SwallowedUndoForwardsCtrlZOnVerificationFailureAndModifierTimeout()
+    {
+        using ScratchDirectory scratch = ScratchDirectory.Create();
+        using SnippetStore store = LoadStore(scratch, "!abc=EXPANDED");
+        using var hook = new KeyboardHook(store);
+        var undo = new PendingExpansion("!abc ", string.Empty, "EXPANDED ", IntPtr.Zero, IsUndo: true, InputGeneration: hook.InputGeneration);
+
+        // Verification failure before editing forwards Ctrl+Z to the app.
+        int forwarded = 0;
+        Assert.IsFalse(Program.TryExpand(
+            hook,
+            undo,
+            replace: (_, _, _, _, _, _, _, _, _, _, _) => false,
+            isKeyDown: _ => false,
+            forwardUndo: () => forwarded++));
+        Assert.AreEqual(1, forwarded);
+
+        // Modifier-release timeout forwards Ctrl+Z instead of silently dropping it.
+        Assert.IsFalse(Program.TryExpand(
+            hook,
+            undo,
+            replace: (_, _, _, _, _, _, _, _, _, _, _) => true,
+            isKeyDown: vk => vk == Native.VK_CONTROL,
+            forwardUndo: () => forwarded++));
+        Assert.AreEqual(2, forwarded);
+
+        // New user input since Ctrl+Z prevents forwarding a delayed Ctrl+Z.
+        hook.Click();
+        Assert.IsFalse(Program.TryExpand(
+            hook,
+            undo,
+            replace: (_, _, _, _, _, _, _, _, _, _, _) => false,
+            isKeyDown: _ => false,
+            forwardUndo: () => forwarded++));
+        Assert.AreEqual(2, forwarded);
+    }
+
+    [TestMethod]
+    public void ForwardUndoChordMatchesCurrentModifierStateAndGuardsTarget()
+    {
+        var batches = new List<Native.INPUT[]>();
+        uint Capture(Native.INPUT[] inputs)
+        {
+            batches.Add([.. inputs]);
+            return (uint)inputs.Length;
+        }
+
+        // Modifiers already released (verification failure): send full Ctrl+Z chord tagged with InjectionSignature.
+        Assert.IsTrue(Injector.ForwardUndoChord(
+            new IntPtr(10),
+            IntPtr.Zero,
+            isKeyDown: static _ => false,
+            canDrive: static _ => true,
+            getForegroundWindow: static () => new IntPtr(10),
+            focusUnchanged: static () => true,
+            dispatch: Capture));
+        Assert.AreEqual("Ctrl-down Z Ctrl-up", FakeTextBox.Describe(batches.Single()));
+        Assert.IsTrue(batches[0].All(input => input.U.Ki.DwExtraInfo == KeyboardHook.InjectionSignature));
+
+        // Only Ctrl still held (modifier-release timeout): send Z alone so Ctrl remains physically held.
+        batches.Clear();
+        Assert.IsTrue(Injector.ForwardUndoChord(
+            new IntPtr(10),
+            IntPtr.Zero,
+            isKeyDown: static vk => vk == Native.VK_CONTROL,
+            canDrive: static _ => true,
+            getForegroundWindow: static () => new IntPtr(10),
+            focusUnchanged: static () => true,
+            dispatch: Capture));
+        Assert.AreEqual("Z", FakeTextBox.Describe(batches.Single()));
+
+        // Never forward when Shift, Alt, or Win is held, or when another window is in front.
+        batches.Clear();
+        Assert.IsFalse(Injector.ForwardUndoChord(
+            new IntPtr(10),
+            IntPtr.Zero,
+            isKeyDown: static vk => vk is Native.VK_CONTROL or Native.VK_SHIFT,
+            canDrive: static _ => true,
+            getForegroundWindow: static () => new IntPtr(10),
+            focusUnchanged: static () => true,
+            dispatch: Capture));
+        Assert.IsFalse(Injector.ForwardUndoChord(
+            new IntPtr(10),
+            IntPtr.Zero,
+            isKeyDown: static _ => false,
+            canDrive: static _ => true,
+            getForegroundWindow: static () => new IntPtr(11),
+            focusUnchanged: static () => true,
+            dispatch: Capture));
+        Assert.AreEqual(0, batches.Count);
+    }
+
+    [TestMethod]
+    public void SessionEndMessageRequestsImmediateQuitOnlyWhenSessionIsEnding()
+    {
+        const uint wmEndSession = 0x0016;
+        Assert.IsTrue(Program.ShouldQuitOnSessionEnd(wmEndSession, new IntPtr(1)));
+        Assert.IsFalse(Program.ShouldQuitOnSessionEnd(wmEndSession, IntPtr.Zero));
+        Assert.IsFalse(Program.ShouldQuitOnSessionEnd(Native.WM_DESTROY, new IntPtr(1)));
+    }
+
     /// <summary>Types text the way the touch keyboard does, so the layout doesn't matter.</summary>
     /// <returns>Whether the last character fired a trigger.</returns>
     private static bool Type(KeyboardHook hook, string text)

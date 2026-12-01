@@ -2,10 +2,10 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+#nullable enable
+
 using System.Diagnostics;
 using System.Text;
-
-#nullable enable
 
 namespace Microsoft.PowerToys.TextExpander.Storage
 {
@@ -37,28 +37,19 @@ namespace Microsoft.PowerToys.TextExpander.Storage
         /// </summary>
         /// <returns><see langword="true"/> when this call wrote the file.</returns>
         public static bool TryCreateFile(string path)
-            => TryCreateFile(path, beforeMove: null, beforeStagingCleanup: null, beforeStagingCleanupDisposition: null).Created;
-
-        internal static FileResult TryCreateFile(
-            string path,
-            Action? beforeMove,
-            Action<string>? beforeStagingCleanup,
-            Action<string>? beforeStagingCleanupDisposition)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
             if (File.Exists(path))
             {
-                return new FileResult(Created: false);
+                return false;
             }
 
             string temporaryPath = path + ".tmp-" + Guid.NewGuid().ToString("N");
             bool created = false;
-            HandleBoundFileDeletionResult? stagingCleanup = null;
             try
             {
                 File.WriteAllBytes(temporaryPath, StarterFileBytes);
-                beforeMove?.Invoke();
 
                 try
                 {
@@ -71,25 +62,25 @@ namespace Microsoft.PowerToys.TextExpander.Storage
             }
             finally
             {
-                beforeStagingCleanup?.Invoke(temporaryPath);
-                Action? beforeDisposition = beforeStagingCleanupDisposition is null
-                    ? null
-                    : () => beforeStagingCleanupDisposition(temporaryPath);
-                stagingCleanup = HandleBoundFileDeletion.TryDelete(
-                    temporaryPath,
-                    StarterFileBytes,
-                    beforeDisposition);
-                if (!stagingCleanup.Value.Succeeded)
+                if (!created)
                 {
-                    Trace.TraceWarning(
-                        $"Text Expander starter staging cleanup was incomplete ({stagingCleanup.Value.Status}) for '{stagingCleanup.Value.Path}': {stagingCleanup.Value.Error?.Message}");
+                    TryDeleteTemporaryFile(temporaryPath);
                 }
             }
 
-            return new FileResult(created)
+            return created;
+        }
+
+        private static void TryDeleteTemporaryFile(string temporaryPath)
+        {
+            try
             {
-                StagingCleanup = stagingCleanup,
-            };
+                File.Delete(temporaryPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Trace.TraceWarning($"Text Expander starter temporary cleanup failed for '{temporaryPath}': {ex.Message}");
+            }
         }
 
         private static byte[] CreateStarterFileBytes()
@@ -101,12 +92,6 @@ namespace Microsoft.PowerToys.TextExpander.Storage
             }
 
             return file.ToBytes();
-        }
-
-        /// <summary>Whether the starter was written, and how its staging file was cleaned up.</summary>
-        public readonly record struct FileResult(bool Created)
-        {
-            public HandleBoundFileDeletionResult? StagingCleanup { get; init; }
         }
     }
 }

@@ -7,7 +7,6 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
-using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -157,6 +156,24 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.AreEqual("{\"value\":[2,1]}", File.ReadAllText(currentSettings), "Other modules still compare arrays without regard to order.");
         }
 
+        [TestMethod]
+        public void ExportAndRestoreKeepSnippetTextReadableWithoutUnicodeEscapes()
+        {
+            const string expectedReplacement = "Hello <team> & 'friends' + caf\x00E9 \x2014 \x03A9";
+            const string readableSnippets = "{\"version\":1,\"snippets\":[{\"trigger\":\"!greet\",\"replacement\":\"" + expectedReplacement + "\"}]}";
+            using var folders = new BackupFolders();
+            folders.WriteBackup("{\"value\":1}", readableSnippets);
+            folders.WriteCurrent(SettingsFile, "{\"value\":1}");
+            string liveLibrary = folders.WriteCurrent(SnippetsKey[1..], "{\"version\":1,\"snippets\":[]}");
+
+            var restore = folders.Service.RestoreSettings(folders.Current, folders.Backups);
+
+            Assert.IsTrue(restore.Success, restore.Message);
+            string restoredText = File.ReadAllText(liveLibrary);
+            Assert.IsFalse(restoredText.Contains("\\u", StringComparison.Ordinal), restoredText);
+            StringAssert.Contains(restoredText, expectedReplacement);
+        }
+
         private static JsonDocument ReadArchiveEntry(ZipArchive archive, string relativePath)
         {
             ZipArchiveEntry entry = archive.GetEntry(relativePath.TrimStart('\\').Replace('\\', '/'));
@@ -190,15 +207,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                 string staging = _root.CreateSubdirectory("staging").FullName;
 
                 // Use the production workflow with an isolated configuration and temporary folder.
-                ConstructorInfo create = typeof(SettingsBackupAndRestoreUtils).GetConstructor(
-                    BindingFlags.Instance | BindingFlags.NonPublic,
-                    binder: null,
-                    types: [typeof(Func<string>), typeof(Func<string>)],
-                    modifiers: null);
-                Assert.IsNotNull(create);
-                Func<string> getTemporaryPath = () => staging;
-                Func<string> readBackupConfiguration = () => BackupConfiguration;
-                Service = (SettingsBackupAndRestoreUtils)create.Invoke([getTemporaryPath, readBackupConfiguration]);
+                Service = new SettingsBackupAndRestoreUtils(() => staging, () => BackupConfiguration);
             }
 
             public string Current { get; }

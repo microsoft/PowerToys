@@ -6,13 +6,15 @@ using System;
 using System.IO;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
-using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.PowerToys.TextExpander.Editor.UnitTests;
+using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.TextExpander.Storage;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 
 namespace CommonLibTest
 {
@@ -20,332 +22,404 @@ namespace CommonLibTest
     public class TextExpanderSettingsUtilsTests
     {
         private const string Original = "{\"value\":\"original\"}";
-        private const string Attempted = "{\"value\":\"attempted\"}";
-        private const string External = "{\"value\":\"external\"}";
-        private const string Newer = "{\"value\":\"newer\"}";
+        private const string Updated = "{\"value\":\"updated\"}";
+        private const string Concurrent = "{\"value\":\"concurrent\"}";
 
         [TestMethod]
-        [DataRow(true)]
-        [DataRow(false)]
-        public void SaveSettingsOrThrowUndoesAPublicationThatThrowsAfterCommit(bool existing)
+        public void SaveSettingsOrThrowCreatesNewAndReplacesExistingWithoutArtifacts()
         {
-            var store = new MockSettingsStore { ThrowAfterPublication = true };
-            (string module, string settingsPath) = Prepare(store, existing);
-            byte[] originalBytes = existing ? store.FileSystem.File.ReadAllBytes(settingsPath) : null;
+            var fileSystem = new MockFileSystem();
+            var store = new TextExpanderSettingsUtils(fileSystem);
+            string module = UniqueModuleName();
+            string settingsPath = store.GetSettingsFilePath(module);
 
-            AtomicSettingsPublicationException error = Save(store, module);
+            store.SaveSettingsOrThrow(Original, module);
 
-            Assert.AreEqual(AtomicSettingsPublicationOutcome.PreviousSettingsVerified, error.Outcome);
-            Assert.AreEqual("Injected failure after atomic settings publication.", error.PublicationException.Message);
-            Assert.AreEqual(Attempted, store.StagedContents);
-            if (existing)
-            {
-                CollectionAssert.AreEqual(originalBytes, store.FileSystem.File.ReadAllBytes(settingsPath));
-            }
-            else
-            {
-                Assert.IsFalse(store.FileSystem.File.Exists(settingsPath));
-            }
+            Assert.AreEqual(Original, fileSystem.File.ReadAllText(settingsPath));
+            Assert.AreEqual(1, FilesBeside(fileSystem, settingsPath));
 
-            Assert.AreEqual(existing ? 1 : 0, FilesBeside(store.FileSystem, settingsPath));
+            store.SaveSettingsOrThrow(Updated, module);
+
+            Assert.AreEqual(Updated, fileSystem.File.ReadAllText(settingsPath));
+            Assert.AreEqual(1, FilesBeside(fileSystem, settingsPath));
         }
 
         [TestMethod]
-        [DataRow(true)]
         [DataRow(false)]
-        public void SaveSettingsOrThrowSerializesCompensationBeforeANewerSave(bool existing)
+        [DataRow(true)]
+        public void SaveSettingsOrThrowCleansUpStagingFileWhenPublicationFails(bool existing)
         {
             var fileSystem = new MockFileSystem();
-            using var published = new ManualResetEventSlim(false);
-            using var release = new ManualResetEventSlim(false);
-            var firstWriter = new MockSettingsStore(fileSystem)
+            var store = new FailingPublishStore(fileSystem);
+            string module = UniqueModuleName();
+            string settingsPath = store.GetSettingsFilePath(module);
+            if (existing)
             {
-                ThrowAfterPublication = true,
-                AfterPublication = () =>
-                {
-                    published.Set();
-                    if (!release.Wait(TimeSpan.FromSeconds(5)))
-                    {
-                        throw new IOException("The concurrent settings test gate timed out.");
-                    }
-                },
-            };
-            var secondWriter = new MockSettingsStore(fileSystem);
-            (string module, string settingsPath) = Prepare(firstWriter, existing);
+                WriteExisting(fileSystem, settingsPath, Original);
+            }
 
-            Task<AtomicSettingsPublicationException> first = Task.Run(() => Save(firstWriter, module));
-            Assert.IsTrue(published.Wait(TimeSpan.FromSeconds(5)));
+            IOException error = Assert.Throws<IOException>(() => store.SaveSettingsOrThrow(Updated, module));
+
+            Assert.AreEqual("Injected atomic publish failure.", error.Message);
+            Assert.AreEqual(Updated, store.LastStagedContents);
+            if (existing)
+            {
+                Assert.AreEqual(Original, fileSystem.File.ReadAllText(settingsPath));
+            }
+            else
+            {
+                Assert.IsFalse(fileSystem.File.Exists(settingsPath));
+            }
+
+            Assert.AreEqual(existing ? 1 : 0, FilesBeside(fileSystem, settingsPath));
+        }
+
+        [TestMethod]
+        public void SaveSettingsSwallowsPublicationErrorAndCleansUpStagingFile()
+        {
+            var fileSystem = new MockFileSystem();
+            var store = new FailingPublishStore(fileSystem);
+            string module = UniqueModuleName();
+            string settingsPath = store.GetSettingsFilePath(module);
+            WriteExisting(fileSystem, settingsPath, Original);
+
+            store.SaveSettings(Updated, module);
+
+            Assert.AreEqual(Original, fileSystem.File.ReadAllText(settingsPath));
+            Assert.AreEqual(1, FilesBeside(fileSystem, settingsPath));
+        }
+
+        [TestMethod]
+        public void SaveSettingsOrThrowRetriesTransientReplaceFailure()
+        {
+            var inner = new MockFileSystem();
+            int replaceAttempts = 0;
+            IFileSystem fileSystem = CreateInterceptedFileSystem(
+                inner,
+                onReplace: (source, destination, backup, ignoreMetadataErrors) =>
+                {
+                    if (++replaceAttempts == 1)
+                    {
+                        throw new IOException("Transient sharing violation.");
+                    }
+
+                    Assert.IsNull(backup);
+                    Assert.IsTrue(ignoreMetadataErrors);
+                    inner.File.Replace(source, destination, backup, ignoreMetadataErrors);
+                });
+
+            var store = new TextExpanderSettingsUtils(fileSystem);
+            string module = UniqueModuleName();
+            string settingsPath = store.GetSettingsFilePath(module);
+            WriteExisting(inner, settingsPath, Original);
+
+            store.SaveSettingsOrThrow(Updated, module);
+
+            Assert.AreEqual(2, replaceAttempts);
+            Assert.AreEqual(Updated, inner.File.ReadAllText(settingsPath));
+            Assert.AreEqual(1, FilesBeside(inner, settingsPath));
+        }
+
+        [TestMethod]
+        public void SaveSettingsOrThrowSwitchesToReplaceWhenTargetRacesIntoExistence()
+        {
+            var inner = new MockFileSystem();
+            int moveAttempts = 0;
+            int replaceAttempts = 0;
+            IFileSystem fileSystem = CreateInterceptedFileSystem(
+                inner,
+                onMove: (source, destination, overwrite) =>
+                {
+                    moveAttempts++;
+                    Assert.IsFalse(overwrite);
+                    WriteExisting(inner, destination, Concurrent);
+                    throw new IOException("Target raced into existence.");
+                },
+                onReplace: (source, destination, backup, ignoreMetadataErrors) =>
+                {
+                    replaceAttempts++;
+                    Assert.IsNull(backup);
+                    Assert.IsTrue(ignoreMetadataErrors);
+                    inner.File.Replace(source, destination, backup, ignoreMetadataErrors);
+                });
+
+            var store = new TextExpanderSettingsUtils(fileSystem);
+            string module = UniqueModuleName();
+            string settingsPath = store.GetSettingsFilePath(module);
+
+            store.SaveSettingsOrThrow(Updated, module);
+
+            Assert.AreEqual(1, moveAttempts);
+            Assert.AreEqual(1, replaceAttempts);
+            Assert.AreEqual(Updated, inner.File.ReadAllText(settingsPath));
+            Assert.AreEqual(1, FilesBeside(inner, settingsPath));
+        }
+
+        [TestMethod]
+        public void UpdateOptionsAndUpdateSnippetsPathMergeConcurrentlyWithoutLosingUpdates()
+        {
+            var fileSystem = new MockFileSystem();
+            var optionsWriter = new TextExpanderSettingsUtils(fileSystem);
+            var pathWriter = new TextExpanderSettingsUtils(fileSystem);
+            string settingsPath = optionsWriter.GetSettingsFilePath(TextExpanderSettings.ModuleName);
+            optionsWriter.SaveSettingsOrThrow(new TextExpanderSettings().ToJsonString(), TextExpanderSettings.ModuleName);
+
+            using var enteredUpdate = new ManualResetEventSlim(false);
+            using var releaseUpdate = new ManualResetEventSlim(false);
             using var secondStarted = new ManualResetEventSlim(false);
-            Task second = Task.Run(() =>
+
+            Task<TextExpanderSettings> first = Task.Run(() => optionsWriter.UpdateOptions(properties =>
+            {
+                enteredUpdate.Set();
+                Assert.IsTrue(releaseUpdate.Wait(TimeSpan.FromSeconds(5)));
+                properties.CaseSensitive = false;
+                properties.RequireWordBoundary = false;
+            }));
+
+            Assert.IsTrue(enteredUpdate.Wait(TimeSpan.FromSeconds(5)));
+
+            Task<TextExpanderSettings> second = Task.Run(() =>
             {
                 secondStarted.Set();
-                secondWriter.SaveSettingsOrThrow(Newer, module);
+                return pathWriter.UpdateSnippetsPath(@"C:\Synced\snippets.json");
             });
 
             try
             {
                 Assert.IsTrue(secondStarted.Wait(TimeSpan.FromSeconds(5)));
-                Assert.IsFalse(second.Wait(TimeSpan.FromMilliseconds(100)), "The newer writer must wait until compensation releases the path claim.");
+                Assert.IsFalse(second.Wait(TimeSpan.FromMilliseconds(150)), "The second writer must wait for the in-memory settings lock.");
             }
             finally
             {
-                release.Set();
+                releaseUpdate.Set();
             }
 
-            Assert.IsTrue(Task.WaitAll(new[] { first, second }, TimeSpan.FromSeconds(5)));
-            Assert.AreEqual(AtomicSettingsPublicationOutcome.PreviousSettingsVerified, first.Result.Outcome);
-            Assert.AreEqual(Newer, fileSystem.File.ReadAllText(settingsPath));
+            Assert.IsTrue(Task.WaitAll(new Task[] { first, second }, TimeSpan.FromSeconds(5)));
+
+            TextExpanderSettings finalSettings = optionsWriter.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName);
+            Assert.IsFalse(finalSettings.Properties.CaseSensitive);
+            Assert.IsFalse(finalSettings.Properties.RequireWordBoundary);
+            Assert.AreEqual(@"C:\Synced\snippets.json", finalSettings.Properties.SnippetsPath.Value);
             Assert.AreEqual(1, FilesBeside(fileSystem, settingsPath));
         }
 
         [TestMethod]
-        [DataRow(true)]
-        [DataRow(false)]
-        public void SaveSettingsOrThrowPreservesANonParticipantWriteDuringCompensation(bool existing)
+        [DataRow("{")]
+        [DataRow("null")]
+        [DataRow("{\"properties\":null}")]
+        public void UpdateOptionsAndUpdateSnippetsPathPreserveCorruptFile(string corruptJson)
         {
-            var store = new MockSettingsStore { ThrowAfterPublication = true, WrittenBeforeCompensation = External };
-            (string module, string settingsPath) = Prepare(store, existing);
+            var fileSystem = new MockFileSystem();
+            var store = new TextExpanderSettingsUtils(fileSystem);
+            string settingsPath = store.GetSettingsFilePath(TextExpanderSettings.ModuleName);
+            WriteExisting(fileSystem, settingsPath, corruptJson);
 
-            AtomicSettingsPublicationException error = Save(store, module);
+            InvalidOperationException optionsError = Assert.Throws<InvalidOperationException>(
+                () => store.UpdateOptions(properties => properties.CaseSensitive = false));
+            Assert.IsInstanceOfType<JsonException>(optionsError.InnerException);
+            Assert.AreEqual(corruptJson, fileSystem.File.ReadAllText(settingsPath));
 
-            Assert.AreEqual(AtomicSettingsPublicationOutcome.StateUncertain, error.Outcome);
-            Assert.AreEqual(External, store.FileSystem.File.ReadAllText(settingsPath));
-            AssertRecoveryCopies(store, error, existing);
+            InvalidOperationException pathError = Assert.Throws<InvalidOperationException>(
+                () => store.UpdateSnippetsPath(@"C:\Snippets\work.json"));
+            Assert.IsInstanceOfType<JsonException>(pathError.InnerException);
+            Assert.AreEqual(corruptJson, fileSystem.File.ReadAllText(settingsPath));
+            Assert.AreEqual(1, FilesBeside(fileSystem, settingsPath));
         }
 
         [TestMethod]
-        [DataRow(true)]
-        [DataRow(false)]
-        public void SaveSettingsOrThrowPreservesAWriteArrivingAtTheCompensationQuarantine(bool existing)
+        public void MockFileSystemUsesInMemoryLockIsolatedFromOsNamedMutex()
         {
-            var store = new MockSettingsStore { ThrowAfterPublication = true, WrittenBeforeQuarantine = External };
-            (string module, string settingsPath) = Prepare(store, existing);
+            var fileSystem = new MockFileSystem();
+            var store = new TextExpanderSettingsUtils(fileSystem);
+            string settingsPath = store.GetSettingsFilePath(TextExpanderSettings.ModuleName);
+            string mutexName = NamedMutexName(fileSystem.Path.GetFullPath(settingsPath));
 
-            AtomicSettingsPublicationException error = Save(store, module);
-
-            Assert.AreEqual(AtomicSettingsPublicationOutcome.StateUncertain, error.Outcome);
-            Assert.AreEqual(External, store.FileSystem.File.ReadAllText(settingsPath));
-            AssertRecoveryCopies(store, error, existing);
-            Assert.IsFalse(error.RecoveryPaths.Any(path => path.EndsWith(".quarantine", StringComparison.OrdinalIgnoreCase)));
-        }
-
-        [TestMethod]
-        [DataRow(true)]
-        [DataRow(false)]
-        public void SaveSettingsOrThrowSurfacesTheQuarantineWhenRestoringItFails(bool existing)
-        {
-            var store = new MockSettingsStore { ThrowAfterPublication = true, WrittenBeforeQuarantine = External, WrittenBeforeRestore = Newer };
-            (string module, string settingsPath) = Prepare(store, existing);
-
-            AtomicSettingsPublicationException error = Save(store, module);
-
-            Assert.AreEqual(AtomicSettingsPublicationOutcome.StateUncertain, error.Outcome);
-            Assert.AreEqual(Newer, store.FileSystem.File.ReadAllText(settingsPath));
-            AssertRecoveryCopies(store, error, existing);
-            Assert.IsTrue(error.RecoveryPaths.Any(path =>
-                path.EndsWith(".quarantine", StringComparison.OrdinalIgnoreCase)
-                && store.FileSystem.File.ReadAllText(path) == External));
-        }
-
-        [TestMethod]
-        public void SaveSettingsOrThrowReportsVerifiedNewCommitWhenCompensationFails()
-        {
-            var store = new MockSettingsStore { ThrowAfterPublication = true, FailCompensation = true };
-            (string module, string settingsPath) = Prepare(store, existing: true);
-
-            AtomicSettingsPublicationException error = Save(store, module);
-
-            Assert.AreEqual(AtomicSettingsPublicationOutcome.NewSettingsVerified, error.Outcome);
-            Assert.AreEqual(Attempted, store.FileSystem.File.ReadAllText(settingsPath));
-            Assert.IsTrue(error.RecoveryPaths.Any(path => store.FileSystem.File.ReadAllText(path) == Original));
-            Assert.AreEqual("Injected settings compensation failure.", error.CompensationException?.Message);
-        }
-
-        [TestMethod]
-        public void SaveSettingsOrThrowReportsVerifiedPreviousStateWhenCompensationThrowsLate()
-        {
-            var store = new MockSettingsStore { ThrowAfterPublication = true, FailAfterCompensation = true };
-            (string module, string settingsPath) = Prepare(store, existing: true);
-
-            AtomicSettingsPublicationException error = Save(store, module);
-
-            Assert.AreEqual(AtomicSettingsPublicationOutcome.PreviousSettingsVerified, error.Outcome);
-            Assert.AreEqual(Original, store.FileSystem.File.ReadAllText(settingsPath));
-            Assert.AreEqual("Injected failure after settings restoration.", error.CompensationException?.Message);
-            Assert.AreEqual(1, FilesBeside(store.FileSystem, settingsPath));
-        }
-
-        [TestMethod]
-        public void SuccessfulSettingsPublicationSurfacesBackupCleanupFailure()
-        {
-            var store = new MockSettingsStore { FailBackupCleanup = true };
-            (string module, string settingsPath) = Prepare(store, existing: true);
-
-            AtomicSettingsPublicationException error = Save(store, module);
-
-            Assert.AreEqual(AtomicSettingsPublicationOutcome.NewSettingsVerified, error.Outcome);
-            Assert.AreEqual(Attempted, store.FileSystem.File.ReadAllText(settingsPath));
-            Assert.AreEqual(1, error.RecoveryPaths.Count);
-            StringAssert.EndsWith(error.RecoveryPaths[0], ".bak");
-            Assert.AreEqual(Original, store.FileSystem.File.ReadAllText(error.RecoveryPaths[0]));
-            StringAssert.Contains(error.Message, error.RecoveryPaths[0]);
-        }
-
-        [TestMethod]
-        public void HandleBoundCleanupDeletesOrdinaryOwnedFile()
-        {
-            using var folder = new TempFolder();
-            string path = Path.Combine(folder.Path, ".settings.json.owned.quarantine");
-            byte[] ownedBytes = Encoding.UTF8.GetBytes("{\"value\":\"owned\"}");
-            File.WriteAllBytes(path, ownedBytes);
-
-            HandleBoundFileDeletionResult result = new RealCleanupStore().DeleteOwnedArtifact(path, ownedBytes);
-
-            Assert.IsTrue(result.Succeeded);
-            Assert.AreEqual(HandleBoundFileDeletionStatus.Deleted, result.Status);
-            Assert.IsFalse(File.Exists(path));
-        }
-
-        [TestMethod]
-        public void SettingsQuarantineReplacementAtHandleBoundCleanupSurvivesAndIsSurfaced()
-        {
-            using var folder = new TempFolder();
-            string path = Path.Combine(folder.Path, ".settings.json.owned.quarantine");
-            string ownedObjectPath = path + ".owned";
-            byte[] ownedBytes = Encoding.UTF8.GetBytes("{\"value\":\"owned\"}");
-            byte[] replacementBytes = Encoding.UTF8.GetBytes("{\"value\":\"replacement\"}");
-            File.WriteAllBytes(path, ownedBytes);
-            var store = new RealCleanupStore(cleanupPath =>
+            using var mutexAcquired = new ManualResetEventSlim(false);
+            using var releaseMutex = new ManualResetEventSlim(false);
+            Exception holderError = null;
+            var holder = new Thread(() =>
             {
-                File.Move(cleanupPath, ownedObjectPath);
-                File.WriteAllBytes(cleanupPath, replacementBytes);
-            });
+                try
+                {
+                    using var mutex = new Mutex(initiallyOwned: false, mutexName);
+                    bool owned = false;
+                    try
+                    {
+                        try
+                        {
+                            owned = mutex.WaitOne(TimeSpan.FromSeconds(5));
+                        }
+                        catch (AbandonedMutexException)
+                        {
+                            owned = true;
+                        }
 
-            HandleBoundFileDeletionResult result = store.DeleteOwnedArtifact(path, ownedBytes);
+                        if (!owned)
+                        {
+                            throw new IOException("Could not acquire test OS mutex.");
+                        }
 
-            Assert.IsFalse(result.Succeeded);
-            Assert.AreEqual(HandleBoundFileDeletionStatus.PathStillPresent, result.Status);
-            Assert.AreEqual(path, result.Path);
-            StringAssert.Contains(result.Error?.Message, path);
-            CollectionAssert.AreEqual(replacementBytes, File.ReadAllBytes(path));
-            Assert.IsFalse(File.Exists(ownedObjectPath));
-        }
-
-        [TestMethod]
-        public void HandleBoundCleanupReportsHandleAcquisitionFailure()
-        {
-            using var folder = new TempFolder();
-            string path = Path.Combine(folder.Path, "blocked.tmp");
-            byte[] ownedBytes = Encoding.UTF8.GetBytes("owned");
-            File.WriteAllBytes(path, ownedBytes);
-            using var blocker = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
-
-            HandleBoundFileDeletionResult result = HandleBoundFileDeletion.TryDelete(path, ownedBytes);
-
-            Assert.IsFalse(result.Succeeded);
-            Assert.AreEqual(HandleBoundFileDeletionStatus.HandleAcquisitionFailed, result.Status);
-            Assert.AreEqual(path, result.Path);
-            Assert.IsTrue(File.Exists(path));
-        }
-
-        [TestMethod]
-        public void HandleBoundCleanupPreservesIdentityMismatch()
-        {
-            using var folder = new TempFolder();
-            string path = Path.Combine(folder.Path, "different.tmp");
-            byte[] actualBytes = Encoding.UTF8.GetBytes("different");
-            File.WriteAllBytes(path, actualBytes);
-
-            HandleBoundFileDeletionResult result = HandleBoundFileDeletion.TryDelete(path, Encoding.UTF8.GetBytes("expected"));
-
-            Assert.IsFalse(result.Succeeded);
-            Assert.AreEqual(HandleBoundFileDeletionStatus.IdentityMismatch, result.Status);
-            CollectionAssert.AreEqual(actualBytes, File.ReadAllBytes(path));
-        }
-
-        [TestMethod]
-        public void HandleBoundCleanupSupportsExtendedLengthPaths()
-        {
-            using var folder = new TempFolder();
-            string directory = folder.Path;
-            while (directory.Length < 280)
+                        mutexAcquired.Set();
+                        releaseMutex.Wait(TimeSpan.FromSeconds(10));
+                    }
+                    finally
+                    {
+                        if (owned)
+                        {
+                            mutex.ReleaseMutex();
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    holderError = ex;
+                    mutexAcquired.Set();
+                }
+            })
             {
-                directory = Path.Combine(directory, new string('a', 40));
+                IsBackground = true,
+            };
+
+            holder.Start();
+            try
+            {
+                Assert.IsTrue(mutexAcquired.Wait(TimeSpan.FromSeconds(5)));
+                Assert.IsNull(holderError);
+
+                store.SaveSettingsOrThrow(new TextExpanderSettings().ToJsonString(), TextExpanderSettings.ModuleName);
+                TextExpanderSettings updated = store.UpdateOptions(properties => properties.CaseSensitive = false);
+                TextExpanderSettings withPath = store.UpdateSnippetsPath(@"C:\Isolated\snippets.json");
+                TextExpanderSettings readBack = store.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName);
+
+                Assert.IsFalse(updated.Properties.CaseSensitive);
+                Assert.AreEqual(@"C:\Isolated\snippets.json", withPath.Properties.SnippetsPath.Value);
+                Assert.IsFalse(readBack.Properties.CaseSensitive);
+                Assert.AreEqual(@"C:\Isolated\snippets.json", readBack.Properties.SnippetsPath.Value);
+            }
+            finally
+            {
+                releaseMutex.Set();
+                holder.Join(TimeSpan.FromSeconds(5));
+            }
+        }
+
+        [TestMethod]
+        public void SeparateMockFileSystemsDoNotContendOnLocks()
+        {
+            var firstFileSystem = new MockFileSystem();
+            var secondFileSystem = new MockFileSystem();
+            var firstStore = new TextExpanderSettingsUtils(firstFileSystem);
+            var secondStore = new TextExpanderSettingsUtils(secondFileSystem);
+            firstStore.SaveSettingsOrThrow(new TextExpanderSettings().ToJsonString(), TextExpanderSettings.ModuleName);
+            secondStore.SaveSettingsOrThrow(new TextExpanderSettings().ToJsonString(), TextExpanderSettings.ModuleName);
+
+            using var firstLocked = new ManualResetEventSlim(false);
+            using var releaseFirst = new ManualResetEventSlim(false);
+
+            Task first = Task.Run(() => firstStore.UpdateOptions(properties =>
+            {
+                firstLocked.Set();
+                Assert.IsTrue(releaseFirst.Wait(TimeSpan.FromSeconds(5)));
+                properties.CaseSensitive = false;
+            }));
+
+            try
+            {
+                Assert.IsTrue(firstLocked.Wait(TimeSpan.FromSeconds(5)));
+
+                Task<TextExpanderSettings> second = Task.Run(() => secondStore.UpdateOptions(properties => properties.RequireWordBoundary = false));
+                Assert.IsTrue(second.Wait(TimeSpan.FromSeconds(2)), "Independent mock file systems must not block each other.");
+                Assert.IsFalse(second.Result.Properties.RequireWordBoundary);
+            }
+            finally
+            {
+                releaseFirst.Set();
             }
 
-            Directory.CreateDirectory(directory);
-            string path = Path.Combine(directory, "owned.tmp");
-            byte[] ownedBytes = Encoding.UTF8.GetBytes("owned");
-            File.WriteAllBytes(path, ownedBytes);
-            Assert.IsTrue(path.Length > 260);
-
-            HandleBoundFileDeletionResult result = HandleBoundFileDeletion.TryDelete(path, ownedBytes);
-
-            Assert.IsTrue(result.Succeeded);
-            Assert.AreEqual(HandleBoundFileDeletionStatus.Deleted, result.Status);
-            Assert.IsFalse(File.Exists(path));
+            Assert.IsTrue(first.Wait(TimeSpan.FromSeconds(5)));
         }
 
-        [TestMethod]
-        public void HandleBoundCleanupReportsDispositionFailure()
+        private static string UniqueModuleName()
+            => "TextExpanderSettingsTest-" + Guid.NewGuid().ToString("N");
+
+        private static void WriteExisting(MockFileSystem fileSystem, string settingsPath, string content)
         {
-            using var folder = new TempFolder();
-            string path = Path.Combine(folder.Path, "readonly.bak");
-            byte[] ownedBytes = Encoding.UTF8.GetBytes("owned");
-            File.WriteAllBytes(path, ownedBytes);
-            File.SetAttributes(path, FileAttributes.ReadOnly);
-
-            HandleBoundFileDeletionResult result = HandleBoundFileDeletion.TryDelete(path, ownedBytes);
-
-            Assert.IsFalse(result.Succeeded);
-            Assert.AreEqual(HandleBoundFileDeletionStatus.DispositionFailed, result.Status);
-            Assert.AreEqual(path, result.Path);
-            Assert.IsTrue(File.Exists(path));
+            fileSystem.Directory.CreateDirectory(fileSystem.Path.GetDirectoryName(settingsPath));
+            fileSystem.File.WriteAllText(settingsPath, content);
         }
-
-        private static (string Module, string SettingsPath) Prepare(MockSettingsStore store, bool existing)
-        {
-            string module = "TextExpanderSettingsTest-" + Guid.NewGuid().ToString("N");
-            if (existing)
-            {
-                store.WriteExistingSettings(Original, module);
-            }
-
-            return (module, store.GetSettingsFilePath(module));
-        }
-
-        private static AtomicSettingsPublicationException Save(MockSettingsStore store, string module)
-            => Assert.ThrowsException<AtomicSettingsPublicationException>(() => store.SaveSettingsOrThrow(Attempted, module));
 
         private static int FilesBeside(MockFileSystem fileSystem, string settingsPath)
-            => fileSystem.Directory.GetFiles(Path.GetDirectoryName(settingsPath)).Length;
+            => fileSystem.Directory.GetFiles(fileSystem.Path.GetDirectoryName(settingsPath)).Length;
 
-        /// <summary>The attempted settings, and the original ones when there were any, are kept for recovery.</summary>
-        private static void AssertRecoveryCopies(MockSettingsStore store, AtomicSettingsPublicationException error, bool existing)
+        private static string NamedMutexName(string fullSettingsPath)
         {
-            if (existing)
-            {
-                Assert.IsTrue(error.RecoveryPaths.Any(path => store.FileSystem.File.ReadAllText(path) == Original), "The original settings are kept.");
-            }
-
-            Assert.IsTrue(error.RecoveryPaths.Any(path => store.FileSystem.File.ReadAllText(path) == Attempted), "The attempted settings are kept.");
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(fullSettingsPath.ToUpperInvariant()));
+            return @"Local\PowerToys.Settings.AtomicFile." + Convert.ToHexString(hash);
         }
 
-        private sealed class RealCleanupStore : TextExpanderSettingsUtils
+        private static IFileSystem CreateInterceptedFileSystem(
+            MockFileSystem inner,
+            Action<string, string, bool> onMove = null,
+            Action<string, string, string, bool> onReplace = null)
         {
-            private readonly Action<string> _beforeDisposition;
+            var file = new Mock<IFile>();
+            file.Setup(f => f.Exists(It.IsAny<string>()))
+                .Returns((string path) => inner.File.Exists(path));
+            file.Setup(f => f.Open(It.IsAny<string>(), It.IsAny<FileMode>(), It.IsAny<FileAccess>(), It.IsAny<FileShare>()))
+                .Returns((string path, FileMode mode, FileAccess access, FileShare share) => inner.File.Open(path, mode, access, share));
+            file.Setup(f => f.ReadAllText(It.IsAny<string>()))
+                .Returns((string path) => inner.File.ReadAllText(path));
+            file.Setup(f => f.Delete(It.IsAny<string>()))
+                .Callback((string path) => inner.File.Delete(path));
+            file.Setup(f => f.Move(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()))
+                .Callback((string source, string destination, bool overwrite) =>
+                {
+                    if (onMove != null)
+                    {
+                        onMove(source, destination, overwrite);
+                    }
+                    else
+                    {
+                        inner.File.Move(source, destination, overwrite);
+                    }
+                });
+            file.Setup(f => f.Replace(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()))
+                .Callback((string source, string destination, string backup, bool ignoreMetadataErrors) =>
+                {
+                    if (onReplace != null)
+                    {
+                        onReplace(source, destination, backup, ignoreMetadataErrors);
+                    }
+                    else
+                    {
+                        inner.File.Replace(source, destination, backup, ignoreMetadataErrors);
+                    }
+                });
 
-            public RealCleanupStore(Action<string> beforeDisposition = null)
-                : base(new FileSystem())
+            var fileSystem = new Mock<IFileSystem>();
+            fileSystem.SetupGet(fs => fs.File).Returns(file.Object);
+            fileSystem.SetupGet(fs => fs.Directory).Returns(inner.Directory);
+            fileSystem.SetupGet(fs => fs.Path).Returns(inner.Path);
+            return fileSystem.Object;
+        }
+
+        private sealed class FailingPublishStore : TextExpanderSettingsUtils
+        {
+            private readonly MockFileSystem _fileSystem;
+
+            public FailingPublishStore(MockFileSystem fileSystem)
+                : base(fileSystem)
             {
-                _beforeDisposition = beforeDisposition;
+                _fileSystem = fileSystem;
             }
 
-            public HandleBoundFileDeletionResult DeleteOwnedArtifact(string path, byte[] ownedBytes)
-                => TryDeleteOwnedAtomicSaveArtifact(path, ownedBytes);
+            public string LastStagedContents { get; private set; }
 
-            protected override void BeforeOwnedAtomicSaveArtifactDisposition(string path)
-                => _beforeDisposition?.Invoke(path);
+            protected override void PublishStagedSettingsFile(string stagingPath, string settingsPath)
+            {
+                LastStagedContents = _fileSystem.File.ReadAllText(stagingPath);
+                throw new IOException("Injected atomic publish failure.");
+            }
         }
     }
 }

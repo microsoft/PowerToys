@@ -805,6 +805,76 @@ namespace ViewModelTests
             Assert.AreEqual(revision, model.SnippetRevision);
         }
 
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void MissingOrUnreachableCustomFileDoesNotPollReloadLoop(bool missingFolder)
+        {
+            string folder = Path.Combine(_root, missingFolder ? "missing-folder" : "existing-folder");
+            if (!missingFolder)
+            {
+                Directory.CreateDirectory(folder);
+            }
+
+            string path = Path.Combine(folder, Current);
+            _environment.PollFiles = true;
+            var settings = EditorSettings.Store(EditorSettings.For(path));
+            using var model = new TextExpanderViewModel(settings.Object, false, key => key, _environment);
+            var queued = new ConcurrentQueue<Action>();
+            model.Dispatch = queued.Enqueue;
+
+            Assert.IsTrue(model.HasSnippetError);
+            Assert.IsTrue(model.IsSnippetsFileUnavailable);
+            Assert.AreEqual(!missingFolder, model.IsSnippetsFileMissing);
+            int initialRevision = model.SnippetRevision;
+            Assert.AreEqual(1, initialRevision, "Startup must not reload a missing custom file twice.");
+
+            Thread.Sleep(TimeSpan.FromMilliseconds(150));
+            Assert.IsTrue(queued.IsEmpty, "A missing or unreachable custom file must not trigger a polling reload loop.");
+            Assert.AreEqual(initialRevision, model.SnippetRevision);
+
+            Write(folder, Current, SnippetJson.Of("!arrived=Arrived"));
+            Assert.IsTrue(SpinWait.SpinUntil(() => !queued.IsEmpty, TimeSpan.FromSeconds(5)), "FileArrivalWatcher must detect when the file appears.");
+            RunQueuedReads(queued);
+
+            Assert.IsFalse(model.HasSnippetError);
+            Assert.IsFalse(model.IsSnippetsFileUnavailable);
+            Assert.AreEqual("!arrived", model.Snippets.Single().Trigger);
+        }
+
+        [TestMethod]
+        public void SettingsChangesReportedBeforeTheCheckRunsAreCheckedOnce()
+        {
+            Write(_local, Current, SnippetJson.Of("!old=Old"));
+            int reads = 0;
+            TextExpanderSettings latest = EditorSettings.For(string.Empty);
+            Mock<TextExpanderSettingsUtils> store = EditorSettings.Store(EditorSettings.For(string.Empty), () =>
+            {
+                reads++;
+                return latest;
+            });
+            _environment.SettingsWatchFolder = Path.GetDirectoryName(store.Object.GetSettingsFilePath(TextExpanderSettings.ModuleName));
+            using var model = new TextExpanderViewModel(store.Object, false, key => key, _environment);
+            var queued = new List<Action>();
+            model.Dispatch = queued.Add;
+            model.WatchSettings();
+            Assert.AreEqual(1, reads);
+
+            _environment.NotifyFilesChanged();
+            _environment.NotifyFilesChanged();
+            Assert.AreEqual(1, queued.Count, "Rapid settings notifications must coalesce into one UI check.");
+
+            latest = EditorSettings.For(string.Empty);
+            latest.Properties.CaseSensitive = false;
+            queued[0]();
+
+            Assert.IsFalse(model.CaseSensitive);
+            Assert.AreEqual(2, reads);
+
+            _environment.NotifyFilesChanged();
+            Assert.AreEqual(2, queued.Count, "A settings change after the previous check completes queues a new check.");
+        }
+
         private TextExpanderViewModel CreateViewModel(
             Action<string> openFile = null,
             Func<TextExpanderSettings> latest = null,
@@ -868,8 +938,7 @@ namespace ViewModelTests
                 File.Replace(Guard(source), Guard(destination), backup == null ? null : Guard(backup), ignoreMetadataErrors: true);
             }
 
-            public HandleBoundFileDeletionResult DeleteOwnedFile(string path, byte[] expectedBytes)
-                => HandleBoundFileDeletion.TryDelete(Guard(path), expectedBytes);
+            public void DeleteFile(string path) => File.Delete(Guard(path));
 
             public IDisposable WatchForFiles(string folder, IReadOnlyList<string> fileNames, Action changed, Func<bool> needsRetry = null)
             {

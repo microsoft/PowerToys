@@ -8,7 +8,6 @@ using System.Linq;
 using Microsoft.PowerToys.TextExpander.Editor.Helpers;
 using Microsoft.PowerToys.TextExpander.Editor.UnitTests;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Windows.Foundation;
 using Windows.UI;
 using Kind = Microsoft.PowerToys.TextExpander.Editor.Helpers.TextExpanderPreviewSegmentKind;
 using Segment = Microsoft.PowerToys.TextExpander.Editor.Helpers.TextExpanderPreviewSegment;
@@ -19,10 +18,6 @@ namespace ViewModelTests
     [TestClass]
     public class TextExpanderEditor
     {
-        // The question box's example, which a new question's token asks until one is typed.
-        private const string Example = "Ticket number";
-        private const double Gap = TextExpanderPromptPlacement.Gap;
-
         // A Saturday afternoon, so 12- and 24-hour formats differ.
         private static readonly DateTime Now = new(2026, 10, 17, 14, 5, 9);
 
@@ -293,49 +288,51 @@ namespace ViewModelTests
         [TestMethod]
         public void NewPromptStartsAtTheCaretOrReplacesTheSelection()
         {
-            TextExpanderPromptEditSession atCaret = TextExpanderPromptEditSession.BeginNew("Hello ", 6, 6, Example);
-            Assert.AreEqual("Hello {{prompt:Ticket number}}", atCaret.InitialText, "The token asks the question box's example, as the box and the preview show.");
-            Assert.AreEqual((6, 30), (atCaret.TokenStart, atCaret.TokenEnd));
+            TextExpanderPromptEditSession atCaret = TextExpanderPromptEditSession.BeginNew("Hello ", 6, 6);
+            Assert.AreEqual((6, 6), (atCaret.ReplaceStart, atCaret.ReplaceEnd));
             Assert.AreEqual(string.Empty, atCaret.Question);
             Assert.IsTrue(atCaret.RequireAnswer);
+            Assert.IsTrue(atCaret.IsNew);
+            Assert.AreEqual("Hello {{prompt:Ticket number}}", atCaret.Resolve(TextExpanderPromptEditCloseReason.Enter, "Ticket number", requireAnswer: true).Text);
 
-            TextExpanderPromptEditSession overSelection = TextExpanderPromptEditSession.BeginNew("Hello name!", 6, 10, Example);
-            Assert.AreEqual("Hello {{prompt:Ticket number}}!", overSelection.InitialText);
+            TextExpanderPromptEditSession overSelection = TextExpanderPromptEditSession.BeginNew("Hello name!", 6, 10);
+            Assert.AreEqual((6, 10), (overSelection.ReplaceStart, overSelection.ReplaceEnd));
+            Assert.AreEqual("Hello {{prompt:Ticket number}}!", overSelection.Resolve(TextExpanderPromptEditCloseReason.Enter, "Ticket number", requireAnswer: true).Text);
 
-            // A selection inside another variable is preserved and the provisional prompt goes after it.
+            // A selection inside another variable is preserved and the new prompt goes after it.
             const string existing = "Hi {{clipboard}} there";
             (int Start, int End) clipboard = Range(existing, "{{clipboard}}");
-            TextExpanderPromptEditSession afterVariable = TextExpanderPromptEditSession.BeginNew(existing, clipboard.Start + 2, clipboard.End - 2, Example);
-            Assert.AreEqual("Hi {{clipboard}}{{prompt:Ticket number}} there", afterVariable.InitialText);
-
-            // A translated example that can't be written leaves the token without a question rather than break it.
-            Assert.AreEqual("Hi {{prompt:}}", TextExpanderPromptEditSession.BeginNew("Hi ", 3, 3, "a}b").InitialText);
+            TextExpanderPromptEditSession afterVariable = TextExpanderPromptEditSession.BeginNew(existing, clipboard.Start + 2, clipboard.End - 2);
+            Assert.AreEqual((clipboard.End, clipboard.End), (afterVariable.ReplaceStart, afterVariable.ReplaceEnd));
+            Assert.AreEqual("Hi {{clipboard}}{{prompt:Ticket number}} there", afterVariable.Resolve(TextExpanderPromptEditCloseReason.Enter, "Ticket number", requireAnswer: true).Text);
         }
 
         [TestMethod]
         public void EnterAndValidLightDismissCommitWithoutASecondAction()
         {
-            TextExpanderPromptEditSession enter = TextExpanderPromptEditSession.BeginNew("Hi !", 3, 3, Example);
+            TextExpanderPromptEditSession enter = TextExpanderPromptEditSession.BeginNew("Hi !", 3, 3);
             TextExpanderPromptEditDecision enterDecision = enter.Resolve(TextExpanderPromptEditCloseReason.Enter, "Name", requireAnswer: true);
             Assert.AreEqual(TextExpanderPromptEditDecisionKind.Commit, enterDecision.Kind);
+            Assert.AreEqual("{{prompt:Name}}", enterDecision.Token);
             Assert.AreEqual("Hi {{prompt:Name}}!", enterDecision.Text);
             Assert.AreEqual((18, 18), (enterDecision.SelectionStart, enterDecision.SelectionEnd));
 
-            TextExpanderPromptEditSession outside = TextExpanderPromptEditSession.BeginNew("Note: ", 6, 6, Example);
+            TextExpanderPromptEditSession outside = TextExpanderPromptEditSession.BeginNew("Note: ", 6, 6);
             TextExpanderPromptEditDecision outsideDecision = outside.Resolve(TextExpanderPromptEditCloseReason.LightDismiss, "Details", requireAnswer: false);
             Assert.AreEqual(TextExpanderPromptEditDecisionKind.Commit, outsideDecision.Kind);
+            Assert.AreEqual("{{prompt?:Details}}", outsideDecision.Token);
             Assert.AreEqual("Note: {{prompt?:Details}}", outsideDecision.Text);
         }
 
         [TestMethod]
         public void InvalidLightDismissKeepsThePromptOpen()
         {
-            TextExpanderPromptEditSession session = TextExpanderPromptEditSession.BeginNew("Hi ", 3, 3, Example);
+            TextExpanderPromptEditSession session = TextExpanderPromptEditSession.BeginNew("Hi ", 3, 3);
 
             TextExpanderPromptEditDecision empty = session.Resolve(TextExpanderPromptEditCloseReason.LightDismiss, string.Empty, requireAnswer: true);
             Assert.AreEqual(TextExpanderPromptEditDecisionKind.KeepOpen, empty.Kind);
             Assert.AreEqual(TextExpanderPromptValidationError.QuestionRequired, empty.Error);
-            Assert.AreEqual(session.InitialText, empty.Text);
+            Assert.AreEqual("Hi ", empty.Text);
 
             TextExpanderPromptEditDecision malformed = session.Resolve(TextExpanderPromptEditCloseReason.LightDismiss, "Bad } question", requireAnswer: true);
             Assert.AreEqual(TextExpanderPromptEditDecisionKind.KeepOpen, malformed.Kind);
@@ -345,7 +342,7 @@ namespace ViewModelTests
         [TestMethod]
         public void EscapeRemovesANewPromptAndRestoresTheOriginalSelection()
         {
-            TextExpanderPromptEditSession session = TextExpanderPromptEditSession.BeginNew("Replace this text", 8, 12, Example);
+            TextExpanderPromptEditSession session = TextExpanderPromptEditSession.BeginNew("Replace this text", 8, 12);
             TextExpanderPromptEditDecision decision = session.Resolve(TextExpanderPromptEditCloseReason.Cancel, "Ignored", requireAnswer: true);
 
             Assert.AreEqual(TextExpanderPromptEditDecisionKind.Cancel, decision.Kind);
@@ -393,7 +390,7 @@ namespace ViewModelTests
         public void CompletedNewPromptIsOneUndoStep()
         {
             const string original = "Hi ";
-            TextExpanderPromptEditSession session = TextExpanderPromptEditSession.BeginNew(original, original.Length, original.Length, Example);
+            TextExpanderPromptEditSession session = TextExpanderPromptEditSession.BeginNew(original, original.Length, original.Length);
             TextExpanderPromptEditDecision decision = session.Resolve(TextExpanderPromptEditCloseReason.Enter, "Name", requireAnswer: true);
             var history = new TextExpanderEditHistory(original);
 
@@ -402,196 +399,6 @@ namespace ViewModelTests
             Assert.IsTrue(history.TryUndo(out string undone, out _, out _));
             Assert.AreEqual(original, undone);
             Assert.IsFalse(history.CanUndo);
-        }
-
-        [TestMethod]
-        public void TheTokenFollowsTheQuestionAsItIsTyped()
-        {
-            const string original = "Ticket  is mine";
-            TextExpanderPromptEditSession session = TextExpanderPromptEditSession.BeginNew(original, 7, 7, Example);
-
-            // The example until there's a question that can be written, then the token Add would write.
-            Assert.AreEqual("Ticket {{prompt:Ticket number}} is mine", session.InitialText);
-            Assert.AreEqual(session.InitialText, session.Draft(string.Empty, requireAnswer: true, Example).Text);
-            Assert.AreEqual("Ticket {{prompt?:Ticket number}} is mine", session.Draft(" ", requireAnswer: false, Example).Text);
-            (string text, int start, int end) = session.Draft(" Order ID ", requireAnswer: true, Example);
-            Assert.AreEqual("Ticket {{prompt:Order ID}} is mine", text);
-            Assert.AreEqual("{{prompt:Order ID}}", text[start..end]);
-            Assert.AreEqual("Ticket {{prompt?:Order ID}} is mine", session.Draft("Order ID", requireAnswer: false, Example).Text);
-            Assert.AreEqual(session.InitialText, session.Draft("Order}", requireAnswer: true, Example).Text);
-
-            // Drafts don't change how the edit ends: Add writes the question, Cancel puts back the text and selection.
-            Assert.AreEqual(text, session.Resolve(TextExpanderPromptEditCloseReason.Enter, "Order ID", requireAnswer: true).Text);
-            TextExpanderPromptEditDecision cancel = session.Resolve(TextExpanderPromptEditCloseReason.Cancel, "Order ID", requireAnswer: true);
-            Assert.AreEqual(original, cancel.Text);
-            Assert.AreEqual((7, 7), (cancel.SelectionStart, cancel.SelectionEnd));
-        }
-
-        [TestMethod]
-        public void AnExistingTokenIsDraftedUntilAddOrCancel()
-        {
-            const string text = "Hi {{prompt:  First name  }}!";
-            (int Start, int End) prompt = Range(text, "{{prompt:  First name  }}");
-            Assert.IsTrue(TextExpanderPromptEditSession.TryBeginExisting(text, prompt.Start, prompt.End, out TextExpanderPromptEditSession session));
-
-            Assert.AreEqual(text, session.Draft(session.Question, session.RequireAnswer, Example).Text, "Unchanged, it keeps its exact text.");
-            Assert.AreEqual("Hi {{prompt?:First name}}!", session.Draft(session.Question, requireAnswer: false, Example).Text);
-            Assert.AreEqual("Hi {{prompt:Ticket number}}!", session.Draft(string.Empty, requireAnswer: true, Example).Text);
-
-            TextExpanderPromptEditDecision cancel = session.Resolve(TextExpanderPromptEditCloseReason.Cancel, string.Empty, requireAnswer: true);
-            Assert.AreEqual(text, cancel.Text);
-            Assert.AreEqual(prompt, (cancel.SelectionStart, cancel.SelectionEnd));
-        }
-
-        [TestMethod]
-        public void TheQuestionFlyoutGoesUnderTheTokenLinedUpWithTheReplacementBox()
-        {
-            var window = new Size(1200, 760);
-            var box = new Rect(380, 300, 440, 96);
-            var token = new Rect(430, 306, 160, 19);
-
-            TextExpanderPromptPlacement placement = Place(token, box, window, height: 360, compactHeight: 200);
-            Assert.IsFalse(placement.Above);
-            Assert.IsTrue(placement.ShowsPreview);
-            Assert.AreEqual(token.Bottom + Gap, placement.Y, "A small gap under the token's line, never over it.");
-            Assert.AreEqual(box.X, placement.X);
-            Assert.AreEqual(box.Width, placement.Width);
-            Assert.AreEqual(window.Height - Gap - placement.Y, placement.MaxHeight);
-        }
-
-        [TestMethod]
-        public void InTheTwoColumnDialogTheQuestionFlyoutStartsWhereCancelDoesAndCoversItWhole()
-        {
-            // Replacement is the right column, so it starts above Save. Lined up with the box, the flyout could only hide
-            // part of Save; from where Cancel starts, it keeps Save in view and can still show its preview.
-            var window = new Size(1000, 700);
-            var save = new Rect(120, 640, 376, 32);
-            var cancel = new Rect(504, 640, 376, 32);
-            var box = new Rect(412, 150, 468, 120);
-            var token = new Rect(430, 156, 160, 19);
-
-            TextExpanderPromptPlacement placement = TextExpanderPromptPlacement.Place(token, box, window, height: 360, compactHeight: 200, save, cancel, default);
-            Assert.AreEqual((cancel.X, box.Right - cancel.X), (placement.X, placement.Width), "Lined up with the box's right edge, where Cancel ends.");
-            Assert.IsTrue(placement.ShowsPreview);
-            Assert.AreEqual(0, placement.MinHeight);
-
-            // V3-08: a flyout that would end on Cancel grows to hide it whole.
-            TextExpanderPromptPlacement covers = TextExpanderPromptPlacement.Place(token, box, window, height: 480, compactHeight: 200, save, cancel, default);
-            Assert.IsTrue(covers.ShowsPreview);
-            Assert.AreEqual(cancel.Bottom + Gap, covers.Y + covers.MinHeight);
-
-            // A box as wide as both buttons keeps its own edges; without the buttons, the flyout keeps above the
-            // content's bottom edge, which it can't hide.
-            Assert.AreEqual((save.X, cancel.Right - save.X), TextExpanderPromptPlacement.Span(new Rect(save.X, 150, cancel.Right - save.X, 120), save, cancel, window));
-            var bottom = new Rect(save.X, save.Y, cancel.Right - save.X, 0);
-            TextExpanderPromptPlacement inside = TextExpanderPromptPlacement.Place(token, box, window, height: 360, compactHeight: 200, bottom, bottom, default);
-            Assert.AreEqual(box.X, inside.X);
-            Assert.AreEqual(bottom.Top - Gap, inside.Y + inside.MaxHeight);
-        }
-
-        [TestMethod]
-        public void WithoutRoomBelowTheQuestionFlyoutGoesAboveTheTokenLine()
-        {
-            var token = new Rect(430, 560, 160, 19);
-            var box = new Rect(380, 554, 440, 96);
-            TextExpanderPromptPlacement placement = Place(token, box, new Size(1200, 760), height: 360, compactHeight: 200);
-
-            Assert.IsTrue(placement.Above);
-            Assert.IsTrue(placement.ShowsPreview);
-            Assert.AreEqual(token.Top - Gap, placement.Y, "Above the token, Y is the flyout's bottom edge.");
-            Assert.AreEqual(placement.Y - Gap, placement.MaxHeight);
-        }
-
-        [TestMethod]
-        public void WhenTheQuestionFlyoutFitsNeitherWayItGoesWhereThereIsMoreRoomWithoutItsPreview()
-        {
-            // The editor's smallest window, where the flyout used to cover the token.
-            var window = new Size(628, 444);
-            var box = new Rect(90, 199, 448, 96);
-            var token = new Rect(120, 205, 160, 19);
-
-            TextExpanderPromptPlacement placement = Place(token, box, window, height: 360, compactHeight: 200);
-            Assert.IsFalse(placement.ShowsPreview);
-            Assert.IsFalse(placement.Above, "There's a little more room below.");
-            Assert.AreEqual(token.Bottom + Gap, placement.Y);
-            Assert.AreEqual(window.Height - Gap - placement.Y, placement.MaxHeight, "Capped, so it scrolls rather than cover the token.");
-
-            TextExpanderPromptPlacement lower = Place(new Rect(120, 260, 160, 19), box, window, height: 360, compactHeight: 200);
-            Assert.IsTrue(lower.Above);
-            Assert.IsFalse(lower.ShowsPreview);
-            Assert.AreEqual(260 - Gap, lower.Y);
-            Assert.AreEqual(lower.Y - Gap, lower.MaxHeight);
-        }
-
-        [TestMethod]
-        public void TheQuestionFlyoutCoversSaveAndCancelCompletelyOrStopsClearOfThem()
-        {
-            // V3-08 in a box as wide as the buttons: without its preview the flyout still reached 11 px into them.
-            var save = new Rect(60, 388, 250, 32);
-            var cancel = new Rect(318, 388, 250, 32);
-            var box = new Rect(60, 140, 508, 120);
-            var token = new Rect(70, 146, 120, 19);
-
-            TextExpanderPromptPlacement covers = TextExpanderPromptPlacement.Place(token, box, new Size(628, 444), height: 360, compactHeight: 230, save, cancel, default);
-            Assert.IsFalse(covers.ShowsPreview);
-            Assert.IsFalse(covers.Above);
-            Assert.AreEqual(save.Bottom + Gap, covers.Y + covers.MinHeight, "Grown past the buttons, which it hides whole.");
-
-            // Without room to cover them, it stops short of them and scrolls.
-            TextExpanderPromptPlacement stops = TextExpanderPromptPlacement.Place(token, box, new Size(628, 424), height: 360, compactHeight: 230, save, cancel, default);
-            Assert.AreEqual(0, stops.MinHeight);
-            Assert.AreEqual(save.Top - Gap, stops.Y + stops.MaxHeight, "Ends above the buttons.");
-
-            // Nothing changes for a flyout that ends clear of them.
-            TextExpanderPromptPlacement clear = TextExpanderPromptPlacement.Place(token, box, new Size(628, 444), height: 360, compactHeight: 150, save, cancel, default);
-            Assert.AreEqual(0, clear.MinHeight);
-            Assert.AreEqual(444 - Gap - clear.Y, clear.MaxHeight);
-        }
-
-        [TestMethod]
-        public void AboveTheTokenTheQuestionFlyoutCoversInsertVariableCompletelyOrStopsClearOfIt()
-        {
-            // V3-09: flipped above a token near the end of the text, the flyout's top edge cut through Insert variable.
-            var save = new Rect(120, 540, 376, 32);
-            var cancel = new Rect(504, 540, 376, 32);
-            var box = new Rect(412, 140, 468, 240);
-            var token = new Rect(430, 352, 160, 19);
-            var window = new Size(1000, 600);
-
-            var insertVariable = new Rect(700, 100, 140, 32);
-            TextExpanderPromptPlacement covers = TextExpanderPromptPlacement.Place(token, box, window, height: 230, compactHeight: 150, save, cancel, insertVariable);
-            Assert.IsTrue(covers.Above);
-            Assert.IsTrue(covers.ShowsPreview);
-            Assert.AreEqual(insertVariable.Top - Gap, covers.Y - covers.MinHeight, "Grown over the button, which it hides whole.");
-
-            // Too near the window's top to cover: it stops under the button.
-            var higher = new Rect(700, 2, 140, 32);
-            TextExpanderPromptPlacement stops = TextExpanderPromptPlacement.Place(token, box, window, height: 340, compactHeight: 150, save, cancel, higher);
-            Assert.IsTrue(stops.Above);
-            Assert.AreEqual(0, stops.MinHeight);
-            Assert.AreEqual(higher.Bottom + Gap, stops.Y - stops.MaxHeight);
-
-            // One it would only partly hide, it stops clear of even with room to cover it.
-            var wider = new Rect(300, 100, 300, 32);
-            TextExpanderPromptPlacement partly = TextExpanderPromptPlacement.Place(new Rect(430, 470, 160, 19), box, window, height: 340, compactHeight: 150, save, cancel, wider);
-            Assert.IsTrue(partly.Above);
-            Assert.AreEqual(0, partly.MinHeight);
-            Assert.AreEqual(wider.Bottom + Gap, partly.Y - partly.MaxHeight);
-        }
-
-        [TestMethod]
-        public void TheQuestionFlyoutStaysInsideTheWindow()
-        {
-            var window = new Size(600, 700);
-            var wideBox = new Rect(0, 90, 900, 96);
-            TextExpanderPromptPlacement wide = Place(new Rect(40, 100, 80, 19), wideBox, window, height: 300, compactHeight: 200);
-            Assert.AreEqual(window.Width - (2 * Gap), wide.Width);
-            Assert.AreEqual(Gap, wide.X);
-
-            var rightBox = new Rect(400, 90, 300, 96);
-            TextExpanderPromptPlacement right = Place(new Rect(500, 100, 80, 19), rightBox, window, height: 300, compactHeight: 200);
-            Assert.AreEqual(300, right.Width);
-            Assert.AreEqual(window.Width - Gap - 300, right.X);
         }
 
         [TestMethod]
@@ -749,9 +556,5 @@ namespace ViewModelTests
             using var culture = new CultureScope("en-US");
             CollectionAssert.AreEqual(expected, TextExpanderSnippetPreview.Build(replacement, Now).ToArray());
         }
-
-        /// <summary>Places the flyout with none of the controls it keeps whole.</summary>
-        private static TextExpanderPromptPlacement Place(Rect token, Rect box, Size window, double height, double compactHeight)
-            => TextExpanderPromptPlacement.Place(token, box, window, height, compactHeight, default, default, default);
     }
 }

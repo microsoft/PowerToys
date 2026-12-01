@@ -219,12 +219,16 @@ internal static class InjectionDiagnostics
     }
 
     /// <summary>Describes <see cref="Assess"/>'s verdict for the report, in the user's language.</summary>
-    public static string DescribeHealth(InjectionBackend backend) => Assess(backend) switch
+    [SuppressMessage("Performance", "CA1863:Cache a 'CompositeFormat' for repeated use in this formatting operation", Justification = "Built only when someone asks for diagnostics.")]
+    public static string DescribeHealth(InjectionBackend backend, int thresholdChars = InjectionPolicy.DefaultClipboardThresholdChars) => Assess(backend) switch
     {
         InjectionHealth.Pasting => EngineText.Get("Diagnostics_Health_Pasting", "OK — replacements are being pasted."),
-        InjectionHealth.Untested => EngineText.Get("Diagnostics_Health_Untested", "Not yet exercised — every expansion so far was short enough to type. Expand a snippet of five or more characters and look again."),
-        InjectionHealth.TypingByChoice => EngineText.Get("Diagnostics_Health_TypingByChoice", "Typing, as configured — POWERTOYS_TEXT_EXPANDER_INJECTION_BACKEND is set to type."),
-        InjectionHealth.ClipboardOwnershipDeclined => EngineText.Get("Diagnostics_Health_ClipboardOwnershipDeclined", "PASTE PATH INACTIVE — the clipboard only ever opened unowned, so Windows declined cross-thread clipboard ownership and every write refused. Expansions still work, by typing, but the paste path is doing nothing. The clipboard work needs to move onto the message-pump thread that owns the window."),
+        InjectionHealth.Untested => string.Format(
+            CultureInfo.CurrentCulture,
+            EngineText.Get("Diagnostics_Health_Untested", "Not yet exercised — every expansion so far was short enough to type. Expand a snippet of {0} or more characters and look again."),
+            thresholdChars),
+        InjectionHealth.TypingByChoice => EngineText.Get("Diagnostics_Health_TypingByChoice", "Typing, as configured — Insertion method is set to Always type."),
+        InjectionHealth.ClipboardOwnershipDeclined => EngineText.Get("Diagnostics_Health_ClipboardOwnershipDeclined", "PASTE PATH INACTIVE — Windows did not allow Text Expander to take ownership of the clipboard, so snippets are being typed instead of pasted. Restart PowerToys to try again."),
         InjectionHealth.PasteUnavailable => EngineText.Get("Diagnostics_Health_PasteUnavailable", "PASTE UNAVAILABLE — pastes are being attempted and refused. Check whether the target window is elevated, or whether the clipboard holds something that cannot be restored (an image from an app that publishes only a bitmap handle)."),
         _ => EngineText.Get("Diagnostics_Health_Unknown", "Unknown — no expansion has run yet."),
     };
@@ -240,7 +244,7 @@ internal static class InjectionDiagnostics
         var report = new StringBuilder(512);
         CultureInfo culture = CultureInfo.CurrentCulture;
 
-        report.AppendFormat(culture, EngineText.Get("Diagnostics_Status", "Status   : {0}"), DescribeHealth(backend)).AppendLine();
+        report.AppendFormat(culture, EngineText.Get("Diagnostics_Status", "Status   : {0}"), DescribeHealth(backend, thresholdChars)).AppendLine();
         report.AppendFormat(culture, EngineText.Get("Diagnostics_Backend", "Backend  : {0} (paste at {1} chars or more)"), backend, thresholdChars).AppendLine();
         report.AppendFormat(
             culture,

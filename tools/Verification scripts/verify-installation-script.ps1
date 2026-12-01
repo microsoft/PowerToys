@@ -515,6 +515,10 @@ function Test-CoreFiles {
 
     # Required unsigned files in the WinUI3Apps subdirectory
     $winUI3RequiredUnsignedFiles = @(
+        'PowerToys.TextExpander.pri',
+        'PowerToys.TextExpander.deps.json',
+        'PowerToys.TextExpander.runtimeconfig.json',
+        'PowerToys.TextExpander.ico',
         'PowerToys.TextExpander.Editor.pri',
         'PowerToys.TextExpander.Editor.deps.json',
         'PowerToys.TextExpander.Editor.runtimeconfig.json',

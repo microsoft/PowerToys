@@ -4,7 +4,6 @@
 
 using System;
 using System.Collections.Generic;
-using Microsoft.PowerToys.TextExpander.Storage;
 
 namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 {
@@ -25,7 +24,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         void ReplaceFile(string source, string destination, string backup);
 
-        HandleBoundFileDeletionResult DeleteOwnedFile(string path, byte[] expectedBytes);
+        void DeleteFile(string path);
 
         IDisposable WatchForFiles(string folder, IReadOnlyList<string> fileNames, Action changed, Func<bool> needsRetry = null);
     }

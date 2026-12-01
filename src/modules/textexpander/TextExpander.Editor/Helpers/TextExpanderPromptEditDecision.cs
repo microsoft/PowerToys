@@ -11,6 +11,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             TextExpanderPromptEditDecisionKind kind,
             TextExpanderPromptValidationError error,
             string text,
+            string token,
             int selectionStart,
             int selectionEnd,
             int tokenStart,
@@ -19,6 +20,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             Kind = kind;
             Error = error;
             Text = text;
+            Token = token;
             SelectionStart = selectionStart;
             SelectionEnd = selectionEnd;
             TokenStart = tokenStart;
@@ -30,6 +32,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         public TextExpanderPromptValidationError Error { get; }
 
         public string Text { get; }
+
+        public string Token { get; }
 
         public int SelectionStart { get; }
 

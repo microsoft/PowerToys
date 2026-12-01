@@ -26,20 +26,32 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
 | `src/modules/textexpander/TextExpander.UnitTests`, `.Editor.UnitTests`, `.FuzzTests`, `.UITests` | [Tests](#tests). |
 
 - The engine references only Core and `GPOWrapper`. Core references neither Settings nor WinUI.
-- The engine's own words (the prompt, its message boxes and the diagnostics report) come from
+- The engine's own words (the prompt, its notices and the diagnostics report) come from
   `TextExpander\Strings\en-us\Resources.resw`, built into `PowerToys.TextExpander.pri` and read
-  through `EngineText`.
+  through `EngineText`. `PowerToysLanguage` reads `%LOCALAPPDATA%\Microsoft\PowerToys\language.json`
+  to apply PowerToys' language override once (without mutating `CultureInfo.CurrentCulture`) and
+  compute RTL layout for `NoticeBubble`. Both the engine and the editor deploy and load
+  `WinUI3Apps\PowerToys.TextExpander.ico`.
 - The module interface starts the engine, found relative to its own DLL, with
-  `<runner pid> --managed --instance:powertoys --settings:"<settings.json>"`. An elevated runner makes
-  the shell process the engine's parent, so no elevated token passes on.
+  `<runner pid> --managed --instance:powertoys --settings:"<settings.json>"`, created
+  `CREATE_SUSPENDED`, attached to an anonymous Job Object
+  (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`) so runner crashes
+  leave no orphan engine, and then resumed. An elevated runner makes the shell process the engine's
+  parent, so no elevated token passes on; when started at logon before Explorer
+  (`GetShellWindow() == nullptr`), `enable()` runs a bounded cancellable retry loop (10 attempts,
+  1 s apart), and calling `enable()` after an unexpected engine exit relaunches it.
 - On load, `enable()` and `disable()`, the module stops stray engines. It posts
   `PowerToys.TextExpander.RequestShutdown` to their `PowerToys.TextExpander.MessageWindow.powertoys`
   windows.
-- `disable()` then signals `TEXT_EXPANDER_EXIT_EVENT` and terminates its engine after 10 s. The event
-  is auto-reset, so it wakes only one engine.
+- `disable()` then signals `TEXT_EXPANDER_EXIT_EVENT`, waits up to 10 s for graceful exit before
+  terminating, and closes the Job Object. `destroy()` cancels any pending shell retry immediately
+  without calling `disable()` or emitting `Trace::EnableTextExpander(false)`, waiting within a short
+  shutdown budget (1.5 s graceful plus 0.5 s terminate wait) before closing handles and the Job
+  Object. The event is auto-reset, so it wakes only one engine.
 - The mutex `Local\PowerToys.TextExpander.SingleInstance` plus `.<instance>` allows one engine per
-  session. The engine exits with the runner or on the exit event. Shutdown cancels unanswered prompts
-  and choices, then waits up to 10 s for the worker to finish any clipboard restoration.
+  session. The engine exits with the runner, on the exit event, or on `WM_ENDSESSION` (`wParam != 0`),
+  with deterministic `try/finally` cleanup in `Program.Main`. Shutdown cancels unanswered prompts and
+  choices, then waits up to 10 s for the worker to finish any clipboard restoration.
 - The engine opens the runner's process before anything that can be slow, such as reading the
   library, so a runner that closes while the engine starts is still seen to go. A runner already gone
   when the engine looks, or whose id a newer process now has, ends the engine at once. An engine
@@ -63,8 +75,9 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
   key comes, so swallowing it would leave the accent to take the erase's first Backspace. An accent
   that doesn't combine counts with the key after it, and Backspace after a dead key only drops it.
 - The foreground event can name a window before Windows reports it in front, as Windows Terminal
-  does for a new window. Then the first key typed there asks for the check. Keys typed while it runs
-  count, but nothing expands until the window passes.
+  does for a new window. Then the first key typed there asks for the check, deduplicated per
+  `(HWND, PID)` so concurrent foreground and key-path checks never race or drop an already
+  authorized result. Keys typed while it runs count, but nothing expands until the window passes.
 - Navigation keys, shortcuts, clicks and focus changes clear the buffer, but AltGr types. The buffer
   holds max(256, 2 × (longest trigger + 2)) characters and keeps its newest half when full.
 
@@ -96,8 +109,13 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
 - Questions come first, then `{{clipboard}}` reads the clipboard once. Values are literal: a `$|$` in
   an answer stays text.
 - `{{prompt:…}}` needs an answer, and `{{prompt?:…}}` accepts a blank one.
-- `PromptHost` shows the WinUI 3 prompt on its own thread, and `ClassicPromptDialog` is the fallback.
-  Meanwhile the hook is suspended, and only keys or clicks in the target window drop the work.
+- `PromptHost` shows the WinUI 3 prompt on its own thread through a single-start lock-guarded
+  bootstrapper. If the WinUI prompt host is unavailable, `PromptDialog.Show` displays a localized
+  pure-Win32 `NoticeBubble` and cancels the expansion. Meanwhile the hook is suspended, and only keys
+  or clicks in the target window drop the work. Both `PromptWindow` and `ClipboardChoiceWindow`
+  invoke acceptance before hiding/closing, clear their input/items before closing, complete their
+  task only after close finishes (avoiding focus-return races), and debounce/cancel the delayed
+  title-bar GC.
 - The question and choice windows open on the target window's screen. When that window reaches onto
   another screen, they open on the caret's instead, as the notice does (`PromptScreen`). The caret is
   looked for only then, since finding it can take up to 400 ms. Without one, it's the screen most of
@@ -115,9 +133,11 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
   first 1,000,000 characters. If the copy is longer, only complete lines ending in CR or LF within
   that budget are searched; an oversized single line produces no matches. This avoids treating a
   truncated address or number as a complete value. `{{clipboard}}` still inserts the whole copy.
-  Links start with `https://`, `http://` or `www.`. Phone numbers have 7
-  to 15 digits in groups, or all together after a `+`. Numbers follow the region's separators. Dates,
-  times and IP addresses are neither, and nothing inside a link or an email address is either.
+  Links start with `https://`, `http://` or `www.` on a valid boundary (rejecting word-prefixed or
+  `@`-preceded links and hostless URLs, while handling backtick delimiters). Phone numbers have 7
+  to 15 digits in groups, or all together after a `+`, with symmetric leading and trailing word
+  boundaries. Numbers follow the region's separators. Dates, times and IP addresses are neither, and
+  nothing inside a link or an email address is either.
 - One match or copy goes straight in. Two or more open the chooser (`ClipboardChoiceWindow`, on the
   prompt thread) with at most 100 options. Cancel cancels the snippet, as with a question. Its 420 DIP
   width grows with Windows' text size, up to its screen's. A long option wraps to a second line before
@@ -156,8 +176,10 @@ keys out of an insertion.
   event that isn't the engine's, in order. Clicks aren't held.
 - The worker releases the user's modifiers in the first erase call, and presses them again before held
   keys go back.
-- After the end marker, held keys go back in rounds, with their own tags, so a key-up never passes its
-  key-down. They go back only to their window, still in front. A focus change cancels the insertion.
+- After the end marker, held keys go back in bounded drain rounds (`MaxDrainRounds = 8`, capped by
+  wall-clock `HoldCapMs`), with their own tags, so a key-up never passes its key-down. Each replay
+  batch stays active until drain-marker confirmation, with bounded lookahead in `Swallows`. They go
+  back only to their window, still in front. A focus change cancels the insertion.
 - The guard ends after 2 s without an engine event, or at 256 held key events. Typing releases its
   guard after 2 s and continues only if no non-modifier input reached the app, including returned
   keys. Expiry keeps newer keys behind the replay of older held keys. Later Enter and Tab presses
@@ -166,9 +188,12 @@ keys out of an insertion.
 
 ### Erase
 
-- For a verified native Edit range, the worker removes the matched text through the focused control.
-  Other targets receive a Backspace per text element of the typed part. Up to 20 keys go one per call,
-  25 ms apart, since Windows 11 Notepad drops faster keys. Longer erases go at once.
+- For a verified native Edit range, the worker removes the matched text through the focused control
+  (`EM_REPLACESEL`). Classic Edit controls over 256 K characters, timed-out reads, or `ES_UPPERCASE`
+  / `ES_LOWERCASE` controls fall back to Backspace erase for normal expansions, while `ES_PASSWORD`
+  and verified undo still refuse. Other targets receive a Backspace per text element of the typed
+  part. Up to 20 keys go one per call, 25 ms apart, since Windows 11 Notepad drops faster keys. Longer
+  erases go at once.
 - No call carries over 1,000 events. Before each call, the worker checks the window, focused control,
   integrity, input generation and clicks. A failed check stops the insertion.
 
@@ -185,9 +210,10 @@ keys out of an insertion.
   them out too, and lines a terminal couldn't get as a paste aren't typed: the trigger stays as typed,
   with the key the hook swallowed given back in any mode, and a notice says why. With Always type,
   lines that hold copied text aren't typed into a terminal either, while lines the user wrote are.
-- Ctrl+V goes 300 ms after the erase, since Notepad drops a Ctrl+V during an edit. Ctrl goes down in
-  its own call. Notepad reads it late, so it stays down until the target opens the clipboard, at most
-  350 ms after the V. Unguarded, Ctrl+V is one call.
+- Ctrl+V goes 300 ms after physical Backspace erases, since Notepad drops a Ctrl+V during an edit
+  (skipped when synchronous `EM_REPLACESEL` erased the trigger without sending Backspaces). Ctrl goes
+  down in its own call. Notepad reads it late, so it stays down until the target opens the clipboard,
+  at most 350 ms after the V. Unguarded, Ctrl+V is one call.
 - If the clipboard can't be borrowed, the worker types under the same guard. After the first key,
   there's no fallback.
 - Typing sends one character per call, 25 ms apart, plus 25 ms after `.`, `!`, `?` and line breaks.
@@ -251,7 +277,9 @@ keys out of an insertion.
   variable never create a record.
 - Ctrl+Z in the same focused control uses the recorded range. Other key presses that can change the
   text, clicks, and focus changes invalidate it. The worker waits for modifiers to go up and checks
-  that the text and caret still match before replacing the range with the original trigger.
+  that the text and caret still match before replacing the range with the original trigger; if
+  pre-edit verification refuses or modifier release times out while the target, focus and input are
+  unchanged, it forwards the swallowed Ctrl+Z (`Injector.ForwardUndoChord`) to the target app.
 
 ## Snippets and settings
 
@@ -271,16 +299,22 @@ Strings and numbers are `{"value": …}` objects, and booleans are bare.
 | `treat_remaps_as_typing` | true | Use PowerToys Keyboard Manager remaps…; `POWERTOYS_TEXT_EXPANDER_IGNORE_REMAPPED_INPUT=1` |
 
 - Environment variables win over the file. Backends are `auto`, `clipboard` and `type`.
-- The editor resets `word_boundary_keeps_space` to true at startup, but the engine honors false.
+- Both the engine and the editor honor and preserve `word_boundary_keeps_space: false` without
+  rewriting `settings.json` on startup.
 - `DefaultClipboardThresholdChars` must match in `TextExpanderSettings` and `InjectionPolicy`. The
   on/off switch is `enabled.TextExpander` in the general settings, which Settings sends over IPC.
-- Settings and the editor use `TextExpanderSettingsUtils` under the mutex
-  `Local\PowerToys.Settings.AtomicFile.<hash>` (10 s timeout). A write re-reads the file, changes only
-  its keys, publishes a flushed staging file with `File.Replace` and verifies it.
+- Settings and the editor use `TextExpanderSettingsUtils` with a single outer lock per operation
+  (`Local\PowerToys.Settings.AtomicFile.<hash>` named mutex with 10 s timeout for the real file
+  system; an in-memory per-instance lock for `MockFileSystem`). A write re-reads the file, changes
+  only its keys, writes a flushed `.tmp` staging file, and publishes via backup-free
+  `File.Replace(..., destinationBackupFileName: null, ignoreMetadataErrors: true)` or create-only
+  `File.Move` with up to 5 transient retries, removing `.tmp` best-effort on failure.
 - Settings and the editor read options without writing defaults. If an existing file cannot be
   read, the editor preserves it and retries a transient read failure. The **Retry** action rereads
   the settings after a parse error. Both accept bare and wrapped values for compatible options
-  and write the standard settings shape.
+  and write the standard settings shape. Settings UI uses `SettingsUtils.Default` without a redundant
+  initial refresh, and General Settings backup exports Text Expander snippets with
+  `UnsafeRelaxedJsonEscaping`.
 - The engine reads 250 ms after a change. An unreadable file changes nothing, and it retries 4 times.
 
 ### Snippets file
@@ -317,19 +351,27 @@ The file looks like `{"version": 1, "snippets": [{"trigger": "!mysig", "replacem
 
 ### Starter file, reloads and safe writes
 
-- `TextExpanderStarter` writes six snippets only when the engine or the editor starts on the default
-  path and finds no file. It moves a temporary file in without overwrite, so the first writer wins.
+- `TextExpanderStarter.TryCreateFile` writes six snippets only when the engine or the editor starts
+  on the default path and finds no file. It moves a temporary file in without overwrite, so the first
+  writer wins, and cleans up the temporary file best-effort only when creation fails.
 - A default file that disappears later isn't recreated; that would break editors that save by delete
   and rename.
-- The engine watches the file's folder, and changes coalesce for 250 ms. A failed load keeps the last
-  snapshot and tries up to 4 times, 250 ms apart. While the file isn't loaded and watched, the engine
-  retries every 30 s. Once it is, no timer runs.
-- The editor watches the file and polls it every 2 s. Both keep their snippets if the bytes match.
+- The engine's `SnippetStore` is a single-track desired-state reconciler with one lock-free
+  `volatile Snapshot` for hook reads, one short lock never held across I/O, watcher changes, or
+  callbacks, watch-before-read handoff, a single-read startup path (`StartWatchingAndLoad`), a
+  SHA-256 unchanged fast path, and one timer that coalesces changes (250 ms), retries failed loads
+  up to 4 times, degrades to 30 s recovery while not converged, and stops completely once loaded and
+  watched.
+- The editor watches the file and settings and polls every 2 s with coalesced UI dispatches. It
+  retries on an unchanged file stamp only for transient sharing/lock/truncation read failures — a
+  missing or unreachable custom file stays idle until `FileArrivalWatcher` observes it arrive. Both
+  keep their snippets if the bytes match.
 - Only the editor writes the file, apart from the starter. If the file no longer matches the bytes it
   loaded, it reloads and refuses the save. It never merges.
-- It writes `<file>.tmp-<GUID>`, then uses `File.Replace` or a create-only move. It backs up to
-  `<file>.backup-<yyyyMMdd-HHmmss>` when Move replaces a file, or when a first save would lose comments
-  or layout.
+- It writes `<file>.tmp-<GUID>`, then uses `File.Replace` or a create-only move, removing `.tmp-*`
+  best-effort on failure only when the target file still exists and cleaning up verified canonical
+  `.backup-*` files best-effort. It keeps `<file>.backup-<yyyyMMdd-HHmmss>-<GUID>` when Move
+  replaces a file, when a save conflicts, or when a first save would lose comments or layout.
 
 ## Snippet editor
 
@@ -343,8 +385,13 @@ Rules a change must keep:
   (`\uFEFF`), have outer spaces or repeat another. Save stays off while a problem shows.
 - **Never expands** marks a row whose trigger a later row repeats, or that another trigger fires
   first. `TextExpanderTriggerReach` uses the engine's matcher and word rules.
-- **Ask a question…** inserts `{{prompt:…}}`; turning Required off writes `{{prompt?:…}}`. A question
-  can't be empty or contain `}`.
+- **Ask a question…** opens `PromptFlyout` (aligned with `ClipboardFlyout`, using standard WinUI
+  `ShouldConstrainToRootBounds="True"` placement and direct commit on Add/Update/Enter/valid
+  light-dismiss without transient drafts or a window preview mockup). It inserts `{{prompt:…}}`;
+  turning Required off writes `{{prompt?:…}}`. A question can't be empty or contain `}`.
+- All `ContentDialog` and file picker flows share a UI-thread re-entrancy guard
+  (`RunExclusiveDialogAsync`) so competing dialogs cannot crash `XamlRoot`, and Ctrl+F, Delete and
+  Ctrl+D shortcuts stay disabled while any dialog or picker is open.
 - **Insert variable** offers only what `Variables` implements. The date guide and the preview use
   Core's `Variables`, and never read the clipboard.
 - Text that looks like a variable but isn't one, such as `{{Date}}` or `{{clipboard:link:2}}`, stays
@@ -446,7 +493,12 @@ Privacy:
 - The buffer, held keys and clipboard copies are zeroed when dropped. Password boxes clear the buffer
   and the undo.
 - `diagnostics.txt` shows `snippets_location=default` or `custom`, never a path. Bug reports leave out
-  snippet files and mask `snippets_path`.
+  snippet files and mask `snippets_path` via a single `settingsRoot` scan whose pre-collected file
+  identities are shared across link-filtered copying and configured-path exclusion; offline UNC or
+  disconnected-drive paths outside `settingsRoot` are safely treated as non-existent while in-root
+  errors or malformed `settings.json` fail closed, and content sniffing requires JSON property key
+  syntax (`"snippets":` plus `"trigger":` or `"replacement":`, decoding `\uXXXX` escapes) to avoid
+  false deletions of prose logs.
 
 ## Limitations
 

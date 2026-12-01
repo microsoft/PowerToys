@@ -383,8 +383,7 @@ namespace ViewModelTests
                 AfterReplace?.Invoke(destination, backup);
             }
 
-            public HandleBoundFileDeletionResult DeleteOwnedFile(string path, byte[] expectedBytes)
-                => _files.DeleteOwnedFile(Guard(path), expectedBytes);
+            public void DeleteFile(string path) => _files.DeleteFile(Guard(path));
 
             public IDisposable WatchForFiles(string folder, IReadOnlyList<string> fileNames, Action changed, Func<bool> needsRetry = null)
             {

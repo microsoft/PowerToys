@@ -49,15 +49,16 @@ public sealed class DiagnosticsReportTests
                     "Status   : Unknown — no expansion has run yet.",
                     "Backend  : Clipboard (paste at 12 chars or more)",
                     "Last     : no expansion yet, clipboard never opened"));
-            Assert.AreEqual("Typing, as configured — POWERTOYS_TEXT_EXPANDER_INJECTION_BACKEND is set to type.", InjectionDiagnostics.DescribeHealth(InjectionBackend.Typing));
+            Assert.AreEqual("Typing, as configured — Insertion method is set to Always type.", InjectionDiagnostics.DescribeHealth(InjectionBackend.Typing));
 
             InjectionDiagnostics.RecordOutcome(PasteOutcome.NotAttempted);
             InjectionDiagnostics.RecordTypingSucceeded();
-            Assert.AreEqual("Not yet exercised — every expansion so far was short enough to type. Expand a snippet of five or more characters and look again.", InjectionDiagnostics.DescribeHealth(InjectionBackend.Auto));
+            Assert.AreEqual("Not yet exercised — every expansion so far was short enough to type. Expand a snippet of 5 or more characters and look again.", InjectionDiagnostics.DescribeHealth(InjectionBackend.Auto));
+            Assert.AreEqual("Not yet exercised — every expansion so far was short enough to type. Expand a snippet of 12 or more characters and look again.", InjectionDiagnostics.DescribeHealth(InjectionBackend.Auto, 12));
 
             InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Unowned);
             InjectionDiagnostics.RecordOutcome(PasteOutcome.RefusedBeforeErase);
-            Assert.AreEqual("PASTE PATH INACTIVE — the clipboard only ever opened unowned, so Windows declined cross-thread clipboard ownership and every write refused. Expansions still work, by typing, but the paste path is doing nothing. The clipboard work needs to move onto the message-pump thread that owns the window.", InjectionDiagnostics.DescribeHealth(InjectionBackend.Auto));
+            Assert.AreEqual("PASTE PATH INACTIVE — Windows did not allow Text Expander to take ownership of the clipboard, so snippets are being typed instead of pasted. Restart PowerToys to try again.", InjectionDiagnostics.DescribeHealth(InjectionBackend.Auto));
 
             InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Owned);
             Assert.AreEqual("PASTE UNAVAILABLE — pastes are being attempted and refused. Check whether the target window is elevated, or whether the clipboard holds something that cannot be restored (an image from an app that publishes only a bitmap handle).", InjectionDiagnostics.DescribeHealth(InjectionBackend.Auto));
@@ -104,7 +105,8 @@ public sealed class DiagnosticsReportTests
                 foreach (InjectionBackend backend in Enum.GetValues<InjectionBackend>())
                 {
                     described.Add(InjectionDiagnostics.Assess(backend));
-                    CollectionAssert.Contains(values, InjectionDiagnostics.DescribeHealth(backend));
+                    string health = InjectionDiagnostics.DescribeHealth(backend, 5);
+                    Assert.IsTrue(formats.Any(format => format.IsMatch(health)), health);
                     foreach (string line in InjectionDiagnostics.BuildReport(backend, 5).Split(Environment.NewLine))
                     {
                         Assert.IsTrue(line.Length == 0 || formats.Any(format => format.IsMatch(line)), line);

@@ -205,6 +205,22 @@ public sealed class TextExpanderSettingsTests
     }
 
     [TestMethod]
+    public void UnchangedOptionSettersDoNotTriggerRedundantSave()
+    {
+        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem(), null);
+        TextExpanderViewModel model = Create(() => { }, settingsStore: store);
+
+        model.InjectionBackendIndex = model.InjectionBackendIndex;
+        model.InjectionBackendIndex = -1;
+        model.ClipboardThresholdChars = model.ClipboardThresholdChars;
+        model.CaseSensitive = model.CaseSensitive;
+        model.RequireWordBoundary = model.RequireWordBoundary;
+        model.TreatRemapsAsTyping = model.TreatRemapsAsTyping;
+
+        store.Verify(instance => instance.UpdateOptions(It.IsAny<Action<TextExpanderProperties>>()), Times.Never);
+    }
+
+    [TestMethod]
     public void ExternalEnableAndDisableRefreshEveryBinding()
     {
         var general = new GeneralSettings();

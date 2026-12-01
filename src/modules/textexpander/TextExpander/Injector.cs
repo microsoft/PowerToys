@@ -186,7 +186,7 @@ internal static class Injector
     /// If a terminal can't be given <paramref name="text"/>, nothing is erased and it goes back, so what was typed stays
     /// as typed. Empty when nothing was swallowed.
     /// </param>
-    public static bool Replace(int backspaceCount, string text, IntPtr targetWindow, IntPtr focusedWindow, int cursorLeftUnits, int cursorRightUnits, InsertionGuard guard, long inputGeneration, int givenBack, bool fromClipboard, string swallowed, NativeEdit.Operation? nativeEdit)
+    public static bool Replace(int backspaceCount, string text, IntPtr targetWindow, IntPtr focusedWindow, int cursorLeftUnits, int cursorRightUnits, InsertionGuard guard, long inputGeneration, int givenBack, bool fromClipboard, string swallowed, NativeEdit.Operation? nativeEdit, Action? onUndoRefused = null)
         => ReplaceCore(
             backspaceCount,
             text,
@@ -200,7 +200,8 @@ internal static class Injector
             fromClipboard: fromClipboard,
             swallowed: swallowed,
             nativeEdit: nativeEdit,
-            focusUnchanged: () => InputTarget.IsFocusedWindow(targetWindow, focusedWindow));
+            focusUnchanged: () => InputTarget.IsFocusedWindow(targetWindow, focusedWindow),
+            onUndoRefused: onUndoRefused);
 
     internal static bool ReplaceCore(
         int backspaceCount,
@@ -226,7 +227,8 @@ internal static class Injector
         Action<IntPtr, bool>? refusedInTerminal = null,
         string swallowed = "",
         NativeEdit.Operation? nativeEdit = null,
-        Func<bool>? focusUnchanged = null)
+        Func<bool>? focusUnchanged = null,
+        Action? onUndoRefused = null)
     {
         ArgumentNullException.ThrowIfNull(canDrive);
 
@@ -280,6 +282,7 @@ internal static class Injector
             && InjectionPolicy.ShouldUseClipboard(text, ClipboardThresholdChars, backend, givenBack, windowsTerminal, fromClipboard);
         PasteOutcome outcome = pasting ? PasteOutcome.TargetLost : PasteOutcome.NotAttempted;
         bool sentAny = false;
+        bool sentPhysicalErase = false;
         bool pasteQueued = false;
         bool guarded = false;
         bool succeeded = false;
@@ -328,6 +331,11 @@ internal static class Injector
         }
 
         _ = EndGuard();
+        if (!succeeded && !sentAny && editRefused && nativeEdit?.Undo is not null)
+        {
+            onUndoRefused?.Invoke();
+        }
+
         InjectionDiagnostics.RecordOutcome(outcome);
         if (succeeded && Typing())
         {
@@ -433,6 +441,7 @@ internal static class Injector
         // snippet, still goes out at once rather than hold the user's keys for seconds.
         bool EraseTrigger()
         {
+            sentPhysicalErase = false;
             if (nativeEdit is { } edit && SelectNativeRange(edit))
             {
                 if (editStart != editEnd)
@@ -464,9 +473,15 @@ internal static class Injector
             int presses = Math.Max(0, cursorRightUnits) + Math.Max(0, backspaceCount);
             if (presses < 2 || presses > MaxPacedEraseKeys || KeyDelayMs <= 0)
             {
+                if (presses > 0)
+                {
+                    sentPhysicalErase = true;
+                }
+
                 return SendChunks(Erase(modifiers, cursorRightUnits, backspaceCount));
             }
 
+            sentPhysicalErase = true;
             for (int i = 0; i < presses; i++)
             {
                 if (i > 0)
@@ -487,7 +502,7 @@ internal static class Injector
 
         bool SelectNativeRange(NativeEdit.Operation edit)
         {
-            if (!OnTarget())
+            if (!OnTarget() || edit.Editor.IsPassword)
             {
                 editRefused = true;
                 return false;
@@ -496,8 +511,9 @@ internal static class Injector
             NativeEdit.Snapshot? read = edit.Editor.Read();
             if (read is not { } current)
             {
-                // Rich Edit with multiple paragraphs uses a different offset model. Keep its usual expansion.
-                editRefused = edit.Undo is not null || !edit.Editor.SingleLineOnly;
+                // Verified undo must refuse when the control cannot be read; normal expansion falls back to Backspace
+                // (e.g., >256K classic Edit documents, ES_UPPERCASE/ES_LOWERCASE, multiline Rich Edit, or message timeout).
+                editRefused = edit.Undo is not null;
                 return false;
             }
 
@@ -682,8 +698,8 @@ internal static class Injector
         // keys, which would otherwise go in with it, and while the window is in front.
         bool PasteChord()
         {
-            // After the target's done with the erase.
-            if (backspaceCount + cursorRightUnits > 0 && PrePasteDelayMs > 0)
+            // Only wait after physical erase keys; synchronous EM_REPLACESEL has already updated the control.
+            if (sentPhysicalErase && PrePasteDelayMs > 0)
             {
                 sleep(PrePasteDelayMs);
             }
@@ -1078,6 +1094,59 @@ internal static class Injector
             }
 
             Thread.Sleep(ReleasePollMs);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Forwards a swallowed Ctrl+Z to the target window when verified undo could not proceed without editing, so the
+    /// application's own undo still runs instead of silently dropping the shortcut.
+    /// </summary>
+    internal static bool ForwardUndoChord(
+        IntPtr targetWindow,
+        IntPtr focusedWindow,
+        Func<int, bool>? isKeyDown = null,
+        Func<IntPtr, bool>? canDrive = null,
+        Func<IntPtr>? getForegroundWindow = null,
+        Func<bool>? focusUnchanged = null,
+        Func<Native.INPUT[], uint>? dispatch = null)
+    {
+        isKeyDown ??= static vk => (Native.GetAsyncKeyState(vk) & 0x8000) != 0;
+        canDrive ??= InputTarget.CanDrive;
+        getForegroundWindow ??= Native.GetForegroundWindow;
+        focusUnchanged ??= () => focusedWindow == IntPtr.Zero || InputTarget.IsFocusedWindow(targetWindow, focusedWindow);
+        dispatch ??= Dispatch;
+
+        if (!IsAuthorizedTarget(targetWindow, canDrive, getForegroundWindow) || !focusUnchanged())
+        {
+            return false;
+        }
+
+        // Never inject while Shift, Alt, or Win is held (which would turn Ctrl+Z into Redo or another shortcut).
+        if (isKeyDown(Native.VK_MENU) || isKeyDown(Native.VK_SHIFT) || isKeyDown(Native.VK_LWIN) || isKeyDown(Native.VK_RWIN))
+        {
+            return false;
+        }
+
+        if (isKeyDown(Native.VK_CONTROL))
+        {
+            // Ctrl is still physically held by the user: send only Z so Ctrl stays down.
+            Native.INPUT[] zOnly = [KeyDown(Native.VK_Z), KeyUp(Native.VK_Z)];
+            if (!DispatchExactly(dispatch, zOnly))
+            {
+                _ = dispatch([KeyUp(Native.VK_Z)]);
+                return false;
+            }
+
+            return true;
+        }
+
+        Native.INPUT[] chord = [KeyDown(Native.VK_CONTROL), KeyDown(Native.VK_Z), KeyUp(Native.VK_Z), KeyUp(Native.VK_CONTROL)];
+        if (!DispatchExactly(dispatch, chord))
+        {
+            _ = dispatch([KeyUp(Native.VK_Z), KeyUp(Native.VK_CONTROL)]);
+            return false;
         }
 
         return true;

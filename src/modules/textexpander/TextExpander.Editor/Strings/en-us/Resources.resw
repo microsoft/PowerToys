@@ -660,7 +660,7 @@
   </data>
   <data name="TextExpander_PromptFlyout_Question.PlaceholderText" xml:space="preserve">
     <value>Ticket number</value>
-    <comment>An example question. It shows in the empty question box, dimmed in the preview of the window that asks it, and in the snippet's {{prompt:…}} variable until a question is typed. Don't use the } character</comment>
+    <comment>An example question shown dimmed in the empty question box. Don't use the } character</comment>
   </data>
   <data name="TextExpander_PromptFlyout_Required.OnContent" xml:space="preserve">
     <value>Required</value>
@@ -669,22 +669,6 @@
   <data name="TextExpander_PromptFlyout_Required.OffContent" xml:space="preserve">
     <value>Required</value>
     <comment>The same label as TextExpander_PromptFlyout_Required.OnContent, shown while the switch is off</comment>
-  </data>
-  <data name="TextExpander_PromptFlyout_Preview.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>Preview of the window shown when the snippet runs</value>
-    <comment>Screen reader name of a small picture of the window that asks the question; it can't be used</comment>
-  </data>
-  <data name="TextExpander_PromptFlyout_PreviewTitle.Text" xml:space="preserve">
-    <value>PowerToys Text Expander</value>
-    <comment>Title in the preview of the window that asks the question; translate it as that window's own title. {Locked="PowerToys"}</comment>
-  </data>
-  <data name="TextExpander_PromptFlyout_PreviewOk.Content" xml:space="preserve">
-    <value>OK</value>
-    <comment>A button in the preview of the window that asks the question; translate it as that window's OK button</comment>
-  </data>
-  <data name="TextExpander_PromptFlyout_PreviewCancel.Content" xml:space="preserve">
-    <value>Cancel</value>
-    <comment>A button in the preview of the window that asks the question; translate it as that window's Cancel button</comment>
   </data>
   <data name="TextExpander_PromptFlyout_Add" xml:space="preserve">
     <value>Add</value>

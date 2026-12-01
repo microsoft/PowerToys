@@ -10,7 +10,9 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -18,6 +20,8 @@ using System.Threading;
 
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library.Utilities;
+
+[assembly: InternalsVisibleTo("Settings.UI.UnitTests")]
 
 namespace Microsoft.PowerToys.Settings.UI.Library
 {
@@ -39,7 +43,13 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             WriteIndented = true,
         };
 
-        private SettingsBackupAndRestoreUtils(Func<string> getTemporaryPath, Func<string> readBackupConfiguration)
+        private static readonly JsonSerializerOptions _snippetLibrarySerializerOptions = new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        };
+
+        internal SettingsBackupAndRestoreUtils(Func<string> getTemporaryPath, Func<string> readBackupConfiguration)
         {
             _getTemporaryPath = getTemporaryPath;
             _readBackupConfiguration = readBackupConfiguration;
@@ -878,8 +888,11 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             }
 
             var outputBuffer = new ArrayBufferWriter<byte>();
+            var writerOptions = isSnippetLibrary
+                ? new JsonWriterOptions { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }
+                : new JsonWriterOptions { Indented = true };
 
-            using (var jsonWriter = new Utf8JsonWriter(outputBuffer, new JsonWriterOptions { Indented = true }))
+            using (var jsonWriter = new Utf8JsonWriter(outputBuffer, writerOptions))
             {
                 jsonWriter.WriteStartObject();
                 foreach (var property in settingsFile.RootElement.EnumerateObject().OrderBy(p => p.Name))
@@ -913,11 +926,12 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     }
                 }
 
-                return ptrSettings.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+                return ptrSettings.ToJsonString(_serializerOptions);
             }
             else
             {
-                return JsonNode.Parse(Encoding.UTF8.GetString(outputBuffer.WrittenSpan)).ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+                return JsonNode.Parse(Encoding.UTF8.GetString(outputBuffer.WrittenSpan)).ToJsonString(
+                    isSnippetLibrary ? _snippetLibrarySerializerOptions : _serializerOptions);
             }
         }
 

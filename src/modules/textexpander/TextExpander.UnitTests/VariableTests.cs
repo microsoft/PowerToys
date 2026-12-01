@@ -116,6 +116,9 @@ public sealed class VariableTests
         string expanded = Variables.Expand("{{prompt:Name}} {{prompt:Name}}", label => label + ++count);
         Assert.AreEqual("Name1 Name2", expanded);
         Assert.IsTrue(Variables.NeedsPrompt("before {{prompt:Name}} after"));
+        Assert.IsFalse(Variables.NeedsPrompt("Syntax: {{prompt}}"));
+        Assert.IsFalse(Variables.NeedsPrompt("{{prompt:unclosed"));
+        Assert.IsFalse(Variables.NeedsPrompt("{{date:'{{prompt:Name}}'}}"));
     }
 
     [TestMethod]

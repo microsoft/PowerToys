@@ -142,12 +142,13 @@ public sealed class SettingsOwnershipTests
         store.SaveSettings(EditorSettings.For(@"C:\Snippets").ToJsonString(), TextExpanderSettings.ModuleName);
         string path = store.GetSettingsFilePath(TextExpanderSettings.ModuleName);
         byte[] original = store.FileSystem.File.ReadAllBytes(path);
-        store.ThrowAfterPublication = true;
+        store.FailPublication = true;
 
         store.SaveSettings(EditorSettings.For(@"C:\Other").ToJsonString(), TextExpanderSettings.ModuleName);
 
         StringAssert.Contains(store.StagedContents, "Other");
         CollectionAssert.AreEqual(original, store.FileSystem.File.ReadAllBytes(path));
+        Assert.AreEqual(1, store.FileSystem.Directory.GetFiles(Path.GetDirectoryName(path)).Length);
     }
 
     [TestMethod]
@@ -186,24 +187,29 @@ public sealed class SettingsOwnershipTests
     }
 
     [TestMethod]
-    public void EditorInitializationMigrationPreservesAConcurrentOptionsUpdate()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void EditorInitializationPreservesWordBoundaryKeepsSpaceWithoutWritingSettings(bool isElevated)
     {
         using var folder = new TempFolder();
-        File.WriteAllText(Path.Combine(folder.Path, TextExpanderSnippetFileNames.Current), "!test=Test");
-        TextExpanderSettings stale = EditorSettings.For(folder.Path);
-        stale.Properties.WordBoundaryKeepsSpace = false;
-        TextExpanderSettings latest = EditorSettings.For(folder.Path);
-        latest.Properties.WordBoundaryKeepsSpace = false;
-        latest.Properties.CaseSensitive = false;
-        var store = new MockSettingsStore { NextSettingsRead = stale };
-        store.SaveSettings(latest.ToJsonString(), TextExpanderSettings.ModuleName);
+        string snippetsFile = Path.Combine(folder.Path, TextExpanderSnippetFileNames.Current);
+        File.WriteAllText(snippetsFile, SnippetJson.Of("!test=Test"));
+        TextExpanderSettings saved = EditorSettings.For(snippetsFile);
+        saved.Properties.WordBoundaryKeepsSpace = false;
+        saved.Properties.CaseSensitive = false;
+        string initialJson = saved.ToJsonString();
+        var store = new MockSettingsStore();
+        store.WriteExistingSettings(initialJson);
+        string settingsPath = store.GetSettingsFilePath(TextExpanderSettings.ModuleName);
 
-        using var editor = new TextExpanderViewModel(store, false, key => key);
+        using var editor = new TextExpanderViewModel(store, isElevated, key => key);
 
         TextExpanderSettings actual = store.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName);
-        Assert.IsTrue(actual.Properties.WordBoundaryKeepsSpace);
+        Assert.AreEqual(0, store.PublishCount, "Opening the editor must not rewrite settings.json.");
+        Assert.AreEqual(initialJson, store.FileSystem.File.ReadAllText(settingsPath));
+        Assert.IsFalse(actual.Properties.WordBoundaryKeepsSpace);
         Assert.IsFalse(actual.Properties.CaseSensitive);
         Assert.IsFalse(editor.CaseSensitive);
-        Assert.AreEqual(folder.Path, actual.Properties.SnippetsPath.Value);
+        Assert.AreEqual(snippetsFile, actual.Properties.SnippetsPath.Value);
     }
 }

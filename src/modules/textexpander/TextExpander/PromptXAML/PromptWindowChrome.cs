@@ -22,10 +22,13 @@ internal sealed class PromptWindowChrome
 {
     // Long enough for the window to have gone.
     private const int CollectAfterCloseMs = 1_500;
+    private const string IconFileName = "PowerToys.TextExpander.ico";
 
     // Loaded once for every window. AppWindow.SetIcon(path) loads the icon again for each window and keeps it after the
     // window closes: a USER object and three GDI objects each time.
     private static readonly Lazy<IconId?> WindowIcon = new(LoadWindowIcon);
+    private static readonly object CollectLock = new();
+    private static CancellationTokenSource? _pendingCollect;
 
     private readonly Window _window;
     private readonly IntPtr _target;
@@ -40,7 +43,7 @@ internal sealed class PromptWindowChrome
 
         window.Title = PromptText.Title;
         titleText.Text = PromptText.Title;
-        string icon = Path.Combine(AppContext.BaseDirectory, "app.ico");
+        string icon = Path.Combine(AppContext.BaseDirectory, IconFileName);
         if (File.Exists(icon))
         {
             titleBarIcon.Source = new BitmapImage(new Uri(icon));
@@ -119,7 +122,14 @@ internal sealed class PromptWindowChrome
     public void Close()
     {
         ResetTitleBar();
-        _window.Close();
+        try
+        {
+            _window.Close();
+        }
+        catch (Exception ex) when (ex is COMException or ObjectDisposedException)
+        {
+            // Already gone.
+        }
     }
 
     /// <summary>
@@ -214,19 +224,68 @@ internal sealed class PromptWindowChrome
 
         // The window's native parts go when their managed wrappers are collected, and an engine that allocates so little
         // may not collect for hours. Off the prompt thread, which finalizers may need pumping.
-        _ = Task.Delay(CollectAfterCloseMs).ContinueWith(
-            static _ =>
+        ScheduleCollect();
+    }
+
+    private static void ScheduleCollect()
+    {
+        CancellationTokenSource cts;
+        CancellationToken token;
+        CancellationTokenSource? previous;
+        lock (CollectLock)
+        {
+            previous = _pendingCollect;
+            cts = new CancellationTokenSource();
+            token = cts.Token;
+            _pendingCollect = cts;
+        }
+
+        if (previous is not null)
+        {
+            try
+            {
+                previous.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        _ = RunDelayedCollectAsync(cts, token);
+    }
+
+    private static async Task RunDelayedCollectAsync(CancellationTokenSource cts, CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(CollectAfterCloseMs, token).ConfigureAwait(false);
+            if (!token.IsCancellationRequested)
             {
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
                 GC.Collect();
-            },
-            TaskScheduler.Default);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            lock (CollectLock)
+            {
+                if (ReferenceEquals(_pendingCollect, cts))
+                {
+                    _pendingCollect = null;
+                }
+            }
+
+            cts.Dispose();
+        }
     }
 
     private static IconId? LoadWindowIcon()
     {
-        string icon = Path.Combine(AppContext.BaseDirectory, "app.ico");
+        string icon = Path.Combine(AppContext.BaseDirectory, IconFileName);
         IntPtr handle = File.Exists(icon) ? Native.LoadImageW(IntPtr.Zero, icon, Native.IMAGE_ICON, 0, 0, Native.LR_LOADFROMFILE | Native.LR_DEFAULTSIZE) : IntPtr.Zero;
         return handle == IntPtr.Zero ? null : Win32Interop.GetIconIdFromIcon(handle);
     }

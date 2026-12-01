@@ -106,7 +106,17 @@ public sealed class TextExpanderViewModel : Observable
         get => _settings.Properties.InjectionBackend.Value switch { "clipboard" => 1, "type" => 2, _ => 0 };
         set
         {
+            if (value == InjectionBackendIndex)
+            {
+                return;
+            }
+
             string backend = value switch { 1 => "clipboard", 2 => "type", _ => "auto" };
+            if (string.Equals(_settings.Properties.InjectionBackend.Value, backend, StringComparison.Ordinal))
+            {
+                return;
+            }
+
             UpdateOptions(properties => properties.InjectionBackend.Value = backend);
             OnPropertyChanged(nameof(IsClipboardThresholdEnabled));
         }
@@ -117,25 +127,58 @@ public sealed class TextExpanderViewModel : Observable
     public int ClipboardThresholdChars
     {
         get => _settings.Properties.ClipboardThresholdChars.Value;
-        set => UpdateOptions(properties => properties.ClipboardThresholdChars.Value = Math.Max(1, value));
+        set
+        {
+            int clamped = Math.Max(1, value);
+            if (clamped == ClipboardThresholdChars)
+            {
+                return;
+            }
+
+            UpdateOptions(properties => properties.ClipboardThresholdChars.Value = clamped);
+        }
     }
 
     public bool CaseSensitive
     {
         get => _settings.Properties.CaseSensitive;
-        set => UpdateOptions(properties => properties.CaseSensitive = value);
+        set
+        {
+            if (value == CaseSensitive)
+            {
+                return;
+            }
+
+            UpdateOptions(properties => properties.CaseSensitive = value);
+        }
     }
 
     public bool RequireWordBoundary
     {
         get => _settings.Properties.RequireWordBoundary;
-        set => UpdateOptions(properties => properties.RequireWordBoundary = value);
+        set
+        {
+            if (value == RequireWordBoundary)
+            {
+                return;
+            }
+
+            UpdateOptions(properties => properties.RequireWordBoundary = value);
+        }
     }
 
     public bool TreatRemapsAsTyping
     {
         get => _settings.Properties.TreatRemapsAsTyping;
-        set => UpdateOptions(properties => properties.TreatRemapsAsTyping = value);
+        set
+        {
+            if (value == TreatRemapsAsTyping)
+            {
+                return;
+            }
+
+            UpdateOptions(properties => properties.TreatRemapsAsTyping = value);
+        }
     }
 
     public void LaunchEditor()
