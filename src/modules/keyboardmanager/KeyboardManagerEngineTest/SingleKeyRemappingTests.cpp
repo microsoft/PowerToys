@@ -3477,5 +3477,136 @@ namespace RemappingLogicTests
             Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_LMENU));
             Assert::IsTrue(testState.SequencePresses().Empty());
         }
+
+        // True if the last event of the key in the trace is a key-down: the key was pressed and nothing released it
+        static bool EndsWithKeyDown(const KeyTrace& trace, const DWORD key)
+        {
+            bool down = false;
+            for (const auto& [eventKey, isKeyUp] : trace)
+            {
+                if (eventKey == key)
+                {
+                    down = !isKeyUp;
+                }
+            }
+            return down;
+        }
+
+        // Caps Lock -> Ctrl, saved as the Ctrl code without a side (17), and Caps Lock is held. In the
+        // unit-test input that leaves "Ctrl" down with neither Left Ctrl nor Right Ctrl down. A
+        // sequence target Ctrl (without a side, or Left Ctrl) is down already then: it gets a
+        // key-down only, of the code without a side. A tap would release the Ctrl that Caps Lock
+        // holds, before A and for as long as Caps Lock stays down.
+        void CtrlTargetWhileCtrlWithoutASideIsHeld(const DWORD ctrlTarget, const bool queuedDelivery)
+        {
+            testState.AddSingleKeyRemap(VK_CAPITAL, static_cast<DWORD>(VK_CONTROL));
+            ReloadSequenceRemaps({ { VK_F1, { ctrlTarget, 0x41 } } });
+            mockedInputHandler.SetQueuedDelivery(queuedDelivery);
+
+            SendKey(VK_CAPITAL, false);
+            Assert::AreEqual(true, mockedInputHandler.GetVirtualKeyState(VK_CONTROL));
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_LCONTROL));
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_RCONTROL));
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+
+            SendKey(VK_F1, false);
+            SendKey(VK_F1, true);
+            Assert::IsTrue(DeliveredFrom(first, { VK_CONTROL, VK_LCONTROL, VK_RCONTROL, 0x41 }) == KeyTrace{ { VK_CONTROL, false }, { 0x41, false }, { 0x41, true } }, ToText(DeliveredFrom(first)).c_str());
+            Assert::AreEqual(true, mockedInputHandler.GetVirtualKeyState(VK_CONTROL));
+
+            // The key-up of Caps Lock releases Ctrl
+            SendKey(VK_CAPITAL, true);
+            const std::wstring delivered = ToText(DeliveredFrom(first));
+            for (const DWORD key : { static_cast<DWORD>(VK_CONTROL), static_cast<DWORD>(VK_LCONTROL), static_cast<DWORD>(VK_RCONTROL), static_cast<DWORD>(0x41), static_cast<DWORD>(VK_CAPITAL) })
+            {
+                Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(static_cast<int>(key)), (std::to_wstring(key) + L" is left down: " + delivered).c_str());
+            }
+        }
+
+        TEST_METHOD (SequenceRemap_CtrlWithoutASideHeld_TargetCtrlWithoutASide_IsPressedButNotReleased_QueuedInjection)
+        {
+            CtrlTargetWhileCtrlWithoutASideIsHeld(VK_CONTROL, true);
+        }
+
+        TEST_METHOD (SequenceRemap_CtrlWithoutASideHeld_TargetCtrlWithoutASide_IsPressedButNotReleased_NestedInjection)
+        {
+            CtrlTargetWhileCtrlWithoutASideIsHeld(VK_CONTROL, false);
+        }
+
+        TEST_METHOD (SequenceRemap_CtrlWithoutASideHeld_TargetLeftCtrl_IsPressedButNotReleased_QueuedInjection)
+        {
+            CtrlTargetWhileCtrlWithoutASideIsHeld(VK_LCONTROL, true);
+        }
+
+        TEST_METHOD (SequenceRemap_CtrlWithoutASideHeld_TargetLeftCtrl_IsPressedButNotReleased_NestedInjection)
+        {
+            CtrlTargetWhileCtrlWithoutASideIsHeld(VK_LCONTROL, false);
+        }
+
+        // The same Caps Lock -> Ctrl (17) is held, and Ctrl (either)+A -> Left Shift+B is invoked with
+        // it. A sequence puts that remap back first, and here that presses Ctrl again as the code
+        // without a side. That key-down says nothing about Left Ctrl or Right Ctrl: taking either for
+        // down sent it a key-down without a key-up, which the later key-up of "Ctrl" is not meant to
+        // release. The Ctrl target of the sequence is down as "Ctrl" and gets the key-down of that code.
+        void CtrlTargetAfterCtrlWithoutASideIsPutBack(const DWORD ctrlTarget, const bool queuedDelivery)
+        {
+            testState.AddSingleKeyRemap(VK_CAPITAL, static_cast<DWORD>(VK_CONTROL));
+            Shortcut src;
+            src.SetKey(VK_CONTROL);
+            src.SetKey(0x41);
+            Shortcut dest;
+            dest.SetKey(VK_LSHIFT);
+            dest.SetKey(0x42);
+            testState.AddOSLevelShortcut(src, dest);
+            ReloadSequenceRemaps({ { VK_F1, { ctrlTarget, 0x43 } } });
+            mockedInputHandler.SetQueuedDelivery(queuedDelivery);
+
+            SendKey(VK_CAPITAL, false);
+            SendKey(0x41, false);
+            Assert::IsTrue(testState.osLevelShortcutReMap[src].isShortcutInvoked);
+            Assert::AreEqual(true, mockedInputHandler.GetVirtualKeyState(VK_LSHIFT));
+            SendKey(0x41, true);
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+
+            SendKey(VK_F1, false);
+            SendKey(VK_F1, true);
+            const KeyTrace afterSequence = DeliveredFrom(first);
+            const std::wstring delivered = ToText(afterSequence);
+            Assert::IsFalse(testState.osLevelShortcutReMap[src].isShortcutInvoked, delivered.c_str());
+            Assert::IsTrue(DeliveredFrom(first, { 0x43 }) == KeyTrace{ { 0x43, false }, { 0x43, true } }, delivered.c_str());
+            Assert::IsFalse(EndsWithKeyDown(afterSequence, VK_LCONTROL), (L"Left Ctrl key-down without a key-up: " + delivered).c_str());
+            Assert::IsFalse(EndsWithKeyDown(afterSequence, VK_RCONTROL), (L"Right Ctrl key-down without a key-up: " + delivered).c_str());
+            Assert::AreEqual(true, mockedInputHandler.GetVirtualKeyState(VK_CONTROL), delivered.c_str());
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_LSHIFT), delivered.c_str());
+
+            SendKey(VK_CAPITAL, true);
+            const KeyTrace all = DeliveredFrom(first);
+            Assert::IsFalse(EndsWithKeyDown(all, VK_LCONTROL), ToText(all).c_str());
+            Assert::IsFalse(EndsWithKeyDown(all, VK_RCONTROL), ToText(all).c_str());
+            for (const DWORD key : { static_cast<DWORD>(VK_CONTROL), static_cast<DWORD>(VK_LCONTROL), static_cast<DWORD>(VK_RCONTROL), static_cast<DWORD>(VK_LSHIFT), static_cast<DWORD>(0x41), static_cast<DWORD>(0x42), static_cast<DWORD>(0x43) })
+            {
+                Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(static_cast<int>(key)), (std::to_wstring(key) + L" is left down: " + ToText(all)).c_str());
+            }
+        }
+
+        TEST_METHOD (SequenceRemap_CtrlWithoutASidePutBack_TargetRightCtrl_GetsNoKeyDownWithoutKeyUp_QueuedInjection)
+        {
+            CtrlTargetAfterCtrlWithoutASideIsPutBack(VK_RCONTROL, true);
+        }
+
+        TEST_METHOD (SequenceRemap_CtrlWithoutASidePutBack_TargetRightCtrl_GetsNoKeyDownWithoutKeyUp_NestedInjection)
+        {
+            CtrlTargetAfterCtrlWithoutASideIsPutBack(VK_RCONTROL, false);
+        }
+
+        TEST_METHOD (SequenceRemap_CtrlWithoutASidePutBack_TargetCtrlWithoutASide_GetsNoSidedKeyDownWithoutKeyUp_QueuedInjection)
+        {
+            CtrlTargetAfterCtrlWithoutASideIsPutBack(VK_CONTROL, true);
+        }
+
+        TEST_METHOD (SequenceRemap_CtrlWithoutASidePutBack_TargetCtrlWithoutASide_GetsNoSidedKeyDownWithoutKeyUp_NestedInjection)
+        {
+            CtrlTargetAfterCtrlWithoutASideIsPutBack(VK_CONTROL, false);
+        }
     };
 }

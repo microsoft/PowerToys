@@ -175,9 +175,23 @@ namespace
     // A key sequence sends several changes in one SendInput call (shortcut remaps put back, then the
     // taps), and each change is judged on a key state that must include the ones queued before it:
     // asking the system would give the state from before the whole call. For a key:
-    // - the last queued event of the key decides (an event of the code without a side counts for
-    //   the left and the right key);
+    // - the last queued event of the key decides;
     // - otherwise the current key state.
+    // Ctrl, Shift and Alt have a code without a side next to their left and right keys:
+    // - a queued key-up of the code without a side releases the left and the right key;
+    // - a queued key-down of it says nothing about either of them. It is the state of that code
+    //   alone: taking it for "Right Ctrl is down" would make a sequence send Right Ctrl a key-down
+    //   without a key-up, for a key nobody holds;
+    // - the code without a side is down if its own key-down is the last queued event of the three
+    //   codes. After any later event of one of them it is down if the left or the right key is: a
+    //   key-up of either may have been the release of what that key-down pressed, and a key taken
+    //   for up is tapped and so released early at worst, while one wrongly taken for down could be
+    //   left down. With nothing queued it is the current state of that code.
+    // A key-down of a code without a side is queued when a shortcut remap is put back whose modifier
+    // was held as that code only. That is the state after a remap target saved without a side
+    // (Caps Lock -> Ctrl, saved as 17) as the unit-test input delivers it: "Ctrl" down, neither
+    // side down. On Windows an injected code without a side is expected to arrive as the left key,
+    // and then neither that state nor such a key-down comes up.
     // Nothing else counts as down. In particular not a key whose key-down the "Alone" (dual-key)
     // remap sent earlier in the same hook call: that key-down is ahead in the input queue, but a
     // shortcut remap may take it when it comes through the hook, and then the key never goes down.
@@ -209,13 +223,29 @@ namespace
             const DWORD vk = static_cast<DWORD>(key);
             if (const auto sides = SidesOfModifier(vk))
             {
-                // Without a side: down if either key is. Judged per key once an event of either is queued.
-                if (LastQueuedEvent(vk) || LastQueuedEvent(sides->first) || LastQueuedEvent(sides->second))
+                // Without a side: the last queued event of the code itself or of either key
+                const INPUT* last = nullptr;
+                for (auto queued = queuedEvents.rbegin(); queued != queuedEvents.rend() && !last; ++queued)
                 {
-                    return GetVirtualKeyState(static_cast<int>(sides->first)) || GetVirtualKeyState(static_cast<int>(sides->second));
+                    if (queued->ki.wVk == vk || queued->ki.wVk == sides->first || queued->ki.wVk == sides->second)
+                    {
+                        last = &*queued;
+                    }
                 }
 
-                return ii.GetVirtualKeyState(key);
+                if (!last)
+                {
+                    return ii.GetVirtualKeyState(key);
+                }
+
+                // Its own key-down, with nothing after it that could have released it
+                if (last->ki.wVk == vk && !(last->ki.dwFlags & KEYEVENTF_KEYUP))
+                {
+                    return true;
+                }
+
+                // Otherwise down if either key is, each judged on its own
+                return GetVirtualKeyState(static_cast<int>(sides->first)) || GetVirtualKeyState(static_cast<int>(sides->second));
             }
 
             if (const INPUT* const last = LastQueuedEvent(vk))
@@ -227,13 +257,14 @@ namespace
         }
 
     private:
-        // The last queued event of the key, or of its code without a side
+        // The last queued event that decides the state of a key: an event of the key itself, or,
+        // for the left or right key of a modifier, a key-up of the code without a side
         const INPUT* LastQueuedEvent(const DWORD key) const
         {
             const DWORD withoutSide = ModifierWithoutSide(key);
             for (auto queued = queuedEvents.rbegin(); queued != queuedEvents.rend(); ++queued)
             {
-                if (queued->ki.wVk == key || (withoutSide != 0 && queued->ki.wVk == withoutSide))
+                if (queued->ki.wVk == key || (withoutSide != 0 && queued->ki.wVk == withoutSide && (queued->ki.dwFlags & KEYEVENTF_KEYUP)))
                 {
                     return &*queued;
                 }
@@ -297,11 +328,21 @@ namespace
     // and the key returned is the one that is down: it is the key that gets pressed again, and
     // pressing the other one instead would leave that one down. isKeyDown answers for one virtual
     // key.
-    // Ctrl/Shift/Alt without a side are judged from their left and right keys only. The state of
-    // the code without a side is that of the two keys together, so it adds nothing, and it is not
-    // what the caller needs: the key events the caller is about to send (see KeyStateAfterQueuedEvents) name
-    // the left or the right key, and one that releases Left Shift would not be seen in a question
-    // about "Shift".
+    // Ctrl/Shift/Alt can also be down as the code without a side alone, with neither the left nor
+    // the right key down: the state after a remap target saved without a side (Caps Lock -> Ctrl,
+    // saved as 17) as the unit-test input delivers it. On Windows an injected code without a side
+    // is expected to arrive as the left key, so that the left key is found down and the cases
+    // below for the code without a side are not reached. They are handled all the same:
+    // - a target without a side: the left key, the right key, then the code itself. The code comes
+    //   last, so a key that is down is still the one returned. Asking for the code is safe here:
+    //   isKeyDown is expected to answer it from the two keys once key events of them are queued
+    //   (KeyStateAfterQueuedEvents does), so a queued release of Left Shift is not missed in a
+    //   question about "Shift";
+    // - a left or right target that is not down itself, while the other side is not down either
+    //   and the code without a side is: the modifier is held as that code, and the code is
+    //   returned. The caller then sends the key-down of the code only, and no key-up that would
+    //   release the held modifier. (With the other side down, the code is down because of that
+    //   key, and the target is simply not down.)
     template<typename IsKeyDown>
     std::optional<DWORD> HeldKeyOfSequenceTarget(const DWORD targetKey, const IsKeyDown& isKeyDown)
     {
@@ -321,14 +362,32 @@ namespace
         case CommonSharedConstants::VK_WIN_BOTH:
             return firstKeyDown({ VK_LWIN, VK_RWIN });
         case VK_CONTROL:
-            return firstKeyDown({ VK_LCONTROL, VK_RCONTROL });
+            return firstKeyDown({ VK_LCONTROL, VK_RCONTROL, VK_CONTROL });
         case VK_SHIFT:
-            return firstKeyDown({ VK_LSHIFT, VK_RSHIFT });
+            return firstKeyDown({ VK_LSHIFT, VK_RSHIFT, VK_SHIFT });
         case VK_MENU:
-            return firstKeyDown({ VK_LMENU, VK_RMENU });
+            return firstKeyDown({ VK_LMENU, VK_RMENU, VK_MENU });
         default:
-            return firstKeyDown({ targetKey });
+            break;
         }
+
+        if (isKeyDown(targetKey))
+        {
+            return targetKey;
+        }
+
+        // A left or right modifier key that is held as the code without a side only
+        const DWORD withoutSide = ModifierWithoutSide(targetKey);
+        if (const auto sides = SidesOfModifier(withoutSide))
+        {
+            const DWORD otherSide = sides->first == targetKey ? sides->second : sides->first;
+            if (!isKeyDown(otherSide) && isKeyDown(withoutSide))
+            {
+                return withoutSide;
+            }
+        }
+
+        return std::nullopt;
     }
 
     void UpdateNumpadWithShift(LowlevelKeyboardEvent* data, State& state)
@@ -841,6 +900,9 @@ namespace KeyboardEventHandlers
 
                 if (const std::optional<DWORD> heldKey = HeldKeyOfSequenceTarget(targetKey, isKeyDown))
                 {
+                    // The key that is down, which can be another code than the target: the left or
+                    // right key of a target that stands for both, or the Ctrl/Shift/Alt code without
+                    // a side when the modifier is held as that code only.
                     Helpers::SetKeyEvent(keyEventList, INPUT_KEYBOARD, static_cast<WORD>(*heldKey), 0, KeyboardManagerConstants::KEYBOARDMANAGER_SEQUENCE_FLAG);
                     continue;
                 }
