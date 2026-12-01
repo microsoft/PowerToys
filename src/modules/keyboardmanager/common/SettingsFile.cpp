@@ -143,7 +143,23 @@ namespace KeyboardManagerSettingsFile
             profiles.emplace_back(KeyboardManagerConstants::DefaultConfiguration);
         }
 
-        profiles.insert(profiles.end(), listed.begin(), listed.end());
+        // The same profile can be listed twice in different case (a restored settings backup is merged
+        // in by exact spelling). Keep the first spelling, as the editor's list does: with both kept, the
+        // step after the second one is looked up at the first one, and the entries after the second
+        // are never reached.
+        for (const auto& profile : listed)
+        {
+            bool seen = false;
+            for (const auto& kept : profiles)
+            {
+                seen = seen || IsSameProfile(kept, profile);
+            }
+
+            if (!seen)
+            {
+                profiles.push_back(profile);
+            }
+        }
 
         const size_t count = profiles.size();
         size_t start = 0; // the entry after `current`; the first entry when `current` is not listed

@@ -180,6 +180,28 @@ namespace RemappingLogicTests
             Assert::IsTrue(KeyboardManagerSettingsFile::NextProfileInCycle({ L"Default", L"default" }, L"default", all).empty());
         }
 
+        // A restored settings backup can leave the same profile in the list twice in different case
+        // (the editor shows it once). The cycle must still reach every profile: with the duplicate
+        // kept, the step after "work" is looked up at the first "Work", and "Travel" is never reached.
+        TEST_METHOD (NextProfileInCycle_SameProfileListedTwiceInDifferentCase_FullCycleVisitsEveryProfile)
+        {
+            const std::vector<std::wstring> profiles{ L"default", L"Work", L"Home", L"work", L"Travel" };
+            const auto all = [](const std::wstring&) { return true; };
+
+            std::vector<std::wstring> visited;
+            std::wstring current = L"default";
+            for (int step = 0; step < 4; ++step)
+            {
+                current = KeyboardManagerSettingsFile::NextProfileInCycle(profiles, current, all);
+                visited.push_back(current);
+            }
+
+            Assert::IsTrue(visited == std::vector<std::wstring>{ L"Work", L"Home", L"Travel", L"default" });
+
+            // Also when the active profile is stored in the second spelling.
+            Assert::AreEqual(std::wstring(L"Home"), KeyboardManagerSettingsFile::NextProfileInCycle(profiles, L"work", all));
+        }
+
         // "default" is in the editor's picker also when the list does not name it, so the cycle
         // can go back to it: a list of only named profiles must not be a one-way street.
         TEST_METHOD (NextProfileInCycle_IncludesDefault_WhenTheListDoesNotNameIt)
