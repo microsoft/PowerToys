@@ -895,6 +895,39 @@ public class HostCliTests
         StringAssert.Contains(stdout, "files->none");
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ValidateAccess_Command_Rejects_Protected_Write_Grants_Without_Saving(bool conflict)
+    {
+        var previousStore = SettingsStore.Current;
+        var previousInput = Console.In;
+        try
+        {
+            SettingsStore.Current = new FileSettingsStore(Path.Combine(_root, "settings"));
+            var scripts = Path.Combine(_root, "scripts");
+            var data = Path.Combine(_root, "data");
+            Directory.CreateDirectory(scripts);
+            Directory.CreateDirectory(data);
+            var configuration = JsonSerializer.Serialize(new { scriptsRoot = scripts });
+            SettingsStore.Current.WriteBlob(PowerScriptsPaths.ConfigFileName, configuration);
+            Console.SetIn(new StringReader(JsonSerializer.Serialize(new
+            {
+                filesystem = new { readWritePaths = new[] { conflict ? scripts : data } },
+            })));
+
+            var (exit, _) = RunHostInProcess("validate-access");
+
+            Assert.AreEqual(conflict ? 2 : 0, exit);
+            Assert.AreEqual(configuration, SettingsStore.Current.ReadBlob(PowerScriptsPaths.ConfigFileName));
+        }
+        finally
+        {
+            Console.SetIn(previousInput);
+            SettingsStore.Current = previousStore;
+        }
+    }
+
     // ---- helpers ----
     private void Write(string name, string body) => File.WriteAllText(Path.Combine(_root, name), body);
 

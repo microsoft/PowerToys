@@ -186,62 +186,68 @@ public sealed class PythonRuntime
         PythonTransformInput input,
         MxcSettings settings)
     {
-        Dictionary<string, string>? wslParameters;
+        string? workspace = null;
+        PythonTransformResult result;
         try
         {
-            wslParameters = TranslateWslFileParameters(manifest, input.Params);
+            _ = ToWslPath(scriptPath);
+            var wslParameters = TranslateWslFileParameters(manifest, input.Params);
+            var wslInput = new PythonTransformInput
+            {
+                Text = input.Text,
+                Image = input.Image,
+                Audio = input.Audio,
+                FilePaths = input.FilePaths?.Select(p => ToWslPath(p)!).ToList(),
+                Params = wslParameters,
+            };
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = "wsl.exe",
+                UseShellExecute = false,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+                StandardInputEncoding = Utf8NoBom,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+            };
+
+            if (!string.IsNullOrWhiteSpace(_settings.Wsl.Distribution))
+            {
+                psi.ArgumentList.Add("-d");
+                psi.ArgumentList.Add(_settings.Wsl.Distribution);
+            }
+
+            psi.ArgumentList.Add("--exec");
+            psi.ArgumentList.Add("bash");
+            psi.ArgumentList.Add("-l");
+            psi.ArgumentList.Add("-c");
+            var payload = wslInput.CreateRequest(manifest, validate: false).ToJsonString();
+            workspace = manifest.OutputFormat == PowerScriptDataFormat.Files
+                ? MxcProcessRunner.CreateRunDirectory() : null;
+            var parameterPaths = (wslParameters ?? new()).Where(pair =>
+                manifest.Parameters.Any(parameter => parameter.IsFile && parameter.Name.Equals(pair.Key, StringComparison.OrdinalIgnoreCase)) &&
+                !string.IsNullOrWhiteSpace(pair.Value)).Select(pair => pair.Value);
+            psi.ArgumentList.Add(BuildWslCommand(
+                scriptPath,
+                (wslInput.FilePaths ?? Enumerable.Empty<string>()).Concat(parameterPaths),
+                workspace));
+
+            result = RunProcess(
+                psi,
+                manifest,
+                input,
+                payload,
+                settings,
+                translateResultPaths: true);
         }
-        catch (NotSupportedException ex)
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException)
         {
-            return new PythonTransformResult { ExitCode = 2, StdErr = ex.Message };
+            result = new PythonTransformResult { ExitCode = 2, StdErr = ex.Message };
         }
 
-        // Validate Windows paths before translating the separate Linux payload.
-        var wslInput = new PythonTransformInput
-        {
-            Text = input.Text,
-            Image = input.Image,
-            Audio = input.Audio,
-            FilePaths = input.FilePaths?.Select(p => ToWslPath(p)!).ToList(),
-            Params = wslParameters,
-        };
-
-        var psi = new ProcessStartInfo
-        {
-            FileName = "wsl.exe",
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-            StandardInputEncoding = Utf8NoBom,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-        };
-
-        if (!string.IsNullOrWhiteSpace(_settings.Wsl.Distribution))
-        {
-            psi.ArgumentList.Add("-d");
-            psi.ArgumentList.Add(_settings.Wsl.Distribution);
-        }
-
-        psi.ArgumentList.Add("--");
-        psi.ArgumentList.Add("bash");
-        psi.ArgumentList.Add("-l");
-        psi.ArgumentList.Add("-c");
-        var payload = wslInput.CreateRequest(manifest, validate: false).ToJsonString();
-        var workspace = manifest.OutputFormat == PowerScriptDataFormat.Files
-            ? MxcProcessRunner.CreateRunDirectory() : null;
-        var environment = workspace is null ? string.Empty : $"TMPDIR={ShellQuote(ToWslPath(workspace)!)} ";
-        psi.ArgumentList.Add($"{environment}python3 -X utf8 {ShellQuote(ToWslPath(scriptPath)!)}");
-
-        var result = RunProcess(
-            psi,
-            manifest,
-            input,
-            payload,
-            settings,
-            translateResultPaths: true);
         if (workspace is not null && (!result.Succeeded || result.FilePaths is not { Count: > 0 }))
         {
             try
@@ -255,6 +261,43 @@ public sealed class PythonRuntime
         }
 
         return result;
+    }
+
+    internal static string BuildWslCommand(string scriptPath, IEnumerable<string> translatedInputPaths, string? workspace)
+    {
+        var entry = ToWslPath(scriptPath)!;
+        var temporaryDirectory = ToWslPath(workspace);
+        var command = new StringBuilder(
+            "command -v python3 >/dev/null 2>&1 || { printf '%s\\n' 'PowerScripts requires python3 in the selected WSL distribution.' >&2; exit 2; }; " +
+            "command -v wslpath >/dev/null 2>&1 || { printf '%s\\n' 'PowerScripts requires wslpath in the selected WSL distribution.' >&2; exit 2; }; ");
+        var paths = translatedInputPaths.Append(entry);
+        if (temporaryDirectory is not null)
+        {
+            paths = paths.Append(temporaryDirectory);
+        }
+
+        // Check each required drive once without growing the command with every selected file.
+        foreach (var drive in paths.Select(path => path[5]).Distinct())
+        {
+            var mount = $"/mnt/{drive}";
+            var mountCheck =
+                $"actual=$(wslpath -a -u {ShellQuote($"{char.ToUpperInvariant(drive)}:/")}) && " +
+                $"{{ [ \"$actual\" = {ShellQuote(mount)} ] || [ \"$actual\" = {ShellQuote(mount + "/")} ]; }} && " +
+                $"[ -d {ShellQuote(mount)} ] || {{ printf '%s\\n' {ShellQuote($"PowerScripts requires the Windows drive mounted at {mount} in the selected WSL distribution. Custom automount roots and unmounted drives are not supported.")} >&2; exit 2; }}; ";
+            command.Append(mountCheck);
+        }
+
+        command.Append(CultureInfo.InvariantCulture, $"[ -r {ShellQuote(entry)} ] || {{ printf '%s\\n' 'PowerScripts cannot read the Windows script from the selected WSL distribution.' >&2; exit 2; }}; ");
+        if (temporaryDirectory is not null)
+        {
+            var workspaceCheck =
+                $"[ -w {ShellQuote(temporaryDirectory)} ] || {{ printf '%s\\n' 'PowerScripts cannot write the Windows-backed WSL output workspace.' >&2; exit 2; }}; " +
+                $"export TMPDIR={ShellQuote(temporaryDirectory)}; ";
+            command.Append(workspaceCheck);
+        }
+
+        command.Append(CultureInfo.InvariantCulture, $"exec python3 -X utf8 {ShellQuote(entry)}");
+        return command.ToString();
     }
 
     private PythonTransformResult RunProcess(
@@ -324,7 +367,7 @@ public sealed class PythonRuntime
                 result = ScriptIo.Resolve(manifest).Output switch
                 {
                     PowerScriptDataFormat.None => new PythonTransformResult(),
-                    PowerScriptDataFormat.Text => new PythonTransformResult { Text = stdout },
+                    PowerScriptDataFormat.Text when context.HostAction is null => new PythonTransformResult { Text = stdout },
                     _ => PythonTransformResult.Parse(
                         stdout,
                         ScriptIo.Resolve(manifest).Output,
@@ -435,7 +478,7 @@ public sealed class PythonRuntime
             }
 
             var fullPath = Path.GetFullPath(value);
-            if (fullPath.Length < 3 || !char.IsAsciiLetter(fullPath[0]) || fullPath[1] != ':')
+            if (!IsLocalDrivePath(fullPath))
             {
                 throw new NotSupportedException(
                     $"WSL file parameter '{parameter.Name}' requires a local drive path; UNC and device paths are not supported.");
@@ -450,19 +493,20 @@ public sealed class PythonRuntime
     /// <summary>Converts a Windows path (e.g. <c>C:\a\b</c>) to a WSL path (<c>/mnt/c/a/b</c>).</summary>
     internal static string? ToWslPath(string? windowsPath)
     {
-        if (string.IsNullOrEmpty(windowsPath))
+        if (windowsPath is null)
         {
             return windowsPath;
         }
 
-        if (windowsPath.Length >= 2 && windowsPath[1] == ':')
+        if (!IsLocalDrivePath(windowsPath))
         {
-            var drive = char.ToLowerInvariant(windowsPath[0]);
-            var rest = windowsPath[2..].Replace('\\', '/');
-            return $"/mnt/{drive}{rest}";
+            throw new NotSupportedException("WSL scripts and input files require absolute local Windows drive paths; UNC and device paths are not supported.");
         }
 
-        return windowsPath.Replace('\\', '/');
+        var fullPath = Path.GetFullPath(windowsPath);
+        var drive = char.ToLowerInvariant(fullPath[0]);
+        var rest = fullPath[2..].Replace('\\', '/');
+        return $"/mnt/{drive}{rest}";
     }
 
     /// <summary>Converts a WSL path (<c>/mnt/c/a/b</c>) back to a Windows path (<c>C:\a\b</c>).</summary>
@@ -473,15 +517,20 @@ public sealed class PythonRuntime
             return wslPath;
         }
 
-        if (wslPath.StartsWith("/mnt/", StringComparison.Ordinal) && wslPath.Length >= 6)
+        if (wslPath.StartsWith("/mnt/", StringComparison.Ordinal) && wslPath.Length >= 7 &&
+            char.IsAsciiLetter(wslPath[5]) && wslPath[6] == '/')
         {
             var drive = char.ToUpperInvariant(wslPath[5]);
-            var rest = wslPath.Length > 6 ? wslPath[6..].Replace('/', '\\') : string.Empty;
+            var rest = wslPath[6..].Replace('/', '\\');
             return $"{drive}:{rest}";
         }
 
-        return wslPath;
+        throw new InvalidDataException("WSL file outputs must use Windows-mounted drive paths (/mnt/<drive>/...). Use tempfile with the supplied TMPDIR, not a Linux-only path.");
     }
+
+    private static bool IsLocalDrivePath(string path) =>
+        path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' &&
+        path[2] is '\\' or '/' && !path.AsSpan(2).Contains(':');
 
     private static string ShellQuote(string value) => "'" + value.Replace("'", "'\\''") + "'";
 }

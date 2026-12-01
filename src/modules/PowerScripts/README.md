@@ -416,6 +416,9 @@ Unaccepted grants are removed without discarding blocklists.
   PowerToys CLI files remain hardcoded read-only whenever MXC is enabled, even
   with filesystem protection off. A writable parent does not remove these
   narrower protections; writable rules inside protected paths are refused.
+  Save rejects conflicts with known script/settings/Host paths and write-blocked
+  scopes. Execution checks again with the selected interpreter, CLI, input files
+  and temporary workspace, which are not all known when saving global rules.
 - Network protection blocks outgoing connections, or explicitly permits default
   internet egress when switched off; inbound and host-loopback access remain blocked.
   Selective endpoint filtering is not offered because the bundled backend cannot
@@ -535,11 +538,38 @@ Older `managedLinux` mode values load as `wsl` and save in that canonical form.
 Explicit `wsl.exe` recipes cannot run inside Windows process containers and are
 refused whenever MXC is enabled, including the machine-derived default.
 
-For user-distribution execution with MXC off,
-Windows input/file-parameter paths are translated in a separate Linux payload;
-returned mounted-drive paths are translated back before output validation.
-For file-output scripts, the Host supplies a Windows-backed `TMPDIR`, so Python
-temporary files remain accessible to Windows consumers after WSL execution.
+For user-distribution execution with MXC off, there is still **one Windows-backed
+script catalogue**, not a separate Linux scripts folder. For example,
+`C:\Scripts\Example\script.py` runs as `/mnt/c/Scripts/Example/script.py` using
+`python3` from the selected distribution (or WSL's default distribution when
+none is selected). The distribution must provide `bash`, `python3`, `wslpath`,
+and the script's dependencies. A separate virtual environment/interpreter is not
+selected automatically.
+
+Scripts, primary input files, and file parameters must use absolute local Windows
+drive paths. Linux-native catalogues such as `/home/...`, UNC paths (including
+`\\wsl.localhost\...`), and device paths are not supported. Required drives must
+be mounted at the standard `/mnt/<drive>` locations; the Host checks that layout
+before executing the script and refuses custom automount roots or missing mounts
+without changing the distro or switching execution environments.
+
+Windows input/file-parameter paths are translated in a separate JSON stdin payload;
+ordinary string parameters are unchanged. Returned mounted-drive paths are
+translated back before output validation. Linux-only or relative file-output
+paths are refused. For file-output scripts, the Host supplies a Windows-backed
+`TMPDIR`; use `tempfile` so results remain accessible to Windows consumers.
+Diagnostics belong on stderr; login-shell startup files must not print to stdout.
+
+This mode uses the distro user's normal permissions, not MXC filesystem/network
+containment; normal script trust still applies. Windows drive mounts can be slower
+for many small files, and Windows/Linux case, permissions, symlink, and file-locking
+semantics differ. Keep large disposable working data in Linux storage if needed,
+but copy returned files into the supplied `TMPDIR`. Do not modify the script
+package or selected originals.
+
+Opt-in user-distribution integration tests use temporary fixtures and do not edit
+PowerToys or distro settings. Set `POWERSCRIPTS_TEST_WSL_DISTRO` to an installed
+distribution name, then run `WslRuntimeTests` with the existing Core test runner.
 
 Managed Linux uses a user-provided container image and MXC WSLC, not the user's
 distribution. Enter **Linux container image** in Settings, persisted as

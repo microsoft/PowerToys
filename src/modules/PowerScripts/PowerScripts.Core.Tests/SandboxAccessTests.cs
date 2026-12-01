@@ -101,6 +101,44 @@ public class SandboxAccessTests
     }
 
     [TestMethod]
+    [DataRow("write-protected")]
+    [DataRow("read-protected")]
+    [DataRow("write-blocked")]
+    public void Save_Rejects_Known_Filesystem_Conflicts(string conflict)
+    {
+        var access = new SandboxAccessSettings();
+        var scripts = Path.Combine(_root, "scripts");
+        switch (conflict)
+        {
+            case "write-protected":
+                access.Filesystem.ReadWritePaths.Add(scripts);
+                break;
+            case "read-protected":
+                access.Filesystem.BlockedPaths.Add(_root);
+                break;
+            case "write-blocked":
+                access.Filesystem.ReadWritePaths.Add(Path.Combine(_root, "data"));
+                access.Filesystem.WriteBlockedPaths.Add(_root);
+                break;
+        }
+
+        Assert.ThrowsException<InvalidDataException>(() => MxcProcessRunner.ValidateAccessSettings(access, scripts));
+    }
+
+    [TestMethod]
+    public void Save_Allows_Writable_Parents_With_Narrower_Protected_Or_Blocked_Children()
+    {
+        var access = new SandboxAccessSettings();
+        access.Filesystem.ReadWritePaths.Add(_root);
+        access.Filesystem.WriteBlockedPaths.Add(Path.Combine(_root, "data"));
+
+        MxcProcessRunner.ValidateAccessSettings(access, Path.Combine(_root, "scripts"));
+        using var config = Configuration(access);
+        Assert.IsTrue(config.RootElement.GetProperty("filesystem").GetProperty("readonlyPaths").EnumerateArray()
+            .Any(path => path.GetString() == Path.Combine(_root, "data")));
+    }
+
+    [TestMethod]
     [DataRow(@"..\data")]
     [DataRow(@"\\server\share")]
     [DataRow(@"C:\data\file.txt:stream")]
@@ -185,6 +223,45 @@ public class SandboxAccessTests
         var wrongAction = HostActionInvocation.Create(Manifest())!;
         Assert.ThrowsException<InvalidDataException>(() => wrongAction.ValidateRequest(
             JsonSerializer.Serialize(new { protocolVersion = 1, token = wrongAction.Token, action = "show-dialog", data = new { title = "Done", message = "Test" } })));
+    }
+
+    [TestMethod]
+    [DataRow("Registry value\n\"quoted\"")]
+    [DataRow("{\"text\":\"literal JSON\"}")]
+    [DataRow("")]
+    public void Python_Host_Action_Text_Is_Unwrapped_Exactly_Once(string text)
+    {
+        var manifest = Manifest();
+        manifest.Runtime = ScriptRuntime.Python;
+        manifest.OutputFormat = PowerScriptDataFormat.Text;
+        manifest.OutputSchema = new() { Type = "object" };
+        var result = new PythonRuntime(new PythonSettings()).RunAndParse(
+            manifest,
+            new PythonTransformInput(),
+            (context, _) =>
+            {
+            Assert.IsNotNull(context.HostAction);
+            return new ProcessRunResult(0, JsonSerializer.Serialize(new { text }), "diagnostic");
+            },
+            translateResultPaths: false);
+
+        Assert.AreEqual(0, result.ExitCode, result.StdErr);
+        Assert.AreEqual(text, result.Text);
+        Assert.AreEqual("diagnostic", result.StdErr);
+    }
+
+    [TestMethod]
+    public void Ordinary_Python_Text_Is_Not_Treated_As_A_Host_Action_Envelope()
+    {
+        const string text = "{\"text\":\"literal JSON\"}";
+        var result = new PythonRuntime(new PythonSettings()).RunAndParse(
+            new PowerScriptManifest { OutputFormat = PowerScriptDataFormat.Text, OutputSchema = new() { Type = "object" } },
+            new PythonTransformInput(),
+            (_, _) => new ProcessRunResult(0, text, string.Empty),
+            translateResultPaths: false);
+
+        Assert.AreEqual(0, result.ExitCode, result.StdErr);
+        Assert.AreEqual(text, result.Text);
     }
 
     [TestMethod]

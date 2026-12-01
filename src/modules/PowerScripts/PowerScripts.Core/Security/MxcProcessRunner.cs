@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PowerScripts.Client;
 using PowerScripts.Core.Cli;
 using PowerScripts.Core.Execution;
 using PowerScripts.Core.Storage;
@@ -414,20 +415,40 @@ public static class MxcProcessRunner
         return paths.ToList();
     }
 
+    /// <summary>Checks global rules against known protected paths before saving; invocation-specific paths are checked again at execution.</summary>
+    public static void ValidateAccessSettings(SandboxAccessSettings access, string scriptsRoot)
+    {
+        SandboxAccessPolicy.Validate(access);
+        ValidateFilesystemScopes(
+            new ProcessStartInfo(),
+            string.Empty,
+            new ProcessExecutionContext { ScriptsRoot = scriptsRoot },
+            access,
+            workspace: null);
+    }
+
     private static void ValidateFilesystemScopes(
         ProcessStartInfo target,
         string resolvedTargetPath,
         ProcessExecutionContext context,
         MxcEffectivePolicy policy,
-        string workspace)
+        string workspace) =>
+        ValidateFilesystemScopes(target, resolvedTargetPath, context, policy.Access, workspace);
+
+    private static void ValidateFilesystemScopes(
+        ProcessStartInfo target,
+        string resolvedTargetPath,
+        ProcessExecutionContext context,
+        SandboxAccessSettings access,
+        string? workspace)
     {
-        var filesystem = policy.Access.Filesystem;
+        var filesystem = access.Filesystem;
         foreach (var path in filesystem.ReadOnlyPaths.Concat(filesystem.ReadWritePaths).Concat(filesystem.BlockedPaths).Concat(filesystem.WriteBlockedPaths))
         {
             SandboxAccessPolicy.RequireExistingPath(path);
         }
 
-        var protectedPaths = BuildRequiredReadOnlyPaths(target, resolvedTargetPath, context, policy.Access.Desktop.AllowedApplications);
+        var protectedPaths = BuildRequiredReadOnlyPaths(target, resolvedTargetPath, context, access.Desktop.AllowedApplications);
         foreach (var writable in filesystem.ReadWritePaths)
         {
             if (protectedPaths.Any(path => SandboxAccessPolicy.IsSameOrChild(writable, path)) ||
@@ -437,7 +458,7 @@ public static class MxcProcessRunner
             }
         }
 
-        var required = protectedPaths.Append(workspace);
+        var required = workspace is null ? protectedPaths : protectedPaths.Append(workspace);
         foreach (var blocked in filesystem.BlockedPaths)
         {
             if (required.Any(path => SandboxAccessPolicy.IsSameOrChild(path, blocked) || SandboxAccessPolicy.IsSameOrChild(blocked, path)) ||
@@ -447,7 +468,7 @@ public static class MxcProcessRunner
             }
         }
 
-        if (SandboxAccessPolicy.MatchesPath(workspace, filesystem.WriteBlockedPaths))
+        if (workspace is not null && SandboxAccessPolicy.MatchesPath(workspace, filesystem.WriteBlockedPaths))
         {
             throw new InvalidDataException("The per-run workspace cannot be write-blocked.");
         }

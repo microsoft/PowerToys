@@ -73,7 +73,7 @@ internal static class Program
                 var access = JsonSerializer.Deserialize<PowerScripts.Client.SandboxAccessSettings>(
                     new string(input, 0, length), ToolDescriptorParser.JsonOptions)?.Clone()
                     ?? throw new InvalidDataException("Advanced access settings must be an object.");
-                SandboxAccessPolicy.Validate(access);
+                MxcProcessRunner.ValidateAccessSettings(access, PowerScriptsPaths.ResolveScriptsRoot());
                 foreach (var path in access.Filesystem.ReadOnlyPaths.Concat(access.Filesystem.ReadWritePaths)
                     .Concat(access.Filesystem.BlockedPaths).Concat(access.Filesystem.WriteBlockedPaths)
                     .Concat(access.Desktop.AllowedApplications).Concat(access.Desktop.AllowedFilePaths))
