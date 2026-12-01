@@ -236,13 +236,18 @@ bool RemoveKeyboardManagerProfileContent(const path& profilePath)
 }
 
 // The report holds copies, which keep the attributes of the user's files: a profile the user made read-only would
-// otherwise be neither rewritten nor replaced. Only the copy is changed.
-void ClearReadOnlyAttribute(const path& filePath)
+// otherwise be neither rewritten nor replaced, and a hidden or system one could not be rewritten in place either
+// (creating a file over an existing one fails unless the same two attributes are asked for), so it would be
+// deleted where it only had to be cleaned. Only the copy is changed.
+void ClearAttributesThatBlockRewrite(const path& filePath)
 {
+    constexpr DWORD blocking = FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
     const DWORD attributes = GetFileAttributesW(filePath.c_str());
-    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) != 0)
+    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & blocking) != 0)
     {
-        SetFileAttributesW(filePath.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY);
+        // A file with no attribute left is set to "normal": 0 is not a valid value on its own
+        const DWORD remaining = attributes & ~blocking;
+        SetFileAttributesW(filePath.c_str(), remaining != 0 ? remaining : FILE_ATTRIBUTE_NORMAL);
     }
 }
 
@@ -326,7 +331,7 @@ bool HideKeyboardManagerFiles(const path& dir, const path& folder)
     bool allHidden = true;
     for (const auto& profile : profiles)
     {
-        ClearReadOnlyAttribute(profile);
+        ClearAttributesThatBlockRewrite(profile);
         bool hidden = false;
         try
         {
@@ -345,7 +350,7 @@ bool HideKeyboardManagerFiles(const path& dir, const path& folder)
 
     for (const auto& otherFile : otherFiles)
     {
-        ClearReadOnlyAttribute(otherFile);
+        ClearAttributesThatBlockRewrite(otherFile);
         if (!DeleteFolder(otherFile.wstring()))
         {
             allHidden = false;

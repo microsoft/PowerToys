@@ -201,5 +201,42 @@ namespace BugReportToolUnitTests
             Assert::IsTrue(Contains(note, "bugReportToolNote"));
             Assert::IsFalse(Contains(note, "83;69;67;82;69;84"));
         }
+
+        // The report's copy of a profile keeps the attributes of the user's file. A hidden or system file cannot
+        // be rewritten in place as it is (and a read-only one neither): the copy must still come out cleaned,
+        // not replaced by a note or taken out of the report.
+        void ProfileWithAttributes_IsCleanedNotRemoved(const DWORD attributes)
+        {
+            const fs::path settings = MakeSettingsFolderWithUpdaterCopy();
+            const fs::path source = settings / L"Keyboard Manager" / L"default.json";
+            Assert::IsTrue(SetFileAttributesW(source.c_str(), attributes) != FALSE);
+            const fs::path report = CopyForReport(settings);
+
+            // Back to an ordinary file, so that the work folder can be deleted whatever happens below
+            SetFileAttributesW(source.c_str(), FILE_ATTRIBUTE_NORMAL);
+
+            const fs::path copy = report / L"Keyboard Manager" / L"default.json";
+            Assert::AreEqual(attributes, GetFileAttributesW(copy.c_str()) & attributes, L"the copy keeps the attributes");
+
+            Assert::IsTrue(HideUserPrivateInfo(report));
+
+            Assert::IsTrue(fs::exists(copy), L"the profile was taken out of the report");
+            AssertProfileCleaned(ReadFile(copy));
+        }
+
+        TEST_METHOD (HiddenProfile_IsCleanedNotRemoved)
+        {
+            ProfileWithAttributes_IsCleanedNotRemoved(FILE_ATTRIBUTE_HIDDEN);
+        }
+
+        TEST_METHOD (SystemProfile_IsCleanedNotRemoved)
+        {
+            ProfileWithAttributes_IsCleanedNotRemoved(FILE_ATTRIBUTE_SYSTEM);
+        }
+
+        TEST_METHOD (HiddenReadOnlyProfile_IsCleanedNotRemoved)
+        {
+            ProfileWithAttributes_IsCleanedNotRemoved(FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_READONLY);
+        }
     };
 }
