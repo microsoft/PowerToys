@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 namespace KeyboardManagerEditorUI.Interop
 {
     /// <summary>
-    /// Describes Raw Input keyboard devices (name + product string) for the Auto-switch dialog.
+    /// Describes Raw Input keyboard devices (device path + product string) for the Auto-switch dialog.
     /// Mirrors the engine's identity model: device paths are normalized to the stable prefix (up to
     /// the 2nd '#'), so an entry matches what the engine writes into the device→profile map.
     /// </summary>
@@ -77,7 +77,7 @@ namespace KeyboardManagerEditorUI.Interop
             return new DetectedKeyboard
             {
                 DevicePath = NormalizeDevicePath(fullPath),
-                DisplayName = BuildDisplayName(fullPath),
+                ProductName = GetProductString(fullPath),
             };
         }
 
@@ -105,25 +105,6 @@ namespace KeyboardManagerEditorUI.Interop
             }
         }
 
-        private static string BuildDisplayName(string fullPath)
-        {
-            string product = GetProductString(fullPath);
-            if (!string.IsNullOrEmpty(product))
-            {
-                return product;
-            }
-
-            string vid = ExtractToken(fullPath, "VID");
-            string pid = ExtractToken(fullPath, "PID");
-            if (!string.IsNullOrEmpty(vid))
-            {
-                return $"Keyboard (VID {vid}/PID {pid})";
-            }
-
-            // No friendly identity (e.g. virtualized provider): show the stable device token.
-            return ShortenPath(NormalizeDevicePath(fullPath));
-        }
-
         private static string GetProductString(string devicePath)
         {
             IntPtr handle = CreateFileW(devicePath, 0, FileShareRead | FileShareWrite, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
@@ -148,46 +129,6 @@ namespace KeyboardManagerEditorUI.Interop
                 Marshal.FreeHGlobal(buffer);
                 CloseHandle(handle);
             }
-        }
-
-        private static string ExtractToken(string path, string key)
-        {
-            string upper = path.ToUpperInvariant();
-            foreach (char sep in new[] { '_', '&' })
-            {
-                int pos = upper.IndexOf(key + sep, StringComparison.Ordinal);
-                if (pos < 0)
-                {
-                    continue;
-                }
-
-                pos += key.Length + 1;
-                int start = pos;
-                while (pos < upper.Length && Uri.IsHexDigit(upper[pos]))
-                {
-                    pos++;
-                }
-
-                string hex = upper.Substring(start, pos - start);
-                if (hex.Length == 0)
-                {
-                    continue;
-                }
-
-                // Bluetooth encodes VID as "0002<realVid>"; keep the last 4 hex digits.
-                return hex.Length == 8 ? hex.Substring(4) : hex;
-            }
-
-            return string.Empty;
-        }
-
-        private static string ShortenPath(string path)
-        {
-            int hash = path.IndexOf('#', StringComparison.Ordinal);
-            string tail = hash >= 0 && hash + 1 < path.Length ? path[(hash + 1)..] : path;
-            return tail.Length > 40
-                ? string.Concat("Keyboard (", tail.AsSpan(0, 40), "…)")
-                : "Keyboard (" + tail + ")";
         }
     }
 }

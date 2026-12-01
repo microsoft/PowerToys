@@ -10,7 +10,11 @@ namespace KeyboardManagerEditorUI.Interop
         /// <summary>Normalized RIDI_DEVICENAME (stable prefix); the key matched by the engine.</summary>
         public string DevicePath { get; init; } = string.Empty;
 
-        /// <summary>Human-readable name (HID product string, else VID/PID, else a short path).</summary>
-        public string DisplayName { get; init; } = string.Empty;
+        /// <summary>
+        /// The keyboard's HID product string, or empty when it has none (most Bluetooth and many
+        /// built-in keyboards). The dialog then shows a label built from the device path, see
+        /// KeyboardDisplayName.
+        /// </summary>
+        public string ProductName { get; init; } = string.Empty;
     }
 }

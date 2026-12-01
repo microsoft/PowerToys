@@ -26,6 +26,12 @@ namespace KeyboardManagerEditorUI.Helpers
             }
         }
 
+        /// <summary>
+        /// The name saved with the assignment: the keyboard's own name, or empty when it has none.
+        /// <see cref="DisplayName"/> is then a label in the user's language, which is not saved.
+        /// </summary>
+        public string SavedName { get; set; } = string.Empty;
+
         public string DevicePath { get; set; } = string.Empty;
 
         public IReadOnlyList<ProfileChoice> Profiles { get; set; } = new List<ProfileChoice>();

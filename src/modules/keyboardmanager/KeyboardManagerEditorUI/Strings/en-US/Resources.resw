@@ -754,6 +754,14 @@
     <value>Press Shift on a keyboard to highlight its row (and add it if it isn't listed).</value>
     <comment>Shift is named on purpose: any key identifies the keyboard, but other keys also act on the dialog (Enter, Space, Esc, letters and arrow keys change or close it). Keep a modifier key here.</comment>
   </data>
+  <data name="AutoSwitchKeyboardName_VendorProduct_Format" xml:space="preserve">
+    <value>Keyboard (VID {0}/PID {1})</value>
+    <comment>{Locked="VID","PID"} Name shown in the auto-switch dialog for a keyboard that reports no name of its own. {0} is its USB vendor id and {1} its product id, both hexadecimal, e.g. "Keyboard (VID 046D/PID C52B)".</comment>
+  </data>
+  <data name="AutoSwitchKeyboardName_Device_Format" xml:space="preserve">
+    <value>Keyboard ({0})</value>
+    <comment>Name shown in the auto-switch dialog for a keyboard that reports no name and no vendor id. {0} is a short device identifier taken from its device path.</comment>
+  </data>
   <data name="AutoSwitchKeyboardIdentified_Format" xml:space="preserve">
     <value>Key pressed on {0}</value>
     <comment>Read by screen readers when a key press marks a keyboard's row in the auto-switch dialog. {0} is the keyboard name.</comment>

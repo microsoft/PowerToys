@@ -753,7 +753,8 @@ namespace KeyboardManagerEditorUI.Pages
                 _keyboardRows.Add(new KeyboardAssignmentRow
                 {
                     DevicePath = saved.Device,
-                    DisplayName = string.IsNullOrEmpty(saved.Name) ? saved.Device : saved.Name,
+                    SavedName = saved.Name ?? string.Empty,
+                    DisplayName = FormatKeyboardName(saved.Name, saved.Device),
                     Profiles = _autoSwitchChoices,
                     TypedStatusText = _typedStatusText,
                     SelectedProfileId = saved.Profile != null && canonicalProfileIds.TryGetValue(saved.Profile, out string? canonicalId) ? canonicalId : null,
@@ -813,9 +814,19 @@ namespace KeyboardManagerEditorUI.Pages
             }
         }
 
-        // One entry per keyboard row; an empty profile stands for "not assigned".
+        // One entry per keyboard row; an empty profile stands for "not assigned". The name is the
+        // keyboard's own one, not the label shown for a keyboard without a name: that label is in the
+        // user's language and is built again each time the dialog opens.
         private static List<DeviceAssignment> SnapshotKeyboardRows(IEnumerable<KeyboardAssignmentRow> rows) =>
-            rows.Select(r => new DeviceAssignment { Device = r.DevicePath, Profile = r.SelectedProfileId ?? string.Empty, Name = r.DisplayName }).ToList();
+            rows.Select(r => new DeviceAssignment { Device = r.DevicePath, Profile = r.SelectedProfileId ?? string.Empty, Name = r.SavedName }).ToList();
+
+        // The name shown for a keyboard: its own name, or a label built from its device path.
+        private static string FormatKeyboardName(string? name, string devicePath) =>
+            KeyboardDisplayName.Format(
+                name,
+                devicePath,
+                ResourceHelper.GetString("AutoSwitchKeyboardName_VendorProduct_Format"),
+                ResourceHelper.GetString("AutoSwitchKeyboardName_Device_Format"));
 
         // Runs on the Raw Input watcher thread; marshal to the UI thread before touching rows.
         private void OnKeyboardTyped(DetectedKeyboard keyboard)
@@ -836,9 +847,12 @@ namespace KeyboardManagerEditorUI.Pages
                     {
                         match = row;
                         wasAlreadyMarked = row.IsTyping;
-                        if (!string.IsNullOrEmpty(keyboard.DisplayName))
+                        if (!string.IsNullOrEmpty(keyboard.ProductName))
                         {
-                            row.DisplayName = keyboard.DisplayName; // refresh a placeholder name once identified
+                            // The keyboard reports its own name now: use it instead of a label or
+                            // an older saved name.
+                            row.SavedName = keyboard.ProductName;
+                            row.DisplayName = keyboard.ProductName;
                         }
                     }
 
@@ -847,16 +861,18 @@ namespace KeyboardManagerEditorUI.Pages
 
                 if (match == null)
                 {
+                    string displayName = FormatKeyboardName(keyboard.ProductName, keyboard.DevicePath);
                     _keyboardRows.Add(new KeyboardAssignmentRow
                     {
                         DevicePath = keyboard.DevicePath,
-                        DisplayName = keyboard.DisplayName,
+                        SavedName = keyboard.ProductName,
+                        DisplayName = displayName,
                         Profiles = _autoSwitchChoices,
                         SelectedProfileId = null,
                         TypedStatusText = _typedStatusText,
                         IsTyping = true,
                     });
-                    AnnounceIdentifiedKeyboard("AutoSwitchKeyboardAdded_Format", keyboard.DisplayName);
+                    AnnounceIdentifiedKeyboard("AutoSwitchKeyboardAdded_Format", displayName);
                 }
                 else if (!wasAlreadyMarked)
                 {
