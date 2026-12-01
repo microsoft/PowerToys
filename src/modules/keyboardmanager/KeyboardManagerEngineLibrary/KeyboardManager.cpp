@@ -108,12 +108,10 @@ void KeyboardManager::LoadSettings()
     }
 
     // A load that could not read the configuration file left the tables as they were before (it
-    // returned before changing them), and so does this one. The swap also forgets the "Alone"
-    // runtime state, so a key held across the reload can't leave a stale pending/combination entry.
-    if (loaded.IsConfigurationFileRead())
-    {
-        state.ReplaceLoadedMappings(std::move(loaded));
-    }
+    // returned before changing them), and so does this one. Either way the "Alone" runtime state is
+    // forgotten, so a key held across the reload, or released while remapping was bypassed for it,
+    // can't leave a stale pending/combination entry (see State::ApplyLoadResult).
+    state.ApplyLoadResult(std::move(loaded));
 
     // The key-sequence remaps are not applied by the loading thread. Hand a finished copy over to
     // the hook thread instead (see State::PublishStagedSequenceTable). This covers the key-sequence

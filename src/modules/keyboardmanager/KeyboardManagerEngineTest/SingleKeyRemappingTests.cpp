@@ -3304,5 +3304,56 @@ namespace RemappingLogicTests
             Assert::AreEqual((size_t)1, Delivered(VK_F1, false));
             Assert::IsFalse(testState.SequencePresses().HasSuppressedPress());
         }
+
+        // A settings load that could not read the configuration file leaves the tables as they are,
+        // but still forgets the "Alone" runtime state: remapping was bypassed while the load ran, so
+        // the key-up of a held Alone key may have gone by unseen.
+        TEST_METHOD (ApplyLoadResult_ConfigurationFileNotRead_KeepsTheTablesAndForgetsTheAloneState)
+        {
+            testState.AddSingleKeyRemap(VK_F2, (DWORD)0x5A);
+            testState.SetAlonePending(VK_CAPITAL);
+            testState.SetAlonePending(VK_RCONTROL);
+            testState.SetAloneCombination(VK_RCONTROL);
+            const uint64_t generation = [this] {
+                const auto lock = testState.LockMappingTables();
+                return testState.MappingTablesGeneration();
+            }();
+
+            MappingConfiguration unread;
+            unread.AddSingleKeyRemap(VK_F3, (DWORD)0x41);
+            Assert::IsFalse(unread.IsConfigurationFileRead());
+            testState.ApplyLoadResult(std::move(unread));
+
+            Assert::IsFalse(testState.IsAlonePending(VK_CAPITAL));
+            Assert::IsFalse(testState.IsAloneCombination(VK_RCONTROL));
+            Assert::AreEqual((size_t)1, testState.singleKeyReMap.size());
+            Assert::IsTrue(testState.singleKeyReMap.contains(VK_F2));
+            const auto lock = testState.LockMappingTables();
+            Assert::AreEqual(generation, testState.MappingTablesGeneration());
+        }
+
+        // Caps Lock has an "Alone" remap and is held when a settings reload starts. It is released
+        // while remapping is bypassed for the load, and the load fails to read the file. The next
+        // key must not make Caps Lock "part of a combination": that sent a Caps Lock key-down for a
+        // key that is up, with nothing to release it.
+        TEST_METHOD (AloneKeyReleasedDuringAFailedReload_IsNotPressedByTheNextKey)
+        {
+            testState.AddSingleKeyAloneRemap(VK_CAPITAL, static_cast<DWORD>(VK_ESCAPE));
+
+            SendKey(VK_CAPITAL, false);
+            Assert::IsTrue(testState.IsAlonePending(VK_CAPITAL));
+
+            remappingSuspended = true;
+            SendKey(VK_CAPITAL, true);
+            MappingConfiguration unread;
+            testState.ApplyLoadResult(std::move(unread));
+            remappingSuspended = false;
+
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+            SendKey(0x41, false);
+            SendKey(0x41, true);
+            AssertDeliveredFrom(first, { { 0x41, false }, { 0x41, true } });
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_CAPITAL));
+        }
     };
 }

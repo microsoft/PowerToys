@@ -218,6 +218,14 @@ public:
     // makes their window a few moves instead of the whole parse, but does not close it.
     void ReplaceLoadedMappings(MappingConfiguration&& loaded);
 
+    // Applies what a settings load came back with. If the configuration file was read, its tables
+    // become the ones in use (ReplaceLoadedMappings). If it was not, the tables stay as they are,
+    // and the "Alone" runtime state is forgotten all the same: remapping was bypassed while the
+    // load ran, so the key-up of a held Alone key may have gone by unseen, and its entry would
+    // later be taken for a held key. Called by the thread that loaded the settings, while the hook
+    // still bypasses remapping (KeyboardManager's loadingSettings flag).
+    void ApplyLoadResult(MappingConfiguration&& loaded);
+
     // Takes mappingTablesMutex. Low-level keyboard hook thread, for short sections that read or
     // change the shortcut tables; the lock must be released before any input is sent.
     [[nodiscard]] std::unique_lock<std::mutex> LockMappingTables();

@@ -52,6 +52,20 @@ void State::ReplaceLoadedMappings(MappingConfiguration&& loaded)
     mappingTablesGeneration++;
 }
 
+void State::ApplyLoadResult(MappingConfiguration&& loaded)
+{
+    if (loaded.IsConfigurationFileRead())
+    {
+        ReplaceLoadedMappings(std::move(loaded));
+        return;
+    }
+
+    // Nothing was read, so the tables stay. The Alone state is forgotten as after any load: a key
+    // released while remapping was bypassed for the load must not stay on record as held.
+    std::lock_guard lock{ mappingTablesMutex };
+    ClearAllAloneKeyState();
+}
+
 std::unique_lock<std::mutex> State::LockMappingTables()
 {
     return std::unique_lock{ mappingTablesMutex };
