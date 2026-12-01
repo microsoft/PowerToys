@@ -32,29 +32,11 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
 
     private BackdropSettings? _settings;
     private bool _isBackdropAttached;
-    private bool _isInputActive = true;
     private bool _isDisposed;
 
     public event Action<bool>? BackdropAttachmentChanged;
 
     public bool IsBackdropAttached => _isBackdropAttached;
-
-    /// <summary>
-    /// Gets or sets a value indicating whether the host window is currently activated.
-    /// </summary>
-    public bool IsInputActive
-    {
-        get => _isInputActive;
-        set
-        {
-            _isInputActive = value;
-
-            foreach (var target in _targets.Values)
-            {
-                target?.SetIsInputActive(value);
-            }
-        }
-    }
 
     /// <summary>
     /// Updates the material rendered by every connected target. Controller cleanup happens
@@ -100,7 +82,7 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
 
         try
         {
-            var target = new BackdropTarget(xamlRoot, _isInputActive, UpdateBackdropAttachmentState);
+            var target = new BackdropTarget(xamlRoot, UpdateBackdropAttachmentState);
             _targets[connectedTarget] = target;
 
             if (!_isDisposed && _settings is { } settings)
@@ -225,23 +207,16 @@ internal sealed partial class TintedControllerBackdrop : SystemBackdrop, IDispos
 
         public bool IsBackdropAttached => _backdropHasTarget;
 
-        public BackdropTarget(XamlRoot xamlRoot, bool isInputActive, Action backdropAttachmentChanged)
+        public BackdropTarget(XamlRoot xamlRoot, Action backdropAttachmentChanged)
         {
             _xamlRoot = xamlRoot;
             _backdropAttachmentChanged = backdropAttachmentChanged;
             _configuration = new SystemBackdropConfiguration
             {
-                IsInputActive = isInputActive,
+                // Always render the active appearance to avoid animating the background blur when focused
+                IsInputActive = true,
                 Theme = ResolveTheme(xamlRoot),
             };
-        }
-
-        public void SetIsInputActive(bool isInputActive)
-        {
-            if (!_isClosed)
-            {
-                _configuration.IsInputActive = isInputActive;
-            }
         }
 
         public void Apply(ICompositionSupportsSystemBackdrop target, BackdropSettings settings)
