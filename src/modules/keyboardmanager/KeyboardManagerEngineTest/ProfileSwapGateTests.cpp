@@ -648,6 +648,105 @@ namespace RemappingLogicTests
             Assert::IsTrue(gate->HeldKeyCount() == 0);
         }
 
+        // While the first shortcut is invoked and shortcuts are held back, the action key of a second
+        // shortcut with the same modifier is pressed (rolling from A to C with Ctrl held): the first
+        // one hands over to the second, and the second must be released by its own key-ups, too.
+        TEST_METHOD (HeldModifierReleasedByKbm_SecondShortcutTakenOverFromTheFirst_IsStillReleased)
+        {
+            Shortcut ctrlA;
+            ctrlA.SetKey(VK_CONTROL);
+            ctrlA.SetKey('A');
+            Shortcut shiftB;
+            shiftB.SetKey(VK_RSHIFT);
+            shiftB.SetKey('B');
+            Shortcut ctrlC;
+            ctrlC.SetKey(VK_CONTROL);
+            ctrlC.SetKey('C');
+            Shortcut shiftD;
+            shiftD.SetKey(VK_RSHIFT);
+            shiftD.SetKey('D');
+            testState.AddOSLevelShortcut(ctrlA, shiftB);
+            testState.AddOSLevelShortcut(ctrlC, shiftD);
+            testState.AddSingleKeyToTextRemap('T', L"text");
+
+            mockedInputHandler.SetKeyboardState(VK_RSHIFT, true);
+            mockedInputHandler.SetKeyboardState(VK_SHIFT, true);
+            gate->ResetHeldKeys({ { VK_RSHIFT, ScanOf(VK_RSHIFT), IsExtended(VK_RSHIFT) } });
+
+            Press('T');
+            Release('T');
+            Press(VK_LCONTROL);
+            Press('A');
+            Assert::IsTrue(IsDown('B'));
+
+            Press('C');
+            Assert::IsFalse(IsDown('B'));
+            Assert::IsTrue(IsDown('D'));
+            Assert::IsTrue(IsDown(VK_RSHIFT));
+
+            Release('C');
+            Assert::IsFalse(IsDown('D'), L"D must be released with C");
+            Release('A');
+            Release(VK_LCONTROL);
+            Assert::IsFalse(IsDown(VK_RSHIFT));
+            Assert::IsFalse(IsDown(VK_CONTROL));
+            Assert::IsFalse(testState.CheckShortcutRemapInvoked(std::nullopt));
+
+            Release(VK_RSHIFT);
+            Assert::IsTrue(gate->HeldKeyCount() == 0);
+        }
+
+        // The same for shortcuts that apply to one app only. Here the hand-over clears the activated
+        // app while the second shortcut is invoked, so "an app is activated" does not tell whether a
+        // shortcut is invoked.
+        TEST_METHOD (HeldModifierReleasedByKbm_SecondAppSpecificShortcutTakenOverFromTheFirst_IsStillReleased)
+        {
+            Shortcut ctrlA;
+            ctrlA.SetKey(VK_CONTROL);
+            ctrlA.SetKey('A');
+            Shortcut shiftB;
+            shiftB.SetKey(VK_RSHIFT);
+            shiftB.SetKey('B');
+            Shortcut ctrlC;
+            ctrlC.SetKey(VK_CONTROL);
+            ctrlC.SetKey('C');
+            Shortcut shiftD;
+            shiftD.SetKey(VK_RSHIFT);
+            shiftD.SetKey('D');
+            const std::wstring testApp = L"testapp.exe";
+            mockedInputHandler.SetForegroundProcess(testApp);
+            testState.AddAppSpecificShortcut(testApp, ctrlA, shiftB);
+            testState.AddAppSpecificShortcut(testApp, ctrlC, shiftD);
+            testState.AddSingleKeyToTextRemap('T', L"text");
+
+            mockedInputHandler.SetKeyboardState(VK_RSHIFT, true);
+            mockedInputHandler.SetKeyboardState(VK_SHIFT, true);
+            gate->ResetHeldKeys({ { VK_RSHIFT, ScanOf(VK_RSHIFT), IsExtended(VK_RSHIFT) } });
+
+            Press('T');
+            Release('T');
+            Press(VK_LCONTROL);
+            Press('A');
+            Assert::IsTrue(IsDown('B'));
+
+            Press('C');
+            Assert::IsFalse(IsDown('B'));
+            Assert::IsTrue(IsDown('D'));
+            Assert::IsTrue(IsDown(VK_RSHIFT));
+
+            Release('C');
+            Assert::IsFalse(IsDown('D'), L"D must be released with C");
+            Release('A');
+            Release(VK_LCONTROL);
+            Assert::IsFalse(IsDown(VK_RSHIFT));
+            Assert::IsFalse(IsDown(VK_CONTROL));
+            Assert::IsFalse(testState.CheckShortcutRemapInvoked(testApp));
+            Assert::IsTrue(testState.GetActivatedApp() == KeyboardManagerConstants::NoActivatedApp);
+
+            Release(VK_RSHIFT);
+            Assert::IsTrue(gate->HeldKeyCount() == 0);
+        }
+
         // The same for a shortcut that applies to one app only.
         TEST_METHOD (ApplyWithoutHook_HeldModifierDoesNotStartAppSpecificShortcut)
         {

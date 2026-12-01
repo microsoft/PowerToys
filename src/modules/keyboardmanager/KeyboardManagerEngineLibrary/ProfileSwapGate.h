@@ -60,8 +60,8 @@
 //    event arrives, so the first event of the other key with that virtual key takes its record over;
 //    the seeded key's key-up is then resolved by the new profile (the same kind of shared record as in the first item);
 //  - a modifier that was already down when a profile took effect without a hook (or when the hook
-//    was installed) does not start a shortcut of the new profile: while it is held, the shortcut
-//    handlers are skipped, so e.g. Ctrl+A stays Ctrl+A until Ctrl is released and pressed again.
+//    was installed) does not start a shortcut of the new profile: while it is held, no new
+//    shortcut starts, so e.g. Ctrl+A stays Ctrl+A until Ctrl is released and pressed again.
 //
 // KBM's re-sent key-downs (KEYBOARDMANAGER_REPROCESS_FLAG, matched by exact value, sent by KBM on
 // key-downs only) are not tracked as held keys, but count as KBM's output when they reach the system
