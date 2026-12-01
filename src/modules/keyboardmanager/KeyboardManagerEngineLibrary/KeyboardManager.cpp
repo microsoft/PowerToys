@@ -69,8 +69,10 @@ KeyboardManager::KeyboardManager()
         // KeyboardEventHandlers::DispatchKeyboardEvent), or else when it installs the hook (see
         // StartLowlevelKeyboardHook).
 
-        const bool newHasRemappings = HasRegisteredRemappingsUnchecked();
-        noRemappingsLoaded = !newHasRemappings;
+        // LoadSettings has set noRemappingsLoaded for the new tables already, before loadingSettings
+        // was cleared above: from the moment the hook thread sees the load as finished, it also
+        // sees whether the new settings have remappings.
+        const bool newHasRemappings = !noRemappingsLoaded;
 
         // The hook thread installs or removes the hooks, the keyboard hook and its companion mouse
         // hook alike; this thread does not look at either (the hook handles are plain variables of
@@ -118,6 +120,12 @@ void KeyboardManager::LoadSettings()
     // table and its press records only; the other tables are swapped in above, under loadingSettings
     // as before.
     state.StageSequenceTable();
+
+    // Set here, while the caller still has loadingSettings set, and not after it: the hook thread
+    // goes by this flag when it handles a Stop message (StopLowlevelKeyboardHookWhenIdle), and must
+    // not find "the load is finished" together with the answer of the settings before.
+    noRemappingsLoaded = !HasRegisteredRemappingsUnchecked();
+
     try
     {
         // Send telemetry about configured key/shortcut to key/shortcut mappings, OS an app specific level.
@@ -222,6 +230,17 @@ void KeyboardManager::StartLowlevelKeyboardHook()
     }
 #endif
 
+    // The settings have remappings (again): a removal of the hook that was waiting for a held press
+    // to end is off.
+    hookStopPending = false;
+
+    // A Start message that the settings have overtaken: the remappings it was posted for are gone
+    // again. Install nothing; the Stop message of that later load is handled after this one.
+    if (noRemappingsLoaded)
+    {
+        return;
+    }
+
     if (!hookHandle)
     {
         // The new hook starts with the key-sequence table of the settings loaded last. No event was
@@ -277,6 +296,16 @@ void KeyboardManager::StopLowlevelKeyboardHook()
 
 void KeyboardManager::StopLowlevelKeyboardHookWhenIdle()
 {
+    // Settings are being loaded right now, so noRemappingsLoaded still stands for the settings from
+    // before and may be about to change: removing the hook now could remove one the new settings
+    // need. Nothing is decided here. The loading thread posts Start or Stop itself when it is done;
+    // should the load fail instead, the next key event posts this message again (hookStopPending).
+    if (loadingSettings)
+    {
+        hookStopPending = hookHandle != nullptr;
+        return;
+    }
+
     // Remappings were loaded again since the message was posted.
     if (!noRemappingsLoaded)
     {

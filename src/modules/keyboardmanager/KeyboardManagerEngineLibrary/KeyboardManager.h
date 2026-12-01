@@ -76,6 +76,7 @@ private:
     std::atomic_bool loadingSettings = false;
 
     // Set by the thread that loads the settings: true when the settings loaded last have no remapping.
+    // Set by LoadSettings itself, so on a reload it changes while loadingSettings is still set.
     std::atomic_bool noRemappingsLoaded = false;
 
     // True while the hook waits for the held presses that key sequences replaced to end before it
