@@ -58,7 +58,7 @@ public sealed class PowerScriptPageTests
         using var session = new PowerScriptRunSession(service, script);
         using var page = new PowerScriptPage(service, script, session);
 
-        var result = page.ParameterForm.SubmitForm(inputs, action);
+        var result = page.ParameterForm.SubmitForm(inputs, action == """{"action":"run"}""" ? ActionData(page) : action);
 
         Assert.AreEqual(CommandResultKind.KeepOpen, result.Kind);
         Assert.AreEqual(0, service.RunCalls);
@@ -75,7 +75,7 @@ public sealed class PowerScriptPageTests
         var service = new FakePowerScriptsService();
         using var page = new PowerScriptPage(service, script);
 
-        page.ParameterForm.SubmitForm("""{"parameter_0":"not a number"}""", """{"action":"run"}""");
+        page.ParameterForm.SubmitForm("""{"parameter_0":"not a number"}""", ActionData(page));
 
         Assert.AreEqual(0, service.RunCalls);
         using var data = JsonDocument.Parse(page.ParameterForm.DataJson);
@@ -94,12 +94,14 @@ public sealed class PowerScriptPageTests
         var parameter = TestScripts.Parameter("count", "int", required: true, defaultValue: "2");
         var service = new FakePowerScriptsService();
         using var page = new PowerScriptPage(service, TestScripts.Create(parameter));
-        page.ParameterForm.SubmitForm("""{"parameter_0":"invalid integer"}""", """{"action":"run"}""");
+        var originalAction = ActionData(page);
+        page.ParameterForm.SubmitForm("""{"parameter_0":"invalid integer"}""", originalAction);
         using var previousData = JsonDocument.Parse(page.ParameterForm.DataJson);
         var previousError = previousData.RootElement.GetProperty("fields")[0].GetProperty("error").GetString();
 
         page.UpdateScript(TestScripts.Create(parameter with { Label = "Updated label", Description = "Updated help" }));
 
+        Assert.AreEqual(originalAction, ActionData(page));
         using var refreshedData = JsonDocument.Parse(page.ParameterForm.DataJson);
         var field = refreshedData.RootElement.GetProperty("fields")[0];
         Assert.AreEqual("invalid integer", field.GetProperty("value").GetString());
@@ -114,7 +116,7 @@ public sealed class PowerScriptPageTests
         var parameter = TestScripts.Parameter("count", "int", required: true, defaultValue: "2");
         var service = new FakePowerScriptsService();
         using var page = new PowerScriptPage(service, TestScripts.Create(parameter));
-        page.ParameterForm.SubmitForm("""{"parameter_0":"invalid integer"}""", """{"action":"run"}""");
+        page.ParameterForm.SubmitForm("""{"parameter_0":"invalid integer"}""", ActionData(page));
 
         page.UpdateScript(TestScripts.Create(parameter with { Default = "4", Min = 3 }));
 
@@ -127,6 +129,31 @@ public sealed class PowerScriptPageTests
         Assert.IsTrue(template.RootElement.GetProperty("body").EnumerateArray()
             .Any(element => element.TryGetProperty("text", out var text) && text.GetString() == "${parametersChanged}"));
         Assert.AreEqual(0, service.RunCalls);
+    }
+
+    [TestMethod]
+    public async Task QueuedSubmitCannotSwapSourceAndDestinationAfterRefresh()
+    {
+        var source = TestScripts.Parameter("source", required: true);
+        var destination = TestScripts.Parameter("destination", required: true);
+        var script = TestScripts.Create(source, destination);
+        var service = new FakePowerScriptsService();
+        using var session = new PowerScriptRunSession(service, script);
+        using var page = new PowerScriptPage(service, script, session);
+        var originalAction = ActionData(page);
+        page.UpdateScript(TestScripts.Create(destination, source));
+
+        const string inputs = """{"parameter_0":"A","parameter_1":"B"}""";
+        page.ParameterForm.SubmitForm(inputs, originalAction);
+        page.ParameterForm.SubmitForm(inputs, """{"action":"run"}""");
+        Assert.IsNull(session.Completion);
+        Assert.AreEqual(0, service.RunCalls);
+
+        page.ParameterForm.SubmitForm(inputs, ActionData(page));
+        await session.Completion!.WaitAsync(TimeSpan.FromSeconds(4));
+        Assert.AreEqual(1, service.RunCalls);
+        Assert.AreEqual("A", service.LastParameters!["destination"].GetString());
+        Assert.AreEqual("B", service.LastParameters["source"].GetString());
     }
 
     [TestMethod]
@@ -143,8 +170,9 @@ public sealed class PowerScriptPageTests
         using var page = new PowerScriptPage(service, script, session);
         const string inputs = """{"include_0":true,"parameter_0":false,"include_1":"true","parameter_1":0,"include_2":"true","parameter_2":""}""";
 
-        Assert.AreEqual(CommandResultKind.KeepOpen, page.ParameterForm.SubmitForm(inputs, """{"action":"run"}""").Kind);
-        page.ParameterForm.SubmitForm(inputs, """{"action":"run"}""");
+        var action = ActionData(page);
+        Assert.AreEqual(CommandResultKind.KeepOpen, page.ParameterForm.SubmitForm(inputs, action).Kind);
+        page.ParameterForm.SubmitForm(inputs, action);
         page.GetContent();
         await service.RunStarted.WaitAsync(TimeSpan.FromSeconds(4));
 
@@ -173,7 +201,7 @@ public sealed class PowerScriptPageTests
         var script = TestScripts.Create(TestScripts.Parameter("value", required: true));
         using var session = new PowerScriptRunSession(service, script);
         using var page = new PowerScriptPage(service, script, session);
-        page.ParameterForm.SubmitForm("""{"parameter_0":"submitted"}""", """{"action":"run"}""");
+        page.ParameterForm.SubmitForm("""{"parameter_0":"submitted"}""", ActionData(page));
         await service.RunStarted.WaitAsync(TimeSpan.FromSeconds(4));
 
         var commandResult = page.ParameterForm.SubmitForm(string.Empty, """{"action":"stop"}""");
@@ -196,7 +224,7 @@ public sealed class PowerScriptPageTests
         using var session = new PowerScriptRunSession(service, script);
         using var page = new PowerScriptPage(service, script, session);
 
-        page.ParameterForm.SubmitForm("{}", """{"action":"run"}""");
+        page.ParameterForm.SubmitForm("{}", ActionData(page));
         await session.Completion!.WaitAsync(TimeSpan.FromSeconds(4));
 
         Assert.AreEqual(PowerScriptRunState.Succeeded, session.State);
@@ -230,7 +258,7 @@ public sealed class PowerScriptPageTests
         using var session = new PowerScriptRunSession(service, script);
         using var page = new PowerScriptPage(service, script, session);
 
-        page.ParameterForm.SubmitForm("{}", """{"action":"run"}""");
+        page.ParameterForm.SubmitForm("{}", ActionData(page));
         await session.Completion!.WaitAsync(TimeSpan.FromSeconds(4));
 
         Assert.AreEqual(PowerScriptRunState.Succeeded, session.State);
@@ -276,7 +304,7 @@ public sealed class PowerScriptPageTests
         using var session = new PowerScriptRunSession(service, script);
         using var page = new PowerScriptPage(service, script, session);
 
-        page.ParameterForm.SubmitForm("{}", """{"action":"run"}""");
+        page.ParameterForm.SubmitForm("{}", ActionData(page));
         await session.Completion!.WaitAsync(TimeSpan.FromSeconds(4));
 
         Assert.IsInstanceOfType<PlainTextContent>(page.GetContent()[0]);
@@ -327,13 +355,19 @@ public sealed class PowerScriptPageTests
             }
 
             var payload = "{\"parameter_0\":" + value + "}";
-            Assert.AreEqual(CommandResultKind.KeepOpen, page.ParameterForm.SubmitForm(payload, """{"action":"run"}""").Kind);
+            Assert.AreEqual(CommandResultKind.KeepOpen, page.ParameterForm.SubmitForm(payload, ActionData(page)).Kind);
             var truncated = payload[..random.Next(payload.Length)];
-            Assert.AreEqual(CommandResultKind.KeepOpen, page.ParameterForm.SubmitForm(truncated, """{"action":"run"}""").Kind);
+            Assert.AreEqual(CommandResultKind.KeepOpen, page.ParameterForm.SubmitForm(truncated, ActionData(page)).Kind);
             Assert.IsNull(session.Completion, $"Invalid corpus entry {iteration} started a script.");
         }
 
         Assert.AreEqual(0, service.RunCalls);
+    }
+
+    private static string ActionData(PowerScriptPage page)
+    {
+        using var card = JsonDocument.Parse(page.ParameterForm.TemplateJson);
+        return card.RootElement.GetProperty("actions")[0].GetProperty("data").GetRawText();
     }
 
     private static void AssertVisibleStatus(PowerScriptParameterForm form, string expectedStatus, bool hasTextResult)

@@ -20,6 +20,7 @@ internal sealed partial class PowerScriptParameterForm : FormContent
     private readonly object _gate = new();
     private readonly PowerScriptRunSession _session;
     private PowerScriptInfo _script;
+    private string _contractRevision = Guid.NewGuid().ToString("N");
     private IReadOnlyDictionary<string, string> _values;
     private IReadOnlyDictionary<string, string> _errors = new Dictionary<string, string>();
     private bool _parametersChanged;
@@ -43,6 +44,7 @@ internal sealed partial class PowerScriptParameterForm : FormContent
 
             if (!PowerScriptsService.HasSameParameterContract(_script, script))
             {
+                _contractRevision = Guid.NewGuid().ToString("N");
                 _values = PowerScriptParameterValues.CreateInitialValues(script);
                 _errors = new Dictionary<string, string>();
                 _parametersChanged = true;
@@ -138,7 +140,7 @@ internal sealed partial class PowerScriptParameterForm : FormContent
                 ["title"] = "${actionTitle}",
                 ["associatedInputs"] = running ? "none" : "auto",
                 ["isEnabled"] = _session.State != PowerScriptRunState.StopRequested,
-                ["data"] = new JsonObject { ["action"] = running ? "stop" : "run" },
+                ["data"] = running ? new JsonObject { ["action"] = "stop" } : new JsonObject { ["action"] = "run", ["revision"] = _contractRevision },
             };
             data["actionTitle"] = running
                 ? Resources.Stop
@@ -170,21 +172,17 @@ internal sealed partial class PowerScriptParameterForm : FormContent
         {
             try
             {
-                var action = "run";
-                if (!string.IsNullOrWhiteSpace(data))
+                using var actionDocument = JsonDocument.Parse(data);
+                var actionData = actionDocument.RootElement;
+                if (actionData.ValueKind != JsonValueKind.Object ||
+                    !actionData.TryGetProperty("action", out var actionValue) ||
+                    actionValue.ValueKind != JsonValueKind.String)
                 {
-                    using var actionDocument = JsonDocument.Parse(data);
-                    if (actionDocument.RootElement.ValueKind != JsonValueKind.Object ||
-                        !actionDocument.RootElement.TryGetProperty("action", out var actionValue) ||
-                        actionValue.ValueKind != JsonValueKind.String)
-                    {
-                        ShowFormError();
-                        return CommandResult.KeepOpen();
-                    }
-
-                    action = actionValue.GetString() ?? string.Empty;
+                    ShowFormError();
+                    return CommandResult.KeepOpen();
                 }
 
+                var action = actionValue.GetString();
                 if (action == "stop")
                 {
                     _session.RequestStop();
@@ -199,6 +197,15 @@ internal sealed partial class PowerScriptParameterForm : FormContent
                 if (action != "run")
                 {
                     ShowFormError();
+                    return CommandResult.KeepOpen();
+                }
+
+                // Inputs are positional. Never interpret a queued submit against a different form.
+                if (!actionData.TryGetProperty("revision", out var revision) ||
+                    revision.ValueKind != JsonValueKind.String || revision.GetString() != _contractRevision)
+                {
+                    _parametersChanged = true;
+                    Refresh();
                     return CommandResult.KeepOpen();
                 }
 
