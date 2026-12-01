@@ -33,9 +33,13 @@ ordinary letters, they rarely interfere with UI text entry during the test.
 
 1. Follow the root developer setup instructions and initialize submodules.
 2. Install the pinned `winappcli` runtime using the repository's
-   `.pipelines/InstallWinAppCli.ps1` helper, or configure `WINAPP_CLI_PATH`
-   as described in the UI testing documentation. This suite uses
-   UITestAutomation.Next, not WinAppDriver or Selenium.
+   `.pipelines/InstallWinAppCli.ps1` helper or use the same pinned release
+   as described in the UI testing documentation. For local PowerShell runs,
+   explicitly set `WINAPP_CLI_PATH` to the pinned `winapp.exe` in the session
+   that launches the tests, even when using the helper. The helper emits Azure
+   Pipelines logging commands; it does not update the local session's `PATH`
+   or `WINAPP_CLI_PATH`. This suite uses UITestAutomation.Next, not WinAppDriver
+   or Selenium.
 3. Build the PowerToys runtime and both affected test projects with the
    repository build scripts. Check the exit code of each build before
    proceeding to testing.
@@ -47,6 +51,17 @@ ordinary letters, they rarely interfere with UI text entry during the test.
 6. Review the TRX results and failure artifacts. The full local validation
    matrix is documented in the repository's UI testing guide.
 
+For example, on an x64 development machine, run the installer from the
+repository root and configure the current PowerShell session:
+
+```powershell
+.\.pipelines\InstallWinAppCli.ps1 -Platform x64
+$env:WINAPP_CLI_PATH = (Resolve-Path (Join-Path $env:TEMP 'winappcli\winapp.exe') -ErrorAction Stop).Path
+```
+
+If the tests run in a different session or VM, set `WINAPP_CLI_PATH` there
+as well, to the location of the same pinned executable on that machine.
+
 From the repository root, build the focused UI-test project after the runtime
 and prerequisites have been built:
 
@@ -56,10 +71,15 @@ if ($LASTEXITCODE -ne 0) { throw 'Keyboard Manager UI test build failed.' }
 ```
 
 On the interactive test desktop, with the built runtime and test payload staged,
-run the suite executable (adjust the path to the staged payload as needed):
+set `POWERTOYS_INSTALL_DIR` to the staged runtime root (the directory containing
+`PowerToys.exe`), not the test payload directory. This prevents the harness from
+falling back to an installed PowerToys build. Adjust both example paths to match
+your staging layout, and use the PowerShell session with `WINAPP_CLI_PATH` set:
 
 ```powershell
-$exe = 'x64\Debug\tests\KeyboardManager.UITests\net10.0-windows10.0.26100.0\KeyboardManager.UITests.exe'
+$env:POWERTOYS_INSTALL_DIR = (Resolve-Path 'C:\PowerToysUiTestRun\PowerToys' -ErrorAction Stop).Path
+$exe = (Resolve-Path 'C:\PowerToysUiTestRun\Tests\KeyboardManager.UITests.exe' -ErrorAction Stop).Path
+if (-not (Test-Path (Join-Path $env:POWERTOYS_INSTALL_DIR 'PowerToys.exe') -PathType Leaf)) { throw 'Staged PowerToys runtime not found.' }
 & $exe --filter 'TestCategory=Keyboard Manager' --report-trx --report-trx-filename keyboard-manager.trx --results-directory .\TestResults\KeyboardManager
 if ($LASTEXITCODE -ne 0) { throw 'Keyboard Manager UI tests failed.' }
 ```
