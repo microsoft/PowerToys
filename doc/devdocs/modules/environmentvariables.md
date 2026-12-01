@@ -74,7 +74,7 @@ EnvironmentVariableUILib            # Abstracted UI methods and implementations
 ## UI tests
 
 Use a disposable test desktop: this suite owns the Runner, Settings and the module's profile
-files while running. The three smoke tests no longer apply a profile or replace User PATH.
+files while running. The three smoke tests use disabled profiles and leave User PATH unchanged.
 
 `src\modules\EnvironmentVariables\EnvironmentVariables.UITests` uses `UITestAutomation.Next`
 and winappcli. Test variables and profiles have unique names; cleanup restores
@@ -90,9 +90,7 @@ until restoration succeeds. Do not delete the journal to bypass recovery or atta
 issue: it contains the original user state.
 
 The [module automation checklist](../../../.github/skills/powertoys-verification/references/release-checklist/environment-variables.md)
-assigns requirements to backend tests, these three UI smokes and residual human checks.
-The [original UI-test issue](https://github.com/microsoft/PowerToys/issues/40680) is historical;
-it is not a requirement to repeat every backend permutation through the UI.
+defines backend coverage, three UI smokes and elevated/System-variable observations.
 
 | UI boundary | Smoke test |
 | --- | --- |
@@ -101,7 +99,7 @@ it is not a requirement to repeat every backend permutation through the UI.
 | Profile dialog, PATH row binding/LostFocus, Save and real process reopen | `ProfilePathRowEditPersistsAcrossReopen` |
 
 Profile switching, backup/restore, projection, validation and PATH-menu permutations
-are tested below the UI in `EnvironmentVariablesUILib.Tests`; the smokes do not repeat them.
+are tested in `EnvironmentVariablesUILib.Tests`.
 Keep the backend tests and their physical-file/registry adapter gates in release evidence:
 three passing UI tests alone do not prove the full checklist.
 
@@ -117,4 +115,4 @@ default/constrained runs, then select `[EnvironmentVariables.UITests]` in UI Tes
 
 `TestState` intentionally owns this module's profile reconciliation and environment restoration.
 Use `SettingsConfigHelper.PreserveFile` or `PreserveModuleSettings` for ordinary in-process file
-snapshots; extracting a shared crash-recovery fixture is a separate framework change.
+snapshots. `TestState` also preserves registry value kinds and owns crash recovery for this suite.
