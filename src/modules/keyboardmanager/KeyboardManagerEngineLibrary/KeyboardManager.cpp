@@ -300,7 +300,7 @@ void KeyboardManager::StopLowlevelKeyboardHookWhenIdle()
     // A press that a key sequence replaced is still held. Without the hook its auto-repeats and its
     // key-up would reach the app, for a key-down the app never got. HandleKeyboardHookEvent posts
     // this message again once no such press is left.
-    if (state.SequencePresses().HasSuppressedPress(GetTickCount(), inputHandler))
+    if (state.SequencePresses().HasSuppressedPress())
     {
         hookStopPending = true;
         return;
@@ -380,7 +380,7 @@ intptr_t KeyboardManager::HandleKeyboardHookEvent(LowlevelKeyboardEvent* data) n
     // The hook is to be removed once the presses that key sequences replaced have ended. This event
     // may have ended the last one (its key-up was just suppressed): ask the hook thread to try
     // again, from its message loop rather than from inside the hook.
-    if (hookStopPending && !state.SequencePresses().HasSuppressedPress(data->lParam->time, inputHandler))
+    if (hookStopPending && !state.SequencePresses().HasSuppressedPress())
     {
         hookStopPending = false;
         PostThreadMessageW(mainThreadId, StopHookMessageID, 0, 0);

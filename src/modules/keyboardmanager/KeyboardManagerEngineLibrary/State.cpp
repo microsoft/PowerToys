@@ -170,10 +170,11 @@ bool SequencePressTracker::IsStillHeldAfter(const DWORD age, KeyboardManagerInpu
     return age <= StalePressAfterMs || age > static_cast<DWORD>(INT_MAX) || age <= SlowedRepeatLimit(ii);
 }
 
-bool SequencePressTracker::HasSuppressedPress(const DWORD now, KeyboardManagerInput::InputInterface& ii) const
+bool SequencePressTracker::HasSuppressedPress() const
 {
-    return std::any_of(m_presses.begin(), m_presses.end(), [now, &ii](const auto& press) {
-        return press.second.disposition == Disposition::SequenceFired && IsStillHeldAfter(now - press.second.lastEventTime, ii);
+    // Not limited by the age of the press: a held key that no longer repeats sends nothing until its key-up.
+    return std::any_of(m_presses.begin(), m_presses.end(), [](const auto& press) {
+        return press.second.disposition == Disposition::SequenceFired;
     });
 }
 

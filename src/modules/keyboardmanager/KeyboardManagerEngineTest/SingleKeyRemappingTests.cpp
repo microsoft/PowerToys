@@ -1563,43 +1563,56 @@ namespace RemappingLogicTests
         {
             ReloadSequenceRemaps({ { VK_F1, { 0x41, 0x42 } } });
             AdvanceTime(100000);
-            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress(eventTime, mockedInputHandler));
+            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress());
 
             SendKey(VK_F1, false, f1ScanCode);
             Assert::AreEqual((size_t)4, SequenceEvents());
 
             ReloadSequenceRemaps({});
-            Assert::IsTrue(testState.SequencePresses().HasSuppressedPress(eventTime, mockedInputHandler));
+            Assert::IsTrue(testState.SequencePresses().HasSuppressedPress());
 
             AdvanceTime(500);
             SendKey(VK_F1, false, f1ScanCode); // auto-repeat, after the new (empty) table is live
-            Assert::IsTrue(testState.SequencePresses().HasSuppressedPress(eventTime, mockedInputHandler));
+            Assert::IsTrue(testState.SequencePresses().HasSuppressedPress());
 
             SendKey(VK_F1, true, f1ScanCode);
-            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress(eventTime, mockedInputHandler));
+            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress());
             Assert::AreEqual((size_t)0, Delivered(VK_F1, false));
             Assert::AreEqual((size_t)0, Delivered(VK_F1, true));
         }
 
-        // Only presses that a sequence replaced keep the hook: a press that reached the app does not.
-        // A replaced press whose key-up never arrives stops counting once it is stale, so it cannot
-        // keep the hook forever; a slow Filter Keys repeat moves that point.
-        TEST_METHOD (SequenceRemap_HasSuppressedPress_CountsOnlyReplacedPressesThatCanStillBeHeld)
+        // Only presses that a sequence replaced keep the hook: a press that reached the system does
+        // not, whether its key has no sequence remap or its sequence could not be sent. A replaced
+        // press counts until it ends, however old its last event is (a held key may send nothing
+        // for as long as it is held; see SequenceRemap_HeldKeyStoppedRepeating_StillKeepsTheHook).
+        TEST_METHOD (SequenceRemap_HasSuppressedPress_CountsOnlyReplacedPressesUntilTheyEnd)
         {
-            ReloadSequenceRemaps({ { VK_F1, { 0x41, 0x42 } } });
+            ReloadSequenceRemaps({ { VK_F1, { 0x41, 0x42 } }, { VK_F4, { 0x43 } } });
             AdvanceTime(100000);
 
             SendKey(VK_F2, false);
-            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress(eventTime, mockedInputHandler));
+            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress());
+
+            bool blocked = true;
+            BlockInjectionWhile(blocked);
+            SendKey(VK_F4, false);
+            blocked = false;
+            mockedInputHandler.SetSendVirtualInputShouldFail(nullptr);
+            Assert::AreEqual((size_t)1, Delivered(VK_F4, false));
+            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress());
 
             SendKey(VK_F1, false);
-            const DWORD pressTime = eventTime;
-            Assert::IsTrue(testState.SequencePresses().HasSuppressedPress(pressTime + SequencePressTracker::StalePressAfterMs, mockedInputHandler));
-            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress(pressTime + SequencePressTracker::StalePressAfterMs + 1, mockedInputHandler));
+            Assert::IsTrue(testState.SequencePresses().HasSuppressedPress());
+
+            AdvanceTime(SequencePressTracker::StalePressAfterMs + 1);
+            Assert::IsTrue(testState.SequencePresses().HasSuppressedPress());
 
             mockedInputHandler.SetFilterKeysRepeatMs(3000);
-            Assert::IsTrue(testState.SequencePresses().HasSuppressedPress(pressTime + 6000, mockedInputHandler));
-            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress(pressTime + 6001, mockedInputHandler));
+            AdvanceTime(6001);
+            Assert::IsTrue(testState.SequencePresses().HasSuppressedPress());
+
+            SendKey(VK_F1, true);
+            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress());
         }
 
         // The event time is a tick count that wraps around to 0. The age of a press is measured
@@ -3235,6 +3248,61 @@ namespace RemappingLogicTests
         TEST_METHOD (SequenceRemap_AlonePromotionOfAnInvokedShortcutTargetsActionKey_OriginalActionKeyIsNotPressed_NestedInjection)
         {
             AlonePromotionOfTheActionKeyOfAnInvokedShortcutTarget(false);
+        }
+
+        // A held key stops repeating as soon as another key is pressed: from then on it sends nothing
+        // until its key-up. A press that a sequence replaced therefore keeps the hook however old its
+        // last event is, whatever the Filter Keys setting: only its key-up ends it.
+        TEST_METHOD (SequenceRemap_HeldKeyStoppedRepeating_StillKeepsTheHook)
+        {
+            ReloadSequenceRemaps({ { VK_F1, { 0x41, 0x42 } } });
+            AdvanceTime(100000);
+
+            SendKey(VK_F1, false, f1ScanCode);
+            Assert::AreEqual((size_t)4, SequenceEvents());
+
+            // Another key is tapped while F1 stays held: F1 sends no further key-down
+            SendKey(VK_F2, false);
+            SendKey(VK_F2, true);
+
+            // The last remap is deleted later than any auto-repeat could come, and the empty table is live
+            AdvanceTime(5000);
+            ReloadSequenceRemaps({});
+            SendKey(VK_F3, false);
+            SendKey(VK_F3, true);
+            Assert::IsTrue(testState.SequencePresses().HasSuppressedPress());
+
+            mockedInputHandler.SetFilterKeysRepeatMs(0);
+            AdvanceTime(60000);
+            SendKey(VK_F3, false);
+            SendKey(VK_F3, true);
+            Assert::IsTrue(testState.SequencePresses().HasSuppressedPress());
+
+            // The key-up is still suppressed, and ends the press
+            SendKey(VK_F1, true, f1ScanCode);
+            Assert::AreEqual((size_t)0, Delivered(VK_F1, false));
+            Assert::AreEqual((size_t)0, Delivered(VK_F1, true));
+            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress());
+        }
+
+        // The key-up of a replaced press never arrives (the secure desktop took over). The record
+        // keeps the hook until the key is pressed again: that key-down comes later than an
+        // auto-repeat could, so it is a new press, and with no remap left it reaches the system.
+        TEST_METHOD (SequenceRemap_ReplacedPressWhoseKeyUpWasLost_KeepsTheHookUntilTheKeyIsPressedAgain)
+        {
+            ReloadSequenceRemaps({ { VK_F1, { 0x41, 0x42 } } });
+            AdvanceTime(100000);
+
+            SendKey(VK_F1, false, f1ScanCode);
+            Assert::AreEqual((size_t)4, SequenceEvents());
+
+            ReloadSequenceRemaps({});
+            AdvanceTime(3000);
+            Assert::IsTrue(testState.SequencePresses().HasSuppressedPress());
+
+            SendKey(VK_F1, false, f1ScanCode);
+            Assert::AreEqual((size_t)1, Delivered(VK_F1, false));
+            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress());
         }
     };
 }

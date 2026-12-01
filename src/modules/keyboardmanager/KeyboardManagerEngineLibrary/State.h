@@ -43,6 +43,10 @@
 //    passes through without its sequence. The record stays until a key-up of the key arrives, a
 //    key-down comes later than that, or the hook is installed again. If none of these happens
 //    (the key is not touched again) the record just stays, which costs a lookup per key event.
+//    If it is the record of a press that a sequence replaced, it also keeps the hook installed
+//    after the last remapping was deleted (see HasSuppressedPress); that hook passes every event
+//    on. Removing the hook by the age of the record instead would let the key-up of a key that is
+//    still held reach the app, without its key-down.
 //  - The time is the one the event carries. Input sent by another program with a made-up time
 //    stamp can make an auto-repeat look like a new press, or the other way round.
 //  - The same key held at once from two sources (two keyboards, or a keyboard and another
@@ -103,8 +107,10 @@ public:
     // if Filter Keys does not set the repeat.
     static DWORD SlowedRepeatLimit(KeyboardManagerInput::InputInterface& ii);
 
-    // True if a press whose last event is the given number of milliseconds old can still be held:
-    // within StalePressAfterMs or SlowedRepeatLimit (see FindPress).
+    // True if a key-down that comes the given number of milliseconds after the last event of a
+    // press can be an auto-repeat of that press: within StalePressAfterMs or SlowedRepeatLimit
+    // (see FindPress). Only for a key-down of the same key: a key that is held without repeating
+    // can be older than that.
     static bool IsStillHeldAfter(DWORD age, KeyboardManagerInput::InputInterface& ii);
 
     // Records the disposition of a new press, or changes the one recorded for the key.
@@ -122,10 +128,13 @@ public:
 
     // True if a press that was replaced by its sequence is still on record, that is, the hook still
     // has to suppress the rest of it: without the hook its auto-repeats and key-up would reach the
-    // system, without the key-down it never saw. now is the current event time (the clock of
-    // KBDLLHOOKSTRUCT.time). A record that FindPress would discard as stale at that time does not
-    // count, so a key whose key-up never arrives cannot keep the hook forever.
-    bool HasSuppressedPress(DWORD now, KeyboardManagerInput::InputInterface& ii) const;
+    // system, without the key-down it never saw. Such a press counts until it ends, whatever the
+    // age of its last event. The age says nothing here: a held key stops repeating once another
+    // key is pressed and then sends nothing until its key-up, and the key state cannot tell
+    // either, because the system never saw the key go down. The record ends with the key-up, with
+    // the next key-down of the key if the key-up was lost (FindPress), or when the hook is
+    // installed again.
+    bool HasSuppressedPress() const;
 
     // Forgets every press. Called before the hook is installed: no event was seen while there was
     // no hook, so the records can be out of date.
