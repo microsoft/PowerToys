@@ -260,6 +260,10 @@
             "WinUI3Apps\\PowerToys.RegistryPreview.dll",
             "WinUI3Apps\\PowerToys.RegistryPreview.exe",
 
+            "WinUI3Apps\\PowerToys.RobocopyUI.dll",
+            "WinUI3Apps\\PowerToys.RobocopyUI.exe",
+            "WinUI3Apps\\PowerToys.RobocopyUIModuleInterface.dll",
+
             "WinUI3Apps\\PowerToys.ShortcutGuide.exe",
             "WinUI3Apps\\PowerToys.ShortcutGuide.dll",
             "WinUI3Apps\\PowerToys.ShortcutGuideModuleInterface.dll",
@@ -402,6 +406,7 @@
                 "WinUI3Apps\\TestableIO.System.IO.Abstractions.dll",
                 "TestableIO.System.IO.Abstractions.Wrappers.dll",
                 "WinUI3Apps\\TestableIO.System.IO.Abstractions.Wrappers.dll",
+                "WinUI3Apps\\Betalgo.Ranul.OpenAI.dll",
                 "WinUI3Apps\\OpenAI.dll",
                 "Testably.Abstractions.FileSystem.Interface.dll",
                 "WinUI3Apps\\Testably.Abstractions.FileSystem.Interface.dll",
