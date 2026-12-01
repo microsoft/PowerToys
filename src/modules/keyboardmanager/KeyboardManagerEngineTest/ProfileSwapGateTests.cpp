@@ -561,6 +561,93 @@ namespace RemappingLogicTests
             Assert::IsFalse(IsDown(VK_CONTROL));
         }
 
+        // The gate only keeps a new shortcut from starting. A shortcut that started while shortcuts were
+        // allowed must still get its repeats and key-ups when the gate closes afterwards, or its output
+        // stays down. Here the gate closes because of the shortcut's own output: Right Shift is held
+        // from before the hook (an orphan), a key-to-text remap releases it in the system, then
+        // Ctrl+A -> Right Shift+B starts and presses it again.
+        TEST_METHOD (HeldModifierReleasedByKbm_ShortcutStartedAfterwards_IsStillReleased)
+        {
+            Shortcut src;
+            src.SetKey(VK_CONTROL);
+            src.SetKey('A');
+            Shortcut dest;
+            dest.SetKey(VK_RSHIFT);
+            dest.SetKey('B');
+            testState.AddOSLevelShortcut(src, dest);
+            testState.AddSingleKeyToTextRemap('T', L"text");
+
+            mockedInputHandler.SetKeyboardState(VK_RSHIFT, true);
+            mockedInputHandler.SetKeyboardState(VK_SHIFT, true);
+            gate->ResetHeldKeys({ { VK_RSHIFT, ScanOf(VK_RSHIFT), IsExtended(VK_RSHIFT) } });
+
+            Press('T');
+            Release('T');
+            Assert::IsFalse(IsDown(VK_RSHIFT), L"the key-to-text remap releases the held Shift");
+
+            Press(VK_LCONTROL);
+            Press('A');
+            Assert::IsTrue(IsDown(VK_RSHIFT));
+            Assert::IsTrue(IsDown('B'));
+            Assert::IsTrue(testState.osLevelShortcutReMap.begin()->second.isShortcutInvoked);
+
+            // Auto-repeat of the action key still belongs to the shortcut.
+            Press('A');
+            Assert::IsFalse(IsDown('A'), L"the repeat must not pass through as A");
+
+            Release('A');
+            Assert::IsFalse(IsDown('B'), L"B must be released with A");
+            Release(VK_LCONTROL);
+            Assert::IsFalse(IsDown(VK_RSHIFT), L"the shortcut's Shift must be released with Ctrl");
+            Assert::IsFalse(IsDown(VK_CONTROL));
+            Assert::IsFalse(testState.osLevelShortcutReMap.begin()->second.isShortcutInvoked);
+
+            // The orphan's own key-up still passes through and ends its record.
+            Release(VK_RSHIFT);
+            Assert::IsTrue(gate->HeldKeyCount() == 0);
+        }
+
+        // The same for a shortcut that applies to one app only.
+        TEST_METHOD (HeldModifierReleasedByKbm_AppSpecificShortcutStartedAfterwards_IsStillReleased)
+        {
+            Shortcut src;
+            src.SetKey(VK_CONTROL);
+            src.SetKey('A');
+            Shortcut dest;
+            dest.SetKey(VK_RSHIFT);
+            dest.SetKey('B');
+            const std::wstring testApp = L"testapp.exe";
+            mockedInputHandler.SetForegroundProcess(testApp);
+            testState.AddAppSpecificShortcut(testApp, src, dest);
+            testState.AddSingleKeyToTextRemap('T', L"text");
+
+            mockedInputHandler.SetKeyboardState(VK_RSHIFT, true);
+            mockedInputHandler.SetKeyboardState(VK_SHIFT, true);
+            gate->ResetHeldKeys({ { VK_RSHIFT, ScanOf(VK_RSHIFT), IsExtended(VK_RSHIFT) } });
+
+            Press('T');
+            Release('T');
+            Assert::IsFalse(IsDown(VK_RSHIFT), L"the key-to-text remap releases the held Shift");
+
+            Press(VK_LCONTROL);
+            Press('A');
+            Assert::IsTrue(IsDown(VK_RSHIFT));
+            Assert::IsTrue(IsDown('B'));
+
+            Press('A');
+            Assert::IsFalse(IsDown('A'), L"the repeat must not pass through as A");
+
+            Release('A');
+            Assert::IsFalse(IsDown('B'), L"B must be released with A");
+            Release(VK_LCONTROL);
+            Assert::IsFalse(IsDown(VK_RSHIFT), L"the shortcut's Shift must be released with Ctrl");
+            Assert::IsFalse(IsDown(VK_CONTROL));
+            Assert::IsTrue(testState.GetActivatedApp() == KeyboardManagerConstants::NoActivatedApp);
+
+            Release(VK_RSHIFT);
+            Assert::IsTrue(gate->HeldKeyCount() == 0);
+        }
+
         // The same for a shortcut that applies to one app only.
         TEST_METHOD (ApplyWithoutHook_HeldModifierDoesNotStartAppSpecificShortcut)
         {

@@ -104,10 +104,11 @@ public:
 
     // Runs the active profile's remap handlers on an event; returns 1 to suppress it, 0 to pass it on.
     // `shortcutsAllowed` is false while a modifier that was already down when the profile took effect
-    // is still held (a pass-through orphan): the shortcut handlers must then be skipped. They read the
-    // system's key state, so they would start a shortcut with that modifier, but its key-up never
+    // is still held (a pass-through orphan): no new shortcut may then start. The shortcut handlers read
+    // the system's key state, so they would start a shortcut with that modifier, but its key-up never
     // reaches them (an orphan's events are answered without the handlers) and the shortcut's output
-    // would stay down. Such a modifier takes part in shortcuts again from its next press.
+    // would stay down. Such a modifier takes part in shortcuts again from its next press. A shortcut
+    // that is already invoked is still handled, so that its own key-ups release its output.
     using HandleFunction = std::function<intptr_t(LowlevelKeyboardEvent*, bool shortcutsAllowed)>;
 
     // Makes the staged configuration live (State::AdoptConfiguration). Receives ownership; after the

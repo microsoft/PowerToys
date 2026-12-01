@@ -2323,8 +2323,13 @@ namespace KeyboardEventHandlers
             return 1;
         }
 
+        // shortcutsAllowed only keeps a new shortcut from starting. A shortcut that is already invoked
+        // must still get its repeats and key-ups, or its output stays down: its own output can be what
+        // turned shortcutsAllowed off (it pressed the modifier that is held from before the hook).
+        const bool appSpecificShortcutInvoked = !shortcutsAllowed && state.GetActivatedApp() != KeyboardManagerConstants::NoActivatedApp;
+
         // If an app-specific shortcut is remapped then the os-level shortcut remapping should be suppressed.
-        if (shortcutsAllowed && HandleAppSpecificShortcutRemapEvent(ii, data, state) == 1)
+        if ((shortcutsAllowed || appSpecificShortcutInvoked) && HandleAppSpecificShortcutRemapEvent(ii, data, state) == 1)
         {
             return 1;
         }
@@ -2335,6 +2340,6 @@ namespace KeyboardEventHandlers
         }
 
         // Handle an os-level shortcut remapping
-        return shortcutsAllowed ? HandleOSLevelShortcutRemapEvent(ii, data, state) : 0;
+        return (shortcutsAllowed || state.CheckShortcutRemapInvoked(std::nullopt)) ? HandleOSLevelShortcutRemapEvent(ii, data, state) : 0;
     }
 }
