@@ -48,6 +48,11 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="ShellExtension.cpp" />
+    <ResourceCompile Include="FileExplorerScripts.ShellExtension.rc" />
+    <ProjectReference Include="$(RepoRoot)src\common\version\version.vcxproj">
+      <Project>{CC6E41AC-8174-4E8A-8D22-85DD7F4851DF}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
     <None Include="exports.def" />
     <None Include="AppxManifest.xml" />
     <None Include="ShellExtensionTests.cpp" />

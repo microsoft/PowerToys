@@ -158,6 +158,7 @@
     </PropertyGroup>
   </Target>
   <Import Project="PowerScripts.Installer.targets" />
+  <Target Name="CheckPowerScriptsBeforeCompile" BeforeTargets="CoreCompile" DependsOnTargets="VerifyPowerScriptsPayload" />
   <!-- Prevents NU1503 -->
   <Target Name="_IsProjectRestoreSupported" Returns="@(_ValidProjectsForRestore)">
     <ItemGroup>

@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="$(RepoRoot)src\Common.Dotnet.props" />
   <PropertyGroup>
     <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -17,7 +18,7 @@
     <Compile Include="..\FileExplorerScripts\CatalogueLifetime.cs" Link="CatalogueLifetime.cs" />
     <Compile Include="..\FileExplorerScripts\CatalogueFile.cs" Link="CatalogueFile.cs" />
   </ItemGroup>
-  <Target Name="CopyFakeHost" AfterTargets="Build">
+  <Target Name="CopyFakeHost" AfterTargets="Build" Condition="'$(_IsSkippedTestProject)' != 'true'">
     <PropertyGroup>
       <FakeHostOutputDirectory>@(FakeHostTargetPath->'%(RootDir)%(Directory)')</FakeHostOutputDirectory>
     </PropertyGroup>

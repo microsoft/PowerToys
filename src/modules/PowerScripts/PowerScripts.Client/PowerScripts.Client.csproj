@@ -8,11 +8,13 @@
       so a consumer never pulls in the execution engine and stays fully decoupled.
     -->
     <TargetFramework>net8.0</TargetFramework>
+    <UsePowerToysWindowsTargeting>false</UsePowerToysWindowsTargeting>
     <RootNamespace>PowerScripts.Client</RootNamespace>
     <AssemblyName>PowerScripts.Client</AssemblyName>
     <!-- Parsing uses JsonDocument / Utf8JsonWriter only (no reflection), so it is trim/AOT friendly. -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
+  <Import Project="$(RepoRoot)src\Common.Dotnet.props" />
   <ItemGroup>
     <InternalsVisibleTo Include="PowerScripts.Core.Tests" />
   </ItemGroup>
