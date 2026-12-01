@@ -775,7 +775,9 @@ namespace KeyboardManagerEditorUI.Pages
             }
             finally
             {
-                _autoSwitchWatcher.Stop();
+                // Dispose, not only Stop: the watcher also owns a wait handle. The field is already
+                // null when the page was disposed while the dialog was open.
+                _autoSwitchWatcher?.Dispose();
                 _autoSwitchWatcher = null;
             }
 
@@ -2387,6 +2389,11 @@ namespace KeyboardManagerEditorUI.Pages
                     _settingsWatcher.Dispose();
                     _settingsWatcher = null;
                 }
+
+                // Still set when the page goes away while the auto-switch dialog is open: without
+                // this its thread and raw-input registration would live until the process ends.
+                _autoSwitchWatcher?.Dispose();
+                _autoSwitchWatcher = null;
 
                 _mappingService?.Dispose();
                 _mappingService = null;
