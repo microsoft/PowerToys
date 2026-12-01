@@ -5,7 +5,13 @@
       <Directory Id="PowerScriptsInstallFolder" Name="PowerScripts" />
     </DirectoryRef>
     <ComponentGroup Id="PowerScriptsComponentGroup" Directory="PowerScriptsInstallFolder">
-      <Files Include="$(var.BinDir)PowerScripts\**" />
+      <!-- WiX extracts harvested files under extensionless IDs. Keep this SDK visible to the MSI signature check. -->
+      <Component>
+        <File Id="PowerScripts_File_wslcsdk.dll" Source="$(var.BinDir)PowerScripts\wslcsdk.dll" />
+      </Component>
+      <Files Include="$(var.BinDir)PowerScripts\**">
+        <Exclude Files="$(var.BinDir)PowerScripts\wslcsdk.dll" />
+      </Files>
     </ComponentGroup>
   </Fragment>
 </Wix>

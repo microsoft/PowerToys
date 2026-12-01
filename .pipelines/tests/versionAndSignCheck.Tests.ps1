@@ -191,6 +191,23 @@ Describe 'versionAndSignCheck existing binary version policy' {
         Assert-MockCalled Get-AuthenticodeSignature -Times 1 -Exactly -Scope It
     }
 
+    It 'checks both the SDK bytes and signature for <Name> (<Status>, expected <ExitCode>)' -TestCases @(
+        @{ Name = 'wslcsdk.dll'; Hash = '3C7CF0AF5315B500B54D4FD40C21CC5D81D8176DEE25D361C354E93D93E65383'; Status = 'Valid'; ExitCode = 0 }
+        @{ Name = 'PowerScripts_File_wslcsdk.dll'; Hash = '447561431DC6DD71285D9ECB1ABD12B7BE20D940A17CFD6CD39B2AC8E91CA28B'; Status = 'Valid'; ExitCode = 0 }
+        @{ Name = 'wslcsdk.dll'; Hash = ('0' * 64); Status = 'Valid'; ExitCode = 1 }
+        @{ Name = 'wslcsdk.dll'; Hash = '3C7CF0AF5315B500B54D4FD40C21CC5D81D8176DEE25D361C354E93D93E65383'; Status = 'NotTrusted'; ExitCode = 1 }
+    ) {
+        param($Name, $Hash, $Status, $ExitCode)
+        $fixture.Files = @(New-VersionedPayload -Name $Name -FileVersion $null)
+        Mock Get-FileHash { [pscustomobject]@{ Hash = $Hash } }
+        Mock Get-AuthenticodeSignature { [pscustomobject]@{ Status = $Status; SignerCertificate = 'publisher' } }
+
+        & $scriptPath -targetDir $fixture.TargetDir
+
+        $LASTEXITCODE | Should Be $ExitCode
+        Assert-MockCalled Get-AuthenticodeSignature -Times 1 -Exactly -Scope It
+    }
+
     It 'does not let a version exception bypass the signature requirement' {
         $fixture.Files = @(New-VersionedPayload -Name 'libSkiaSharp.dll' -FileVersion $null)
         Mock Get-AuthenticodeSignature {

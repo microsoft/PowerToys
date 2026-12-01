@@ -61,6 +61,12 @@ $nullVersionExceptions = @(
     "AdaptiveCards.ObjectModel.WinUI3.dll",
     "AdaptiveCards.Rendering.WinUI3.dll"
     ) -join '|';
+# Microsoft.WSL.Containers 3.0.3 ships these two signed DLLs without a FileVersion.
+# Pin the actual bytes rather than exempting every future SDK payload with the same name.
+$unversionedWslSdkHashes = @(
+    '3C7CF0AF5315B500B54D4FD40C21CC5D81D8176DEE25D361C354E93D93E65383', # x64
+    '447561431DC6DD71285D9ECB1ABD12B7BE20D940A17CFD6CD39B2AC8E91CA28B'  # ARM64
+)
 $totalFailure = 0;
 
 Write-Host $DirPath;
@@ -91,8 +97,12 @@ $items | ForEach-Object {
         }
         elseif ($_.VersionInfo.FileVersion -eq $null -and $_.Name -notmatch $nullVersionExceptions) {
             # These items are exceptions that actually a version not set.
-            Write-Host "Version not set: " + $_.FullName
-            $totalFailure++;
+            $knownWslSdk = $_.Name -in 'wslcsdk.dll', 'PowerScripts_File_wslcsdk.dll' -and
+                (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256 -ErrorAction Stop).Hash -in $unversionedWslSdkHashes
+            if (-not $knownWslSdk) {
+                Write-Host "Version not set: " + $_.FullName
+                $totalFailure++;
+            }
         }
     }
 
