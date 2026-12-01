@@ -118,6 +118,35 @@ public class SecurityTests
     }
 
     [TestMethod]
+    public void AnotherWriterCannotResurrectARevokedApproval()
+    {
+        var path = Path.Combine(_folder, "trust.json");
+        var first = new TrustStore(path);
+        first.Trust(new TrustRecord { Id = "old", Hash = "1234" });
+        var second = new TrustStore(path);
+
+        Assert.IsTrue(first.Revoke("old"));
+        Assert.IsFalse(second.IsTrusted("old", "1234"));
+        second.Trust(new TrustRecord { Id = "new", Hash = "5678" });
+
+        Assert.IsFalse(new TrustStore(path).IsTrusted("old", "1234"));
+        Assert.IsTrue(first.IsTrusted("new", "5678"));
+    }
+
+    [TestMethod]
+    public void ConcurrentWritersPreserveIndependentApprovals()
+    {
+        var path = Path.Combine(_folder, "trust.json");
+        Parallel.For(0, 16, i =>
+        {
+            var id = FormattableString.Invariant($"script-{i}");
+            new TrustStore(path).Trust(new TrustRecord { Id = id, Hash = id });
+        });
+
+        Assert.AreEqual(16, new TrustStore(path).Records.Count);
+    }
+
+    [TestMethod]
     public void FileSettingsStore_RoundTrips_Blobs()
     {
         var store = new FileSettingsStore(_folder);

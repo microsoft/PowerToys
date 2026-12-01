@@ -95,7 +95,7 @@ public class MxcTests
             new FileSettingsStore(_root),
             _ => new MxcPlatformSupportResult
             {
-                IsSupported = false,
+                Status = MxcSupportStatus.Unsupported,
                 Reason = "unsupported test host",
             });
 
@@ -111,7 +111,7 @@ public class MxcTests
         var store = new FileSettingsStore(_root);
         var unsupported = new MxcPlatformSupportResult
         {
-            IsSupported = false,
+            Status = MxcSupportStatus.Unsupported,
             Reason = "unsupported test host",
         };
         var settings = MxcSettings.Load(store, _ => unsupported);
@@ -140,12 +140,28 @@ public class MxcTests
             _ =>
             {
                 probeCalled = true;
-                return new MxcPlatformSupportResult { IsSupported = false };
+                return new MxcPlatformSupportResult { Status = MxcSupportStatus.Unsupported };
             });
 
         Assert.IsTrue(settings.Enabled);
         Assert.IsFalse(settings.UsesPlatformDefault);
         Assert.IsFalse(probeCalled);
+    }
+
+    [TestMethod]
+    [DataRow(124, "")]
+    [DataRow(0, "not json")]
+    [DataRow(0, "[]")]
+    [DataRow(0, "{}")]
+    [DataRow(0, "{\"tier\":null}")]
+    public void InconclusiveProbeKeepsContainmentEnabled(int exitCode, string output)
+    {
+        var settings = MxcSettings.Load(
+            new FileSettingsStore(_root),
+            _ => MxcPlatformSupport.EvaluateProbe(MxcPlatformSupport.MinimumWindowsBuild, "wxc-exec.exe", exitCode, output, string.Empty));
+
+        Assert.AreEqual(MxcSupportStatus.Unknown, settings.PlatformSupport?.Status);
+        Assert.IsTrue(MxcPolicyResolver.Resolve(settings).Enabled);
     }
 
     [TestMethod]
@@ -658,10 +674,9 @@ public class MxcTests
     }
 
     private static MxcPlatformSupportResult SupportedPlatform() =>
-        new(
-)
+        new()
         {
-            IsSupported = true,
+            Status = MxcSupportStatus.Supported,
             Reason = "supported test host",
             WindowsBuild = MxcPlatformSupport.MinimumWindowsBuild,
             Tier = "test",

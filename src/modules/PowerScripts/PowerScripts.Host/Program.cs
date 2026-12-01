@@ -317,7 +317,7 @@ internal static class Program
 
             // Structured, permissioned capability list — also the shape the KBM editor picker and
             // future agents/MCP servers consume.
-            var trustStore = new TrustStore(SettingsStore.Current);
+            var approvals = new TrustStore(SettingsStore.Current).Records.ToDictionary(record => record.Id, StringComparer.OrdinalIgnoreCase);
             var projection = rows.Select(r =>
             {
                 var s = r.Script;
@@ -352,7 +352,7 @@ internal static class Program
                     s.OutputSchema,
                     folderPath = s.FolderPath,
                     entryFullPath = s.EntryFullPath,
-                    trusted = s.ConfigurationErrors.Count == 0 && trustStore.IsTrusted(s.Id, ScriptIntegrity.ComputeHash(s)),
+                    trusted = s.ConfigurationErrors.Count == 0 && approvals.TryGetValue(s.Id, out var record) && record.MatchesHash(ScriptIntegrity.ComputeHash(s)),
                     input = s.Input,
                     parameters = s.Parameters.Select(parameter => new
                     {
@@ -407,6 +407,7 @@ internal static class Program
                 new
             {
                 support.IsSupported,
+                support.DefaultEnabled,
                 support.Reason,
                 support.WindowsBuild,
                 support.ExecutorPath,
@@ -417,9 +418,7 @@ internal static class Program
         }
         else
         {
-            Console.WriteLine(support.IsSupported
-                ? $"MXC supported: {support.Reason}"
-                : $"MXC unsupported: {support.Reason}");
+            Console.WriteLine($"MXC {support.Status.ToString().ToLowerInvariant()}: {support.Reason}");
         }
 
         return 0;
@@ -801,13 +800,14 @@ internal static class Program
         switch (sub)
         {
             case "list":
-                if (trustStore.Records.Count == 0)
+                var records = trustStore.Records;
+                if (records.Count == 0)
                 {
                     Console.WriteLine("(no scripts trusted yet)");
                     return 0;
                 }
 
-                foreach (var record in trustStore.Records.OrderBy(r => r.Id, StringComparer.OrdinalIgnoreCase))
+                foreach (var record in records.OrderBy(r => r.Id, StringComparer.OrdinalIgnoreCase))
                 {
                     Console.WriteLine($"  {record.Id,-24} {record.Hash[..Math.Min(12, record.Hash.Length)]}  approved {record.ApprovedUtc:u}");
                 }

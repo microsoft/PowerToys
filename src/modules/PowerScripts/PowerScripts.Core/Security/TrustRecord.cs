@@ -26,4 +26,7 @@ public sealed class TrustRecord
     public string? Publisher { get; set; }
 
     public DateTimeOffset ApprovedUtc { get; set; }
+
+    public bool MatchesHash(string hash) =>
+        !string.IsNullOrEmpty(hash) && string.Equals(Hash, hash, StringComparison.OrdinalIgnoreCase);
 }

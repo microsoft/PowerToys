@@ -12,7 +12,7 @@ namespace PowerScripts.Core.Security;
 /// <summary>
 /// PowerScripts' MXC configuration, stored below the module <c>config.json</c> key <c>mxc</c>.
 /// When no explicit enabled preference exists, MXC follows platform support: on for supported hosts
-/// and off otherwise. Explicit user settings are preserved.
+/// and off on confirmed unsupported hosts. Probe failures keep isolation enabled.
 /// </summary>
 public sealed class MxcSettings
 {
@@ -64,7 +64,8 @@ public sealed class MxcSettings
             }
 
             using var document = JsonDocument.Parse(text);
-            if (!document.RootElement.TryGetProperty("mxc", out var mxc) ||
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("mxc", out var mxc) ||
                 mxc.ValueKind != JsonValueKind.Object)
             {
                 return CreatePlatformDefault(supportProbe);
@@ -154,7 +155,7 @@ public sealed class MxcSettings
         Func<MxcSettings, MxcPlatformSupportResult> supportProbe)
     {
         var support = supportProbe(settings);
-        settings.Enabled = support.IsSupported;
+        settings.Enabled = support.DefaultEnabled;
         settings.UsesPlatformDefault = true;
         settings.PlatformSupport = support;
         return settings;

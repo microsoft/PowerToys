@@ -30,4 +30,10 @@ public interface ISettingsStore
     /// path through which the security-bearing settings are mutated.
     /// </summary>
     void WriteBlob(string key, string contents);
+
+    /// <summary>
+    /// Atomically reads and updates a blob. A null result from the callback leaves the blob
+    /// untouched and returns false. Read errors other than absence must not be treated as absence.
+    /// </summary>
+    bool UpdateBlob(string key, Func<string?, string?> update);
 }

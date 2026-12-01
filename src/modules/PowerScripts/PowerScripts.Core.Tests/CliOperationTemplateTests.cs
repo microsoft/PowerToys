@@ -100,7 +100,7 @@ public sealed class CliOperationTemplateTests
     public void OperationCreationPublishesAnIndependentDataPackageWithoutSettingsWritesOrApproval()
     {
         var previous = SettingsStore.Current;
-        var settings = new RecordingSettingsStore();
+        var settings = new MemoryStore();
         try
         {
             SettingsStore.Current = settings;
@@ -112,7 +112,7 @@ public sealed class CliOperationTemplateTests
                 (string[])["action.json", "action.json.tool.json", "README.md"],
                 Directory.GetFiles(Path.GetDirectoryName(first.EntryPath)!).Select(Path.GetFileName).ToArray());
             StringAssert.Contains(File.ReadAllText(first.GuidePath), "MXC");
-            Assert.AreEqual(0, settings.Writes.Count);
+            Assert.AreEqual(0, settings.Count);
 
             var registry = new ScriptRegistry(_root);
             registry.Load();
@@ -264,14 +264,5 @@ public sealed class CliOperationTemplateTests
             _root,
             new ScriptTemplateOptions("Mismatched", Operation: new PowerToysOperationTemplateOptions("fancyzones.get-layouts"))));
         Assert.IsFalse(Directory.Exists(_root));
-    }
-
-    private sealed class RecordingSettingsStore : ISettingsStore
-    {
-        public Dictionary<string, string> Writes { get; } = new(StringComparer.Ordinal);
-
-        public string? ReadBlob(string key) => Writes.GetValueOrDefault(key);
-
-        public void WriteBlob(string key, string contents) => Writes[key] = contents;
     }
 }

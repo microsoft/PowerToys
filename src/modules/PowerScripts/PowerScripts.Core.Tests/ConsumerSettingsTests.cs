@@ -292,13 +292,4 @@ public sealed class ConsumerSettingsTests
         individual = null;
         Assert.AreEqual(false, PowerScriptsPolicies.ReadUtility("PowerScripts", Read));
     }
-
-    private sealed class MemoryStore : ISettingsStore
-    {
-        private readonly Dictionary<string, string> _blobs = new();
-
-        public string? ReadBlob(string key) => _blobs.GetValueOrDefault(key);
-
-        public void WriteBlob(string key, string contents) => _blobs[key] = contents;
-    }
 }

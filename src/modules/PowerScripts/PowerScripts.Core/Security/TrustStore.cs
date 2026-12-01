@@ -25,7 +25,6 @@ public sealed class TrustStore
 
     private readonly ISettingsStore _store;
     private readonly string _key;
-    private readonly Dictionary<string, TrustRecord> _records;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TrustStore"/> class.
@@ -37,7 +36,6 @@ public sealed class TrustStore
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _key = string.IsNullOrWhiteSpace(key) ? throw new ArgumentException("A blob key is required.", nameof(key)) : key;
-        _records = Load(_store, _key);
     }
 
     /// <summary>
@@ -54,7 +52,7 @@ public sealed class TrustStore
     }
 
     /// <summary>Gets all current trust records.</summary>
-    public IReadOnlyCollection<TrustRecord> Records => _records.Values;
+    public IReadOnlyCollection<TrustRecord> Records => ReadSnapshot().Values;
 
     /// <summary>Returns true if the user has approved this id with exactly this content hash.</summary>
     public bool IsTrusted(string id, string hash)
@@ -64,49 +62,61 @@ public sealed class TrustStore
             return false;
         }
 
-        return _records.TryGetValue(id, out var record)
-            && string.Equals(record.Hash, hash, StringComparison.OrdinalIgnoreCase);
+        return ReadSnapshot().TryGetValue(id, out var record) && record.MatchesHash(hash);
     }
 
     /// <summary>Records (or updates) approval for an id at the given content hash and persists it.</summary>
     public void Trust(TrustRecord record)
     {
         ArgumentNullException.ThrowIfNull(record);
-        _records[record.Id] = record;
-        Save();
+        _store.UpdateBlob(_key, text =>
+        {
+            var records = Parse(text);
+            records[record.Id] = record;
+            return JsonSerializer.Serialize(records.Values, Options);
+        });
     }
 
     /// <summary>Removes approval for an id. Returns true if a record was removed.</summary>
     public bool Revoke(string id)
     {
-        if (string.IsNullOrEmpty(id) || !_records.Remove(id))
+        return !string.IsNullOrEmpty(id) && _store.UpdateBlob(_key, text =>
         {
-            return false;
-        }
-
-        Save();
-        return true;
+            var records = Parse(text);
+            return records.Remove(id) ? JsonSerializer.Serialize(records.Values, Options) : null;
+        });
     }
 
-    private static Dictionary<string, TrustRecord> Load(ISettingsStore store, string key)
+    private Dictionary<string, TrustRecord> ReadSnapshot()
+    {
+        try
+        {
+            return Parse(_store.ReadBlob(_key));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    private static Dictionary<string, TrustRecord> Parse(string? text)
     {
         var result = new Dictionary<string, TrustRecord>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            var text = store.ReadBlob(key);
             if (!string.IsNullOrEmpty(text))
             {
                 var records = JsonSerializer.Deserialize<List<TrustRecord>>(text, Options);
                 if (records is not null)
                 {
-                    foreach (var record in records.Where(r => !string.IsNullOrEmpty(r.Id)))
+                    foreach (var record in records.Where(r => !string.IsNullOrEmpty(r?.Id) && !string.IsNullOrEmpty(r.Hash)))
                     {
                         result[record.Id] = record;
                     }
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        catch (JsonException)
         {
             // A corrupt or unreadable trust store is treated as "nothing trusted" so the user is
             // simply re-prompted, rather than crashing every surface that runs a script.
@@ -114,6 +124,4 @@ public sealed class TrustStore
 
         return result;
     }
-
-    private void Save() => _store.WriteBlob(_key, JsonSerializer.Serialize(_records.Values.ToList(), Options));
 }

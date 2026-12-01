@@ -2,6 +2,9 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Security.Cryptography;
+using System.Text;
+
 namespace PowerScripts.Core.Storage;
 
 /// <summary>
@@ -32,7 +35,7 @@ public sealed class FileSettingsStore : ISettingsStore
         var path = ResolvePath(key);
         try
         {
-            return File.Exists(path) ? File.ReadAllText(path) : null;
+            return ReadCurrent(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -40,10 +43,71 @@ public sealed class FileSettingsStore : ISettingsStore
         }
     }
 
-    public void WriteBlob(string key, string contents)
+    public void WriteBlob(string key, string contents) => UpdateBlob(key, _ => contents);
+
+    public bool UpdateBlob(string key, Func<string?, string?> update)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        var path = Path.GetFullPath(ResolvePath(key));
+        var identity = OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path;
+        var mutexName = "Global\\PowerToys.PowerScripts.Settings." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
+        using var mutex = new Mutex(false, mutexName);
+        try
+        {
+            if (!mutex.WaitOne(TimeSpan.FromSeconds(5)))
+            {
+                throw new IOException("PowerScripts settings are busy. Try again.");
+            }
+        }
+        catch (AbandonedMutexException)
+        {
+            // We own the mutex now; atomic replacement leaves either the old or the new complete blob.
+        }
+
+        try
+        {
+            var contents = update(ReadCurrent(path));
+            if (contents is null)
+            {
+                return false;
+            }
+
+            WriteAtomically(path, contents);
+            return true;
+        }
+        finally
+        {
+            mutex.ReleaseMutex();
+        }
+    }
+
+    private static string? ReadCurrent(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private void WriteAtomically(string path, string contents)
     {
         Directory.CreateDirectory(_baseDirectory);
-        File.WriteAllText(ResolvePath(key), contents);
+        var temporaryPath = Path.Combine(_baseDirectory, Path.GetRandomFileName());
+        try
+        {
+            File.WriteAllText(temporaryPath, contents);
+            File.Move(temporaryPath, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(temporaryPath);
+        }
     }
 
     private string ResolvePath(string key)

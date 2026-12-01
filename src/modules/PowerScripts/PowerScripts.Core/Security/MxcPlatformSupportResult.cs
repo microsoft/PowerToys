@@ -2,15 +2,17 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.Diagnostics;
-using System.Text.Json;
-
 namespace PowerScripts.Core.Security;
 
 /// <summary>The result of probing whether this host can run PowerScripts through MXC.</summary>
 public sealed class MxcPlatformSupportResult
 {
-    public bool IsSupported { get; init; }
+    public MxcSupportStatus Status { get; init; }
+
+    public bool IsSupported => Status == MxcSupportStatus.Supported;
+
+    // A failed probe is not permission to run outside containment.
+    public bool DefaultEnabled => Status != MxcSupportStatus.Unsupported;
 
     public string Reason { get; init; } = string.Empty;
 

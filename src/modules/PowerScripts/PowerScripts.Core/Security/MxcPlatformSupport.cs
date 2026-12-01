@@ -21,7 +21,8 @@ public static class MxcPlatformSupport
         var build = Environment.OSVersion.Version.Build;
         if (!OperatingSystem.IsWindows() || build < MinimumWindowsBuild)
         {
-            return Unsupported(
+            return Unavailable(
+                MxcSupportStatus.Unsupported,
                 build,
                 $"MXC requires Windows 11, version 24H2 (build {MinimumWindowsBuild}) or newer.");
         }
@@ -29,7 +30,7 @@ public static class MxcPlatformSupport
         var executorPath = MxcProcessRunner.ResolveExecutor(settings);
         if (string.IsNullOrWhiteSpace(executorPath))
         {
-            return Unsupported(build, "wxc-exec.exe was not found.");
+            return Unavailable(MxcSupportStatus.Unknown, build, "wxc-exec.exe was not found. Repair the PowerToys installation.");
         }
 
         try
@@ -51,7 +52,7 @@ public static class MxcPlatformSupport
             ex is IOException or UnauthorizedAccessException or InvalidOperationException or
             System.ComponentModel.Win32Exception or JsonException)
         {
-            return Unsupported(build, $"The MXC support probe failed: {ex.Message}", executorPath);
+            return Unavailable(MxcSupportStatus.Unknown, build, $"The MXC support probe failed: {ex.Message}", executorPath);
         }
     }
 
@@ -64,7 +65,8 @@ public static class MxcPlatformSupport
     {
         if (windowsBuild < MinimumWindowsBuild)
         {
-            return Unsupported(
+            return Unavailable(
+                MxcSupportStatus.Unsupported,
                 windowsBuild,
                 $"MXC requires Windows 11, version 24H2 (build {MinimumWindowsBuild}) or newer.",
                 executorPath);
@@ -75,22 +77,27 @@ public static class MxcPlatformSupport
             var detail = string.IsNullOrWhiteSpace(standardError)
                 ? $"exit code {exitCode}"
                 : standardError.Trim();
-            return Unsupported(windowsBuild, $"The MXC support probe reported {detail}.", executorPath);
+            return Unavailable(MxcSupportStatus.Unknown, windowsBuild, $"The MXC support probe reported {detail}.", executorPath);
         }
 
         try
         {
             using var document = JsonDocument.Parse(standardOutput);
             var root = document.RootElement;
-            var tier = root.TryGetProperty("tier", out var tierProperty) &&
+            var tier = root.ValueKind == JsonValueKind.Object &&
+                       root.TryGetProperty("tier", out var tierProperty) &&
                        tierProperty.ValueKind == JsonValueKind.String
                 ? tierProperty.GetString() ?? string.Empty
                 : string.Empty;
 
-            if (string.IsNullOrWhiteSpace(tier) ||
-                string.Equals(tier, "unsupported", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrWhiteSpace(tier))
             {
-                return Unsupported(windowsBuild, "MXC did not report an available containment tier.", executorPath);
+                return Unavailable(MxcSupportStatus.Unknown, windowsBuild, "The MXC support probe did not report a containment tier.", executorPath);
+            }
+
+            if (string.Equals(tier, "unsupported", StringComparison.OrdinalIgnoreCase))
+            {
+                return Unavailable(MxcSupportStatus.Unsupported, windowsBuild, "MXC did not report an available containment tier.", executorPath);
             }
 
             var warnings = root.TryGetProperty("warnings", out var warningsProperty) &&
@@ -104,7 +111,7 @@ public static class MxcPlatformSupport
 
             return new MxcPlatformSupportResult
             {
-                IsSupported = true,
+                Status = MxcSupportStatus.Supported,
                 Reason = warnings.Length == 0
                     ? $"MXC is available through the {tier} tier."
                     : $"MXC is available through the {tier} tier. {string.Join(" ", warnings)}",
@@ -116,17 +123,18 @@ public static class MxcPlatformSupport
         }
         catch (JsonException)
         {
-            return Unsupported(windowsBuild, "The MXC support probe returned invalid JSON.", executorPath);
+            return Unavailable(MxcSupportStatus.Unknown, windowsBuild, "The MXC support probe returned invalid JSON.", executorPath);
         }
     }
 
-    private static MxcPlatformSupportResult Unsupported(
+    private static MxcPlatformSupportResult Unavailable(
+        MxcSupportStatus status,
         int windowsBuild,
         string reason,
         string executorPath = "") =>
         new()
         {
-            IsSupported = false,
+            Status = status,
             Reason = reason,
             WindowsBuild = windowsBuild,
             ExecutorPath = executorPath,

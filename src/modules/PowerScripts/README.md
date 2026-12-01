@@ -380,9 +380,10 @@ All scripts use the global `mxc` configuration:
 { "mxc": { "enabled": true, "disabledPolicies": [], "riskAccepted": false } }
 ```
 
-Without a saved preference, MXC defaults on only on Windows 11 24H2/build 26100+
-when its platform probe reports support; unsupported machines show the reason.
-Explicitly required but unavailable MXC fails closed. Global weakening requires
+Without a saved preference, Windows builds below 26100 and machines confirmed
+unsupported by the probe default MXC off. On newer builds a missing executor,
+timeout, or unreadable probe result keeps isolation required. If isolation
+cannot be provided, the script does not run. Global weakening requires
 explicit `riskAccepted: true`; otherwise all restrictions remain enabled.
 There are no per-script exceptions.
 

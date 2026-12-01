@@ -628,7 +628,7 @@ namespace PowerScripts.UI.ViewModels
             catch (Exception)
             {
                 // An invalid preference falls back to the machine-derived default.
-                _isMxcEnabled = _isMxcSupported;
+                _isMxcEnabled = true;
                 _mxcUsesPlatformDefault = true;
                 _mxcDisabledPolicies = new List<string>();
                 _mxcRiskAccepted = false;
@@ -684,7 +684,7 @@ namespace PowerScripts.UI.ViewModels
         private void UpdateGlobalMxcRiskAcceptance()
         {
             var platformDefaultOff = _mxcUsesPlatformDefault &&
-                                     !_isMxcSupported &&
+                                     !_isMxcEnabled &&
                                      _mxcDisabledPolicies.Count == 0 &&
                                      !_mxcAccess.HasGrants;
             _mxcRiskAccepted = !platformDefaultOff &&
@@ -698,7 +698,7 @@ namespace PowerScripts.UI.ViewModels
 
             if (_mxcUsesPlatformDefault)
             {
-                _isMxcEnabled = _isMxcSupported;
+                _isMxcEnabled = support.DefaultEnabled;
                 UpdateGlobalMxcRiskAcceptance();
                 OnPropertyChanged(nameof(IsMxcEnabled));
                 NotifyPythonEnvironmentChanged();
@@ -953,6 +953,8 @@ namespace PowerScripts.UI.ViewModels
         private sealed class MxcSupportSnapshot
         {
             public bool IsSupported { get; set; }
+
+            public bool DefaultEnabled { get; set; } = true;
 
             public string Reason { get; set; } = string.Empty;
         }
