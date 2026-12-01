@@ -29,8 +29,14 @@ namespace KeyboardManagerSettingsFile
     // the file system does not distinguish letter case, so neither does this.
     bool IsSameProfile(const std::wstring& left, const std::wstring& right) noexcept;
 
+    // The profile names in properties.keyboardConfigurations.value of a settings.json, in order. An
+    // entry that is not a string is skipped, as the editor does; without a usable list the result is
+    // empty.
+    std::vector<std::wstring> ListedProfiles(const json::JsonObject& properties) noexcept;
+
     // The profile the cycle hotkey goes to from `current`: the next entry of `profiles` after it
-    // (wrapping around) for which `canActivate` is true. "default" is part of the cycle also when
+    // (wrapping around) for which `canActivate` is true. Entries that differ only in letter case are
+    // one profile (the first spelling is used). "default" is part of the cycle also when
     // the list does not name it (it then comes first), as it is in the editor's picker. An entry
     // that cannot be activated (its file is gone) is skipped, so that it does not stop the cycle in
     // front of the profiles after it. A `current` that is not in the list counts as standing before

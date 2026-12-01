@@ -202,6 +202,21 @@ namespace RemappingLogicTests
             Assert::AreEqual(std::wstring(L"Home"), KeyboardManagerSettingsFile::NextProfileInCycle(profiles, L"work", all));
         }
 
+        // The list as the cycle hotkey reads it from settings.json: an entry that is not a string (a
+        // hand edit, a damaged backup) is skipped, as the editor does, and does not fail the read.
+        TEST_METHOD (ListedProfiles_SkipsEntriesThatAreNotStrings)
+        {
+            const auto properties = json::JsonObject::Parse(LR"({"keyboardConfigurations":{"value":["default",null,"Work",7,{"a":1},"Home"]}})");
+            Assert::IsTrue(KeyboardManagerSettingsFile::ListedProfiles(properties) == std::vector<std::wstring>{ L"default", L"Work", L"Home" });
+        }
+
+        TEST_METHOD (ListedProfiles_WithoutAUsableList_IsEmpty)
+        {
+            Assert::IsTrue(KeyboardManagerSettingsFile::ListedProfiles(json::JsonObject::Parse(LR"({})")).empty());
+            Assert::IsTrue(KeyboardManagerSettingsFile::ListedProfiles(json::JsonObject::Parse(LR"({"keyboardConfigurations":null})")).empty());
+            Assert::IsTrue(KeyboardManagerSettingsFile::ListedProfiles(json::JsonObject::Parse(LR"({"keyboardConfigurations":{"value":"Work"}})")).empty());
+        }
+
         // "default" is in the editor's picker also when the list does not name it, so the cycle
         // can go back to it: a list of only named profiles must not be a one-way street.
         TEST_METHOD (NextProfileInCycle_IncludesDefault_WhenTheListDoesNotNameIt)

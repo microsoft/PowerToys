@@ -126,6 +126,39 @@ namespace KeyboardManagerSettingsFile
         return CompareStringOrdinal(left.c_str(), static_cast<int>(left.size()), right.c_str(), static_cast<int>(right.size()), TRUE) == CSTR_EQUAL;
     }
 
+    std::vector<std::wstring> ListedProfiles(const json::JsonObject& properties) noexcept
+    {
+        std::vector<std::wstring> profiles;
+        try
+        {
+            const auto list = properties.GetNamedObject(L"keyboardConfigurations", nullptr);
+            if (!list)
+            {
+                return profiles;
+            }
+
+            const auto value = list.TryLookup(L"value");
+            if (!value || value.ValueType() != json::JsonValueType::Array)
+            {
+                return profiles;
+            }
+
+            for (const auto& entry : value.GetArray())
+            {
+                if (entry.ValueType() == json::JsonValueType::String)
+                {
+                    profiles.emplace_back(entry.GetString());
+                }
+            }
+        }
+        catch (...)
+        {
+            // keyboardConfigurations is not an object: no list.
+        }
+
+        return profiles;
+    }
+
     std::wstring NextProfileInCycle(const std::vector<std::wstring>& listed, const std::wstring& current, const std::function<bool(const std::wstring&)>& canActivate)
     {
         // "default" always exists (it needs no file) and the editor's picker always offers it, but the

@@ -392,15 +392,7 @@ void KeyboardManager::CycleActiveProfile()
         const auto properties = parsed.value().GetNamedObject(L"properties");
         const std::wstring current{ properties.GetNamedObject(KeyboardManagerConstants::ActiveConfigurationSettingName).GetNamedString(L"value", KeyboardManagerConstants::DefaultConfiguration) };
 
-        std::vector<std::wstring> profiles;
-        if (properties.HasKey(L"keyboardConfigurations"))
-        {
-            const auto arr = properties.GetNamedObject(L"keyboardConfigurations").GetNamedArray(L"value");
-            for (uint32_t i = 0; i < arr.Size(); ++i)
-            {
-                profiles.emplace_back(arr.GetStringAt(i));
-            }
-        }
+        const std::vector<std::wstring> profiles = KeyboardManagerSettingsFile::ListedProfiles(properties);
 
         // A listed profile whose file is gone cannot be activated (SwitchActiveProfile refuses it).
         // Skip it: stopping there would keep the hotkey from ever reaching the profiles after it.
