@@ -196,4 +196,8 @@
     <value>Keyboard Manager profile: {0}</value>
     <comment>{Locked="Keyboard Manager","{0}"}</comment>
   </data>
+  <data name="ReservedProfileNameError" xml:space="preserve">
+    <value>Keyboard Manager profile: the active profile is set to '{0}', a name that Keyboard Manager keeps for its own settings files, so no profile was read or written. Select a profile in the Keyboard Manager editor and try again.</value>
+    <comment>{Locked="Keyboard Manager","{0}"} {0} is the active profile name stored in the Keyboard Manager settings.</comment>
+  </data>
 </root>

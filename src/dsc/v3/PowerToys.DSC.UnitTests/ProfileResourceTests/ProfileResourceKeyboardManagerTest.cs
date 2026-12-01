@@ -25,6 +25,7 @@ public sealed class ProfileResourceKeyboardManagerTest : BaseDscTest
 {
     private const string DefaultProfileFileName = "default.json";
     private const string WorkProfileFileName = "work.json";
+    private const string DeviceProfilesFileName = "deviceProfiles.json";
 
     private static readonly SettingsUtils _settingsUtils = SettingsUtils.Default;
 
@@ -47,7 +48,7 @@ public sealed class ProfileResourceKeyboardManagerTest : BaseDscTest
         ProfileFunctionData.IsProcessElevated = () => false;
 
         // Save the actual settings and profile files, then reset to defaults
-        foreach (var fileName in new[] { "settings.json", DefaultProfileFileName, WorkProfileFileName })
+        foreach (var fileName in new[] { "settings.json", DefaultProfileFileName, WorkProfileFileName, DeviceProfilesFileName })
         {
             var path = _settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName, fileName);
             _originalFiles[fileName] = File.Exists(path) ? File.ReadAllText(path) : null;
@@ -291,6 +292,53 @@ public sealed class ProfileResourceKeyboardManagerTest : BaseDscTest
         // Assert: the compared profile was written, the other one is untouched
         Assert.AreEqual("20", GetProfile(DefaultProfileFileName).RemapKeys.InProcessRemapKeys[0].OriginalKeys);
         Assert.AreEqual(0, GetProfile(WorkProfileFileName).RemapKeys.InProcessRemapKeys.Count);
+    }
+
+    // "deviceProfiles" is Keyboard Manager's keyboard assignment store, not
+    // a profile. With it as the active configuration (a hand edit or a
+    // restored file), a set must fail instead of writing a profile over it.
+    [TestMethod]
+    public void Set_ReservedActiveConfiguration_FailsAndLeavesTheStoreUntouched()
+    {
+        // Arrange
+        const string Assignments = /*lang=json,strict*/ """{"autoSwitchEnabled":true,"map":[]}""";
+        var storePath = _settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName, DeviceProfilesFileName);
+        File.WriteAllText(storePath, Assignments);
+        var settings = new KeyboardManagerSettings();
+        settings.Properties.ActiveConfiguration.Value = Path.GetFileNameWithoutExtension(DeviceProfilesFileName);
+        _settingsUtils.SaveSettings(settings.ToJsonString(), KeyboardManagerSettings.ModuleName);
+        var input = CreateInputResourceObject(CreateSampleProfileModel());
+
+        // Act
+        var result = ExecuteDscCommand<SetCommand>("--resource", ProfileResource.ResourceName, "--module", Module, "--input", input);
+        var messages = result.Messages();
+
+        // Assert
+        Assert.IsFalse(result.Success);
+        Assert.AreEqual(1, messages.Count);
+        Assert.AreEqual(DscMessageLevel.Error, messages[0].Level);
+        StringAssert.Contains(messages[0].Message, "'deviceProfiles'");
+        Assert.AreEqual(Assignments, File.ReadAllText(storePath));
+        Assert.AreEqual(0, GetProfile(DefaultProfileFileName).RemapKeys.InProcessRemapKeys.Count);
+    }
+
+    [TestMethod]
+    public void Get_ReservedActiveConfiguration_Fails()
+    {
+        // Arrange
+        var settings = new KeyboardManagerSettings();
+        settings.Properties.ActiveConfiguration.Value = "settings";
+        _settingsUtils.SaveSettings(settings.ToJsonString(), KeyboardManagerSettings.ModuleName);
+
+        // Act
+        var result = ExecuteDscCommand<GetCommand>("--resource", ProfileResource.ResourceName, "--module", Module);
+        var messages = result.Messages();
+
+        // Assert
+        Assert.IsFalse(result.Success);
+        Assert.AreEqual(1, messages.Count);
+        Assert.AreEqual(DscMessageLevel.Error, messages[0].Level);
+        StringAssert.Contains(messages[0].Message, "'settings'");
     }
 
     [TestMethod]

@@ -931,9 +931,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         private const string KeyboardManagerProfileMetadataKey = "\\Keyboard Manager\\profileMetadata.json";
 
         // The Keyboard Manager profile id of a settings file key ("\Keyboard Manager\{id}.json"), or
-        // null when the file is not a profile. The stems excluded here must match
-        // ProfileManager.IsReservedConfigStem in the Keyboard Manager editor
-        // (src/modules/keyboardmanager/KeyboardManagerEditorUI/Settings/ProfileManager.cs).
+        // null when the file is not a profile. The Keyboard Manager editor excludes the same stems,
+        // through the same rule (KeyboardManagerSettings.IsReservedProfileFileStem).
         private static string GetKeyboardManagerProfileId(string fileKey)
         {
             if (fileKey == null ||
@@ -946,11 +945,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             string stem = fileKey.Substring(KeyboardManagerFolderKey.Length, fileKey.Length - KeyboardManagerFolderKey.Length - ".json".Length);
             bool reserved = stem.Length == 0 ||
                 stem.Contains('\\') ||
-                stem.Contains('.') ||
-                stem.Equals("settings", StringComparison.OrdinalIgnoreCase) ||
-                stem.StartsWith("editorSettings", StringComparison.OrdinalIgnoreCase) ||
-                stem.Equals("deviceProfiles", StringComparison.OrdinalIgnoreCase) ||
-                stem.Equals("profileMetadata", StringComparison.OrdinalIgnoreCase);
+                KeyboardManagerSettings.IsReservedProfileFileStem(stem);
             return reserved ? null : stem;
         }
 

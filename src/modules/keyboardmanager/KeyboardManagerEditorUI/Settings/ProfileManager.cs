@@ -128,13 +128,10 @@ namespace KeyboardManagerEditorUI.Settings
         // be surfaced as selectable profiles: the module settings, the editor's per-profile
         // caches ("editorSettings*"), the device->profile auto-switch map ("deviceProfiles"),
         // and dotted backups like "default.backup-...". Kept in one place so the discovery scan
-        // and the name validator can never drift apart.
+        // and the name validator can never drift apart; the rule itself lives in the settings
+        // library, where backup and restore and the DSC profile resource use it too.
         private static bool IsReservedConfigStem(string stem) =>
-            stem.Contains('.') ||
-            stem.Equals("settings", StringComparison.OrdinalIgnoreCase) ||
-            stem.StartsWith("editorSettings", StringComparison.OrdinalIgnoreCase) ||
-            stem.Equals("deviceProfiles", StringComparison.OrdinalIgnoreCase) ||
-            stem.Equals("profileMetadata", StringComparison.OrdinalIgnoreCase);
+            Microsoft.PowerToys.Settings.UI.Library.KeyboardManagerSettings.IsReservedProfileFileStem(stem);
 
         /// <summary>
         /// Returns the known profile names. Reads "keyboardConfigurations" from settings.json and

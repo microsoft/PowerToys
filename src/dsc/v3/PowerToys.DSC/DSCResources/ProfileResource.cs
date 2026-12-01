@@ -38,6 +38,11 @@ public sealed class ProfileResource : BaseResource
     public override bool ExportState(string? input)
     {
         var data = new ProfileFunctionData();
+        if (!CheckProfileFile(data))
+        {
+            return false;
+        }
+
         data.GetState();
         WriteWarnings(data);
         WriteJsonOutputLine(data.Output.ToJson());
@@ -54,7 +59,7 @@ public sealed class ProfileResource : BaseResource
     public override bool SetState(string? input)
     {
         var data = CreateFunctionDataWithInput(input);
-        if (data == null)
+        if (data == null || !CheckProfileFile(data))
         {
             return false;
         }
@@ -86,7 +91,7 @@ public sealed class ProfileResource : BaseResource
     public override bool TestState(string? input)
     {
         var data = CreateFunctionDataWithInput(input);
-        if (data == null)
+        if (data == null || !CheckProfileFile(data))
         {
             return false;
         }
@@ -182,6 +187,25 @@ public sealed class ProfileResource : BaseResource
         }
 
         return data;
+    }
+
+    /// <summary>
+    /// Checks that the active configuration selects a profile file. When it
+    /// names one of Keyboard Manager's own files instead, writes the error
+    /// and returns false, so that the operation fails before it reads that
+    /// file as a profile or writes a profile over it.
+    /// </summary>
+    /// <param name="data">The function data of the operation.</param>
+    /// <returns>True when the operation can go on; otherwise false.</returns>
+    private bool CheckProfileFile(ProfileFunctionData data)
+    {
+        if (data.TryResolveProfileFile(out var error))
+        {
+            return true;
+        }
+
+        WriteMessageOutputLine(DscMessageLevel.Error, error);
+        return false;
     }
 
     /// <summary>

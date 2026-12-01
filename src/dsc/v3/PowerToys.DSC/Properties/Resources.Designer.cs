@@ -232,6 +232,15 @@ namespace PowerToys.DSC.Properties {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to Keyboard Manager profile: the active profile is set to &apos;{0}&apos;, a name that Keyboard Manager keeps for its own settings files, so no profile was read or written. Select a profile in the Keyboard Manager editor and try again..
+        /// </summary>
+        internal static string ReservedProfileNameError {
+            get {
+                return ResourceManager.GetString("ReservedProfileNameError", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to The resource name.
         /// </summary>
         internal static string ResourceOptionDescription {

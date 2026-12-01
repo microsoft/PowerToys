@@ -138,6 +138,40 @@ public sealed class KeyboardManagerSettingsInputTests
         Assert.AreEqual("default.json", ProfileFunctionData.GetProfileFileName(".."));
     }
 
+    // A profile written to one of these names would replace the module
+    // settings, the keyboard assignments or the editor's data, so the
+    // profile resource refuses them, as the editor does for new profiles.
+    [DataTestMethod]
+    [DataRow("settings")]
+    [DataRow("Settings")]
+    [DataRow("deviceProfiles")]
+    [DataRow("DeviceProfiles")]
+    [DataRow("profileMetadata")]
+    [DataRow("editorSettings")]
+    [DataRow("editorSettings_work")]
+    [DataRow("default.backup-1")]
+    [DataRow("work.deleting-00000000000000000000000000000001")]
+    public void IsReservedProfileName_RefusesKeyboardManagersOwnFiles(string activeConfiguration)
+    {
+        Assert.IsTrue(ProfileFunctionData.IsReservedProfileName(activeConfiguration));
+    }
+
+    // Names that are not plain file names keep selecting the default profile
+    // (GetProfileFileName), so they are not reported as reserved.
+    [DataTestMethod]
+    [DataRow("default")]
+    [DataRow("work")]
+    [DataRow("My profile 2")]
+    [DataRow("settings2")]
+    [DataRow(null)]
+    [DataRow("")]
+    [DataRow("..")]
+    [DataRow("..\\FancyZones\\settings")]
+    public void IsReservedProfileName_AcceptsProfilesAndNamesThatFallBackToDefault(string activeConfiguration)
+    {
+        Assert.IsFalse(ProfileFunctionData.IsReservedProfileName(activeConfiguration));
+    }
+
     private static KeyboardManagerSettings CreateCurrent()
     {
         var settings = new KeyboardManagerSettings();
