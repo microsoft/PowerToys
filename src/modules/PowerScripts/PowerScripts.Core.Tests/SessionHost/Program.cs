@@ -3,8 +3,35 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 using PowerScripts.Client;
+using PowerScripts.Core;
+using PowerScripts.Core.Storage;
+
+if (args is ["save-scripts-root", var directory])
+{
+    SettingsStore.Current = new FileSettingsStore(directory);
+    Console.WriteLine("ready");
+    while (Console.ReadLine() is { } folder)
+    {
+        PowerScriptsPaths.SaveConfiguredScriptsRoot(folder);
+        Console.WriteLine("saved");
+    }
+
+    return 0;
+}
+
+// Exercise the real Host entry point and process pipes without touching the user's settings.
+var rootIndex = Array.IndexOf(args, "--root");
+if (rootIndex >= 0)
+{
+    var root = args[rootIndex + 1];
+    SettingsStore.Current = new FileSettingsStore(Path.Combine(root, ".test-settings"));
+    Environment.SetEnvironmentVariable(ModuleState.IgnoreEnabledEnvironmentVariable, "1");
+    var entry = Assembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, "PowerScripts.Host.dll")).EntryPoint!;
+    return (int)entry.Invoke(null, new object[] { args })!;
+}
 
 using var input = Console.OpenStandardInput();
 using var output = Console.OpenStandardOutput();

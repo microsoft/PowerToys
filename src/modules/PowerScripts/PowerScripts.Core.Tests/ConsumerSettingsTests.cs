@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PowerScripts.Core.Storage;
@@ -228,6 +229,58 @@ public sealed class ConsumerSettingsTests
         finally
         {
             Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task ConcurrentEditorFolderAndConsumerSavesPreserveBothChoices()
+    {
+        var directory = Directory.CreateTempSubdirectory("powerscripts-config-");
+        try
+        {
+            var store = new FileSettingsStore(directory.FullName);
+            var extra = new string('x', 16384);
+            store.WriteBlob(PowerScriptsPaths.ConfigFileName, new JsonObject { ["unknown"] = extra }.ToJsonString());
+            var settings = new ConsumerSettings(store, (_, _) => null, () => true, () => false);
+            var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "session-host", "SessionHost.exe"))
+            {
+                ArgumentList = { "save-scripts-root", directory.FullName },
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+            };
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var worker = Process.Start(start) ?? throw new InvalidOperationException("Config writer did not start.");
+            try
+            {
+                Assert.AreEqual("ready", await worker.StandardOutput.ReadLineAsync(timeout.Token));
+                for (var index = 0; index < 24; index++)
+                {
+                    var folder = Path.Combine(directory.FullName, FormattableString.Invariant($"scripts-{index}"));
+                    var enabled = index % 2 == 0;
+                    await worker.StandardInput.WriteLineAsync(folder);
+                    settings.Set("file-explorer", enabled);
+                    Assert.AreEqual("saved", await worker.StandardOutput.ReadLineAsync(timeout.Token));
+                    var config = JsonNode.Parse(store.ReadBlob(PowerScriptsPaths.ConfigFileName)!)!;
+                    Assert.AreEqual(folder, (string?)config["scriptsRoot"]);
+                    Assert.AreEqual(enabled, (bool?)config["consumers"]?["file-explorer"]);
+                    Assert.AreEqual(extra, (string?)config["unknown"]);
+                }
+            }
+            finally
+            {
+                worker.StandardInput.Close();
+                if (!worker.WaitForExit(5000))
+                {
+                    worker.Kill(entireProcessTree: true);
+                    await worker.WaitForExitAsync();
+                }
+            }
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
         }
     }
 

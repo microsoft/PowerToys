@@ -107,9 +107,7 @@ namespace PowerScripts.UI.ViewModels
                 return false;
             }
 
-            _mxcAccess = proposed;
-            UpdateGlobalMxcRiskAcceptance();
-            SaveGlobalMxcSettings();
+            SaveGlobalMxcSettings(_isMxcEnabled, _mxcUsesPlatformDefault, _mxcDisabledPolicies, proposed);
             LoadAdvancedAccessDraft();
             RefreshScriptMxcStates();
             return true;

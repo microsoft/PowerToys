@@ -119,6 +119,9 @@ public sealed partial class PowerScriptsPage : NavigablePage, IRefreshablePage
     private async void CheckLinuxContainer_Click(object sender, RoutedEventArgs e) =>
         await ViewModel.RefreshLinuxContainerAsync();
 
+    private async void WslDistribution_DropDownOpened(object sender, object e) =>
+        await ViewModel.LoadWslDistributionsAsync();
+
     private async void RecoverLinuxContainer_Click(object sender, RoutedEventArgs e)
     {
         var resources = ResourceLoaderInstance.ResourceLoader;
@@ -225,6 +228,7 @@ public sealed partial class PowerScriptsPage : NavigablePage, IRefreshablePage
         }
         catch (Exception exception)
         {
+            toggle.IsOn = ViewModel.IsMxcEnabled;
             ShowError(exception);
         }
     }
@@ -254,6 +258,7 @@ public sealed partial class PowerScriptsPage : NavigablePage, IRefreshablePage
         }
         catch (Exception exception)
         {
+            toggle.IsOn = ViewModel.IsGlobalMxcPolicyEnabled(policy);
             ShowError(exception);
         }
     }

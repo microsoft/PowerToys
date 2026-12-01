@@ -864,7 +864,7 @@ This can expose files, network access, the desktop, or elevated capabilities to 
     <value>Clear history</value>
   </data>
   <data name="PowerScripts_ActivityClearHelp" xml:space="preserve">
-    <value>Remove completed and interrupted invocations. Running invocations are kept. This does not cancel scripts or change trust approvals.</value>
+    <value>Remove finished runs and keep running ones. If the history file is damaged, PowerToys saves it as activity.json.corrupt and starts a new history. This does not stop scripts or change trust approvals.</value>
   </data>
   <data name="PowerScripts_ActivityList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Recent script activity</value>

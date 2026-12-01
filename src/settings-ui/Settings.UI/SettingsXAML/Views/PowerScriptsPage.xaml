@@ -275,6 +275,7 @@
                         <ComboBox
                             MinWidth="200"
                             AutomationProperties.AutomationId="PowerScriptsWslDistributionComboBox"
+                            DropDownOpened="WslDistribution_DropDownOpened"
                             IsEditable="True"
                             ItemsSource="{x:Bind ViewModel.WslDistributions, Mode=OneWay}"
                             Text="{x:Bind ViewModel.WslDistribution, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />

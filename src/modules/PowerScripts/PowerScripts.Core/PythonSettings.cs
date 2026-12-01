@@ -75,27 +75,6 @@ public sealed class PythonSettings
     /// Persists these settings into the module config's <c>python</c> section, preserving any other
     /// keys (e.g. <c>scriptsRoot</c>).
     /// </summary>
-    public void Save()
-    {
-        var root = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        try
-        {
-            var text = SettingsStore.Current.ReadBlob(PowerScriptsPaths.ConfigFileName);
-            if (!string.IsNullOrEmpty(text))
-            {
-                using var existing = JsonDocument.Parse(text);
-                foreach (var property in existing.RootElement.EnumerateObject())
-                {
-                    root[property.Name] = property.Value.Clone();
-                }
-            }
-        }
-        catch (Exception)
-        {
-            // Overwrite a corrupt config rather than fail.
-        }
-
-        root["python"] = JsonSerializer.SerializeToElement(this, SerializerOptions);
-        SettingsStore.Current.WriteBlob(PowerScriptsPaths.ConfigFileName, JsonSerializer.Serialize(root, SerializerOptions));
-    }
+    public void Save() =>
+        PowerScriptsConfig.Update(config => config["python"] = JsonSerializer.SerializeToNode(this, SerializerOptions), replaceInvalid: true);
 }

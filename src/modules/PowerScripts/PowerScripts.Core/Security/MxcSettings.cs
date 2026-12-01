@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using PowerScripts.Client;
 using PowerScripts.Core.Storage;
@@ -95,42 +96,8 @@ public sealed class MxcSettings
     }
 
     /// <summary>Persists the <c>mxc</c> section while preserving all other module settings.</summary>
-    public void Save(ISettingsStore? store = null)
-    {
-        store ??= SettingsStore.Current;
-        var root = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-
-        try
-        {
-            var text = store.ReadBlob(PowerScriptsPaths.ConfigFileName);
-            if (!string.IsNullOrWhiteSpace(text))
-            {
-                using var existing = JsonDocument.Parse(text);
-                if (existing.RootElement.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var property in existing.RootElement.EnumerateObject())
-                    {
-                        root[property.Name] = property.Value.Clone();
-                    }
-                }
-            }
-        }
-        catch (JsonException)
-        {
-            // Replacing a corrupt config with a safe, typed MXC section is preferable to retaining it.
-        }
-        catch (IOException)
-        {
-            // The subsequent write reports persistence failures to the caller.
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // The subsequent write reports persistence failures to the caller.
-        }
-
-        root["mxc"] = SerializeForPersistence();
-        store.WriteBlob(PowerScriptsPaths.ConfigFileName, JsonSerializer.Serialize(root, SerializerOptions));
-    }
+    public void Save(ISettingsStore? store = null) =>
+        PowerScriptsConfig.Update(config => config["mxc"] = SerializeForPersistence(), store, replaceInvalid: true);
 
     private static MxcSettings Normalize(MxcSettings? settings)
     {
@@ -161,23 +128,14 @@ public sealed class MxcSettings
         return settings;
     }
 
-    private JsonElement SerializeForPersistence()
+    private JsonObject SerializeForPersistence()
     {
-        var serialized = JsonSerializer.SerializeToElement(Normalize(this), SerializerOptions);
-        if (!UsesPlatformDefault)
+        var serialized = JsonSerializer.SerializeToNode(Normalize(this), SerializerOptions)!.AsObject();
+        if (UsesPlatformDefault)
         {
-            return serialized;
+            serialized.Remove("enabled");
         }
 
-        var properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        foreach (var property in serialized.EnumerateObject())
-        {
-            if (!string.Equals(property.Name, "enabled", StringComparison.Ordinal))
-            {
-                properties[property.Name] = property.Value.Clone();
-            }
-        }
-
-        return JsonSerializer.SerializeToElement(properties, SerializerOptions);
+        return serialized;
     }
 }

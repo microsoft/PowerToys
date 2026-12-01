@@ -15,6 +15,8 @@ namespace PowerScripts.UI.ViewModels;
 
 public partial class PowerScriptsViewModel
 {
+    private Task _activityTail = Task.CompletedTask;
+
     public ObservableCollection<PowerScriptActivityItem> ActivityItems { get; } = new();
 
     public bool IsActivityBusy { get; private set; }
@@ -23,18 +25,26 @@ public partial class PowerScriptsViewModel
 
     public bool HasActivityError => !string.IsNullOrEmpty(ActivityError);
 
-    public async Task RefreshActivityAsync(bool clearCompleted = false)
+    public Task RefreshActivityAsync(bool clearCompleted = false) =>
+        RefreshActivityAsync(clearCompleted, command => InvokeHostAsync(new[] { "activity", command }));
+
+    internal async Task RefreshActivityAsync(bool clearCompleted, Func<string, Task<string>> invoke)
     {
-        if (IsActivityBusy)
+        var previous = _activityTail;
+        if (!clearCompleted && !previous.IsCompleted)
         {
             return;
         }
 
+        // Reserve the next operation on the UI thread before yielding to a running refresh.
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _activityTail = completion.Task;
+        await previous;
         IsActivityBusy = true;
-        NotifyActivityState();
         try
         {
-            var json = await InvokeHostAsync(new[] { "activity", clearCompleted ? "clear" : "list" });
+            NotifyActivityState();
+            var json = await invoke(clearCompleted ? "clear" : "list");
             var snapshot = JsonSerializer.Deserialize<List<PowerScriptActivityItem>>(json, JsonOptions)
                 ?? throw new InvalidDataException(GetResourceString("PowerScripts_SettingsInvalidResponse"));
             if (snapshot.Any(item => item is null || item.Id == Guid.Empty ||
@@ -79,12 +89,17 @@ public partial class PowerScriptsViewModel
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or
             InvalidOperationException or JsonException or TimeoutException or Win32Exception)
         {
+            if (clearCompleted || ActivityError != exception.Message)
+            {
+                ManagedCommon.Logger.LogError("Unable to refresh or clear PowerScripts Activity.", exception);
+            }
+
             ActivityError = exception.Message;
-            ManagedCommon.Logger.LogError("Unable to refresh or clear PowerScripts Activity.", exception);
         }
         finally
         {
-            IsActivityBusy = false;
+            IsActivityBusy = _activityTail != completion.Task;
+            completion.SetResult();
             NotifyActivityState();
         }
     }

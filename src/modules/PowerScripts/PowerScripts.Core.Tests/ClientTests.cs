@@ -447,8 +447,7 @@ public class ClientTests
     [TestMethod]
     public void KeyboardManagerDiscoversUntrustedActionsWithoutApprovingThem()
     {
-        var hostPath = PowerScriptsClient.ResolveHostPath();
-        Assert.IsFalse(string.IsNullOrEmpty(hostPath), "The referenced Host project must be built.");
+        var hostPath = HostCliTests.IsolatedHostPath;
         var root = Path.Combine(Path.GetTempPath(), "ps-kbm-discovery-" + Guid.NewGuid().ToString("N"));
         var id = "kbm-untrusted-" + Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(root);
@@ -478,8 +477,7 @@ public class ClientTests
     [TestMethod]
     public void Client_FileDiscoveryAndTransform_UseTheSharedPngContract()
     {
-        var hostPath = PowerScriptsClient.ResolveHostPath();
-        Assert.IsFalse(string.IsNullOrEmpty(hostPath), "The referenced Host project must be built.");
+        var hostPath = HostCliTests.IsolatedHostPath;
         var root = Path.Combine(Path.GetTempPath(), "ps-png-client-" + Guid.NewGuid().ToString("N"));
         var id = "png-" + Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(root);
@@ -579,12 +577,7 @@ public class ClientTests
     [TestMethod]
     public void Client_EndToEnd_List_And_Trust_AgainstRealHost()
     {
-        var hostPath = PowerScriptsClient.ResolveHostPath();
-        if (string.IsNullOrEmpty(hostPath))
-        {
-            Assert.Inconclusive("PowerScripts.Host.exe not found in this environment; skipping integration test.");
-            return;
-        }
+        var hostPath = HostCliTests.IsolatedHostPath;
 
         var root = Path.Combine(Path.GetTempPath(), "ps-client-it-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -604,6 +597,7 @@ public class ClientTests
             Assert.IsFalse(hello!.Trusted);
 
             Assert.IsTrue(client.TrustApprove("it_hello"));
+            Assert.IsTrue(File.Exists(Path.Combine(root, ".test-settings", PowerScriptsPaths.TrustFileName)));
             Assert.IsTrue(client.List().Single(s => s.Id == "it_hello").Trusted);
             var missingParameter = client.TransformAsync("it_hello", new PowerScriptTransformInput()).GetAwaiter().GetResult();
             Assert.AreEqual(PowerScriptsProtocol.ExitCode.Usage, missingParameter.ExitCode);

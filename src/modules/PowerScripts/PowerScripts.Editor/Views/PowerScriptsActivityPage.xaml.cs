@@ -196,8 +196,8 @@ public sealed partial class PowerScriptsActivityPage : Page
         Reconcile(Groups, desiredGroups);
 
         var hasHistory = ViewModel.ActivityItems.Count > 0;
-        ClearButton.IsEnabled = hasHistory;
-        EmptyState.Visibility = _hasRefreshed && !hasHistory ? Visibility.Visible : Visibility.Collapsed;
+        ClearButton.IsEnabled = hasHistory || ViewModel.HasActivityError;
+        EmptyState.Visibility = _hasRefreshed && !hasHistory && !ViewModel.HasActivityError ? Visibility.Visible : Visibility.Collapsed;
         NoMatches.Visibility = hasHistory && visible.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

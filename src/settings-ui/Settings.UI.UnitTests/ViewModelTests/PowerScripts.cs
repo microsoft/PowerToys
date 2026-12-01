@@ -3,10 +3,19 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 
+using Microsoft.PowerToys.Settings.UI.Library;
+using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Moq;
 using PowerScripts.Client;
+using PowerScripts.Core;
+using PowerScripts.Core.Storage;
 using PowerScripts.UI.ViewModels;
 
 namespace ViewModelTests
@@ -15,6 +24,99 @@ namespace ViewModelTests
     public class PowerScripts
     {
         private static readonly string[] UnknownPolicy = { "futurePolicy" };
+        private static readonly string[] ListThenClear = { "list", "clear" };
+
+        [TestMethod]
+        [DoNotParallelize]
+        [DataRow("enabled")]
+        [DataRow("policy")]
+        [DataRow("access")]
+        public void FailedSandboxSaveLeavesCommittedStateAndCanBeRetried(string change)
+        {
+            var directory = Directory.CreateTempSubdirectory("PowerScripts-settings-");
+            var previous = SettingsStore.Current;
+            try
+            {
+                SettingsStore.Current = new FileSettingsStore(directory.FullName);
+                SettingsStore.Current.WriteBlob(PowerScriptsPaths.ConfigFileName, """{"mxc":{"enabled":true}}""");
+                var vm = CreateViewModel();
+                bool Apply() => change switch
+                {
+                    "enabled" => vm.TrySetMxcEnabled(false, true),
+                    "policy" => vm.TrySetGlobalMxcPolicy("network", false, true),
+                    _ => vm.TrySetAdvancedAccess(PowerScriptsViewModel.WithDesktopRestriction(vm.GetAdvancedAccess(), "dialogs", false), true),
+                };
+                using (File.Open(Path.Combine(directory.FullName, PowerScriptsPaths.ConfigFileName), FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    Assert.ThrowsException<IOException>(() => Apply());
+                }
+
+                Assert.IsTrue(vm.IsMxcEnabled && vm.IsMxcNetworkRestrictionEnabled && vm.IsDialogRestrictionEnabled);
+                Assert.IsNull(PowerScriptsConfig.Read()["mxc"]["riskAccepted"]);
+                Assert.IsTrue(Apply());
+                var reloaded = CreateViewModel();
+                Assert.AreEqual(change != "enabled", reloaded.IsMxcEnabled);
+                Assert.AreEqual(change != "policy", reloaded.IsMxcNetworkRestrictionEnabled);
+                Assert.AreEqual(change != "access", reloaded.IsDialogRestrictionEnabled);
+                Assert.IsTrue(PowerScriptsConfig.Read()["mxc"]["riskAccepted"].GetValue<bool>());
+            }
+            finally
+            {
+                SettingsStore.Current = previous;
+                directory.Delete(true);
+            }
+        }
+
+        [TestMethod]
+        public async Task ConfirmedClearWaitsForActivityRefreshButTicksDoNotQueue()
+        {
+            var vm = CreateViewModel();
+            var list = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var calls = new List<string>();
+            Task<string> Invoke(string command)
+            {
+                calls.Add(command);
+                return command == "list" ? list.Task : Task.FromResult("[]");
+            }
+
+            var first = vm.RefreshActivityAsync(false, Invoke);
+            var clear = vm.RefreshActivityAsync(true, Invoke);
+            await vm.RefreshActivityAsync(false, Invoke);
+            Assert.IsFalse(clear.IsCompleted);
+            list.SetResult("[]");
+            await Task.WhenAll(first, clear).WaitAsync(TimeSpan.FromSeconds(5));
+            CollectionAssert.AreEqual(ListThenClear, calls);
+            Assert.IsFalse(vm.IsActivityBusy);
+        }
+
+        [TestMethod]
+        public async Task DistributionDiscoveryStopsAProcessHoldingStdoutOpen()
+        {
+            var marker = Path.GetTempFileName();
+            try
+            {
+                var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                };
+                start.ArgumentList.Add("-NoProfile");
+                start.ArgumentList.Add("-Command");
+                start.ArgumentList.Add($"[IO.File]::WriteAllText('{marker.Replace("'", "''", StringComparison.Ordinal)}', [string]$PID); Start-Sleep 30");
+                var output = await PowerScriptsViewModel.ReadDistributionListAsync(start, TimeSpan.FromSeconds(3)).WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.AreEqual(string.Empty, output);
+                var pid = int.Parse(File.ReadAllText(marker), System.Globalization.CultureInfo.InvariantCulture);
+                Assert.ThrowsException<ArgumentException>(() => Process.GetProcessById(pid));
+            }
+            finally
+            {
+                File.Delete(marker);
+            }
+        }
+
+        private static PowerScriptsViewModel CreateViewModel() =>
+            new(Mock.Of<ISettingsRepository<GeneralSettings>>(r => r.SettingsConfig == new GeneralSettings()), null);
 
         [TestMethod]
         public void AdvancedAccessRequiresConfirmationForNewGrantsButNotAdditionalBlocks()

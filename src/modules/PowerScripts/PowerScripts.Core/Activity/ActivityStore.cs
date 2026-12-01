@@ -72,9 +72,19 @@ public sealed class ActivityStore
     public void ClearCompleted() => WithLock(
         () =>
     {
-        Write(
-            Read().Select(
-            ResolveStatus)
+        List<ActivityRecord> records;
+        try
+        {
+            records = Read();
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+        {
+            // Only an explicit clear may recover corrupt history. Keep one diagnostic copy.
+            File.Move(_path, _path + ".corrupt", overwrite: true);
+            return true;
+        }
+
+        Write(records.Select(ResolveStatus)
             .Where(record => record.Status is ActivityStatus.Running or ActivityStatus.Unknown).ToArray());
         return true;
     });

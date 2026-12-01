@@ -79,21 +79,23 @@ public sealed class ConsumerSettings
             throw new InvalidOperationException("The PowerScripts integration cannot be changed while its module is disabled or Group Policy controls it.");
         }
 
-        var config = LoadConfig();
-        var preferences = GetPreferences(config);
-        if (preferences is null)
-        {
-            preferences = new JsonObject();
-            config["consumers"] = preferences;
-        }
+        PowerScriptsConfig.Update(
+            config =>
+            {
+                var preferences = GetPreferences(config);
+                if (preferences is null)
+                {
+                    preferences = new JsonObject();
+                    config["consumers"] = preferences;
+                }
 
-        // Copy the legacy choice once, without changing the Advanced Paste settings schema.
-        // Keyboard Manager and Command Palette stay enabled by default; existing bindings require no migration.
-        preferences["advanced-paste"] ??= _legacyAdvancedPasteEnabled();
-        preferences["keyboard-manager"] ??= true;
-        preferences["command-palette"] ??= true;
-        preferences[consumerId] = enabled;
-        _store.WriteBlob(PowerScriptsPaths.ConfigFileName, config.ToJsonString(new() { WriteIndented = true }));
+                // Copy the legacy choice once, without changing the Advanced Paste settings schema.
+                preferences["advanced-paste"] ??= _legacyAdvancedPasteEnabled();
+                preferences["keyboard-manager"] ??= true;
+                preferences["command-palette"] ??= true;
+                preferences[consumerId] = enabled;
+            },
+            _store);
     }
 
     private bool IsModuleEnabled() =>
@@ -104,8 +106,7 @@ public sealed class ConsumerSettings
         var text = _store is FileSettingsStore files
             ? ReadOptionalFile(Path.Combine(files.BaseDirectory, PowerScriptsPaths.ConfigFileName))
             : _store.ReadBlob(PowerScriptsPaths.ConfigFileName);
-        return text is null ? new JsonObject() : JsonNode.Parse(text) as JsonObject ??
-            throw new InvalidDataException("PowerScripts config.json must contain a JSON object.");
+        return PowerScriptsConfig.Parse(text);
     }
 
     private static JsonObject? GetPreferences(JsonObject config) =>
@@ -132,7 +133,9 @@ public sealed class ConsumerSettings
     {
         try
         {
-            return File.ReadAllText(path);
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
         }
         catch (FileNotFoundException)
         {

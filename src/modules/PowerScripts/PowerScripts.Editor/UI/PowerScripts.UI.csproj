@@ -16,6 +16,7 @@
     <ProjectReference Include="$(RepoRoot)src\common\ManagedCommon\ManagedCommon.csproj" />
     <ProjectReference Include="$(RepoRoot)src\settings-ui\Settings.UI.Library\Settings.UI.Library.csproj" />
     <ProjectReference Include="..\..\PowerScripts.Client\PowerScripts.Client.csproj" />
+    <ProjectReference Include="..\..\PowerScripts.Core\PowerScripts.Core.csproj" />
     <InternalsVisibleTo Include="Settings.UI.UnitTests" />
   </ItemGroup>
 </Project>

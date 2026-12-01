@@ -7,7 +7,6 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
@@ -19,6 +18,8 @@ using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 using PowerScripts.Client;
+using PowerScripts.Core;
+using PowerScripts.Core.Storage;
 using PowerScripts.UI.Helpers;
 
 namespace PowerScripts.UI.ViewModels
@@ -26,8 +27,6 @@ namespace PowerScripts.UI.ViewModels
     public partial class PowerScriptsViewModel : Observable
     {
         private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
-
-        private static readonly JsonSerializerOptions WriteJsonOptions = new() { WriteIndented = true };
 
         private static readonly string[] CatalogueIoTokens = { string.Empty, "none", "files", "text", "image", "audio" };
 
@@ -44,8 +43,7 @@ namespace PowerScripts.UI.ViewModels
         private bool _mxcUsesPlatformDefault = true;
         private string _mxcSupportMessage = GetResourceString("PowerScripts_MxcSupportChecking");
         private List<string> _mxcDisabledPolicies = new();
-        private bool _mxcRiskAccepted;
-        private bool _hasRejectedGlobalMxcWeakening;
+        private Task _wslDiscovery;
         private int _mxcProbeGeneration;
         private int _scriptSortIndex;
         private int _scriptInputFilterIndex;
@@ -60,14 +58,13 @@ namespace PowerScripts.UI.ViewModels
             _sendConfigMsg = sendConfigMsg;
 
             _moduleEnabledState = new(generalSettingsRepository.SettingsConfig.Enabled.PowerScripts);
-            _scriptsFolder = ResolveScriptsFolder();
+            _scriptsFolder = PowerScriptsPaths.ResolveScriptsRoot();
 
             Scripts = new ObservableCollection<PowerScriptListItem>();
             WslDistributions = new ObservableCollection<string>();
 
             LoadMxcSettings();
             LoadPythonSettings();
-            LoadWslDistributions();
         }
 
         public ObservableCollection<PowerScriptListItem> Scripts { get; }
@@ -162,7 +159,7 @@ namespace PowerScripts.UI.ViewModels
         }
 
         public bool IsCustomFolder =>
-            !string.Equals(ScriptsFolder, DefaultScriptsFolder, StringComparison.OrdinalIgnoreCase);
+            !string.Equals(ScriptsFolder, PowerScriptsPaths.DefaultScriptsRoot, StringComparison.OrdinalIgnoreCase);
 
         public string ExecutionSettingsSummary => string.Join(
             " | ",
@@ -172,7 +169,7 @@ namespace PowerScripts.UI.ViewModels
 
         public void RefreshConfiguration()
         {
-            ScriptsFolder = ResolveScriptsFolder();
+            ScriptsFolder = PowerScriptsPaths.ResolveScriptsRoot();
             LoadMxcSettings();
             LoadPythonSettings();
             OnPropertyChanged(nameof(PythonModeIndex));
@@ -345,10 +342,7 @@ namespace PowerScripts.UI.ViewModels
                 return false;
             }
 
-            _isMxcEnabled = enabled;
-            _mxcUsesPlatformDefault = false;
-            UpdateGlobalMxcRiskAcceptance();
-            SaveGlobalMxcSettings();
+            SaveGlobalMxcSettings(enabled, false, _mxcDisabledPolicies, _mxcAccess);
             OnPropertyChanged(nameof(IsMxcEnabled));
             NotifyPythonEnvironmentChanged();
             RefreshScriptMxcStates();
@@ -370,18 +364,10 @@ namespace PowerScripts.UI.ViewModels
                 return false;
             }
 
-            if (isEnabled)
-            {
-                _mxcDisabledPolicies.RemoveAll(item => string.Equals(item, policy, StringComparison.OrdinalIgnoreCase));
-            }
-            else
-            {
-                _mxcDisabledPolicies.Add(CanonicalizeMxcPolicy(policy));
-                _mxcDisabledPolicies = PowerScriptListItem.NormalizeMxcPolicies(_mxcDisabledPolicies);
-            }
-
-            UpdateGlobalMxcRiskAcceptance();
-            SaveGlobalMxcSettings();
+            var disabled = isEnabled
+                ? _mxcDisabledPolicies.Where(item => !string.Equals(item, policy, StringComparison.OrdinalIgnoreCase))
+                : _mxcDisabledPolicies.Append(CanonicalizeMxcPolicy(policy));
+            SaveGlobalMxcSettings(_isMxcEnabled, _mxcUsesPlatformDefault, PowerScriptListItem.NormalizeMxcPolicies(disabled), _mxcAccess);
             NotifyGlobalMxcPolicyChanged(policy);
             RefreshScriptMxcStates();
             return true;
@@ -483,94 +469,15 @@ namespace PowerScripts.UI.ViewModels
                 return;
             }
 
-            SaveConfiguredScriptsRoot(folder.Trim());
-            ScriptsFolder = ResolveScriptsFolder();
+            PowerScriptsPaths.SaveConfiguredScriptsRoot(folder);
+            ScriptsFolder = PowerScriptsPaths.ResolveScriptsRoot();
         }
 
         /// <summary>Clears the override so the default folder under %LOCALAPPDATA% is used again.</summary>
         public void ResetScriptsFolder()
         {
-            SaveConfiguredScriptsRoot(null);
-            ScriptsFolder = ResolveScriptsFolder();
-        }
-
-        private static string ModuleDirectory => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Microsoft",
-            "PowerToys",
-            "PowerScripts");
-
-        private static string ConfigFilePath => Path.Combine(ModuleDirectory, "config.json");
-
-        private static string DefaultScriptsFolder => Path.Combine(ModuleDirectory, "scripts");
-
-        private static string ResolveScriptsFolder()
-        {
-            var fromEnv = Environment.GetEnvironmentVariable("POWERSCRIPTS_ROOT");
-            if (!string.IsNullOrWhiteSpace(fromEnv))
-            {
-                return fromEnv;
-            }
-
-            try
-            {
-                if (File.Exists(ConfigFilePath))
-                {
-                    using var stream = File.OpenRead(ConfigFilePath);
-                    using var document = JsonDocument.Parse(stream);
-                    if (document.RootElement.TryGetProperty("scriptsRoot", out var value) &&
-                        value.ValueKind == JsonValueKind.String)
-                    {
-                        var root = value.GetString();
-                        if (!string.IsNullOrWhiteSpace(root))
-                        {
-                            return root;
-                        }
-                    }
-                }
-            }
-            catch (Exception)
-            {
-                // A corrupt or unreadable config falls back to the default.
-            }
-
-            return DefaultScriptsFolder;
-        }
-
-        private static void SaveConfiguredScriptsRoot(string folder)
-        {
-            var normalized = string.IsNullOrWhiteSpace(folder) ? string.Empty : folder.Trim();
-            var config = LoadConfigNode();
-            config["scriptsRoot"] = normalized;
-            WriteConfigNode(config);
-        }
-
-        /// <summary>Reads the module <c>config.json</c> into a mutable node, preserving unknown keys.</summary>
-        private static JsonObject LoadConfigNode()
-        {
-            try
-            {
-                if (File.Exists(ConfigFilePath))
-                {
-                    var text = File.ReadAllText(ConfigFilePath);
-                    if (JsonNode.Parse(text) is JsonObject existing)
-                    {
-                        return existing;
-                    }
-                }
-            }
-            catch (Exception)
-            {
-                // A corrupt config is replaced rather than blocking the write.
-            }
-
-            return new JsonObject();
-        }
-
-        private static void WriteConfigNode(JsonObject config)
-        {
-            Directory.CreateDirectory(ModuleDirectory);
-            File.WriteAllText(ConfigFilePath, config.ToJsonString(WriteJsonOptions));
+            PowerScriptsPaths.SaveConfiguredScriptsRoot(null);
+            ScriptsFolder = PowerScriptsPaths.ResolveScriptsRoot();
         }
 
         private void LoadMxcSettings()
@@ -579,13 +486,11 @@ namespace PowerScripts.UI.ViewModels
             _isMxcEnabled = true;
             _mxcUsesPlatformDefault = true;
             _mxcDisabledPolicies = new List<string>();
-            _mxcRiskAccepted = false;
             _mxcAccess = new SandboxAccessSettings();
-            _hasRejectedGlobalMxcWeakening = false;
 
             try
             {
-                var config = LoadConfigNode();
+                var config = PowerScriptsConfig.Read();
                 if (config["mxc"] is not JsonObject mxc)
                 {
                     return;
@@ -615,14 +520,6 @@ namespace PowerScripts.UI.ViewModels
                     _isMxcEnabled = requestedEnabled;
                     _mxcDisabledPolicies = disabledPolicies;
                     _mxcAccess = access;
-                    _mxcRiskAccepted = RequiresMxcRiskAcceptance(_isMxcEnabled, _mxcDisabledPolicies) || access.HasGrants;
-                }
-                else
-                {
-                    _isMxcEnabled = true;
-                    _mxcDisabledPolicies = new List<string>();
-                    _mxcRiskAccepted = false;
-                    _hasRejectedGlobalMxcWeakening = true;
                 }
             }
             catch (Exception)
@@ -631,8 +528,6 @@ namespace PowerScripts.UI.ViewModels
                 _isMxcEnabled = true;
                 _mxcUsesPlatformDefault = true;
                 _mxcDisabledPolicies = new List<string>();
-                _mxcRiskAccepted = false;
-                _hasRejectedGlobalMxcWeakening = false;
                 _mxcAccess = new SandboxAccessSettings();
             }
             finally
@@ -641,30 +536,32 @@ namespace PowerScripts.UI.ViewModels
             }
         }
 
-        private void SaveGlobalMxcSettings()
+        private void SaveGlobalMxcSettings(bool enabled, bool usePlatformDefault, List<string> disabledPolicies, SandboxAccessSettings access)
         {
-            var config = LoadConfigNode();
-            var mxc = GetOrCreateObject(config, "mxc");
-            if (_mxcUsesPlatformDefault)
-            {
-                mxc.Remove("enabled");
-            }
-            else
-            {
-                mxc["enabled"] = _isMxcEnabled;
-            }
+            PowerScriptsConfig.Update(
+                config =>
+                {
+                    var mxc = GetOrCreateObject(config, "mxc");
+                    if (usePlatformDefault)
+                    {
+                        mxc.Remove("enabled");
+                    }
+                    else
+                    {
+                        mxc["enabled"] = enabled;
+                    }
 
-            mxc["disabledPolicies"] = CreateJsonArray(_mxcDisabledPolicies);
-            mxc["riskAccepted"] = _mxcRiskAccepted;
-            mxc["access"] = JsonSerializer.SerializeToNode(_mxcAccess, AccessJsonOptions);
-            mxc.Remove("scripts");
-            WriteConfigNode(config);
+                    mxc["disabledPolicies"] = CreateJsonArray(disabledPolicies);
+                    mxc["riskAccepted"] = (!usePlatformDefault && !enabled) || disabledPolicies.Count > 0 || access.HasGrants;
+                    mxc["access"] = JsonSerializer.SerializeToNode(access, AccessJsonOptions);
+                    mxc.Remove("scripts");
+                },
+                replaceInvalid: true);
 
-            if (_hasRejectedGlobalMxcWeakening)
-            {
-                _hasRejectedGlobalMxcWeakening = false;
-                RefreshScriptMxcStates();
-            }
+            _isMxcEnabled = enabled;
+            _mxcUsesPlatformDefault = usePlatformDefault;
+            _mxcDisabledPolicies = disabledPolicies;
+            _mxcAccess = access;
         }
 
         private void ApplyMxcSettingsToScript(PowerScriptListItem script)
@@ -681,16 +578,6 @@ namespace PowerScripts.UI.ViewModels
             }
         }
 
-        private void UpdateGlobalMxcRiskAcceptance()
-        {
-            var platformDefaultOff = _mxcUsesPlatformDefault &&
-                                     !_isMxcEnabled &&
-                                     _mxcDisabledPolicies.Count == 0 &&
-                                     !_mxcAccess.HasGrants;
-            _mxcRiskAccepted = !platformDefaultOff &&
-                               (RequiresMxcRiskAcceptance(_isMxcEnabled, _mxcDisabledPolicies) || _mxcAccess.HasGrants);
-        }
-
         private void ApplyMxcPlatformSupport(MxcSupportSnapshot support)
         {
             _isMxcSupported = support.IsSupported;
@@ -699,7 +586,6 @@ namespace PowerScripts.UI.ViewModels
             if (_mxcUsesPlatformDefault)
             {
                 _isMxcEnabled = support.DefaultEnabled;
-                UpdateGlobalMxcRiskAcceptance();
                 OnPropertyChanged(nameof(IsMxcEnabled));
                 NotifyPythonEnvironmentChanged();
                 RefreshScriptMxcStates();
@@ -786,7 +672,7 @@ namespace PowerScripts.UI.ViewModels
 
             try
             {
-                var config = LoadConfigNode();
+                var config = PowerScriptsConfig.Read();
                 if (config["python"] is JsonObject python)
                 {
                     var mode = python["mode"]?.GetValue<string>() ?? "disabled";
@@ -814,75 +700,84 @@ namespace PowerScripts.UI.ViewModels
         /// </summary>
         private void SavePythonSettings()
         {
-            var config = LoadConfigNode();
-
-            var mode = _pythonModeIndex switch
-            {
-                1 => "windows",
-                2 => "wsl",
-                _ => "disabled",
-            };
-
-            var existingTimeout = (config["python"] as JsonObject)?["timeoutSeconds"]?.GetValue<int>() ?? 30;
-
-            var python = config["python"] as JsonObject;
-            if (python is null)
-            {
-                python = new JsonObject();
-                config["python"] = python;
-            }
-
-            python["mode"] = mode;
-            python["windows"] = new JsonObject { ["interpreterPath"] = _pythonInterpreterPath ?? string.Empty };
-            python["wsl"] = new JsonObject
-            {
-                ["distribution"] = _wslDistribution ?? string.Empty,
-                ["containerImage"] = _linuxContainerImage,
-            };
-            python["timeoutSeconds"] = existingTimeout;
-
-            WriteConfigNode(config);
+            PowerScriptsConfig.Update(
+                config =>
+                {
+                    var python = GetOrCreateObject(config, "python");
+                    python["mode"] = _pythonModeIndex switch
+                    {
+                        1 => "windows",
+                        2 => "wsl",
+                        _ => "disabled",
+                    };
+                    GetOrCreateObject(python, "windows")["interpreterPath"] = _pythonInterpreterPath ?? string.Empty;
+                    var wsl = GetOrCreateObject(python, "wsl");
+                    wsl["distribution"] = _wslDistribution ?? string.Empty;
+                    wsl["containerImage"] = _linuxContainerImage;
+                    python["timeoutSeconds"] ??= 30;
+                },
+                replaceInvalid: true);
         }
 
         /// <summary>Populates <see cref="WslDistributions"/> from <c>wsl.exe -l -q</c> (best-effort).</summary>
-        private void LoadWslDistributions()
+        public Task LoadWslDistributionsAsync()
+        {
+            if (_wslDiscovery is null || _wslDiscovery.IsCompleted)
+            {
+                _wslDiscovery = RefreshWslDistributionsAsync();
+            }
+
+            return _wslDiscovery;
+        }
+
+        private async Task RefreshWslDistributionsAsync()
+        {
+            var startInfo = new ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory, "wsl.exe"), "-l -q")
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                StandardOutputEncoding = Encoding.Unicode,
+            };
+            var output = await Task.Run(() => ReadDistributionListAsync(startInfo, TimeSpan.FromSeconds(5)));
+            foreach (var line in output.Split('\n'))
+            {
+                var distro = line.Trim().Trim('\0', '\r');
+                if (!string.IsNullOrWhiteSpace(distro) && !WslDistributions.Contains(distro))
+                {
+                    WslDistributions.Add(distro);
+                }
+            }
+        }
+
+        internal static async Task<string> ReadDistributionListAsync(ProcessStartInfo startInfo, TimeSpan timeout)
         {
             try
             {
-                var psi = new ProcessStartInfo
+                using var process = Process.Start(startInfo);
+                using var deadline = new CancellationTokenSource(timeout);
+                var output = process.StandardOutput.ReadToEndAsync(deadline.Token);
+                try
                 {
-                    FileName = "wsl.exe",
-                    Arguments = "-l -q",
-                    RedirectStandardOutput = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-
-                    // wsl.exe emits UTF-16LE for list output.
-                    StandardOutputEncoding = Encoding.Unicode,
-                };
-
-                using var process = Process.Start(psi);
-                if (process is null)
-                {
-                    return;
+                    await process.WaitForExitAsync(deadline.Token);
+                    var text = await output.WaitAsync(deadline.Token);
+                    return process.ExitCode == 0 ? text : string.Empty;
                 }
-
-                string output = process.StandardOutput.ReadToEnd();
-                process.WaitForExit(5000);
-
-                foreach (var line in output.Split('\n'))
+                catch (OperationCanceledException)
                 {
-                    var distro = line.Trim().Trim('\0', '\r');
-                    if (!string.IsNullOrWhiteSpace(distro) && !WslDistributions.Contains(distro))
+                    if (!process.HasExited)
                     {
-                        WslDistributions.Add(distro);
+                        process.Kill(entireProcessTree: true);
+                        await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(1));
                     }
                 }
             }
-            catch (Exception)
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or System.IO.IOException or TimeoutException)
             {
-                // WSL not installed / unavailable: leave the list empty.
+                // Discovery is optional; the editable picker also works without WSL.
             }
+
+            return string.Empty;
         }
 
         private static string ResolveHostPath() => PowerScriptsClient.ResolveHostPath() ?? string.Empty;

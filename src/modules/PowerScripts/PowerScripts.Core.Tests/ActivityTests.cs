@@ -139,6 +139,7 @@ public sealed class ActivityTests
         var store = new ActivityStore(_directory);
         Assert.ThrowsException<UnauthorizedAccessException>(() => store.List());
         Assert.ThrowsException<UnauthorizedAccessException>(() => store.Start("id", "Name", "test-harness"));
+        Assert.ThrowsException<UnauthorizedAccessException>(() => store.ClearCompleted());
         Assert.AreEqual(0, Directory.GetFiles(_directory, "*.tmp").Length);
     }
 
@@ -151,5 +152,23 @@ public sealed class ActivityTests
         Assert.ThrowsException<JsonException>(() => store.List());
         Assert.ThrowsException<JsonException>(() => store.Start("id", "Name", "test-harness"));
         Assert.AreEqual("corrupt", File.ReadAllText(path));
+    }
+
+    [TestMethod]
+    public void ExplicitClearRecoversMalformedAndInvalidHistoryKeepingOnlyTheLatestBackup()
+    {
+        var path = Path.Combine(_directory, "activity.json");
+        var store = new ActivityStore(_directory);
+        foreach (var damaged in new[] { "{", "[null]" })
+        {
+            File.WriteAllText(path, damaged);
+            store.ClearCompleted();
+            Assert.AreEqual(0, store.List().Count);
+            Assert.AreEqual(damaged, File.ReadAllText(path + ".corrupt"));
+            var run = store.Start("recovered", "Recovered", "test-harness");
+            store.Complete(run, 0);
+            Assert.AreEqual(ActivityStatus.Succeeded, store.List().Single().Status);
+            Assert.AreEqual(2, Directory.GetFiles(_directory).Length);
+        }
     }
 }

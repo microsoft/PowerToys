@@ -14,8 +14,6 @@ namespace PowerScripts.Core;
 /// </summary>
 public static class PowerScriptsPaths
 {
-    private static readonly JsonSerializerOptions ConfigJsonOptions = new() { WriteIndented = true };
-
     /// <summary>Environment variable that overrides the default scripts root.</summary>
     public const string RootEnvironmentVariable = "POWERSCRIPTS_ROOT";
 
@@ -129,7 +127,7 @@ public static class PowerScriptsPaths
     public static void SaveConfiguredScriptsRoot(string? root)
     {
         var normalized = string.IsNullOrWhiteSpace(root) ? string.Empty : root.Trim();
-        MergeConfigValue("scriptsRoot", JsonSerializer.SerializeToElement(normalized));
+        PowerScriptsConfig.Update(config => config["scriptsRoot"] = normalized, replaceInvalid: true);
     }
 
     /// <summary>
@@ -162,30 +160,6 @@ public static class PowerScriptsPaths
     }
 
     /// <summary>Persists the module's enabled override to <see cref="ConfigFilePath"/>, preserving other keys.</summary>
-    public static void SaveEnabled(bool enabled) => MergeConfigValue("enabled", JsonSerializer.SerializeToElement(enabled));
-
-    /// <summary>Merges a single top-level key into the module config blob without clobbering the rest.</summary>
-    private static void MergeConfigValue(string key, JsonElement value)
-    {
-        var merged = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        try
-        {
-            var text = SettingsStore.Current.ReadBlob(ConfigFileName);
-            if (!string.IsNullOrEmpty(text))
-            {
-                using var existing = JsonDocument.Parse(text);
-                foreach (var property in existing.RootElement.EnumerateObject())
-                {
-                    merged[property.Name] = property.Value.Clone();
-                }
-            }
-        }
-        catch (Exception)
-        {
-            // Overwrite a corrupt config rather than fail.
-        }
-
-        merged[key] = value;
-        SettingsStore.Current.WriteBlob(ConfigFileName, JsonSerializer.Serialize(merged, ConfigJsonOptions));
-    }
+    public static void SaveEnabled(bool enabled) =>
+        PowerScriptsConfig.Update(config => config["enabled"] = enabled, replaceInvalid: true);
 }

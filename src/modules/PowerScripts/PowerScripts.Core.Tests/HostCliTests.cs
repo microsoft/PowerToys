@@ -133,13 +133,13 @@ public class HostCliTests
     private static string _hostPath = string.Empty;
     private string _root = string.Empty;
 
+    internal static string IsolatedHostPath => Path.Combine(AppContext.BaseDirectory, "session-host", "SessionHost.exe");
+
     [ClassInitialize]
     public static void ClassInit(TestContext testContext)
     {
-        _hostPath = PowerScriptsClient.ResolveHostPath() ?? string.Empty;
-        Assert.IsFalse(
-            string.IsNullOrEmpty(_hostPath),
-            "PowerScripts.Host.exe was not found. The test project references the Host project for " + "build order, so this should not happen — ensure the Host builds.");
+        _hostPath = Path.Combine(AppContext.BaseDirectory, "session-host", PowerScriptsProtocol.HostExeName);
+        Assert.IsTrue(File.Exists(_hostPath), "The test project must stage the real Host for CLI tests.");
     }
 
     [TestInitialize]
@@ -787,7 +787,7 @@ public class HostCliTests
     {
         Write("bad-output.ps1", "Write-Output '" + payload + "'");
         Write("bad-output.ps1.tool.json", "{\"name\": \"bad-output\", \"description\": \"bad-output\", \"inputSchema\": {\"type\": \"object\", \"properties\": {}, \"required\": [], \"additionalProperties\": false}, \"outputSchema\": {\"type\": \"object\", \"properties\": {\"files\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}}, \"required\": [\"files\"], \"additionalProperties\": false}}");
-        var client = new PowerScriptsClient("test-harness", _hostPath, _root);
+        var client = new PowerScriptsClient("test-harness", IsolatedHostPath, _root);
         try
         {
             Assert.IsTrue(client.TrustApprove("bad-output"));
@@ -812,7 +812,7 @@ public class HostCliTests
     {
         Write("no-output.ps1", "Write-Output 'action completed'");
         Write("no-output.ps1.tool.json", "{\"name\": \"no-output\", \"description\": \"no-output\", \"inputSchema\": {\"type\": \"object\", \"properties\": {}, \"required\": [], \"additionalProperties\": false}, \"outputSchema\": {\"type\": \"object\", \"properties\": {}, \"required\": [], \"additionalProperties\": false}}");
-        var client = new PowerScriptsClient("test-harness", _hostPath, _root);
+        var client = new PowerScriptsClient("test-harness", IsolatedHostPath, _root);
         try
         {
             Assert.IsTrue(client.TrustApprove("no-output"));
@@ -843,7 +843,7 @@ public class HostCliTests
         var payload = JsonSerializer.Serialize(
             new { text },
             escapeUnicode ? EscapedJsonOptions : UnescapedJsonOptions);
-        var client = new PowerScriptsClient("test-harness", _hostPath, _root);
+        var client = new PowerScriptsClient("test-harness", IsolatedHostPath, _root);
         try
         {
             Assert.IsTrue(client.TrustApprove("unicode-text"));
@@ -871,7 +871,7 @@ public class HostCliTests
         var payload = JsonSerializer.Serialize(
             new { files = new[] { path } },
             escapeUnicode ? EscapedJsonOptions : UnescapedJsonOptions);
-        var client = new PowerScriptsClient("test-harness", _hostPath, _root);
+        var client = new PowerScriptsClient("test-harness", IsolatedHostPath, _root);
         try
         {
             Assert.IsTrue(client.TrustApprove("unicode-files"));
@@ -936,7 +936,7 @@ public class HostCliTests
     private (int Exit, string StdOut, string StdErr) RunHostWithInput(string? stdin, params string[] args)
     {
         var psi = new ProcessStartInfo(
-            _hostPath)
+            args.Contains("--root") ? IsolatedHostPath : _hostPath)
         {
             RedirectStandardInput = stdin is not null,
             StandardInputEncoding = stdin is null ? null : new UTF8Encoding(false),

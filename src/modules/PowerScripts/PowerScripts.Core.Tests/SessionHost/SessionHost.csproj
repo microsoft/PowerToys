@@ -7,5 +7,6 @@
   <Import Project="$(RepoRoot)src\Common.Dotnet.props" />
   <ItemGroup>
     <ProjectReference Include="..\..\PowerScripts.Client\PowerScripts.Client.csproj" />
+    <ProjectReference Include="..\..\PowerScripts.Core\PowerScripts.Core.csproj" />
   </ItemGroup>
 </Project>
