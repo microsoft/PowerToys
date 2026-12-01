@@ -3439,5 +3439,43 @@ namespace RemappingLogicTests
             mockedInputHandler.SendVirtualInput(inputs);
             Assert::AreEqual((size_t)0, mockedInputHandler.GetDeliveredEvents().size());
         }
+
+        // Left Alt has a sequence remap that cannot be sent (an elevated window has the focus), so its
+        // press is passed through. While it is held, Left Alt+X -> Left Ctrl+Y is invoked with it.
+        // The key-up of Left Alt skips the single-key handlers like the rest of the press, but it
+        // must still reach the shortcut remap, which ends with the release of its modifier:
+        // otherwise Left Ctrl stays down and the remap stays invoked.
+        TEST_METHOD (SequenceRemap_InjectionFailed_KeyUpStillEndsTheShortcutRemapInvokedWithTheKey)
+        {
+            Shortcut src;
+            src.SetKey(VK_LMENU);
+            src.SetKey(0x58);
+            Shortcut dest;
+            dest.SetKey(VK_LCONTROL);
+            dest.SetKey(0x59);
+            testState.AddOSLevelShortcut(src, dest);
+            ReloadSequenceRemaps({ { VK_LMENU, { 0x41, 0x42 } } });
+
+            bool blocked = true;
+            BlockInjectionWhile(blocked);
+            SendKey(VK_LMENU, false);
+            Assert::AreEqual((size_t)1, Delivered(VK_LMENU, false));
+            Assert::AreEqual((size_t)0, SequenceEvents());
+            blocked = false;
+
+            SendKey(0x58, false);
+            Assert::IsTrue(testState.osLevelShortcutReMap[src].isShortcutInvoked);
+            Assert::AreEqual(true, mockedInputHandler.GetVirtualKeyState(VK_LCONTROL));
+            Assert::AreEqual(true, mockedInputHandler.GetVirtualKeyState(0x59));
+            SendKey(0x58, true);
+
+            SendKey(VK_LMENU, true);
+            mockedInputHandler.SetSendVirtualInputShouldFail(nullptr);
+            Assert::IsFalse(testState.osLevelShortcutReMap[src].isShortcutInvoked);
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_LCONTROL), ToText(DeliveredFrom(0)).c_str());
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(0x59));
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_LMENU));
+            Assert::IsTrue(testState.SequencePresses().Empty());
+        }
     };
 }

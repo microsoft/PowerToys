@@ -75,7 +75,8 @@ public:
         Forwarded,
 
         // The sequence could not be injected, so the key-down was passed to the system unchanged.
-        // The rest of the press is passed through too, and no other handler gets to see it.
+        // The rest of the press is passed through too, and the handlers that remap a single key do
+        // not get to see it (its key-up is still shown to the shortcut remaps).
         PassThroughTerminal,
     };
 

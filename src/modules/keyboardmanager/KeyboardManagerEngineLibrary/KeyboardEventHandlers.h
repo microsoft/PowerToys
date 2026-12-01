@@ -73,7 +73,8 @@ namespace KeyboardEventHandlers
         Suppress,
 
         // Belongs to a press whose sequence could not be injected: pass the event to the system
-        // without running any other handler.
+        // without running the handlers that remap a single key. The key-up of such a press still
+        // goes to the shortcut remaps, so that one invoked with this key as its modifier can end.
         PassThrough,
     };
 

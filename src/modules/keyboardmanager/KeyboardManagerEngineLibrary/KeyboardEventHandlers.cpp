@@ -899,6 +899,7 @@ namespace KeyboardEventHandlers
             // a dead key, and keep passing this press through (no retry) until its key-up, so the
             // key isn't stranded down. The result is final: the caller must not hand the event to
             // the handlers after this one, or a Disabled remap of the same key would swallow it.
+            // (Only the key-up of the press is still shown to the shortcut remaps, see DispatchKeyboardEvent.)
             state.SequencePresses().RecordPress(*data->lParam, SequencePressTracker::Disposition::PassThroughTerminal);
 
             // Nothing was sent, so the shortcut remaps are still invoked for the system: put back
@@ -2835,6 +2836,22 @@ namespace KeyboardEventHandlers
         }
         if (sequencePressStep == SequencePressStep::PassThrough)
         {
+            // The press is passed through, past the handlers that remap a single key: a Disabled
+            // remap of the same key must not take the rest of a press whose key-down the system got.
+            // Its key-up still goes to the shortcut remaps. While the key was held it may have
+            // become the modifier of a shortcut remap that is invoked now (Left Alt passed through,
+            // then Left Alt+X -> Left Ctrl+Y), and that remap ends with this key-up: without it the
+            // target's modifiers would stay down. With no remap invoked they leave a key-up alone.
+            if (data->wParam == WM_KEYUP || data->wParam == WM_SYSKEYUP)
+            {
+                if (HandleAppSpecificShortcutRemapEvent(ii, data, state) == 1)
+                {
+                    return 1;
+                }
+
+                return HandleOSLevelShortcutRemapEvent(ii, data, state);
+            }
+
             return 0;
         }
 
