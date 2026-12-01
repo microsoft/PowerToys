@@ -220,6 +220,12 @@ namespace AdvancedPaste
 
         private async Task ShowWindow()
         {
+            var foreground = (nint)Windows.Win32.PInvoke.GetForegroundWindow();
+            if (foreground != windowHwnd || window is null)
+            {
+                viewModel.PasteTarget = foreground;
+            }
+
             await viewModel.OnShowAsync();
 
             if (window is null)

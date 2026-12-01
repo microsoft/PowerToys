@@ -148,6 +148,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
@@ -302,7 +303,17 @@
                     </StackPanel>
                 </controls:PromptBox.Footer>
             </controls:PromptBox>
-            <ScrollViewer Grid.Row="2">
+            <InfoBar
+                x:Uid="PowerScriptResultAvailable"
+                Grid.Row="2"
+                Margin="8,0,8,4"
+                IsClosable="False"
+                IsOpen="{x:Bind ViewModel.HasPendingPowerScriptResult, Mode=OneWay}">
+                <InfoBar.ActionButton>
+                    <Button x:Uid="CopyPowerScriptResult" Command="{x:Bind ViewModel.CopyPowerScriptResultCommand}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <ScrollViewer Grid.Row="3">
                 <Grid RowSpacing="4">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="{x:Bind ViewModel.StandardPasteFormats.Count, Mode=OneWay, Converter={StaticResource standardPasteFormatsToHeightConverter}}" />

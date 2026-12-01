@@ -393,6 +393,12 @@
   <data name="PowerScriptsEmptyResult" xml:space="preserve">
     <value>The PowerScript did not return content that Advanced Paste can paste. Your clipboard has not been replaced.</value>
   </data>
+  <data name="PowerScriptResultAvailable.Message" xml:space="preserve">
+    <value>Your script result is ready. It wasn't pasted automatically.</value>
+  </data>
+  <data name="CopyPowerScriptResult.Content" xml:space="preserve">
+    <value>Copy result</value>
+  </data>
   <data name="PowerScriptsMediaTooLarge" xml:space="preserve">
     <value>This media exceeds the PowerScripts limits: 16 MiB per item and 32 MiB total.</value>
   </data>
