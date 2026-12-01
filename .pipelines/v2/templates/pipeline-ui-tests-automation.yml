@@ -2,6 +2,14 @@ trigger: none
 
 pr: none
 
+schedules:
+  - cron: "0 6 * * 6" # Saturday, 06:00 UTC
+    displayName: Weekly UI tests on main
+    branches:
+      include:
+        - main
+    always: true
+
 variables:
   - name: runCodesignValidationInjectionBG
     value: false
