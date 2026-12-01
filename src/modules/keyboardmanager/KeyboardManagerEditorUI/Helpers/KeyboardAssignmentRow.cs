@@ -47,9 +47,22 @@ namespace KeyboardManagerEditorUI.Helpers
                 {
                     _isTyping = value;
                     PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsTyping)));
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TypingHelpText)));
                 }
             }
         }
+
+        /// <summary>
+        /// Localized text saying that this is the keyboard that was typed on; set by the dialog.
+        /// </summary>
+        public string TypedStatusText { get; set; } = string.Empty;
+
+        /// <summary>
+        /// <see cref="TypedStatusText"/> while <see cref="IsTyping"/>, otherwise empty. Bound as the
+        /// help text of the row's profile box: the glyph that marks the row is only visible, and a
+        /// screen reader reads this instead.
+        /// </summary>
+        public string TypingHelpText => _isTyping ? TypedStatusText : string.Empty;
 
         public event PropertyChangedEventHandler? PropertyChanged;
     }

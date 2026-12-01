@@ -18,6 +18,7 @@ using KeyboardManagerEditorUI.Settings;
 using ManagedCommon;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using static KeyboardManagerEditorUI.Interop.ShortcutKeyMapping;
 
@@ -61,6 +62,7 @@ namespace KeyboardManagerEditorUI.Pages
         private ObservableCollection<KeyboardAssignmentRow>? _keyboardRows;
         private List<ProfileChoice> _autoSwitchChoices = new();
         private string _notAssignedLabel = string.Empty;
+        private string _typedStatusText = string.Empty;
 
         // Set while an external change is detected but the rows are not yet rebuilt. A failed reconcile may
         // already have loaded the new metadata, so the on-disk comparison alone would not retry it.
@@ -725,6 +727,7 @@ namespace KeyboardManagerEditorUI.Pages
         private async void AutoSwitchBtn_Click(object sender, RoutedEventArgs e)
         {
             _notAssignedLabel = ResourceHelper.GetString("AutoSwitch_NotAssigned");
+            _typedStatusText = ResourceHelper.GetString("AutoSwitchKeyboardIdentified_HelpText");
 
             // Available choices per keyboard: the unassigned sentinel (null id) + existing profiles by
             // id. The sentinel is identified by its null id, not its label, so a profile that happens
@@ -752,6 +755,7 @@ namespace KeyboardManagerEditorUI.Pages
                     DevicePath = saved.Device,
                     DisplayName = string.IsNullOrEmpty(saved.Name) ? saved.Device : saved.Name,
                     Profiles = _autoSwitchChoices,
+                    TypedStatusText = _typedStatusText,
                     SelectedProfileId = saved.Profile != null && canonicalProfileIds.TryGetValue(saved.Profile, out string? canonicalId) ? canonicalId : null,
                 });
             }
@@ -824,18 +828,21 @@ namespace KeyboardManagerEditorUI.Pages
                 }
 
                 KeyboardAssignmentRow? match = null;
+                bool wasAlreadyMarked = false;
                 foreach (KeyboardAssignmentRow row in _keyboardRows)
                 {
                     bool isMatch = string.Equals(row.DevicePath, keyboard.DevicePath, StringComparison.OrdinalIgnoreCase);
-                    row.IsTyping = isMatch;
                     if (isMatch)
                     {
                         match = row;
+                        wasAlreadyMarked = row.IsTyping;
                         if (!string.IsNullOrEmpty(keyboard.DisplayName))
                         {
                             row.DisplayName = keyboard.DisplayName; // refresh a placeholder name once identified
                         }
                     }
+
+                    row.IsTyping = isMatch;
                 }
 
                 if (match == null)
@@ -846,10 +853,30 @@ namespace KeyboardManagerEditorUI.Pages
                         DisplayName = keyboard.DisplayName,
                         Profiles = _autoSwitchChoices,
                         SelectedProfileId = null,
+                        TypedStatusText = _typedStatusText,
                         IsTyping = true,
                     });
+                    AnnounceIdentifiedKeyboard("AutoSwitchKeyboardAdded_Format", keyboard.DisplayName);
+                }
+                else if (!wasAlreadyMarked)
+                {
+                    AnnounceIdentifiedKeyboard("AutoSwitchKeyboardIdentified_Format", match.DisplayName);
                 }
             });
+        }
+
+        // Tells a screen reader which keyboard's row the key press marked: the mark itself is a glyph,
+        // and a new row appears without the focus moving. Called only when the marked row changes, so
+        // a key that is held down (it repeats) is announced once.
+        private void AnnounceIdentifiedKeyboard(string formatKey, string keyboardName)
+        {
+            AutomationPeer? peer = FrameworkElementAutomationPeer.FromElement(AutoSwitchIdentifyHint)
+                ?? FrameworkElementAutomationPeer.CreatePeerForElement(AutoSwitchIdentifyHint);
+            peer?.RaiseNotificationEvent(
+                AutomationNotificationKind.ActionCompleted,
+                AutomationNotificationProcessing.ImportantMostRecent,
+                string.Format(CultureInfo.CurrentCulture, CompositeFormat.Parse(ResourceHelper.GetString(formatKey)), keyboardName),
+                "KeyboardManagerAutoSwitchKeyboardIdentified");
         }
 
         #endregion

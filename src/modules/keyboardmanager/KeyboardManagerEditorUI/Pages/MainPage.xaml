@@ -971,6 +971,7 @@
                         <ToggleSwitch x:Name="AutoSwitchToggle" x:Uid="AutoSwitchToggle" />
                         <TextBlock x:Uid="AutoSwitchKeyboardsHeader" Style="{StaticResource BodyStrongTextBlockStyle}" />
                         <InfoBar
+                            x:Name="AutoSwitchIdentifyHint"
                             x:Uid="AutoSwitchIdentifyHint"
                             IsClosable="False"
                             IsOpen="True"
@@ -998,6 +999,7 @@
                                         <ComboBox
                                             Grid.Column="2"
                                             MinWidth="150"
+                                            AutomationProperties.HelpText="{x:Bind TypingHelpText, Mode=OneWay}"
                                             AutomationProperties.Name="{x:Bind DisplayName, Mode=OneWay}"
                                             DisplayMemberPath="Display"
                                             ItemsSource="{x:Bind Profiles}"

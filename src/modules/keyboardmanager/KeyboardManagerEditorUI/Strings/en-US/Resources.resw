@@ -754,4 +754,16 @@
     <value>Press Shift on a keyboard to highlight its row (and add it if it isn't listed).</value>
     <comment>Shift is named on purpose: any key identifies the keyboard, but other keys also act on the dialog (Enter, Space, Esc, letters and arrow keys change or close it). Keep a modifier key here.</comment>
   </data>
+  <data name="AutoSwitchKeyboardIdentified_Format" xml:space="preserve">
+    <value>Key pressed on {0}</value>
+    <comment>Read by screen readers when a key press marks a keyboard's row in the auto-switch dialog. {0} is the keyboard name.</comment>
+  </data>
+  <data name="AutoSwitchKeyboardAdded_Format" xml:space="preserve">
+    <value>Key pressed on {0}. It was added to the list.</value>
+    <comment>Read by screen readers when a key press adds a row for a keyboard that was not listed in the auto-switch dialog. {0} is the keyboard name.</comment>
+  </data>
+  <data name="AutoSwitchKeyboardIdentified_HelpText" xml:space="preserve">
+    <value>The last key was pressed on this keyboard</value>
+    <comment>Help text read by screen readers for the row of the keyboard that the last key press marked in the auto-switch dialog.</comment>
+  </data>
 </root>
