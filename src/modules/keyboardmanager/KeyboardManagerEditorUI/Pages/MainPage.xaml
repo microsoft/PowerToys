@@ -962,11 +962,11 @@
                     <TextBlock x:Name="ProfileErrorDialogText" TextWrapping="Wrap" />
                 </ContentDialog>
 
-                <!--  Dialog for per-keyboard auto-switch settings  -->
-                <ContentDialog
-                    x:Name="AutoSwitchDialog"
-                    x:Uid="AutoSwitchDialog"
-                    DefaultButton="Primary">
+                <!--
+                    Dialog for per-keyboard auto-switch settings. No default button: the user presses
+                    keys on several keyboards here to find their rows, and Enter must not save.
+                -->
+                <ContentDialog x:Name="AutoSwitchDialog" x:Uid="AutoSwitchDialog">
                     <StackPanel MinWidth="480" Spacing="12">
                         <ToggleSwitch x:Name="AutoSwitchToggle" x:Uid="AutoSwitchToggle" />
                         <TextBlock x:Uid="AutoSwitchKeyboardsHeader" Style="{StaticResource BodyStrongTextBlockStyle}" />
