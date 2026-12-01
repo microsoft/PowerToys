@@ -177,16 +177,15 @@ namespace
     // asking the system would give the state from before the whole call. For a key:
     // - the last queued event of the key decides (an event of the code without a side counts for
     //   the left and the right key);
-    // - otherwise a key that the "Alone" (dual-key) remap pressed earlier in this same hook call is
-    //   down: that key-down is ahead in the input queue but may not have been processed yet;
     // - otherwise the current key state.
-    // Only this hook call counts: a key the Alone remap pressed in an earlier call may have been
-    // released since by another remap, and the key state knows that.
+    // Nothing else counts as down. In particular not a key whose key-down the "Alone" (dual-key)
+    // remap sent earlier in the same hook call: that key-down is ahead in the input queue, but a
+    // shortcut remap may take it when it comes through the hook, and then the key never goes down.
     class KeyStateAfterQueuedEvents : public KeyboardManagerInput::InputInterface
     {
     public:
-        KeyStateAfterQueuedEvents(KeyboardManagerInput::InputInterface& ii, const std::vector<INPUT>& queuedEvents, const std::vector<DWORD>& keysJustPressed) noexcept :
-            ii(ii), queuedEvents(queuedEvents), keysJustPressed(keysJustPressed)
+        KeyStateAfterQueuedEvents(KeyboardManagerInput::InputInterface& ii, const std::vector<INPUT>& queuedEvents) noexcept :
+            ii(ii), queuedEvents(queuedEvents)
         {
         }
 
@@ -216,7 +215,7 @@ namespace
                     return GetVirtualKeyState(static_cast<int>(sides->first)) || GetVirtualKeyState(static_cast<int>(sides->second));
                 }
 
-                return JustPressed(vk) || JustPressed(sides->first) || JustPressed(sides->second) || ii.GetVirtualKeyState(key);
+                return ii.GetVirtualKeyState(key);
             }
 
             if (const INPUT* const last = LastQueuedEvent(vk))
@@ -224,7 +223,7 @@ namespace
                 return !(last->ki.dwFlags & KEYEVENTF_KEYUP);
             }
 
-            return JustPressed(vk) || ii.GetVirtualKeyState(key);
+            return ii.GetVirtualKeyState(key);
         }
 
     private:
@@ -243,14 +242,8 @@ namespace
             return nullptr;
         }
 
-        bool JustPressed(const DWORD key) const
-        {
-            return std::find(keysJustPressed.begin(), keysJustPressed.end(), key) != keysJustPressed.end();
-        }
-
         KeyboardManagerInput::InputInterface& ii;
         const std::vector<INPUT>& queuedEvents;
-        const std::vector<DWORD>& keysJustPressed;
     };
 
     // For a key sequence that is about to be sent: appends the key events that put every invoked
@@ -262,9 +255,9 @@ namespace
     // putting back an app-specific remap can press a key that an OS-level remap has as its target
     // (global LCtrl+X -> LShift, app LShift+A -> LAlt+B). That remap then stays invoked, as it does
     // when the same events go through the hook one at a time, and its own release lifts the key.
-    void AppendRevertOfInvokedShortcuts(KeyboardManagerInput::InputInterface& ii, State& state, const std::vector<DWORD>& keysJustPressed, std::vector<INPUT>& keyEventList, std::vector<RevertedShortcutRemap>& reverted)
+    void AppendRevertOfInvokedShortcuts(KeyboardManagerInput::InputInterface& ii, State& state, std::vector<INPUT>& keyEventList, std::vector<RevertedShortcutRemap>& reverted)
     {
-        KeyStateAfterQueuedEvents keyState{ ii, keyEventList, keysJustPressed };
+        KeyStateAfterQueuedEvents keyState{ ii, keyEventList };
         const auto appendFrom = [&](const bool appSpecific, ShortcutRemapTable& table) {
             for (auto& [originalShortcut, remap] : table)
             {
@@ -548,7 +541,7 @@ namespace KeyboardEventHandlers
     // See header. Injects the original key-down for each pending alone key (except `exceptKey`) and
     // marks it as a started combination, so a subsequent mouse/keyboard action is seen with the real
     // modifier held. Its matching real key-up is injected later when the alone key is released.
-    void PromotePendingAloneKeysToCombination(KeyboardManagerInput::InputInterface& ii, State& state, DWORD exceptKey, std::vector<DWORD>* pressedKeys) noexcept
+    void PromotePendingAloneKeysToCombination(KeyboardManagerInput::InputInterface& ii, State& state, DWORD exceptKey) noexcept
     {
         for (const DWORD pendingKey : state.GetPendingAloneKeys())
         {
@@ -569,18 +562,6 @@ namespace KeyboardEventHandlers
             }
 
             state.SetAloneCombination(pendingKey);
-            if (pressedKeys)
-            {
-                try
-                {
-                    // As a plain virtual key: the alone keys are recorded numpad-origin encoded.
-                    pressedKeys->push_back(Helpers::ClearKeyNumpadOrigin(pendingKey));
-                }
-                catch (...)
-                {
-                    // Out of memory: a later key sequence then judges this key from the key state alone.
-                }
-            }
         }
     }
 
@@ -594,7 +575,7 @@ namespace KeyboardEventHandlers
     //    action is injected on release (as a down+up tap).
     // Timeout-based cancellation (hold too long => not a tap) is intentionally out of scope for now;
     // it needs an injectable clock to be unit-testable and will be added with that abstraction.
-    intptr_t HandleSingleKeyAloneRemapEvent(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state, std::vector<DWORD>* promotedKeys) noexcept
+    intptr_t HandleSingleKeyAloneRemapEvent(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state) noexcept
     {
         // Ignore our own injected events to avoid re-processing / recursion.
         if (GeneratedByKBM(data))
@@ -618,7 +599,7 @@ namespace KeyboardEventHandlers
         // or scroll does the same via the mouse hook; see PromotePendingAloneKeysToCombination.)
         if (isKeyDown)
         {
-            PromotePendingAloneKeysToCombination(ii, state, vk, promotedKeys);
+            PromotePendingAloneKeysToCombination(ii, state, vk);
         }
 
         // Step 2: handle the alone-mapped key's own events.
@@ -787,7 +768,7 @@ namespace KeyboardEventHandlers
 
     // See header. Injects the whole sequence on the first key-down of a press. The sequence remap is
     // chosen by the virtual key of this key-down (numpad-origin encoded, as the hook reports it).
-    SequencePressStep StartSequencePress(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state, const std::vector<DWORD>& keysJustPressed) noexcept
+    SequencePressStep StartSequencePress(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state) noexcept
     {
         // Keep the table alive until this function is done with it, whatever is published meanwhile:
         // the taps sent below can go through the hook nested inside this call, and each hook call
@@ -826,7 +807,7 @@ namespace KeyboardEventHandlers
             // before anything is sent: the events sent below go through the hook again.
             const auto tablesLock = state.LockMappingTables();
             tablesGeneration = state.MappingTablesGeneration();
-            AppendRevertOfInvokedShortcuts(ii, state, keysJustPressed, keyEventList, revertedShortcutRemaps);
+            AppendRevertOfInvokedShortcuts(ii, state, keyEventList, revertedShortcutRemaps);
             const size_t revertEventCount = keyEventList.size();
 
             // Inject each element as a discrete tap (down then up), in order. Artificial KBM key codes
@@ -840,10 +821,13 @@ namespace KeyboardEventHandlers
             // repeats, so that a character key still types its character: with S still down from the
             // letter typed before, "T, E, S, T" must not lose its S. Each occurrence of such a target
             // sends one key-down. "Down" is judged as it will be after the events above: a modifier
-            // that is down only through the shortcut remap is not down then. A key that the "Alone"
-            // remap has just pressed in this same hook call is down (see KeyStateAfterQueuedEvents).
+            // that is down only through the shortcut remap is not down then. A key whose key-down
+            // the "Alone" remap has just sent in this same hook call is judged like any other key,
+            // from the key state: if that key-down has not arrived yet the key is tapped (down and
+            // up), which can release it early but never leaves it down. Whether that key-down will
+            // make the key go down is not known here (see KeyStateAfterQueuedEvents).
             const std::vector<INPUT> revertEvents = keyEventList;
-            KeyStateAfterQueuedEvents keyStateAfterRevert{ ii, revertEvents, keysJustPressed };
+            KeyStateAfterQueuedEvents keyStateAfterRevert{ ii, revertEvents };
             const auto isKeyDown = [&keyStateAfterRevert](const DWORD key) {
                 return keyStateAfterRevert.GetVirtualKeyState(static_cast<int>(key));
             };
@@ -955,7 +939,7 @@ namespace KeyboardEventHandlers
         SequencePressStep step = ResolveSequencePress(ii, data, state);
         if (step == SequencePressStep::NewPress)
         {
-            step = StartSequencePress(ii, data, state, {});
+            step = StartSequencePress(ii, data, state);
         }
 
         return step == SequencePressStep::Suppress ? 1 : 0;
@@ -2848,10 +2832,7 @@ namespace KeyboardEventHandlers
 
         // Remap a key tapped alone (dual-key). Runs before the regular single-key remap so it can hold
         // the key-down (lazy) and decide tap-vs-combination; if it handles the event, suppress the original.
-        // The keys it presses here for a combination are handed to the key sequence below: their
-        // key-downs are ahead of the sequence in the input queue but may not be in the key state yet.
-        std::vector<DWORD> keysPressedByAloneRemap;
-        intptr_t SingleKeyAloneRemapResult = HandleSingleKeyAloneRemapEvent(ii, data, state, &keysPressedByAloneRemap);
+        intptr_t SingleKeyAloneRemapResult = HandleSingleKeyAloneRemapEvent(ii, data, state);
         if (SingleKeyAloneRemapResult == 1)
         {
             // The key belongs to the "Alone" remap for this press, not to a sequence.
@@ -2867,7 +2848,7 @@ namespace KeyboardEventHandlers
         // the original is suppressed.
         if (sequencePressStep == SequencePressStep::NewPress)
         {
-            sequencePressStep = StartSequencePress(ii, data, state, keysPressedByAloneRemap);
+            sequencePressStep = StartSequencePress(ii, data, state);
             if (sequencePressStep == SequencePressStep::Suppress)
             {
                 return 1;

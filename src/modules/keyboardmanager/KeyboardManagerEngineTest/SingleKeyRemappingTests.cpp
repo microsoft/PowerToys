@@ -2362,15 +2362,40 @@ namespace RemappingLogicTests
 
         // Right Ctrl has an "Alone" (dual-key) remap and is held. Pressing the source key of
         // F1 -> Right Ctrl, A makes it a real Right Ctrl: its key-down is sent in the same hook call,
-        // just before the sequence is put together. With queued injection (as SendInput from inside
-        // the hook) the key state does not show that key-down yet, but it will have arrived before
-        // the sequence does, so Right Ctrl counts as down already: A arrives with Ctrl down, and
-        // Ctrl is not released by the sequence but by the key-up of the real key.
-        void TargetJustPressedByTheAloneRemap(const bool queuedDelivery)
+        // just before the sequence is put together. The target is judged from the key state, like
+        // any other key.
+        // With queued injection (as SendInput from inside the hook) the key state does not show that
+        // key-down yet, so Right Ctrl is tapped: its key-up releases the Right Ctrl of the Alone
+        // remap before A. Counting such a key as down would be wrong the other way, and worse: a
+        // shortcut remap can take that key-down when it arrives, and the key-down the sequence then
+        // sends without a key-up is one nothing releases (see the AlonePromotion tests below).
+        TEST_METHOD (SequenceRemap_TargetJustPressedByTheAloneRemap_IsTapped_QueuedInjection)
         {
             testState.AddSingleKeyAloneRemap(VK_RCONTROL, static_cast<DWORD>(VK_ESCAPE));
             ReloadSequenceRemaps({ { VK_F1, { VK_RCONTROL, 0x41 } } });
-            mockedInputHandler.SetQueuedDelivery(queuedDelivery);
+            mockedInputHandler.SetQueuedDelivery(true);
+
+            SendKey(VK_RCONTROL, false); // held back: it may still be a tap
+            Assert::AreEqual((size_t)0, mockedInputHandler.GetDeliveredEvents().size());
+
+            SendKey(VK_F1, false);
+            AssertDeliveredFrom(0, { { VK_RCONTROL, false }, { VK_RCONTROL, false }, { VK_RCONTROL, true }, { 0x41, false }, { 0x41, true } });
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_RCONTROL));
+
+            // The key-up of the real key sends the key-up of the Alone remap's Right Ctrl: nothing is left down
+            SendKey(VK_F1, true);
+            SendKey(VK_RCONTROL, true);
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_RCONTROL));
+            AssertDeliveredFrom(0, { { VK_RCONTROL, false }, { VK_RCONTROL, false }, { VK_RCONTROL, true }, { 0x41, false }, { 0x41, true }, { VK_RCONTROL, true } });
+        }
+
+        // With nested injection that key-down has gone through the hook already and the key state
+        // shows it: Right Ctrl is down, so it gets its key-down only. A arrives with Ctrl down, and
+        // Ctrl is released by the key-up of the real key.
+        TEST_METHOD (SequenceRemap_TargetJustPressedByTheAloneRemap_IsNotReleased_NestedInjection)
+        {
+            testState.AddSingleKeyAloneRemap(VK_RCONTROL, static_cast<DWORD>(VK_ESCAPE));
+            ReloadSequenceRemaps({ { VK_F1, { VK_RCONTROL, 0x41 } } });
 
             SendKey(VK_RCONTROL, false); // held back: it may still be a tap
             Assert::AreEqual((size_t)0, mockedInputHandler.GetDeliveredEvents().size());
@@ -2385,16 +2410,6 @@ namespace RemappingLogicTests
             SendKey(VK_RCONTROL, true);
             Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_RCONTROL));
             AssertDeliveredFrom(0, { { VK_RCONTROL, false }, { VK_RCONTROL, false }, { 0x41, false }, { 0x41, true }, { VK_RCONTROL, true } });
-        }
-
-        TEST_METHOD (SequenceRemap_TargetJustPressedByTheAloneRemap_IsNotReleased_QueuedInjection)
-        {
-            TargetJustPressedByTheAloneRemap(true);
-        }
-
-        TEST_METHOD (SequenceRemap_TargetJustPressedByTheAloneRemap_IsNotReleased_NestedInjection)
-        {
-            TargetJustPressedByTheAloneRemap(false);
         }
 
         // Right Ctrl has an "Alone" remap, and Right Ctrl+X -> Z. Right Ctrl is held and X pressed:
@@ -3100,6 +3115,126 @@ namespace RemappingLogicTests
             Assert::IsTrue(testState.osLevelShortcutReMap[src].isShortcutInvoked);
             Assert::AreEqual(true, mockedInputHandler.GetVirtualKeyState(VK_LSHIFT));
             Assert::AreEqual(true, mockedInputHandler.GetVirtualKeyState(0x59));
+        }
+
+        // X has an "Alone" remap, Left Ctrl+X is a shortcut remap, and F1 -> X, B. Left Ctrl and X are
+        // held (X can still be a tap) and F1 is pressed: the Alone remap sends the X key-down, and the
+        // shortcut remap takes it, so the system never sees X down. The sequence must not count on
+        // that key-down: an X that it presses without releasing would stay down, because the
+        // shortcut remap takes the key-up of X as well.
+        void AlonePromotionConsumedByAShortcut(const bool queuedDelivery, const KeyShortcutTextUnion& shortcutTarget)
+        {
+            testState.AddSingleKeyAloneRemap(0x58, static_cast<DWORD>(VK_ESCAPE));
+            Shortcut src;
+            src.SetKey(VK_LCONTROL);
+            src.SetKey(0x58);
+            testState.AddOSLevelShortcut(src, shortcutTarget);
+            ReloadSequenceRemaps({ { VK_F1, { 0x58, 0x42 } } });
+            mockedInputHandler.SetQueuedDelivery(queuedDelivery);
+
+            SendKey(VK_LCONTROL, false);
+            SendKey(0x58, false);
+            SendKey(VK_F1, false);
+            SendKey(VK_F1, true);
+            SendKey(0x58, true);
+            SendKey(VK_LCONTROL, true);
+
+            // The B tap arrived, and nothing is left down
+            const std::wstring delivered = ToText(DeliveredFrom(0));
+            Assert::IsTrue(DeliveredFrom(0, { 0x42 }) == KeyTrace{ { 0x42, false }, { 0x42, true } }, delivered.c_str());
+            for (const DWORD key : { static_cast<DWORD>(0x58), static_cast<DWORD>(0x59), static_cast<DWORD>(0x5A), static_cast<DWORD>(0x42), static_cast<DWORD>(VK_LCONTROL), static_cast<DWORD>(VK_LSHIFT), static_cast<DWORD>(VK_ESCAPE) })
+            {
+                Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(static_cast<int>(key)), (std::to_wstring(key) + L" is left down: " + delivered).c_str());
+            }
+        }
+
+        static Shortcut LeftShiftY()
+        {
+            Shortcut dest;
+            dest.SetKey(VK_LSHIFT);
+            dest.SetKey(0x59);
+            return dest;
+        }
+
+        TEST_METHOD (SequenceRemap_AlonePromotionTakenByAShortcutToKeyRemap_TargetIsNotLeftDown_QueuedInjection)
+        {
+            AlonePromotionConsumedByAShortcut(true, static_cast<DWORD>(0x5A));
+        }
+
+        TEST_METHOD (SequenceRemap_AlonePromotionTakenByAShortcutToKeyRemap_TargetIsNotLeftDown_NestedInjection)
+        {
+            AlonePromotionConsumedByAShortcut(false, static_cast<DWORD>(0x5A));
+        }
+
+        TEST_METHOD (SequenceRemap_AlonePromotionTakenByADisabledShortcut_TargetIsNotLeftDown_QueuedInjection)
+        {
+            AlonePromotionConsumedByAShortcut(true, static_cast<DWORD>(CommonSharedConstants::VK_DISABLED));
+        }
+
+        TEST_METHOD (SequenceRemap_AlonePromotionTakenByADisabledShortcut_TargetIsNotLeftDown_NestedInjection)
+        {
+            AlonePromotionConsumedByAShortcut(false, static_cast<DWORD>(CommonSharedConstants::VK_DISABLED));
+        }
+
+        TEST_METHOD (SequenceRemap_AlonePromotionTakenByAShortcutToShortcutRemap_TargetIsNotLeftDown_QueuedInjection)
+        {
+            AlonePromotionConsumedByAShortcut(true, LeftShiftY());
+        }
+
+        TEST_METHOD (SequenceRemap_AlonePromotionTakenByAShortcutToShortcutRemap_TargetIsNotLeftDown_NestedInjection)
+        {
+            AlonePromotionConsumedByAShortcut(false, LeftShiftY());
+        }
+
+        // Left Alt+A -> Left Ctrl+B is invoked and A released again (the remap stays invoked until
+        // Left Alt is released). B has an "Alone" remap and is held, and the source key of F1 -> C, D
+        // is pressed: the Alone remap sends the B key-down. Putting the shortcut remap back must go
+        // by the state of the keys the remap itself pressed. Taking the B of the Alone remap for the
+        // remap's own target key meant "the shortcut is still held": B was released and A pressed,
+        // an A that nobody holds and nothing releases.
+        void AlonePromotionOfTheActionKeyOfAnInvokedShortcutTarget(const bool queuedDelivery)
+        {
+            Shortcut src;
+            src.SetKey(VK_LMENU);
+            src.SetKey(0x41);
+            Shortcut dest;
+            dest.SetKey(VK_LCONTROL);
+            dest.SetKey(0x42);
+            testState.AddOSLevelShortcut(src, dest);
+            testState.AddSingleKeyAloneRemap(0x42, static_cast<DWORD>(VK_ESCAPE));
+            ReloadSequenceRemaps({ { VK_F1, { 0x43, 0x44 } } });
+            mockedInputHandler.SetQueuedDelivery(queuedDelivery);
+
+            SendKey(VK_LMENU, false);
+            SendKey(0x41, false);
+            SendKey(0x41, true);
+            Assert::IsTrue(testState.osLevelShortcutReMap[src].isShortcutInvoked);
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(0x42));
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+
+            SendKey(0x42, false);
+            SendKey(VK_F1, false);
+            SendKey(VK_F1, true);
+            Assert::IsTrue(DeliveredFrom(first, { 0x41 }).empty(), ToText(DeliveredFrom(first)).c_str());
+            Assert::IsTrue(DeliveredFrom(first, { 0x43, 0x44 }) == KeyTrace{ { 0x43, false }, { 0x43, true }, { 0x44, false }, { 0x44, true } }, ToText(DeliveredFrom(first)).c_str());
+
+            SendKey(0x42, true);
+            SendKey(VK_LMENU, true);
+            const std::wstring delivered = ToText(DeliveredFrom(first));
+            for (const DWORD key : { static_cast<DWORD>(0x41), static_cast<DWORD>(0x42), static_cast<DWORD>(0x43), static_cast<DWORD>(0x44), static_cast<DWORD>(VK_LCONTROL), static_cast<DWORD>(VK_LMENU) })
+            {
+                Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(static_cast<int>(key)), (std::to_wstring(key) + L" is left down: " + delivered).c_str());
+            }
+        }
+
+        TEST_METHOD (SequenceRemap_AlonePromotionOfAnInvokedShortcutTargetsActionKey_OriginalActionKeyIsNotPressed_QueuedInjection)
+        {
+            AlonePromotionOfTheActionKeyOfAnInvokedShortcutTarget(true);
+        }
+
+        TEST_METHOD (SequenceRemap_AlonePromotionOfAnInvokedShortcutTargetsActionKey_OriginalActionKeyIsNotPressed_NestedInjection)
+        {
+            AlonePromotionOfTheActionKeyOfAnInvokedShortcutTarget(false);
         }
     };
 }
