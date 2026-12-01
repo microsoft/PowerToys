@@ -28,7 +28,8 @@ public:
 
     // Removes the hook because the settings have no remapping left, unless the remappings are back
     // or a press that a key sequence replaced is still held: the rest of that press must still be
-    // suppressed, so the hook stays until its key-up and is removed then. Hook thread only.
+    // suppressed, so the hook stays until its key-up and is removed then. The companion mouse hook
+    // does not wait for that. Hook thread only.
     void StopLowlevelKeyboardHookWhenIdle();
 
     bool HasRegisteredRemappings() const;
@@ -40,7 +41,8 @@ private:
     // Companion low-level mouse hook, installed alongside the keyboard hook only while "Alone"
     // (dual-key) remaps exist. It promotes a held alone key to a real modifier when a click/scroll
     // arrives, so combinations like Ctrl+Click / Ctrl+Wheel work (the keyboard hook handles the
-    // key-combination case). Idle otherwise.
+    // key-combination case). Idle otherwise. Installed and removed by the hook thread only, like
+    // the keyboard hook: the hook handles are not synchronized.
     void StartLowlevelMouseHook();
     void StopLowlevelMouseHook();
     void HandleMouseHookEvent() noexcept;

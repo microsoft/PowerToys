@@ -72,20 +72,16 @@ KeyboardManager::KeyboardManager()
         const bool newHasRemappings = HasRegisteredRemappingsUnchecked();
         noRemappingsLoaded = !newHasRemappings;
 
-        // The hook thread installs or removes the keyboard hook; this thread does not look at the hook.
+        // The hook thread installs or removes the hooks, the keyboard hook and its companion mouse
+        // hook alike; this thread does not look at either (the hook handles are plain variables of
+        // the hook thread).
         // The messages are handled in the order they were posted, and each one goes by the settings
         // as they are then, so a reload that quickly follows the removal of the last binding still
         // ends with a hook. Start does nothing to a keyboard hook that is installed already, apart from
         // reconciling the companion mouse hook with the "Alone" (dual-key) remaps. Stop removes the
-        // hook only once no press that a key sequence replaced is still held (see
-        // StopLowlevelKeyboardHookWhenIdle).
+        // mouse hook at once, and the keyboard hook only once no press that a key sequence replaced
+        // is still held (see StopLowlevelKeyboardHookWhenIdle).
         PostThreadMessageW(mainThreadId, newHasRemappings ? StartHookMessageID : StopHookMessageID, 0, 0);
-
-        // A mouse hook that is no longer needed is removed inline (it suppresses nothing, so no press
-        // depends on it). One that is needed is installed by the Start message above.
-        const bool needMouseHook = !state.aloneSingleKeyReMap.empty();
-        if (!needMouseHook && mouseHookHandle)
-            StopLowlevelMouseHook();
     };
 
     editorIsRunningEvent = CreateEvent(nullptr, true, false, KeyboardManagerConstants::EditorWindowEventName.c_str());
@@ -251,7 +247,16 @@ void KeyboardManager::StartLowlevelKeyboardHook()
     // The "Alone" (dual-key) feature also needs a mouse hook so a click/scroll while an alone key is
     // held counts as a combination. Only install it when alone remaps exist; keep it in sync with the
     // keyboard hook (this runs on the hook message-loop thread, where SetWindowsHookEx must be called).
-    if (!state.aloneSingleKeyReMap.empty())
+    // The table is read under the lock a settings reload takes to swap the tables in: this runs
+    // after every reload, and the next reload may already be swapping. The lock is released before
+    // the hook is installed or removed.
+    bool needMouseHook = false;
+    {
+        const auto tablesLock = state.LockMappingTables();
+        needMouseHook = !state.aloneSingleKeyReMap.empty();
+    }
+
+    if (needMouseHook)
     {
         StartLowlevelMouseHook();
     }
@@ -274,8 +279,19 @@ void KeyboardManager::StopLowlevelKeyboardHook()
 
 void KeyboardManager::StopLowlevelKeyboardHookWhenIdle()
 {
-    // Remappings were loaded again since the message was posted, or there is no hook.
-    if (!noRemappingsLoaded || !hookHandle)
+    // Remappings were loaded again since the message was posted.
+    if (!noRemappingsLoaded)
+    {
+        hookStopPending = false;
+        return;
+    }
+
+    // No remapping is left, so no "Alone" remap either: the mouse hook goes now, also when the
+    // keyboard hook has to wait below. It suppresses nothing, so no press depends on it.
+    StopLowlevelMouseHook();
+
+    // There is no keyboard hook.
+    if (!hookHandle)
     {
         hookStopPending = false;
         return;
