@@ -8,6 +8,7 @@
 
 #include "MockedInput.h"
 #include <keyboardmanager/KeyboardManagerEngineLibrary/State.h>
+#include <keyboardmanager/KeyboardManagerEngineLibrary/HookStopDecision.h>
 #include <keyboardmanager/KeyboardManagerEngineLibrary/KeyboardEventHandlers.h>
 #include "TestHelpers.h"
 #include <common/interop/shared_constants.h>
@@ -3607,6 +3608,63 @@ namespace RemappingLogicTests
         TEST_METHOD (SequenceRemap_CtrlWithoutASidePutBack_TargetCtrlWithoutASide_GetsNoSidedKeyDownWithoutKeyUp_NestedInjection)
         {
             CtrlTargetAfterCtrlWithoutASideIsPutBack(VK_CONTROL, false);
+        }
+    };
+
+    // What the hook thread does with a Stop message (posted when the settings have no remapping
+    // left), for every combination of its four inputs. See DecideHookStop.
+    TEST_CLASS (HookStopDecisionTests)
+    {
+    public:
+        TEST_METHOD (DecideHookStop_EveryCombination)
+        {
+            struct Row
+            {
+                bool loadingSettings;
+                bool noRemappingsLoaded;
+                bool keyboardHookInstalled;
+                bool replacedPressHeld;
+                HookStopDecision expected;
+            };
+
+            // Expected: { remove the mouse hook, remove the keyboard hook, removal still pending }
+            constexpr Row rows[] = {
+                // Remappings are loaded (again) and no load is running: nothing to remove
+                { false, false, false, false, { false, false, false } },
+                { false, false, false, true, { false, false, false } },
+                { false, false, true, false, { false, false, false } },
+                { false, false, true, true, { false, false, false } },
+
+                // No remapping is left and there is no keyboard hook: only the mouse hook goes
+                { false, true, false, false, { true, false, false } },
+                { false, true, false, true, { true, false, false } },
+
+                // No remapping is left: both hooks go
+                { false, true, true, false, { true, true, false } },
+
+                // ... unless a press that a sequence replaced is still held: the keyboard hook waits for it
+                { false, true, true, true, { true, false, true } },
+
+                // A settings load is running: nothing is removed, whatever the settings from before
+                // said. With a hook installed the removal stays pending, so that it is looked at
+                // again after a load that failed.
+                { true, false, false, false, { false, false, false } },
+                { true, false, false, true, { false, false, false } },
+                { true, false, true, false, { false, false, true } },
+                { true, false, true, true, { false, false, true } },
+                { true, true, false, false, { false, false, false } },
+                { true, true, false, true, { false, false, false } },
+                { true, true, true, false, { false, false, true } },
+                { true, true, true, true, { false, false, true } },
+            };
+
+            for (const Row& row : rows)
+            {
+                const HookStopDecision actual = DecideHookStop(row.loadingSettings, row.noRemappingsLoaded, row.keyboardHookInstalled, row.replacedPressHeld);
+                const std::wstring text = L"loading=" + std::to_wstring(row.loadingSettings) + L" noRemappings=" + std::to_wstring(row.noRemappingsLoaded) + L" hook=" + std::to_wstring(row.keyboardHookInstalled) + L" held=" + std::to_wstring(row.replacedPressHeld) +
+                                          L" -> mouse=" + std::to_wstring(actual.removeMouseHook) + L" keyboard=" + std::to_wstring(actual.removeKeyboardHook) + L" pending=" + std::to_wstring(actual.stopPending);
+                Assert::IsTrue(actual == row.expected, text.c_str());
+            }
         }
     };
 }

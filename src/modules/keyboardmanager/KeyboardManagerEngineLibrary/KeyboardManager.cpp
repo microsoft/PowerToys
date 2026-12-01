@@ -12,6 +12,7 @@
 #include <keyboardmanager/common/KeyboardEventHandlers.h>
 #include <ctime>
 
+#include "HookStopDecision.h"
 #include "KeyboardEventHandlers.h"
 #include "trace.h"
 
@@ -296,45 +297,27 @@ void KeyboardManager::StopLowlevelKeyboardHook()
 
 void KeyboardManager::StopLowlevelKeyboardHookWhenIdle()
 {
-    // Settings are being loaded right now, so noRemappingsLoaded still stands for the settings from
-    // before and may be about to change: removing the hook now could remove one the new settings
-    // need. Nothing is decided here. The loading thread posts Start or Stop itself when it is done;
-    // should the load fail instead, the next key event posts this message again (hookStopPending).
-    if (loadingSettings)
+    // The two flags of the loading thread are read in this order: it sets noRemappingsLoaded for the
+    // new settings before it clears loadingSettings, so a load seen as finished here comes with its
+    // own answer.
+    const bool loading = loadingSettings;
+    const bool noRemappings = noRemappingsLoaded;
+
+    // What to do is decided by DecideHookStop (see there for the reasons). When the keyboard hook
+    // has to wait for a held press, HandleKeyboardHookEvent posts this message again once no such
+    // press is left.
+    const HookStopDecision decision = DecideHookStop(loading, noRemappings, hookHandle != nullptr, state.SequencePresses().HasSuppressedPress());
+    hookStopPending = decision.stopPending;
+
+    if (decision.removeKeyboardHook)
     {
-        hookStopPending = hookHandle != nullptr;
-        return;
+        // Removes the mouse hook as well
+        StopLowlevelKeyboardHook();
     }
-
-    // Remappings were loaded again since the message was posted.
-    if (!noRemappingsLoaded)
+    else if (decision.removeMouseHook)
     {
-        hookStopPending = false;
-        return;
+        StopLowlevelMouseHook();
     }
-
-    // No remapping is left, so no "Alone" remap either: the mouse hook goes now, also when the
-    // keyboard hook has to wait below. It suppresses nothing, so no press depends on it.
-    StopLowlevelMouseHook();
-
-    // There is no keyboard hook.
-    if (!hookHandle)
-    {
-        hookStopPending = false;
-        return;
-    }
-
-    // A press that a key sequence replaced is still held. Without the hook its auto-repeats and its
-    // key-up would reach the app, for a key-down the app never got. HandleKeyboardHookEvent posts
-    // this message again once no such press is left.
-    if (state.SequencePresses().HasSuppressedPress())
-    {
-        hookStopPending = true;
-        return;
-    }
-
-    hookStopPending = false;
-    StopLowlevelKeyboardHook();
 }
 
 void KeyboardManager::StartLowlevelMouseHook()
