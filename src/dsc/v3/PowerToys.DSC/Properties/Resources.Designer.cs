@@ -223,7 +223,7 @@ namespace PowerToys.DSC.Properties {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to The Keyboard Manager profile could not be read and was left unchanged: {0}.
+        ///   Looks up a localized string similar to The Keyboard Manager profile could not be read and was left unchanged (correct the file by hand, or delete it to start from an empty profile): {0}.
         /// </summary>
         internal static string ProfileUnreadableError {
             get {

@@ -88,8 +88,8 @@ public sealed class ProfileResource : BaseResource
             catch (InvalidDataException ex)
             {
                 // The key sequences stored in the profile could not be read
-                // (the file changed since it was read above, for one):
-                // nothing was written
+                // (the file changed since it was read above, for one).
+                // SetState reads before it writes, so nothing was written.
                 WriteMessageOutputLine(DscMessageLevel.Error, string.Format(CultureInfo.InvariantCulture, ProfileUnreadableError, ex.Message));
                 return false;
             }
@@ -215,9 +215,11 @@ public sealed class ProfileResource : BaseResource
     }
 
     /// <summary>
-    /// Reads the current profile into the function data. A profile file that
-    /// cannot be read or parsed is reported as an error; the file is left as
-    /// it is and nothing is written to the output.
+    /// Reads the current profile into the function data. A profile file (or
+    /// the module's settings.json, which names the active profile) that
+    /// holds something and cannot be read or parsed is reported as an error;
+    /// the file is left as it is and nothing is written to the output. A
+    /// file that holds nothing is read as an empty profile.
     /// </summary>
     /// <param name="data">The function data to read the state into.</param>
     /// <returns>True when the state was read; false when the error was reported.</returns>

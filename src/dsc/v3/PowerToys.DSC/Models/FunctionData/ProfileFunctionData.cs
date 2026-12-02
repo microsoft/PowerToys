@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Security;
 using System.Security.Principal;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -106,13 +107,21 @@ public sealed class ProfileFunctionData : BaseFunctionData
 
     /// <summary>
     /// Reads the current profile file into the output state. This only
-    /// reads: a profile file that does not exist is reported as an empty
-    /// profile and is not created, and one that cannot be read or parsed is
-    /// left exactly as it is. (Reading it with the call that falls back to
-    /// defaults would replace such a file with an empty profile, also for
-    /// get, test and export, and the remappings in it would be lost.)
+    /// reads, the module's settings.json (for the name of the active
+    /// profile) and the profile file: neither is created or changed.
+    /// A profile file that does not exist, or that holds nothing (see
+    /// <see cref="ReadFileTextOrNothing"/>), is reported as an empty profile.
+    /// One that holds something and cannot be read or parsed is left exactly
+    /// as it is and reported as an error. (Reading it with the call that
+    /// falls back to defaults would replace such a file with an empty
+    /// profile, also for get, test and export, and the remappings in it,
+    /// which a person could still repair by hand, would be lost.)
     /// </summary>
-    /// <exception cref="InvalidDataException">The profile file exists but cannot be read or parsed.</exception>
+    /// <exception cref="InvalidDataException">
+    /// The profile file, or the module's settings.json, holds something but
+    /// cannot be read or parsed (it cannot be opened, access is denied, it
+    /// is not valid JSON).
+    /// </exception>
     public void GetState()
     {
         var fileName = GetProfileFileName();
@@ -122,10 +131,16 @@ public sealed class ProfileFunctionData : BaseFunctionData
             profile = _settingsUtils.GetSettingsOrDefaultReadOnly<KeyboardManagerProfile>(
                 KeyboardManagerSettings.ModuleName, fileName);
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (IsReadFailure(ex))
         {
-            // The message of the read or parse failure itself, when there is one
-            throw new InvalidDataException($"{fileName}: {(ex.InnerException ?? ex).Message}", ex);
+            if (!IsParseFailureOfAFileThatHoldsNothing(ex, _settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName, fileName)))
+            {
+                // The message of the read or parse failure itself, when there is one
+                throw new InvalidDataException($"{fileName}: {(ex.InnerException ?? ex).Message}", ex);
+            }
+
+            // Nothing in the file: nothing to lose, and Set may write it
+            profile = new KeyboardManagerProfile();
         }
 
         if (profile == null)
@@ -145,7 +160,8 @@ public sealed class ProfileFunctionData : BaseFunctionData
     /// <returns>True when the running engine was signaled; otherwise false.</returns>
     /// <exception cref="InvalidDataException">
     /// The stored key sequences could not be read from the profile file
-    /// (see <see cref="ReadSequenceRemaps"/>); nothing was written.
+    /// (see <see cref="ReadSequenceRemaps"/>), or the module's settings.json
+    /// could not be read; nothing was written.
     /// </exception>
     public bool SetState()
     {
@@ -154,19 +170,24 @@ public sealed class ProfileFunctionData : BaseFunctionData
             throw new UnauthorizedAccessException("Keyboard Manager profiles must be applied from a non-elevated process.");
         }
 
-        // Ensure the module settings exist so the engine can resolve the
-        // active configuration; without it LoadSettings() bails out early.
-        if (!_settingsUtils.SettingsExists(KeyboardManagerSettings.ModuleName))
-        {
-            var settings = new KeyboardManagerSettings();
-            _settingsUtils.SaveSettings(settings.ToJsonString(), KeyboardManagerSettings.ModuleName);
-        }
-
+        // Everything that can fail by reading comes first, so that nothing
+        // has been written when it does
         var fileName = GetProfileFileName();
         var profile = KbmProfileConverter.ToProfile(Input.Profile);
         var profileNode = JsonSerializer.SerializeToNode(profile, _profileSerializerOptions)!.AsObject();
         var path = _settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName, fileName);
         CarryOverSequenceRemaps(profileNode, ReadSequenceRemaps(path));
+
+        // Ensure the module settings exist so the engine can resolve the
+        // active configuration; without it LoadSettings() bails out early.
+        // A settings file that holds nothing is written like a missing one.
+        if (!_settingsUtils.SettingsExists(KeyboardManagerSettings.ModuleName) ||
+            HoldsNothing(_settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName)))
+        {
+            var settings = new KeyboardManagerSettings();
+            _settingsUtils.SaveSettings(settings.ToJsonString(), KeyboardManagerSettings.ModuleName);
+        }
+
         _settingsUtils.SaveSettings(profileNode.ToJsonString(), KeyboardManagerSettings.ModuleName, fileName);
 
         return SignalSettingsChangedEvent();
@@ -181,14 +202,17 @@ public sealed class ProfileFunctionData : BaseFunctionData
     /// right now, it is not valid JSON, it is not an object, "remapKeys" is
     /// not an object, a member name is there twice and the JSON reader
     /// refuses it): writing the new profile would drop a list that may be
-    /// in the file. Public so that the tests can call it on a file of their
-    /// own.
+    /// in the file. The text is read as the settings library reads it (see
+    /// <see cref="ReadFileTextOrNothing"/>), so that Set accepts every file
+    /// that get and test accept: a file that holds nothing has no list, and
+    /// NUL characters after the JSON text are ignored. Public so that the
+    /// tests can call it on a file of their own.
     /// </summary>
     /// <param name="path">The full path of the profile file.</param>
     /// <returns>
     /// A copy of the stored value, of whatever type; null when the file does
-    /// not exist or has no such list (also when the list is the JSON value
-    /// null).
+    /// not exist, holds nothing, or has no such list (also when the list is
+    /// the JSON value null).
     /// </returns>
     /// <exception cref="InvalidDataException">The file exists, but the list could not be read from it.</exception>
     public static JsonNode? ReadSequenceRemaps(string path)
@@ -201,7 +225,13 @@ public sealed class ProfileFunctionData : BaseFunctionData
         var fileName = Path.GetFileName(path);
         try
         {
-            if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject profile)
+            var text = ReadFileTextOrNothing(path);
+            if (text == null)
+            {
+                return null;
+            }
+
+            if (JsonNode.Parse(text) is not JsonObject profile)
             {
                 throw new InvalidDataException($"{fileName}: the file does not hold a JSON object");
             }
@@ -218,13 +248,84 @@ public sealed class ProfileFunctionData : BaseFunctionData
 
             return remapKeys.TryGetPropertyValue(SequenceRemapsName, out var sequenceRemaps) ? sequenceRemaps?.DeepClone() : null;
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or SecurityException or ArgumentException or InvalidOperationException)
         {
             // ArgumentException and InvalidOperationException: what the JSON
             // reader throws, depending on its version, for a member name
             // that is there twice or for a node of another kind than asked for
             throw new InvalidDataException($"{fileName}: {ex.Message}", ex);
         }
+    }
+
+    /// <summary>
+    /// Reads the text of a settings file as the settings library does
+    /// (SettingsUtils trims NUL characters at both ends: a file can be left
+    /// padded with them when a write was cut short), and tells a file that
+    /// holds nothing from one that holds something. Public so that the
+    /// tests can call it on a file of their own.
+    /// </summary>
+    /// <param name="path">The full path of the file, which exists.</param>
+    /// <returns>
+    /// The text without NUL characters at its ends; null when the file holds
+    /// nothing, that is no character other than NUL characters and white
+    /// space (an empty file included).
+    /// </returns>
+    public static string? ReadFileTextOrNothing(string path)
+    {
+        var text = File.ReadAllText(path);
+        foreach (var character in text)
+        {
+            if (character != '\0' && !char.IsWhiteSpace(character))
+            {
+                return text.Trim('\0');
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Tells whether a file exists and holds nothing (see
+    /// <see cref="ReadFileTextOrNothing"/>). A file that cannot be read
+    /// right now is not taken to hold nothing.
+    /// </summary>
+    /// <param name="path">The full path of the file.</param>
+    /// <returns>True when the file exists, could be read and holds nothing.</returns>
+    private static bool HoldsNothing(string path)
+    {
+        try
+        {
+            return File.Exists(path) && ReadFileTextOrNothing(path) == null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Tells whether an exception is one that reading a settings file ends
+    /// in: the read-only call of the settings library reports a file it
+    /// could not open or parse as InvalidOperationException (after its
+    /// retries), and lets a denied access through as it is.
+    /// </summary>
+    /// <param name="ex">The exception.</param>
+    /// <returns>True for a failure to read or parse the file.</returns>
+    private static bool IsReadFailure(Exception ex)
+    {
+        return ex is InvalidOperationException or IOException or UnauthorizedAccessException or SecurityException;
+    }
+
+    /// <summary>
+    /// Tells whether a read failure is the parse failure of a file that
+    /// holds nothing: such a file is handled like a missing one.
+    /// </summary>
+    /// <param name="ex">The read failure.</param>
+    /// <param name="path">The full path of the file that was read.</param>
+    /// <returns>True when the file could not be parsed because nothing is in it.</returns>
+    private static bool IsParseFailureOfAFileThatHoldsNothing(Exception ex, string path)
+    {
+        return ex.InnerException is JsonException && HoldsNothing(path);
     }
 
     /// <summary>
@@ -299,10 +400,30 @@ public sealed class ProfileFunctionData : BaseFunctionData
     /// configuration, e.g. "default.json".
     /// </summary>
     /// <returns>The profile file name.</returns>
+    /// <exception cref="InvalidDataException">The module's settings.json holds something but cannot be read or parsed.</exception>
     private static string GetProfileFileName()
     {
-        var settings = _settingsUtils.GetSettingsOrDefault<KeyboardManagerSettings>(KeyboardManagerSettings.ModuleName);
-        var activeConfiguration = settings.Properties?.ActiveConfiguration?.Value;
+        // Read without writing: the call that falls back to defaults creates
+        // a missing settings.json and replaces one it cannot parse, and with
+        // it the name of the active profile, also for get, test and export.
+        // A missing file, or one that holds nothing, means the default
+        // profile; Set creates the file (see SetState).
+        KeyboardManagerSettings? settings;
+        try
+        {
+            settings = _settingsUtils.GetSettingsOrDefaultReadOnly<KeyboardManagerSettings>(KeyboardManagerSettings.ModuleName);
+        }
+        catch (Exception ex) when (IsReadFailure(ex))
+        {
+            if (!IsParseFailureOfAFileThatHoldsNothing(ex, _settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName)))
+            {
+                throw new InvalidDataException($"{SettingsUtils.DefaultFileName}: {(ex.InnerException ?? ex).Message}", ex);
+            }
+
+            settings = null;
+        }
+
+        var activeConfiguration = settings?.Properties?.ActiveConfiguration?.Value;
         return $"{(string.IsNullOrEmpty(activeConfiguration) ? "default" : activeConfiguration)}.json";
     }
 

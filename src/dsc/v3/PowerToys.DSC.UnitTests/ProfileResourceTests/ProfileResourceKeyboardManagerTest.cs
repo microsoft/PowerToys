@@ -429,6 +429,150 @@ public sealed class ProfileResourceKeyboardManagerTest : BaseDscTest
         AssertProfilesAreEqual(new KbmProfileModel(), state.Profile);
     }
 
+    // A profile file that holds nothing (no bytes, only NUL characters as
+    // a write that was cut short leaves them, or only white space) has
+    // nothing in it that could be lost: it is read as an empty profile,
+    // like a missing one, and reading it still does not change it.
+    [DataTestMethod]
+    [DataRow("empty")]
+    [DataRow("nulls")]
+    [DataRow("whitespace")]
+    public void Get_WhenTheProfileHoldsNothing_ReportsAnEmptyProfileAndLeavesTheFile(string kind)
+    {
+        var stored = ContentThatHoldsNothing(kind);
+        WriteProfileText(DefaultProfileFileName, stored);
+
+        var result = ExecuteDscCommand<GetCommand>("--resource", ProfileResource.ResourceName, "--module", Module);
+
+        Assert.IsTrue(result.Success, result.Error);
+        AssertProfilesAreEqual(new KbmProfileModel(), result.OutputState<ProfileResourceObject>().Profile);
+        Assert.AreEqual(stored, ReadProfileText(DefaultProfileFileName));
+    }
+
+    [DataTestMethod]
+    [DataRow("empty")]
+    [DataRow("nulls")]
+    [DataRow("whitespace")]
+    public void Test_WhenTheProfileHoldsNothing_ReportsADifferenceAndLeavesTheFile(string kind)
+    {
+        var stored = ContentThatHoldsNothing(kind);
+        WriteProfileText(DefaultProfileFileName, stored);
+        var input = CreateInputResourceObject(CreateSampleProfileModel());
+
+        var result = ExecuteDscCommand<TestCommand>("--resource", ProfileResource.ResourceName, "--module", Module, "--input", input);
+
+        Assert.IsTrue(result.Success, result.Error);
+        var (state, diff) = result.OutputStateAndDiff<ProfileResourceObject>();
+        Assert.IsFalse(state.InDesiredState);
+        CollectionAssert.AreEqual(new List<string> { ProfileResourceObject.ProfileJsonPropertyName }, diff);
+        Assert.AreEqual(stored, ReadProfileText(DefaultProfileFileName));
+    }
+
+    // Set writes the desired state over a profile file that holds nothing,
+    // so that applying a configuration ends in the desired state without
+    // the file having to be deleted by hand first.
+    [DataTestMethod]
+    [DataRow("empty")]
+    [DataRow("nulls")]
+    [DataRow("whitespace")]
+    public void Set_WhenTheProfileHoldsNothing_WritesTheDesiredState(string kind)
+    {
+        WriteProfileText(DefaultProfileFileName, ContentThatHoldsNothing(kind));
+        var input = CreateInputResourceObject(CreateSampleProfileModel());
+
+        var result = ExecuteDscCommand<SetCommand>("--resource", ProfileResource.ResourceName, "--module", Module, "--input", input);
+
+        Assert.IsTrue(result.Success, result.Error);
+        Assert.AreEqual("20", GetProfile(DefaultProfileFileName).RemapKeys.InProcessRemapKeys[0].OriginalKeys);
+    }
+
+    // NUL characters after the JSON text (the same kind of damage) are
+    // ignored by get and test; Set reads the stored sequences the same way,
+    // so it does not refuse a file the other verbs accept, and keeps the list.
+    [TestMethod]
+    public void Set_WhenTheProfileEndsInNulCharacters_KeepsTheStoredSequenceRemaps()
+    {
+        const string sequences = "[{\"originalKeys\":\"112\",\"newRemapKeys\":\"65;66\"}]";
+        WriteProfileText(DefaultProfileFileName, "{\"remapKeys\":{\"inProcess\":[{\"originalKeys\":\"65\",\"newRemapKeys\":\"66\"}],\"inProcessSequence\":" + sequences + "},\"remapKeysToText\":{\"inProcess\":[]},\"remapShortcuts\":{\"global\":[],\"appSpecific\":[]},\"remapShortcutsToText\":{\"global\":[],\"appSpecific\":[]}}" + new string('\0', 16));
+        var input = CreateInputResourceObject(new KbmProfileModel { Keys = [new() { From = "A", To = "C" }] });
+
+        var result = ExecuteDscCommand<SetCommand>("--resource", ProfileResource.ResourceName, "--module", Module, "--input", input);
+
+        Assert.IsTrue(result.Success, result.Error);
+        var stored = ReadProfileNode(DefaultProfileFileName);
+        Assert.AreEqual("67", stored["remapKeys"]["inProcess"][0]["newRemapKeys"].GetValue<string>());
+        Assert.IsTrue(JsonNode.DeepEquals(JsonNode.Parse(sequences), stored["remapKeys"]["inProcessSequence"]), stored.ToJsonString());
+    }
+
+    // Reading the state reads the module's settings.json (for the name of
+    // the active profile) without writing it: a missing one is not created.
+    [TestMethod]
+    public void Get_WhenTheModuleSettingsDoNotExist_DoesNotCreateThem()
+    {
+        var settingsPath = _settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName);
+        File.Delete(settingsPath);
+        SaveProfile(KbmProfileConverter.ToProfile(CreateSampleProfileModel()), DefaultProfileFileName);
+
+        var result = ExecuteDscCommand<GetCommand>("--resource", ProfileResource.ResourceName, "--module", Module);
+
+        Assert.IsFalse(File.Exists(settingsPath), "settings.json was created by a read");
+        Assert.IsTrue(result.Success, result.Error);
+        AssertProfilesAreEqual(KbmProfileConverter.Canonicalize(CreateSampleProfileModel()), result.OutputState<ProfileResourceObject>().Profile);
+    }
+
+    // A settings.json that holds something and cannot be parsed is not
+    // replaced by defaults (the name of the active profile is in it): the
+    // verb fails with the one error line and the file stays as it was.
+    [TestMethod]
+    public void Get_WhenTheModuleSettingsCannotBeParsed_FailsAndLeavesThem()
+    {
+        const string stored = "{\"properties\":{\"activeConfiguration\":{\"value\":\"work\"}";
+        var settingsPath = _settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName);
+        File.WriteAllText(settingsPath, stored);
+
+        var result = ExecuteDscCommand<GetCommand>("--resource", ProfileResource.ResourceName, "--module", Module);
+
+        Assert.AreEqual(stored, File.ReadAllText(settingsPath));
+        Assert.IsFalse(result.Success);
+        Assert.AreEqual(string.Empty, result.Output);
+        var messages = result.Messages();
+        Assert.AreEqual(1, messages.Count);
+        Assert.AreEqual(DscMessageLevel.Error, messages[0].Level);
+        StringAssert.StartsWith(messages[0].Message, GetResourceString("ProfileUnreadableError", SettingsUtils.DefaultFileName + ": "));
+    }
+
+    // Set writes a settings.json that holds nothing like a missing one, so
+    // that the engine can resolve the active profile afterwards.
+    [TestMethod]
+    public void Set_WhenTheModuleSettingsHoldNothing_WritesThemAndTheProfile()
+    {
+        var settingsPath = _settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName);
+        File.WriteAllText(settingsPath, string.Empty);
+        var input = CreateInputResourceObject(CreateSampleProfileModel());
+
+        var result = ExecuteDscCommand<SetCommand>("--resource", ProfileResource.ResourceName, "--module", Module, "--input", input);
+
+        Assert.IsTrue(result.Success, result.Error);
+        Assert.IsNotNull(JsonNode.Parse(File.ReadAllText(settingsPath))["properties"]);
+        Assert.AreEqual("20", GetProfile(DefaultProfileFileName).RemapKeys.InProcessRemapKeys[0].OriginalKeys);
+    }
+
+    private static string ContentThatHoldsNothing(string kind)
+    {
+        return kind switch
+        {
+            "empty" => string.Empty,
+            "nulls" => new string('\0', 4096),
+            "whitespace" => " \r\n\t",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown kind of content"),
+        };
+    }
+
+    private static string ReadProfileText(string fileName)
+    {
+        return File.ReadAllText(_settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName, fileName));
+    }
+
     private void AssertProfileWasLeftAndReportedAsUnreadable(DscExecuteResult result, string stored)
     {
         // The file first: it is what must not be lost

@@ -99,12 +99,94 @@ public sealed class ProfileSequenceRemapsReadTest
     [DataTestMethod]
     [DataRow("{\"remapKeys\":{\"inProcess\":[],\"inProcessSequence\":[{\"originalKeys\":\"112\",\"newRemapKeys\":\"65;66\"}],}}")]
     [DataRow("{\"remapKeys\":{\"inProcessSequence\":[{\"originalKeys\":\"112\"")]
-    [DataRow("")]
+    [DataRow("not json")]
     public void FileThatIsNotJson_Fails(string content)
     {
         File.WriteAllText(_path, content);
 
         AssertReadFails();
+    }
+
+    // A file that holds nothing (no bytes, only NUL characters as a write
+    // that was cut short leaves them, only white space, or a mix) has no
+    // list that could be lost: it is read like a missing file, so that Set
+    // can write over it.
+    [DataTestMethod]
+    [DataRow("empty")]
+    [DataRow("nulls")]
+    [DataRow("whitespace")]
+    [DataRow("nullsAndWhitespace")]
+    public void FileThatHoldsNothing_HasNoList(string kind)
+    {
+        File.WriteAllText(_path, ContentThatHoldsNothing(kind));
+
+        Assert.IsNull(ProfileFunctionData.ReadSequenceRemaps(_path));
+    }
+
+    // NUL characters after the JSON text are ignored, as the settings
+    // library ignores them when get and test read the profile.
+    [TestMethod]
+    public void StoredList_FollowedByNulCharacters_IsReturnedAsItIs()
+    {
+        File.WriteAllText(_path, "{\"remapKeys\":{\"inProcess\":[],\"inProcessSequence\":" + StoredList + "}}" + new string('\0', 64));
+
+        var list = ProfileFunctionData.ReadSequenceRemaps(_path);
+
+        Assert.IsTrue(JsonNode.DeepEquals(JsonNode.Parse(StoredList), list), list?.ToJsonString());
+    }
+
+    // NUL characters inside the text are not padding: the file is not valid JSON.
+    [TestMethod]
+    public void NulCharactersInsideTheText_Fail()
+    {
+        File.WriteAllText(_path, "{\"remapKeys\":\0{\"inProcess\":[]}}");
+
+        AssertReadFails();
+    }
+
+    [DataTestMethod]
+    [DataRow("empty")]
+    [DataRow("nulls")]
+    [DataRow("whitespace")]
+    [DataRow("nullsAndWhitespace")]
+    public void ReadFileTextOrNothing_FileThatHoldsNothing_GivesNull(string kind)
+    {
+        File.WriteAllText(_path, ContentThatHoldsNothing(kind));
+
+        Assert.IsNull(ProfileFunctionData.ReadFileTextOrNothing(_path));
+    }
+
+    [TestMethod]
+    public void ReadFileTextOrNothing_GivesTheTextWithoutNulCharactersAtItsEnds()
+    {
+        File.WriteAllText(_path, "\0\0 {\"a\": 1}\r\n\0\0\0");
+
+        Assert.AreEqual(" {\"a\": 1}\r\n", ProfileFunctionData.ReadFileTextOrNothing(_path));
+    }
+
+    // Anything else is something, valid JSON or not: it is for the caller to parse.
+    [DataTestMethod]
+    [DataRow("{}")]
+    [DataRow("null")]
+    [DataRow("x")]
+    [DataRow(" 0 ")]
+    public void ReadFileTextOrNothing_FileThatHoldsSomething_GivesItsText(string content)
+    {
+        File.WriteAllText(_path, content);
+
+        Assert.AreEqual(content, ProfileFunctionData.ReadFileTextOrNothing(_path));
+    }
+
+    private static string ContentThatHoldsNothing(string kind)
+    {
+        return kind switch
+        {
+            "empty" => string.Empty,
+            "nulls" => new string('\0', 4096),
+            "whitespace" => " \r\n\t",
+            "nullsAndWhitespace" => "\0\0 \r\n\0\0\n",
+            _ => throw new System.ArgumentOutOfRangeException(nameof(kind), kind, "Unknown kind of content"),
+        };
     }
 
     [DataTestMethod]
