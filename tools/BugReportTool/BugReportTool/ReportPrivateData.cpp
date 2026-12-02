@@ -81,12 +81,22 @@ const vector<wstring> keyboardManagerEditorKeyMembers = {
 // not searched further: it is handled like a file that could not be read.
 constexpr int keyboardManagerMaxJsonDepth = 32;
 
+// The key sequences of a profile ("remapKeys"."inProcessSequence", one key sends several keys one after another):
+// a sequence of letter keys can spell out text. The list is written by hand, and Keyboard Manager keeps it through
+// every save as it found it, entries it cannot use included. So it is cleaned by what may stay, not by what must
+// go: see HideKeyboardManagerKeySequences.
+const wchar_t* const keyboardManagerRemapKeysMember = L"remapKeys";
+const wchar_t* const keyboardManagerKeySequencesMember = L"inProcessSequence";
+const wchar_t* const keyboardManagerSequenceSourceMember = L"originalKeys";
+
+// A key code has at most 10 digits (the largest is 4294967295)
+constexpr uint32_t keyboardManagerMaxKeyCodeDigits = 10;
+
 // Applied to every Keyboard Manager json file, not only default.json: avoid leaking personal information from
-// text, URI or application mappings, and from key sequences (a sequence of letter keys can spell out text).
+// text, URI or application mappings. (Key sequences: see above.)
 const vector<wstring> keyboardManagerProfileEscapeInfo = {
     L"remapKeysToText",
     L"remapShortcutsToText",
-    L"remapKeys/inProcessSequence/newRemapKeys",
     L"remapShortcuts/global/runProgramFilePath",
     L"remapShortcuts/global/runProgramArgs",
     L"remapShortcuts/global/runProgramStartInDir",
@@ -273,9 +283,117 @@ void HideKeyboardManagerEditorMembers(const IJsonValue& value, const int depth)
     }
 }
 
+// True for a string that is one key code as Keyboard Manager writes it: decimal digits only, and not more of them
+// than a key code can have
+bool IsPlainKeyCode(const IJsonValue& value)
+{
+    if (value.ValueType() != JsonValueType::String)
+    {
+        return false;
+    }
+
+    const winrt::hstring text = value.GetString();
+    if (text.empty() || text.size() > keyboardManagerMaxKeyCodeDigits)
+    {
+        return false;
+    }
+
+    // Checked over the full length: the string may hold a NUL
+    for (const wchar_t ch : text)
+    {
+        if (ch < L'0' || ch > L'9')
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// The members of object whose name is name in any letter case. Keyboard Manager reads the exact name only, but
+// the file keeps a member under another spelling of it, with whatever was written there.
+vector<winrt::hstring> MemberNamesIgnoringCase(const JsonObject& object, const wchar_t* const name)
+{
+    vector<winrt::hstring> names;
+    for (const auto& member : object)
+    {
+        if (_wcsicmp(member.Key().c_str(), name) == 0)
+        {
+            names.push_back(member.Key());
+        }
+    }
+
+    return names;
+}
+
+// Cleans one value of "inProcessSequence". What stays is the number of entries, the member names of an entry and
+// its source key ("originalKeys") when that is a plain key code: enough to tell which key has a sequence and
+// whether the entry has the shape Keyboard Manager reads. Everything else is replaced by the placeholder: the
+// keys that are sent, a source key that is not a plain number (the two members swapped), any member under
+// another name (a misspelled or an added one), an element that is not an object, and a value that is not a list.
+void HideKeyboardManagerKeySequenceList(const JsonObject& remapKeys, const winrt::hstring& listName)
+{
+    const auto list = remapKeys.GetNamedValue(listName);
+    if (list.ValueType() != JsonValueType::Array)
+    {
+        remapKeys.SetNamedValue(listName, JsonValue::CreateStringValue(privateDataPlaceholder));
+        return;
+    }
+
+    const auto entries = list.GetArray();
+    for (uint32_t i = 0; i < entries.Size(); i++)
+    {
+        const auto entry = entries.GetAt(i);
+        if (entry.ValueType() != JsonValueType::Object)
+        {
+            entries.SetAt(i, JsonValue::CreateStringValue(privateDataPlaceholder));
+            continue;
+        }
+
+        const auto entryObject = entry.GetObjectW();
+
+        // The names first: the members are replaced below
+        vector<winrt::hstring> names;
+        for (const auto& member : entryObject)
+        {
+            names.push_back(member.Key());
+        }
+
+        for (const auto& name : names)
+        {
+            if (name == keyboardManagerSequenceSourceMember && IsPlainKeyCode(entryObject.GetNamedValue(name)))
+            {
+                continue;
+            }
+
+            entryObject.SetNamedValue(name, JsonValue::CreateStringValue(privateDataPlaceholder));
+        }
+    }
+}
+
+// Cleans the key sequences of a profile (see keyboardManagerKeySequencesMember).
+void HideKeyboardManagerKeySequences(const JsonObject& root)
+{
+    for (const auto& remapKeysName : MemberNamesIgnoringCase(root, keyboardManagerRemapKeysMember))
+    {
+        const auto remapKeys = root.GetNamedValue(remapKeysName);
+        if (remapKeys.ValueType() != JsonValueType::Object)
+        {
+            continue;
+        }
+
+        const auto remapKeysObject = remapKeys.GetObjectW();
+        for (const auto& listName : MemberNamesIgnoringCase(remapKeysObject, keyboardManagerKeySequencesMember))
+        {
+            HideKeyboardManagerKeySequenceList(remapKeysObject, listName);
+        }
+    }
+}
+
 // What is hidden in a Keyboard Manager json file in addition to keyboardManagerProfileEscapeInfo
 void HideKeyboardManagerMembers(const JsonObject& root)
 {
+    HideKeyboardManagerKeySequences(root);
     HideKeyboardManagerEditorMembers(root, 0);
 }
 

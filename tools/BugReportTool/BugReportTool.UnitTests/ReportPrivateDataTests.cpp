@@ -284,6 +284,158 @@ namespace BugReportToolUnitTests
             Assert::IsFalse(Contains(note, "83;69;67;82;69;84"));
         }
 
+        // The letter keys S, E, C, R, E, T: what a key sequence must not show in the report
+        static constexpr const char* SecretKeys = "83;69;67;82;69;84";
+
+        static size_t Count(const std::string& text, const std::string& part)
+        {
+            size_t count = 0;
+            for (size_t at = text.find(part); at != std::string::npos; at = text.find(part, at + part.size()))
+            {
+                count++;
+            }
+            return count;
+        }
+
+        // Cleans a report that holds the given profile only, and returns the profile as it is in the report then
+        std::string CleanProfile(const std::string& profileJson)
+        {
+            const fs::path report = workDir / L"report";
+            const fs::path profile = report / L"Keyboard Manager" / L"default.json";
+            WriteFile(profile, profileJson);
+            Assert::IsTrue(HideUserPrivateInfo(report));
+            return ReadFile(profile);
+        }
+
+        // The same for a profile with the given value of "inProcessSequence"
+        std::string CleanProfileWithSequences(const std::string& sequencesJson)
+        {
+            return CleanProfile(R"({"remapKeys":{"inProcess":[],"inProcessSequence":)" + sequencesJson + R"(},"remapKeysToText":{"inProcess":[]}})");
+        }
+
+        // The key sequences of a profile are written by hand, and Keyboard Manager keeps the list through every
+        // save as it found it. The report keeps of each entry only the source key, and only when it is a plain
+        // key code; whatever else is there is replaced, one test per shape below.
+
+        // Entries of the expected shape: the source keys and the number of entries stay
+        TEST_METHOD (KeySequences_EntriesOfTheExpectedShape_KeepSourceKeysAndCount)
+        {
+            const std::string cleaned = CleanProfileWithSequences(R"([{"originalKeys":"112","newRemapKeys":"83;69;67;82;69;84"},{"originalKeys":"2147483683","newRemapKeys":"65"}])");
+
+            Assert::IsFalse(Contains(cleaned, SecretKeys));
+            Assert::IsTrue(Contains(cleaned, R"("originalKeys":"112")"));
+            Assert::IsTrue(Contains(cleaned, R"("originalKeys":"2147483683")"), L"a keypad key code has 10 digits");
+            Assert::AreEqual((size_t)2, Count(cleaned, R"("newRemapKeys":"<private_data>")"));
+        }
+
+        // The list is one string (what the keys of one entry look like)
+        TEST_METHOD (KeySequences_ListThatIsAString_IsHidden)
+        {
+            const std::string cleaned = CleanProfileWithSequences(R"("83;69;67;82;69;84")");
+
+            Assert::IsFalse(Contains(cleaned, SecretKeys));
+            Assert::IsTrue(Contains(cleaned, R"("inProcessSequence":"<private_data>")"));
+        }
+
+        // The list is an object, not a list
+        TEST_METHOD (KeySequences_ListThatIsAnObject_IsHidden)
+        {
+            const std::string cleaned = CleanProfileWithSequences(R"({"originalKeys":"112","newRemapKeys":"83;69;67;82;69;84"})");
+
+            Assert::IsFalse(Contains(cleaned, SecretKeys));
+            Assert::IsTrue(Contains(cleaned, R"("inProcessSequence":"<private_data>")"));
+        }
+
+        // The list holds strings, not entries: each is replaced, and their number stays
+        TEST_METHOD (KeySequences_ElementsThatAreStrings_AreHidden)
+        {
+            const std::string cleaned = CleanProfileWithSequences(R"(["83;69;67;82;69;84","112"])");
+
+            Assert::IsFalse(Contains(cleaned, SecretKeys));
+            Assert::IsTrue(Contains(cleaned, R"("inProcessSequence":["<private_data>","<private_data>"])"));
+        }
+
+        // Elements of other types (a number, null, true, a list) next to an entry
+        TEST_METHOD (KeySequences_ElementsOfOtherTypes_AreHidden)
+        {
+            const std::string cleaned = CleanProfileWithSequences(R"([8369, null, true, ["83;69;67;82;69;84"], {"originalKeys":"112","newRemapKeys":"65"}])");
+
+            Assert::IsFalse(Contains(cleaned, SecretKeys));
+            Assert::IsFalse(Contains(cleaned, "8369"));
+            Assert::IsTrue(Contains(cleaned, R"("inProcessSequence":["<private_data>","<private_data>","<private_data>","<private_data>",{)"));
+            Assert::IsTrue(Contains(cleaned, R"("originalKeys":"112")"));
+        }
+
+        // A member name with a typing error: Keyboard Manager skips the entry, and the file keeps it
+        TEST_METHOD (KeySequences_MisspelledMember_IsHidden)
+        {
+            const std::string cleaned = CleanProfileWithSequences(R"([{"originalKeys":"112","newRemapKey":"83;69;67;82;69;84"}])");
+
+            Assert::IsFalse(Contains(cleaned, SecretKeys));
+            Assert::IsTrue(Contains(cleaned, R"("newRemapKey":"<private_data>")"));
+            Assert::IsTrue(Contains(cleaned, R"("originalKeys":"112")"));
+        }
+
+        // A member name in another letter case, source key included
+        TEST_METHOD (KeySequences_MemberInAnotherLetterCase_IsHidden)
+        {
+            const std::string cleaned = CleanProfileWithSequences(R"([{"OriginalKeys":"83;69;67;82;69;84","NewRemapKeys":"83;69;67;82;69;84"}])");
+
+            Assert::IsFalse(Contains(cleaned, SecretKeys));
+            Assert::IsTrue(Contains(cleaned, R"("NewRemapKeys":"<private_data>")"));
+            Assert::IsTrue(Contains(cleaned, R"("OriginalKeys":"<private_data>")"));
+        }
+
+        // A member Keyboard Manager does not know (a note the user added)
+        TEST_METHOD (KeySequences_ExtraMember_IsHidden)
+        {
+            const std::string cleaned = CleanProfileWithSequences(R"([{"originalKeys":"112","newRemapKeys":"65;66","note":"private-note-fixture","more":{"note":"private-note-fixture"}}])");
+
+            Assert::IsFalse(Contains(cleaned, "private-note-fixture"));
+            Assert::IsTrue(Contains(cleaned, R"("note":"<private_data>")"));
+            Assert::IsTrue(Contains(cleaned, R"("more":"<private_data>")"));
+            Assert::IsTrue(Contains(cleaned, R"("originalKeys":"112")"));
+        }
+
+        // The two members swapped: the keys that are sent are in the source key
+        TEST_METHOD (KeySequences_SwappedMembers_AreHidden)
+        {
+            const std::string cleaned = CleanProfileWithSequences(R"([{"originalKeys":"83;69;67;82;69;84","newRemapKeys":"112"}])");
+
+            Assert::IsFalse(Contains(cleaned, SecretKeys));
+            Assert::IsTrue(Contains(cleaned, R"("originalKeys":"<private_data>")"));
+            Assert::IsTrue(Contains(cleaned, R"("newRemapKeys":"<private_data>")"));
+        }
+
+        // A source key that is not a plain key code: a number, text, an object, more digits than a key code has
+        TEST_METHOD (KeySequences_SourceKeyThatIsNotAPlainKeyCode_IsHidden)
+        {
+            const std::string cleaned = CleanProfileWithSequences(
+                R"([{"originalKeys":112,"newRemapKeys":"65"},{"originalKeys":"private-source-fixture","newRemapKeys":"65"},)"
+                R"({"originalKeys":{"a":"private-source-fixture"},"newRemapKeys":"65"},{"originalKeys":"12345678901","newRemapKeys":"65"},)"
+                R"({"originalKeys":"","newRemapKeys":"65"},{"originalKeys":" 112","newRemapKeys":"65"}])");
+
+            Assert::IsFalse(Contains(cleaned, "private-source-fixture"));
+            Assert::IsFalse(Contains(cleaned, "112"));
+            Assert::IsFalse(Contains(cleaned, "12345678901"));
+            Assert::AreEqual((size_t)6, Count(cleaned, R"("originalKeys":"<private_data>")"));
+            Assert::AreEqual((size_t)6, Count(cleaned, R"("newRemapKeys":"<private_data>")"));
+        }
+
+        // The list, or the object it is in, under a name in another letter case: Keyboard Manager does not read
+        // it, and the file keeps it
+        TEST_METHOD (KeySequences_ListUnderANameInAnotherLetterCase_IsCleaned)
+        {
+            const std::string cleaned = CleanProfile(
+                R"({"remapKeys":{"inProcess":[],"InProcessSequence":[{"originalKeys":"112","newRemapKeys":"83;69;67;82;69;84"}]},)"
+                R"("RemapKeys":{"inProcessSequence":[{"originalKeys":"113","newRemapKeys":"83;69;67;82;69;84"}]}})");
+
+            Assert::IsFalse(Contains(cleaned, SecretKeys));
+            Assert::AreEqual((size_t)2, Count(cleaned, R"("newRemapKeys":"<private_data>")"));
+            Assert::IsTrue(Contains(cleaned, R"("originalKeys":"112")"));
+            Assert::IsTrue(Contains(cleaned, R"("originalKeys":"113")"));
+        }
+
         // The new editor keeps every mapping a second time in editorSettings.json, under other member names than
         // a profile has. The members that hold text, a program, its arguments, a folder, a URI or an app name
         // are hidden in the folder itself, in the updater's copy and in a copy in a subfolder, under any file
