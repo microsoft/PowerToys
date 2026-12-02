@@ -1,412 +1,406 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
-using System.Globalization;
-using System.Reflection;
-using System.Threading.Tasks;
-using System.Xml.Linq;
+using System.Drawing;
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Windows.Devices.Printers;
+using static MouseUtils.UITests.MouseUtilsTestHelper;
 
-namespace MouseUtils.UITests
+namespace MouseUtils.UITests;
+
+[TestClass]
+public class MousePointerCrosshairsTests : UITestBase
 {
-    [TestClass]
-    public class MousePointerCrosshairsTests : UITestBase
+    private const string ModuleName = "MousePointerCrosshairs";
+    private const string ToggleId = "MouseUtils_MousePointerCrosshairsToggleId";
+    private const string WindowClass = "MousePointerCrosshairs";
+    private const string CrosshairsColor = "#FF0000";
+
+    private static readonly IDisposable ModuleSettings = SettingsConfigHelper.PreserveModuleSettings(ModuleName);
+
+    static MousePointerCrosshairsTests()
     {
-        [TestMethod("MouseUtils.MousePointerCrosshairs.EnableMousePointerCrosshairs")]
-        [TestCategory("Mouse Utils #29")]
-        [TestCategory("Mouse Utils #30")]
-        [TestCategory("Mouse Utils #31")]
-        public void TestEnableMousePointerCrosshairs()
-        {
-            LaunchFromSetting();
-
-            var settings = new MousePointerCrosshairsSettings();
-            settings.CrosshairsColor = "FF0000";
-            settings.CrosshairsBorderColor = "FF0000";
-            settings.Opacity = "100";
-            settings.CenterRadius = "0";
-            settings.Thickness = "20";
-            settings.BorderSize = "0";
-            settings.IsFixLength = false;
-            settings.FixedLength = "1";
-
-            var foundCustom = FindMouseUtilElement(MouseUtilsSettings.MouseUtils.FindMyMouse);
-            MouseUtilsSettings.SetMouseUtilEnabled(foundCustom, MouseUtilsSettings.MouseUtils.FindMyMouse, false);
-
-            foundCustom = FindMouseUtilElement(MouseUtilsSettings.MouseUtils.MouseHighlighter);
-            MouseUtilsSettings.SetMouseUtilEnabled(foundCustom, MouseUtilsSettings.MouseUtils.MouseHighlighter, true);
-            MouseUtilsSettings.SetMouseUtilEnabled(foundCustom, MouseUtilsSettings.MouseUtils.MouseHighlighter, false);
-
-            for (int i = 0; i < 10; i++)
-            {
-                Session.PerformMouseAction(MouseActionType.ScrollDown);
-            }
-
-            foundCustom = FindMouseUtilElement(MouseUtilsSettings.MouseUtils.MousePointerCrosshairs);
-
-            MouseUtilsSettings.SetMouseUtilEnabled(foundCustom, MouseUtilsSettings.MouseUtils.MousePointerCrosshairs, false);
-            Task.Delay(500).Wait();
-            MouseUtilsSettings.SetMouseUtilEnabled(foundCustom, MouseUtilsSettings.MouseUtils.MousePointerCrosshairs, true);
-
-            Assert.IsNotNull(foundCustom);
-
-            // [Test Case] Change activation shortcut and test it.
-            var activationShortcutButton = foundCustom.Find<Button>("Activation shortcut");
-            Assert.IsNotNull(activationShortcutButton);
-
-            activationShortcutButton.Click(false, 500, 1000);
-            var activationShortcutWindow = Session.Find<Window>("Activation shortcut");
-            Assert.IsNotNull(activationShortcutWindow);
-
-            // Invalid shortcut key
-            Session.SendKeySequence(Key.H);
-
-            var invalidShortcutText = activationShortcutWindow.Find<TextBlock>("Invalid shortcut");
-            Assert.IsNotNull(invalidShortcutText);
-
-            Session.SendKeys(Key.Win, Key.Alt, Key.A);
-
-            var saveButton = activationShortcutWindow.Find<Button>("Save");
-            Assert.IsNotNull(saveButton);
-            saveButton.Click(false, 500, 1000);
-
-            SetMousePointerCrosshairsAppearanceBehavior(ref foundCustom, ref settings);
-            Task.Delay(500).Wait();
-
-            // [Test Case]  Press the activation shortcut and verify the crosshairs appear, and that they follow the mouse around.
-            var xy0 = Session.GetMousePosition();
-            Session.MoveMouseTo(xy0.Item1 - 100, xy0.Item2);
-
-            IOUtil.MouseClick();
-            Task.Delay(500).Wait();
-            Session.SendKeys(Key.Win, Key.Alt, Key.A);
-            Task.Delay(1000).Wait();
-
-            xy0 = Session.GetMousePosition();
-
-            VerifyMousePointerCrosshairsAppears(ref settings);
-            Task.Delay(500).Wait();
-
-            for (int i = 0; i < 100; i++)
-            {
-                IOUtil.MoveMouseBy(-1, 0);
-                Task.Delay(10).Wait();
-            }
-
-            VerifyMousePointerCrosshairsAppears(ref settings);
-
-            // [Test Case] Press the activation shortcut again and verify the crosshairs disappear.
-            Session.SendKeys(Key.Win, Key.Alt, Key.A);
-            Task.Delay(1000).Wait();
-
-            VerifyMousePointerCrosshairsNotAppears(ref settings);
-            Task.Delay(500).Wait();
-
-            // [Test Case] Disable Mouse Pointer Crosshairs and verify that the module is not activated when you press the activation shortcut.
-            MouseUtilsSettings.SetMouseUtilEnabled(foundCustom, MouseUtilsSettings.MouseUtils.MousePointerCrosshairs, false);
-            xy0 = Session.GetMousePosition();
-            Session.MoveMouseTo(xy0.Item1 - 100, xy0.Item2);
-            Session.PerformMouseAction(MouseActionType.LeftClick);
-            Session.SendKeys(Key.Win, Key.Alt, Key.A);
-            Task.Delay(1000).Wait();
-
-            VerifyMousePointerCrosshairsNotAppears(ref settings);
-        }
-
-        [TestMethod("MouseUtils.MousePointerCrosshairs.MousePointerCrosshairsDifferentSettings")]
-        [TestCategory("Mouse Utils #32")]
-        [TestCategory("Mouse Utils #33")]
-        public void TestMousePointerCrosshairsDifferentSettings()
-        {
-            LaunchFromSetting();
-
-            var settings = new MousePointerCrosshairsSettings();
-            settings.CrosshairsColor = "00FF00";
-            settings.CrosshairsBorderColor = "00FF00";
-            settings.Opacity = "100";
-            settings.CenterRadius = "0";
-            settings.Thickness = "20";
-            settings.BorderSize = "0";
-            settings.IsFixLength = false;
-            settings.FixedLength = "1";
-
-            var foundCustom = FindMouseUtilElement(MouseUtilsSettings.MouseUtils.FindMyMouse);
-            MouseUtilsSettings.SetMouseUtilEnabled(foundCustom, MouseUtilsSettings.MouseUtils.FindMyMouse, false);
-
-            foundCustom = FindMouseUtilElement(MouseUtilsSettings.MouseUtils.MouseHighlighter);
-            MouseUtilsSettings.SetMouseUtilEnabled(foundCustom, MouseUtilsSettings.MouseUtils.MouseHighlighter, true);
-            MouseUtilsSettings.SetMouseUtilEnabled(foundCustom, MouseUtilsSettings.MouseUtils.MouseHighlighter, false);
-
-            for (int i = 0; i < 10; i++)
-            {
-                Session.PerformMouseAction(MouseActionType.ScrollDown);
-            }
-
-            foundCustom = FindMouseUtilElement(MouseUtilsSettings.MouseUtils.MousePointerCrosshairs);
-
-            // this.FindGroup("Enable Mouse Pointer Crosshairs");
-            MouseUtilsSettings.SetMouseUtilEnabled(foundCustom, MouseUtilsSettings.MouseUtils.MousePointerCrosshairs, false);
-            Task.Delay(500).Wait();
-            MouseUtilsSettings.SetMouseUtilEnabled(foundCustom, MouseUtilsSettings.MouseUtils.MousePointerCrosshairs, true);
-
-            Assert.IsNotNull(foundCustom);
-
-            // [Test Case] Change activation shortcut and test it.
-            var activationShortcutButton = foundCustom.Find<Button>("Activation shortcut");
-            Assert.IsNotNull(activationShortcutButton);
-
-            activationShortcutButton.Click(false, 500, 1000);
-            var activationShortcutWindow = Session.Find<Window>("Activation shortcut");
-            Assert.IsNotNull(activationShortcutWindow);
-
-            // Invalid shortcut key
-            Session.SendKeySequence(Key.H);
-
-            var invalidShortcutText = activationShortcutWindow.Find<TextBlock>("Invalid shortcut");
-            Assert.IsNotNull(invalidShortcutText);
-
-            Session.SendKeys(Key.Win, Key.Alt, Key.P);
-
-            var saveButton = activationShortcutWindow.Find<Button>("Save");
-            Assert.IsNotNull(saveButton);
-            saveButton.Click(false, 500, 1000);
-
-            SetMousePointerCrosshairsAppearanceBehavior(ref foundCustom, ref settings);
-            Task.Delay(500).Wait();
-
-            // [Test Case]  Test the different settings and verify they apply - Change activation shortcut and test it.
-            // [Test Case]  Test the different settings and verify they apply - Crosshairs color.
-            var xy0 = Session.GetMousePosition();
-            Session.MoveMouseTo(xy0.Item1 - 100, xy0.Item2);
-
-            IOUtil.MouseClick();
-            Task.Delay(500).Wait();
-            Session.SendKeys(Key.Win, Key.Alt, Key.P);
-            Task.Delay(1000).Wait();
-
-            xy0 = Session.GetMousePosition();
-
-            VerifyMousePointerCrosshairsAppears(ref settings);
-            Task.Delay(500).Wait();
-
-            for (int i = 0; i < 100; i++)
-            {
-                IOUtil.MoveMouseBy(-1, 0);
-                Task.Delay(10).Wait();
-            }
-
-            VerifyMousePointerCrosshairsAppears(ref settings);
-
-            // Press the activation shortcut again and verify the crosshairs disappear.
-            Session.SendKeys(Key.Win, Key.Alt, Key.P);
-            Task.Delay(1000).Wait();
-
-            VerifyMousePointerCrosshairsNotAppears(ref settings);
-        }
-
-        private void VerifyMousePointerCrosshairsNotAppears(ref MousePointerCrosshairsSettings settings)
-        {
-            Task.Delay(500).Wait();
-            string expectedColor = string.Empty;
-            expectedColor = "#" + settings.CrosshairsColor;
-            var location = Session.GetMousePosition();
-
-            int radius = int.Parse(settings.CenterRadius, CultureInfo.InvariantCulture);
-
-            var color = this.GetPixelColorString(location.Item1, location.Item2);
-            Assert.AreNotEqual(expectedColor, color);
-        }
-
-        private void VerifyMousePointerCrosshairsAppears(ref MousePointerCrosshairsSettings settings)
-        {
-            Task.Delay(1000).Wait();
-            string expectedColor = string.Empty;
-            expectedColor = "#" + settings.CrosshairsColor;
-            var location = Session.GetMousePosition();
-
-            int radius = int.Parse(settings.CenterRadius, CultureInfo.InvariantCulture);
-
-            var color = this.GetPixelColorString(location.Item1, location.Item2);
-            Assert.AreEqual(expectedColor, color, "Center color check failed");
-
-            var colorX = this.GetPixelColorString(location.Item1 + 50, location.Item2);
-            Assert.AreEqual(expectedColor, colorX, "Center x + 50 color check failed");
-
-            colorX = this.GetPixelColorString(location.Item1 - 50, location.Item2);
-            Assert.AreEqual(expectedColor, colorX, "Center x - 50 color check failed");
-
-            var colorY = this.GetPixelColorString(location.Item1, location.Item2 + 50);
-            Assert.AreEqual(expectedColor, colorY, "Center y + 50 color check failed");
-
-            colorY = this.GetPixelColorString(location.Item1, location.Item2 - 50);
-            Assert.AreEqual(expectedColor, colorY, "Center y + 50 color check failed");
-        }
-
-        private void SetColor(ref Custom foundCustom, string colorName, string colorValue = "000000")
-        {
-            Assert.IsNotNull(foundCustom);
-            var groupAppearanceBehavior = foundCustom.Find<Group>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MousePointerCrosshairsAppearanceBehavior));
-            if (groupAppearanceBehavior != null)
-            {
-                // Set primary button highlight color
-                var primaryButtonHighlightColor = foundCustom.Find<Group>(colorName);
-                Assert.IsNotNull(primaryButtonHighlightColor);
-
-                var button = primaryButtonHighlightColor.Find<Button>(By.XPath(".//Button"));
-                Assert.IsNotNull(button);
-                button.Click(false);
-                var popupWindow = Session.Find<Window>("Popup");
-                Assert.IsNotNull(popupWindow);
-                var colorModelComboBox = this.Find<ComboBox>("Color model");
-                Assert.IsNotNull(colorModelComboBox);
-                colorModelComboBox.Click();
-                var selectedItem = colorModelComboBox.Find<NavigationViewItem>("RGB");
-                selectedItem.Click();
-                var rgbHexEdit = this.Find<TextBox>("RGB hex");
-                Assert.IsNotNull(rgbHexEdit);
-                rgbHexEdit.SetText(colorValue);
-
-                button.Click();
-            }
-        }
-
-        private void SetMousePointerCrosshairsAppearanceBehavior(ref Custom foundCustom, ref MousePointerCrosshairsSettings settings)
-        {
-            Assert.IsNotNull(foundCustom);
-            var groupAppearanceBehavior = foundCustom.Find<Group>(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MousePointerCrosshairsAppearanceBehavior));
-            if (groupAppearanceBehavior != null)
-            {
-                // groupAppearanceBehavior.Click();
-                if (foundCustom.FindAll<TextBox>(settings.GetElementName(MousePointerCrosshairsSettings.SettingsUIElements.ThicknessEdit)).Count == 0)
-                {
-                    groupAppearanceBehavior.Click();
-                    Session.PerformMouseAction(MouseActionType.ScrollDown);
-                    Session.PerformMouseAction(MouseActionType.ScrollDown);
-                    Session.PerformMouseAction(MouseActionType.ScrollDown);
-                }
-
-                // Set the crosshairs color
-                SetColor(ref foundCustom, settings.GetElementName(MousePointerCrosshairsSettings.SettingsUIElements.CrosshairsColorGroup), settings.CrosshairsColor);
-
-                // Set the crosshairs border color
-                SetColor(ref foundCustom, settings.GetElementName(MousePointerCrosshairsSettings.SettingsUIElements.CrosshairsBorderColorGroup), settings.CrosshairsBorderColor);
-
-                // Set the duration to duration ms
-                var opacitySlider = foundCustom.Find<Slider>(settings.GetElementName(MousePointerCrosshairsSettings.SettingsUIElements.OpacitySlider));
-                Assert.IsNotNull(opacitySlider);
-                Assert.IsNotNull(settings.Opacity);
-                int opacityValue = int.Parse(settings.Opacity, CultureInfo.InvariantCulture);
-                opacitySlider.QuickSetValue(opacityValue);
-                Assert.AreEqual(settings.Opacity, opacitySlider.Text);
-                Task.Delay(500).Wait();
-
-                // Set the center radius (px)
-                var centerRadiusEdit = foundCustom.Find<TextBox>(settings.GetElementName(MousePointerCrosshairsSettings.SettingsUIElements.CenterRadiusEdit));
-                Assert.IsNotNull(centerRadiusEdit);
-                centerRadiusEdit.SetText(settings.CenterRadius);
-                Assert.AreEqual(settings.CenterRadius, centerRadiusEdit.Text);
-
-                // Set the thickness (px)
-                var thicknessEdit = foundCustom.Find<TextBox>(settings.GetElementName(MousePointerCrosshairsSettings.SettingsUIElements.ThicknessEdit));
-                Assert.IsNotNull(thicknessEdit);
-                thicknessEdit.SetText(settings.Thickness);
-                Assert.AreEqual(settings.Thickness, thicknessEdit.Text);
-
-                // Set the border size (px)
-                var borderSizeEdit = foundCustom.Find<TextBox>(settings.GetElementName(MousePointerCrosshairsSettings.SettingsUIElements.BorderSizeEdit));
-                Assert.IsNotNull(borderSizeEdit);
-                borderSizeEdit.SetText(settings.BorderSize);
-                Assert.AreEqual(settings.BorderSize, borderSizeEdit.Text);
-
-                // Set the fixed length (px)
-                var isFixedLength = foundCustom.Find<ToggleSwitch>(settings.GetElementName(MousePointerCrosshairsSettings.SettingsUIElements.IsFixLengthToggle));
-                Assert.IsNotNull(isFixedLength);
-                isFixedLength.Toggle(settings.IsFixLength);
-                Assert.AreEqual(settings.IsFixLength, isFixedLength.IsOn);
-                if (settings.IsFixLength)
-                {
-                    var fixedLengthEdit = foundCustom.Find<TextBox>(settings.GetElementName(MousePointerCrosshairsSettings.SettingsUIElements.FixedLengthEdit));
-                    Assert.IsNotNull(fixedLengthEdit);
-                    fixedLengthEdit.SetText(settings.FixedLength);
-                    Assert.AreEqual(settings.FixedLength, fixedLengthEdit.Text);
-                }
-            }
-            else
-            {
-                Assert.Fail("MousePointerCrosshairs Appearance & behavior group not found.");
-            }
-        }
-
-        private bool FindGroup(string groupName)
-        {
-            try
-            {
-                var foundElements = this.FindAll<Element>(groupName);
-                foreach (var element in foundElements)
-                {
-                    string className = element.ClassName;
-                    string name = element.Name;
-                    string text = element.Text;
-                    string helptext = element.HelpText;
-                    string controlType = element.ControlType;
-                }
-
-                if (foundElements.Count == 0)
-                {
-                    return false;
-                }
-            }
-            catch (Exception ex)
-            {
-                // Validate if group is not found by checking exception.Message
-                return ex.Message.Contains("No element found");
-            }
-
-            return true;
-        }
-
-        public Custom? FindMouseUtilElement(MouseUtilsSettings.MouseUtils element)
-        {
-            string accessibilityId = element switch
-            {
-                MouseUtilsSettings.MouseUtils.FindMyMouse => MouseUtilsSettings.AccessibilityIds.FindMyMouse,
-                MouseUtilsSettings.MouseUtils.MouseHighlighter => MouseUtilsSettings.AccessibilityIds.MouseHighlighter,
-                MouseUtilsSettings.MouseUtils.MousePointerCrosshairs => MouseUtilsSettings.AccessibilityIds.MousePointerCrosshairs,
-                MouseUtilsSettings.MouseUtils.MouseJump => MouseUtilsSettings.AccessibilityIds.MouseJump,
-                _ => throw new ArgumentException($"Unknown MouseUtils element: {element}"),
-            };
-
-            var foundCustom = this.Find<Custom>(By.AccessibilityId(accessibilityId));
-            for (int i = 0; i < 20; i++)
-            {
-                if (foundCustom != null)
-                {
-                    break;
-                }
-
-                Session.PerformMouseAction(MouseActionType.ScrollDown);
-                foundCustom = this.Find<Custom>(By.AccessibilityId(accessibilityId));
-            }
-
-            return foundCustom;
-        }
-
-        private void LaunchFromSetting(bool showWarning = false, bool launchAsAdmin = false)
-        {
-            Session.SetMainWindowSize(WindowSize.Large);
-
-            // Goto Mouse utilities setting page
-            if (this.FindAll(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseUtilitiesNavItem)).Count == 0)
-            {
-                // Expand Input / Output list-group if needed
-                this.Find(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.InputOutputNavItem)).Click();
-            }
-
-            this.Find(By.AccessibilityId(MouseUtilsSettings.AccessibilityIds.MouseUtilitiesNavItem)).Click();
-        }
     }
+
+    public MousePointerCrosshairsTests()
+        : base(PowerToysModule.PowerToysSettings, enableModules: new[] { ModuleName })
+    {
+    }
+
+    protected override void PrepareTestState()
+    {
+        var configuration = TestContext.TestName switch
+        {
+            nameof(DisabledModuleRejectsActivationAndChangedShortcutWorks) => new CrosshairsConfiguration(ShortcutCode: (int)Key.O),
+            nameof(HorizontalOrientationFixedLengthAndBorderAreApplied) => new CrosshairsConfiguration(
+                Color: "#00FF00",
+                Radius: 35,
+                Thickness: 12,
+                BorderColor: "#0000FF",
+                BorderSize: 6,
+                Orientation: 2,
+                FixedLengthEnabled: true,
+                FixedLength: 120),
+            nameof(OpacityBlendsWithDesktop) => new CrosshairsConfiguration(Opacity: 50),
+            nameof(AutoActivateStartsVisible) => new CrosshairsConfiguration(AutoActivate: true),
+            _ => new CrosshairsConfiguration(),
+        };
+
+        MouseUtilsTestHelper.ReplaceModuleSettings(ModuleName, CreateSettings(configuration));
+    }
+
+    [ClassCleanup]
+    public static void RestoreModuleSettings() => ModuleSettings.Dispose();
+
+    [TestCleanup]
+    public async Task CleanupInput()
+    {
+        await CaptureFailureArtifactsBeforeCleanupAsync();
+        MouseHelper.LeftUp();
+        MouseHelper.RightUp();
+        KeyboardHelper.ReleaseKey(Key.Ctrl);
+        KeyboardHelper.ReleaseKey(Key.Shift);
+        KeyboardHelper.ReleaseKey(Key.Alt);
+        KeyboardHelper.ReleaseKey(Key.LWin);
+    }
+
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    [TestCategory("Mouse Utils #29")]
+    [TestCategory("Mouse Utils #30")]
+    public void ActivationTracksCursorAndHides()
+    {
+        MouseUtilsTestHelper.NavigateToMouseUtilities(this);
+        MouseUtilsTestHelper.SetModuleEnabled(this, ToggleId, true);
+        Key[] activationKeys = [Key.LWin, Key.Alt, Key.P];
+
+        var crosshairsWindow = MouseUtilsTestHelper.WaitForWindowClass(WindowClass);
+        Assert.IsFalse(crosshairsWindow.IsVisible, "Crosshairs should start hidden before activation.");
+
+        WindowHelper.MinimizeWindow(new IntPtr(Session.WindowHandle));
+        var (centerX, centerY) = WindowHelper.GetScreenCenter();
+        MouseHelper.MoveTo(centerX, centerY);
+
+        MouseUtilsTestHelper.Step(this, "Signaling the Crosshairs named event as a positive detector control");
+        using (var detectorControl = new WindowShowWatcher(WindowClass, crosshairsWindow.Hwnd.ToInt64()))
+        {
+            Assert.IsTrue(
+                NamedEventHelper.WaitAndSignal(NamedEventHelper.MouseCrosshairsToggle, 10_000),
+                "The Crosshairs named event was not created by the enabled module.");
+            Assert.IsTrue(
+                detectorControl.Wait(5_000),
+                "The known-good named event did not produce a Crosshairs SHOW event.");
+            AssertCrosshairsAt(centerX, centerY);
+
+            Assert.IsTrue(
+                NamedEventHelper.TrySignal(NamedEventHelper.MouseCrosshairsToggle),
+                "The Crosshairs named event disappeared before the positive control could hide the overlay.");
+            Assert.IsTrue(
+                detectorControl.WaitForHidden(5_000),
+                $"The positive-control Crosshairs HWND did not hide. Events: {string.Join(", ", detectorControl.Events)}");
+        }
+
+        using var watcher = new WindowShowWatcher(WindowClass, crosshairsWindow.Hwnd.ToInt64());
+        MouseUtilsTestHelper.Step(this, "Sending the Crosshairs shortcut after the module-ready positive control");
+        KeyboardHelper.SendKeys(activationKeys);
+        var shown = watcher.Wait(10_000);
+
+        MouseUtilsTestHelper.Step(this, $"Crosshairs window events: {string.Join(", ", watcher.Events)}");
+        Assert.IsTrue(shown, "Crosshairs did not emit a SHOW event after the activation shortcut.");
+        AssertCrosshairsAt(centerX, centerY);
+
+        MouseUtilsTestHelper.Step(this, "Moving the cursor with relative input and checking the new crosshair origin");
+        MouseHelper.MoveBy(160, 100, steps: 10);
+        var moved = MouseHelper.GetMousePosition();
+        Assert.IsTrue(
+            Math.Abs(moved.X - centerX) > 50 || Math.Abs(moved.Y - centerY) > 50,
+            $"Relative input did not move the cursor far enough: ({centerX},{centerY}) -> ({moved.X},{moved.Y}).");
+        var movedOrigin = AssertCrosshairsNear(moved.X, moved.Y);
+        Assert.IsTrue(
+            Math.Abs(movedOrigin.X - centerX) > 50 || Math.Abs(movedOrigin.Y - centerY) > 50,
+            $"Crosshairs did not follow the cursor away from ({centerX},{centerY}); observed origin ({movedOrigin.X},{movedOrigin.Y}).");
+
+        MouseUtilsTestHelper.Step(this, "Sending the shortcut again and waiting for the exact Crosshairs HWND to hide");
+        KeyboardHelper.SendKeys(activationKeys);
+        Assert.IsTrue(
+            watcher.WaitForHidden(5_000),
+            $"Crosshairs HWND 0x{crosshairsWindow.Hwnd:X} did not hide. Events: {string.Join(", ", watcher.Events)}");
+        Assert.IsFalse(WindowControl.IsAnyWindowOfClassVisible(WindowClass), "Crosshairs remained visible after the second shortcut.");
+    }
+
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    [TestCategory("Mouse Utils #31")]
+    [TestCategory("Mouse Utils #32")]
+    public void DisabledModuleRejectsActivationAndChangedShortcutWorks()
+    {
+        MouseUtilsTestHelper.NavigateToMouseUtilities(this);
+        MouseUtilsTestHelper.SetModuleEnabled(this, ToggleId, false);
+        Assert.IsTrue(
+            NamedEventHelper.WaitUntilUnavailable(NamedEventHelper.MouseCrosshairsToggle),
+            "Crosshairs trigger event remained available after disabling the module.");
+
+        using (var disabledWatcher = new WindowShowWatcher(WindowClass))
+        {
+            KeyboardHelper.SendKeys(Key.LWin, Key.Alt, Key.O);
+            Assert.IsFalse(disabledWatcher.Wait(1_500), "The changed shortcut showed Crosshairs while the module was disabled.");
+        }
+
+        MouseUtilsTestHelper.SetModuleEnabled(this, ToggleId, true);
+        Assert.IsTrue(
+            NamedEventHelper.WaitUntilAvailable(NamedEventHelper.MouseCrosshairsToggle),
+            "Crosshairs trigger event was not recreated after enabling the module.");
+        var window = MouseUtilsTestHelper.WaitForWindowClass(WindowClass);
+        using var enabledWatcher = new WindowShowWatcher(WindowClass, window.Hwnd.ToInt64());
+        KeyboardHelper.SendKeys(Key.LWin, Key.Alt, Key.O);
+        Assert.IsTrue(enabledWatcher.Wait(5_000), "The changed Win+Alt+O shortcut did not show Crosshairs.");
+    }
+
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    [TestCategory("Mouse Utils #33")]
+    public void HorizontalOrientationFixedLengthAndBorderAreApplied()
+    {
+        WindowHelper.MinimizeWindow(new IntPtr(Session.WindowHandle));
+        var (centerX, centerY) = WindowHelper.GetScreenCenter();
+        MouseHelper.MoveTo(centerX, centerY);
+        Assert.IsTrue(NamedEventHelper.WaitAndSignal(NamedEventHelper.MouseCrosshairsToggle), "Crosshairs trigger event was unavailable.");
+
+        // Radius 35 leaves the center gap; 12px core plus 6px border determines the Y probes, and
+        // fixed length 120 from the gap determines the arm-end probes around X=150.
+        var result = WaitHelper.WaitForStable(
+            () => new
+            {
+                Gap = WindowHelper.GetPixelColorHex(centerX + 25, centerY),
+                BorderStart = WindowHelper.GetPixelColorHex(centerX + 31, centerY),
+                Core = WindowHelper.GetPixelColorHex(centerX + 45, centerY),
+                CoreThickness = WindowHelper.GetPixelColorHex(centerX + 60, centerY + 5),
+                BorderThickness = WindowHelper.GetPixelColorHex(centerX + 60, centerY + 9),
+                OutsideThickness = WindowHelper.GetPixelColorHex(centerX + 60, centerY + 13),
+                CoreEnd = WindowHelper.GetPixelColorHex(centerX + 150, centerY),
+                BorderEnd = WindowHelper.GetPixelColorHex(centerX + 158, centerY),
+                Vertical = WindowHelper.GetPixelColorHex(centerX, centerY - 60),
+                Beyond = WindowHelper.GetPixelColorHex(centerX + 165, centerY),
+            },
+            sample => sample is not null &&
+                !sample.Gap.Equals("#00FF00", StringComparison.OrdinalIgnoreCase) &&
+                sample.BorderStart.Equals("#0000FF", StringComparison.OrdinalIgnoreCase) &&
+                sample.Core.Equals("#00FF00", StringComparison.OrdinalIgnoreCase) &&
+                sample.CoreThickness.Equals("#00FF00", StringComparison.OrdinalIgnoreCase) &&
+                sample.BorderThickness.Equals("#0000FF", StringComparison.OrdinalIgnoreCase) &&
+                !sample.OutsideThickness.Equals("#00FF00", StringComparison.OrdinalIgnoreCase) &&
+                !sample.OutsideThickness.Equals("#0000FF", StringComparison.OrdinalIgnoreCase) &&
+                sample.CoreEnd.Equals("#00FF00", StringComparison.OrdinalIgnoreCase) &&
+                sample.BorderEnd.Equals("#0000FF", StringComparison.OrdinalIgnoreCase) &&
+                !sample.Vertical.Equals("#00FF00", StringComparison.OrdinalIgnoreCase) &&
+                !sample.Vertical.Equals("#0000FF", StringComparison.OrdinalIgnoreCase) &&
+                !sample.Beyond.Equals("#00FF00", StringComparison.OrdinalIgnoreCase) &&
+                !sample.Beyond.Equals("#0000FF", StringComparison.OrdinalIgnoreCase),
+            timeoutMS: 5_000,
+            pollIntervalMS: 100);
+
+        Assert.IsTrue(result.Succeeded, $"Horizontal fixed-length Crosshairs geometry did not match. Last sample: {result.LastObservation}.");
+    }
+
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    public void OpacityBlendsWithDesktop()
+    {
+        WindowHelper.MinimizeWindow(new IntPtr(Session.WindowHandle));
+        var (centerX, centerY) = WindowHelper.GetScreenCenter();
+        MouseHelper.MoveTo(centerX, centerY);
+        var probeX = centerX + 60;
+        Color? previous = null;
+        var baseline = WaitHelper.WaitForStable(
+            () => WindowHelper.GetPixelColor(probeX, centerY),
+            color =>
+            {
+                var matchesPrevious = previous.HasValue && color.ToArgb() == previous.Value.ToArgb();
+                previous = color;
+                return matchesPrevious;
+            },
+            2_000,
+            requiredConsecutiveMatches: 4,
+            pollIntervalMS: 100).LastObservation;
+
+        Assert.IsTrue(NamedEventHelper.WaitAndSignal(NamedEventHelper.MouseCrosshairsToggle), "Crosshairs trigger event was unavailable.");
+        var expected = Blend(Color.Red, baseline, 128);
+        var result = WaitHelper.WaitForStable(
+            () => WindowHelper.GetPixelColor(probeX, centerY),
+            color => IsNear(color, expected, 5),
+            5_000,
+            requiredConsecutiveMatches: 3,
+            pollIntervalMS: 100);
+
+        Assert.IsTrue(result.Succeeded, $"50% Crosshairs opacity did not blend as expected. Expected {expected}; observed {result.LastObservation}.");
+    }
+
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    public void AutoActivateStartsVisible()
+    {
+        var result = WaitHelper.WaitForStable(
+            () => WindowControl.IsAnyWindowOfClassVisible(WindowClass),
+            visible => visible,
+            timeoutMS: 10_000,
+            requiredConsecutiveMatches: 3,
+            pollIntervalMS: 100);
+        Assert.IsTrue(result.Succeeded, "Crosshairs did not start visible when auto-activate was enabled.");
+    }
+
+    [TestMethod]
+    [TestCategory("MouseUtils")]
+    public void GlidingCursorMovesAndEscapeCancels()
+    {
+        WindowHelper.MinimizeWindow(new IntPtr(Session.WindowHandle));
+        var (centerX, centerY) = WindowHelper.GetScreenCenter();
+        MouseHelper.MoveTo(centerX, centerY);
+        var window = MouseUtilsTestHelper.WaitForWindowClass(WindowClass);
+        using var watcher = new WindowShowWatcher(WindowClass, window.Hwnd.ToInt64());
+
+        KeyboardHelper.PressKey(Key.LWin);
+        KeyboardHelper.PressKey(Key.Alt);
+        try
+        {
+            KeyboardHelper.SendKey(Key.OemPeriod);
+        }
+        finally
+        {
+            KeyboardHelper.ReleaseKey(Key.Alt);
+            KeyboardHelper.ReleaseKey(Key.LWin);
+        }
+
+        Assert.IsTrue(watcher.Wait(5_000), "The gliding-cursor shortcut did not show Crosshairs.");
+        var reset = WaitHelper.WaitForStable(
+            MouseHelper.GetMousePosition,
+            position => position.X < centerX - 100,
+            5_000,
+            requiredConsecutiveMatches: 1,
+            pollIntervalMS: 20);
+        Assert.IsTrue(reset.Succeeded, $"Gliding cursor did not reset to the left side. Last position: {reset.LastObservation}.");
+        var resetPosition = reset.LastObservation;
+        var moved = WaitHelper.WaitForStable(
+            MouseHelper.GetMousePosition,
+            position => position.X >= resetPosition.X + 100,
+            5_000,
+            requiredConsecutiveMatches: 2,
+            pollIntervalMS: 20);
+        Assert.IsTrue(moved.Succeeded, $"Gliding cursor did not travel at least 100px after reset. Reset: {resetPosition}; last: {moved.LastObservation}.");
+
+        KeyboardHelper.SendKeys(Key.Esc);
+        Assert.IsTrue(watcher.WaitForHidden(5_000), "Escape did not hide the gliding-cursor Crosshairs.");
+        var stoppedAt = MouseHelper.GetMousePosition();
+        var stopped = WaitHelper.WaitForStable(
+            MouseHelper.GetMousePosition,
+            position => Math.Abs(position.X - stoppedAt.X) <= 2 && Math.Abs(position.Y - stoppedAt.Y) <= 2,
+            2_000,
+            requiredConsecutiveMatches: 5,
+            pollIntervalMS: 100);
+        Assert.IsTrue(stopped.Succeeded, "The cursor continued gliding after Escape.");
+    }
+
+    private static void AssertCrosshairsAt(int cursorX, int cursorY)
+    {
+        var result = WaitHelper.WaitForStable(
+            () => new[]
+            {
+                WindowHelper.GetPixelColorHex(cursorX - 60, cursorY),
+                WindowHelper.GetPixelColorHex(cursorX + 60, cursorY),
+                WindowHelper.GetPixelColorHex(cursorX, cursorY - 60),
+                WindowHelper.GetPixelColorHex(cursorX, cursorY + 60),
+            },
+            colors => colors is not null && colors.All(color => color.Equals(CrosshairsColor, StringComparison.OrdinalIgnoreCase)),
+            timeoutMS: 5_000,
+            requiredConsecutiveMatches: 3,
+            pollIntervalMS: 100);
+
+        Assert.IsTrue(
+            result.Succeeded,
+            $"Expected red Crosshairs arms around ({cursorX},{cursorY}); last samples: {string.Join(", ", result.LastObservation ?? Array.Empty<string>())}");
+    }
+
+    private static CrosshairsOrigin AssertCrosshairsNear(int cursorX, int cursorY)
+    {
+        const int searchRadius = 80;
+        const int maximumLag = 64;
+        var result = WaitHelper.WaitForStable(
+            () => FindCrosshairsOriginNear(cursorX, cursorY, searchRadius),
+            origin => origin is not null &&
+                Math.Abs(origin.X - cursorX) <= maximumLag &&
+                Math.Abs(origin.Y - cursorY) <= maximumLag,
+            timeoutMS: 5_000,
+            requiredConsecutiveMatches: 1,
+            pollIntervalMS: 100);
+
+        Assert.IsTrue(
+            result.Succeeded,
+            $"Expected Crosshairs within {maximumLag}px of ({cursorX},{cursorY}); last observed origin: {result.LastObservation}.");
+        return result.LastObservation!;
+    }
+
+    private static CrosshairsOrigin? FindCrosshairsOriginNear(int cursorX, int cursorY, int searchRadius)
+    {
+        var verticalProbeY = cursorY - searchRadius;
+        var horizontalProbeX = cursorX - searchRadius;
+        var verticalPixels = new List<int>();
+        var horizontalPixels = new List<int>();
+
+        for (var offset = -searchRadius; offset <= searchRadius; offset += 2)
+        {
+            if (WindowHelper.GetPixelColorHex(cursorX + offset, verticalProbeY).Equals(CrosshairsColor, StringComparison.OrdinalIgnoreCase))
+            {
+                verticalPixels.Add(cursorX + offset);
+            }
+
+            if (WindowHelper.GetPixelColorHex(horizontalProbeX, cursorY + offset).Equals(CrosshairsColor, StringComparison.OrdinalIgnoreCase))
+            {
+                horizontalPixels.Add(cursorY + offset);
+            }
+        }
+
+        return verticalPixels.Count > 0 && horizontalPixels.Count > 0
+            ? new CrosshairsOrigin((int)verticalPixels.Average(), (int)horizontalPixels.Average())
+            : null;
+    }
+
+    private static string CreateSettings(CrosshairsConfiguration configuration) => $$"""
+                {
+                    "name": "MousePointerCrosshairs",
+                    "version": "1.0",
+                    "properties": {
+                        "activation_shortcut": { "win": true, "ctrl": false, "alt": true, "shift": false, "code": {{configuration.ShortcutCode}}, "key": "" },
+                        "gliding_cursor_activation_shortcut": { "win": true, "ctrl": false, "alt": true, "shift": false, "code": 190, "key": "" },
+                        "crosshairs_color": { "value": "{{configuration.Color}}" },
+                        "crosshairs_opacity": { "value": {{configuration.Opacity}} },
+                        "crosshairs_radius": { "value": {{configuration.Radius}} },
+                        "crosshairs_thickness": { "value": {{configuration.Thickness}} },
+                        "crosshairs_border_color": { "value": "{{configuration.BorderColor}}" },
+                        "crosshairs_border_size": { "value": {{configuration.BorderSize}} },
+                        "crosshairs_orientation": { "value": {{configuration.Orientation}} },
+                        "crosshairs_auto_hide": { "value": {{configuration.AutoHide.ToString().ToLowerInvariant()}} },
+                        "crosshairs_is_fixed_length_enabled": { "value": {{configuration.FixedLengthEnabled.ToString().ToLowerInvariant()}} },
+                        "crosshairs_fixed_length": { "value": {{configuration.FixedLength}} },
+                        "auto_activate": { "value": {{configuration.AutoActivate.ToString().ToLowerInvariant()}} },
+                        "gliding_travel_speed": { "value": 25 },
+                        "gliding_delay_speed": { "value": 5 }
+                    }
+                }
+                """;
+
+    private sealed record CrosshairsOrigin(int X, int Y);
+
+    private sealed record CrosshairsConfiguration(
+        int ShortcutCode = (int)Key.P,
+        string Color = "#FF0000",
+        int Opacity = 100,
+        int Radius = 20,
+        int Thickness = 9,
+        string BorderColor = "#00FF00",
+        int BorderSize = 0,
+        int Orientation = 0,
+        bool AutoHide = false,
+        bool FixedLengthEnabled = false,
+        int FixedLength = 100,
+        bool AutoActivate = false);
 }
