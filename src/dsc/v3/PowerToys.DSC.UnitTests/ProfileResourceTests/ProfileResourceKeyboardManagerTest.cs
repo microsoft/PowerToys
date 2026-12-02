@@ -589,11 +589,13 @@ public sealed class ProfileResourceKeyboardManagerTest : BaseDscTest
         Assert.AreEqual(profileBefore, ReadProfileText(DefaultProfileFileName), "the profile was in the desired state and is not rewritten");
     }
 
-    // The same state is left alone by test: only set writes.
+    // The same state is left alone by test: only set writes. But test says
+    // "not in the desired state" (without a difference in the profile), so
+    // that a caller that runs set only after a failed test gets the file.
     [DataTestMethod]
     [DataRow("empty")]
     [DataRow("jsonNull")]
-    public void Test_WhenTheModuleSettingsHoldNothing_LeavesThem(string kind)
+    public void Test_WhenTheModuleSettingsHoldNothing_LeavesThemAndIsNotInDesiredState(string kind)
     {
         var profile = CreateSampleProfileModel();
         SaveProfile(KbmProfileConverter.ToProfile(profile), DefaultProfileFileName);
@@ -605,6 +607,26 @@ public sealed class ProfileResourceKeyboardManagerTest : BaseDscTest
 
         Assert.IsTrue(result.Success, result.Error);
         Assert.AreEqual(stored, File.ReadAllText(settingsPath));
+        var (state, diff) = result.OutputStateAndDiff<ProfileResourceObject>();
+        Assert.IsFalse(state.InDesiredState);
+        CollectionAssert.AreEqual(new List<string>(), diff);
+    }
+
+    // A profile file that holds nothing and an empty desired profile: the
+    // profiles are equal, but set would write the file, so test says "not
+    // in the desired state" and leaves the file.
+    [TestMethod]
+    public void Test_WhenTheProfileHoldsNothingAndTheDesiredProfileIsEmpty_IsNotInDesiredState()
+    {
+        WriteProfileText(DefaultProfileFileName, string.Empty);
+
+        var result = ExecuteDscCommand<TestCommand>("--resource", ProfileResource.ResourceName, "--module", Module, "--input", CreateInputResourceObject(new KbmProfileModel()));
+
+        Assert.IsTrue(result.Success, result.Error);
+        Assert.AreEqual(string.Empty, ReadProfileText(DefaultProfileFileName));
+        var (state, diff) = result.OutputStateAndDiff<ProfileResourceObject>();
+        Assert.IsFalse(state.InDesiredState);
+        CollectionAssert.AreEqual(new List<string>(), diff);
     }
 
     // A profile file that holds nothing is read as an empty profile, but it

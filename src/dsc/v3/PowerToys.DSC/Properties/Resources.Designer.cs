@@ -223,6 +223,15 @@ namespace PowerToys.DSC.Properties {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to The Keyboard Manager profile equals the desired one, but a settings file of Keyboard Manager is missing or empty; set writes it.
+        /// </summary>
+        internal static string ProfileFilesNeedWritingInfo {
+            get {
+                return ResourceManager.GetString("ProfileFilesNeedWritingInfo", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to A Keyboard Manager settings file could not be read, and nothing was changed: {0}.
         /// </summary>
         internal static string ProfileUnreadableError {

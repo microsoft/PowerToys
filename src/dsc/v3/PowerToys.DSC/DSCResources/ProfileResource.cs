@@ -106,7 +106,7 @@ public sealed class ProfileResource : BaseResource
             // Report the canonical form of the applied profile as the new state
             data.Output.Profile = KbmProfileConverter.Canonicalize(data.Input.Profile);
         }
-        else if (ProfileFunctionData.EnsureModuleSettings() == false)
+        else if (data.EnsureModuleSettings() == false)
         {
             // The profile is in the desired state and was not written, but
             // the module's settings.json was missing or held nothing and has
@@ -134,7 +134,20 @@ public sealed class ProfileResource : BaseResource
         }
 
         WriteWarnings(data);
-        data.Output.InDesiredState = data.TestState();
+
+        // A profile that equals the desired one is still not in the desired
+        // state while Set would write a file for it (a profile file that
+        // holds nothing, a settings.json the engine cannot use): the engine
+        // loads no remapping from those. The list of differences stays
+        // empty, so a line says why.
+        var profileMatches = data.TestState();
+        var filesNeedWriting = data.FilesNeedWriting;
+        if (profileMatches && filesNeedWriting)
+        {
+            WriteMessageOutputLine(DscMessageLevel.Info, Resources.ProfileFilesNeedWritingInfo);
+        }
+
+        data.Output.InDesiredState = profileMatches && !filesNeedWriting;
 
         WriteJsonOutputLine(data.Output.ToJson());
         WriteJsonOutputLine(data.GetDiffJson());

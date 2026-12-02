@@ -224,10 +224,36 @@ public sealed class ProfileFunctionData : BaseFunctionData
     /// Null when the file was left as it is; otherwise whether the running
     /// engine was signaled.
     /// </returns>
-    public static bool? EnsureModuleSettings()
+    /// <exception cref="UnauthorizedAccessException">
+    /// The file has to be written and the process is elevated, as in
+    /// <see cref="SetState"/>.
+    /// </exception>
+    public bool? EnsureModuleSettings()
     {
+        if (!ModuleSettingsNeedWriting(_settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName)))
+        {
+            return null;
+        }
+
+        if (_isProcessElevated())
+        {
+            throw new UnauthorizedAccessException("Keyboard Manager profiles must be applied from a non-elevated process.");
+        }
+
         return WriteModuleSettingsIfNeeded() ? SignalSettingsChangedEvent() : (bool?)null;
     }
+
+    /// <summary>
+    /// Tells whether Set would write a file although the stored profile
+    /// equals the desired one: the profile file holds nothing, or the
+    /// module's settings.json has to be written (see
+    /// <see cref="ModuleSettingsNeedWriting"/>). Test reports such a state
+    /// as not in the desired state, so that a caller that runs Set only
+    /// after a failed Test still gets files the engine can load. Call it
+    /// after <see cref="GetState"/>. It only reads.
+    /// </summary>
+    public bool FilesNeedWriting =>
+        StoredProfileHoldsNothing || ModuleSettingsNeedWriting(_settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName));
 
     /// <summary>
     /// Writes the module's settings.json with defaults when the engine could
