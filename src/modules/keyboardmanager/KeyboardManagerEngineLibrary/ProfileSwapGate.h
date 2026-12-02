@@ -54,6 +54,9 @@
 //  - KBM's output that is down is tracked by virtual key from the events that reach the system, so
 //    a key-up of the same key from any source (e.g. a physical key with the same virtual key as a
 //    remap target) counts as releasing it;
+//  - a swap releases the output that has seen no key-up yet. If the old tables sent that key-up
+//    already but a key-down that was typed right behind it reaches the hook first and applies the
+//    stage, the key gets a second key-up (for a key that is up by then);
 //  - a key seeded from GetAsyncKeyState (the hook was reinstalled, or a stage applied without a hook,
 //    while it was held and had stopped repeating) whose virtual key is one EncodeKeyNumpadOrigin
 //    distinguishes (Enter, arrows, Home/End, PgUp/PgDn, Ins/Del, numpad /) is matched by virtual key until its own
@@ -78,7 +81,8 @@
 // injecting program that exits mid-press) would otherwise block the swap forever, so:
 //  - a key whose key-down reached the system is dropped after HeldKeyStaleTimeout without events,
 //    once GetAsyncKeyState also reports it up (not if an injected key-up of it was seen while held:
-//    then GetAsyncKeyState no longer says anything about the physical key). Keys injected by other
+//    then GetAsyncKeyState no longer says anything about the physical key). Output the old tables
+//    kept down for that key (they never saw its key-up) is released when the stage is applied. Keys injected by other
 //    software follow the same rule: an injected key-down the hook passes on is assumed to update
 //    GetAsyncKeyState like a physical one, and one the hook suppressed is assumed not to, exactly as
 //    for physical keys. An injected key never auto-repeats, so a silent injected key is normal; it
@@ -305,7 +309,7 @@ private:
     // After an event was handled: keep m_ownKeysDown in step with what reached the system.
     void NoteDeliveredKeyEvent(KeyEventSource source, DWORD rawVkCode, bool keyDown, intptr_t result) noexcept;
 
-    // Forced swap: a key-up for every key in m_ownKeysDown (tagged as KBM output), plain keys first.
+    // Profile swap: a key-up for every key in m_ownKeysDown (tagged as KBM output), plain keys first.
     std::vector<INPUT> BuildOwnKeyReleases() const;
 
     // The held entry for an event: by key id; when no record has that id, by virtual key, but only for
@@ -339,7 +343,8 @@ private:
     std::unordered_map<uint32_t, HeldKey> m_heldKeys;
 
     // Raw virtual keys of KBM's own output (OwnInjected and OwnReprocessed key-downs) that reached the
-    // system and have seen no key-up reaching it since: what the live tables left down, released by a
-    // forced swap.
+    // system and have seen no key-up reaching it since: what the live tables left down. Released when
+    // a staged profile is applied (TryApplyStage): on a forced swap, and on an ordinary swap if
+    // anything is left in it (a held key was dropped as stale before its output was released).
     std::unordered_set<DWORD> m_ownKeysDown;
 };

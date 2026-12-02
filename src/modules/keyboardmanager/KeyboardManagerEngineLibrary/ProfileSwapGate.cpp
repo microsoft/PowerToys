@@ -222,7 +222,7 @@ void ProfileSwapGate::NoteDeliveredKeyEvent(const KeyEventSource source, const D
             }
             catch (...)
             {
-                // Out of memory: this key is not released by a forced swap (as before this set existed).
+                // Out of memory: this key is not released by a swap (as before this set existed).
             }
         }
 
@@ -286,9 +286,10 @@ void ProfileSwapGate::TryApplyStage(const TimePoint now, const AdoptFunction& ad
             return;
         }
 
-        bool forced = false;
         if (!m_heldKeys.empty())
         {
+            // A key is still held: only a forced swap may go ahead, once the stage has waited
+            // ForcedSwapTimeout and every held key has been silent that long (its key-up was lost).
             if (now - m_stagedSince < ForcedSwapTimeout)
             {
                 return;
@@ -301,33 +302,33 @@ void ProfileSwapGate::TryApplyStage(const TimePoint now, const AdoptFunction& ad
                     return;
                 }
             }
-
-            forced = true;
         }
 
-        if (forced)
+        // Release what KBM's output left down under the old profile (its targets): after the swap no
+        // table knows about those keys any more.
+        //  - No key held (the ordinary swap): the set is normally empty. What is still in it is left
+        //    over: no source key is down whose key-up would make the old tables release it. That
+        //    happens when the last held key was dropped as stale because its key-up was lost (e.g.
+        //    Ctrl+A -> Ctrl+Shift+B keeps Shift down for as long as Ctrl is held).
+        //  - Forced swap: no handler is run for the held keys, because a replayed key-up would be
+        //    taken for a real one (an "Alone" key would fire its tap action, a shortcut would restore
+        //    its other source modifiers). Each held key becomes an orphan whose later events are
+        //    answered as its key-down was: suppressed if the old profile suppressed it (its output is
+        //    released here), passed through if the system saw it.
+        // Build the key-ups first: if that throws (out of memory), nothing has changed yet and the
+        // swap is tried again at the next fresh key-down.
+        const std::vector<INPUT> releases = BuildOwnKeyReleases();
+        for (auto& [id, key] : m_heldKeys)
         {
-            // Every held key's key-up was lost (each has been silent for ForcedSwapTimeout). Release
-            // what KBM's output left down (the old profile's targets) without running any handler: a
-            // replayed key-up would be taken for a real one (an "Alone" key would fire its tap action, a
-            // shortcut would restore its other source modifiers). Each held key becomes an orphan whose
-            // later events are answered as its key-down was: suppressed if the old profile suppressed
-            // it (its output is released here), passed through if the system saw it.
-            // Build the key-ups first: if that throws (out of memory), nothing has changed yet and the
-            // swap is tried again at the next fresh key-down.
-            const std::vector<INPUT> releases = BuildOwnKeyReleases();
-            for (auto& [id, key] : m_heldKeys)
-            {
-                key.orphan = true;
-            }
-
-            if (!releases.empty() && m_inject)
-            {
-                m_inject(releases);
-            }
-
-            m_ownKeysDown.clear();
+            key.orphan = true;
         }
+
+        if (!releases.empty() && m_inject)
+        {
+            m_inject(releases);
+        }
+
+        m_ownKeysDown.clear();
 
         staged = std::move(m_staged);
         m_hasStage.store(false);

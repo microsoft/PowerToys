@@ -410,6 +410,56 @@ namespace RemappingLogicTests
             Release('X');
         }
 
+        // A swap that follows a stale drop. A maps Ctrl+A to Ctrl+Shift+B: after A is released, Shift
+        // stays down for as long as Ctrl is held. Ctrl's key-up is then lost (the keyboard is unplugged,
+        // the screen is locked), so the old tables never release Shift. Once Ctrl is dropped as stale no
+        // key is held and the swap is an ordinary one, but B's tables know nothing about that Shift:
+        // the swap itself has to release it.
+        TEST_METHOD (SwapAfterStaleDrop_ReleasesWhatTheOldProfileLeftDown)
+        {
+            Shortcut src;
+            src.SetKey(VK_CONTROL);
+            src.SetKey('A');
+            Shortcut dest;
+            dest.SetKey(VK_CONTROL);
+            dest.SetKey(VK_SHIFT);
+            dest.SetKey('B');
+            testState.AddOSLevelShortcut(src, dest);
+
+            Press(VK_CONTROL);
+            Press('A');
+            Assert::IsTrue(IsDown('B'));
+            Release('A');
+            Assert::IsFalse(IsDown('B'));
+            Assert::IsTrue(IsDown(VK_CONTROL));
+            Assert::IsTrue(IsDown(VK_SHIFT)); // left down by A until Ctrl is released
+
+            // Ctrl's key-up never arrives, and the system reports Ctrl up.
+            mockedInputHandler.SetKeyboardState(VK_CONTROL, false);
+            Offer(MakeProfile(L"B"));
+
+            // Ctrl has been silent for HeldKeyStaleTimeout and is up: it is dropped, and this fresh
+            // key-down applies B with no key held.
+            now += std::chrono::seconds(4);
+            mockedInputHandler.SetSendVirtualInputTestHandler([](LowlevelKeyboardEvent* data) {
+                return data->lParam->vkCode == VK_SHIFT && data->wParam == WM_KEYUP;
+            });
+            Press('Q');
+            Assert::AreEqual(std::wstring(L"B"), gate->AppliedProfile());
+            Assert::IsFalse(IsDown(VK_SHIFT));
+            Assert::AreEqual(1, mockedInputHandler.GetSendVirtualInputCallCount());
+            Assert::IsTrue(IsDown('Q'));
+            Release('Q');
+            Assert::IsTrue(gate->HeldKeyCount() == 0);
+
+            // Nothing is left to release a second time: the next swap sends no key-up for Shift.
+            Offer(MakeProfile(L"C"));
+            Press('Q');
+            Assert::AreEqual(std::wstring(L"C"), gate->AppliedProfile());
+            Assert::AreEqual(1, mockedInputHandler.GetSendVirtualInputCallCount());
+            Release('Q');
+        }
+
         // Applying a stage while no hook is installed: keys already down passed through unremapped, so
         // their key-ups pass through too instead of being resolved by the new profile.
         TEST_METHOD (ApplyWithoutHook_KeysDownBecomePassThroughOrphans)
