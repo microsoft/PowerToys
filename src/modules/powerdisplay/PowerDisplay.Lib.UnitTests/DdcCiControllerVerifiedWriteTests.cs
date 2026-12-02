@@ -10,6 +10,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PowerDisplay.Common.Drivers.DDC;
 using PowerDisplay.Common.Models;
 using static PowerDisplay.UnitTests.DdcFakes;
+using Monitor = PowerDisplay.Common.Models.Monitor;
 
 namespace PowerDisplay.UnitTests;
 
@@ -250,7 +251,7 @@ public sealed class DdcCiControllerVerifiedWriteTests
         Assert.AreEqual(1, reader.CallCount);
     }
 
-    private static Task NoDelay(TimeSpan _, CancellationToken ct)
+    private static Task NoDelay(TimeSpan delay, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         return Task.CompletedTask;

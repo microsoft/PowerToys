@@ -8,18 +8,6 @@ using static PowerDisplay.Common.Drivers.PInvoke;
 
 namespace PowerDisplay.Common.Drivers.DDC
 {
-    internal readonly record struct VcpWriteAttempt(bool IsSuccess, int ErrorCode)
-    {
-        public static VcpWriteAttempt Success() => new(true, 0);
-
-        public static VcpWriteAttempt Failure(int errorCode) => new(false, errorCode);
-    }
-
-    internal interface IVcpFeatureWriter
-    {
-        VcpWriteAttempt Write(IntPtr handle, byte code, uint value);
-    }
-
     /// <summary>
     /// The production <see cref="IVcpFeatureWriter"/>: one <c>SetVCPFeature</c> transaction,
     /// with no retry, pacing, or readback verification. Those belong to the caller — see
@@ -31,5 +19,17 @@ namespace PowerDisplay.Common.Drivers.DDC
             SetVCPFeature(handle, code, value)
                 ? VcpWriteAttempt.Success()
                 : VcpWriteAttempt.Failure(Marshal.GetLastWin32Error());
+    }
+
+    internal readonly record struct VcpWriteAttempt(bool IsSuccess, int ErrorCode)
+    {
+        public static VcpWriteAttempt Success() => new(true, 0);
+
+        public static VcpWriteAttempt Failure(int errorCode) => new(false, errorCode);
+    }
+
+    internal interface IVcpFeatureWriter
+    {
+        VcpWriteAttempt Write(IntPtr handle, byte code, uint value);
     }
 }
