@@ -1,47 +1,52 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
 using FancyZonesEditorCommon.Data;
 
-namespace Microsoft.FancyZonesEditor.UITests.Utils
+namespace FancyZonesEditor.UITests.Utils;
+
+public sealed class FancyZonesEditorFiles
 {
-    public class FancyZonesEditorFiles
+    public FancyZonesEditorFiles()
     {
-        public IOTestHelper ParamsIOHelper { get; }
+        Parameters = new JsonFile(new EditorParameters().File);
+        AppliedLayouts = new JsonFile(new AppliedLayouts().File);
+        CustomLayouts = new JsonFile(new CustomLayouts().File);
+        DefaultLayouts = new JsonFile(new DefaultLayouts().File);
+        LayoutHotkeys = new JsonFile(new LayoutHotkeys().File);
+        LayoutTemplates = new JsonFile(new LayoutTemplates().File);
+    }
 
-        public IOTestHelper AppliedLayoutsIOHelper { get; }
+    public JsonFile Parameters { get; }
 
-        public IOTestHelper CustomLayoutsIOHelper { get; }
+    public JsonFile AppliedLayouts { get; }
 
-        public IOTestHelper DefaultLayoutsIOHelper { get; }
+    public JsonFile CustomLayouts { get; }
 
-        public IOTestHelper LayoutHotkeysIOHelper { get; }
+    public JsonFile DefaultLayouts { get; }
 
-        public IOTestHelper LayoutTemplatesIOHelper { get; }
+    public JsonFile LayoutHotkeys { get; }
 
-        public IOTestHelper AppZoneHistoryIOHelper { get; }
+    public JsonFile LayoutTemplates { get; }
 
-        public FancyZonesEditorFiles()
-        {
-            ParamsIOHelper = new IOTestHelper(new EditorParameters().File);
-            AppliedLayoutsIOHelper = new IOTestHelper(new AppliedLayouts().File);
-            CustomLayoutsIOHelper = new IOTestHelper(new CustomLayouts().File);
-            DefaultLayoutsIOHelper = new IOTestHelper(new DefaultLayouts().File);
-            LayoutHotkeysIOHelper = new IOTestHelper(new LayoutHotkeys().File);
-            LayoutTemplatesIOHelper = new IOTestHelper(new LayoutTemplates().File);
-            AppZoneHistoryIOHelper = new IOTestHelper(new AppZoneHistory().File);
-        }
+    public void RestageAll()
+    {
+        Parameters.Restage();
+        AppliedLayouts.Restage();
+        CustomLayouts.Restage();
+        DefaultLayouts.Restage();
+        LayoutHotkeys.Restage();
+        LayoutTemplates.Restage();
+    }
 
-        public void Restore()
-        {
-            ParamsIOHelper.RestoreData();
-            AppliedLayoutsIOHelper.RestoreData();
-            CustomLayoutsIOHelper.RestoreData();
-            DefaultLayoutsIOHelper.RestoreData();
-            LayoutHotkeysIOHelper.RestoreData();
-            LayoutTemplatesIOHelper.RestoreData();
-            AppZoneHistoryIOHelper.RestoreData();
-        }
+    public void RestoreAll()
+    {
+        Parameters.Restore();
+        AppliedLayouts.Restore();
+        CustomLayouts.Restore();
+        DefaultLayouts.Restore();
+        LayoutHotkeys.Restore();
+        LayoutTemplates.Restore();
     }
 }

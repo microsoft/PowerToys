@@ -152,7 +152,7 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
         var extensionDetails = model.Details;
         if (extensionDetails is not null)
         {
-            Details = new(extensionDetails, PageContext);
+            Details = ShareFallbackContext(new DetailsViewModel(extensionDetails, PageContext));
             Details.InitializeProperties();
         }
 
@@ -164,7 +164,7 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
         DoOnActivePage(
         () =>
         {
-            SendPageUiMessage(new UpdateCommandBarMessage(this));
+            SetCommandBarContext(this);
         });
     }
 
@@ -214,14 +214,17 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
                 DoOnActivePage(
                 () =>
                 {
-                    SendPageUiMessage(new UpdateCommandBarMessage(this));
+                    SetCommandBarContext(this);
                 });
 
                 break;
             case nameof(Details):
+                var existingReference = Details;
                 var extensionDetails = model.Details;
-                Details = extensionDetails is not null ? new(extensionDetails, PageContext) : null;
+                Details = extensionDetails is not null ? ShareFallbackContext(new DetailsViewModel(extensionDetails, PageContext)) : null;
+                Details?.InitializeProperties();
                 UpdateDetails();
+                existingReference?.SafeCleanup();
                 break;
         }
 
@@ -236,14 +239,7 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
         DoOnActivePage(
             () =>
             {
-                if (HasDetails)
-                {
-                    SendPageUiMessage(new ShowDetailsMessage(Details));
-                }
-                else
-                {
-                    SendPageUiMessage(new HideDetailsMessage());
-                }
+                SetDetails(Details);
             });
     }
 
@@ -259,7 +255,10 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
             {
                 if (item is ICommandContextItem contextItem)
                 {
-                    return new CommandContextItemViewModel(contextItem, PageContext);
+                    return new CommandContextItemViewModel(
+                        contextItem,
+                        PageContext,
+                        FallbackContext?.WithInvocationContext(contextItem));
                 }
 
                 return new SeparatorViewModel();
@@ -384,7 +383,7 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
     {
         if (PrimaryCommand is not null)
         {
-            var message = new PerformCommandMessage(PrimaryCommand.Command.Model, PrimaryCommand.Model, this);
+            var message = new PerformCommandMessage(PrimaryCommand, PrimaryCommand.Model.Unsafe, this);
             WeakReferenceMessenger.Default.Send(message);
         }
     }
@@ -395,7 +394,7 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
     {
         if (SecondaryCommand is not null)
         {
-            var message = new PerformCommandMessage(SecondaryCommand.Command.Model, SecondaryCommand.Model, this);
+            var message = new PerformCommandMessage(SecondaryCommand, SecondaryCommand.Model.Unsafe, this);
             WeakReferenceMessenger.Default.Send(message);
         }
     }
@@ -404,7 +403,7 @@ public partial class ContentPageViewModel : PageViewModel, ICommandBarContext
     {
         base.ResumeAfterNavigation();
         UpdateDetails();
-        DoOnActivePage(() => WeakReferenceMessenger.Default.Send(new UpdateCommandBarMessage(this)));
+        DoOnActivePage(() => SetCommandBarContext(this));
         return Task.CompletedTask;
     }
 

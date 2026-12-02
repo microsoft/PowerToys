@@ -16,6 +16,16 @@ namespace Microsoft.CmdPal.UI.ViewModels;
 
 public partial class PageViewModel : ExtensionObjectViewModel, IPageContext
 {
+    public event EventHandler<PageCommandBarContextChangedEventArgs>? CommandBarContextChanged;
+
+    public event EventHandler<PageDetailsChangedEventArgs>? DetailsChanged;
+
+    public event EventHandler<PageSearchSuggestionChangedEventArgs>? SearchSuggestionChanged;
+
+    public event EventHandler? FocusSearchRequested;
+
+    public event EventHandler<ParameterFocusRequestedEventArgs>? ParameterFocusRequested;
+
     private static readonly PropertyChangingEventArgs SearchTextBoxChangingEventArgs = new(nameof(SearchTextBox));
     private static readonly PropertyChangedEventArgs SearchTextBoxChangedEventArgs = new(nameof(SearchTextBox));
     private static readonly PropertyChangedEventArgs ShowSuggestionChangedEventArgs = new(nameof(ShowSuggestion));
@@ -25,6 +35,8 @@ public partial class PageViewModel : ExtensionObjectViewModel, IPageContext
     private readonly ExtensionObject<IPage> _pageModel;
 
     public bool IsLoading => ModelIsLoading || (!IsInitialized);
+
+    public virtual bool HasContent => true;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsLoading))]
@@ -118,6 +130,10 @@ public partial class PageViewModel : ExtensionObjectViewModel, IPageContext
 
     public ICommandProviderContext ProviderContext { get; protected set; }
 
+    public DockCommandRoute? DockRoute { get; internal set; }
+
+    private IDisposable? _fallbackSnapshotLease;
+
     public PageViewModel(IPage? model, TaskScheduler scheduler, AppExtensionHost extensionHost, ICommandProviderContext providerContext)
         : base(scheduler)
     {
@@ -132,11 +148,17 @@ public partial class PageViewModel : ExtensionObjectViewModel, IPageContext
         UpdateHasStatusMessage();
     }
 
+    internal void AttachFallbackContext(FallbackQueryContext? fallbackContext, IDisposable? snapshotLease)
+    {
+        InheritFallbackContext(fallbackContext);
+        _fallbackSnapshotLease = snapshotLease;
+    }
+
     private void StatusMessages_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => UpdateHasStatusMessage();
 
     private void UpdateHasStatusMessage()
     {
-        if (ExtensionHost.StatusMessages.Any())
+        if (ExtensionHost.StatusMessages.Count > 0)
         {
             var last = ExtensionHost.StatusMessages.Last();
             MostRecentStatusMessage = last;
@@ -252,11 +274,22 @@ public partial class PageViewModel : ExtensionObjectViewModel, IPageContext
         // subclasses should override.
     }
 
-    protected void SendPageUiMessage<TMessage>(TMessage message)
-        where TMessage : class
-    {
-        WeakReferenceMessenger.Default.Send<TMessage>(message);
-    }
+    protected internal void SetCommandBarContext(ICommandBarContext? context) =>
+        CommandBarContextChanged?.Invoke(this, new(context));
+
+    protected internal void SetDetails(DetailsViewModel? details) =>
+        DetailsChanged?.Invoke(this, new(details));
+
+    protected internal void SetSearchSuggestion(string suggestion) =>
+        SearchSuggestionChanged?.Invoke(this, new(suggestion));
+
+    protected internal void RequestSearchFocus() =>
+        FocusSearchRequested?.Invoke(this, EventArgs.Empty);
+
+    protected internal void RequestParameterFocus(ParameterValueRunViewModel parameter) =>
+        ParameterFocusRequested?.Invoke(this, new(parameter));
+
+    internal virtual bool OwnsCommandSource(PageViewModel source) => ReferenceEquals(this, source);
 
     protected virtual void FetchProperty(string propertyName)
     {
@@ -330,6 +363,7 @@ public partial class PageViewModel : ExtensionObjectViewModel, IPageContext
         base.UnsafeCleanup();
 
         ExtensionHost.StatusMessages.CollectionChanged -= StatusMessages_CollectionChanged;
+        Interlocked.Exchange(ref _fallbackSnapshotLease, null)?.Dispose();
 
         var model = _pageModel.Unsafe;
         if (model is not null)
@@ -357,5 +391,10 @@ public interface IPageViewModelFactoryService
     /// <param name="nested">Indicates whether the page is not the top-level page.</param>
     /// <param name="host">The command palette host that will host the page (for status messages)</param>
     /// <returns>A new instance of the page view model.</returns>
-    PageViewModel? TryCreatePageViewModel(IPage page, bool nested, AppExtensionHost host, ICommandProviderContext providerContext);
+    PageViewModel? TryCreatePageViewModel(
+        IPage page,
+        bool nested,
+        AppExtensionHost host,
+        ICommandProviderContext providerContext,
+        FallbackQueryContext? fallbackContext = null);
 }

@@ -14,6 +14,7 @@ using Microsoft.CmdPal.UI.ViewModels.Models;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 
 namespace Microsoft.CmdPal.UI.ViewModels;
@@ -25,6 +26,16 @@ public partial class ListViewModel : PageViewModel, IDisposable
     private static readonly IEqualityComparer<IListItem> VmCacheComparer = new ProxyReferenceEqualityComparer();
 
     private readonly TaskFactory filterTaskFactory = new(new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler);
+
+    // In-proc pages fetch inline from LoadMore; hide this scheduler so work they start doesn't queue behind it.
+    private readonly TaskFactory _loadMoreTaskFactory = new(CancellationToken.None, TaskCreationOptions.HideScheduler, TaskContinuationOptions.None, new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler);
+
+    private readonly Lock _loadMoreRequestLock = new();
+
+    private Task<bool> _loadMoreTask = Task.FromResult(false);
+
+    // True also covers unknown availability until a background read completes.
+    private volatile bool _hasMoreItems = true;
 
     private Dictionary<IListItem, ListItemViewModel> _vmCache = new(VmCacheComparer);
 
@@ -78,6 +89,11 @@ public partial class ListViewModel : PageViewModel, IDisposable
         FilteredItems.Count == 0 &&
         !IsFetching &&
         !IsLoading;
+
+    public override bool HasContent =>
+        !ShowEmptyContent ||
+        EmptyContent.Model.HasValue ||
+        !string.IsNullOrEmpty(ErrorMessage);
 
     public bool IsGridView { get; private set; }
 
@@ -361,7 +377,11 @@ public partial class ListViewModel : PageViewModel, IDisposable
     }
 
     //// Run on background thread, from InitializeAsync or Model_ItemsChanged
-    private void FetchItems(bool keepSelection, bool ensureSelectionVisible, int? recoveryGeneration = null)
+    private void FetchItems(
+        bool keepSelection,
+        bool ensureSelectionVisible,
+        int? recoveryGeneration = null,
+        bool cacheInitialAvailability = false)
     {
         using var operation = TryBeginPageOperation();
         if (operation is null)
@@ -412,17 +432,17 @@ public partial class ListViewModel : PageViewModel, IDisposable
         // Declared outside try so catch blocks can reference them
         List<ListItemViewModel> createdViewModels = [];
         var itemsTransferredToList = false;
+        IListItem[]? fetchedItems = null;
 
         try
         {
             ThrowIfFetchCanceledOrStale(fetchGeneration, cancellationToken);
             UpdateEmptyContent();
 
-            IListItem[] newItems;
             try
             {
                 EnterGetItemsScope();
-                newItems = _model.Unsafe!.GetItems();
+                fetchedItems = _model.Unsafe!.GetItems();
             }
             finally
             {
@@ -431,12 +451,18 @@ public partial class ListViewModel : PageViewModel, IDisposable
 
             ThrowIfFetchCanceledOrStale(fetchGeneration, cancellationToken);
 
+            // Probe only the initial snapshot; later snapshots make cached exhaustion unknown.
+            var hasMoreItems = !cacheInitialAvailability || ReadHasMoreItems(_model.Unsafe!);
+            ThrowIfFetchCanceledOrStale(fetchGeneration, cancellationToken);
+
             // Collect all the items into new viewmodels
+            var newItems = fetchedItems;
             List<ListItemViewModel> newViewModels = new(newItems.Length);
             var currentCache = ReadVmCache();
             var nextCache = new Dictionary<IListItem, ListItemViewModel>(newItems.Length, VmCacheComparer);
             var showsTitle = GridProperties?.ShowTitle ?? true;
             var showsSubtitle = GridProperties?.ShowSubtitle ?? true;
+            var imageStretch = (GridProperties as GalleryGridPropertiesViewModel)?.ImageStretch ?? Stretch.UniformToFill;
             var created = 0;
             var reused = 0;
             foreach (var item in newItems)
@@ -454,24 +480,30 @@ public partial class ListViewModel : PageViewModel, IDisposable
                     {
                         existing.LayoutShowsTitle = showsTitle;
                         existing.LayoutShowsSubtitle = showsSubtitle;
+                        existing.LayoutImageStretch = imageStretch;
                         newViewModels.Add(existing);
                         nextCache[item] = existing;
                         reused++;
                         continue;
                     }
 
-                    var viewModel = new ListItemViewModel(item, new(this), _contextMenuFactory);
+                    var viewModel = new ListItemViewModel(item, new(this), _contextMenuFactory, FallbackContext);
 
                     // If an item fails to load, silently ignore it.
                     if (viewModel.SafeFastInit())
                     {
                         viewModel.LayoutShowsTitle = showsTitle;
                         viewModel.LayoutShowsSubtitle = showsSubtitle;
+                        viewModel.LayoutImageStretch = imageStretch;
 
                         newViewModels.Add(viewModel);
                         createdViewModels.Add(viewModel);
                         nextCache[item] = viewModel;
                         created++;
+                    }
+                    else
+                    {
+                        viewModel.SafeCleanup();
                     }
                 }
                 catch (OperationCanceledException)
@@ -515,6 +547,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
                     // Now that we have new ViewModels for everything from the
                     // extension, smartly update our list of VMs
                     ListHelpers.InPlaceUpdateList(Items, newViewModels, out removedItems);
+                    _hasMoreItems = hasMoreItems;
 
                     PublishVmCache(nextCache);
 
@@ -567,6 +600,14 @@ public partial class ListViewModel : PageViewModel, IDisposable
         }
         finally
         {
+            if (fetchedItems is not null)
+            {
+                foreach (var item in fetchedItems)
+                {
+                    (item as FallbackResultListItem)?.ReleaseMaterializationLease();
+                }
+            }
+
             // A canceled extension call may return after another fetch has taken ownership.
             if (Interlocked.CompareExchange(ref _activeFetchGeneration, long.MinValue, fetchGeneration) == fetchGeneration && IsCurrentFetch(fetchGeneration))
             {
@@ -912,13 +953,13 @@ public partial class ListViewModel : PageViewModel, IDisposable
     {
         if (item is not null)
         {
-            var message = new PerformCommandMessage(item.Command.Model, item.Model, this);
+            var message = new PerformCommandMessage(item, item.Model.Unsafe, this);
             WeakReferenceMessenger.Default.Send(message);
         }
         else if (ShowEmptyContent && EmptyContent.PrimaryCommand?.Model.Unsafe is not null)
         {
             var message = new PerformCommandMessage(
-                EmptyContent.PrimaryCommand.Command.Model,
+                EmptyContent.PrimaryCommand.Command,
                 EmptyContent.PrimaryCommand.Model,
                 this);
             WeakReferenceMessenger.Default.Send(message);
@@ -933,14 +974,14 @@ public partial class ListViewModel : PageViewModel, IDisposable
         {
             if (item.SecondaryCommand is not null)
             {
-                var message = new PerformCommandMessage(item.SecondaryCommand.Command.Model, item.Model, this);
+                var message = new PerformCommandMessage(item.SecondaryCommand, item.Model.Unsafe, this);
                 WeakReferenceMessenger.Default.Send(message);
             }
         }
         else if (ShowEmptyContent && EmptyContent.SecondaryCommand?.Model.Unsafe is not null)
         {
             var message = new PerformCommandMessage(
-                EmptyContent.SecondaryCommand.Command.Model,
+                EmptyContent.SecondaryCommand.Command,
                 EmptyContent.SecondaryCommand.Model,
                 this);
             WeakReferenceMessenger.Default.Send(message);
@@ -1008,7 +1049,8 @@ public partial class ListViewModel : PageViewModel, IDisposable
     {
         item.PropertyChanged += SelectedItemPropertyChanged;
 
-        SendPageUiMessage(new UpdateCommandBarMessage(item));
+        SetCommandBarContext(item);
+        SetDetails(null);
 
         // Cancel any in-flight slow init from a previous selection and defer
         // the expensive work (extension IPC for MoreCommands, details) so
@@ -1033,7 +1075,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
                     {
                         if (!ct.IsCancellationRequested)
                         {
-                            SendPageUiMessage(new HideDetailsMessage());
+                            SetDetails(null);
                         }
 
                         return;
@@ -1046,7 +1088,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
                             return;
                         }
 
-                        SendPageUiMessage(new HideDetailsMessage());
+                        SetDetails(null);
 
                         return;
                     }
@@ -1060,11 +1102,11 @@ public partial class ListViewModel : PageViewModel, IDisposable
                     // messages will be marshalled to the UI thread by the receiver.
                     if (ShowDetails && item.HasDetails)
                     {
-                        SendPageUiMessage(new ShowDetailsMessage(item.Details));
+                        SetDetails(item.Details);
                     }
                     else
                     {
-                        SendPageUiMessage(new HideDetailsMessage());
+                        SetDetails(null);
                     }
 
                     var suggestion = item.TextToSuggest;
@@ -1076,7 +1118,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
                         }
 
                         TextToSuggest = suggestion;
-                        SendPageUiMessage(new UpdateSuggestionMessage(suggestion));
+                        SetSearchSuggestion(suggestion);
                     });
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -1087,7 +1129,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
                     CoreLogger.LogError("Failed to initialize the selected list item", ex);
                     if (!ct.IsCancellationRequested)
                     {
-                        SendPageUiMessage(new HideDetailsMessage());
+                        SetDetails(null);
                     }
                 }
             },
@@ -1109,21 +1151,22 @@ public partial class ListViewModel : PageViewModel, IDisposable
             case nameof(item.SecondaryCommand):
             case nameof(item.AllCommands):
             case nameof(item.Name):
-                SendPageUiMessage(new UpdateCommandBarMessage(item));
+                SetCommandBarContext(item);
                 break;
             case nameof(item.Details):
                 if (ShowDetails && item.HasDetails)
                 {
-                    SendPageUiMessage(new ShowDetailsMessage(item.Details));
+                    SetDetails(item.Details);
                 }
                 else
                 {
-                    SendPageUiMessage(new HideDetailsMessage());
+                    SetDetails(null);
                 }
 
                 break;
             case nameof(item.TextToSuggest):
                 TextToSuggest = item.TextToSuggest;
+                SetSearchSuggestion(TextToSuggest);
                 break;
         }
     }
@@ -1132,9 +1175,9 @@ public partial class ListViewModel : PageViewModel, IDisposable
     {
         CancelAndDisposeTokenSource(ref _selectedItemCts);
 
-        SendPageUiMessage(new UpdateCommandBarMessage(null));
-        SendPageUiMessage(new HideDetailsMessage());
-        SendPageUiMessage(new UpdateSuggestionMessage(string.Empty));
+        SetCommandBarContext(ShowEmptyContent && EmptyContent.Model.Unsafe is not null ? EmptyContent : null);
+        SetDetails(null);
+        SetSearchSuggestion(string.Empty);
         TextToSuggest = string.Empty;
     }
 
@@ -1146,6 +1189,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
             return;
         }
 
+        var cacheInitialAvailability = !_initializationStarted;
         _initializationStarted = true;
         base.InitializeProperties();
 
@@ -1195,7 +1239,7 @@ public partial class ListViewModel : PageViewModel, IDisposable
             LoadExtendedAttributes(haveProperties.GetProperties().AsReadOnly());
         }
 
-        FetchItems(keepSelection: true, ensureSelectionVisible: true);
+        FetchItems(keepSelection: true, ensureSelectionVisible: true, cacheInitialAvailability: cacheInitialAvailability);
         model.ItemsChanged += Model_ItemsChanged;
     }
 
@@ -1260,46 +1304,101 @@ public partial class ListViewModel : PageViewModel, IDisposable
         }
     }
 
+    /// <summary>
+    /// Requests another batch, bypassing cached exhaustion and sharing any pending request.
+    /// </summary>
     public void LoadMoreIfNeeded()
+    {
+        _ = RequestLoadMoreAsync(useCachedAvailability: false);
+    }
+
+    /// <summary>
+    /// Requests another batch for keyboard wrapping, using cached exhaustion when available.
+    /// </summary>
+    /// <returns>
+    /// The shared request result: true if a batch was requested; false for exhaustion or failure.
+    /// Completion does not imply that the batch has been published.
+    /// </returns>
+    public Task<bool> TryLoadMoreBeforeWrapAsync()
+    {
+        return RequestLoadMoreAsync(useCachedAvailability: true);
+    }
+
+    private Task<bool> RequestLoadMoreAsync(bool useCachedAvailability)
     {
         var model = _model.Unsafe;
         if (model is null)
         {
-            return;
+            return Task.FromResult(false);
         }
 
-        if (!_isLoadingMore.Set())
+        lock (_loadMoreRequestLock)
         {
-            return;
+            // Share a request until its batch publishes. LoadMore may return before or after
+            // publication; a request made after publication queues behind it on the scheduler.
+            if (_isLoadingMore.Value)
+            {
+                return _loadMoreTask;
+            }
 
-            // NOTE: May miss newly available items until next scroll if model
-            // state changes between our check and this reset
+            if (useCachedAvailability && !_hasMoreItems)
+            {
+                return Task.FromResult(false);
+            }
+
+            _isLoadingMore.Set();
+            var generation = Volatile.Read(ref _workState).Generation;
+            return _loadMoreTask = _loadMoreTaskFactory.StartNew(() =>
+            {
+                // Keep provider calls off the UI thread to avoid COM message-pump reentrancy.
+                var loadRequested = false;
+                try
+                {
+                    var hasMoreItems = model.HasMoreItems;
+                    lock (_fetchStateLock)
+                    {
+                        if (_workState.Generation == generation)
+                        {
+                            _hasMoreItems = hasMoreItems;
+                        }
+                    }
+
+                    if (hasMoreItems)
+                    {
+                        model.LoadMore();
+
+                        // ItemsChanged publication clears the pending batch guard.
+                        loadRequested = true;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ShowException(ex);
+                }
+                finally
+                {
+                    if (!loadRequested)
+                    {
+                        _isLoadingMore.Clear();
+                    }
+                }
+
+                return loadRequested;
+            });
         }
+    }
 
-        _ = Task.Run(() =>
+    private bool ReadHasMoreItems(IListPage model)
+    {
+        try
         {
-            // Execute all COM calls on background thread to avoid reentrancy issues with UI
-            // with the UI thread when COM starts inner message pump
-            try
-            {
-                if (model.HasMoreItems)
-                {
-                    model.LoadMore();
-
-                    // LoadMore must raise ItemsChanged; the resulting fetch clears
-                    // _isLoadingMore when the updated items are published.
-                }
-                else
-                {
-                    _isLoadingMore.Clear();
-                }
-            }
-            catch (Exception ex)
-            {
-                _isLoadingMore.Clear();
-                ShowException(ex, model.Name);
-            }
-        });
+            return model.HasMoreItems;
+        }
+        catch (Exception)
+        {
+            // This cache is optional; paging requests report provider errors.
+            return true;
+        }
     }
 
     protected override void FetchProperty(string propertyName)
@@ -1314,6 +1413,22 @@ public partial class ListViewModel : PageViewModel, IDisposable
 
         switch (propertyName)
         {
+            case nameof(IListPage.HasMoreItems):
+                _hasMoreItems = true;
+                var generation = Volatile.Read(ref _workState).Generation;
+                _ = _loadMoreTaskFactory.StartNew(() =>
+                {
+                    var hasMoreItems = ReadHasMoreItems(model);
+                    lock (_fetchStateLock)
+                    {
+                        // A newer fetch resets availability to unknown; an older read must not overwrite it.
+                        if (_workState.Generation == generation)
+                        {
+                            _hasMoreItems = hasMoreItems;
+                        }
+                    }
+                });
+                return;
             case nameof(GridProperties):
                 IsGridView = model.GridProperties is not null;
                 GridProperties = LoadGridPropertiesViewModel(model.GridProperties);
@@ -1333,6 +1448,9 @@ public partial class ListViewModel : PageViewModel, IDisposable
             case nameof(EmptyContent):
                 EmptyContent = new(new(model.EmptyContent), PageContext, contextMenuFactory: null);
                 EmptyContent.SlowInitializeProperties();
+
+                // Refresh the command bar when a visible empty state gets a new command.
+                UpdateEmptyContent();
                 break;
             case nameof(Filters):
                 Filters?.PropertyChanged -= FiltersPropertyChanged;
@@ -1350,19 +1468,23 @@ public partial class ListViewModel : PageViewModel, IDisposable
 
     private void UpdateEmptyContent()
     {
-        UpdateProperty(nameof(ShowEmptyContent));
-        if (!ShowEmptyContent || EmptyContent.Model.Unsafe is null)
+        UpdateProperty(nameof(ShowEmptyContent), nameof(HasContent));
+        if (!ShowEmptyContent)
         {
             return;
         }
 
         UpdateProperty(nameof(EmptyContent));
 
-        DoOnActivePage(
-           () =>
-           {
-               SendPageUiMessage(new UpdateCommandBarMessage(EmptyContent));
-           });
+        DoOnActivePage(() =>
+        {
+            // Results and their selection may have reached the UI while this update was queued.
+            if (ShowEmptyContent)
+            {
+                var context = EmptyContent;
+                SetCommandBarContext(context.Model.Unsafe is not null ? context : null);
+            }
+        });
     }
 
     private void ApplyLayoutToItems()
@@ -1371,11 +1493,13 @@ public partial class ListViewModel : PageViewModel, IDisposable
         {
             var showsTitle = GridProperties?.ShowTitle ?? true;
             var showsSubtitle = GridProperties?.ShowSubtitle ?? true;
+            var imageStretch = (GridProperties as GalleryGridPropertiesViewModel)?.ImageStretch ?? Stretch.UniformToFill;
 
             foreach (var item in Items)
             {
                 item.LayoutShowsTitle = showsTitle;
                 item.LayoutShowsSubtitle = showsSubtitle;
+                item.LayoutImageStretch = imageStretch;
             }
         }
     }

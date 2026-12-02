@@ -18,13 +18,17 @@ public partial class ShellViewModel : ObservableObject,
     IDisposable,
     IRecipient<PerformCommandMessage>,
     IRecipient<HandleCommandResultMessage>,
-    IRecipient<WindowHiddenMessage>,
-    IRecipient<UpdateCommandBarMessage>
+    IRecipient<WindowHiddenMessage>
 {
+    public event EventHandler<PageNavigationRequestedEventArgs>? PageNavigationRequested;
+
+    public event EventHandler<ShellNavigationRequestedEventArgs>? GoHomeRequested;
+
+    public event EventHandler<ShellNavigationRequestedEventArgs>? GoBackRequested;
+
     private readonly IRootPageService _rootPageService;
-    private readonly IAppHostService _appHostService;
     private readonly TaskScheduler _scheduler;
-    private readonly IPageViewModelFactoryService _pageViewModelFactory;
+    private readonly PageNavigationService _pageNavigation;
     private readonly Lock _invokeLock = new();
     private Task? _handleInvokeTask;
 
@@ -42,13 +46,6 @@ public partial class ShellViewModel : ObservableObject,
 
     [ObservableProperty]
     public partial bool IsSearchBoxVisible { get; set; } = true;
-
-    // Input follows the current context without waiting for command-bar rendering.
-    public ICommandBarContext? CurrentCommandContext
-    {
-        get;
-        private set => SetProperty(ref field, value);
-    }
 
     private PageViewModel _currentPage;
 
@@ -98,7 +95,7 @@ public partial class ShellViewModel : ObservableObject,
         }
     }
 
-    private IPage? _rootPage;
+    private CommandViewModel _rootCommand;
 
     private bool _isNested;
     private bool _currentlyTransient;
@@ -115,24 +112,18 @@ public partial class ShellViewModel : ObservableObject,
         IPageViewModelFactoryService pageViewModelFactory,
         IAppHostService appHostService)
     {
-        _pageViewModelFactory = pageViewModelFactory;
+        _pageNavigation = new(pageViewModelFactory, appHostService);
         _scheduler = scheduler;
         _rootPageService = rootPageService;
-        _appHostService = appHostService;
 
         NullPage = new NullPageViewModel(_scheduler, appHostService.GetDefaultHost());
         _currentPage = new LoadingPageViewModel(null, _scheduler, appHostService.GetDefaultHost());
+        _rootCommand = new(null, new(_currentPage));
 
         // Register to receive messages
         WeakReferenceMessenger.Default.Register<PerformCommandMessage>(this);
         WeakReferenceMessenger.Default.Register<HandleCommandResultMessage>(this);
         WeakReferenceMessenger.Default.Register<WindowHiddenMessage>(this);
-        WeakReferenceMessenger.Default.Register<UpdateCommandBarMessage>(this);
-    }
-
-    public void Receive(UpdateCommandBarMessage message)
-    {
-        CurrentCommandContext = message.ViewModel;
     }
 
     [RelayCommand]
@@ -146,10 +137,11 @@ public partial class ShellViewModel : ObservableObject,
         IsLoaded = true;
 
         // Now that the basics are set up, we can load the root page.
-        _rootPage = _rootPageService.GetRootPage();
+        _rootCommand = new(_rootPageService.GetRootPage(), new(CurrentPage));
+        _rootCommand.FastInitializeProperties();
 
         // This sends a message to us to load the root page view model.
-        WeakReferenceMessenger.Default.Send<PerformCommandMessage>(new(new ExtensionObject<ICommand>(_rootPage)));
+        WeakReferenceMessenger.Default.Send<PerformCommandMessage>(new(_rootCommand));
 
         // Now that the root page is loaded, do any post-load work that the root page service needs to do.
         // This runs asynchronously, on a background thread.
@@ -166,116 +158,128 @@ public partial class ShellViewModel : ObservableObject,
 
     private async Task LoadPageViewModelAsync(PageViewModel viewModel, CancellationToken cancellationToken = default)
     {
-        // Note: We removed the general loading state, extensions sometimes use their `IsLoading`, but it's inconsistently implemented it seems.
-        // IsInitialized is our main indicator of the general overall state of loading props/items from a page we use for the progress bar
-        // This triggers that load generally with the InitializeCommand asynchronously when we navigate to a page.
-        // We could re-track the page loading status, if we need it more granularly below again, but between the initialized and error message, we can infer some status.
-        // We could also maybe move this thread offloading we do for loading into PageViewModel and better communicate between the two... a few different options.
-
-        ////LoadedState = ViewModelLoadedState.Loading;
         if (!viewModel.IsInitialized
             && viewModel.InitializeCommand is not null)
         {
-            var outer = Task.Run(
-                async () =>
-                {
-                    // You know, this creates the situation where we wait for
-                    // both loading page properties, AND the items, before we
-                    // display anything.
-                    //
-                    // We almost need to do an async await on initialize, then
-                    // just a fire-and-forget on FetchItems.
-                    // RE: We do set the CurrentPage in ShellPage.xaml.cs as well, so, we kind of are doing two different things here.
-                    // Definitely some more clean-up to do, but at least its centralized to one spot now.
-                    viewModel.InitializeCommand.Execute(null);
-
-                    await viewModel.InitializeCommand.ExecutionTask!;
-
-                    if (viewModel.InitializeCommand.ExecutionTask.Status != TaskStatus.RanToCompletion)
-                    {
-                        if (viewModel.InitializeCommand.ExecutionTask.Exception is AggregateException ex)
-                        {
-                            CoreLogger.LogError(ex.ToString());
-                        }
-                    }
-                    else
-                    {
-                        var t = Task.Factory.StartNew(
-                            () =>
-                            {
-                                if (viewModel.IsDiscarded)
-                                {
-                                    return;
-                                }
-
-                                if (cancellationToken.IsCancellationRequested)
-                                {
-                                    if (viewModel is IDisposable disposable)
-                                    {
-                                        try
-                                        {
-                                            disposable.Dispose();
-                                        }
-                                        catch (Exception ex)
-                                        {
-                                            CoreLogger.LogError(ex.ToString());
-                                        }
-                                    }
-
-                                    return;
-                                }
-
-                                CurrentPage = viewModel;
-                            },
-                            cancellationToken,
-                            TaskCreationOptions.None,
-                            _scheduler);
-                        await t;
-                    }
-                },
-                cancellationToken);
-            await outer;
+            await PageNavigationService.InitializePageAsync(viewModel, cancellationToken).ConfigureAwait(false);
+            await Task.Factory.StartNew(
+                () => SetCurrentPageAfterLoad(viewModel, cancellationToken),
+                cancellationToken,
+                TaskCreationOptions.None,
+                _scheduler);
         }
         else
         {
-            if (viewModel.IsDiscarded)
-            {
-                return;
-            }
-
-            if (cancellationToken.IsCancellationRequested)
-            {
-                if (viewModel is IDisposable disposable)
-                {
-                    try
-                    {
-                        disposable.Dispose();
-                    }
-                    catch (Exception ex)
-                    {
-                        CoreLogger.LogError(ex.ToString());
-                    }
-                }
-
-                return;
-            }
-
-            CurrentPage = viewModel;
+            SetCurrentPageAfterLoad(viewModel, cancellationToken);
         }
+    }
+
+    private void SetCurrentPageAfterLoad(PageViewModel viewModel, CancellationToken cancellationToken)
+    {
+        if (viewModel.IsDiscarded)
+        {
+            return;
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            if (viewModel is IDisposable disposable)
+            {
+                try
+                {
+                    disposable.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    CoreLogger.LogError(ex.ToString());
+                }
+            }
+
+            return;
+        }
+
+        CurrentPage = viewModel;
     }
 
     public void Receive(PerformCommandMessage message)
     {
-        PerformCommand(message);
-    }
-
-    private void PerformCommand(PerformCommandMessage message)
-    {
-        var command = message.Command.Unsafe;
-        if (command is null)
+        if (message.DockRoute is not null)
         {
             return;
         }
+
+        if (message.Command is FallbackInvocationViewModel fallback)
+        {
+            _ = PerformFallbackAsync(message, fallback, CurrentPage);
+        }
+        else
+        {
+            PerformCommand(message);
+        }
+    }
+
+    private async Task PerformFallbackAsync(PerformCommandMessage message, FallbackInvocationViewModel fallback, PageViewModel sourcePage)
+    {
+        try
+        {
+            // Creating the command, reading its properties and probing its interfaces can all call the extension.
+            var resolved = await Task.Run(() =>
+            {
+                var vm = ResolveRequestedCommand(fallback);
+                var command = vm?.Model.Unsafe;
+                return (ViewModel: vm, Page: command as IPage, Invokable: command as IInvokableCommand);
+            }).ConfigureAwait(false);
+            if (resolved.ViewModel is not null)
+            {
+                await Task.Factory.StartNew(
+                    () =>
+                    {
+                        if (fallback.CanInvoke && ReferenceEquals(CurrentPage, sourcePage))
+                        {
+                            PerformCommand(message, resolved.ViewModel, resolved.Page, resolved.Invokable);
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskCreationOptions.None,
+                    _scheduler).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            CoreLogger.LogError("Failed to resolve fallback command", ex);
+        }
+    }
+
+    private void PerformCommand(PerformCommandMessage message, CommandViewModel? resolved = null, IPage? resolvedPage = null, IInvokableCommand? resolvedInvokable = null)
+    {
+        // QueryToken is cancelled every time the home page search changes. If it's
+        // already cancelled, the user picked a result that is no longer current.
+        var fallbackContext = message.FallbackContext;
+        if (fallbackContext?.CanInvoke == false)
+        {
+            return;
+        }
+
+        // The snapshot lease keeps the extension's result objects alive while we
+        // use them. If the snapshot already closed, those objects are gone.
+        IDisposable? invocationLease = null;
+        if (fallbackContext is not null &&
+            !fallbackContext.TryAcquireSnapshotLease(out invocationLease))
+        {
+            return;
+        }
+
+        // The selection was valid, so stop tracking the search now. Otherwise a page
+        // opened from this result (and every command on it) would stop working as
+        // soon as the main list refreshes. The lease above keeps it alive instead.
+        if (fallbackContext?.QueryToken.CanBeCanceled == true)
+        {
+            fallbackContext = fallbackContext with { QueryToken = CancellationToken.None };
+        }
+
+        var invocationContext = fallbackContext?.InvocationContext
+            ?? (message.Command as FallbackInvocationViewModel)?.QueryContext.InvocationContext
+            ?? message.CommandContext;
 
         // Determine whether this is the root/home page navigation BEFORE
         // computing providerContext. When navigating back to the root page we
@@ -285,51 +289,53 @@ public partial class ShellViewModel : ObservableObject,
         // isMainPage must be evaluated here; if it were moved inside the
         // "if (command is IPage)" block below, it would be too late to affect
         // the providerContext that is passed to the new page view-model.
-        var isMainPage = command == _rootPage;
+        // Only commands sent from the palette's own root page are top-level. Commands from
+        // other surfaces (for example, a dock flyout page) must not update home-page history.
+        var sourcePage = message.Context?.Page;
+        var isTopLevel = CurrentPage.IsRootPage && (sourcePage is null || ReferenceEquals(sourcePage, CurrentPage));
 
-        var currentHost = message.Context?.ExtensionHost ?? CurrentPage.ExtensionHost;
-        var currentProviderContext = message.Context?.ProviderContext ?? CurrentPage.ProviderContext;
-        var host = _appHostService.GetHostForCommand(message.CommandContext, currentHost);
-        var providerContext = isMainPage
-            ? CommandProviderContext.Empty
-            : _appHostService.GetProviderContextForCommand(message.CommandContext, currentProviderContext);
+        var host = _pageNavigation.ResolveHost(message, CurrentPage);
 
         try
         {
+            var commandViewModel = resolved ?? message.Command;
+            if (commandViewModel.Model.Unsafe is not { } command)
+            {
+                return;
+            }
+
+            var isMainPage = command == _rootCommand.Model.Unsafe;
+            var providerContext = isMainPage
+                ? CommandProviderContext.Empty
+                : _pageNavigation.ResolveProviderContext(message, CurrentPage);
+
             // Report page commands only after navigation preparation succeeds.
-            if (command is IPage page)
+            if ((resolved is null ? command as IPage : resolvedPage) is { } page)
             {
                 CoreLogger.LogDebug($"Navigating to page");
 
                 var isNested = !isMainPage;
-                if (message.ListPageOptions is { } options &&
-                    (options.IsEmpty || page is not IListPage))
-                {
-                    throw new NotSupportedException("List page launch options can only be applied to list pages and must contain a query or filter.");
-                }
-
-                // Construct our ViewModel of the appropriate type and pass it the UI Thread context.
-                var pageViewModel = _pageViewModelFactory.TryCreatePageViewModel(page, isNested, host!, providerContext);
+                var pageViewModel = _pageNavigation.TryPreparePage(
+                    page,
+                    isNested,
+                    host,
+                    providerContext,
+                    message.ListPageOptions,
+                    fallbackContext);
                 if (pageViewModel is null)
                 {
+                    if (fallbackContext is not null)
+                    {
+                        return;
+                    }
+
                     CoreLogger.LogError($"Failed to create ViewModel for page {page.GetType().Name}");
                     throw new NotSupportedException();
                 }
 
-                if (message.ListPageOptions is not null)
-                {
-                    if (pageViewModel is not ListViewModel listPageViewModel)
-                    {
-                        throw new NotSupportedException("List page launch options can only be applied to list pages.");
-                    }
-
-                    listPageViewModel.SetLaunchOptions(message.ListPageOptions);
-                }
-
-                pageViewModel.IsRootPage = isMainPage;
                 pageViewModel.HasBackButton = isNested && !message.TransientPage;
 
-                _rootPageService.OnPerformCommand(message.CommandContext, CurrentPage.IsRootPage, host);
+                _rootPageService.OnPerformCommand(invocationContext, isTopLevel, host);
 
                 // Create/replace the navigation cancellation token.
                 // If one already exists, cancel and dispose it first.
@@ -364,15 +370,12 @@ public partial class ShellViewModel : ObservableObject,
                 if (host is not null)
                 {
                     var extensionId = host.GetExtensionDisplayName() ?? "builtin";
-                    var commandId = command.Id ?? "unknown";
-                    var commandName = command.Name ?? "unknown";
+                    var commandId = commandViewModel.Id;
+                    var commandName = commandViewModel.Name;
                     WeakReferenceMessenger.Default.Send<TelemetryCommandStartedMessage>();
                     WeakReferenceMessenger.Default.Send<TelemetryExtensionInvokedMessage>(
                         new(extensionId, commandId, commandName, true, 0));
                 }
-
-                // Clear command bar, ViewModel initialization can already set new commands if it wants to
-                OnUIThread(() => WeakReferenceMessenger.Default.Send<UpdateCommandBarMessage>(new(null)));
 
                 // Kick off async loading of our ViewModel
                 LoadPageViewModelAsync(pageViewModel, navigationToken)
@@ -390,41 +393,64 @@ public partial class ShellViewModel : ObservableObject,
                         _scheduler);
 
                 // While we're loading in the background, immediately move to the next page.
-                NavigateToPageMessage msg = new(pageViewModel, message.WithAnimation, navigationToken, message.TransientPage);
-                WeakReferenceMessenger.Default.Send(msg);
+                PageNavigationRequested?.Invoke(
+                    this,
+                    new(pageViewModel, message.WithAnimation, message.TransientPage, navigationToken));
 
                 // Note: Originally we set our page back in the ViewModel here, but that now happens in response to the Frame navigating triggered from the above
                 // See RootFrame_Navigated event handler.
             }
-            else if (command is IInvokableCommand invokable)
+            else if ((resolved is null ? command as IInvokableCommand : resolvedInvokable) is { } invokable)
             {
                 CoreLogger.LogDebug($"Invoking command");
 
-                _rootPageService.OnPerformCommand(message.CommandContext, CurrentPage.IsRootPage, host);
+                _rootPageService.OnPerformCommand(invocationContext, isTopLevel, host);
                 WeakReferenceMessenger.Default.Send<TelemetryBeginInvokeMessage>();
-                StartInvoke(message, invokable, host);
+                StartInvoke(message, invokable, host, invocationContext, commandViewModel, fallbackContext, invocationLease);
+
+                // StartInvoke now owns the reference and releases it when the command
+                // ends, which can be long after this method returns. Clear the local so
+                // the finally block below does not release it a second time.
+                invocationLease = null;
             }
             else
             {
-                _rootPageService.OnPerformCommand(message.CommandContext, CurrentPage.IsRootPage, host);
+                _rootPageService.OnPerformCommand(invocationContext, isTopLevel, host);
             }
         }
         catch (Exception ex)
         {
             // TODO: It would be better to do this as a page exception, rather
             // than a silent log message.
-            host?.Log(ex.Message);
+            CoreLogger.LogError("Failed to perform command", ex);
+        }
+        finally
+        {
+            invocationLease?.Dispose();
         }
     }
 
-    private void StartInvoke(PerformCommandMessage message, IInvokableCommand invokable, AppExtensionHost? host)
+    internal static CommandViewModel? ResolveRequestedCommand(CommandViewModel requestedCommand) =>
+        requestedCommand is FallbackInvocationViewModel fallback ? fallback.CreateCommand() : requestedCommand;
+
+    private void StartInvoke(
+        PerformCommandMessage message,
+        IInvokableCommand invokable,
+        AppExtensionHost? host,
+        object? invocationSender,
+        CommandViewModel command,
+        FallbackQueryContext? fallbackContext,
+        IDisposable? invocationLease)
     {
+        // Takes ownership of invocationLease. Every path through this method either
+        // releases it or hands it to the task that does.
         // TODO GH #525 This needs more better locking.
         lock (_invokeLock)
         {
             if (_handleInvokeTask is not null)
             {
-                // do nothing - a command is already doing a thing
+                // Another command is already running, so this one never starts.
+                invocationLease?.Dispose();
             }
             else
             {
@@ -432,20 +458,26 @@ public partial class ShellViewModel : ObservableObject,
                 WeakReferenceMessenger.Default.Send<TelemetryCommandStartedMessage>();
                 _handleInvokeTask = Task.Run(() =>
                 {
-                    SafeHandleInvokeCommandSynchronous(message, invokable, host);
+                    SafeHandleInvokeCommandSynchronous(message, invokable, host, invocationSender, command, fallbackContext, invocationLease);
                 });
             }
         }
     }
 
-    private void SafeHandleInvokeCommandSynchronous(PerformCommandMessage message, IInvokableCommand invokable, AppExtensionHost? host)
+    private void SafeHandleInvokeCommandSynchronous(
+        PerformCommandMessage message,
+        IInvokableCommand invokable,
+        AppExtensionHost? host,
+        object? invocationSender,
+        CommandViewModel command,
+        FallbackQueryContext? fallbackContext,
+        IDisposable? invocationLease)
     {
         // Telemetry: Track command execution time and success
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        var command = message.Command.Unsafe;
-        var extensionId = host?.GetExtensionDisplayName() ?? "builtin";
-        var commandId = command?.Id ?? "unknown";
-        var commandName = command?.Name ?? "unknown";
+        var extensionId = "builtin";
+        var commandId = command.Id;
+        var commandName = command.Name;
         var success = false;
 
         try
@@ -453,10 +485,12 @@ public partial class ShellViewModel : ObservableObject,
             ICommandResult? result;
             try
             {
+                extensionId = host?.GetExtensionDisplayName() ?? "builtin";
+
                 // Call out to extension process.
                 // * May fail!
                 // * May never return!
-                result = invokable.Invoke(message.CommandContext);
+                result = invokable.Invoke(invocationSender);
                 success = true;
             }
             finally
@@ -472,20 +506,25 @@ public partial class ShellViewModel : ObservableObject,
                 result,
                 message.OnBeforeShowConfirmation,
                 message.ResultHandler,
-                message.Context?.Page);
-
-            _handleInvokeTask = null;
+                message.Context?.Page,
+                fallbackContext);
         }
         catch (Exception ex)
         {
-            _handleInvokeTask = null;
-
             // Telemetry: Track errors for session metrics
             WeakReferenceMessenger.Default.Send<ErrorOccurredMessage>(new());
 
             // TODO: It would be better to do this as a page exception, rather
             // than a silent log message.
-            host?.Log(ex.Message);
+            CoreLogger.LogError("Failed to invoke command", ex);
+        }
+        finally
+        {
+            invocationLease?.Dispose();
+            lock (_invokeLock)
+            {
+                _handleInvokeTask = null;
+            }
         }
     }
 
@@ -493,7 +532,8 @@ public partial class ShellViewModel : ObservableObject,
         ICommandResult? result,
         Action? onBeforeShowConfirmation = null,
         Func<ICommandResult, bool>? resultHandler = null,
-        PageViewModel? sourcePage = null)
+        PageViewModel? sourcePage = null,
+        FallbackQueryContext? fallbackContext = null)
     {
         if (result is null)
         {
@@ -561,7 +601,17 @@ public partial class ShellViewModel : ObservableObject,
                             CoreLogger.LogError(ex.ToString());
                         }
 
-                        WeakReferenceMessenger.Default.Send<ShowConfirmationMessage>(new(a));
+                        // The dialog outlives this method, so it needs its own reference
+                        // on the snapshot.
+                        IDisposable? confirmationLease = null;
+                        if (fallbackContext is not null
+                            && !fallbackContext.TryAcquireSnapshotLease(out confirmationLease))
+                        {
+                            break;
+                        }
+
+                        WeakReferenceMessenger.Default.Send<ShowConfirmationMessage>(
+                            new(a, fallbackContext, confirmationLease));
                     }
 
                     break;
@@ -587,12 +637,23 @@ public partial class ShellViewModel : ObservableObject,
                             if (toastCommand is not null)
                             {
                                 command = new CommandViewModel(toastCommand, new(sourcePage ?? CurrentPage));
+                                command.InheritFallbackContext(fallbackContext);
                                 command.InitializeProperties();
                             }
                         }
 
-                        WeakReferenceMessenger.Default.Send<ShowToastMessage>(new(a.Message, icon, command));
-                        UnsafeHandleCommandResult(a.Result, onBeforeShowConfirmation, resultHandler, sourcePage);
+                        // The toast holds the command until it closes, so it needs its own
+                        // reference on the snapshot. A toast without a command reads nothing
+                        // from the snapshot and needs none.
+                        IDisposable? toastLease = null;
+                        if (command is not null && fallbackContext is not null
+                            && !fallbackContext.TryAcquireSnapshotLease(out toastLease))
+                        {
+                            break;
+                        }
+
+                        WeakReferenceMessenger.Default.Send<ShowToastMessage>(new(a.Message, icon, command, toastLease));
+                        UnsafeHandleCommandResult(a.Result, onBeforeShowConfirmation, resultHandler, sourcePage, fallbackContext);
                     }
 
                     break;
@@ -600,10 +661,19 @@ public partial class ShellViewModel : ObservableObject,
         }
     }
 
+    // Used when a command result should take us back to the home page.
+    // This will clear the search on the main page.
     public void GoHome(bool withAnimation = true, bool focusSearch = true)
     {
         _rootPageService.GoHome();
-        WeakReferenceMessenger.Default.Send<GoHomeMessage>(new(withAnimation, focusSearch));
+        GoHomeRequested?.Invoke(this, new(withAnimation, focusSearch));
+    }
+
+    // Used when the user navigates back, to the home page. This should _not_
+    // clear the search on the main page. See GH #41737
+    public void OnNavigatedHome()
+    {
+        _rootPageService.GoHome();
     }
 
     /// <summary>
@@ -615,21 +685,27 @@ public partial class ShellViewModel : ObservableObject,
     {
         _currentlyTransient = false;
         _rootPageService.GoHome();
-        WeakReferenceMessenger.Default.Send<PerformCommandMessage>(new(new ExtensionObject<ICommand>(_rootPage)));
+        WeakReferenceMessenger.Default.Send<PerformCommandMessage>(new(_rootCommand));
     }
 
     public void GoBack(bool withAnimation = true, bool focusSearch = true)
     {
-        WeakReferenceMessenger.Default.Send<GoBackMessage>(new(withAnimation, focusSearch));
+        GoBackRequested?.Invoke(this, new(withAnimation, focusSearch));
     }
 
     public void Receive(HandleCommandResultMessage message)
     {
+        if (message.DockRoute is not null)
+        {
+            return;
+        }
+
         UnsafeHandleCommandResult(
             message.Result.Unsafe,
             message.OnBeforeShowConfirmation,
             message.ResultHandler,
-            message.Context?.Page);
+            message.Context?.Page,
+            message.FallbackContext);
     }
 
     public void Receive(WindowHiddenMessage message)
@@ -641,17 +717,8 @@ public partial class ShellViewModel : ObservableObject,
 
             // navigate back to the main page without animation
             GoHome(withAnimation: false, focusSearch: false);
-            WeakReferenceMessenger.Default.Send<PerformCommandMessage>(new(new ExtensionObject<ICommand>(_rootPage)));
+            WeakReferenceMessenger.Default.Send<PerformCommandMessage>(new(_rootCommand));
         }
-    }
-
-    private void OnUIThread(Action action)
-    {
-        _ = Task.Factory.StartNew(
-            action,
-            CancellationToken.None,
-            TaskCreationOptions.None,
-            _scheduler);
     }
 
     public void CancelNavigation()
@@ -661,8 +728,6 @@ public partial class ShellViewModel : ObservableObject,
 
     public void Dispose()
     {
-        WeakReferenceMessenger.Default.Unregister<UpdateCommandBarMessage>(this);
-        CurrentCommandContext = null;
         _handleInvokeTask?.Dispose();
         _navigationCts?.Dispose();
 

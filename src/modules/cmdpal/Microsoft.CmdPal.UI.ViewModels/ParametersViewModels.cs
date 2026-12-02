@@ -404,13 +404,20 @@ public partial class CommandParameterRunViewModel : ParameterValueRunViewModel, 
         set => SetSearchText(value);
     }
 
-    public CommandParameterRunViewModel(ICommandParameterRun commandRun, WeakReference<IPageContext> context, AppExtensionHost extensionHost, ICommandProviderContext providerContext, IContextMenuFactory contextMenuFactory)
+    public CommandParameterRunViewModel(
+        ICommandParameterRun commandRun,
+        WeakReference<IPageContext> context,
+        AppExtensionHost extensionHost,
+        ICommandProviderContext providerContext,
+        IContextMenuFactory contextMenuFactory,
+        FallbackQueryContext? fallbackContext = null)
         : base(commandRun, context)
     {
         _model = new(commandRun);
         _extensionHost = extensionHost;
         _providerContext = providerContext;
         _contextMenuFactory = contextMenuFactory;
+        InheritFallbackContext(fallbackContext);
     }
 
     public override void InitializeProperties()
@@ -437,13 +444,27 @@ public partial class CommandParameterRunViewModel : ParameterValueRunViewModel, 
         {
             if (PageContext.TryGetTarget(out var pageContext))
             {
+                // The list stays valid only while the snapshot that produced this
+                // parameter is open. Take the reference before building the list.
+                IDisposable? snapshotLease = null;
+                if (FallbackContext is not null && !FallbackContext.TryAcquireSnapshotLease(out snapshotLease))
+                {
+                    return;
+                }
+
                 _listViewModel = new ListViewModel(list, pageContext.Scheduler, _extensionHost, _providerContext, _contextMenuFactory);
+                _listViewModel.AttachFallbackContext(FallbackContext, snapshotLease);
+                if (pageContext is PageViewModel page)
+                {
+                    _listViewModel.DockRoute = page.DockRoute;
+                }
+
                 _listViewModel.InitializeProperties();
             }
         }
         else if (command is IInvokableCommand invokable)
         {
-            _commandViewModel = new CommandViewModel(invokable, this.PageContext);
+            _commandViewModel = ShareFallbackContext(new CommandViewModel(invokable, this.PageContext));
             _commandViewModel.InitializeProperties();
         }
 
@@ -514,7 +535,7 @@ public partial class CommandParameterRunViewModel : ParameterValueRunViewModel, 
         }
 
         var sourcePage = PageContext.TryGetTarget(out var pageContext) ? pageContext as PageViewModel : null;
-        var message = new PerformCommandMessage(this._commandViewModel.Model, sourcePage);
+        var message = new PerformCommandMessage(this._commandViewModel, sourcePage);
         WeakReferenceMessenger.Default.Send(message);
     }
 
@@ -575,22 +596,48 @@ public partial class ParametersPageViewModel : PageViewModel, IDisposable
         get => _activeListViewModel;
         private set
         {
-            if (_activeListViewModel != value)
+            if (ReferenceEquals(_activeListViewModel, value))
             {
-                _activeListViewModel?.SuspendForNavigation();
-                _activeListViewModel = value;
+                return;
+            }
+
+            _activeListViewModel?.SuspendForNavigation();
+            if (_activeListViewModel is not null)
+            {
+                _activeListViewModel.CommandBarContextChanged -= ActiveList_CommandBarContextChanged;
+                _activeListViewModel.DetailsChanged -= ActiveList_DetailsChanged;
+                _activeListViewModel.SearchSuggestionChanged -= ActiveList_SearchSuggestionChanged;
+            }
+
+            _activeListViewModel = value;
+
+            if (_activeListViewModel is not null)
+            {
+                _activeListViewModel.CommandBarContextChanged += ActiveList_CommandBarContextChanged;
+                _activeListViewModel.DetailsChanged += ActiveList_DetailsChanged;
+                _activeListViewModel.SearchSuggestionChanged += ActiveList_SearchSuggestionChanged;
                 if (IsPageActive)
                 {
-                    _ = value?.ResumeAfterNavigation();
+                    _ = _activeListViewModel.ResumeAfterNavigation();
                 }
-
-                UpdateProperty(nameof(ActiveListViewModel));
-                UpdateProperty(nameof(HasActiveList));
             }
+
+            if (IsPageActive)
+            {
+                SetCommandBarContext(_activeListViewModel is null && ShowCommand ? Command : null);
+                SetDetails(null);
+                SetSearchSuggestion(_activeListViewModel?.TextToSuggest ?? string.Empty);
+            }
+
+            UpdateProperty(nameof(ActiveListViewModel));
+            UpdateProperty(nameof(HasActiveList));
         }
     }
 
     public bool HasActiveList => _activeListViewModel != null;
+
+    internal override bool OwnsCommandSource(PageViewModel source) =>
+        base.OwnsCommandSource(source) || ReferenceEquals(ActiveListViewModel, source);
 
     private CommandParameterRunViewModel? _activeListParam;
 
@@ -601,16 +648,43 @@ public partial class ParametersPageViewModel : PageViewModel, IDisposable
         ActiveListViewModel = param?.ListViewModel;
     }
 
+    private void ActiveList_CommandBarContextChanged(object? sender, PageCommandBarContextChangedEventArgs e)
+    {
+        if (ReferenceEquals(sender, ActiveListViewModel))
+        {
+            SetCommandBarContext(e.Context);
+        }
+    }
+
+    private void ActiveList_DetailsChanged(object? sender, PageDetailsChangedEventArgs e)
+    {
+        if (ReferenceEquals(sender, ActiveListViewModel))
+        {
+            SetDetails(e.Details);
+        }
+    }
+
+    private void ActiveList_SearchSuggestionChanged(object? sender, PageSearchSuggestionChangedEventArgs e)
+    {
+        if (ReferenceEquals(sender, ActiveListViewModel))
+        {
+            SetSearchSuggestion(e.Suggestion);
+        }
+    }
+
     private readonly Lock _listLock = new();
 
     private readonly IContextMenuFactory _contextMenuFactory;
 
-    public ParametersPageViewModel(IParametersPage model, TaskScheduler scheduler, AppExtensionHost host, ICommandProviderContext providerContext, IContextMenuFactory contextMenuFactory)
+    public ParametersPageViewModel(IParametersPage model, TaskScheduler scheduler, AppExtensionHost host, ICommandProviderContext providerContext, IContextMenuFactory contextMenuFactory, FallbackQueryContext? fallbackContext = null)
         : base(model, scheduler, host, providerContext)
     {
         _model = new(model);
         _contextMenuFactory = contextMenuFactory;
-        _command = new(new(null), PageContext, _contextMenuFactory);
+
+        // Take the context as a parameter. PageViewModel.FallbackContext is not set
+        // until the factory attaches it, which happens after this constructor returns.
+        _command = new(new(null), PageContext, _contextMenuFactory, fallbackContext);
     }
 
     /// <summary>
@@ -618,7 +692,7 @@ public partial class ParametersPageViewModel : PageViewModel, IDisposable
     /// </summary>
     private void ReplaceCommand(ICommandItem? model)
     {
-        var command = new CommandItemViewModel(new(model), PageContext, _contextMenuFactory);
+        var command = new CommandItemViewModel(new(model), PageContext, _contextMenuFactory, FallbackContext);
         var replaced = Interlocked.Exchange(ref _command, command);
 
         if (!ReferenceEquals(replaced, command))
@@ -667,7 +741,13 @@ public partial class ParametersPageViewModel : PageViewModel, IDisposable
                 {
                     ILabelRun labelRun => new LabelRunViewModel(labelRun, PageContext),
                     IStringParameterRun stringRun => new StringParameterRunViewModel(stringRun, PageContext),
-                    ICommandParameterRun commandRun => new CommandParameterRunViewModel(commandRun, PageContext, this.ExtensionHost, this.ProviderContext, _contextMenuFactory),
+                    ICommandParameterRun commandRun => new CommandParameterRunViewModel(
+                        commandRun,
+                        PageContext,
+                        this.ExtensionHost,
+                        this.ProviderContext,
+                        _contextMenuFactory,
+                        FallbackContext),
                     _ => null,
                 };
                 var t = itemVm?.ToString() ?? "unknown";
@@ -743,7 +823,7 @@ public partial class ParametersPageViewModel : PageViewModel, IDisposable
                 OnPropertyChanged(nameof(Items)); // This _could_ be promoted to a dedicated ItemsUpdated event if needed
                 UpdateCommand();
 
-                SendPageUiMessage(new FocusSearchBoxMessage());
+                RequestSearchFocus();
             });
     }
 
@@ -787,7 +867,7 @@ public partial class ParametersPageViewModel : PageViewModel, IDisposable
         DoOnActivePage(
            () =>
            {
-               SendPageUiMessage(new UpdateCommandBarMessage(Command));
+               SetCommandBarContext(Command);
            });
     }
 
@@ -871,7 +951,7 @@ public partial class ParametersPageViewModel : PageViewModel, IDisposable
     {
         if (ShowCommand)
         {
-            var message = new PerformCommandMessage(this.Command.Command.Model, this);
+            var message = new PerformCommandMessage(this.Command, this.Command.Model.Unsafe, this);
             WeakReferenceMessenger.Default.Send(message);
         }
     }
@@ -893,7 +973,7 @@ public partial class ParametersPageViewModel : PageViewModel, IDisposable
                 {
                     if (found)
                     {
-                        SendPageUiMessage(new FocusParamMessage(pv));
+                        RequestParameterFocus(pv);
                         return;
                     }
                     else if (firstWithoutValue is null && pv.NeedsValue)
@@ -905,7 +985,7 @@ public partial class ParametersPageViewModel : PageViewModel, IDisposable
 
             if (firstWithoutValue is not null)
             {
-                SendPageUiMessage(new FocusParamMessage(firstWithoutValue));
+                RequestParameterFocus(firstWithoutValue);
             }
         }
     }

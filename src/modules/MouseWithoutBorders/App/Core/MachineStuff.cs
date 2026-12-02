@@ -686,7 +686,7 @@ internal static class MachineStuff
                     rv = true;
                 }
 
-                Logger.LogDebug("<><><><><>>><><><<><><><><><><><><><><>><><><><><><><><><><><" + inf.Name);
+                Logger.LogDebug("<><><><><>>><><><<><><><><><><><><><><>><><><><><><><><><><><" + Logger.MaskName(inf.Name));
             }
         }
 
@@ -744,7 +744,7 @@ internal static class MachineStuff
             }
             else
             {
-                Logger.LogDebug("AddToMachinePool: could not add a new machine: " + name);
+                Logger.LogDebug("AddToMachinePool: could not add a new machine: " + Logger.MaskName(name));
                 return "The 5th machine";
             }
         }
@@ -771,7 +771,7 @@ internal static class MachineStuff
         Common.ReopenSockets(true);
         MachineStuff.SendMachineMatrix();
 
-        Logger.LogDebug("Machine added: " + name + "/" + package.Src.ToString());
+        Logger.LogDebug("Machine added: " + Logger.MaskName(name) + "/" + package.Src.ToString());
         UpdateClientSockets("AddToMachinePool");
         return name;
     }
@@ -793,10 +793,12 @@ internal static class MachineStuff
     internal static void ShowSetupForm(bool reopenSockets = false)
     {
         Logger.LogDebug("========== BEGIN THE SETUP EXPERIENCE ==========", true);
-        Setting.Values.MyKey = Encryption.MyKey = Encryption.CreateRandomKey();
+        var key = Encryption.CreateRandomKey();
+        Setting.Values.MyKey = key;
+        Encryption.MyKey = key;
         Encryption.GeneratedKey = true;
 
-        if (Process.GetCurrentProcess().SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
+        if (!WinAPI.IsCurrentSessionAllowed())
         {
             Logger.Log("Not physical console session.");
             _ = MessageBox.Show(
@@ -842,7 +844,7 @@ internal static class MachineStuff
             return;
         }
 
-        if (Process.GetCurrentProcess().SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
+        if (!WinAPI.IsCurrentSessionAllowed())
         {
             Common.ShowToolTip(Application.ProductName + " cannot be used in a remote desktop or virtual machine session.", 5000);
         }
@@ -850,7 +852,7 @@ internal static class MachineStuff
 #if NEW_SETTINGS_FORM
         Common.ShowSetupForm();
 #else
-        if (Setting.Values.FirstRun && !Common.AtLeastOneSocketConnected())
+        if (Setting.Values.FirstRun && !Setting.Values.IsPairingKeyModeMismatch && !Common.AtLeastOneSocketConnected())
         {
             MachineStuff.ShowSetupForm();
         }
@@ -938,7 +940,7 @@ internal static class MachineStuff
         {
             bool twoRow = !Setting.Values.MatrixOneRow;
             string[] connectedMachines = twoRow ? MachineMatrix : MachineMatrix.Select(m => Common.IsConnectedTo(IdFromName(m)) ? m : string.Empty).ToArray();
-            Logger.LogDebug($"Matrix: {string.Join(",", MachineMatrix)}, Connected: {string.Join(",", connectedMachines)}");
+            Logger.LogDebug($"Matrix: {string.Join(",", MachineMatrix.Select(Logger.MaskName))}, Connected: {string.Join(",", connectedMachines.Select(Logger.MaskName))}");
 
             return connectedMachines;
         }
@@ -971,7 +973,7 @@ internal static class MachineStuff
 
             Common.SkSend(package, null, false);
 
-            Logger.LogDebug($"matrixIncludedMachine sent: [{i + 1}]:[{MachineMatrix[i]}]");
+            Logger.LogDebug($"matrixIncludedMachine sent: [{i + 1}]:[{Logger.MaskName(MachineMatrix[i])}]");
         }
     }
 
@@ -982,7 +984,7 @@ internal static class MachineStuff
 
         if (i is > 0 and <= MAX_MACHINE)
         {
-            Logger.LogDebug($"matrixIncludedMachine: [{i}]:[{matrixIncludedMachine}]");
+            Logger.LogDebug($"matrixIncludedMachine: [{i}]:[{Logger.MaskName(matrixIncludedMachine)}]");
 
             MachineMatrix[i - 1] = matrixIncludedMachine;
 
