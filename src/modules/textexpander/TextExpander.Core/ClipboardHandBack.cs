@@ -5,8 +5,8 @@
 namespace Microsoft.PowerToys.TextExpander;
 
 /// <summary>
-/// Hands the user's clipboard back after a paste. Free of Win32: the restore, the clipboard's sequence number and the
-/// sleep are passed in.
+/// Hands the user's clipboard back after a paste, for Text Expander and its Command Palette extension alike, so the two
+/// can't drift apart. Free of Win32: the restore, the clipboard's sequence number and the sleep are passed in.
 /// </summary>
 internal static class ClipboardHandBack
 {

@@ -1050,7 +1050,7 @@ internal static class Injector
 
     /// <summary>
     /// The attempts behind <see cref="RestoreClipboard(ClipboardSnapshot, ClipboardLoan)"/>: Core's
-    /// <see cref="ClipboardHandBack.Run"/> with this class's
+    /// <see cref="ClipboardHandBack.Run"/>, which Command Palette's extension shares, with this class's
     /// <see cref="RestoreAttempts"/> and <see cref="RestoreRetryDelayMs"/>, and the restore, the sequence number, whether
     /// the clipboard is still ours and the sleep passed in for tests.
     /// </summary>
