@@ -147,14 +147,18 @@ namespace RemappingLogicTests
 
         // Work.json stays unparsable while the user keeps typing on Work's keyboard: every try after
         // a pause fails again, and the pause doubles (5 s, 10 s, 20 s, 40 s) up to the maximum.
+        // Home stays live all the time, and the engine says so at every key-down.
         TEST_METHOD (ProfileThatKeepsFailing_IsLeftAloneLongerEachTime)
         {
             AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
+            policy.OnProfileApplied(L"Home");
             uint64_t failedAt = 1000;
             policy.OnSwitchFailed(L"Work", failedAt);
 
             for (const uint64_t expectedPause : { 5000u, 10000u, 20000u, 40000u, 60000u, 60000u })
             {
+                policy.OnProfileApplied(L"Home");
+
                 // Still paused just before the pause ends.
                 Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", failedAt + expectedPause - 2));
                 Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", failedAt + expectedPause - 1));
@@ -222,11 +226,13 @@ namespace RemappingLogicTests
             Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 16002));
         }
 
-        // Work's file was corrected and Work has been applied since: its earlier failures are over.
-        // If it fails again soon after (the user broke the file again), the pause is the short one.
-        TEST_METHOD (ProfileThatWasAppliedSince_PausesForTheShortDelay)
+        // Work's file was corrected and Work became the live profile since: its earlier failures are
+        // over. If it fails again soon after (the user broke the file again and a request to go
+        // back to Work fails), the pause is the short one.
+        TEST_METHOD (ProfileThatBecameLiveSince_PausesForTheShortDelay)
         {
             AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
+            policy.OnProfileApplied(L"Home");
             policy.OnSwitchFailed(L"Work", 1000);
             policy.OnSwitchFailed(L"Work", 6600); // would be paused until 16600
             policy.OnProfileApplied(L"work");
@@ -246,12 +252,29 @@ namespace RemappingLogicTests
             Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 5999));
         }
 
+        // Work failed and is paused. The user corrects Work.json, goes to Work with the cycle hotkey
+        // (it loads) and back to Home. Work has loaded since its failure, so typing on Work's
+        // keyboard is not held back by the old pause.
+        TEST_METHOD (ProfileThatBecameLiveSince_IsNotPausedAnyMore)
+        {
+            AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
+            policy.OnProfileApplied(L"Home");
+            policy.OnSwitchFailed(L"Work", 1000);
+            policy.OnProfileApplied(L"Work");
+            policy.OnProfileApplied(L"Home");
+
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 1002));
+            Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 1003));
+        }
+
         // Home is live, a switch to Work is staged and waits for a held key, and typing on Home's
         // keyboard asks for Home again. That request fails (Home.json was broken after it was
-        // loaded, or settings.json cannot be written). Home being live does not end this pause.
+        // loaded, or settings.json cannot be written). Home being live all along does not end this
+        // pause, and when the next try fails too, the pause doubles as for any other profile.
         TEST_METHOD (FailureOfTheLiveProfile_IsPausedLikeAnyOther)
         {
             AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
+            policy.OnProfileApplied(L"Home");
             policy.OnKeyDown(L"Home", L"Work", 1000);
             Assert::IsTrue(policy.OnKeyDown(L"Home", L"Work", 1001));
             policy.OnSwitchFailed(L"Home", 1001);
@@ -262,6 +285,13 @@ namespace RemappingLogicTests
             Assert::IsFalse(policy.OnKeyDown(L"Home", L"Work", 6000));
             Assert::IsFalse(policy.OnKeyDown(L"Home", L"Work", 6001));
             Assert::IsTrue(policy.OnKeyDown(L"Home", L"Work", 6002));
+
+            // The second try fails as well: 10 s, until 16002.
+            policy.OnSwitchFailed(L"Home", 6002);
+            policy.OnProfileApplied(L"Home");
+            Assert::IsFalse(policy.OnKeyDown(L"Home", L"Work", 16001));
+            Assert::IsFalse(policy.OnKeyDown(L"Home", L"Work", 16002));
+            Assert::IsTrue(policy.OnKeyDown(L"Home", L"Work", 16003));
         }
 
         // A reload failed while a switch to Work was requested and nothing is staged: that request

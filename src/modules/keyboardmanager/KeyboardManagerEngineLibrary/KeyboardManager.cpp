@@ -195,6 +195,10 @@ void KeyboardManager::OnRawKeyEvent(const RawInputKeyboardTracker::KeyEvent& key
         failedReloadAt = failedReloadTick;
     }
 
+    // Tell the policy which profile is live, before any failure: a profile that became live since it
+    // failed has loaded, which ends its pause, while a failure reported below is newer than that.
+    autoSwitchPolicy.OnProfileApplied(current);
+
     // A switch this thread requested was saved, but the reload that was to load the profile failed
     // afterwards on the settings thread (the profile's file is there but cannot be parsed). Treat it
     // like a switch that could not be saved. Otherwise the engine would be heading to the previous
@@ -204,9 +208,6 @@ void KeyboardManager::OnRawKeyEvent(const RawInputKeyboardTracker::KeyEvent& key
     {
         autoSwitchPolicy.OnSwitchFailed(failedReload, failedReloadAt);
     }
-
-    // The live profile was loaded at some time: its next failure is not counted as a repeated one.
-    autoSwitchPolicy.OnProfileApplied(current);
 
     // Where the engine is heading: the requested/staged profile while a switch is in flight, else the
     // live one. The policy requests nothing for a keyboard of that profile (which also dedupes

@@ -77,8 +77,9 @@ public:
     // or it was saved and the reload that was to load the profile failed. The profile is left alone
     // until the delay has passed. Whatever the kind of failure, a profile that fails again soon
     // after its last failure (within twice the pause that failure got, i.e. the user kept typing on
-    // its keyboard and the next try failed too) gets twice that pause, up to the maximum: a file that cannot be parsed fails the
-    // same way until somebody corrects it. Any other failure gets the short delay.
+    // its keyboard and the next try failed too) gets twice that pause, up to the maximum: a file
+    // that cannot be parsed fails the same way until somebody corrects it. Any other failure gets
+    // the short delay.
     void OnSwitchFailed(const std::wstring& profile, const uint64_t failedAtMs)
     {
         uint64_t delayMs = m_failedSwitchRetryDelayMs;
@@ -98,15 +99,24 @@ public:
         m_retryNotBeforeMs = failedAtMs + delayMs;
     }
 
-    // `profile` is the live profile. If it is the one that failed last, it has been loaded at some
-    // time, so its next failure is not counted as "again" and gets the short delay. A pause that is
-    // running stays: the live profile can fail too (a request to go back to it while a switch away
-    // is staged), and that is paused like any other failure.
-    void OnProfileApplied(const std::wstring& profile) noexcept
+    // `profile` is the live profile; the engine says so at every key-down, before it reports a
+    // failure. When the live profile has changed to the one that failed last, that profile has
+    // loaded since its failure (by the cycle hotkey or the editor, say), so its pause and the memory
+    // of the failure are over. While the live profile stays the same nothing is forgotten: the live
+    // profile can fail too (a request to go back to it while a switch away is staged), and that is
+    // paused, and paused longer when it fails again, like any other failure.
+    void OnProfileApplied(const std::wstring& profile)
     {
-        if (m_lastDelayMs != 0 && KeyboardManagerSettingsFile::IsSameProfile(profile, m_failedTarget))
+        if (KeyboardManagerSettingsFile::IsSameProfile(profile, m_liveProfile))
         {
-            m_lastFailedAtMs = 0;
+            return;
+        }
+
+        m_liveProfile = profile;
+        if (KeyboardManagerSettingsFile::IsSameProfile(profile, m_failedTarget))
+        {
+            m_failedTarget.clear();
+            m_retryNotBeforeMs = 0;
             m_lastDelayMs = 0;
         }
     }
@@ -142,4 +152,7 @@ private:
     // When that failure was and the pause it got (0: no failure yet).
     uint64_t m_lastFailedAtMs = 0;
     uint64_t m_lastDelayMs = 0;
+
+    // The live profile as last told by OnProfileApplied (empty: not told yet).
+    std::wstring m_liveProfile;
 };
