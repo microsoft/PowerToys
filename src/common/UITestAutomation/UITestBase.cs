@@ -1,1000 +1,595 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.IO;
-using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using OpenQA.Selenium;
 
-namespace Microsoft.PowerToys.UITest
+namespace Microsoft.PowerToys.UITest;
+
+/// <summary>
+/// Base class for the next-generation PowerToys UI tests. Engine is winappcli — every UI call
+/// shells out to <c>winapp.exe</c>. No WinAppDriver, no Selenium, no third-party NuGet packages.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Drop-in shape replacement for the existing <c>Microsoft.PowerToys.UITest.UITestBase</c>:
+/// inherit, pass a <see cref="PowerToysModule"/>, and use <c>Session</c> / <c>Find&lt;T&gt;</c> in tests.
+/// </para>
+/// <para>
+/// Test Explorer integration is automatic — MSTest's <c>[TestClass]</c> / <c>[TestInitialize]</c> /
+/// <c>[TestCleanup]</c> plus the Microsoft.Testing.Platform runner (enabled repo-wide in
+/// <c>Directory.Build.props</c>) are everything Test Explorer and <c>dotnet test</c> need.
+/// </para>
+/// </remarks>
+[TestClass]
+public class UITestBase : IDisposable
 {
     /// <summary>
-    /// Base class that should be inherited by all Test Classes.
+    /// Lazy one-shot probe for <c>winapp.exe</c>. Runs the first time any UITest in the
+    /// process initializes — the cost is one extra <c>winapp --version</c> call per test run.
     /// </summary>
-    [TestClass]
-    public class UITestBase : IDisposable
+    private static readonly Lazy<bool> CliAvailable = new(WinappCli.IsAvailable);
+
+    // Class-scoped reuse (opt-in via ReuseScopeAcrossTests): the launcher that owns the shared scope
+    // and the test class it belongs to. UI tests never run in parallel, so one slot is enough; the
+    // inherited ClassCleanup stops it once the owning class finishes.
+    private static SessionHelper? keepAliveHelper;
+    private static Type? keepAliveOwner;
+    private static IDisposable? keepAliveSettingsSnapshot;
+
+    private readonly PowerToysModule scope;
+    private readonly WindowSize windowSize;
+    private readonly string[]? enableModules;
+    private readonly bool isInPipeline = EnvironmentConfig.IsInPipeline;
+
+    private SessionHelper? sessionHelper;
+    private ScreenRecording? screenRecording;
+    private IDisposable? firstRunSettingsSnapshot;
+    private string? recordingDirectory;
+    private bool artifactsCaptured;
+    private bool disposed;
+
+    public required TestContext TestContext { get; set; }
+
+    public Session Session { get; private set; } = null!;
+
+    /// <summary>
+    /// PowerToys processes killed before every test so each run starts from a clean desktop state
+    /// (mirrors the legacy harness's <c>CloseOtherApplications</c>). Override to extend the list with
+    /// a module's helper processes. Matched by exact name, so short names like "PowerToys" don't hit
+    /// unrelated processes.
+    /// </summary>
+    protected virtual IReadOnlyList<string> StaleProcessNames { get; } = new[]
     {
-        public required TestContext TestContext { get; set; }
+        "PowerToys",
+        "PowerToys.Settings",
+        "PowerToys.FancyZonesEditor",
+    };
 
-        public required Session Session { get; set; }
+    /// <summary>
+    /// When a derived class overrides this to <c>true</c>, the module is launched once for the whole
+    /// class and the <b>same window is reused across every test method</b> (no per-test relaunch or
+    /// desktop hygiene). The framework still captures failure media per test and stops the scope once
+    /// the class finishes. Default <c>false</c> — each test gets an isolated launch + teardown.
+    /// </summary>
+    protected virtual bool ReuseScopeAcrossTests => false;
 
-        /// <summary>
-        /// Gets a value indicating whether the tests are running in a CI/CD pipeline.
-        /// </summary>
-        public bool IsInPipeline { get; }
+    /// <summary>
+    /// Prepare test-owned state after stale processes have stopped and immediately before the scope
+    /// launches. Override when constructor-created fixtures can be overwritten during process cleanup.
+    /// </summary>
+    protected virtual void PrepareTestState()
+    {
+    }
 
-        public string? ScreenshotDirectory { get; set; }
+    /// <param name="scope">Module whose window the test drives.</param>
+    /// <param name="size">Optional fixed window size applied once the window appears.</param>
+    /// <param name="enableModules">
+    /// When non-null, exactly these modules are enabled (and every other listed module disabled) in
+    /// the global <c>settings.json</c> before the runner launches — a deterministic module baseline.
+    /// Leave null to launch against whatever state <c>settings.json</c> already holds.
+    /// </param>
+    protected UITestBase(
+        PowerToysModule scope = PowerToysModule.PowerToysSettings,
+        WindowSize size = WindowSize.UnSpecified,
+        string[]? enableModules = null)
+    {
+        this.scope = scope;
+        this.windowSize = size;
+        this.enableModules = enableModules;
+    }
 
-        public string? RecordingDirectory { get; set; }
-
-        public static MonitorInfoData.ParamsWrapper MonitorInfoData { get; set; } = new MonitorInfoData.ParamsWrapper() { Monitors = new List<MonitorInfoData.MonitorInfoDataWrapper>() };
-
-        private readonly PowerToysModule scope;
-        private readonly WindowSize size;
-        private readonly string[]? commandLineArgs;
-        private SessionHelper? sessionHelper;
-        private System.Threading.Timer? screenshotTimer;
-        private ScreenRecording? screenRecording;
-
-        public UITestBase(PowerToysModule scope = PowerToysModule.PowerToysSettings, WindowSize size = WindowSize.UnSpecified, string[]? commandLineArgs = null)
+    [TestInitialize]
+    public async Task TestInit()
+    {
+        if (!CliAvailable.Value)
         {
-            this.IsInPipeline = EnvironmentConfig.IsInPipeline;
-            Console.WriteLine($"Running tests on platform: {EnvironmentConfig.Platform}");
-            if (IsInPipeline)
-            {
-                NativeMethods.ChangeDisplayResolution(1920, 1080);
-                NativeMethods.GetMonitorInfo();
-
-                // Escape Popups before starting
-                System.Windows.Forms.SendKeys.SendWait("{ESC}");
-            }
-
-            this.scope = scope;
-            this.size = size;
-            this.commandLineArgs = commandLineArgs;
+            Assert.Fail(WinappCli.InstallHint);
         }
 
-        /// <summary>
-        /// Initializes the test.
-        /// </summary>
-        [TestInitialize]
-        public void TestInit()
+        try
         {
-            KeyboardHelper.SendKeys(Key.Win, Key.M);
-            CloseOtherApplications();
-            if (IsInPipeline)
+            // Reuse the already-open window from a previous test in this class when the class opted
+            // into a shared scope and it's still alive — skip the hygiene that would minimize/kill it.
+            var ownsSharedScope = ReuseScopeAcrossTests && keepAliveOwner == GetType();
+            var reuse = ownsSharedScope && SessionHelper.IsScopeHealthy(scope);
+
+            if (!reuse)
             {
-                string baseDirectory = this.TestContext.TestResultsDirectory ?? string.Empty;
-                ScreenshotDirectory = Path.Combine(baseDirectory, "UITestScreenshots_" + Guid.NewGuid().ToString());
-                Directory.CreateDirectory(ScreenshotDirectory);
-
-                RecordingDirectory = Path.Combine(baseDirectory, "UITestRecordings_" + Guid.NewGuid().ToString());
-                Directory.CreateDirectory(RecordingDirectory);
-
-                // Take screenshot every 1 second
-                screenshotTimer = new System.Threading.Timer(ScreenCapture.TimerCallback, ScreenshotDirectory, TimeSpan.Zero, TimeSpan.FromMilliseconds(1000));
-
-                // Start screen recording (requires FFmpeg)
-                try
+                // Pin the display to a known resolution so coordinate-sensitive tests are
+                // deterministic, and snapshot the monitor topology for post-mortem diagnostics.
+                if (isInPipeline)
                 {
-                    screenRecording = new ScreenRecording(RecordingDirectory);
-                    if (screenRecording.IsAvailable)
-                    {
-                        _ = screenRecording.StartRecordingAsync();
-                    }
-                    else
-                    {
-                        screenRecording = null;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"Failed to start screen recording: {ex.Message}");
-                    screenRecording = null;
+                    DisplayHelper.NormalizeResolution(1920, 1080);
+                    DisplayHelper.LogMonitors(TestContext);
                 }
 
-                // Escape Popups before starting
-                System.Windows.Forms.SendKeys.SendWait("{ESC}");
+                if (!ownsSharedScope)
+                {
+                    firstRunSettingsSnapshot = SettingsConfigHelper.PreserveFirstRunSettings();
+                }
+
+                PreTestHygiene();
+
+                // Seed a deterministic module on/off baseline before the runner reads settings.json.
+                if (enableModules is not null)
+                {
+                    SettingsConfigHelper.ConfigureGlobalModuleSettings(enableModules);
+                }
+
+                PrepareTestState();
             }
 
-            this.sessionHelper = new SessionHelper(scope, commandLineArgs).Init();
-            this.Session = new Session(this.sessionHelper.GetRoot(), this.sessionHelper.GetDriver(), scope, size);
-        }
-
-        /// <summary>
-        /// Cleanups the test.
-        /// </summary>
-        [TestCleanup]
-        public void TestCleanup()
-        {
-            if (IsInPipeline)
+            // Start the 1s screenshot timer + FFmpeg recording before the UI work so the artifacts
+            // cover the whole test.
+            if (isInPipeline)
             {
-                screenshotTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+                StartPipelineCapture();
+            }
 
-                // Stop screen recording
-                if (screenRecording != null)
-                {
-                    try
-                    {
-                        screenRecording.StopRecordingAsync().GetAwaiter().GetResult();
-                    }
-                    catch (Exception ex)
-                    {
-                        Console.WriteLine($"Failed to stop screen recording: {ex.Message}");
-                    }
-                }
+            sessionHelper = new SessionHelper(scope);
+            Session = sessionHelper.Init();  // launches when needed; reuses a running instance otherwise
 
-                if (TestContext.CurrentTestOutcome is UnitTestOutcome.Failed
-                    or UnitTestOutcome.Error
-                    or UnitTestOutcome.Unknown)
-                {
-                    Task.Delay(1000).Wait();
-                    AddScreenShotsToTestResultsDirectory();
-                    AddRecordingsToTestResultsDirectory();
-                    AddLogFilesToTestResultsDirectory();
-                }
-                else
-                {
-                    // Clean up recording if test passed
-                    CleanupRecordingDirectory();
-                }
+            ApplyWindowSize();
 
+            // Remember the launcher so the inherited ClassCleanup can stop the shared scope at the
+            // end of the class.
+            if (ReuseScopeAcrossTests && !reuse)
+            {
+                keepAliveHelper = sessionHelper;
+                keepAliveOwner = GetType();
+                if (!ownsSharedScope)
+                {
+                    keepAliveSettingsSnapshot = firstRunSettingsSnapshot;
+                    firstRunSettingsSnapshot = null;
+                }
+            }
+        }
+        catch
+        {
+            // MSTest does NOT run [TestCleanup] when [TestInitialize] throws, so capture the failure
+            // media here (e.g. the window never appeared) before propagating — otherwise an init
+            // failure would attach no diagnostics at all.
+            await CaptureFailureArtifactsAsync();
+            try
+            {
+                sessionHelper?.StopIfStarted();
+            }
+            catch
+            {
+            }
+
+            try
+            {
                 Dispose();
             }
-
-            this.Session.Cleanup();
-            this.sessionHelper!.Cleanup();
-        }
-
-        public void Dispose()
-        {
-            screenshotTimer?.Dispose();
-            screenRecording?.Dispose();
-            GC.SuppressFinalize(this);
-        }
-
-        /// <summary>
-        /// Finds an element by selector.
-        /// Shortcut for this.Session.Find<T>(by, timeoutMS)
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="by">The selector to find the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        protected T Find<T>(By by, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return this.Session.Find<T>(by, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Shortcut for this.Session.Find<Element>(name, timeoutMS)
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="name">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        protected T Find<T>(string name, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return this.Session.Find<T>(By.Name(name), timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Shortcut for this.Session.Find<Element>(by, timeoutMS)
-        /// </summary>
-        /// <param name="by">The selector to find the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        protected Element Find(By by, int timeoutMS = 5000, bool global = false)
-        {
-            return this.Session.Find(by, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Shortcut for this.Session.Find<Element>(name, timeoutMS)
-        /// </summary>
-        /// <param name="name">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        protected Element Find(string name, int timeoutMS = 5000, bool global = false)
-        {
-            return this.Session.Find(name, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Has only one Element or its derived class by selector.
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="by">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if only has one element; otherwise, false.</returns>
-        public bool HasOne<T>(By by, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return this.FindAll<T>(by, timeoutMS, global).Count == 1;
-        }
-
-        /// <summary>
-        /// Shortcut for this.Session.HasOne<Element>(by, timeoutMS)
-        /// </summary>
-        /// <param name="by">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if only has one element; otherwise, false.</returns>
-        public bool HasOne(By by, int timeoutMS = 5000, bool global = false)
-        {
-            return this.Session.HasOne<Element>(by, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Shortcut for this.Session.HasOne<T>(name, timeoutMS)
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="name">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if only has one element; otherwise, false.</returns>
-        public bool HasOne<T>(string name, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return this.Session.HasOne<T>(By.Name(name), timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Shortcut for this.Session.HasOne<Element>(name, timeoutMS)
-        /// </summary>
-        /// <param name="name">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if only has one element; otherwise, false.</returns>
-        public bool HasOne(string name, int timeoutMS = 5000, bool global = false)
-        {
-            return this.Session.HasOne<Element>(name, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Shortcut for this.Session.Has<T>(by, timeoutMS)
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="by">The selector to find the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if  has one or more element; otherwise, false.</returns>
-        public bool Has<T>(By by, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return this.Session.FindAll<T>(by, timeoutMS, global).Count >= 1;
-        }
-
-        /// <summary>
-        /// Shortcut for this.Session.Has<Element>(by, timeoutMS)
-        /// </summary>
-        /// <param name="by">The selector to find the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if  has one or more element; otherwise, false.</returns>
-        public bool Has(By by, int timeoutMS = 5000, bool global = false)
-        {
-            return this.Session.Has<Element>(by, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Shortcut for this.Session.Has<T>(By.Name(name), timeoutMS)
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="name">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if  has one or more element; otherwise, false.</returns>
-        public bool Has<T>(string name, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return this.Session.Has<T>(By.Name(name), timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Shortcut for this.Session.Has<Element>(name, timeoutMS)
-        /// </summary>
-        /// <param name="name">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if  has one or more element; otherwise, false.</returns>
-        public bool Has(string name, int timeoutMS = 5000, bool global = false)
-        {
-            return this.Session.Has<Element>(name, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Finds an element using partial name matching (contains).
-        /// Useful for finding windows with variable titles like "filename.txt - Notepad" or "filename - Notepad".
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="partialName">Part of the name to search for.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        protected T FindByPartialName<T>(string partialName, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return Session.Find<T>(By.XPath($"//*[contains(@Name, '{partialName}')]"), timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Finds an element using partial name matching (contains).
-        /// </summary>
-        /// <param name="partialName">Part of the name to search for.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        protected Element FindByPartialName(string partialName, int timeoutMS = 5000, bool global = false)
-        {
-            return FindByPartialName<Element>(partialName, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Base method for finding elements by selector and filtering by name pattern.
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="selector">The selector to find initial candidates.</param>
-        /// <param name="namePattern">Pattern to match against the Name attribute. Supports regex patterns.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <param name="errorMessage">Custom error message when no element is found.</param>
-        /// <returns>The found element.</returns>
-        private T FindByNamePattern<T>(By selector, string namePattern, int timeoutMS = 5000, bool global = false, string? errorMessage = null)
-            where T : Element, new()
-        {
-            var elements = Session.FindAll<T>(selector, timeoutMS, global);
-            var regex = new Regex(namePattern, RegexOptions.IgnoreCase);
-
-            foreach (var element in elements)
+            catch (Exception ex)
             {
-                var name = element.GetAttribute("Name");
-                if (!string.IsNullOrEmpty(name) && regex.IsMatch(name))
-                {
-                    return element;
-                }
+                TestContext.WriteLine($"Failed to restore PowerToys settings after test initialization failed: {ex.Message}");
             }
 
-            throw new NoSuchElementException(errorMessage ?? $"No element found matching pattern: {namePattern}");
+            throw;
         }
+    }
 
-        /// <summary>
-        /// Finds an element using regular expression pattern matching.
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="pattern">Regular expression pattern to match against the Name attribute.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        protected T FindByPattern<T>(string pattern, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
+    [TestCleanup]
+    public async Task TestCleanup()
+    {
+        try
         {
-            return FindByNamePattern<T>(By.XPath("//*[@Name]"), pattern, timeoutMS, global, $"No element found matching pattern: {pattern}");
-        }
+            var failed = TestContext.CurrentTestOutcome is
+                UnitTestOutcome.Failed or UnitTestOutcome.Error or UnitTestOutcome.Unknown;
 
-        /// <summary>
-        /// Finds an element using regular expression pattern matching.
-        /// </summary>
-        /// <param name="pattern">Regular expression pattern to match against the Name attribute.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        protected Element FindByPattern(string pattern, int timeoutMS = 5000, bool global = false)
-        {
-            return FindByPattern<Element>(pattern, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Finds an element by ClassName only.
-        /// Returns the first element found with the specified ClassName.
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="className">The ClassName to search for (e.g., "Notepad", "CabinetWClass").</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        protected T FindByClassName<T>(string className, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return Session.Find<T>(By.ClassName(className), timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Finds an element by ClassName only.
-        /// Returns the first element found with the specified ClassName.
-        /// </summary>
-        /// <param name="className">The ClassName to search for (e.g., "Notepad", "CabinetWClass").</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        protected Element FindByClassName(string className, int timeoutMS = 5000, bool global = false)
-        {
-            return FindByClassName<Element>(className, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Finds an element by ClassName and matches its Name attribute using regex pattern matching.
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="className">The ClassName to search for (e.g., "Notepad", "CabinetWClass").</param>
-        /// <param name="namePattern">Pattern to match against the Name attribute. Supports regex patterns.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        protected T FindByClassNameAndNamePattern<T>(string className, string namePattern, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return FindByNamePattern<T>(By.ClassName(className), namePattern, timeoutMS, global, $"No element with ClassName '{className}' found matching name pattern: {namePattern}");
-        }
-
-        /// <summary>
-        /// Finds an element by ClassName and matches its Name attribute using regex pattern matching.
-        /// </summary>
-        /// <param name="className">The ClassName to search for (e.g., "Notepad", "CabinetWClass").</param>
-        /// <param name="namePattern">Pattern to match against the Name attribute. Supports regex patterns.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        protected Element FindByClassNameAndNamePattern(string className, string namePattern, int timeoutMS = 5000, bool global = false)
-        {
-            return FindByClassNameAndNamePattern<Element>(className, namePattern, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Finds a Notepad window regardless of whether the file extension is shown in the title.
-        /// Handles both "filename.txt - Notepad" and "filename - Notepad" formats.
-        /// Uses ClassName to efficiently find Notepad windows first, then matches the filename.
-        /// </summary>
-        /// <param name="baseFileName">The base filename without extension (e.g., "test" for "test.txt").</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found Notepad window element.</returns>
-        protected Element FindNotepadWindow(string baseFileName, int timeoutMS = 5000, bool global = false)
-        {
-            string pattern = $@"^{Regex.Escape(baseFileName)}(\.\w+)?(\s*-\s*|\s+)Notepad$";
-            return FindByClassNameAndNamePattern("Notepad", pattern, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Finds an Explorer window regardless of the folder or file name display format.
-        /// Handles various Explorer window title formats like "FolderName", "FileName", "FolderName - File Explorer", etc.
-        /// Uses ClassName to efficiently find Explorer windows first, then matches the folder or file name.
-        /// </summary>
-        /// <param name="folderName">The folder or file name to search for (e.g., "Documents", "Desktop", "test.txt").</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found Explorer window element.</returns>
-        protected Element FindExplorerWindow(string folderName, int timeoutMS = 5000, bool global = false)
-        {
-            string pattern = $@"^{Regex.Escape(folderName)}(\s*-\s*(File\s+Explorer|Windows\s+Explorer))?$";
-            return FindByClassNameAndNamePattern("CabinetWClass", pattern, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Finds an Explorer window by partial folder path.
-        /// Useful when the full path might be displayed in the title.
-        /// </summary>
-        /// <param name="partialPath">Part of the folder path to search for.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found Explorer window element.</returns>
-        protected Element FindExplorerByPartialPath(string partialPath, int timeoutMS = 5000, bool global = false)
-        {
-            return FindByPartialName(partialPath, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Finds all elements by selector.
-        /// Shortcut for this.Session.FindAll<T>(by, timeoutMS)
-        /// </summary>
-        /// <typeparam name="T">The class of the elements, should be Element or its derived class.</typeparam>
-        /// <param name="by">The selector to find the elements.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>A read-only collection of the found elements.</returns>
-        protected ReadOnlyCollection<T> FindAll<T>(By by, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return this.Session.FindAll<T>(by, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Finds all elements by selector.
-        /// Shortcut for this.Session.FindAll<Element>(By.Name(name), timeoutMS)
-        /// </summary>
-        /// <typeparam name="T">The class of the elements, should be Element or its derived class.</typeparam>
-        /// <param name="name">The name of the elements.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>A read-only collection of the found elements.</returns>
-        protected ReadOnlyCollection<T> FindAll<T>(string name, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return this.Session.FindAll<T>(By.Name(name), timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Finds all elements by selector.
-        /// Shortcut for this.Session.FindAll<Element>(by, timeoutMS)
-        /// </summary>
-        /// <param name="by">The selector to find the elements.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>A read-only collection of the found elements.</returns>
-        protected ReadOnlyCollection<Element> FindAll(By by, int timeoutMS = 5000, bool global = false)
-        {
-            return this.Session.FindAll<Element>(by, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Finds all elements by selector.
-        /// Shortcut for this.Session.FindAll<Element>(By.Name(name), timeoutMS)
-        /// </summary>
-        /// <param name="name">The name of the elements.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>A read-only collection of the found elements.</returns>
-        protected ReadOnlyCollection<Element> FindAll(string name, int timeoutMS = 5000, bool global = false)
-        {
-            return this.Session.FindAll<Element>(By.Name(name), timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Scrolls the page
-        /// </summary>
-        /// <param name="scrollCount">The number of scroll attempts.</param>
-        /// <param name="direction">The direction to scroll.</param>
-        /// <param name="msPreAction">Pre-action delay in milliseconds.</param>
-        /// <param name="msPostAction">Post-action delay in milliseconds.</param>
-        public void Scroll(int scrollCount = 5, string direction = "Up", int msPreAction = 500, int msPostAction = 500)
-        {
-            MouseActionType mouseAction = direction == "Up" ? MouseActionType.ScrollUp : MouseActionType.ScrollDown;
-            for (int i = 0; i < scrollCount; i++)
+            if (failed)
             {
-                Session.PerformMouseAction(mouseAction, msPreAction, msPostAction); // Ensure settings are visible
+                await CaptureFailureArtifactsAsync();
+            }
+            else if (isInPipeline)
+            {
+                // Passing test: stop the capture and discard the (now uninteresting) recording.
+                await StopPipelineCaptureAsync();
+                CleanupRecordingDirectory();
+            }
+
+            // Tear the scope down only when each test owns its launch. With a class-shared scope the
+            // window must survive for the next test; the inherited ClassCleanup stops it at class end.
+            if (!ReuseScopeAcrossTests)
+            {
+                sessionHelper?.StopIfStarted();
             }
         }
-
-        /// <summary>
-        /// Captures the last screenshot when the test fails.
-        /// </summary>
-        protected void CaptureLastScreenshot()
+        finally
         {
-            // Implement your screenshot capture logic here
-            // For example, save a screenshot to a file and return the file path
-            string screenshotPath = Path.Combine(this.TestContext.TestResultsDirectory ?? string.Empty, "last_screenshot.png");
+            Dispose();
+        }
+    }
 
-            this.Session.Root.GetScreenshot().SaveAsFile(screenshotPath, ScreenshotImageFormat.Png);
-
-            // Save screenshot to screenshotPath & upload to test attachment
-            this.TestContext.AddResultFile(screenshotPath);
+    /// <summary>
+    /// Stop a class-shared scope (see <see cref="ReuseScopeAcrossTests"/>) once the owning class's
+    /// tests finish. Runs after every derived class via inheritance; a no-op for classes that never
+    /// kept a scope alive.
+    /// </summary>
+    [ClassCleanup(InheritanceBehavior.BeforeEachDerivedClass, ClassCleanupBehavior.EndOfClass)]
+    public static void StopSharedScope()
+    {
+        var failures = new List<Exception>();
+        try
+        {
+            keepAliveHelper?.StopIfStarted();
+        }
+        catch (Exception ex)
+        {
+            failures.Add(ex);
+        }
+        finally
+        {
+            keepAliveHelper = null;
+            keepAliveOwner = null;
         }
 
-        /// <summary>
-        /// Retrieves the color of the pixel at the specified screen coordinates.
-        /// </summary>
-        /// <param name="x">The X coordinate on the screen.</param>
-        /// <param name="y">The Y coordinate on the screen.</param>
-        /// <returns>The color of the pixel at the specified coordinates.</returns>
-        public Color GetPixelColor(int x, int y)
+        try
         {
-            return WindowHelper.GetPixelColor(x, y);
+            var snapshot = keepAliveSettingsSnapshot;
+            keepAliveSettingsSnapshot = null;
+            snapshot?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            failures.Add(ex);
         }
 
-        /// <summary>
-        /// Retrieves the color of the pixel at the specified screen coordinates as a string.
-        /// </summary>
-        /// <param name="x">The X coordinate on the screen.</param>
-        /// <param name="y">The Y coordinate on the screen.</param>
-        /// <returns>The color of the pixel at the specified coordinates.</returns>
-        public string GetPixelColorString(int x, int y)
+        if (failures.Count > 0)
         {
-            return WindowHelper.GetPixelColorString(x, y);
+            throw new AggregateException("Shared UI-test scope cleanup failed.", failures);
+        }
+    }
+
+    /// <summary>
+    /// Collect every diagnostic for a failed test and attach it: a window-independent desktop
+    /// screenshot always, plus (in pipeline mode) the 1s screenshot trail, the screen recording, and
+    /// the PowerToys log files. Idempotent and fully tolerant — runs from both the <see cref="TestInit"/>
+    /// failure path (where <c>[TestCleanup]</c> won't fire) and <see cref="TestCleanup"/>.
+    /// </summary>
+    protected async Task CaptureFailureArtifactsAsync()
+    {
+        if (artifactsCaptured)
+        {
+            return;
         }
 
-        /// <summary>
-        /// Gets the size of the display.
-        /// </summary>
-        /// <returns>
-        /// A tuple containing the width and height of the display.
-        /// </returns
-        public Tuple<int, int> GetDisplaySize()
-        {
-            return WindowHelper.GetDisplaySize();
-        }
+        artifactsCaptured = true;
 
-        /// <summary>
-        /// Sends a combination of keys.
-        /// </summary>
-        /// <param name="keys">The keys to send.</param>
-        public void SendKeys(params Key[] keys)
+        try
         {
-            this.Session.SendKeys(keys);
-        }
-
-        /// <summary>
-        /// Sends a sequence of keys.
-        /// </summary>
-        /// <param name="keys">An array of keys to send.</param>
-        public void SendKeySequence(params Key[] keys)
-        {
-            this.Session.SendKeySequence(keys);
-        }
-
-        /// <summary>
-        /// Gets the current position of the mouse cursor as a tuple.
-        /// </summary>
-        /// <returns>A tuple containing the X and Y coordinates of the cursor.</returns>
-        public Tuple<int, int> GetMousePosition()
-        {
-            return this.Session.GetMousePosition();
-        }
-
-        /// <summary>
-        /// Gets the screen center coordinates.
-        /// </summary>
-        /// <returns>(x, y)</returns>
-        public (int CenterX, int CenterY) GetScreenCenter()
-        {
-            return WindowHelper.GetScreenCenter();
-        }
-
-        public bool IsWindowOpen(string windowName)
-        {
-            return WindowHelper.IsWindowOpen(windowName);
-        }
-
-        /// <summary>
-        /// Moves the mouse cursor to the specified screen coordinates.
-        /// </summary>
-        /// <param name="x">The new x-coordinate of the cursor.</param>
-        /// <param name="y">The new y-coordinate of the cursor.</param
-        public void MoveMouseTo(int x, int y)
-        {
-            this.Session.MoveMouseTo(x, y);
-        }
-
-        protected void AddScreenShotsToTestResultsDirectory()
-        {
-            if (ScreenshotDirectory != null)
+            var screenshotPath = Path.Combine(
+                TestContext.TestResultsDirectory ?? Path.GetTempPath(),
+                $"failure-{Guid.NewGuid():N}.png");
+            if (ScreenCapture.TryCaptureDesktop(screenshotPath))
             {
-                foreach (string file in Directory.GetFiles(ScreenshotDirectory))
-                {
-                    this.TestContext.AddResultFile(file);
-                }
+                TestContext.AddResultFile(screenshotPath);
             }
         }
-
-        /// <summary>
-        /// Adds screen recordings to test results directory when test fails.
-        /// </summary>
-        protected void AddRecordingsToTestResultsDirectory()
+        catch
         {
-            if (RecordingDirectory != null && Directory.Exists(RecordingDirectory))
-            {
-                // Add video files (MP4)
-                var videoFiles = Directory.GetFiles(RecordingDirectory, "*.mp4");
-                foreach (string file in videoFiles)
-                {
-                    this.TestContext.AddResultFile(file);
-                    var fileInfo = new FileInfo(file);
-                    Console.WriteLine($"Added video recording: {Path.GetFileName(file)} ({fileInfo.Length / 1024 / 1024:F1} MB)");
-                }
-
-                if (videoFiles.Length == 0)
-                {
-                    Console.WriteLine("No video recording available (FFmpeg not found). Screenshots are still captured.");
-                }
-            }
         }
 
-        /// <summary>
-        /// Cleans up recording directory when test passes.
-        /// </summary>
-        private void CleanupRecordingDirectory()
-        {
-            if (RecordingDirectory != null && Directory.Exists(RecordingDirectory))
-            {
-                try
-                {
-                    Directory.Delete(RecordingDirectory, true);
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"Failed to cleanup recording directory: {ex.Message}");
-                }
-            }
-        }
-
-        /// <summary>
-        /// Copies PowerToys log files to test results directory when test fails.
-        /// Renames files to include the directory structure after \PowerToys.
-        /// </summary>
-        protected void AddLogFilesToTestResultsDirectory()
+        if (isInPipeline)
         {
             try
             {
-                var localAppDataLow = Path.Combine(
-                    Environment.GetEnvironmentVariable("USERPROFILE") ?? string.Empty,
-                    "AppData",
-                    "LocalLow",
-                    "Microsoft",
-                    "PowerToys");
+                await StopPipelineCaptureAsync();
+            }
+            catch
+            {
+            }
+        }
 
-                if (Directory.Exists(localAppDataLow))
+        if (isInPipeline)
+        {
+            try
+            {
+                AddRecordingsToTestResults();
+                AddLogFilesToTestResults();
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    /// <summary>
+    /// Preserve and capture a failed test's terminal UI before derived cleanup closes its windows.
+    /// Call this at the beginning of a derived <c>[TestCleanup]</c>; passing tests return immediately.
+    /// </summary>
+    /// <param name="failureStateTail">
+    /// Optional time to keep the failed UI visible in the recording before finalizing artifacts.
+    /// </param>
+    protected async Task CaptureFailureArtifactsBeforeCleanupAsync(TimeSpan failureStateTail = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(failureStateTail, TimeSpan.Zero);
+
+        var failed = TestContext.CurrentTestOutcome is
+            UnitTestOutcome.Failed or UnitTestOutcome.Error or UnitTestOutcome.Unknown;
+        if (!failed)
+        {
+            return;
+        }
+
+        if (failureStateTail > TimeSpan.Zero)
+        {
+            await Task.Delay(failureStateTail);
+        }
+
+        await CaptureFailureArtifactsAsync();
+    }
+
+    /// <summary>
+    /// Bring the desktop to a known state before launching: minimize every window, dismiss any
+    /// lingering popup with <c>Esc</c>, kill the stale PowerToys processes in
+    /// <see cref="StaleProcessNames"/>, and suppress the first-run Welcome/What's-new windows.
+    /// Best-effort — never blocks a test from starting.
+    /// </summary>
+    private void PreTestHygiene()
+    {
+        try
+        {
+            // Minimize all windows so the test starts from a known desktop state.
+            KeyboardHelper.SendKeys(Key.LWin, Key.M);
+
+            // Dismiss any lingering popup / flyout.
+            KeyboardHelper.SendKeys(Key.Esc);
+
+            // Kill stale PowerToys processes so each test launches fresh.
+            foreach (var processName in StaleProcessNames)
+            {
+                WindowControl.TryKillProcessByName(processName);
+            }
+
+            // Stop the runner popping the centered "Welcome to PowerToys" / "What's new" window on a
+            // fresh profile (e.g. CI) — it steals centre-screen mouse gestures from module overlays.
+            SettingsConfigHelper.SuppressFirstRunExperience();
+        }
+        catch
+        {
+            // Hygiene is opportunistic; a failure here must not fail the test.
+        }
+    }
+
+    /// <summary>Apply the constructor's <see cref="WindowSize"/> to the resolved window, if any.</summary>
+    private void ApplyWindowSize()
+    {
+        if (Session is null || Session.WindowHandle == 0)
+        {
+            return;
+        }
+
+        var hwnd = new IntPtr(Session.WindowHandle);
+        if (windowSize == WindowSize.UnSpecified)
+        {
+            // No explicit size requested: maximize so the whole window is on-screen and every control is
+            // reachable. PowerToys restores a module's last window rect, which on a CI agent is often small
+            // or pushed off the side of the screen; for Settings that collapses the NavigationView pane and
+            // breaks nav-item lookups (e.g. SystemToolsNavItem). Maximizing is the deterministic default.
+            WindowHelper.MaximizeWindow(hwnd);
+        }
+        else
+        {
+            WindowHelper.SetWindowSize(hwnd, windowSize);
+        }
+
+        Thread.Sleep(200);
+    }
+
+    /// <summary>
+    /// Force a clean restart of the scope (kill + relaunch + rebind to the fresh window), re-seeding
+    /// the module baseline first. Equivalent to the legacy <c>RestartScopeExe</c>; assigns and returns
+    /// the new <see cref="Session"/>.
+    /// </summary>
+    /// <param name="enableModules">
+    /// Modules to enable before relaunch. When null, the baseline passed to the constructor (if any)
+    /// is re-applied so the restart stays deterministic.
+    /// </param>
+    public Session RestartScope(string[]? enableModules = null)
+    {
+        var modules = enableModules ?? this.enableModules;
+        if (modules is not null)
+        {
+            SettingsConfigHelper.ConfigureGlobalModuleSettings(modules);
+        }
+
+        Session = sessionHelper!.Restart();
+        ApplyWindowSize();
+        return Session;
+    }
+
+    // ----- Pipeline diagnostics (CI only) ---------------------------------------------------
+
+    /// <summary>Start the screen recording. Best-effort.</summary>
+    private void StartPipelineCapture()
+    {
+        try
+        {
+            var baseDirectory = TestContext.TestResultsDirectory ?? Path.GetTempPath();
+
+            recordingDirectory = Path.Combine(baseDirectory, "UITestRecordings_" + Guid.NewGuid());
+            Directory.CreateDirectory(recordingDirectory);
+            try
+            {
+                screenRecording = new ScreenRecording(recordingDirectory);
+
+                // Say why there is no video: an empty recordings folder otherwise looks like a lost
+                // artifact, and the usual cause (no Visual C++ redistributable on a clean image) is
+                // invisible from the test output.
+                var unavailable = ScreenRecording.UnavailableReason;
+                if (unavailable is null)
                 {
-                    CopyLogFilesFromDirectory(localAppDataLow, string.Empty);
+                    _ = screenRecording.StartRecordingAsync();
                 }
-
-                var localAppData = Path.Combine(
-                    Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? string.Empty,
-                    "Microsoft",
-                    "PowerToys");
-
-                if (Directory.Exists(localAppData))
+                else
                 {
-                    CopyLogFilesFromDirectory(localAppData, string.Empty);
+                    TestContext.WriteLine(
+                        $"Screen recording disabled - the native encoder could not load ({unavailable}). " +
+                        "Install the Visual C++ redistributable on this machine to capture video.");
+                    screenRecording = null;
                 }
             }
             catch (Exception ex)
             {
-                // Don't fail the test if log file copying fails
-                Console.WriteLine($"Failed to copy log files: {ex.Message}");
+                TestContext.WriteLine($"Screen recording could not start: {ex.Message}");
+                screenRecording = null;
             }
         }
-
-        /// <summary>
-        /// Recursively copies log files from a directory and renames them with directory structure.
-        /// </summary>
-        /// <param name="sourceDir">Source directory to copy from</param>
-        /// <param name="relativePath">Relative path from PowerToys folder</param>
-        private void CopyLogFilesFromDirectory(string sourceDir, string relativePath)
+        catch
         {
-            if (!Directory.Exists(sourceDir))
+            // Capture setup is best-effort; never block the test on it.
+        }
+    }
+
+    /// <summary>Finalize the recording. Best-effort.</summary>
+    private async Task StopPipelineCaptureAsync()
+    {
+        if (screenRecording is not null)
+        {
+            try
             {
-                return;
+                await screenRecording.StopRecordingAsync();
             }
-
-            // Process log files in current directory
-            var logFiles = Directory.GetFiles(sourceDir, "*.log");
-            foreach (var logFile in logFiles)
+            catch
             {
-                try
-                {
-                    var fileName = Path.GetFileName(logFile);
-                    var fileNameWithoutExt = Path.GetFileNameWithoutExtension(fileName);
-                    var extension = Path.GetExtension(fileName);
-
-                    // Create new filename with directory structure
-                    var directoryPart = string.IsNullOrEmpty(relativePath) ? string.Empty : relativePath.Replace("\\", "-") + "-";
-                    var newFileName = $"{directoryPart}{fileNameWithoutExt}{extension}";
-
-                    // Copy file to test results directory with new name
-                    var testResultsDir = TestContext.TestResultsDirectory ?? Path.GetTempPath();
-                    var destinationPath = Path.Combine(testResultsDir, newFileName);
-
-                    File.Copy(logFile, destinationPath, true);
-                    TestContext.AddResultFile(destinationPath);
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"Failed to copy log file {logFile}: {ex.Message}");
-                }
-            }
-
-            // Recursively process subdirectories
-            var subdirectories = Directory.GetDirectories(sourceDir);
-            foreach (var subdir in subdirectories)
-            {
-                var dirName = Path.GetFileName(subdir);
-                var newRelativePath = string.IsNullOrEmpty(relativePath) ? dirName : Path.Combine(relativePath, dirName);
-                CopyLogFilesFromDirectory(subdir, newRelativePath);
             }
         }
+    }
 
-        /// <summary>
-        /// Restart scope exe.
-        /// </summary>
-        public Session RestartScopeExe(string? enableModules = null)
+    private void AddRecordingsToTestResults()
+    {
+        if (recordingDirectory is not null && Directory.Exists(recordingDirectory))
         {
-            this.sessionHelper!.RestartScopeExe(enableModules);
-            this.Session = new Session(this.sessionHelper.GetRoot(), this.sessionHelper.GetDriver(), this.scope, this.size);
-            return Session;
+            foreach (var file in Directory.GetFiles(recordingDirectory, "*.mp4"))
+            {
+                TestContext.AddResultFile(file);
+            }
         }
+    }
 
-        /// <summary>
-        /// Restart scope exe.
-        /// </summary>
-        public void ExitScopeExe()
+    private void CleanupRecordingDirectory()
+    {
+        if (recordingDirectory is not null && Directory.Exists(recordingDirectory))
         {
-            this.sessionHelper!.ExitScopeExe();
+            try
+            {
+                Directory.Delete(recordingDirectory, true);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    /// <summary>
+    /// Copy PowerToys <c>*.log</c> files (from both <c>%LocalAppData%</c> and <c>%LocalAppDataLow%</c>)
+    /// into the test results so a failed CI run carries the module logs.
+    /// </summary>
+    private void AddLogFilesToTestResults()
+    {
+        try
+        {
+            var localLow = Path.Combine(
+                Environment.GetEnvironmentVariable("USERPROFILE") ?? string.Empty,
+                "AppData",
+                "LocalLow",
+                "Microsoft",
+                "PowerToys");
+            CopyLogFiles(localLow);
+
+            var localAppData = Path.Combine(
+                Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? string.Empty,
+                "Microsoft",
+                "PowerToys");
+            CopyLogFiles(localAppData);
+        }
+        catch
+        {
+            // Log collection is diagnostic-only.
+        }
+    }
+
+    private void CopyLogFiles(string sourceDir, string relativePath = "")
+    {
+        if (!Directory.Exists(sourceDir))
+        {
             return;
         }
 
-        private void CloseOtherApplications()
+        foreach (var logFile in Directory.GetFiles(sourceDir, "*.log"))
         {
-            // Close other applications
-            var processNamesToClose = new List<string>
+            try
             {
-                "PowerToys",
-                "PowerToys.Settings",
-                "PowerToys.FancyZonesEditor",
-            };
-            foreach (var processName in processNamesToClose)
+                var fileName = Path.GetFileName(logFile);
+                var prefix = string.IsNullOrEmpty(relativePath) ? string.Empty : relativePath.Replace("\\", "-") + "-";
+                var destination = Path.Combine(
+                    TestContext.TestResultsDirectory ?? Path.GetTempPath(), $"{prefix}{fileName}");
+                File.Copy(logFile, destination, true);
+                TestContext.AddResultFile(destination);
+            }
+            catch
             {
-                foreach (var process in Process.GetProcessesByName(processName))
-                {
-                    process.Kill();
-                    process.WaitForExit();
-                }
             }
         }
 
-        public class NativeMethods
+        foreach (var subdir in Directory.GetDirectories(sourceDir))
         {
-            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
-            public struct DISPLAY_DEVICE
-            {
-                public int cb;
-                [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-                public string DeviceName;
-                [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-                public string DeviceString;
-                public int StateFlags;
-                [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-                public string DeviceID;
-                [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-                public string DeviceKey;
-            }
+            var dirName = Path.GetFileName(subdir);
+            var newRelative = string.IsNullOrEmpty(relativePath) ? dirName : Path.Combine(relativePath, dirName);
+            CopyLogFiles(subdir, newRelative);
+        }
+    }
 
-            [DllImport("user32.dll")]
-            private static extern int EnumDisplaySettings(IntPtr deviceName, int modeNum, ref DEVMODE devMode);
+    /// <summary>Find an element on the session's window. Shortcut for <c>Session.Find&lt;T&gt;</c>.</summary>
+    protected T Find<T>(By by, int timeoutMS = 5000)
+        where T : Element, new() => Session.Find<T>(by, timeoutMS);
 
-            [DllImport("user32.dll")]
-            private static extern int EnumDisplaySettings(string deviceName, int modeNum, ref DEVMODE devMode);
+    /// <summary>Find an element by Name. Shortcut for <c>Session.Find&lt;T&gt;(By.Name(name))</c>.</summary>
+    protected T Find<T>(string name, int timeoutMS = 5000)
+        where T : Element, new() => Session.Find<T>(By.Name(name), timeoutMS);
 
-            [DllImport("user32.dll", CharSet = CharSet.Ansi)]
-            private static extern bool EnumDisplayDevices(IntPtr lpDevice, int iDevNum, ref DISPLAY_DEVICE lpDisplayDevice, int dwFlags);
+    public void Dispose()
+    {
+        if (disposed)
+        {
+            return;
+        }
 
-            [DllImport("user32.dll")]
-            private static extern int ChangeDisplaySettings(ref DEVMODE devMode, int flags);
-
-            [DllImport("user32.dll", CharSet = CharSet.Ansi)]
-            private static extern int ChangeDisplaySettingsEx(IntPtr lpszDeviceName, ref DEVMODE lpDevMode, IntPtr hwnd, uint dwflags, IntPtr lParam);
-
-            private const int DM_PELSWIDTH = 0x80000;
-            private const int DM_PELSHEIGHT = 0x100000;
-
-            public const int ENUM_CURRENT_SETTINGS = -1;
-            public const int CDS_TEST = 0x00000002;
-            public const int CDS_UPDATEREGISTRY = 0x01;
-            public const int DISP_CHANGE_SUCCESSFUL = 0;
-            public const int DISP_CHANGE_RESTART = 1;
-            public const int DISP_CHANGE_FAILED = -1;
-
-            [StructLayout(LayoutKind.Sequential)]
-            public struct DEVMODE
-            {
-                [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-                public string DmDeviceName;
-                public short DmSpecVersion;
-                public short DmDriverVersion;
-                public short DmSize;
-                public short DmDriverExtra;
-                public int DmFields;
-                public int DmPositionX;
-                public int DmPositionY;
-                public int DmDisplayOrientation;
-                public int DmDisplayFixedOutput;
-                public short DmColor;
-                public short DmDuplex;
-                public short DmYResolution;
-                public short DmTTOption;
-                public short DmCollate;
-                [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-                public string DmFormName;
-                public short DmLogPixels;
-                public int DmBitsPerPel;
-                public int DmPelsWidth;
-                public int DmPelsHeight;
-                public int DmDisplayFlags;
-                public int DmDisplayFrequency;
-                public int DmICMMethod;
-                public int DmICMIntent;
-                public int DmMediaType;
-                public int DmDitherType;
-                public int DmReserved1;
-                public int DmReserved2;
-                public int DmPanningWidth;
-                public int DmPanningHeight;
-            }
-
-            public static void GetMonitorInfo()
-            {
-                int deviceIndex = 0;
-                DISPLAY_DEVICE d = default(DISPLAY_DEVICE);
-                d.cb = Marshal.SizeOf(d);
-
-                Console.WriteLine("monitor list :");
-                while (EnumDisplayDevices(IntPtr.Zero, deviceIndex, ref d, 0))
-                {
-                    Console.WriteLine($"monitor {deviceIndex + 1}:");
-                    Console.WriteLine($"  name: {d.DeviceName}");
-                    Console.WriteLine($"  string: {d.DeviceString}");
-                    Console.WriteLine($"  ID: {d.DeviceID}");
-                    Console.WriteLine($"  key: {d.DeviceKey}");
-                    Console.WriteLine();
-
-                    DEVMODE dm = default(DEVMODE);
-                    dm.DmSize = (short)Marshal.SizeOf<DEVMODE>();
-                    int modeNum = 0;
-                    while (EnumDisplaySettings(d.DeviceName, modeNum, ref dm) > 0)
-                    {
-                        MonitorInfoData.Monitors.Add(new MonitorInfoData.MonitorInfoDataWrapper()
-                        {
-                            DeviceName = d.DeviceName,
-                            DeviceString = d.DeviceString,
-                            DeviceID = d.DeviceID,
-                            DeviceKey = d.DeviceKey,
-                            PelsWidth = dm.DmPelsWidth,
-                            PelsHeight = dm.DmPelsHeight,
-                            DisplayFrequency = dm.DmDisplayFrequency,
-                        });
-                        Console.WriteLine($"  mode {modeNum}: {dm.DmPelsWidth}x{dm.DmPelsHeight} @ {dm.DmDisplayFrequency}Hz");
-                        modeNum++;
-                    }
-
-                    deviceIndex++;
-                    d.cb = Marshal.SizeOf(d); // Reset the size for the next device
-                }
-            }
-
-            public static void ChangeDisplayResolution(int PelsWidth, int PelsHeight)
-            {
-                Screen screen = Screen.PrimaryScreen!;
-                if (screen.Bounds.Width == PelsWidth && screen.Bounds.Height == PelsHeight)
-                {
-                    return;
-                }
-
-                DEVMODE devMode = default(DEVMODE);
-                devMode.DmDeviceName = new string(new char[32]);
-                devMode.DmFormName = new string(new char[32]);
-                devMode.DmSize = (short)Marshal.SizeOf<DEVMODE>();
-
-                int modeNum = 0;
-                while (EnumDisplaySettings(IntPtr.Zero, modeNum, ref devMode) > 0)
-                {
-                    Console.WriteLine($"Mode {modeNum}: {devMode.DmPelsWidth}x{devMode.DmPelsHeight} @ {devMode.DmDisplayFrequency}Hz");
-                    modeNum++;
-                }
-
-                devMode.DmPelsWidth = PelsWidth;
-                devMode.DmPelsHeight = PelsHeight;
-
-                int result = NativeMethods.ChangeDisplaySettings(ref devMode, NativeMethods.CDS_TEST);
-
-                if (result == DISP_CHANGE_SUCCESSFUL)
-                {
-                    result = ChangeDisplaySettings(ref devMode, CDS_UPDATEREGISTRY);
-                    if (result == DISP_CHANGE_SUCCESSFUL)
-                    {
-                        Console.WriteLine($"Changing display resolution to {devMode.DmPelsWidth}x{devMode.DmPelsHeight}");
-                    }
-                    else
-                    {
-                        Console.WriteLine($"Failed to change display resolution. Error code: {result}");
-                    }
-                }
-                else if (result == DISP_CHANGE_RESTART)
-                {
-                    Console.WriteLine($"Changing display resolution to {devMode.DmPelsWidth}x{devMode.DmPelsHeight} requires a restart");
-                }
-                else
-                {
-                    Console.WriteLine($"Failed to change display resolution. Error code: {result}");
-                }
-            }
-
-            // Windows API for moving windows
-            [DllImport("user32.dll")]
-            private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
-
-            private const uint SWPNOSIZE = 0x0001;
-            private const uint SWPNOZORDER = 0x0004;
-
-            public static void MoveWindow(Element window, int x, int y)
-            {
-                var windowHandle = IntPtr.Parse(window.GetAttribute("NativeWindowHandle") ?? "0", System.Globalization.CultureInfo.InvariantCulture);
-                if (windowHandle != IntPtr.Zero)
-                {
-                    SetWindowPos(windowHandle, IntPtr.Zero, x, y, 0, 0, SWPNOSIZE | SWPNOZORDER);
-                    Task.Delay(500).Wait();
-                }
-            }
+        disposed = true;
+        try
+        {
+            var snapshot = firstRunSettingsSnapshot;
+            firstRunSettingsSnapshot = null;
+            snapshot?.Dispose();
+        }
+        finally
+        {
+            screenRecording?.Dispose();
+            GC.SuppressFinalize(this);
         }
     }
 }
