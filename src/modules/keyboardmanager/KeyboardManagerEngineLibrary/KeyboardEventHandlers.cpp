@@ -40,6 +40,36 @@ namespace
     // Set by HandleShortcutRemapEvent.
     bool isAltRightKeyInvoked = false;
 
+    // Appends a key event for a key as the hook reported it, keeping its numpad origin. The virtual key
+    // the handlers get is numpad-origin encoded (see EncodeKeyNumpadOrigin in KeyboardManager.cpp): the
+    // marker rides in bit 31, so a bare `static_cast<WORD>` drops it, and Helpers::SetKeyEvent then sets
+    // the extended-key flag by the virtual key alone. That sends e.g. the keypad End (NumLock off) as
+    // its extended twin, the End of the navigation block, which is another key: for the system, and
+    // for the press pairing of the key-sequence remap, which knows a key by its scan code and extended
+    // flag. Clear the marker to recover the real VK, then force the injected event's extended flag to
+    // match the physical origin.
+    void AppendKeyEventKeepingNumpadOrigin(std::vector<INPUT>& keyEventList, const DWORD encodedKey, const DWORD flags, const ULONG_PTR extraInfo)
+    {
+        const DWORD plainKey = Helpers::ClearKeyNumpadOrigin(encodedKey);
+        Helpers::SetKeyEvent(keyEventList, INPUT_KEYBOARD, static_cast<WORD>(plainKey), flags, extraInfo);
+
+        if (Helpers::IsNumpadOriginated(encodedKey))
+        {
+            // Numpad origin: override SetKeyEvent's VK-based extended default. This is the inverse of
+            // EncodeKeyNumpadOrigin -- for the navigation keys a numpad origin means NOT extended, while
+            // for VK_RETURN / VK_DIVIDE it means extended.
+            INPUT& injected = keyEventList.back();
+            if (plainKey == VK_RETURN || plainKey == VK_DIVIDE)
+            {
+                injected.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+            }
+            else
+            {
+                injected.ki.dwFlags &= ~KEYEVENTF_EXTENDEDKEY;
+            }
+        }
+    }
+
     // The part of "Case 5" of HandleShortcutRemapEvent that does not depend on which key was pressed:
     // while a shortcut remap is invoked (the system sees the target, the original shortcut is held),
     // a key that is not part of the original shortcut goes down. Appends the key events that put the
@@ -581,31 +611,12 @@ namespace KeyboardEventHandlers
 
     // Append a key event for an alone key's ORIGINAL (source) key while preserving its numpad origin.
     // Alone keys are tracked by the value of `data->lParam->vkCode`, which is stored numpad-origin
-    // encoded (see EncodeKeyNumpadOrigin in KeyboardManager.cpp): the marker rides in bit 31, so a bare
-    // `static_cast<WORD>` would drop it and re-inject e.g. a NumLock-off numpad navigation key as its
-    // extended (arrow-cluster) twin. Clear the marker to recover the real VK, then force the injected
-    // event's extended flag to match the physical origin.
+    // encoded, so the event is built by AppendKeyEventKeepingNumpadOrigin: a NumLock-off numpad
+    // navigation key must not be re-injected as its extended (arrow-cluster) twin.
     void AppendAloneSourceKeyEvent(std::vector<INPUT>& keyEventList, DWORD encodedKey, bool keyUp) noexcept
     {
-        const DWORD plainKey = Helpers::ClearKeyNumpadOrigin(encodedKey);
         const DWORD flags = keyUp ? KEYEVENTF_KEYUP : 0;
-        Helpers::SetKeyEvent(keyEventList, INPUT_KEYBOARD, static_cast<WORD>(plainKey), flags, KeyboardManagerConstants::KEYBOARDMANAGER_SINGLEKEY_FLAG);
-
-        if (Helpers::IsNumpadOriginated(encodedKey))
-        {
-            // Numpad origin: override SetKeyEvent's VK-based extended default. This is the inverse of
-            // EncodeKeyNumpadOrigin -- for the navigation keys a numpad origin means NOT extended, while
-            // for VK_RETURN / VK_DIVIDE it means extended.
-            INPUT& injected = keyEventList.back();
-            if (plainKey == VK_RETURN || plainKey == VK_DIVIDE)
-            {
-                injected.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
-            }
-            else
-            {
-                injected.ki.dwFlags &= ~KEYEVENTF_EXTENDEDKEY;
-            }
-        }
+        AppendKeyEventKeepingNumpadOrigin(keyEventList, encodedKey, flags, KeyboardManagerConstants::KEYBOARDMANAGER_SINGLEKEY_FLAG);
     }
 
     // See header. Injects the original key-down for each pending alone key (except `exceptKey`) and
@@ -1896,8 +1907,10 @@ namespace KeyboardEventHandlers
                                 // Release the new shortcut and set the original shortcut again
                                 AppendRevertOfInvokedShortcut(ii, it->first, it->second, keyEventList);
 
-                                // Send current key pressed without shortcut flag so that it can be reprocessed in case the physical keys pressed are a different remapped shortcut
-                                Helpers::SetKeyEvent(keyEventList, INPUT_KEYBOARD, static_cast<WORD>(data->lParam->vkCode), 0, 0);
+                                // Send current key pressed without shortcut flag so that it can be reprocessed in case the physical keys pressed are a different remapped shortcut.
+                                // It is sent as the same key (numpad origin kept): the event comes back through the hook as a key-down of the press on record, like an auto-repeat.
+                                // Sent as its twin of the navigation block, a keypad key was taken for a new press of that other key and started its key sequence.
+                                AppendKeyEventKeepingNumpadOrigin(keyEventList, data->lParam->vkCode, 0, 0);
 
                                 // Do not send a dummy key as we want the current key press to behave as normal i.e. it can do press+release functionality if required. Required to allow a shortcut to Win key remap invoked directly after shortcut to shortcut is released to open start menu
                             }
@@ -1939,8 +1952,8 @@ namespace KeyboardEventHandlers
                             std::vector<INPUT> keyEventList;
                             if (AppendRevertOfInvokedShortcut(ii, it->first, it->second, keyEventList))
                             {
-                                // Send current key pressed without shortcut flag so that it can be reprocessed in case the physical keys pressed are a different remapped shortcut
-                                Helpers::SetKeyEvent(keyEventList, INPUT_KEYBOARD, static_cast<WORD>(data->lParam->vkCode), 0, 0);
+                                // Send current key pressed without shortcut flag so that it can be reprocessed in case the physical keys pressed are a different remapped shortcut (as the same key, numpad origin kept: see the shortcut to shortcut branch above)
+                                AppendKeyEventKeepingNumpadOrigin(keyEventList, data->lParam->vkCode, 0, 0);
 
                                 // Do not send a dummy key as we want the current key press to behave as normal i.e. it can do press+release functionality if required. Required to allow a shortcut to Win key remap invoked directly after another shortcut to key remap is released to open start menu
 

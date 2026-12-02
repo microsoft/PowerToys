@@ -1931,6 +1931,49 @@ namespace RemappingLogicTests
             Assert::AreEqual((size_t)1, Delivered(VK_NUMPAD1, true));
         }
 
+        // Left Ctrl+X -> Left Shift+Y is invoked and held, Num Lock is off, and keypad 1 is pressed: it
+        // arrives as End without the extended-key flag. The End of the navigation block has a
+        // sequence remap, the keypad key has none. The shortcut handler puts the shortcut remap back
+        // and sends the pressed key again ("Case 5"). It must send the same key: sent again as the
+        // End of the navigation block, the event was taken for a new press of that key, its sequence
+        // was sent, and the record of that press ("replaced by its sequence") was never ended, since
+        // the key-up of the keypad key ends the record of the keypad key.
+        TEST_METHOD (SequenceRemap_KeypadKeySentAgainByTheShortcutHandler_DoesNotStartTheSequenceOfItsNavigationTwin)
+        {
+            constexpr WORD endScanCode = 0x4F; // keypad 1 and the End of the navigation block share it
+            mockedInputHandler.SetEncodeNumpadOrigin(true);
+            const Shortcut src = AddCtrlXToShiftY();
+            ReloadSequenceRemaps({ { VK_END, { 0x41, 0x42 } } });
+            const DWORD keypadEnd = Helpers::EncodeKeyNumpadOrigin(VK_END, false);
+
+            SendKey(VK_LCONTROL, false);
+            SendKey(0x58, false);
+            Assert::IsTrue(testState.osLevelShortcutReMap[src].isShortcutInvoked);
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+
+            // Keypad 1 with Num Lock off
+            SendKey(VK_END, false, endScanCode);
+            const std::wstring delivered = ToText(DeliveredFrom(first));
+            Assert::IsFalse(testState.osLevelShortcutReMap[src].isShortcutInvoked, delivered.c_str());
+            Assert::AreEqual((size_t)0, SequenceEvents(), (L"the sequence of the navigation key was sent: " + delivered).c_str());
+            Assert::AreEqual((size_t)1, Delivered(keypadEnd, false), (L"the keypad key reaches the system once, as itself: " + delivered).c_str());
+            Assert::AreEqual((size_t)0, Delivered(VK_END, false), delivered.c_str());
+            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress());
+
+            SendKey(VK_END, true, endScanCode);
+            SendKey(0x58, true);
+            SendKey(VK_LCONTROL, true);
+            Assert::AreEqual((size_t)1, Delivered(keypadEnd, true));
+            Assert::IsTrue(testState.SequencePresses().Empty(), L"a press is left on record");
+
+            // The End of the navigation block (extended-key flag set) still sends its sequence
+            SendKey(VK_END, false, endScanCode, true);
+            Assert::AreEqual((size_t)4, SequenceEvents());
+            Assert::AreEqual((size_t)0, Delivered(VK_END, false));
+            SendKey(VK_END, true, endScanCode, true);
+            Assert::IsTrue(testState.SequencePresses().Empty());
+        }
+
         // Text that another program sends as Unicode input arrives as VK_PACKET events whose scan
         // code field holds a character, not a scan code. 'O' is 0x4F, the scan code of keypad 1.
         // Such an event is not a press of that key: it is not tracked, and it leaves the press of
