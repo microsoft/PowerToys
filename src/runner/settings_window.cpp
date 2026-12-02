@@ -47,6 +47,9 @@ namespace
 
 json::JsonObject get_power_toys_settings()
 {
+    // Only loaded modules are reported. Settings does not read module configs from this response,
+    // so loading deferred DLLs here would undo lazy loading for no consumer.
+    // Main thread (Settings IPC is dispatched there), so reading modules() needs no lock.
     json::JsonObject result;
     for (const auto& [name, powertoy] : modules())
     {
@@ -145,10 +148,10 @@ std::optional<std::wstring> dispatch_json_action_to_module(const json::JsonObjec
             {
             }
         }
-        else if (modules().find(name) != modules().end())
+        else if (auto* powertoy = load_known_module(name))
         {
             const auto element = powertoy_element.Value().Stringify();
-            modules().at(name)->call_custom_action(element.c_str());
+            (*powertoy)->call_custom_action(element.c_str());
         }
     }
 
@@ -157,16 +160,15 @@ std::optional<std::wstring> dispatch_json_action_to_module(const json::JsonObjec
 
 void send_json_config_to_module(const std::wstring& module_key, const std::wstring& settings, bool hotkeyUpdated)
 {
-    auto moduleIt = modules().find(module_key);
-    if (moduleIt != modules().end())
+    if (auto* powertoy = load_known_module(module_key))
     {
-        moduleIt->second->set_config(settings.c_str());
+        (*powertoy)->set_config(settings.c_str());
 
         if (hotkeyUpdated)
         {
-            moduleIt->second.remove_hotkey_records();
-            moduleIt->second.update_hotkeys();
-            moduleIt->second.UpdateHotkeyEx();
+            powertoy->remove_hotkey_records();
+            powertoy->update_hotkeys();
+            powertoy->UpdateHotkeyEx();
         }
     }
 }
@@ -204,11 +206,11 @@ void dispatch_received_json(const std::wstring& json_to_parse)
     const bool ok = json::JsonObject::TryParse(json_to_parse, j);
     if (!ok)
     {
-        Logger::error(L"dispatch_received_json: got malformed json: {}", json_to_parse);
+        Logger::error(L"dispatch_received_json: got malformed json");
         return;
     }
 
-    Logger::info(L"dispatch_received_json: {}", json_to_parse);
+    Logger::info(L"dispatch_received_json: received message");
 
     for (const auto& base_element : j)
     {
@@ -365,15 +367,17 @@ void dispatch_received_json(const std::wstring& json_to_parse)
 
 void dispatch_received_json_callback(PVOID data)
 {
-    std::wstring* msg = static_cast<std::wstring*>(data);
+    const std::unique_ptr<std::wstring> msg{ static_cast<std::wstring*>(data) };
     dispatch_received_json(*msg);
-    delete msg;
 }
 
 void receive_json_send_to_main_thread(const std::wstring& msg)
 {
-    std::wstring* copy = new std::wstring(msg);
-    dispatch_run_on_main_ui_thread(dispatch_received_json_callback, copy);
+    auto copy = std::make_unique<std::wstring>(msg);
+    if (dispatch_run_on_main_ui_thread(dispatch_received_json_callback, copy.get()))
+    {
+        copy.release();
+    }
 }
 
 // Try to run the Settings process with non-elevated privileges.
@@ -438,8 +442,8 @@ BOOL run_settings_non_elevated(LPCWSTR executable_path, LPWSTR executable_args, 
 
 void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::optional<std::wstring> settings_window)
 {
-    PROCESS_INFORMATION process_info = { 0 };
-    HANDLE hToken = nullptr;
+    wil::unique_process_information process_info;
+    wil::unique_handle hToken;
 
     // Arguments for calling the settings executable:
     // "C:\powertoys_path\PowerToysSettings.exe" powertoys_pipe settings_pipe powertoys_pid settings_theme
@@ -556,7 +560,7 @@ void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::op
     //    }
     //}
 
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken))
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, hToken.put()))
     {
         Logger::error(L"Failed to open Runner token before launching Settings: {}", GetLastError());
         goto LExit;
@@ -613,7 +617,7 @@ void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::op
                          r.imagePath,
                          r.reasonCode);
         };
-        current_settings_ipc->start(hToken, settings_caller_policy);
+        current_settings_ipc->start(hToken.get(), settings_caller_policy);
 
         // Register callback for bug report status changes
         BugReportManager::instance().register_callback([](bool isRunning) {
@@ -644,15 +648,7 @@ void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::op
 
 LExit:
 
-    if (process_info.hProcess)
-    {
-        CloseHandle(process_info.hProcess);
-    }
-
-    if (process_info.hThread)
-    {
-        CloseHandle(process_info.hThread);
-    }
+    process_info.reset();
     {
         std::unique_lock lock{ ipc_mutex };
         if (current_settings_ipc)
@@ -663,11 +659,6 @@ LExit:
         }
         g_settings_process_id = 0;
         g_isLaunchInProgress = false;
-    }
-
-    if (hToken)
-    {
-        CloseHandle(hToken);
     }
 }
 

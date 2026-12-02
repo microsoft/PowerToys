@@ -32,7 +32,7 @@ namespace HostsUILib.Views
 
         public ICommand UpdateAdditionalLinesCommand => new RelayCommand(UpdateAdditionalLines);
 
-        public ICommand ExitCommand => new RelayCommand(() => { Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().TryEnqueue(() => { Environment.Exit(0); }); });
+        public ICommand ExitCommand => new RelayCommand(() => DispatcherQueue.TryEnqueue(Application.Current.Exit));
 
         public HostsMainPage(MainViewModel viewModel)
         {
@@ -164,6 +164,11 @@ namespace HostsUILib.Views
 
                 await dialog.ShowAsync();
             }
+        }
+
+        private void FilterBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+        {
+            ViewModel.ApplyFilters();
         }
 
         private void ReorderButtonUp_Click(object sender, RoutedEventArgs e)

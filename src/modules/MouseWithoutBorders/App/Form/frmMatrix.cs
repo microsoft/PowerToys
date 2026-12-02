@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
@@ -51,6 +52,14 @@ namespace MouseWithoutBorders
         internal FrmMatrix()
         {
             InitializeComponent();
+
+            ToolTip groupBoxToolTip = new ToolTip();
+            groupBoxToolTip.SetToolTip(groupBoxShortcuts, "These settings are controlled by the PowerToys.Settings application.");
+
+            foreach (Control control in groupBoxShortcuts.Controls)
+            {
+                control.Enabled = false;
+            }
 
             textBoxEnc.Font = new System.Drawing.Font(Control.DefaultFont.Name, 12F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, 0);
 
@@ -103,7 +112,7 @@ namespace MouseWithoutBorders
             MachineStuff.MachineMatrix = st;
             Setting.Values.MatrixOneRow = matrixOneRow = !checkBoxTwoRow.Checked;
 
-            if (Process.GetCurrentProcess().SessionId != NativeMethods.WTSGetActiveConsoleSessionId())
+            if (!WinAPI.IsCurrentSessionAllowed())
             {
                 Program.StartService();
                 Common.ShowToolTip("New settings applied on the physical console session!", 3000, ToolTipIcon.Warning, false);
@@ -154,7 +163,7 @@ namespace MouseWithoutBorders
 
             if (MachineStuff.MachineMatrix != null && MachineStuff.MachineMatrix.Length == MachineStuff.MAX_MACHINE)
             {
-                Logger.LogDebug("LoadMachines: Machine Matrix: " + Setting.Values.MachineMatrixString);
+                Logger.LogDebug("LoadMachines: Machine Matrix: " + string.Join(",", (Setting.Values.MachineMatrixString ?? string.Empty).Split(',').Select(Logger.MaskName)));
 
                 for (int i = 0; i < MachineStuff.MAX_MACHINE; i++)
                 {
