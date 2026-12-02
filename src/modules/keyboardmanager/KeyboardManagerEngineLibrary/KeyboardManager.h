@@ -209,7 +209,7 @@ private:
     // State, then lets profileSwapGate apply it in place (same profile) or stage it (profile change).
     void OnSettingsChanged();
 
-    // Load the active profile into a fresh State, retrying once after 500 ms if the load was not clean.
+    // Load the active profile into a fresh State, retrying once after 500 ms if a file could not be read.
     static std::unique_ptr<State> LoadConfiguration(MappingConfiguration::LoadOutcome& outcome);
 
     // Hook thread, under the gate lock: make a staged configuration live and record the new profile.

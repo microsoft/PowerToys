@@ -32,6 +32,15 @@ public:
         Failed,
     };
 
+    // Whether loading again a moment later can end better than `outcome` did. Only a load that could
+    // not read a file can: the file may have been in the middle of being written. A profile without
+    // a file, and a file that was read but holds an entry that had to be skipped, give the same
+    // result every time.
+    static constexpr bool IsWorthRetrying(const LoadOutcome outcome) noexcept
+    {
+        return outcome == LoadOutcome::Failed;
+    }
+
     // Load the configuration. If `outcome` is not null, it receives how the load ended.
     bool LoadSettings(LoadOutcome* outcome = nullptr);
 

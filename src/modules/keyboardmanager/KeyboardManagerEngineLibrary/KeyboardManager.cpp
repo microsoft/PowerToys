@@ -548,27 +548,24 @@ void KeyboardManager::LoadSettings()
 std::unique_ptr<State> KeyboardManager::LoadConfiguration(MappingConfiguration::LoadOutcome& outcome)
 {
     auto configuration = std::make_unique<State>();
-    if (configuration->LoadSettings(&outcome))
+    configuration->LoadSettings(&outcome);
+
+    // Only a file that could not be read is worth a second try (a writer may be mid-write). A
+    // profile without a file, and a file with an entry that was skipped, load the same way again;
+    // waiting for them would only keep the previous profile's remaps in effect half a second longer
+    // on every switch.
+    if (!MappingConfiguration::IsWorthRetrying(outcome))
     {
         return configuration;
     }
 
-    // Same single retry as the in-place load always had: a writer may be mid-write.
+    // The same single retry the in-place load always had.
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
+    // The first load read nothing, so whatever the second one gives is the result.
     auto retry = std::make_unique<State>();
-    MappingConfiguration::LoadOutcome retryOutcome = MappingConfiguration::LoadOutcome::Failed;
-    retry->LoadSettings(&retryOutcome);
-
-    // Keep the first result if the retry could not read anything (e.g. the first load only skipped a
-    // malformed entry and the retry hit a write in progress).
-    if (retryOutcome != MappingConfiguration::LoadOutcome::Failed || outcome == MappingConfiguration::LoadOutcome::Failed)
-    {
-        outcome = retryOutcome;
-        configuration = std::move(retry);
-    }
-
-    return configuration;
+    retry->LoadSettings(&outcome);
+    return retry;
 }
 
 void KeyboardManager::OnSettingsChanged()
