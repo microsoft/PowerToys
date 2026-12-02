@@ -140,6 +140,57 @@ namespace RemappingLogicTests
             Assert::AreEqual(3u, properties.GetNamedObject(L"keyboardConfigurations").GetNamedArray(L"value").Size());
         }
 
+        // The switch was saved before and only its reload failed (the profile's file cannot be parsed):
+        // asking for the same switch again must not replace settings.json once more. The file here is
+        // spaced in a way the writer never produces, so any rewrite would change its bytes.
+        TEST_METHOD (FileAlreadyNamesTheProfile_IsNotWrittenAgain)
+        {
+            const std::string spaced = "{ \"name\": \"Keyboard Manager\",\r\n  \"properties\": { \"activeConfiguration\": { \"value\": \"Work\" },\r\n    \"keyboardConfigurations\": { \"value\": [ \"default\", \"Work\" ] } },\r\n  \"version\": \"1\" }\r\n";
+            WriteAll(settingsPath, spaced);
+
+            Assert::IsTrue(KeyboardManagerSettingsFile::WriteActiveConfiguration(settingsPath.wstring(), L"Work"));
+
+            Assert::AreEqual(spaced, ReadAll(settingsPath));
+            Assert::AreEqual(size_t{ 0 }, TemporaryFileCount());
+        }
+
+        // Nothing has to be written, so a file that cannot be replaced is no failure either: the
+        // caller goes on to ask for the reload.
+        TEST_METHOD (FileAlreadyNamesTheProfile_ReadOnlyFile_IsReportedAsSaved)
+        {
+            Assert::IsTrue(KeyboardManagerSettingsFile::WriteActiveConfiguration(settingsPath.wstring(), L"Work"));
+            const std::string saved = ReadAll(settingsPath);
+            Assert::IsTrue(SetFileAttributesW(settingsPath.c_str(), FILE_ATTRIBUTE_READONLY) != 0);
+
+            Assert::IsTrue(KeyboardManagerSettingsFile::WriteActiveConfiguration(settingsPath.wstring(), L"Work"));
+
+            Assert::AreEqual(saved, ReadAll(settingsPath));
+        }
+
+        // Only the exact name counts as "already there": another spelling of the same profile is
+        // written as asked, as before.
+        TEST_METHOD (FileNamesTheProfileInAnotherSpelling_IsWritten)
+        {
+            Assert::IsTrue(KeyboardManagerSettingsFile::WriteActiveConfiguration(settingsPath.wstring(), L"work"));
+            Assert::IsTrue(KeyboardManagerSettingsFile::WriteActiveConfiguration(settingsPath.wstring(), L"Work"));
+
+            const auto parsed = json::from_file(settingsPath.wstring());
+            Assert::IsTrue(parsed.has_value());
+            Assert::AreEqual(std::wstring(L"Work"), std::wstring(parsed.value().GetNamedObject(L"properties").GetNamedObject(L"activeConfiguration").GetNamedString(L"value")));
+        }
+
+        // An activeConfiguration of the wrong shape is not "already there": it is replaced, as before.
+        TEST_METHOD (ActiveConfigurationOfTheWrongType_IsReplaced)
+        {
+            WriteAll(settingsPath, R"({"name":"Keyboard Manager","properties":{"activeConfiguration":"Work","keyboardConfigurations":{"value":["default","Work"]}},"version":"1"})");
+
+            Assert::IsTrue(KeyboardManagerSettingsFile::WriteActiveConfiguration(settingsPath.wstring(), L"Work"));
+
+            const auto parsed = json::from_file(settingsPath.wstring());
+            Assert::IsTrue(parsed.has_value());
+            Assert::AreEqual(std::wstring(L"Work"), std::wstring(parsed.value().GetNamedObject(L"properties").GetNamedObject(L"activeConfiguration").GetNamedString(L"value")));
+        }
+
         TEST_METHOD (IsSameProfile_IgnoresLetterCase)
         {
             Assert::IsTrue(KeyboardManagerSettingsFile::IsSameProfile(L"Work", L"work"));

@@ -11,6 +11,7 @@
 #include <keyboardmanager/common/Input.h>
 #include "State.h"
 #include "ProfileSwapGate.h"
+#include "AutoSwitchPolicy.h"
 #include "RawInputKeyboardTracker.h"
 #include "ProfileCycleHotkey.h"
 #include "RateLimitedCount.h"
@@ -163,15 +164,12 @@ private:
     std::wstring activeProfileName;
     std::mutex activeProfileMutex;
 
-    // Tracker-thread-only auto-switch hysteresis state.
-    std::wstring pendingTarget;
-    int pendingCount = 0;
-
-    // Tracker-thread-only: the profile an auto-switch last failed for, and the tick (GetTickCount64)
-    // before which it is not tried again for that profile.
+    // How long a profile is left alone after an auto-switch to it failed.
     static constexpr uint64_t FailedSwitchRetryDelayMs = 5000;
-    std::wstring failedSwitchTarget;
-    uint64_t failedSwitchRetryTick = 0;
+
+    // Tracker-thread-only: when typing on a keyboard requests its profile (the count of key-downs in a
+    // row, and the pause after a failed switch). Times are GetTickCount64 ticks.
+    AutoSwitchPolicy autoSwitchPolicy{ AutoSwitchThreshold, FailedSwitchRetryDelayMs };
 
     // The profile the engine is heading to but has not adopted yet: set when the tracker requests a
     // switch and when a reload stages a profile change; cleared once that profile is adopted and when a
@@ -181,6 +179,13 @@ private:
     // dedupes requests while a switch is in flight and lets typing on the current profile's keyboard
     // cancel a pending switch away from it. Guarded by activeProfileMutex.
     std::wstring requestedProfile;
+
+    // Set on the settings thread when a reload failed while a switch to this profile was requested
+    // and that profile is not what remains staged; the tick (GetTickCount64) is when it failed. The
+    // tracker thread takes it at its next key-down and hands it to autoSwitchPolicy, which then
+    // leaves the profile alone for a while. Guarded by activeProfileMutex.
+    std::wstring failedReloadProfile;
+    uint64_t failedReloadTick = 0;
 
     // Tracker-thread-only: key-downs whose keyboard could not be identified, logged as a count at
     // most once a minute (no key code or device path goes to the log; logs are part of bug reports).

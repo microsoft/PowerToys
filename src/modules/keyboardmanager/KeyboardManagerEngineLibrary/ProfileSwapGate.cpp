@@ -57,8 +57,10 @@ std::wstring ProfileSwapGate::AppliedProfile() const
 
 ProfileSwapGate::OfferResult ProfileSwapGate::Offer(const MappingConfiguration::LoadOutcome outcome, std::unique_ptr<State> configuration, const ApplyInPlaceFunction& applyInPlace, const std::function<void(const std::wstring&)>& onRequested)
 {
-    // A transient failure says nothing about what the file holds: keep the live tables and leave any
-    // pending stage alone (the caller arranges a retry). The engine is still heading to the staged
+    // A failed load says nothing about what the file holds: keep the live tables and leave any
+    // pending stage alone. Nothing here loads again: the next attempt comes with the next settings
+    // event (an editor save, or the keyboard tracker's next request, which it makes only after a
+    // pause; see AutoSwitchPolicy). The engine is still heading to the staged
     // profile if there is one, so report that (not "nothing requested"): otherwise the tracker would
     // compare keyboards with the applied profile while the stage is still waiting to be applied.
     if (outcome == MappingConfiguration::LoadOutcome::Failed || !configuration)

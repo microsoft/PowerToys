@@ -184,54 +184,38 @@ void KeyboardManager::OnRawKeyEvent(const RawInputKeyboardTracker::KeyEvent& key
 
     std::wstring current;
     std::wstring requested;
+    std::wstring failedReload;
+    uint64_t failedReloadAt = 0;
     {
         std::lock_guard<std::mutex> lock(activeProfileMutex);
         current = activeProfileName;
         requested = requestedProfile;
+        failedReload.swap(failedReloadProfile);
+        failedReloadAt = failedReloadTick;
+    }
+
+    // A switch this thread requested was saved, but the reload that was to load the profile failed
+    // afterwards on the settings thread (the profile's file is there but cannot be parsed). Treat it
+    // like a switch that could not be saved. Otherwise the engine would be heading to the previous
+    // profile again and every second key-down on this keyboard would request the same switch, each
+    // time loading the file twice and logging the same errors.
+    if (!failedReload.empty())
+    {
+        autoSwitchPolicy.OnSwitchFailed(failedReload, failedReloadAt);
     }
 
     // Where the engine is heading: the requested/staged profile while a switch is in flight, else the
-    // live one. Matching it means there is nothing to do (this also dedupes requests during the
-    // reload and staging window). Typing on the live profile's keyboard while a switch away from it
-    // is pending does not match, so it requests the live profile again, which supersedes the pending
-    // stage (with the same hysteresis as any other switch).
+    // live one. The policy requests nothing for a keyboard of that profile (which also dedupes
+    // requests during the reload and staging window), requires a few key-downs in a row on another
+    // keyboard, and leaves a profile alone for a while after a switch to it failed. Typing on the
+    // live profile's keyboard while a switch away from it is pending requests the live profile again,
+    // which supersedes the pending stage (see AutoSwitchPolicy).
     const std::wstring& heading = requested.empty() ? current : requested;
-    if (KeyboardManagerSettingsFile::IsSameProfile(target, heading))
-    {
-        pendingTarget.clear();
-        pendingCount = 0;
-        return;
-    }
-
-    // A switch to this profile failed a moment ago (settings.json could not be saved, or the
-    // profile's file is gone). Without a pause, every second keystroke on this keyboard would try
-    // again, block this thread for up to half a second and add an error line to the log.
     const uint64_t nowTick = GetTickCount64();
-    if (nowTick < failedSwitchRetryTick && KeyboardManagerSettingsFile::IsSameProfile(target, failedSwitchTarget))
-    {
-        pendingTarget.clear();
-        pendingCount = 0;
-        return;
-    }
-
-    // Hysteresis: require a few consecutive keystrokes on the new keyboard before switching.
-    if (target == pendingTarget)
-    {
-        ++pendingCount;
-    }
-    else
-    {
-        pendingTarget = target;
-        pendingCount = 1;
-    }
-
-    if (pendingCount < AutoSwitchThreshold)
+    if (!autoSwitchPolicy.OnKeyDown(target, heading, nowTick))
     {
         return;
     }
-
-    pendingCount = 0;
-    pendingTarget.clear();
 
     {
         std::lock_guard<std::mutex> lock(activeProfileMutex);
@@ -241,13 +225,12 @@ void KeyboardManager::OnRawKeyEvent(const RawInputKeyboardTracker::KeyEvent& key
     Logger::trace(L"Auto-switch: requesting profile '{}'", target);
     if (SwitchActiveProfile(target))
     {
-        failedSwitchTarget.clear();
-        failedSwitchRetryTick = 0;
+        autoSwitchPolicy.OnSwitchRequested();
     }
     else
     {
-        failedSwitchTarget = target;
-        failedSwitchRetryTick = nowTick + FailedSwitchRetryDelayMs;
+        // settings.json could not be saved, or the profile's file is gone.
+        autoSwitchPolicy.OnSwitchFailed(target, nowTick);
     }
 }
 
@@ -453,7 +436,9 @@ bool KeyboardManager::SwitchActiveProfile(const std::wstring& profile)
     // Save the switch first: settings.json is replaced as a whole (temporary file + rename), so a
     // failed write leaves the previous file intact. A settings.json that cannot be read is left
     // untouched too: writing it back as an empty object would erase every other Keyboard Manager
-    // property (e.g. keyboardConfigurations).
+    // property (e.g. keyboardConfigurations). A settings.json that already names the profile (the
+    // switch was saved before and its reload failed) is not written again; the reload is still asked
+    // for below, because the engine is not on that profile.
     const auto path = PTSettingsHelper::get_module_save_folder_location(moduleName) + L"\\settings.json";
     if (!KeyboardManagerSettingsFile::WriteActiveConfiguration(path, profile))
     {
@@ -591,11 +576,23 @@ void KeyboardManager::OnSettingsChanged()
 
     if (outcome == MappingConfiguration::LoadOutcome::Failed)
     {
-        // Transient failure: keep the live tables (and any pending stage). The gate resets the
-        // in-flight auto-switch request to the pending stage, or clears it when nothing is staged, so
-        // the tracker's dedupe does not block a retry from the same keyboard.
+        // Keep the live tables (and any pending stage). The gate resets the in-flight auto-switch
+        // request to the pending stage, or clears it when nothing is staged, so the tracker's dedupe
+        // does not block that keyboard for good. Nothing here tries the load again: the next attempt
+        // is the tracker's, so it is told that its request failed and pauses before it asks for that
+        // profile again. A file that cannot be parsed fails the same way every time.
         Logger::error(L"Settings reload failed; keeping the current remaps");
-        profileSwapGate.Offer(outcome, nullptr, [](State&) {}, onRequested);
+        const uint64_t failedAt = GetTickCount64();
+        profileSwapGate.Offer(outcome, nullptr, [](State&) {}, [this, failedAt](const std::wstring& pending) {
+            std::lock_guard<std::mutex> lock(activeProfileMutex);
+            if (AutoSwitchPolicy::ReloadFailedForRequest(requestedProfile, pending))
+            {
+                failedReloadProfile = requestedProfile;
+                failedReloadTick = failedAt;
+            }
+
+            requestedProfile = pending;
+        });
         return;
     }
 

@@ -38,6 +38,7 @@
     <ClInclude Include="KeyboardManager.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="ProfileCycleHotkey.h" />
+    <ClInclude Include="AutoSwitchPolicy.h" />
     <ClInclude Include="ProfileSwapGate.h" />
     <ClInclude Include="RateLimitedCount.h" />
     <ClInclude Include="RawInputKeyboardTracker.h" />

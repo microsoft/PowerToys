@@ -18,7 +18,8 @@ namespace KeyboardManagerSettingsFile
     bool WriteJsonAtomically(const std::wstring& filePath, const json::JsonObject& object);
 
     // Sets properties.activeConfiguration.value in the settings.json at `settingsPath` to `profile`
-    // and keeps everything else in the file. Returns true only when the new file is in place. A
+    // and keeps everything else in the file. Returns true only when the new file is in place, or
+    // when the file already names exactly `profile` (it is then not written again). A
     // settings.json that cannot be read or parsed is left untouched (writing it back as an empty
     // object would erase the profile list and the other Keyboard Manager settings). When the file is
     // busy, the whole step is tried again from the read, so that a change another program (the

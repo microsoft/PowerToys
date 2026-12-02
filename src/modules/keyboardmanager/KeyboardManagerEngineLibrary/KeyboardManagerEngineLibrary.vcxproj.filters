@@ -30,6 +30,9 @@
     <ClInclude Include="State.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="AutoSwitchPolicy.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="ProfileSwapGate.h">
       <Filter>Header Files</Filter>
     </ClInclude>

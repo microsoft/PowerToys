@@ -101,6 +101,22 @@ namespace KeyboardManagerSettingsFile
                 json::JsonObject root = parsed.value();
                 json::JsonObject properties = root.HasKey(L"properties") ? root.GetNamedObject(L"properties") : json::JsonObject{};
 
+                // The file already names this profile (the switch was saved before and only its reload
+                // failed): there is nothing to save. Replacing the file all the same would rewrite
+                // settings.json on every repeated request, and each rewrite can lose a change another
+                // program saves at that moment. Only the exact name in the expected shape counts;
+                // anything else is written as asked.
+                if (const auto active = properties.TryLookup(KeyboardManagerConstants::ActiveConfigurationSettingName); active && active.ValueType() == json::JsonValueType::Object)
+                {
+                    // The type was checked above, so this does not throw. (IJsonValue::GetObject is not
+                    // used: <windows.h> defines GetObject as a macro.)
+                    const auto value = properties.GetNamedObject(KeyboardManagerConstants::ActiveConfigurationSettingName).TryLookup(L"value");
+                    if (value && value.ValueType() == json::JsonValueType::String && std::wstring_view{ value.GetString() } == profile)
+                    {
+                        return true;
+                    }
+                }
+
                 json::JsonObject activeConfiguration;
                 activeConfiguration.SetNamedValue(L"value", json::JsonValue::CreateStringValue(profile));
                 properties.SetNamedValue(KeyboardManagerConstants::ActiveConfigurationSettingName, activeConfiguration);
