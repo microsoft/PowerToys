@@ -3405,6 +3405,62 @@ namespace RemappingLogicTests
             Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_LCONTROL));
         }
 
+        // The same AltGr remap (Left Ctrl+Right Alt+Q -> Left Shift+V), with its action key Q still held
+        // when F1 is pressed: the system sees Left Shift+V. The remap stays invoked while AltGr is
+        // held, so nothing of it is put back before the taps. Swapping the action keys alone (V up,
+        // Q down) sent Q a key-down that nothing released: the remap is still invoked, so it answers
+        // the key-up of the physical Q by lifting V, and Q stayed down for the system.
+        TEST_METHOD (SequenceRemap_WhileAltGrShortcutRemapIsActiveWithItsActionKeyHeld_LeavesNoKeyDown)
+        {
+            const std::wstring app = L"testprocess1.exe";
+            Shortcut src;
+            src.SetKey(VK_LCONTROL);
+            src.SetKey(VK_RMENU);
+            src.SetKey(0x51);
+            Shortcut dest;
+            dest.SetKey(VK_LSHIFT);
+            dest.SetKey(0x56);
+            testState.AddAppSpecificShortcut(app, src, dest);
+            mockedInputHandler.SetForegroundProcess(app);
+            ReloadSequenceRemaps({ { VK_F1, { 0x41, 0x42 } } });
+
+            // AltGr (Left Ctrl down, then Right Alt down), then Q, which stays down
+            SendKey(VK_LCONTROL, false);
+            SendKey(VK_RMENU, false);
+            SendKey(0x51, false);
+            const bool invokedBefore = testState.appSpecificShortcutReMap[app][src].isShortcutInvoked;
+            const bool targetActionKeyDownBefore = mockedInputHandler.GetVirtualKeyState(0x56);
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+
+            SendKey(VK_F1, false);
+            SendKey(VK_F1, true);
+            const KeyTrace taps = DeliveredFrom(first, { 0x41, 0x42 });
+            const KeyTrace actionKeyEvents = DeliveredFrom(first, { 0x51, 0x56 });
+            const bool invokedAfterSequence = testState.appSpecificShortcutReMap[app][src].isShortcutInvoked;
+            const bool targetActionKeyDownAfterSequence = mockedInputHandler.GetVirtualKeyState(0x56);
+
+            // Every key is released before anything is checked: the key-up of Right Alt also ends the
+            // AltGr handling, which the tests that follow must not find switched on.
+            SendKey(0x51, true);
+            SendKey(VK_RMENU, true);
+            SendKey(VK_LCONTROL, true);
+            const std::wstring delivered = ToText(DeliveredFrom(first));
+
+            Assert::IsTrue(invokedBefore);
+            Assert::IsTrue(targetActionKeyDownBefore, L"V is down for the system before the sequence");
+            Assert::IsTrue(taps == KeyTrace{ { 0x41, false }, { 0x41, true }, { 0x42, false }, { 0x42, true } }, delivered.c_str());
+            Assert::IsTrue(invokedAfterSequence, L"the remap stays invoked while AltGr is held");
+            Assert::IsTrue(actionKeyEvents.empty(), (L"the action keys were swapped for the sequence: " + ToText(actionKeyEvents)).c_str());
+            Assert::IsTrue(targetActionKeyDownAfterSequence, L"V stays down until Q is released");
+
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(0x51), (L"Q is left down: " + delivered).c_str());
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(0x56), (L"V is left down: " + delivered).c_str());
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_LSHIFT), delivered.c_str());
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_LCONTROL), delivered.c_str());
+            Assert::IsFalse(testState.appSpecificShortcutReMap[app][src].isShortcutInvoked);
+            Assert::IsTrue(testState.GetActivatedApp() == KeyboardManagerConstants::NoActivatedApp);
+        }
+
         // Num Lock has a sequence remap and is held when remapping gets bypassed (a settings reload,
         // or the editor window). Its auto-repeat is still suppressed, and for a suppressed Num Lock
         // key-down the hook procedure sends Num Lock up and down, marked to be suppressed, to put the

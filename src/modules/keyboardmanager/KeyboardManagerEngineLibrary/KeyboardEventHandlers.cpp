@@ -286,8 +286,19 @@ namespace
     // putting back an app-specific remap can press a key that an OS-level remap has as its target
     // (global LCtrl+X -> LShift, app LShift+A -> LAlt+B). That remap then stays invoked, as it does
     // when the same events go through the hook one at a time, and its own release lifts the key.
+    // While AltGr is held nothing is put back and no remap is listed: a remap stays invoked then (its
+    // modifiers are not put back and its state is not reset, see StartSequencePress), so the keys the
+    // system sees for it must stay the keys of its target. Swapping the action keys alone, as "Case 5"
+    // of HandleShortcutRemapEvent does there, sent the original action key a key-down that nothing
+    // releases: the remap is still invoked, so its "Case 3" takes the key-up of the physical key and
+    // lifts the target's action key instead.
     void AppendRevertOfInvokedShortcuts(KeyboardManagerInput::InputInterface& ii, State& state, std::vector<INPUT>& keyEventList, std::vector<RevertedShortcutRemap>& reverted)
     {
+        if (isAltRightKeyInvoked)
+        {
+            return;
+        }
+
         KeyStateAfterQueuedEvents keyState{ ii, keyEventList };
         const auto appendFrom = [&](const bool appSpecific, ShortcutRemapTable& table) {
             for (auto& [originalShortcut, remap] : table)
@@ -924,10 +935,11 @@ namespace KeyboardEventHandlers
             // so the reset applies to exactly the invocations that the events put back. Nothing is
             // changed after the send: hook calls nested in it may start a new invocation, and that
             // one must stay.
-            // While AltGr is held the remap stays invoked (its modifiers were not put back), and so
-            // does the app it belongs to: the release of the shortcut is looked up in the tables of
-            // the activated app, and with that forgotten it would be looked up by the window that has
-            // the focus then, which may be another one.
+            // While AltGr is held the remap stays invoked (nothing of it was put back, and no remap
+            // is listed then, see AppendRevertOfInvokedShortcuts), and so does the app it belongs
+            // to: the release of the shortcut is looked up in the tables of the activated app, and
+            // with that forgotten it would be looked up by the window that has the focus then,
+            // which may be another one. The check below keeps to that rule on its own.
             for (const RevertedShortcutRemap& reverted : revertedShortcutRemaps)
             {
                 if (!isAltRightKeyInvoked)
