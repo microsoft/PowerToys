@@ -4,7 +4,6 @@
 
 using System.Diagnostics;
 using System.Text;
-using System.Text.Json.Nodes;
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -44,15 +43,16 @@ internal static class FileLocksmithUi
         FileLocksmithConstants.ModuleName,
         "file-locksmith-settings.json");
 
-    /// <summary>Turn the setting that skips confirmation for processes you own on or off, keeping the other keys.</summary>
-    public static void SetConfirmOnlyForOthers(bool value)
+    /// <summary>
+    /// Write known End task settings without reading the old file, which may hold content the product
+    /// accepts but a strict parser rejects (such as NUL padding); the class snapshot restores it.
+    /// </summary>
+    public static void SeedSettings(bool confirmOnlyForOthers)
     {
-        var settings = File.Exists(SettingsFilePath)
-            ? JsonNode.Parse(File.ReadAllText(SettingsFilePath)) as JsonObject ?? new JsonObject()
-            : new JsonObject();
-        settings["confirmOnlyForOthers"] = value;
         Directory.CreateDirectory(Path.GetDirectoryName(SettingsFilePath)!);
-        File.WriteAllText(SettingsFilePath, settings.ToJsonString());
+        File.WriteAllText(
+            SettingsFilePath,
+            $"{{\"showInExtendedContextMenu\":false,\"confirmOnlyForOthers\":{(confirmOnlyForOthers ? "true" : "false")}}}");
     }
 
     /// <summary>Start File Locksmith on <paramref name="paths"/> and wait until its list has loaded.</summary>
