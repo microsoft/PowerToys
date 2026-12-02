@@ -2067,6 +2067,7 @@ namespace RemappingLogicTests
             Assert::AreEqual(true, mockedInputHandler.GetVirtualKeyState(VK_ESCAPE));
             Assert::AreEqual(true, mockedInputHandler.GetVirtualKeyState(VK_LCONTROL));
             Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_LSHIFT));
+            Assert::AreEqual((size_t)1, DeliveredKeyDownsWithExtraInfo(first, VK_ESCAPE, KeyboardManagerConstants::KEYBOARDMANAGER_SENT_AGAIN_FLAG), (L"the Esc that reached the system is not the marked copy: " + afterKeyDown).c_str());
 
             SendKey(VK_CAPITAL, true);
             const std::wstring afterKeyUp = ToText(DeliveredFrom(first));
@@ -2078,6 +2079,59 @@ namespace RemappingLogicTests
             SendKey(0x58, true);
             SendKey(VK_LCONTROL, true);
             AssertNoPressOnRecord_AndEscKeySendsItsSequence();
+        }
+
+        // Number of key-downs of a key with the given extra info that reached the system, from an index on
+        size_t DeliveredKeyDownsWithExtraInfo(size_t first, DWORD vk, ULONG_PTR extraInfo)
+        {
+            size_t count = 0;
+            const auto& delivered = mockedInputHandler.GetDeliveredEvents();
+            for (size_t i = first; i < delivered.size(); i++)
+            {
+                if (delivered[i].vkCode == vk && !delivered[i].isKeyUp && delivered[i].dwExtraInfo == extraInfo)
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        // The remapping stages handle the marked copy like an event without extra info: with
+        // Caps Lock -> Esc and Esc -> F1 (both single key remaps, no key sequence) and Left Ctrl+X ->
+        // Left Shift+Y invoked, the Esc that is sent again is remapped to F1, as the copy without
+        // extra info was before.
+        void RemapTargetSentAgain_IsStillRemappedByASingleKeyRemap(const bool queuedDelivery)
+        {
+            testState.AddSingleKeyRemap(VK_CAPITAL, static_cast<DWORD>(VK_ESCAPE));
+            testState.AddSingleKeyRemap(VK_ESCAPE, static_cast<DWORD>(VK_F1));
+            const Shortcut src = AddCtrlXToShiftY();
+            mockedInputHandler.SetQueuedDelivery(queuedDelivery);
+
+            SendKey(VK_LCONTROL, false);
+            SendKey(0x58, false);
+            Assert::IsTrue(testState.osLevelShortcutReMap[src].isShortcutInvoked);
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+
+            SendKey(VK_CAPITAL, false);
+            const std::wstring delivered = ToText(DeliveredFrom(first));
+            Assert::AreEqual((size_t)1, DeliveredKeyDownsWithExtraInfo(first, VK_F1, KeyboardManagerConstants::KEYBOARDMANAGER_SINGLEKEY_FLAG), delivered.c_str());
+            Assert::AreEqual((size_t)0, DeliveredKeyDownsWithExtraInfo(first, VK_ESCAPE, KeyboardManagerConstants::KEYBOARDMANAGER_SENT_AGAIN_FLAG), delivered.c_str());
+            Assert::AreEqual((size_t)0, Delivered(VK_ESCAPE, false), delivered.c_str());
+
+            SendKey(VK_CAPITAL, true);
+            SendKey(0x58, true);
+            SendKey(VK_LCONTROL, true);
+            Assert::IsTrue(testState.SequencePresses().Empty(), L"a press is left on record");
+        }
+
+        TEST_METHOD (RemapTargetSentAgainByTheShortcutHandler_IsStillRemappedByASingleKeyRemap_QueuedInjection)
+        {
+            RemapTargetSentAgain_IsStillRemappedByASingleKeyRemap(true);
+        }
+
+        TEST_METHOD (RemapTargetSentAgainByTheShortcutHandler_IsStillRemappedByASingleKeyRemap_NestedInjection)
+        {
+            RemapTargetSentAgain_IsStillRemappedByASingleKeyRemap(false);
         }
 
         TEST_METHOD (SequenceRemap_RemapTargetSentAgainByTheOSLevelShortcutHandler_IsNotAPressOfThatKey_QueuedInjection)

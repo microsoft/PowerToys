@@ -202,7 +202,9 @@ public sealed class ProfileFunctionData : BaseFunctionData
     /// A file could not be written. When it is settings.json, nothing was
     /// written. When it is the profile file, a settings.json that had to be
     /// written has been written with defaults before (there was nothing in
-    /// it to lose), and the profile file was not replaced.
+    /// it to lose). A file that could not be opened for writing is as it
+    /// was; the write is not atomic, so one that fails after the file was
+    /// opened leaves it cut short.
     /// </exception>
     /// <exception cref="UnauthorizedAccessException">
     /// The process is elevated (nothing was written), or access to a file

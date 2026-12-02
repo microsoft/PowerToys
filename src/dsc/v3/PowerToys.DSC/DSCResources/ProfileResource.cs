@@ -107,10 +107,10 @@ public sealed class ProfileResource : BaseResource
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // A file could not be written (it is read-only or in use), or
-            // the process is elevated. No new state is printed. The profile
-            // file was not replaced; a settings.json that was missing or
-            // held nothing may have been written before the profile file
-            // failed (see ProfileFunctionData.SetState).
+            // the process is elevated. No new state is printed. A file that
+            // could not be opened for writing is as it was; a settings.json
+            // that was missing or held nothing may have been written before
+            // the profile file failed (see ProfileFunctionData.SetState).
             WriteMessageOutputLine(DscMessageLevel.Error, string.Format(CultureInfo.InvariantCulture, ProfileWriteFailedError, ex.Message));
             return false;
         }
