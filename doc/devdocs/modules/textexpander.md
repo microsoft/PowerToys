@@ -22,7 +22,7 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
 | `src/modules/textexpander/TextExpander.Editor` | The editor, `WinUI3Apps\PowerToys.TextExpander.Editor.exe`. |
 | `src/settings-ui/Settings.UI/SettingsXAML/Views/TextExpanderPage.xaml`, `src/settings-ui/Settings.UI/ViewModels/TextExpanderViewModel.cs` | The Settings page. |
 | `src/settings-ui/Settings.UI.Library/TextExpanderSettings.cs`, `TextExpanderProperties.cs` | The `settings.json` schema. |
-| `src/modules/textexpander/TextExpander.UnitTests`, `.Editor.UnitTests`, `.FuzzTests` | [Tests](#tests). |
+| `src/modules/textexpander/TextExpander.UnitTests`, `.Editor.UnitTests`, `.FuzzTests`, `.UITests` | [Tests](#tests). |
 
 - The engine references only Core and `GPOWrapper`. Core references neither Settings nor WinUI.
 - The engine's own words (the prompt, its notices and the diagnostics report) come from
@@ -494,3 +494,21 @@ Privacy:
 - `BugReportTool.UnitTests` (`TextExpanderPrivacyTests`): no snippets in bug reports.
 - `TextExpander.FuzzTests`: OneFuzz targets `FuzzSnippetFile`, `FuzzExpandSnippet` and
   `FuzzClipboardParts`.
+- `TextExpander.UITests`: Settings, editor and expansion, end to end, plus Windows Terminal where it's
+  installed. Each test seeds the files, runs PowerToys with only Text Expander on, then restores the
+  files. It also turns Run at startup off: while it's on, the runner deletes and re-creates its scheduled
+  task each time it starts, and the pipeline's launcher fails when it polls its own task during that churn.
+  The notice tests (`TestCategory=TextExpander.Notice`) run the notice window in the test
+  process, from the engine's sources, with an English `EngineText`.
+
+UI tests must run without administrator rights, because the engine refuses elevated targets and
+Settings run as administrator turns off Manage snippets. CI doesn't run this suite without
+administrator rights yet, so when the test process is elevated, every test is skipped with that
+reason before PowerToys starts, and the run exits 0 rather than failing because no test ran. Running
+it non-elevated in CI is a follow-up for when the shared UI tests are stable: add
+`TextExpander.UITests` to `$authenticatedSettingsIpcModules` and `$nonElevatedSuites` in
+`.pipelines/v2/templates/job-test-project.yml`, and to their lists in
+`.pipelines/tests/runUiTestAsUser.Tests.ps1` and `.pipelines/tests/uiTestSigningSelection.Tests.ps1`.
+The pipeline then signs the runner and Settings and runs the suite through
+`.pipelines/runUiTestAsUser.ps1`. The tests replace your Text Expander files, so use a VM, and run
+them without administrator rights: `TextExpander.UITests.exe --filter "TestCategory=TextExpander"`.
