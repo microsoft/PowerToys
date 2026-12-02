@@ -29,7 +29,9 @@ public:
     // With resetRuntimeState, also forget all runtime state tied to the previous tables (the
     // activated app-specific target, injection-failure markers, "Alone" pending/combination keys,
     // numpad pressed state). Shortcut invocation state lives inside the tables, so it moves out with
-    // them either way. Must run on the low-level hook thread (or while no hook is installed).
+    // them either way. A staged profile change calls this on the low-level hook thread (or while no
+    // hook is installed). A reload of the live profile calls it on the settings thread with the hook
+    // installed, while `loading` makes the hook pass input through (ApplyReloadInPlace).
     void AdoptConfiguration(MappingConfiguration& configuration, bool resetRuntimeState) noexcept;
 
     // A reload of the live profile (an editor edit, or a save that leaves the remaps as they are, such

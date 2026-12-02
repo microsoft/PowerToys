@@ -22,10 +22,10 @@
 // key pressed under one profile is released under the same one. The recovery rules below bound how
 // long a lost key-up can block a swap; a forced swap releases what the old profile left down and
 // keeps its suppress/pass answer for the held keys, while a stale drop relies on GetAsyncKeyState
-// being right. A newer stage replaces an
-// older one that was not applied yet. A reload of the profile that is already applied (an editor edit)
-// is applied in place right away, as before this gate existed, unless a switch to another profile is
-// pending (a pending "switch" to the applied profile itself is cancelled by such a reload instead).
+// being right. A newer stage replaces an older one that was not applied yet. A reload of the profile
+// that is already applied (an editor edit) is applied in place right away, as before this gate
+// existed, unless a switch to another profile is pending (a pending "switch" to the applied profile
+// itself is cancelled by such a reload instead).
 //
 // Tracked keys are physical input and input injected by other software, i.e. every injected event
 // whose dwExtraInfo is not one of KBM's own exact tags (KEYBOARDMANAGER_SINGLEKEY_FLAG, _SHORTCUT_FLAG,

@@ -122,8 +122,9 @@ void KeyboardManager::OnRawKeyEvent(const RawInputKeyboardTracker::KeyEvent& key
     // triggers a switch. Hysteresis is driven by key-downs only.
     //
     // The switch is requested right away: the reload it triggers is staged, and the low-level hook
-    // applies it only at a fresh key-down while no physical key is held (ProfileSwapGate), so a key
-    // held on any keyboard is still released under the profile it was pressed under.
+    // applies it only at a fresh key-down while no key is held (ProfileSwapGate, which also counts
+    // keys injected by other programs), so a key held on any keyboard is still released under the
+    // profile it was pressed under.
     if (keyEvent.injected || !keyEvent.keyDown)
     {
         return;

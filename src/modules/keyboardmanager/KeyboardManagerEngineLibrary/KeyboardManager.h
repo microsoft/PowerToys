@@ -103,7 +103,8 @@ private:
     State state;
 
     // Decides when a reload that changes the active profile may replace `state`'s tables: on the hook
-    // thread, at a fresh physical key-down while no physical key is held (see ProfileSwapGate.h).
+    // thread, at a fresh key-down while no tracked key is held. Tracked keys are those of a keyboard
+    // and those injected by other programs (see ProfileSwapGate.h).
     ProfileSwapGate profileSwapGate{
         [] { return std::chrono::steady_clock::now(); },
         [](DWORD vkCode) { return (GetAsyncKeyState(static_cast<int>(vkCode)) & 0x8000) != 0; },
@@ -164,8 +165,9 @@ private:
     std::unordered_map<std::wstring, std::wstring> deviceProfileMap;
     std::mutex deviceMapMutex;
 
-    // The profile whose tables are live in `state`. Set by the initial load, by a same-profile reload,
-    // and on the hook thread right after a staged profile is adopted. Read on the tracker thread.
+    // The profile whose tables are live in `state`. Set by the initial load and on the hook thread
+    // right after a staged profile is adopted (a same-profile reload replaces tables, not the
+    // profile, so it leaves this alone). Read on the tracker thread.
     std::wstring activeProfileName;
     std::mutex activeProfileMutex;
 

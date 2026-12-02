@@ -23,11 +23,15 @@ namespace
     // One attempt. Leaves no temporary file behind unless it returns Done (then it is the new file).
     ReplaceResult TryReplaceJsonOnce(const std::wstring& filePath, const json::JsonObject& object) noexcept
     {
-        const std::wstring temporaryPath = filePath + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetCurrentThreadId()) + L".tmp";
+        // Declared outside the try because the cleanup below needs it, but built inside: building a
+        // string can throw (out of memory), and this function is noexcept.
+        std::wstring temporaryPath;
         ReplaceResult result = ReplaceResult::Failed;
 
         try
         {
+            temporaryPath = filePath + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetCurrentThreadId()) + L".tmp";
+
             {
                 std::ofstream stream{ temporaryPath, std::ios::binary | std::ios::trunc };
                 stream.exceptions(std::ios::failbit | std::ios::badbit);
@@ -63,7 +67,11 @@ namespace
             result = ReplaceResult::Failed;
         }
 
-        DeleteFileW(temporaryPath.c_str());
+        if (!temporaryPath.empty())
+        {
+            DeleteFileW(temporaryPath.c_str());
+        }
+
         return result;
     }
 }
