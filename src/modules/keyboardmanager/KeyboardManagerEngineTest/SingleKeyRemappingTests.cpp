@@ -1974,6 +1974,264 @@ namespace RemappingLogicTests
             Assert::IsTrue(testState.SequencePresses().Empty());
         }
 
+        // The same keypad key with queued and with nested injection: the event that is sent again
+        // carries no extra info, and it is a key-down of the press on record. That record is a
+        // forwarded press, and the key-up of the keypad key ends it.
+        void KeypadKeySentAgainByTheShortcutHandler(const bool queuedDelivery)
+        {
+            constexpr WORD endScanCode = 0x4F;
+            mockedInputHandler.SetEncodeNumpadOrigin(true);
+            const Shortcut src = AddCtrlXToShiftY();
+            ReloadSequenceRemaps({ { VK_END, { 0x41, 0x42 } } });
+            const DWORD keypadEnd = Helpers::EncodeKeyNumpadOrigin(VK_END, false);
+            mockedInputHandler.SetQueuedDelivery(queuedDelivery);
+
+            SendKey(VK_LCONTROL, false);
+            SendKey(0x58, false);
+            Assert::IsTrue(testState.osLevelShortcutReMap[src].isShortcutInvoked);
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+
+            SendKey(VK_END, false, endScanCode);
+            const std::wstring delivered = ToText(DeliveredFrom(first));
+            Assert::IsFalse(testState.osLevelShortcutReMap[src].isShortcutInvoked, delivered.c_str());
+            Assert::AreEqual((size_t)0, SequenceEvents(), delivered.c_str());
+            Assert::AreEqual((size_t)1, Delivered(keypadEnd, false), delivered.c_str());
+            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress());
+            Assert::IsFalse(testState.SequencePresses().Empty());
+
+            SendKey(VK_END, true, endScanCode);
+            SendKey(0x58, true);
+            SendKey(VK_LCONTROL, true);
+            Assert::AreEqual((size_t)1, Delivered(keypadEnd, true));
+            Assert::IsTrue(testState.SequencePresses().Empty(), L"a press is left on record");
+
+            SendKey(VK_END, false, endScanCode, true);
+            Assert::AreEqual((size_t)4, SequenceEvents());
+            SendKey(VK_END, true, endScanCode, true);
+            Assert::IsTrue(testState.SequencePresses().Empty());
+        }
+
+        TEST_METHOD (SequenceRemap_KeypadKeySentAgainByTheShortcutHandler_IsAKeyDownOfThePressOnRecord_QueuedInjection)
+        {
+            KeypadKeySentAgainByTheShortcutHandler(true);
+        }
+
+        TEST_METHOD (SequenceRemap_KeypadKeySentAgainByTheShortcutHandler_IsAKeyDownOfThePressOnRecord_NestedInjection)
+        {
+            KeypadKeySentAgainByTheShortcutHandler(false);
+        }
+
+        // The scan code of Esc: of the Esc key, and of the Esc events Keyboard Manager sends
+        static constexpr WORD escScanCode = 0x01;
+
+        // After a test body below has released every key: no press is on record, and a press of the
+        // Esc key sends the sequence of Esc (four key events) and is suppressed.
+        void AssertNoPressOnRecord_AndEscKeySendsItsSequence()
+        {
+            Assert::IsTrue(testState.SequencePresses().Empty(), L"a press is left on record");
+            Assert::AreEqual((size_t)0, SequenceEvents());
+
+            SendKey(VK_ESCAPE, false, escScanCode);
+            Assert::AreEqual((size_t)4, SequenceEvents(), L"the press of the Esc key did not send its sequence");
+            SendKey(VK_ESCAPE, true, escScanCode);
+            Assert::AreEqual((size_t)0, Delivered(VK_ESCAPE, false));
+            Assert::AreEqual((size_t)0, Delivered(VK_ESCAPE, true));
+            Assert::IsTrue(testState.SequencePresses().Empty());
+        }
+
+        // Caps Lock -> Esc (single key), Esc -> Esc, IME Off (key sequence), and Left Ctrl+X ->
+        // Left Shift+Y invoked and held. Caps Lock is pressed: the Esc it sends is a key outside the
+        // shortcut, so the shortcut handler puts the shortcut remap back and sends that Esc again
+        // ("Case 5"). The Esc that is sent again is not a press of the Esc key. It does not send the
+        // sequence, as the target of a single key remap never does, and it leaves no press on
+        // record: the key-up of Caps Lock sends an Esc key-up that would not end such a record.
+        // The system gets Esc down and Esc up.
+        void RemapTargetSentAgainByTheShortcutHandler(const bool queuedDelivery, const std::optional<std::wstring>& app)
+        {
+            testState.AddSingleKeyRemap(VK_CAPITAL, static_cast<DWORD>(VK_ESCAPE));
+            const Shortcut src = AddCtrlXToShiftY(app);
+            ReloadSequenceRemaps({ { VK_ESCAPE, { VK_ESCAPE, VK_IME_OFF } } });
+            mockedInputHandler.SetQueuedDelivery(queuedDelivery);
+
+            SendKey(VK_LCONTROL, false);
+            SendKey(0x58, false);
+            Assert::IsTrue(testState.GetShortcutRemapTable(app)[src].isShortcutInvoked);
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+
+            SendKey(VK_CAPITAL, false);
+            const std::wstring afterKeyDown = ToText(DeliveredFrom(first));
+            Assert::IsFalse(testState.GetShortcutRemapTable(app)[src].isShortcutInvoked, afterKeyDown.c_str());
+            Assert::AreEqual((size_t)0, SequenceEvents(), (L"the sequence of Esc was sent: " + afterKeyDown).c_str());
+            Assert::IsTrue(DeliveredFrom(first, { VK_ESCAPE, VK_IME_OFF }) == KeyTrace{ { VK_ESCAPE, false } }, afterKeyDown.c_str());
+            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress(), L"a press of Esc is on record as replaced by its sequence");
+            Assert::AreEqual(true, mockedInputHandler.GetVirtualKeyState(VK_ESCAPE));
+            Assert::AreEqual(true, mockedInputHandler.GetVirtualKeyState(VK_LCONTROL));
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_LSHIFT));
+
+            SendKey(VK_CAPITAL, true);
+            const std::wstring afterKeyUp = ToText(DeliveredFrom(first));
+            Assert::IsTrue(DeliveredFrom(first, { VK_ESCAPE, VK_IME_OFF }) == KeyTrace{ { VK_ESCAPE, false }, { VK_ESCAPE, true } }, afterKeyUp.c_str());
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_ESCAPE));
+            Assert::AreEqual((size_t)0, Delivered(VK_CAPITAL, false));
+            Assert::AreEqual((size_t)0, Delivered(VK_CAPITAL, true));
+
+            SendKey(0x58, true);
+            SendKey(VK_LCONTROL, true);
+            AssertNoPressOnRecord_AndEscKeySendsItsSequence();
+        }
+
+        TEST_METHOD (SequenceRemap_RemapTargetSentAgainByTheOSLevelShortcutHandler_IsNotAPressOfThatKey_QueuedInjection)
+        {
+            RemapTargetSentAgainByTheShortcutHandler(true, std::nullopt);
+        }
+
+        TEST_METHOD (SequenceRemap_RemapTargetSentAgainByTheOSLevelShortcutHandler_IsNotAPressOfThatKey_NestedInjection)
+        {
+            RemapTargetSentAgainByTheShortcutHandler(false, std::nullopt);
+        }
+
+        TEST_METHOD (SequenceRemap_RemapTargetSentAgainByTheAppSpecificShortcutHandler_IsNotAPressOfThatKey_QueuedInjection)
+        {
+            RemapTargetSentAgainByTheShortcutHandler(true, std::wstring(L"testprocess1.exe"));
+        }
+
+        TEST_METHOD (SequenceRemap_RemapTargetSentAgainByTheAppSpecificShortcutHandler_IsNotAPressOfThatKey_NestedInjection)
+        {
+            RemapTargetSentAgainByTheShortcutHandler(false, std::wstring(L"testprocess1.exe"));
+        }
+
+        // The same with a shortcut remapped to a key: Left Ctrl+H -> Backspace, H released and
+        // Left Ctrl still held, so the remap is still invoked when Caps Lock is pressed.
+        void RemapTargetSentAgainWhileAShortcutToKeyRemapIsInvoked(const bool queuedDelivery)
+        {
+            testState.AddSingleKeyRemap(VK_CAPITAL, static_cast<DWORD>(VK_ESCAPE));
+            Shortcut src;
+            src.SetKey(VK_LCONTROL);
+            src.SetKey(0x48);
+            testState.AddOSLevelShortcut(src, static_cast<DWORD>(VK_BACK));
+            ReloadSequenceRemaps({ { VK_ESCAPE, { VK_ESCAPE, VK_IME_OFF } } });
+            mockedInputHandler.SetQueuedDelivery(queuedDelivery);
+
+            SendKey(VK_LCONTROL, false);
+            SendKey(0x48, false);
+            SendKey(0x48, true);
+            Assert::IsTrue(testState.osLevelShortcutReMap[src].isShortcutInvoked, ToText(DeliveredFrom(0)).c_str());
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_BACK));
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+
+            SendKey(VK_CAPITAL, false);
+            const std::wstring afterKeyDown = ToText(DeliveredFrom(first));
+            Assert::IsFalse(testState.osLevelShortcutReMap[src].isShortcutInvoked, afterKeyDown.c_str());
+            Assert::AreEqual((size_t)0, SequenceEvents(), (L"the sequence of Esc was sent: " + afterKeyDown).c_str());
+            Assert::IsTrue(DeliveredFrom(first, { VK_ESCAPE, VK_IME_OFF }) == KeyTrace{ { VK_ESCAPE, false } }, afterKeyDown.c_str());
+            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress(), L"a press of Esc is on record as replaced by its sequence");
+            Assert::AreEqual(true, mockedInputHandler.GetVirtualKeyState(VK_LCONTROL));
+
+            SendKey(VK_CAPITAL, true);
+            Assert::IsTrue(DeliveredFrom(first, { VK_ESCAPE, VK_IME_OFF }) == KeyTrace{ { VK_ESCAPE, false }, { VK_ESCAPE, true } }, ToText(DeliveredFrom(first)).c_str());
+
+            SendKey(VK_LCONTROL, true);
+            AssertNoPressOnRecord_AndEscKeySendsItsSequence();
+        }
+
+        TEST_METHOD (SequenceRemap_RemapTargetSentAgainWhileAShortcutToKeyRemapIsInvoked_IsNotAPressOfThatKey_QueuedInjection)
+        {
+            RemapTargetSentAgainWhileAShortcutToKeyRemapIsInvoked(true);
+        }
+
+        TEST_METHOD (SequenceRemap_RemapTargetSentAgainWhileAShortcutToKeyRemapIsInvoked_IsNotAPressOfThatKey_NestedInjection)
+        {
+            RemapTargetSentAgainWhileAShortcutToKeyRemapIsInvoked(false);
+        }
+
+        // The same with the tap of an "Alone" remap: F2 alone -> Esc, Esc -> A, B, and F2 tapped
+        // while Left Ctrl+X -> Left Shift+Y is invoked. The key-up of F2 sends Esc down and Esc up,
+        // and the shortcut handler sends the Esc key-down again. The system gets one Esc key-down and
+        // one Esc key-up (their order is not checked here), and no A or B.
+        void AloneTapSentAgainByTheShortcutHandler(const bool queuedDelivery)
+        {
+            testState.AddSingleKeyAloneRemap(VK_F2, static_cast<DWORD>(VK_ESCAPE));
+            const Shortcut src = AddCtrlXToShiftY();
+            ReloadSequenceRemaps({ { VK_ESCAPE, { 0x41, 0x42 } } });
+            mockedInputHandler.SetQueuedDelivery(queuedDelivery);
+
+            SendKey(VK_LCONTROL, false);
+            SendKey(0x58, false);
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+
+            SendKey(VK_F2, false); // held back: it may still be a tap
+            Assert::IsTrue(testState.osLevelShortcutReMap[src].isShortcutInvoked);
+            Assert::AreEqual(first, mockedInputHandler.GetDeliveredEvents().size());
+
+            SendKey(VK_F2, true);
+            const std::wstring delivered = ToText(DeliveredFrom(first));
+            Assert::IsFalse(testState.osLevelShortcutReMap[src].isShortcutInvoked, delivered.c_str());
+            Assert::AreEqual((size_t)0, SequenceEvents(), (L"the sequence of Esc was sent: " + delivered).c_str());
+            KeyTrace escEvents = DeliveredFrom(first, { VK_ESCAPE });
+            std::sort(escEvents.begin(), escEvents.end());
+            Assert::IsTrue(escEvents == KeyTrace{ { VK_ESCAPE, false }, { VK_ESCAPE, true } }, delivered.c_str());
+            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress(), L"a press of Esc is on record as replaced by its sequence");
+
+            SendKey(0x58, true);
+            SendKey(VK_LCONTROL, true);
+            AssertNoPressOnRecord_AndEscKeySendsItsSequence();
+        }
+
+        TEST_METHOD (SequenceRemap_AloneTapSentAgainByTheShortcutHandler_IsNotAPressOfThatKey_QueuedInjection)
+        {
+            AloneTapSentAgainByTheShortcutHandler(true);
+        }
+
+        TEST_METHOD (SequenceRemap_AloneTapSentAgainByTheShortcutHandler_IsNotAPressOfThatKey_NestedInjection)
+        {
+            AloneTapSentAgainByTheShortcutHandler(false);
+        }
+
+        // The same with an Esc that another PowerToys module sends, marked with its own extra info
+        // (0x5555, which has bit 0 set): the key-sequence remap does not act on such an event, and
+        // does not act on it either when the shortcut handler sends it again.
+        void KeyOfAnotherModuleSentAgainByTheShortcutHandler(const bool queuedDelivery)
+        {
+            constexpr ULONG_PTR extraInfoOfTheOtherModule = 0x5555;
+            const Shortcut src = AddCtrlXToShiftY();
+            ReloadSequenceRemaps({ { VK_ESCAPE, { 0x41, 0x42 } } });
+            mockedInputHandler.SetQueuedDelivery(queuedDelivery);
+
+            SendKey(VK_LCONTROL, false);
+            SendKey(0x58, false);
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+
+            std::vector<INPUT> escDown{
+                { .type = INPUT_KEYBOARD, .ki = { .wVk = VK_ESCAPE, .wScan = escScanCode, .dwExtraInfo = extraInfoOfTheOtherModule } },
+            };
+            mockedInputHandler.SendVirtualInput(escDown);
+            const std::wstring delivered = ToText(DeliveredFrom(first));
+            Assert::IsFalse(testState.osLevelShortcutReMap[src].isShortcutInvoked, delivered.c_str());
+            Assert::AreEqual((size_t)0, SequenceEvents(), (L"the sequence of Esc was sent: " + delivered).c_str());
+            Assert::IsTrue(DeliveredFrom(first, { VK_ESCAPE }) == KeyTrace{ { VK_ESCAPE, false } }, delivered.c_str());
+            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress(), L"a press of Esc is on record as replaced by its sequence");
+
+            std::vector<INPUT> escUp{
+                { .type = INPUT_KEYBOARD, .ki = { .wVk = VK_ESCAPE, .wScan = escScanCode, .dwFlags = KEYEVENTF_KEYUP, .dwExtraInfo = extraInfoOfTheOtherModule } },
+            };
+            mockedInputHandler.SendVirtualInput(escUp);
+            Assert::IsTrue(DeliveredFrom(first, { VK_ESCAPE }) == KeyTrace{ { VK_ESCAPE, false }, { VK_ESCAPE, true } }, ToText(DeliveredFrom(first)).c_str());
+
+            SendKey(0x58, true);
+            SendKey(VK_LCONTROL, true);
+            AssertNoPressOnRecord_AndEscKeySendsItsSequence();
+        }
+
+        TEST_METHOD (SequenceRemap_KeyOfAnotherModuleSentAgainByTheShortcutHandler_IsNotAPressOfThatKey_QueuedInjection)
+        {
+            KeyOfAnotherModuleSentAgainByTheShortcutHandler(true);
+        }
+
+        TEST_METHOD (SequenceRemap_KeyOfAnotherModuleSentAgainByTheShortcutHandler_IsNotAPressOfThatKey_NestedInjection)
+        {
+            KeyOfAnotherModuleSentAgainByTheShortcutHandler(false);
+        }
+
         // Text that another program sends as Unicode input arrives as VK_PACKET events whose scan
         // code field holds a character, not a scan code. 'O' is 0x4F, the scan code of keypad 1.
         // Such an event is not a press of that key: it is not tracked, and it leaves the press of
