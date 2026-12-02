@@ -45,9 +45,10 @@ public:
     // Checks a "cycleHotkey" entry of deviceProfiles.json and returns the hotkey it stands for, or
     // nothing when it must not be registered. The entry is only ever written by hand, so it can hold
     // anything. `code` is the JSON number as read: it has to be a whole number that is the virtual
-    // key of a keyboard key (8 to 0xFE) and not a modifier. At least one of Win, Ctrl and Alt is required: RegisterHotKey accepts a key with
-    // no modifier, or with Shift alone, and would then take a plain key (a letter) away from every
-    // program until the file is corrected.
+    // key of a keyboard key (up to 0xFE; not a mouse button) and not a modifier. At least one of
+    // Win, Ctrl and Alt is required: RegisterHotKey accepts a key with no modifier, or with Shift
+    // alone, and would then take a plain key (a letter) away from every program until the file is
+    // corrected.
     static std::optional<Hotkey> ParseHotkey(const double code, const bool win, const bool ctrl, const bool alt, const bool shift) noexcept
     {
         // The range is checked on the number as read: converting a double that the target type cannot
@@ -62,11 +63,13 @@ public:
             return std::nullopt;
         }
 
-        // Not a key a hotkey can end in: a mouse button (1 to 6; 7 is reserved), or a modifier, which
-        // would make a hotkey of modifiers alone (Ctrl+Shift) that is pressed on the way to others.
+        // Not a key a hotkey can end in: a mouse button (1, 2, 4, 5, 6; 3 is the Break key and 7 is
+        // reserved), or a modifier, which would make a hotkey of modifiers alone (Ctrl+Shift) that is
+        // pressed on the way to others.
         const UINT vk = static_cast<UINT>(code);
+        const bool mouseButtonOrReserved = vk < VK_BACK && vk != VK_CANCEL;
         const bool modifierKey = vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU || vk == VK_LWIN || vk == VK_RWIN || (vk >= VK_LSHIFT && vk <= VK_RMENU);
-        if (vk < VK_BACK || modifierKey)
+        if (mouseButtonOrReserved || modifierKey)
         {
             return std::nullopt;
         }

@@ -46,7 +46,8 @@
 //  - a key-up that is lost after the hook suppressed its key-down keeps the key "held" until the
 //    forced swap;
 //  - on a forced swap, and on a swap after a held key was dropped as stale, the key-ups that
-//    release the old profile's output reach the hook after the swap; they carry KBM's shortcut tag, which every handler leaves alone. They also reach
+//    release the old profile's output reach the hook after the swap; they carry KBM's shortcut
+//    tag, which every handler leaves alone. They also reach
 //    the system after the key-down that triggered the swap, so that one key-down is still combined
 //    with a held output modifier (e.g. Win+L for a lost X -> Win key-up), as every key typed during
 //    the 30 s before it was. No dummy key is sent before a modifier is released either. Both are

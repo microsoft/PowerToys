@@ -42,13 +42,29 @@ namespace RemappingLogicTests
             Assert::AreEqual(0xFEu, ProfileCycleHotkey::ParseHotkey(0xFE, false, false, true, false).value().vk);
         }
 
-        // Codes 1 to 6 are mouse buttons and 7 is reserved: not keys a hotkey can end in.
+        // Codes 1, 2, 4, 5 and 6 are mouse buttons and 7 is reserved: not keys a hotkey can end in.
         TEST_METHOD (MouseButton_IsRejected)
         {
-            for (int code = VK_LBUTTON; code < VK_BACK; ++code)
+            for (const int code : { VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2, 7 })
             {
                 Assert::IsFalse(ProfileCycleHotkey::ParseHotkey(code, false, true, false, false).has_value());
             }
+        }
+
+        // Code 3 stands between the mouse buttons but is a keyboard key (Ctrl+Break).
+        TEST_METHOD (BreakKey_IsAccepted)
+        {
+            Assert::AreEqual(static_cast<UINT>(VK_CANCEL), ProfileCycleHotkey::ParseHotkey(VK_CANCEL, false, true, true, false).value().vk);
+        }
+
+        // Each of the four members sets its own modifier and no other.
+        TEST_METHOD (Entry_EachModifierMember_SetsItsOwnModifier)
+        {
+            Assert::AreEqual(static_cast<UINT>(MOD_WIN), ProfileCycleHotkey::ParseHotkeyEntry(json::JsonObject::Parse(LR"({ "code": 80, "win": true })")).value().modifiers);
+            Assert::AreEqual(static_cast<UINT>(MOD_CONTROL), ProfileCycleHotkey::ParseHotkeyEntry(json::JsonObject::Parse(LR"({ "code": 80, "ctrl": true })")).value().modifiers);
+            Assert::AreEqual(static_cast<UINT>(MOD_ALT), ProfileCycleHotkey::ParseHotkeyEntry(json::JsonObject::Parse(LR"({ "code": 80, "alt": true })")).value().modifiers);
+            Assert::AreEqual(static_cast<UINT>(MOD_CONTROL | MOD_SHIFT), ProfileCycleHotkey::ParseHotkeyEntry(json::JsonObject::Parse(LR"({ "code": 80, "ctrl": true, "shift": true })")).value().modifiers);
+            Assert::AreEqual(static_cast<UINT>(MOD_WIN | MOD_CONTROL | MOD_ALT | MOD_SHIFT), ProfileCycleHotkey::ParseHotkeyEntry(json::JsonObject::Parse(LR"({ "code": 80, "win": true, "ctrl": true, "alt": true, "shift": true })")).value().modifiers);
         }
 
         // { "code": 16, "ctrl": true } would be Ctrl+Shift with no key: a combination that is pressed

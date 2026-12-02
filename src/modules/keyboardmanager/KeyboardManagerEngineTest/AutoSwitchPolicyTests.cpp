@@ -192,6 +192,58 @@ namespace RemappingLogicTests
             Assert::IsFalse(policy.OnKeyDown(L"Play", L"Home", 11599));
             Assert::IsFalse(policy.OnKeyDown(L"Play", L"Home", 11600));
             Assert::IsTrue(policy.OnKeyDown(L"Play", L"Home", 11601));
+
+            // And Work, failing after Play, is not "the same profile again" either.
+            policy.OnSwitchFailed(L"Work", 12000);
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 16999));
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 17000));
+            Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 17001));
+        }
+
+        // "Soon after" is twice the pause the last failure got, the end included.
+        TEST_METHOD (FailureAtTheEndOfTheWindow_PausesLonger)
+        {
+            AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
+            policy.OnSwitchFailed(L"Work", 1000);
+            policy.OnSwitchFailed(L"Work", 11000); // 10 s pause, until 21000
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 20998));
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 20999));
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 21000));
+            Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 21001));
+        }
+
+        TEST_METHOD (FailureJustPastTheWindow_PausesForTheShortDelay)
+        {
+            AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
+            policy.OnSwitchFailed(L"Work", 1000);
+            policy.OnSwitchFailed(L"Work", 11001); // 5 s pause, until 16001
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 16000));
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 16001));
+            Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 16002));
+        }
+
+        // Work's file was corrected and Work has been applied since: its earlier failures are over.
+        // If it fails again soon after (the user broke the file again), the pause is the short one.
+        TEST_METHOD (ProfileThatWasAppliedSince_PausesForTheShortDelay)
+        {
+            AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
+            policy.OnSwitchFailed(L"Work", 1000);
+            policy.OnSwitchFailed(L"Work", 6600); // would be paused until 16600
+            policy.OnProfileApplied(L"work");
+
+            policy.OnSwitchFailed(L"Work", 7000);
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 11999));
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 12000));
+            Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 12001));
+        }
+
+        TEST_METHOD (AnotherProfileApplied_DoesNotEndThePause)
+        {
+            AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
+            policy.OnSwitchFailed(L"Work", 1000);
+            policy.OnProfileApplied(L"Home");
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 5998));
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 5999));
         }
 
         // A reload failed while a switch to Work was requested and nothing is staged: that request

@@ -205,6 +205,9 @@ void KeyboardManager::OnRawKeyEvent(const RawInputKeyboardTracker::KeyEvent& key
         autoSwitchPolicy.OnSwitchFailed(failedReload, failedReloadAt);
     }
 
+    // A profile that is live has loaded: what the policy remembers of its failures is over.
+    autoSwitchPolicy.OnProfileApplied(current);
+
     // Where the engine is heading: the requested/staged profile while a switch is in flight, else the
     // live one. The policy requests nothing for a keyboard of that profile (which also dedupes
     // requests during the reload and staging window), requires a few key-downs in a row on another
@@ -342,7 +345,7 @@ void KeyboardManager::LoadDeviceProfiles()
     // again only after the entry has been valid or absent in between. The key code is not logged.
     if (hotkeyRefused && !cycleHotkeyRefusalLogged)
     {
-        Logger::warn(L"deviceProfiles.json: cycleHotkey is not usable (it needs the virtual-key code of a key that is not a modifier, from 8 to 254, and at least one of win, ctrl and alt set to true); no cycle hotkey is registered");
+        Logger::warn(L"deviceProfiles.json: cycleHotkey is not usable (code has to be the virtual-key code of a keyboard key that is not a modifier, at least one of win, ctrl and alt has to be true, and win, ctrl, alt and shift have to be true or false); no cycle hotkey is registered");
     }
 
     cycleHotkeyRefusalLogged = hotkeyRefused;
