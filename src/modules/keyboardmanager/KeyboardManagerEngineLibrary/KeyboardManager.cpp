@@ -316,14 +316,9 @@ void KeyboardManager::LoadDeviceProfiles()
                 // The entry is only ever written by hand (the editor has no UI for it and writes back
                 // what it read), so it is checked before it is registered: a key without Win, Ctrl or
                 // Alt would be taken away from every program, and a code that is not a virtual key
-                // must not reach RegisterHotKey. An entry that is refused means "no hotkey".
-                const auto hotkey = obj.GetNamedObject(L"cycleHotkey");
-                const auto parsedHotkey = ProfileCycleHotkey::ParseHotkey(
-                    hotkey.GetNamedNumber(L"code", 0),
-                    hotkey.GetNamedBoolean(L"win", false),
-                    hotkey.GetNamedBoolean(L"ctrl", false),
-                    hotkey.GetNamedBoolean(L"alt", false),
-                    hotkey.GetNamedBoolean(L"shift", false));
+                // must not reach RegisterHotKey. An entry that is refused, also for a member of the
+                // wrong type, means "no hotkey"; the keyboard assignments read above still apply.
+                const auto parsedHotkey = ProfileCycleHotkey::ParseHotkeyEntry(obj.GetNamedObject(L"cycleHotkey"));
                 if (parsedHotkey.has_value())
                 {
                     hotkeyModifiers = parsedHotkey->modifiers;
@@ -347,7 +342,7 @@ void KeyboardManager::LoadDeviceProfiles()
     // again only after the entry has been valid or absent in between. The key code is not logged.
     if (hotkeyRefused && !cycleHotkeyRefusalLogged)
     {
-        Logger::warn(L"deviceProfiles.json: cycleHotkey is not usable (it needs a virtual-key code from 1 to 254 and at least one of win, ctrl and alt); no cycle hotkey is registered");
+        Logger::warn(L"deviceProfiles.json: cycleHotkey is not usable (it needs the virtual-key code of a key that is not a modifier, from 8 to 254, and at least one of win, ctrl and alt set to true); no cycle hotkey is registered");
     }
 
     cycleHotkeyRefusalLogged = hotkeyRefused;
@@ -503,8 +498,11 @@ void KeyboardManager::ResetFailedProfileRequest(const std::wstring& failedProfil
 
 void KeyboardManager::LoadSettings()
 {
-    bool loadedSuccessful = state.LoadSettings();
-    if (!loadedSuccessful)
+    // As in LoadConfiguration: only a file that could not be read is worth the wait and a second try.
+    // "default" without a file, and a file with a skipped entry, load the same way again.
+    MappingConfiguration::LoadOutcome outcome = MappingConfiguration::LoadOutcome::Failed;
+    state.LoadSettings(&outcome);
+    if (MappingConfiguration::IsWorthRetrying(outcome))
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
@@ -582,6 +580,13 @@ void KeyboardManager::OnSettingsChanged()
     const auto onRequested = [this](const std::wstring& requested) {
         std::lock_guard<std::mutex> lock(activeProfileMutex);
         requestedProfile = requested;
+
+        // A failed reload of this profile that the tracker has not taken yet is out of date once the
+        // profile has loaded and is staged: it must not pause the keyboard afterwards.
+        if (!requested.empty() && KeyboardManagerSettingsFile::IsSameProfile(requested, failedReloadProfile))
+        {
+            failedReloadProfile.clear();
+        }
     };
 
     if (outcome == MappingConfiguration::LoadOutcome::Failed)

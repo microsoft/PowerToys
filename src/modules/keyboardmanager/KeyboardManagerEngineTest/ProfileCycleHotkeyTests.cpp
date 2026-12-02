@@ -36,10 +36,66 @@ namespace RemappingLogicTests
             Assert::AreEqual(static_cast<UINT>(MOD_WIN | MOD_SHIFT), hotkey->modifiers);
         }
 
-        TEST_METHOD (FirstAndLastVirtualKey_AreAccepted)
+        TEST_METHOD (FirstAndLastKeyboardKey_AreAccepted)
         {
-            Assert::IsTrue(ProfileCycleHotkey::ParseHotkey(1, false, true, false, false).has_value());
+            Assert::AreEqual(static_cast<UINT>(VK_BACK), ProfileCycleHotkey::ParseHotkey(VK_BACK, false, true, false, false).value().vk);
             Assert::AreEqual(0xFEu, ProfileCycleHotkey::ParseHotkey(0xFE, false, false, true, false).value().vk);
+        }
+
+        // Codes 1 to 6 are mouse buttons and 7 is reserved: not keys a hotkey can end in.
+        TEST_METHOD (MouseButton_IsRejected)
+        {
+            for (int code = VK_LBUTTON; code < VK_BACK; ++code)
+            {
+                Assert::IsFalse(ProfileCycleHotkey::ParseHotkey(code, false, true, false, false).has_value());
+            }
+        }
+
+        // { "code": 16, "ctrl": true } would be Ctrl+Shift with no key: a combination that is pressed
+        // all the time on the way to other shortcuts.
+        TEST_METHOD (ModifierAsTheKey_IsRejected)
+        {
+            for (const int code : { VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN, VK_LSHIFT, VK_RSHIFT, VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU })
+            {
+                Assert::IsFalse(ProfileCycleHotkey::ParseHotkey(code, false, true, true, false).has_value());
+            }
+        }
+
+        TEST_METHOD (Entry_WellFormed_IsAccepted)
+        {
+            const auto entry = json::JsonObject::Parse(LR"({ "code": 80, "ctrl": true, "alt": true })");
+            const auto hotkey = ProfileCycleHotkey::ParseHotkeyEntry(entry);
+            Assert::IsTrue(hotkey.has_value());
+            Assert::AreEqual(80u, hotkey->vk);
+            Assert::AreEqual(static_cast<UINT>(MOD_CONTROL | MOD_ALT), hotkey->modifiers);
+        }
+
+        TEST_METHOD (Entry_WithoutCode_IsRejected)
+        {
+            const auto entry = json::JsonObject::Parse(LR"({ "ctrl": true })");
+            Assert::IsFalse(ProfileCycleHotkey::ParseHotkeyEntry(entry).has_value());
+        }
+
+        // A member of the wrong type is a refused hotkey, not an error: an error would discard the
+        // keyboard assignments that the same file holds.
+        TEST_METHOD (Entry_CodeWrittenAsText_IsRejected)
+        {
+            const auto entry = json::JsonObject::Parse(LR"({ "code": "80", "ctrl": true })");
+            Assert::IsFalse(ProfileCycleHotkey::ParseHotkeyEntry(entry).has_value());
+        }
+
+        // "ctrl": "true" is not taken as false: with "alt": true next to it, that would register
+        // another combination than the one that was written.
+        TEST_METHOD (Entry_ModifierWrittenAsText_IsRejected)
+        {
+            const auto entry = json::JsonObject::Parse(LR"({ "code": 80, "ctrl": "true", "alt": true })");
+            Assert::IsFalse(ProfileCycleHotkey::ParseHotkeyEntry(entry).has_value());
+        }
+
+        TEST_METHOD (Entry_ModifierWrittenAsNull_IsRejected)
+        {
+            const auto entry = json::JsonObject::Parse(LR"({ "code": 80, "ctrl": true, "shift": null })");
+            Assert::IsFalse(ProfileCycleHotkey::ParseHotkeyEntry(entry).has_value());
         }
 
         // "cycleHotkey": { "code": 65 } with the modifiers forgotten or misspelled would take the

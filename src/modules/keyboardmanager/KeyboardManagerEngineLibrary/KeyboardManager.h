@@ -172,11 +172,15 @@ private:
     std::mutex activeProfileMutex;
 
     // How long a profile is left alone after an auto-switch to it failed.
+    // The pause doubles each time the same profile fails again right after its pause, up to the
+    // maximum: a file that cannot be parsed fails the same way until somebody corrects it, and
+    // each try loads it twice and logs the same errors.
     static constexpr uint64_t FailedSwitchRetryDelayMs = 5000;
+    static constexpr uint64_t MaxFailedSwitchRetryDelayMs = 60000;
 
     // Tracker-thread-only: when typing on a keyboard requests its profile (the count of key-downs in a
     // row, and the pause after a failed switch). Times are GetTickCount64 ticks.
-    AutoSwitchPolicy autoSwitchPolicy{ AutoSwitchThreshold, FailedSwitchRetryDelayMs };
+    AutoSwitchPolicy autoSwitchPolicy{ AutoSwitchThreshold, FailedSwitchRetryDelayMs, MaxFailedSwitchRetryDelayMs };
 
     // The profile the engine is heading to but has not adopted yet: set when the tracker requests a
     // switch and when a reload stages a profile change; cleared once that profile is adopted and when a

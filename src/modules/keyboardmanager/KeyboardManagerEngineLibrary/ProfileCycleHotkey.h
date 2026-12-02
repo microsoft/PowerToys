@@ -8,6 +8,8 @@
 
 #include <Windows.h>
 
+#include <common/utils/json.h>
+
 // Registers a global hotkey (on its own hidden-window thread) that cycles the active per-keyboard
 // profile. The hotkey definition comes from deviceProfiles.json ("cycleHotkey"); when absent the
 // hotkey is unregistered and the feature is inert. RegisterHotKey needs a thread with a message
@@ -42,8 +44,8 @@ public:
 
     // Checks a "cycleHotkey" entry of deviceProfiles.json and returns the hotkey it stands for, or
     // nothing when it must not be registered. The entry is only ever written by hand, so it can hold
-    // anything. `code` is the JSON number as read: it has to be a whole number that is a virtual key
-    // (1 to 0xFE). At least one of Win, Ctrl and Alt is required: RegisterHotKey accepts a key with
+    // anything. `code` is the JSON number as read: it has to be a whole number that is the virtual
+    // key of a keyboard key (8 to 0xFE) and not a modifier. At least one of Win, Ctrl and Alt is required: RegisterHotKey accepts a key with
     // no modifier, or with Shift alone, and would then take a plain key (a letter) away from every
     // program until the file is corrected.
     static std::optional<Hotkey> ParseHotkey(const double code, const bool win, const bool ctrl, const bool alt, const bool shift) noexcept
@@ -60,10 +62,60 @@ public:
             return std::nullopt;
         }
 
+        // Not a key a hotkey can end in: a mouse button (1 to 6; 7 is reserved), or a modifier, which
+        // would make a hotkey of modifiers alone (Ctrl+Shift) that is pressed on the way to others.
+        const UINT vk = static_cast<UINT>(code);
+        const bool modifierKey = vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU || vk == VK_LWIN || vk == VK_RWIN || (vk >= VK_LSHIFT && vk <= VK_RMENU);
+        if (vk < VK_BACK || modifierKey)
+        {
+            return std::nullopt;
+        }
+
         Hotkey hotkey;
-        hotkey.vk = static_cast<UINT>(code);
+        hotkey.vk = vk;
         hotkey.modifiers = (win ? MOD_WIN : 0u) | (ctrl ? MOD_CONTROL : 0u) | (alt ? MOD_ALT : 0u) | (shift ? MOD_SHIFT : 0u);
         return hotkey;
+    }
+
+    // The same for the "cycleHotkey" object as it stands in the file: { "code": 80, "ctrl": true, ... }.
+    // "code" has to be a number. win, ctrl, alt and shift may be left out (false) but have to be true
+    // or false when they are there: "ctrl": "true" is refused, not read as false, so that no other
+    // combination than the one written is registered. Nothing is thrown for a member of the wrong
+    // type; the caller would otherwise discard the keyboard assignments read from the same file.
+    static std::optional<Hotkey> ParseHotkeyEntry(const json::JsonObject& entry) noexcept
+    {
+        try
+        {
+            const auto code = entry.TryLookup(L"code");
+            if (!code || code.ValueType() != json::JsonValueType::Number)
+            {
+                return std::nullopt;
+            }
+
+            bool flags[4] = {};
+            const wchar_t* const names[4] = { L"win", L"ctrl", L"alt", L"shift" };
+            for (int i = 0; i < 4; ++i)
+            {
+                const auto flag = entry.TryLookup(names[i]);
+                if (!flag)
+                {
+                    continue;
+                }
+
+                if (flag.ValueType() != json::JsonValueType::Boolean)
+                {
+                    return std::nullopt;
+                }
+
+                flags[i] = flag.GetBoolean();
+            }
+
+            return ParseHotkey(code.GetNumber(), flags[0], flags[1], flags[2], flags[3]);
+        }
+        catch (...)
+        {
+            return std::nullopt;
+        }
     }
 
 private:

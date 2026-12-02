@@ -19,9 +19,10 @@ class AutoSwitchPolicy
 {
 public:
     // `threshold`: key-downs in a row needed for a switch. `failedSwitchRetryDelayMs`: how long a
-    // profile is left alone after a switch to it failed.
-    AutoSwitchPolicy(const int threshold, const uint64_t failedSwitchRetryDelayMs) noexcept :
-        m_threshold(threshold), m_failedSwitchRetryDelayMs(failedSwitchRetryDelayMs)
+    // profile is left alone after a switch to it failed. `maxFailedSwitchRetryDelayMs`: the longest
+    // that pause becomes for a profile that fails again and again.
+    AutoSwitchPolicy(const int threshold, const uint64_t failedSwitchRetryDelayMs, const uint64_t maxFailedSwitchRetryDelayMs) noexcept :
+        m_threshold(threshold), m_failedSwitchRetryDelayMs(failedSwitchRetryDelayMs), m_maxFailedSwitchRetryDelayMs(maxFailedSwitchRetryDelayMs)
     {
     }
 
@@ -65,20 +66,36 @@ public:
         return true;
     }
 
-    // The switch OnKeyDown asked for was saved and its reload was asked for.
+    // The switch OnKeyDown asked for was saved and its reload was asked for. That ends the pause, but
+    // not the memory of the last failure: whether the profile can be loaded is only known later.
     void OnSwitchRequested() noexcept
     {
-        m_failedTarget.clear();
         m_retryNotBeforeMs = 0;
     }
 
     // A switch to `profile` failed at `failedAtMs`: it could not be saved, the profile's file is gone,
     // or it was saved and the reload that was to load the profile failed. The profile is left alone
-    // until the delay has passed.
+    // until the delay has passed. A profile that fails again soon after its last failure (within
+    // twice the pause that failure got, i.e. the user kept typing on its keyboard and the next try
+    // failed too) gets twice that pause, up to the maximum: a file that cannot be parsed fails the
+    // same way until somebody corrects it. Any other failure gets the short delay.
     void OnSwitchFailed(const std::wstring& profile, const uint64_t failedAtMs)
     {
+        uint64_t delayMs = m_failedSwitchRetryDelayMs;
+        const bool sameProfileAgain = m_lastDelayMs != 0 && KeyboardManagerSettingsFile::IsSameProfile(profile, m_failedTarget);
+        if (sameProfileAgain && failedAtMs >= m_lastFailedAtMs && failedAtMs - m_lastFailedAtMs <= 2 * m_lastDelayMs)
+        {
+            delayMs = 2 * m_lastDelayMs;
+            if (delayMs > m_maxFailedSwitchRetryDelayMs)
+            {
+                delayMs = m_maxFailedSwitchRetryDelayMs;
+            }
+        }
+
         m_failedTarget = profile;
-        m_retryNotBeforeMs = failedAtMs + m_failedSwitchRetryDelayMs;
+        m_lastFailedAtMs = failedAtMs;
+        m_lastDelayMs = delayMs;
+        m_retryNotBeforeMs = failedAtMs + delayMs;
     }
 
     // Whether a failed reload is the failure of a requested switch. `requested` is the profile that
@@ -99,6 +116,7 @@ private:
 
     const int m_threshold;
     const uint64_t m_failedSwitchRetryDelayMs;
+    const uint64_t m_maxFailedSwitchRetryDelayMs;
 
     // The profile the last key-downs in a row asked for, and how many of them there were.
     std::wstring m_countedTarget;
@@ -107,4 +125,8 @@ private:
     // The profile a switch last failed for, and the time before which it is not tried again.
     std::wstring m_failedTarget;
     uint64_t m_retryNotBeforeMs = 0;
+
+    // When that failure was and the pause it got (0: no failure yet).
+    uint64_t m_lastFailedAtMs = 0;
+    uint64_t m_lastDelayMs = 0;
 };
