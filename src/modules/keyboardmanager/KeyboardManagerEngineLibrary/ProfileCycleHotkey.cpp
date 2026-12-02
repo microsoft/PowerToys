@@ -72,8 +72,7 @@ void ProfileCycleHotkey::Stop()
 
 void ProfileCycleHotkey::Update(UINT modifiers, UINT vk)
 {
-    m_pendingModifiers.store(modifiers);
-    m_pendingVk.store(vk);
+    m_pendingHotkey.store(PackHotkey(modifiers, vk));
 
     // If the window exists, apply on its thread; otherwise ThreadMain applies it after creation.
     const HWND hwnd = m_hwnd.load();
@@ -119,14 +118,15 @@ void ProfileCycleHotkey::ApplyPendingRegistration(HWND hwnd)
         m_registered = false;
     }
 
-    const UINT vk = m_pendingVk.load();
-    if (vk == 0)
+    // One read: the modifiers and the key of the same Update (see PackHotkey).
+    const Hotkey hotkey = UnpackHotkey(m_pendingHotkey.load());
+    if (hotkey.vk == 0)
     {
         return; // hotkey disabled
     }
 
     // MOD_NOREPEAT: holding the chord fires once, not repeatedly.
-    if (RegisterHotKey(hwnd, HotkeyId, m_pendingModifiers.load() | MOD_NOREPEAT, vk))
+    if (RegisterHotKey(hwnd, HotkeyId, hotkey.modifiers | MOD_NOREPEAT, hotkey.vk))
     {
         m_registered = true;
         Logger::trace(L"ProfileCycleHotkey: registered");

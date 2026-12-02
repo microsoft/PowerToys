@@ -42,6 +42,20 @@ public:
         UINT vk = 0;
     };
 
+    // A hotkey as one value, so that Update can publish the modifiers and the key together and the
+    // listener thread reads both from the same Update. Read apart, a registration that runs while
+    // Update(0, 0) is turning the hotkey off could pair the old key with the new, empty modifiers and
+    // register the bare key for every program, until the next registration a moment later.
+    static constexpr uint64_t PackHotkey(const UINT modifiers, const UINT vk) noexcept
+    {
+        return (static_cast<uint64_t>(modifiers) << 32) | vk;
+    }
+
+    static constexpr Hotkey UnpackHotkey(const uint64_t packed) noexcept
+    {
+        return Hotkey{ static_cast<UINT>(packed >> 32), static_cast<UINT>(packed & 0xFFFFFFFFu) };
+    }
+
     // Checks a "cycleHotkey" entry of deviceProfiles.json and returns the hotkey it stands for, or
     // nothing when it must not be registered. The entry is only ever written by hand, so it can hold
     // anything. `code` is the JSON number as read: it has to be a whole number that is the virtual
@@ -135,8 +149,7 @@ private:
     std::atomic<HWND> m_hwnd{ nullptr };
     std::atomic<DWORD> m_threadId{ 0 };
     std::atomic_bool m_started{ false };
-    std::atomic<UINT> m_pendingModifiers{ 0 };
-    std::atomic<UINT> m_pendingVk{ 0 };
+    std::atomic<uint64_t> m_pendingHotkey{ 0 }; // PackHotkey(modifiers, vk); vk == 0: no hotkey
     bool m_registered = false; // listener-thread only
 
     // Manual-reset event the worker sets once its message queue exists (after CreateWindowExW),

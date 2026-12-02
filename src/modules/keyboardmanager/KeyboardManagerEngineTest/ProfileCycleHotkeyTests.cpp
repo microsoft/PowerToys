@@ -20,6 +20,25 @@ namespace RemappingLogicTests
     TEST_CLASS (ProfileCycleHotkeyTests)
     {
     public:
+        // The modifiers and the key travel to the listener thread as one value.
+        TEST_METHOD (PackedHotkey_GivesBackItsModifiersAndKey)
+        {
+            const auto hotkey = ProfileCycleHotkey::UnpackHotkey(ProfileCycleHotkey::PackHotkey(MOD_CONTROL | MOD_ALT, 'P'));
+            Assert::AreEqual(static_cast<UINT>(MOD_CONTROL | MOD_ALT), hotkey.modifiers);
+            Assert::AreEqual(static_cast<UINT>('P'), hotkey.vk);
+
+            // The largest values of both parts stay apart.
+            const auto widest = ProfileCycleHotkey::UnpackHotkey(ProfileCycleHotkey::PackHotkey(0xFFFFFFFFu, 0xFEu));
+            Assert::AreEqual(0xFFFFFFFFu, widest.modifiers);
+            Assert::AreEqual(0xFEu, widest.vk);
+        }
+
+        TEST_METHOD (PackedHotkeyThatIsOff_HasNoKey)
+        {
+            Assert::AreEqual(0u, ProfileCycleHotkey::UnpackHotkey(ProfileCycleHotkey::PackHotkey(0, 0)).vk);
+            Assert::AreEqual(0u, ProfileCycleHotkey::UnpackHotkey(0).modifiers);
+        }
+
         TEST_METHOD (KeyWithCtrlAndAlt_IsAccepted)
         {
             const auto hotkey = ProfileCycleHotkey::ParseHotkey(80, false, true, true, false);
