@@ -246,6 +246,24 @@ namespace RemappingLogicTests
             Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 5999));
         }
 
+        // Home is live, a switch to Work is staged and waits for a held key, and typing on Home's
+        // keyboard asks for Home again. That request fails (Home.json was broken after it was
+        // loaded, or settings.json cannot be written). Home being live does not end this pause.
+        TEST_METHOD (FailureOfTheLiveProfile_IsPausedLikeAnyOther)
+        {
+            AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
+            policy.OnKeyDown(L"Home", L"Work", 1000);
+            Assert::IsTrue(policy.OnKeyDown(L"Home", L"Work", 1001));
+            policy.OnSwitchFailed(L"Home", 1001);
+            policy.OnProfileApplied(L"Home");
+
+            Assert::IsFalse(policy.OnKeyDown(L"Home", L"Work", 1002));
+            Assert::IsFalse(policy.OnKeyDown(L"Home", L"Work", 1003));
+            Assert::IsFalse(policy.OnKeyDown(L"Home", L"Work", 6000));
+            Assert::IsFalse(policy.OnKeyDown(L"Home", L"Work", 6001));
+            Assert::IsTrue(policy.OnKeyDown(L"Home", L"Work", 6002));
+        }
+
         // A reload failed while a switch to Work was requested and nothing is staged: that request
         // has failed, and the tracker must be told.
         TEST_METHOD (ReloadFailedForRequest_RequestWithNothingStaged_HasFailed)

@@ -75,9 +75,9 @@ public:
 
     // A switch to `profile` failed at `failedAtMs`: it could not be saved, the profile's file is gone,
     // or it was saved and the reload that was to load the profile failed. The profile is left alone
-    // until the delay has passed. Whatever the kind of failure, a profile that fails again soon after its last failure (within
-    // twice the pause that failure got, i.e. the user kept typing on its keyboard and the next try
-    // failed too) gets twice that pause, up to the maximum: a file that cannot be parsed fails the
+    // until the delay has passed. Whatever the kind of failure, a profile that fails again soon
+    // after its last failure (within twice the pause that failure got, i.e. the user kept typing on
+    // its keyboard and the next try failed too) gets twice that pause, up to the maximum: a file that cannot be parsed fails the
     // same way until somebody corrects it. Any other failure gets the short delay.
     void OnSwitchFailed(const std::wstring& profile, const uint64_t failedAtMs)
     {
@@ -98,14 +98,14 @@ public:
         m_retryNotBeforeMs = failedAtMs + delayMs;
     }
 
-    // `profile` is the live profile. If it is the one that failed last, those failures are over (its
-    // file was corrected): a later failure of it starts at the short delay again.
+    // `profile` is the live profile. If it is the one that failed last, it has been loaded at some
+    // time, so its next failure is not counted as "again" and gets the short delay. A pause that is
+    // running stays: the live profile can fail too (a request to go back to it while a switch away
+    // is staged), and that is paused like any other failure.
     void OnProfileApplied(const std::wstring& profile) noexcept
     {
         if (m_lastDelayMs != 0 && KeyboardManagerSettingsFile::IsSameProfile(profile, m_failedTarget))
         {
-            m_failedTarget.clear();
-            m_retryNotBeforeMs = 0;
             m_lastFailedAtMs = 0;
             m_lastDelayMs = 0;
         }

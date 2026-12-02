@@ -175,7 +175,8 @@ private:
     // The pause doubles each time the same profile fails again right after its pause (whether it
     // could not be saved, its file is gone or its reload failed), up to the maximum: a file that
     // cannot be parsed fails the same way until somebody corrects it, and each try loads it twice
-    // and logs the same errors. A corrected file is therefore picked up after at most the maximum.
+    // and logs the same errors. A corrected file is therefore picked up by typing on that keyboard
+    // once the pause of its last failure is over, i.e. at most the maximum after that failure.
     static constexpr uint64_t FailedSwitchRetryDelayMs = 5000;
     static constexpr uint64_t MaxFailedSwitchRetryDelayMs = 60000;
 

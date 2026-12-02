@@ -205,7 +205,7 @@ void KeyboardManager::OnRawKeyEvent(const RawInputKeyboardTracker::KeyEvent& key
         autoSwitchPolicy.OnSwitchFailed(failedReload, failedReloadAt);
     }
 
-    // A profile that is live has loaded: what the policy remembers of its failures is over.
+    // The live profile was loaded at some time: its next failure is not counted as a repeated one.
     autoSwitchPolicy.OnProfileApplied(current);
 
     // Where the engine is heading: the requested/staged profile while a switch is in flight, else the
