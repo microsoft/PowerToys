@@ -166,6 +166,140 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
             Assert.AreEqual(result, week);
         }
 
+        private static readonly DateTime FriendlyReferenceNow = new DateTime(2026, 06, 15, 12, 00, 00);
+
+        [DataTestMethod]
+        [DataRow(0, "Today")]
+        [DataRow(-1, "Yesterday")]
+        [DataRow(1, "Tomorrow")]
+        [DataRow(-2, "2 days ago")]
+        [DataRow(-7, "7 days ago")]
+        [DataRow(2, "in 2 days")]
+        [DataRow(7, "in 7 days")]
+        public void GetFriendlyDate_WithinSupportedWindow_ReturnsLocalizedLabel(int dayDelta, string expected)
+        {
+            DateTime target = FriendlyReferenceNow.AddDays(dayDelta);
+
+            string result = TimeAndDateHelper.GetFriendlyDate(target, FriendlyReferenceNow, CultureInfo.CurrentCulture);
+
+            Assert.AreEqual(expected, result);
+        }
+
+        [DataTestMethod]
+        [DataRow(-8)]
+        [DataRow(-30)]
+        [DataRow(8)]
+        [DataRow(365)]
+        public void GetFriendlyDate_OutsideSupportedWindow_ReturnsNull(int dayDelta)
+        {
+            DateTime target = FriendlyReferenceNow.AddDays(dayDelta);
+
+            string result = TimeAndDateHelper.GetFriendlyDate(target, FriendlyReferenceNow, CultureInfo.CurrentCulture);
+
+            Assert.IsNull(result);
+        }
+
+        [TestMethod]
+        public void GetFriendlyDate_TargetBeforeMidnight_ComparesByCalendarDay()
+        {
+            DateTime now = new DateTime(2026, 06, 15, 00, 30, 00);
+            DateTime target = new DateTime(2026, 06, 14, 23, 00, 00);
+
+            string result = TimeAndDateHelper.GetFriendlyDate(target, now, CultureInfo.CurrentCulture);
+
+            Assert.AreEqual("Yesterday", result);
+        }
+
+        [DataTestMethod]
+        [DataRow(0, "just now")]
+        [DataRow(-15, "just now")]
+        [DataRow(29, "just now")]
+        public void GetFriendlyDateTime_WithinJustNowThreshold_ReturnsJustNow(int secondsDelta, string expected)
+        {
+            DateTime target = FriendlyReferenceNow.AddSeconds(secondsDelta);
+
+            string result = TimeAndDateHelper.GetFriendlyDateTime(target, FriendlyReferenceNow, CultureInfo.CurrentCulture);
+
+            Assert.AreEqual(expected, result);
+        }
+
+        [DataTestMethod]
+        [DataRow(-30, "1 minute ago")]
+        [DataRow(-60, "1 minute ago")]
+        [DataRow(-120, "2 minutes ago")]
+        [DataRow(-300, "5 minutes ago")]
+        [DataRow(-3540, "59 minutes ago")]
+        [DataRow(60, "in 1 minute")]
+        [DataRow(120, "in 2 minutes")]
+        [DataRow(300, "in 5 minutes")]
+        public void GetFriendlyDateTime_WithinHour_ReturnsMinutesLabel(int secondsDelta, string expected)
+        {
+            DateTime target = FriendlyReferenceNow.AddSeconds(secondsDelta);
+
+            string result = TimeAndDateHelper.GetFriendlyDateTime(target, FriendlyReferenceNow, CultureInfo.CurrentCulture);
+
+            Assert.AreEqual(expected, result);
+        }
+
+        [DataTestMethod]
+        [DataRow(-1, "1 hour ago")]
+        [DataRow(-2, "2 hours ago")]
+        [DataRow(-5, "5 hours ago")]
+        [DataRow(-23, "23 hours ago")]
+        [DataRow(1, "in 1 hour")]
+        [DataRow(2, "in 2 hours")]
+        [DataRow(23, "in 23 hours")]
+        public void GetFriendlyDateTime_WithinDay_ReturnsHoursLabel(int hoursDelta, string expected)
+        {
+            DateTime target = FriendlyReferenceNow.AddHours(hoursDelta);
+
+            string result = TimeAndDateHelper.GetFriendlyDateTime(target, FriendlyReferenceNow, CultureInfo.CurrentCulture);
+
+            Assert.AreEqual(expected, result);
+        }
+
+        [DataTestMethod]
+        [DataRow(-24)]
+        [DataRow(-48)]
+        [DataRow(24)]
+        [DataRow(720)]
+        public void GetFriendlyDateTime_AtOrBeyondDay_ReturnsNull(int hoursDelta)
+        {
+            DateTime target = FriendlyReferenceNow.AddHours(hoursDelta);
+
+            string result = TimeAndDateHelper.GetFriendlyDateTime(target, FriendlyReferenceNow, CultureInfo.CurrentCulture);
+
+            Assert.IsNull(result);
+        }
+
+        [DataTestMethod]
+        [DataRow(-3570, "1 hour ago")]
+        [DataRow(-3599, "1 hour ago")]
+        [DataRow(3570, "in 1 hour")]
+        [DataRow(3599, "in 1 hour")]
+        public void GetFriendlyDateTime_MinuteBoundaryRollsToHours(int secondsDelta, string expected)
+        {
+            DateTime target = FriendlyReferenceNow.AddSeconds(secondsDelta);
+
+            string result = TimeAndDateHelper.GetFriendlyDateTime(target, FriendlyReferenceNow, CultureInfo.CurrentCulture);
+
+            Assert.AreEqual(expected, result);
+        }
+
+        [DataTestMethod]
+        [DataRow(-23.5)]
+        [DataRow(-23.99)]
+        [DataRow(23.5)]
+        [DataRow(23.99)]
+        public void GetFriendlyDateTime_HourBoundaryReturnsNull(double hoursDelta)
+        {
+            DateTime target = FriendlyReferenceNow.AddHours(hoursDelta);
+
+            string result = TimeAndDateHelper.GetFriendlyDateTime(target, FriendlyReferenceNow, CultureInfo.CurrentCulture);
+
+            Assert.IsNull(result);
+        }
+
         [TestCleanup]
         public void CleanUp()
         {

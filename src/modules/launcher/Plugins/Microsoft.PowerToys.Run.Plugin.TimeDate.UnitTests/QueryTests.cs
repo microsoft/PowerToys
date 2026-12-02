@@ -53,12 +53,12 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
         }
 
         [DataTestMethod]
-        [DataRow("(time", 18)]
-        [DataRow("(date", 28)]
+        [DataRow("(time", 19)]
+        [DataRow("(date", 30)]
         [DataRow("(year", 8)]
         [DataRow("(now", 34)]
         [DataRow("(current", 34)]
-        [DataRow("(", 34)]
+        [DataRow("(", 36)]
         [DataRow("(now::10:10:10", 1)] // Windows file time
         [DataRow("(current::10:10:10", 0)]
         public void CountWithPluginKeyword(string typedString, int expectedResultCount)
@@ -104,6 +104,8 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
         [DataRow("(date", "Date -")]
         [DataRow("(now", "Now -")]
         [DataRow("(now u", "Now UTC -")]
+        [DataRow("(friendly", "Friendly date -")]
+        [DataRow("(friendly date and", "Friendly date and time -")]
         [DataRow("(unix", "Unix epoch time -")]
         [DataRow("(unix epoch time in milli", "Unix epoch time in milliseconds -")]
         [DataRow("(file", "Windows file time (Int64 number) ")]

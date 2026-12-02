@@ -372,6 +372,74 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.Components
             return _regexCustomDateTimeFormats.IsMatch(str);
         }
 
+        internal static string GetFriendlyDate(DateTime target, DateTime now, CultureInfo culture)
+        {
+            int dayDelta = (target.Date - now.Date).Days;
+
+            switch (dayDelta)
+            {
+                case 0:
+                    return Resources.Microsoft_plugin_timedate_FriendlyToday;
+                case -1:
+                    return Resources.Microsoft_plugin_timedate_FriendlyYesterday;
+                case 1:
+                    return Resources.Microsoft_plugin_timedate_FriendlyTomorrow;
+            }
+
+            if (dayDelta >= -7 && dayDelta <= -2)
+            {
+                return string.Format(culture, CompositeFormat.Parse(Resources.Microsoft_plugin_timedate_FriendlyDaysAgo), -dayDelta);
+            }
+
+            if (dayDelta >= 2 && dayDelta <= 7)
+            {
+                return string.Format(culture, CompositeFormat.Parse(Resources.Microsoft_plugin_timedate_FriendlyInDays), dayDelta);
+            }
+
+            return null;
+        }
+
+        internal static string GetFriendlyDateTime(DateTime target, DateTime now, CultureInfo culture)
+        {
+            TimeSpan delta = target - now;
+            double absSeconds = Math.Abs(delta.TotalSeconds);
+            bool isPast = delta.TotalSeconds < 0;
+
+            if (absSeconds < 30)
+            {
+                return Resources.Microsoft_plugin_timedate_FriendlyJustNow;
+            }
+
+            int roundedMinutes = (int)Math.Round(Math.Abs(delta.TotalMinutes));
+            if (roundedMinutes == 0)
+            {
+                roundedMinutes = 1;
+            }
+
+            if (roundedMinutes < 60)
+            {
+                if (roundedMinutes == 1)
+                {
+                    return isPast ? Resources.Microsoft_plugin_timedate_FriendlyMinuteAgo : Resources.Microsoft_plugin_timedate_FriendlyInMinute;
+                }
+
+                return string.Format(culture, CompositeFormat.Parse(isPast ? Resources.Microsoft_plugin_timedate_FriendlyMinutesAgo : Resources.Microsoft_plugin_timedate_FriendlyInMinutes), roundedMinutes);
+            }
+
+            int roundedHours = (int)Math.Round(Math.Abs(delta.TotalHours));
+            if (roundedHours < 24)
+            {
+                if (roundedHours == 1)
+                {
+                    return isPast ? Resources.Microsoft_plugin_timedate_FriendlyHourAgo : Resources.Microsoft_plugin_timedate_FriendlyInHour;
+                }
+
+                return string.Format(culture, CompositeFormat.Parse(isPast ? Resources.Microsoft_plugin_timedate_FriendlyHoursAgo : Resources.Microsoft_plugin_timedate_FriendlyInHours), roundedHours);
+            }
+
+            return null;
+        }
+
         /// <summary>
         /// Returns a CalendarWeekRule enum value based on the plugin setting.
         /// </summary>

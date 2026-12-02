@@ -382,6 +382,19 @@ namespace Microsoft.PowerToys.Run.Plugin.TimeDate.UnitTests
             Assert.AreEqual(expectedDayInWeek, resultDayInWeek?.Value);
         }
 
+        [TestMethod]
+        public void FriendlyResultsForRecentTimestamp()
+        {
+            DateTime timeValue = DateTime.Now.AddHours(-5);
+            var helperResults = AvailableResultsList.GetList(true, false, false, timeValue, CalendarWeekRule.FirstDay, DayOfWeek.Sunday);
+
+            var friendlyDateTime = helperResults.FirstOrDefault(x => x.Label.Equals("Friendly date and time", StringComparison.OrdinalIgnoreCase));
+            var friendlyDate = helperResults.FirstOrDefault(x => x.Label.Equals("Friendly date", StringComparison.OrdinalIgnoreCase));
+
+            Assert.AreEqual("5 hours ago", friendlyDateTime?.Value);
+            Assert.IsTrue(friendlyDate?.Value == "Today" || friendlyDate?.Value == "Yesterday");
+        }
+
         [TestCleanup]
         public void CleanUp()
         {
