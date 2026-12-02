@@ -130,6 +130,16 @@ class WorkflowContractTests(unittest.TestCase):
             setup,
         )
 
+    def test_dependabot_ignores_compiler_managed_gh_aw_actions(self):
+        dependabot = (GITHUB_DIR / "dependabot.yml").read_text(encoding="utf-8")
+        self.assertRegex(
+            dependabot,
+            re.compile(
+                r'^\s*-\s*dependency-name:\s*["\']?github/gh-aw-actions/\*["\']?',
+                re.MULTILINE,
+            ),
+        )
+
     def test_workflow_never_manages_version_labels(self):
         source = WORKFLOW_SOURCE.read_text(encoding="utf-8")
         generated = WORKFLOW_LOCK.read_text(encoding="utf-8")

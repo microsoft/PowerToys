@@ -97,7 +97,7 @@ Run the focused tests with:
 python -m unittest discover .github\scripts\issue-triage\tests -v
 ```
 
-Regenerate the workflow with the gh-aw v1.0.1 compiler and matching runtime:
+Regenerate the workflow with the gh-aw v1.2.2 compiler and matching runtime:
 
 ```console
 gh aw compile issue-triage --validate --actionlint
@@ -105,4 +105,7 @@ gh aw compile issue-triage --validate --actionlint
 
 Keep the compiler and `github/gh-aw-actions/setup` version in sync. Updating
 only the setup action can leave generated configuration incompatible with its
-runtime, including omitting the per-run maximum from the daily credit guardrail.
+runtime, including omitting the per-run maximum from the daily credit guardrail
+or missing required compiler metadata. `.github/dependabot.yml` ignores
+`github/gh-aw-actions/*` so Dependabot does not bump the setup action without
+recompiling the lockfile.
