@@ -74,7 +74,7 @@ EnvironmentVariableUILib            # Abstracted UI methods and implementations
 ## UI tests
 
 Use a disposable test desktop: this suite owns the Runner, Settings and the module's profile
-files while running. The three smoke tests use disabled profiles and leave User PATH unchanged.
+files while running. The smoke suite uses disabled profiles and leaves User PATH unchanged.
 
 `src\modules\EnvironmentVariables\EnvironmentVariables.UITests` uses `UITestAutomation.Next`
 and winappcli. Test variables and profiles have unique names; cleanup restores
@@ -90,18 +90,14 @@ until restoration succeeds. Do not delete the journal to bypass recovery or atta
 issue: it contains the original user state.
 
 The [module automation checklist](../../../.github/skills/powertoys-verification/references/release-checklist/environment-variables.md)
-defines backend coverage, three UI smokes and elevated/System-variable observations.
-
-| UI boundary | Smoke test |
-| --- | --- |
-| Settings launch, token and permission bindings | `StandardUserCannotEditSystemVariables` |
-| Default-variable dialogs, native write and live Applied refresh | `UserVariableCrudUpdatesAppliedVariables` |
-| Profile dialog, PATH row binding/LostFocus, Save and real process reopen | `ProfilePathRowEditPersistsAcrossReopen` |
+defines backend coverage, live UI verification and elevated/System-variable observations.
+See the [checked-in suite](../../../src/modules/EnvironmentVariables/EnvironmentVariables.UITests/EnvironmentVariablesTests.cs)
+for current smoke cases.
 
 Profile switching, backup/restore, projection, validation and PATH-menu permutations
 are tested in `EnvironmentVariablesUILib.Tests`.
 Keep the backend tests and their physical-file/registry adapter gates in release evidence:
-three passing UI tests alone do not prove the full checklist.
+passing UI tests alone do not prove the full checklist.
 
 Elevated launch and System-variable Add/Edit/Remove remain **human checks**. The local VM
 workflow requires a true standard-user test host; the current harness cannot approve credential

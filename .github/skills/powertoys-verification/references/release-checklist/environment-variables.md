@@ -1,13 +1,14 @@
 # Environment Variables - release verification
 
-Release verification combines automated backend coverage, three live UI
-checks and elevated/System-variable observations.
+Use this checklist to verify Environment Variables: check backend test
+evidence, exercise the live UI boundaries, and report results with evidence.
+Record any elevated/System-variable observations that need human action.
 
 ## Automated coverage
 
 Require passing unit tests and host-safe adapter tests for the product
 revision under test. Missing, skipped or failed required tests leave sign-off
-incomplete; three passing UI checks alone are insufficient.
+incomplete; passing UI checks alone are insufficient.
 
 | Layer | Coverage | Test classes |
 |---|---|---|
@@ -24,15 +25,17 @@ real storage boundaries. They do not establish native UI wiring or every
 end-to-end workflow. Expected-failure characterizations are not evidence of
 successful requirement outcomes.
 
-## Live UI checks (3 items)
+## Live UI verification
 
 Use unique owned fixtures and restore the initial files/settings/environment.
-Do not apply the PATH profile or replace the host's PATH. Run the checked-in
-suite in `src\modules\EnvironmentVariables\EnvironmentVariables.UITests`.
+Do not apply the PATH profile or replace the host's PATH. Read the
+[checked-in UI suite](../../../../../src/modules/EnvironmentVariables/EnvironmentVariables.UITests/EnvironmentVariablesTests.cs)
+for the current scenarios and fixture data. Verify each scenario using the
+skill's permitted workflow and record its outcome and evidence.
 
 - [ ] **[ADMIN: NO]** (EV-UI-01) Launch through Settings with administrator mode OFF from a non-elevated Runner. Confirm the editor token is non-elevated, User Add is enabled, and System Add/Edit are disabled. Test: `StandardUserCannotEditSystemVariables`.
 - [ ] **[ADMIN: NO]** (EV-UI-02) Add, edit and remove one uniquely named User variable through the real dialogs. After each action verify the persistent registry value and visible Applied row. Test: `UserVariableCrudUpdatesAppliedVariables`.
-- [ ] **[ADMIN: NO]** (EV-UI-03) Create one disabled profile containing PATH with three separate rows. Insert and edit one row through its menu and LostFocus path, Save, close/reopen the editor, and verify persisted raw text and separate rows. Remove the profile and verify its disappearance. Test: `ProfilePathRowEditPersistsAcrossReopen`.
+- [ ] **[ADMIN: NO]** (EV-UI-03) Create a disabled profile containing ordered PATH rows. Insert and edit a row through its menu and LostFocus path, Save, close/reopen the editor, and verify persisted raw text and separate rows. Remove the profile and verify its disappearance. Test: `ProfilePathRowEditPersistsAcrossReopen`.
 
 These checks cover real Settings launch, permissions, dialogs, bindings,
 native writes/Applied refresh and process reopen. Backend tests cover the
