@@ -220,7 +220,7 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
     // Hide sensitive information
     if (!HideUserPrivateInfo(reportDir))
     {
-        printf("Failed to remove private Keyboard Manager data from the report; no report was created\n");
+        printf("Failed to remove private data from the report; no report was created\n");
         DeleteReportCopyOrSayWhere(reportDir);
         return 1;
     }

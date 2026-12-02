@@ -284,6 +284,100 @@ namespace BugReportToolUnitTests
             Assert::IsFalse(Contains(note, "83;69;67;82;69;84"));
         }
 
+        // The files of other modules that the tool cleans follow the same policy as a Keyboard Manager file. The
+        // report's copy keeps the attributes of the user's file, and a read-only, hidden or system file cannot
+        // be rewritten as it is: it must still come out cleaned.
+        void OtherModuleFileWithAttributes_IsCleaned(const DWORD attributes)
+        {
+            const fs::path settings = MakeSettingsFolderWithUpdaterCopy();
+            const fs::path source = settings / L"AdvancedPaste" / L"settings.json";
+            const fs::path sourceBackup = settings / L"ConfigBackup" / L"AdvancedPaste" / L"settings.json";
+            Assert::IsTrue(SetFileAttributesW(source.c_str(), attributes) != FALSE);
+            Assert::IsTrue(SetFileAttributesW(sourceBackup.c_str(), attributes) != FALSE);
+            const fs::path report = CopyForReport(settings);
+
+            // Back to ordinary files, so that the work folder can be deleted whatever happens below
+            SetFileAttributesW(source.c_str(), FILE_ATTRIBUTE_NORMAL);
+            SetFileAttributesW(sourceBackup.c_str(), FILE_ATTRIBUTE_NORMAL);
+
+            const fs::path copy = report / L"AdvancedPaste" / L"settings.json";
+            const fs::path copyBackup = report / L"ConfigBackup" / L"AdvancedPaste" / L"settings.json";
+            Assert::AreEqual(attributes, GetFileAttributesW(copy.c_str()) & attributes, L"the copy keeps the attributes");
+            Assert::AreEqual(attributes, GetFileAttributesW(copyBackup.c_str()) & attributes, L"the copy keeps the attributes");
+
+            const bool hidden = HideUserPrivateInfo(report);
+
+            // Read the result before the asserts, and make the copies ordinary files for the cleanup
+            SetFileAttributesW(copy.c_str(), FILE_ATTRIBUTE_NORMAL);
+            SetFileAttributesW(copyBackup.c_str(), FILE_ATTRIBUTE_NORMAL);
+            Assert::IsTrue(hidden);
+            for (const fs::path& file : { copy, copyBackup })
+            {
+                Assert::IsTrue(fs::exists(file), L"the file was taken out of the report");
+                const std::string text = ReadFile(file);
+                Assert::IsFalse(Contains(text, "private-prompt-fixture"));
+                Assert::IsFalse(Contains(text, "private-name-fixture"));
+                Assert::IsTrue(Contains(text, "<private_data>"));
+            }
+        }
+
+        TEST_METHOD (ReadOnlyFileOfAnotherModule_IsCleaned)
+        {
+            OtherModuleFileWithAttributes_IsCleaned(FILE_ATTRIBUTE_READONLY);
+        }
+
+        TEST_METHOD (HiddenFileOfAnotherModule_IsCleaned)
+        {
+            OtherModuleFileWithAttributes_IsCleaned(FILE_ATTRIBUTE_HIDDEN);
+        }
+
+        TEST_METHOD (HiddenSystemReadOnlyFileOfAnotherModule_IsCleaned)
+        {
+            OtherModuleFileWithAttributes_IsCleaned(FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_READONLY);
+        }
+
+        // A file of another module that cannot be read as JSON cannot be searched for private data: it is taken
+        // out of the report, and the report is still made.
+        TEST_METHOD (FileOfAnotherModuleThatIsNotJson_IsTakenOut)
+        {
+            const fs::path report = CopyForReport(MakeSettingsFolderWithUpdaterCopy());
+            const fs::path broken = report / L"AdvancedPaste" / L"settings.json";
+            WriteFile(broken, R"({"properties":{"custom-actions":{"value":[{"prompt":"private-prompt-fixture")");
+
+            Assert::IsTrue(HideUserPrivateInfo(report));
+
+            Assert::IsFalse(fs::exists(broken));
+            const std::string backupCopy = ReadFile(report / L"ConfigBackup" / L"AdvancedPaste" / L"settings.json");
+            Assert::IsFalse(Contains(backupCopy, "private-prompt-fixture"), L"the other copy is cleaned as before");
+            Assert::IsTrue(Contains(backupCopy, "<private_data>"));
+        }
+
+        // A file of another module that can be neither cleaned nor taken out (here: held open without sharing)
+        // makes the tool report failure, so that no archive is made.
+        TEST_METHOD (FileOfAnotherModuleThatCanBeNeitherCleanedNorRemoved_FailsTheReport)
+        {
+            const fs::path report = CopyForReport(MakeSettingsFolderWithUpdaterCopy());
+            const fs::path locked = report / L"ConfigBackup" / L"AdvancedPaste" / L"settings.json";
+            HANDLE handle = CreateFileW(locked.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(handle != INVALID_HANDLE_VALUE);
+
+            const bool hidden = HideUserPrivateInfo(report);
+            CloseHandle(handle);
+
+            Assert::IsFalse(hidden);
+            Assert::IsTrue(Contains(ReadFile(locked), "private-prompt-fixture"), L"the file really was left as it was");
+        }
+
+        // A module that was never used has none of the files the tool cleans: nothing to do, and no failure.
+        TEST_METHOD (MissingFilesOfOtherModules_DoNotFailTheReport)
+        {
+            const fs::path report = workDir / L"report";
+            WriteFile(report / L"settings.json", R"({"enabled":{}})");
+
+            Assert::IsTrue(HideUserPrivateInfo(report));
+            Assert::IsTrue(fs::exists(report / L"settings.json"));
+        }
+
         // The letter keys S, E, C, R, E, T: what a key sequence must not show in the report
         static constexpr const char* SecretKeys = "83;69;67;82;69;84";
 

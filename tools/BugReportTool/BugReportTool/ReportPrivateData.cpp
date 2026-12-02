@@ -646,17 +646,57 @@ bool HideKeyboardManagerPrivateInfo(const path& dir)
     return DeleteFolder(folder.wstring());
 }
 
+// Hides the private data in one file of another module (see escapeInfo), with the same policy as for a Keyboard
+// Manager file: a file whose private data could not be hidden (it cannot be parsed, or the result cannot be
+// written back) is taken out of the report, and if that fails too, the report is not created. Returns false
+// when the private data could still be in the report.
+bool HideOtherModuleFile(const path& dir, const wstring& relativePath, const vector<wstring>& escapePaths)
+{
+    path filePath = dir;
+    filePath.append(relativePath);
+
+    error_code err;
+    if (!exists(filePath, err) && !err)
+    {
+        // The module has no such file (it was never used): nothing to hide
+        return true;
+    }
+
+    // The copy keeps the attributes of the user's file (see ClearAttributesThatBlockRewrite)
+    ClearAttributesThatBlockRewrite(filePath);
+
+    bool hidden = false;
+    try
+    {
+        hidden = HideForFile(dir, relativePath, escapePaths);
+    }
+    catch (...)
+    {
+        wprintf(L"Failed to hide private data in %s\n", filePath.c_str());
+    }
+
+    if (hidden)
+    {
+        return true;
+    }
+
+    wprintf(L"Removing %s from the report\n", filePath.c_str());
+    return DeleteFolder(filePath.wstring());
+}
+
 // Hides the private data in one copy of the settings folder: the report's, or the updater's (ConfigBackup), which
-// has the same layout. Returns false when private Keyboard Manager data could still be in it.
+// has the same layout. Returns false when private data could still be in it.
 bool HideUserPrivateInfoInSettingsCopy(const filesystem::path& dir)
 {
+    bool allHidden = true;
+
     // Replace data in json files
     for (auto& it : escapeInfo)
     {
-        HideForFile(dir, it.first, it.second);
+        allHidden = HideOtherModuleFile(dir, it.first, it.second) && allHidden;
     }
 
-    const bool keyboardManagerHidden = HideKeyboardManagerPrivateInfo(dir);
+    allHidden = HideKeyboardManagerPrivateInfo(dir) && allHidden;
 
     // Delete files
     for (auto it : filesToDelete)
@@ -666,10 +706,10 @@ bool HideUserPrivateInfoInSettingsCopy(const filesystem::path& dir)
         DeleteFolder(path);
     }
 
-    return keyboardManagerHidden;
+    return allHidden;
 }
 
-// Returns false when private Keyboard Manager data could still be in the report.
+// Returns false when private data could still be in the report.
 bool HideUserPrivateInfo(const filesystem::path& dir)
 {
     bool hidden = HideUserPrivateInfoInSettingsCopy(dir);

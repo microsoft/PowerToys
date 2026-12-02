@@ -14,6 +14,6 @@ bool DeleteFolder(std::wstring path);
 void DeleteReportCopyOrSayWhere(const std::filesystem::path& reportDir);
 
 // Hides the private data in the report's copy of the settings folder (dir), and in the updater's copy in it
-// (ConfigBackup). Returns false when private Keyboard Manager data could still be in the report: then the report
-// must not be created.
+// (ConfigBackup). Returns false when private data could still be in the report (a file could be neither cleaned
+// nor taken out): then the report must not be created.
 bool HideUserPrivateInfo(const std::filesystem::path& dir);
