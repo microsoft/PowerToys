@@ -118,13 +118,41 @@ public class PowerToysFallbackResultSourceTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task QueryRanksByBestTitleOrSubtitleScore(bool swapTitleAndSubtitle)
+    {
+        var source = new PowerToysFallbackResultSource(
+            [
+                new ListItem(new NoOpCommand { Id = "weak" }) { Title = "Color Picker", Subtitle = "Color Picker" },
+                new ListItem(new NoOpCommand { Id = "medium" })
+                {
+                    Title = swapTitleAndSubtitle ? "Color Picker" : "Colorful",
+                    Subtitle = swapTitleAndSubtitle ? "Colorful" : "Color Picker",
+                },
+                new ListItem(new NoOpCommand { Id = "strong" })
+                {
+                    Title = swapTitleAndSubtitle ? "Color" : "Color Picker",
+                    Subtitle = swapTitleAndSubtitle ? "Color Picker" : "Color",
+                },
+            ]);
+
+        var result = await ((IFallbackCommandItem3)source).QueryHandler.QueryAsync(new FallbackQueryArgs("Color", "id", uint.MaxValue));
+
+        Assert.HasCount(3, result.Items);
+        Assert.AreEqual("strong", result.Items[0].Command.Id);
+        Assert.AreEqual("medium", result.Items[1].Command.Id);
+        Assert.AreEqual("weak", result.Items[2].Command.Id);
+    }
+
+    [TestMethod]
     public async Task LoadMorePreservesAllMatchesAndEarlierQuerySnapshots()
     {
         var source = new PowerToysFallbackResultSource(
             [
-                new ListItem(new NoOpCommand { Id = "awake-settings" }) { Title = "Awake" },
                 new ListItem(new NoOpCommand { Id = "awake-status" }) { Title = "Awake: Current status" },
-                new ListItem(new NoOpCommand { Id = "awake-off" }) { Title = "Awake: Turn off" },
+                new ListItem(new NoOpCommand { Id = "awake-off" }) { Title = "Awake off" },
+                new ListItem(new NoOpCommand { Id = "awake-settings" }) { Title = "Awake" },
             ]);
         var handler = ((IFallbackCommandItem3)source).QueryHandler;
 
@@ -145,8 +173,8 @@ public class PowerToysFallbackResultSourceTests
         Assert.IsFalse(last.HasMoreItems);
         Assert.AreSame(first.Items[0], last.Items[0]);
         Assert.AreEqual("awake-settings", last.Items[0].Command.Id);
-        Assert.AreEqual("awake-status", last.Items[1].Command.Id);
-        Assert.AreEqual("awake-off", last.Items[2].Command.Id);
+        Assert.AreEqual("awake-off", last.Items[1].Command.Id);
+        Assert.AreEqual("awake-status", last.Items[2].Command.Id);
         Assert.AreEqual("Awake", last.Query);
         Assert.AreEqual("first", last.QueryId);
         Assert.IsEmpty(empty.Items);

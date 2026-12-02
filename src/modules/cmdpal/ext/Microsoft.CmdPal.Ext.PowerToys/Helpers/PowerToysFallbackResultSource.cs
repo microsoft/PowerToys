@@ -40,7 +40,7 @@ internal sealed partial class PowerToysFallbackResultSource : FallbackResultsIte
             return Task.FromResult<IFallbackCommandResult>(new FallbackQueryResult(args.Query, args.QueryId, []));
         }
 
-        var matches = new List<IListItem>();
+        var matches = new List<(IListItem Item, int Score)>();
         foreach (var item in _items)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -51,20 +51,21 @@ internal sealed partial class PowerToysFallbackResultSource : FallbackResultsIte
 
             var titleMatch = Common.Search.FuzzSearch.StringMatcher.FuzzyMatch(args.Query, item.Title);
             var subtitleMatch = Common.Search.FuzzSearch.StringMatcher.FuzzyMatch(args.Query, item.Subtitle);
-            if ((titleMatch.Success && titleMatch.Score > 0) || (subtitleMatch.Success && subtitleMatch.Score > 0))
+            var score = Math.Max(titleMatch.Success ? titleMatch.Score : 0, subtitleMatch.Success ? subtitleMatch.Score : 0);
+            if (score > 0)
             {
-                matches.Add(new ListItem(command)
+                matches.Add((new ListItem(command)
                 {
                     Title = item.Title,
                     Subtitle = item.Subtitle,
                     Icon = item.Icon,
                     MoreCommands = item.MoreCommands ?? Array.Empty<IContextItem>(),
-                });
+                }, score));
             }
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var items = matches.ToArray();
+        var items = matches.OrderByDescending(match => match.Score).Select(match => match.Item).ToArray();
         var count = (int)Math.Min(args.RequestedItemCount, (uint)items.Length);
         return Task.FromResult<IFallbackCommandResult>(CreateResult(args.Query, args.QueryId, items, count));
     }
