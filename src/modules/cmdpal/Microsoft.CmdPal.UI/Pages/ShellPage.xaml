@@ -572,7 +572,7 @@
             VerticalAlignment="Bottom"
             Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
             CornerRadius="{ThemeResource ControlCornerRadius}"
-            Visibility="Collapsed">
+            Visibility="{x:Bind ViewModel.CurrentPage.HasStatusMessage, Mode=OneWay}">
             <InfoBar
                 CornerRadius="{ThemeResource ControlCornerRadius}"
                 IsOpen="{x:Bind ViewModel.CurrentPage.HasStatusMessage, Mode=OneWay}"
