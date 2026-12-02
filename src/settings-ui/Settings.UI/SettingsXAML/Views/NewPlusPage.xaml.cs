@@ -51,7 +51,7 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                     Text = resourceLoader.GetString("NewPlus_BuiltInNewRegistryUpdateError"),
                     TextWrapping = TextWrapping.Wrap,
                 },
-                CloseButtonText = resourceLoader.GetString("ColorPicker_Close/Content"),
+                CloseButtonText = resourceLoader.GetString("NewPlus_Dialog_Close"),
                 DefaultButton = ContentDialogButton.Close,
             };
 
