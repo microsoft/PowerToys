@@ -21,6 +21,7 @@ using Windows.Graphics;
 using Windows.System;
 using WinUIEx;
 using Monitor = PowerDisplay.Common.Models.Monitor;
+using SettingsDeepLink = PowerDisplay.Helpers.SettingsDeepLink;
 
 namespace PowerDisplay
 {

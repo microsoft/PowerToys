@@ -14,7 +14,6 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 
-using Common.UI;
 using ManagedCommon;
 using Microsoft.PowerLauncher.Telemetry;
 using Microsoft.PowerToys.Telemetry;
@@ -31,7 +30,6 @@ using CancellationToken = System.Threading.CancellationToken;
 using Image = Wox.Infrastructure.Image;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using Log = Wox.Plugin.Logger.Log;
-using Screen = System.Windows.Forms.Screen;
 
 namespace PowerLauncher
 {
@@ -90,10 +88,11 @@ namespace PowerLauncher
 
             _firstDeleteTimer.Elapsed += CheckForFirstDelete;
             _firstDeleteTimer.Interval = 1000;
+            var dispatcher = Application.Current.Dispatcher;
             NativeEventWaiter.WaitForEventLoop(
                 Constants.RunSendSettingsTelemetryEvent(),
                 SendSettingsTelemetry,
-                Application.Current.Dispatcher,
+                action => dispatcher.BeginInvoke(action),
                 _nativeWaiterCancelToken);
         }
 
@@ -478,8 +477,7 @@ namespace PowerLauncher
             // done in pure WPF without any native calls and without too much DPI-based fiddling.
             // In terms of the hack itself, removing any of these three steps seems to fail in certain scenarios only,
             // so be careful with testing!
-            var desiredScreen = GetScreen();
-            var workingArea = desiredScreen.WorkingArea;
+            var workingArea = WindowsInteropHelper.GetMonitorWorkingArea(_settings.StartupPosition);
             Point ToDIP(double unitX, double unitY) => WindowsInteropHelper.TransformPixelsToDIP(this, unitX, unitY);
 
             // Move to top-left of desired screen.
@@ -503,23 +501,6 @@ namespace PowerLauncher
             {
                 _settings.WindowLeft = Left;
                 _settings.WindowTop = Top;
-            }
-        }
-
-        private Screen GetScreen()
-        {
-            ManagedCommon.StartupPosition position = _settings.StartupPosition;
-            switch (position)
-            {
-                case ManagedCommon.StartupPosition.PrimaryMonitor:
-                    return Screen.PrimaryScreen;
-                case ManagedCommon.StartupPosition.Focus:
-                    IntPtr foregroundWindowHandle = NativeMethods.GetForegroundWindow();
-                    Screen activeScreen = Screen.FromHandle(foregroundWindowHandle);
-                    return activeScreen;
-                case ManagedCommon.StartupPosition.Cursor:
-                default:
-                    return Screen.FromPoint(System.Windows.Forms.Cursor.Position);
             }
         }
 

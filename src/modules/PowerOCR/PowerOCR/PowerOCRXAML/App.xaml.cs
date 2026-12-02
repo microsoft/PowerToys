@@ -20,6 +20,8 @@ using PowerOCR.Settings;
 using PowerOCR.ViewModels;
 using WinUIEx;
 
+using SettingsDeepLink = PowerOCR.Services.SettingsDeepLink;
+
 namespace PowerOCR;
 
 /// <summary>

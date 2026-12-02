@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Security;
 
 using Microsoft.Win32;
 
@@ -24,8 +26,30 @@ namespace ManagedCommon
         // based on https://stackoverflow.com/questions/51334674/how-to-detect-windows-10-light-dark-mode-in-win32-application
         public static AppTheme GetAppTheme()
         {
-            int value = (int)Registry.GetValue($"{HKeyRoot}\\{HkeyWindowsPersonalizeTheme}", HValueAppTheme, 1);
-            return (AppTheme)value;
+            try
+            {
+                object value = Registry.GetValue($"{HKeyRoot}\\{HkeyWindowsPersonalizeTheme}", HValueAppTheme, 1);
+                return ParseAppTheme(value);
+            }
+            catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
+            {
+                return AppTheme.Light;
+            }
+        }
+
+        public static string GetWindowsBaseColor()
+        {
+            return GetWindowsBaseColor(GetAppTheme());
+        }
+
+        internal static AppTheme ParseAppTheme(object value)
+        {
+            return value is int intValue && intValue == 0 ? AppTheme.Dark : AppTheme.Light;
+        }
+
+        internal static string GetWindowsBaseColor(AppTheme theme)
+        {
+            return theme == AppTheme.Dark ? "Dark" : "Light";
         }
 
         public static void SetImmersiveDarkMode(IntPtr window, bool enabled)

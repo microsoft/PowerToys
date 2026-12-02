@@ -7,7 +7,6 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
-using System.Windows.Forms;
 using System.Windows.Interop;
 using System.Windows.Media;
 
@@ -159,10 +158,14 @@ namespace PowerLauncher.Helper
                         }
                     }
 
-                    Rectangle screenBounds = Screen.FromHandle(hWnd).Bounds;
-                    if ((appBounds.Bottom - appBounds.Top) == screenBounds.Height && (appBounds.Right - appBounds.Left) == screenBounds.Width)
+                    if (TryGetMonitorInfo(NativeMethods.MonitorFromWindow(hWnd, NativeMethods.MonitorDefaultToNearest), out MONITORINFO monitorInfo))
                     {
-                        return true;
+                        int screenWidth = monitorInfo.RcMonitor.Right - monitorInfo.RcMonitor.Left;
+                        int screenHeight = monitorInfo.RcMonitor.Bottom - monitorInfo.RcMonitor.Top;
+                        if ((appBounds.Bottom - appBounds.Top) == screenHeight && (appBounds.Right - appBounds.Left) == screenWidth)
+                        {
+                            return true;
+                        }
                     }
                 }
             }
@@ -217,6 +220,53 @@ namespace PowerLauncher.Helper
             }
         }
 
+        internal static Rectangle GetMonitorWorkingArea(ManagedCommon.StartupPosition position)
+        {
+            IntPtr hMonitor;
+            switch (position)
+            {
+                case ManagedCommon.StartupPosition.PrimaryMonitor:
+                    hMonitor = NativeMethods.MonitorFromPoint(default, NativeMethods.MonitorDefaultToPrimary);
+                    break;
+                case ManagedCommon.StartupPosition.Focus:
+                    IntPtr foregroundWindowHandle = NativeMethods.GetForegroundWindow();
+                    hMonitor = foregroundWindowHandle != IntPtr.Zero
+                        ? NativeMethods.MonitorFromWindow(foregroundWindowHandle, NativeMethods.MonitorDefaultToNearest)
+                        : NativeMethods.MonitorFromPoint(default, NativeMethods.MonitorDefaultToPrimary);
+                    break;
+                case ManagedCommon.StartupPosition.Cursor:
+                default:
+                    hMonitor = NativeMethods.GetCursorPos(out POINT cursorPos)
+                        ? NativeMethods.MonitorFromPoint(cursorPos, NativeMethods.MonitorDefaultToNearest)
+                        : NativeMethods.MonitorFromPoint(default, NativeMethods.MonitorDefaultToPrimary);
+                    break;
+            }
+
+            if (TryGetMonitorInfo(hMonitor, out MONITORINFO monitorInfo))
+            {
+                RECT rcWork = monitorInfo.RcWork;
+                return new Rectangle(rcWork.Left, rcWork.Top, rcWork.Right - rcWork.Left, rcWork.Bottom - rcWork.Top);
+            }
+
+            return Rectangle.Empty;
+        }
+
+        private static bool TryGetMonitorInfo(IntPtr hMonitor, out MONITORINFO monitorInfo)
+        {
+            if (hMonitor == IntPtr.Zero)
+            {
+                monitorInfo = default;
+                return false;
+            }
+
+            monitorInfo = new MONITORINFO
+            {
+                CbSize = (uint)Marshal.SizeOf<MONITORINFO>(),
+            };
+
+            return NativeMethods.GetMonitorInfo(hMonitor, ref monitorInfo);
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct RECT
         {
@@ -224,6 +274,22 @@ namespace PowerLauncher.Helper
             public int Top;
             public int Right;
             public int Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct POINT
+        {
+            public int X;
+            public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct MONITORINFO
+        {
+            public uint CbSize;
+            public RECT RcMonitor;
+            public RECT RcWork;
+            public uint DwFlags;
         }
     }
 }

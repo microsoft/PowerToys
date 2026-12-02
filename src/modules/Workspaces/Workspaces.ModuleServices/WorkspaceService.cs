@@ -4,7 +4,6 @@
 
 using System.Diagnostics;
 using System.IO;
-using Common.UI;
 using ManagedCommon;
 using PowerToys.Interop;
 using PowerToys.ModuleContracts;

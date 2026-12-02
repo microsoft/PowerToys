@@ -3,9 +3,8 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Globalization;
-using System.Windows.Threading;
 
-using Common.UI;
+using ManagedCommon;
 using Microsoft.PowerToys.Telemetry;
 using PowerToys.Interop;
 
@@ -48,6 +47,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Bgcode
 
                     _previewHandlerControl.DoPreview(filePath);
 
+                    var syncContext = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
                     NativeEventWaiter.WaitForEventLoop(
                         Constants.BgcodePreviewResizeEvent(),
                         () =>
@@ -61,7 +61,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Bgcode
                                 Environment.Exit(0);
                             }
                         },
-                        Dispatcher.CurrentDispatcher,
+                        action => syncContext.Post(_ => action(), null),
                         _tokenSource.Token);
 
                     etwTrace?.Dispose();
