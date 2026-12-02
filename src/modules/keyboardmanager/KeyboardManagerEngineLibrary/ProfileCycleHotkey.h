@@ -1,7 +1,9 @@
 #pragma once
 
 #include <atomic>
+#include <cmath>
 #include <functional>
+#include <optional>
 #include <thread>
 
 #include <Windows.h>
@@ -30,6 +32,39 @@ public:
     // Applies a new hotkey (fsModifiers per RegisterHotKey semantics; vk == 0 unregisters).
     // Thread-safe; takes effect on the listener thread.
     void Update(UINT modifiers, UINT vk);
+
+    // A hotkey in the form RegisterHotKey takes.
+    struct Hotkey
+    {
+        UINT modifiers = 0;
+        UINT vk = 0;
+    };
+
+    // Checks a "cycleHotkey" entry of deviceProfiles.json and returns the hotkey it stands for, or
+    // nothing when it must not be registered. The entry is only ever written by hand, so it can hold
+    // anything. `code` is the JSON number as read: it has to be a whole number that is a virtual key
+    // (1 to 0xFE). At least one of Win, Ctrl and Alt is required: RegisterHotKey accepts a key with
+    // no modifier, or with Shift alone, and would then take a plain key (a letter) away from every
+    // program until the file is corrected.
+    static std::optional<Hotkey> ParseHotkey(const double code, const bool win, const bool ctrl, const bool alt, const bool shift) noexcept
+    {
+        // The range is checked on the number as read: converting a double that the target type cannot
+        // hold is undefined. Written so that NaN, which compares false with everything, is refused.
+        if (!(code >= 1 && code <= 0xFE) || code != std::floor(code))
+        {
+            return std::nullopt;
+        }
+
+        if (!win && !ctrl && !alt)
+        {
+            return std::nullopt;
+        }
+
+        Hotkey hotkey;
+        hotkey.vk = static_cast<UINT>(code);
+        hotkey.modifiers = (win ? MOD_WIN : 0u) | (ctrl ? MOD_CONTROL : 0u) | (alt ? MOD_ALT : 0u) | (shift ? MOD_SHIFT : 0u);
+        return hotkey;
+    }
 
 private:
     static const inline UINT ApplyHotkeyMessage = WM_APP + 2;

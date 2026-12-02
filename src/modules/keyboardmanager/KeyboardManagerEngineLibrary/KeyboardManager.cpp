@@ -240,6 +240,7 @@ void KeyboardManager::LoadDeviceProfiles()
     std::unordered_map<std::wstring, std::wstring> map;
     UINT hotkeyModifiers = 0;
     UINT hotkeyVk = 0;
+    bool hotkeyRefused = false;
 
     try
     {
@@ -311,23 +312,25 @@ void KeyboardManager::LoadDeviceProfiles()
             // that and log a load failure on every reload, so treat anything but an object as "none".
             if (obj.HasKey(L"cycleHotkey") && obj.GetNamedValue(L"cycleHotkey").ValueType() == json::JsonValueType::Object)
             {
+                // The entry is only ever written by hand (the editor has no UI for it and writes back
+                // what it read), so it is checked before it is registered: a key without Win, Ctrl or
+                // Alt would be taken away from every program, and a code that is not a virtual key
+                // must not reach RegisterHotKey. An entry that is refused means "no hotkey".
                 const auto hotkey = obj.GetNamedObject(L"cycleHotkey");
-                hotkeyVk = static_cast<UINT>(hotkey.GetNamedNumber(L"code", 0));
-                if (hotkey.GetNamedBoolean(L"win", false))
+                const auto parsedHotkey = ProfileCycleHotkey::ParseHotkey(
+                    hotkey.GetNamedNumber(L"code", 0),
+                    hotkey.GetNamedBoolean(L"win", false),
+                    hotkey.GetNamedBoolean(L"ctrl", false),
+                    hotkey.GetNamedBoolean(L"alt", false),
+                    hotkey.GetNamedBoolean(L"shift", false));
+                if (parsedHotkey.has_value())
                 {
-                    hotkeyModifiers |= MOD_WIN;
+                    hotkeyModifiers = parsedHotkey->modifiers;
+                    hotkeyVk = parsedHotkey->vk;
                 }
-                if (hotkey.GetNamedBoolean(L"ctrl", false))
+                else
                 {
-                    hotkeyModifiers |= MOD_CONTROL;
-                }
-                if (hotkey.GetNamedBoolean(L"alt", false))
-                {
-                    hotkeyModifiers |= MOD_ALT;
-                }
-                if (hotkey.GetNamedBoolean(L"shift", false))
-                {
-                    hotkeyModifiers |= MOD_SHIFT;
+                    hotkeyRefused = true;
                 }
             }
         }
@@ -338,6 +341,15 @@ void KeyboardManager::LoadDeviceProfiles()
         Logger::error(L"Failed to load deviceProfiles.json; keeping the keyboard assignments and the cycle hotkey loaded before");
         return;
     }
+
+    // Said once, not on every reload (the file is loaded again with every settings change), and
+    // again only after the entry has been valid or absent in between. The key code is not logged.
+    if (hotkeyRefused && !cycleHotkeyRefusalLogged)
+    {
+        Logger::warn(L"deviceProfiles.json: cycleHotkey is not usable (it needs a virtual-key code from 1 to 254 and at least one of win, ctrl and alt); no cycle hotkey is registered");
+    }
+
+    cycleHotkeyRefusalLogged = hotkeyRefused;
 
     // While auto-switch is off, or no keyboard is assigned, there is nothing to decide per key: the
     // tracker then drops each raw-input message without reading it or resolving its keyboard.

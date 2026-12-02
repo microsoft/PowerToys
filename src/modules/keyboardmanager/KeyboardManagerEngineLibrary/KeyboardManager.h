@@ -126,6 +126,11 @@ private:
     // Global hotkey that cycles through the profiles (definition in deviceProfiles.json).
     std::unique_ptr<ProfileCycleHotkey> profileCycleHotkey;
 
+    // Whether the last deviceProfiles.json that was read held a cycle hotkey that was refused
+    // (ProfileCycleHotkey::ParseHotkey), so that the warning is logged once and not on every reload.
+    // Used by LoadDeviceProfiles only: the constructor, then the settings thread.
+    bool cycleHotkeyRefusalLogged = false;
+
     // Serializes profile switches (tracker thread and hotkey thread both call SwitchActiveProfile).
     std::mutex switchProfileMutex;
 
