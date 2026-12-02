@@ -10,6 +10,7 @@
 #include <cwchar>
 #include <fstream>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include <Windows.h>
@@ -41,17 +42,46 @@ const wstring configBackupFolder = L"ConfigBackup";
 
 // Keyboard Manager files are handled by HideKeyboardManagerPrivateInfo, which takes out a file whose private data
 // could not be hidden; if even that fails, the whole folder is taken out, and if that fails too, no report is
-// created. Every json file in the folder is handled as a profile, except the ones listed here, which are kept as
-// they are; that includes a json file in a subfolder (a copy of the folder made by hand). Any other file in the
-// folder itself, and any file in a subfolder that is not a log (.log), is taken out: it cannot be searched for
-// private data.
+// created.
+// - Every json file is cleaned, wherever it is in the folder: the profiles (one file each, named by the user), the
+//   new editor's editorSettings.json, and a json file in a subfolder (a copy made by hand). The same cleaning is
+//   applied to all of them, so a copy under another name is cleaned like the file it was copied from.
+// - The one exception is the module's own settings.json in the folder itself (listed below), which holds the name
+//   of the active profile and no mapping: it is kept as it is. A settings.json in a subfolder is cleaned.
+// - Any other file in the folder itself, and any file in a subfolder that is not a log (.log), is taken out: it
+//   cannot be searched for private data.
 const wstring keyboardManagerFolder = L"Keyboard Manager";
 const vector<wstring> keyboardManagerFilesKeptAsIs = {
     L"settings.json",
-    L"editorSettings.json",
 };
 
-// Applied to every Keyboard Manager profile, not only default.json: avoid leaking personal information from
+// What takes the place of a value that is hidden
+const wchar_t* const privateDataPlaceholder = L"<private_data>";
+
+// The new editor's editorSettings.json keeps every mapping a second time, by id, with other member names than a
+// profile has (KeyboardManagerEditorUI: EditorSettings, ShortcutSettings, ShortcutKeyMapping; written with the
+// property names as they are in the code). These members hold text, a program, its arguments, a folder, a URI
+// or an app name: hidden wherever they occur in a Keyboard Manager json file, unless empty.
+const vector<wstring> keyboardManagerEditorPrivateMembers = {
+    L"TargetText",
+    L"ProgramPath",
+    L"ProgramArgs",
+    L"StartInDirectory",
+    L"UriToOpen",
+    L"TargetApp",
+};
+
+// These hold key codes (decimal, ';' between them), which are kept for diagnosis. Any other content is hidden.
+const vector<wstring> keyboardManagerEditorKeyMembers = {
+    L"OriginalKeys",
+    L"TargetKeys",
+};
+
+// Deeper than any file Keyboard Manager writes (editorSettings.json has 4 levels). A file that goes deeper is
+// not searched further: it is handled like a file that could not be read.
+constexpr int keyboardManagerMaxJsonDepth = 32;
+
+// Applied to every Keyboard Manager json file, not only default.json: avoid leaking personal information from
 // text, URI or application mappings, and from key sequences (a sequence of letter keys can spell out text).
 const vector<wstring> keyboardManagerProfileEscapeInfo = {
     L"remapKeysToText",
@@ -146,8 +176,112 @@ void HideByXPath(IJsonValue& val, vector<wstring>& xpathArray, int p)
     }
 }
 
-// Returns false when the file was left as it is, because it could not be parsed or written.
-bool HideForFile(const path& dir, const wstring& relativePath, const vector<wstring>& escapePaths)
+bool IsOneOf(const winrt::hstring& name, const vector<wstring>& names)
+{
+    for (const auto& candidate : names)
+    {
+        if (name == candidate)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// True for a string of decimal digits and ';' only (an empty one included): key codes, and nothing else
+bool IsKeyCodeList(const IJsonValue& value)
+{
+    if (value.ValueType() != JsonValueType::String)
+    {
+        return false;
+    }
+
+    // Checked over the full length: the string may hold a NUL
+    for (const wchar_t ch : value.GetString())
+    {
+        if ((ch < L'0' || ch > L'9') && ch != L';')
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+bool IsEmptyString(const IJsonValue& value)
+{
+    return value.ValueType() == JsonValueType::String && value.GetString().empty();
+}
+
+// Hides the members of the new editor's settings that hold private data (see keyboardManagerEditorPrivateMembers),
+// at any depth: the mappings are in an object with one member per mapping id, which a fixed path cannot name.
+// The structure, the ids and the key codes stay. Throws when the file is nested too deeply to be searched.
+void HideKeyboardManagerEditorMembers(const IJsonValue& value, const int depth)
+{
+    if (depth > keyboardManagerMaxJsonDepth)
+    {
+        throw runtime_error("the json file is nested too deeply");
+    }
+
+    if (value.ValueType() == JsonValueType::Array)
+    {
+        for (const auto& element : value.GetArray())
+        {
+            HideKeyboardManagerEditorMembers(element, depth + 1);
+        }
+
+        return;
+    }
+
+    if (value.ValueType() != JsonValueType::Object)
+    {
+        return;
+    }
+
+    const auto object = value.GetObjectW();
+
+    // The names first: the members are replaced below
+    vector<winrt::hstring> names;
+    for (const auto& member : object)
+    {
+        names.push_back(member.Key());
+    }
+
+    for (const auto& name : names)
+    {
+        const auto member = object.GetNamedValue(name);
+        if (IsOneOf(name, keyboardManagerEditorPrivateMembers))
+        {
+            // An empty value says only that the mapping does not use this member, which helps diagnosis
+            if (!IsEmptyString(member))
+            {
+                object.SetNamedValue(name, JsonValue::CreateStringValue(privateDataPlaceholder));
+            }
+        }
+        else if (IsOneOf(name, keyboardManagerEditorKeyMembers))
+        {
+            if (!IsKeyCodeList(member))
+            {
+                object.SetNamedValue(name, JsonValue::CreateStringValue(privateDataPlaceholder));
+            }
+        }
+        else
+        {
+            HideKeyboardManagerEditorMembers(member, depth + 1);
+        }
+    }
+}
+
+// What is hidden in a Keyboard Manager json file in addition to keyboardManagerProfileEscapeInfo
+void HideKeyboardManagerMembers(const JsonObject& root)
+{
+    HideKeyboardManagerEditorMembers(root, 0);
+}
+
+// Returns false when the file was left as it is, because it could not be parsed or written. hideMore, if given,
+// is applied to the parsed file after escapePaths.
+bool HideForFile(const path& dir, const wstring& relativePath, const vector<wstring>& escapePaths, void (*hideMore)(const JsonObject&) = nullptr)
 {
     path jsonPath = dir;
     jsonPath.append(relativePath);
@@ -163,6 +297,11 @@ bool HideForFile(const path& dir, const wstring& relativePath, const vector<wstr
     {
         vector<wstring> xpathArray = GetXpathArray(xpath);
         HideByXPath(jValue, xpathArray, 0);
+    }
+
+    if (hideMore != nullptr)
+    {
+        hideMore(jObject.value());
     }
 
     // Same output as json::to_file, which does not tell whether the file was written.
@@ -201,9 +340,10 @@ void DeleteReportCopyOrSayWhere(const path& reportDir)
     }
 }
 
-// A profile whose private data could not be hidden must not stay in the report as it is: either it could not
-// be parsed, so it cannot be searched for private data, or the result could not be written back. Leave a short
-// note in its place, worded for both cases: that the profile could not be processed is useful for diagnosis.
+// A Keyboard Manager json file (a profile, or the new editor's settings) whose private data could not be hidden
+// must not stay in the report as it is: either it could not be parsed, so it cannot be searched for private
+// data, or the result could not be written back. Leave a short note in its place, worded for both cases: that
+// the file could not be processed is useful for diagnosis.
 // Returns false when the file could neither be replaced nor deleted, so its content is still in the report.
 bool RemoveKeyboardManagerProfileContent(const path& profilePath)
 {
@@ -211,7 +351,7 @@ bool RemoveKeyboardManagerProfileContent(const path& profilePath)
     try
     {
         ofstream note{ profilePath, ios::binary | ios::trunc };
-        note << R"({"bugReportToolNote":"The private data in this Keyboard Manager profile could not be hidden: the file could not be read as JSON, or it could not be rewritten. Its content was removed from the report."})";
+        note << R"({"bugReportToolNote":"The private data in this Keyboard Manager file could not be hidden: the file could not be read as JSON, or it could not be rewritten. Its content was removed from the report."})";
         note.flush();
         replaced = note.good();
     }
@@ -268,7 +408,8 @@ bool IsKeyboardManagerFileKeptAsIs(const path& filename)
 // false when some of it could still be in the report.
 bool HideKeyboardManagerFiles(const path& dir, const path& folder)
 {
-    // Keyboard Manager keeps one file per profile, named by the user. List the files first: they are rewritten below.
+    // Keyboard Manager keeps one file per profile, named by the user, and the new editor its settings. The json
+    // files are all cleaned in the same way ("profiles" below). List the files first: they are rewritten below.
     vector<path> profiles;
     vector<path> otherFiles;
     error_code err;
@@ -335,7 +476,7 @@ bool HideKeyboardManagerFiles(const path& dir, const path& folder)
         bool hidden = false;
         try
         {
-            hidden = HideForFile(dir, profile.lexically_relative(dir).wstring(), keyboardManagerProfileEscapeInfo);
+            hidden = HideForFile(dir, profile.lexically_relative(dir).wstring(), keyboardManagerProfileEscapeInfo, HideKeyboardManagerMembers);
         }
         catch (...)
         {

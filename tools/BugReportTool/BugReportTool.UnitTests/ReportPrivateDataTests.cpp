@@ -33,6 +33,60 @@ namespace BugReportToolUnitTests
             R"("remapShortcuts":{"global":[{"originalKeys":"17;65","newRemapKeys":"","runProgramFilePath":"C:\\private-program-fixture.exe"}],"appSpecific":[]},)"
             R"("remapShortcutsToText":{"global":[],"appSpecific":[]}})";
 
+        // The new editor's settings (editorSettings.json), indented as the editor writes them: every mapping by
+        // id, with the members of ShortcutKeyMapping. The first mapping uses every member that holds private
+        // data; the second is a plain shortcut remap, whose members of that kind are empty.
+        static constexpr const char* EditorSettingsJson =
+            "{\r\n"
+            "  \"ShortcutSettingsDictionary\": {\r\n"
+            "    \"fixture-id-1\": {\r\n"
+            "      \"Id\": \"fixture-id-1\",\r\n"
+            "      \"Shortcut\": {\r\n"
+            "        \"OriginalKeys\": \"113\",\r\n"
+            "        \"TargetKeys\": \"\",\r\n"
+            "        \"TargetApp\": \"private-editor-app-fixture\",\r\n"
+            "        \"OperationType\": 1,\r\n"
+            "        \"ExactMatch\": false,\r\n"
+            "        \"TargetText\": \"private-editor-text-fixture\",\r\n"
+            "        \"ProgramPath\": \"C:\\\\private-editor-program-fixture.exe\",\r\n"
+            "        \"ProgramArgs\": \"private-editor-args-fixture\",\r\n"
+            "        \"StartInDirectory\": \"C:\\\\private-editor-folder-fixture\",\r\n"
+            "        \"Elevation\": 0,\r\n"
+            "        \"IfRunningAction\": 0,\r\n"
+            "        \"Visibility\": 0,\r\n"
+            "        \"UriToOpen\": \"https://private-editor-uri-fixture.example\",\r\n"
+            "        \"Condition\": 0\r\n"
+            "      },\r\n"
+            "      \"Profiles\": [ \"default\" ],\r\n"
+            "      \"IsActive\": true\r\n"
+            "    },\r\n"
+            "    \"fixture-id-2\": {\r\n"
+            "      \"Id\": \"fixture-id-2\",\r\n"
+            "      \"Shortcut\": {\r\n"
+            "        \"OriginalKeys\": \"17;65\",\r\n"
+            "        \"TargetKeys\": \"17;86\",\r\n"
+            "        \"TargetApp\": \"\",\r\n"
+            "        \"OperationType\": 0,\r\n"
+            "        \"ExactMatch\": false,\r\n"
+            "        \"TargetText\": \"\",\r\n"
+            "        \"ProgramPath\": \"\",\r\n"
+            "        \"ProgramArgs\": \"\",\r\n"
+            "        \"StartInDirectory\": \"\",\r\n"
+            "        \"Elevation\": 0,\r\n"
+            "        \"IfRunningAction\": 0,\r\n"
+            "        \"Visibility\": 0,\r\n"
+            "        \"UriToOpen\": \"\",\r\n"
+            "        \"Condition\": 0\r\n"
+            "      },\r\n"
+            "      \"Profiles\": [ \"default\" ],\r\n"
+            "      \"IsActive\": true\r\n"
+            "    }\r\n"
+            "  },\r\n"
+            "  \"ProfileDictionary\": { \"default\": [ \"fixture-id-1\", \"fixture-id-2\" ] },\r\n"
+            "  \"ShortcutsByOperationType\": { \"RemapShortcut\": [ \"fixture-id-2\" ], \"RemapText\": [ \"fixture-id-1\" ] },\r\n"
+            "  \"ActiveProfile\": \"default\"\r\n"
+            "}";
+
         static void WriteFile(const fs::path& file, const std::string& text)
         {
             fs::create_directories(file.parent_path());
@@ -60,6 +114,7 @@ namespace BugReportToolUnitTests
             WriteFile(settings / L"settings.json", R"({"enabled":{}})");
             WriteFile(settings / L"Keyboard Manager" / L"settings.json", R"({"properties":{"activeConfiguration":{"value":"default"}}})");
             WriteFile(settings / L"Keyboard Manager" / L"default.json", ProfileJson);
+            WriteFile(settings / L"Keyboard Manager" / L"editorSettings.json", EditorSettingsJson);
             WriteFile(settings / L"AdvancedPaste" / L"settings.json", R"({"properties":{"custom-actions":{"value":[{"name":"private-name-fixture","prompt":"private-prompt-fixture"}]}}})");
 
             const auto backup = updating::BackupConfigFiles(settings);
@@ -83,6 +138,29 @@ namespace BugReportToolUnitTests
             Assert::IsFalse(Contains(profile, "private-program-fixture"), L"program path");
             Assert::IsTrue(Contains(profile, "<private_data>"));
             Assert::IsTrue(Contains(profile, R"("originalKeys":"112")"), L"the source key stays, for diagnosis");
+        }
+
+        // The cleaned form of EditorSettingsJson: no text, program, arguments, folder, URI or app name, and what
+        // serves diagnosis is still there
+        static void AssertEditorSettingsCleaned(const std::string& editorSettings)
+        {
+            Assert::IsFalse(Contains(editorSettings, "private-editor-text-fixture"), L"TargetText");
+            Assert::IsFalse(Contains(editorSettings, "private-editor-program-fixture"), L"ProgramPath");
+            Assert::IsFalse(Contains(editorSettings, "private-editor-args-fixture"), L"ProgramArgs");
+            Assert::IsFalse(Contains(editorSettings, "private-editor-folder-fixture"), L"StartInDirectory");
+            Assert::IsFalse(Contains(editorSettings, "private-editor-uri-fixture"), L"UriToOpen");
+            Assert::IsFalse(Contains(editorSettings, "private-editor-app-fixture"), L"TargetApp");
+            Assert::IsFalse(Contains(editorSettings, "private-editor"), L"no fixture value is left under any member");
+            Assert::IsTrue(Contains(editorSettings, R"("TargetText":"<private_data>")"));
+
+            Assert::IsTrue(Contains(editorSettings, R"("Id":"fixture-id-1")"), L"the ids stay");
+            Assert::IsTrue(Contains(editorSettings, R"("Id":"fixture-id-2")"), L"the ids stay");
+            Assert::IsTrue(Contains(editorSettings, R"("OriginalKeys":"113")"), L"the key codes stay");
+            Assert::IsTrue(Contains(editorSettings, R"("OriginalKeys":"17;65")"), L"the key codes stay");
+            Assert::IsTrue(Contains(editorSettings, R"("TargetKeys":"17;86")"), L"the key codes stay");
+            Assert::IsTrue(Contains(editorSettings, R"("OperationType":1)"), L"the kind of mapping stays");
+            Assert::IsTrue(Contains(editorSettings, R"("ActiveProfile":"default")"));
+            Assert::IsTrue(Contains(editorSettings, R"("TargetApp":"")"), L"an empty member stays empty: the mapping does not use it");
         }
 
     public:
@@ -146,6 +224,10 @@ namespace BugReportToolUnitTests
             AssertProfileCleaned(ReadFile(extracted / L"Keyboard Manager" / L"default.json"));
             AssertProfileCleaned(ReadFile(extracted / L"ConfigBackup" / L"Keyboard Manager" / L"default.json"));
 
+            // The new editor's settings hold the same mappings a second time
+            AssertEditorSettingsCleaned(ReadFile(extracted / L"Keyboard Manager" / L"editorSettings.json"));
+            AssertEditorSettingsCleaned(ReadFile(extracted / L"ConfigBackup" / L"Keyboard Manager" / L"editorSettings.json"));
+
             const std::string advancedPaste = ReadFile(extracted / L"ConfigBackup" / L"AdvancedPaste" / L"settings.json");
             Assert::IsFalse(advancedPaste.empty());
             Assert::IsFalse(Contains(advancedPaste, "private-prompt-fixture"));
@@ -200,6 +282,96 @@ namespace BugReportToolUnitTests
             const std::string note = ReadFile(broken);
             Assert::IsTrue(Contains(note, "bugReportToolNote"));
             Assert::IsFalse(Contains(note, "83;69;67;82;69;84"));
+        }
+
+        // The new editor keeps every mapping a second time in editorSettings.json, under other member names than
+        // a profile has. The members that hold text, a program, its arguments, a folder, a URI or an app name
+        // are hidden in the folder itself, in the updater's copy and in a copy in a subfolder, under any file
+        // name; ids and key codes stay.
+        TEST_METHOD (EditorSettings_PrivateMembersAreHidden_IdsAndKeyCodesStay)
+        {
+            const fs::path report = CopyForReport(MakeSettingsFolderWithUpdaterCopy());
+            WriteFile(report / L"Keyboard Manager" / L"old copies" / L"editorSettings.json", EditorSettingsJson);
+            WriteFile(report / L"Keyboard Manager" / L"old copies" / L"editorSettings - Copy.json", EditorSettingsJson);
+
+            Assert::IsTrue(HideUserPrivateInfo(report));
+
+            AssertEditorSettingsCleaned(ReadFile(report / L"Keyboard Manager" / L"editorSettings.json"));
+            AssertEditorSettingsCleaned(ReadFile(report / L"ConfigBackup" / L"Keyboard Manager" / L"editorSettings.json"));
+            AssertEditorSettingsCleaned(ReadFile(report / L"Keyboard Manager" / L"old copies" / L"editorSettings.json"));
+            AssertEditorSettingsCleaned(ReadFile(report / L"Keyboard Manager" / L"old copies" / L"editorSettings - Copy.json"));
+        }
+
+        // The key members of the new editor's settings are kept only while they hold key codes: text in their
+        // place (the members swapped by hand) is hidden like the text members.
+        TEST_METHOD (EditorSettings_KeyMemberThatDoesNotHoldKeyCodes_IsHidden)
+        {
+            const fs::path report = CopyForReport(MakeSettingsFolderWithUpdaterCopy());
+            const fs::path editorSettings = report / L"Keyboard Manager" / L"editorSettings.json";
+            WriteFile(editorSettings, R"({"ShortcutSettingsDictionary":{"id-1":{"Id":"id-1","Shortcut":{"OriginalKeys":"private-swapped-fixture","TargetKeys":["private-list-fixture"],"TargetText":"113"}},"id-2":{"Id":"id-2","Shortcut":{"OriginalKeys":"17;65","TargetKeys":"86"}}}})");
+
+            Assert::IsTrue(HideUserPrivateInfo(report));
+
+            const std::string cleaned = ReadFile(editorSettings);
+            Assert::IsFalse(Contains(cleaned, "private-swapped-fixture"), L"OriginalKeys");
+            Assert::IsFalse(Contains(cleaned, "private-list-fixture"), L"TargetKeys");
+            Assert::IsTrue(Contains(cleaned, R"("OriginalKeys":"<private_data>")"));
+            Assert::IsTrue(Contains(cleaned, R"("TargetKeys":"<private_data>")"));
+            Assert::IsTrue(Contains(cleaned, R"("OriginalKeys":"17;65")"), L"key codes stay");
+            Assert::IsTrue(Contains(cleaned, R"("TargetKeys":"86")"), L"key codes stay");
+        }
+
+        // The new editor's settings that cannot be read as JSON are replaced by a note, like a profile.
+        TEST_METHOD (EditorSettingsThatAreNotJson_AreReplacedByANote)
+        {
+            const fs::path report = CopyForReport(MakeSettingsFolderWithUpdaterCopy());
+            const fs::path broken = report / L"Keyboard Manager" / L"editorSettings.json";
+            WriteFile(broken, R"({ "ShortcutSettingsDictionary": { "TargetText": "private-editor-text-fixture")");
+
+            Assert::IsTrue(HideUserPrivateInfo(report));
+
+            const std::string note = ReadFile(broken);
+            Assert::IsTrue(Contains(note, "bugReportToolNote"));
+            Assert::IsFalse(Contains(note, "private-editor-text-fixture"));
+        }
+
+        // Nested more deeply than the tool searches (and than Keyboard Manager ever writes): not searched in
+        // part, but replaced by a note.
+        TEST_METHOD (EditorSettingsNestedTooDeeply_AreReplacedByANote)
+        {
+            const fs::path report = CopyForReport(MakeSettingsFolderWithUpdaterCopy());
+            const fs::path deep = report / L"Keyboard Manager" / L"editorSettings.json";
+            std::string text;
+            constexpr int levels = 40;
+            for (int i = 0; i < levels; i++)
+            {
+                text += R"({"a":)";
+            }
+            text += R"({"TargetText":"private-editor-text-fixture"})";
+            text += std::string(levels, '}');
+            WriteFile(deep, text);
+
+            Assert::IsTrue(HideUserPrivateInfo(report));
+
+            const std::string note = ReadFile(deep);
+            Assert::IsTrue(Contains(note, "bugReportToolNote"));
+            Assert::IsFalse(Contains(note, "private-editor-text-fixture"));
+        }
+
+        // The new editor's settings that can be neither cleaned nor removed (here: held open without sharing)
+        // stop the report, like a profile.
+        TEST_METHOD (EditorSettingsThatCanBeNeitherCleanedNorRemoved_FailTheReport)
+        {
+            const fs::path report = CopyForReport(MakeSettingsFolderWithUpdaterCopy());
+            const fs::path locked = report / L"Keyboard Manager" / L"editorSettings.json";
+            HANDLE handle = CreateFileW(locked.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(handle != INVALID_HANDLE_VALUE);
+
+            const bool hidden = HideUserPrivateInfo(report);
+            CloseHandle(handle);
+
+            Assert::IsFalse(hidden);
+            Assert::IsTrue(Contains(ReadFile(locked), "private-editor-text-fixture"), L"the file really was left as it was");
         }
 
         // The report's copy of a profile keeps the attributes of the user's file. A hidden or system file cannot
