@@ -14,7 +14,14 @@ namespace Peek.FilePreviewer.Previewers
         /// </summary>
         public static string PreviewTempFile(string fileText, string filePath, string tempFolder)
         {
-            string theme = BrowserContextMenuHelper.GetWebBrowserThemeName();
+            return PreviewTempFile(fileText, filePath, tempFolder, WebBrowserThemeHelper.GetWebBrowserThemeName);
+        }
+
+        internal static string PreviewTempFile(string fileText, string filePath, string tempFolder, Func<string> getThemeName)
+        {
+            ArgumentNullException.ThrowIfNull(getThemeName);
+
+            string theme = getThemeName();
             string markdownHTML = Microsoft.PowerToys.FilePreviewCommon.MarkdownHelper.MarkdownHtml(fileText, theme, filePath, ImageBlockedCallback);
 
             string filename = tempFolder + "\\" + Guid.NewGuid().ToString() + ".html";

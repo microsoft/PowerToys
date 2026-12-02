@@ -2,15 +2,11 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
-using System.IO;
-using System.Security;
 using System.Text;
 
-using ManagedCommon;
 using Windows.Foundation;
 
-namespace Peek.FilePreviewer.Previewers
+namespace Peek.FilePreviewer.Controls
 {
     internal static class BrowserContextMenuHelper
     {
@@ -47,26 +43,6 @@ namespace Peek.FilePreviewer.Previewers
         {
             double scale = double.IsFinite(rasterizationScale) && rasterizationScale > 0 ? rasterizationScale : 1.0;
             return new Point(location.X / scale, location.Y / scale);
-        }
-
-        internal static string GetWebBrowserThemeName()
-        {
-            return GetWebBrowserThemeName(ThemeHelpers.GetAppTheme);
-        }
-
-        internal static string GetWebBrowserThemeName(Func<AppTheme> getAppTheme)
-        {
-            ArgumentNullException.ThrowIfNull(getAppTheme);
-
-            try
-            {
-                return getAppTheme() == AppTheme.Dark ? "dark" : "light";
-            }
-            catch (Exception ex) when (ex is NullReferenceException or InvalidCastException or SecurityException or UnauthorizedAccessException or IOException)
-            {
-                Logger.LogError("Failed to read Windows app theme; falling back to light theme. " + ex.Message);
-                return "light";
-            }
         }
     }
 }

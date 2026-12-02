@@ -49,11 +49,18 @@ namespace Peek.FilePreviewer.Previewers
         /// </summary>
         public static string PreviewTempFile(string fileText, string extension, string tempFolder, bool tryFormat, bool wrapText, bool stickyScroll, int fontSize, bool minimap)
         {
-            // TODO: check if file is too big, add MaxFileSize to settings
-            return InitializeIndexFileAndSelectedFile(fileText, extension, tempFolder, tryFormat, wrapText, stickyScroll, fontSize, minimap);
+            return PreviewTempFile(fileText, extension, tempFolder, tryFormat, wrapText, stickyScroll, fontSize, minimap, WebBrowserThemeHelper.GetWebBrowserThemeName);
         }
 
-        private static string InitializeIndexFileAndSelectedFile(string fileContent, string extension, string tempFolder, bool tryFormat, bool wrapText, bool stickyScroll, int fontSize, bool minimap)
+        internal static string PreviewTempFile(string fileText, string extension, string tempFolder, bool tryFormat, bool wrapText, bool stickyScroll, int fontSize, bool minimap, Func<string> getThemeName)
+        {
+            ArgumentNullException.ThrowIfNull(getThemeName);
+
+            // TODO: check if file is too big, add MaxFileSize to settings
+            return InitializeIndexFileAndSelectedFile(fileText, extension, tempFolder, tryFormat, wrapText, stickyScroll, fontSize, minimap, getThemeName);
+        }
+
+        private static string InitializeIndexFileAndSelectedFile(string fileContent, string extension, string tempFolder, bool tryFormat, bool wrapText, bool stickyScroll, int fontSize, bool minimap, Func<string> getThemeName)
         {
             string vsCodeLangSet = Microsoft.PowerToys.FilePreviewCommon.MonacoHelper.GetLanguage(extension);
 
@@ -74,7 +81,7 @@ namespace Peek.FilePreviewer.Previewers
             }
 
             string base64FileCode = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(fileContent));
-            string theme = BrowserContextMenuHelper.GetWebBrowserThemeName();
+            string theme = getThemeName();
 
             // prepping index html to load in
             string html = Microsoft.PowerToys.FilePreviewCommon.MonacoHelper.ReadIndexHtml();

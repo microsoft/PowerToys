@@ -4,11 +4,14 @@ CreateSolidBrush
 CreateWindowEx
 DefWindowProc
 GetDpiForWindow
+GetSysColor
+HIGHCONTRASTW
 InvalidateRect
 RegisterClass
 SetClassLongPtr
 SetLayeredWindowAttributes
 SetWindowPos
 ShowWindow
+SystemParametersInfo
 UpdateWindow
 SHCreateItemFromParsingName
