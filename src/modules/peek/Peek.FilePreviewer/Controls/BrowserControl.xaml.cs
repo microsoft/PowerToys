@@ -6,24 +6,23 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using System.Windows.Controls;
 
 using ManagedCommon;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.Web.WebView2.Core;
 using Peek.Common.Constants;
 using Peek.Common.Helpers;
+using Peek.FilePreviewer.Previewers;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 using Windows.UI;
 
-using Control = System.Windows.Controls.Control;
-
 namespace Peek.FilePreviewer.Controls
 {
-    public sealed partial class BrowserControl : Microsoft.UI.Xaml.Controls.UserControl, IDisposable
+    public sealed partial class BrowserControl : UserControl, IDisposable
     {
         /// <summary>
         /// Helper private Uri where we cache the last navigated page
@@ -38,6 +37,10 @@ namespace Peek.FilePreviewer.Controls
         /// URI of the current source being previewed (for resource filtering)
         /// </summary>
         private Uri? _currentSourceUri;
+
+        private MenuFlyout? _activeContextMenu;
+
+        private Action? _completeActiveContextMenuDeferral;
 
         public delegate void NavigationCompletedHandler(WebView2? sender, CoreWebView2NavigationCompletedEventArgs? args);
 
@@ -101,12 +104,16 @@ namespace Peek.FilePreviewer.Controls
         public BrowserControl()
         {
             this.InitializeComponent();
+            Unloaded += BrowserControl_Unloaded;
             Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", TempFolderPath.Path, EnvironmentVariableTarget.Process);
             Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--block-new-web-contents", EnvironmentVariableTarget.Process);
         }
 
         public void Dispose()
         {
+            Unloaded -= BrowserControl_Unloaded;
+            CloseActiveContextMenu();
+
             if (PreviewBrowser.CoreWebView2 != null)
             {
                 PreviewBrowser.CoreWebView2.DOMContentLoaded -= CoreWebView2_DOMContentLoaded;
@@ -144,6 +151,7 @@ namespace Peek.FilePreviewer.Controls
 
         private void SourcePropertyChanged()
         {
+            CloseActiveContextMenu();
             OpenUriDialog.Hide();
 
             // Setting the background color to transparent.
@@ -151,6 +159,34 @@ namespace Peek.FilePreviewer.Controls
             PreviewBrowser.DefaultBackgroundColor = Color.FromArgb(0, 0, 0, 0);
 
             Navigate();
+        }
+
+        private void BrowserControl_Unloaded(object sender, RoutedEventArgs e)
+        {
+            CloseActiveContextMenu();
+        }
+
+        private void CloseActiveContextMenu()
+        {
+            var contextMenu = _activeContextMenu;
+            _activeContextMenu = null;
+
+            var completeDeferral = _completeActiveContextMenuDeferral;
+            _completeActiveContextMenuDeferral = null;
+
+            completeDeferral?.Invoke();
+
+            if (contextMenu != null)
+            {
+                try
+                {
+                    contextMenu.Hide();
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogError("Failed to hide WebView2 context menu. " + ex.Message);
+                }
+            }
         }
 
         private void OnIsDevFilePreviewChanged()
@@ -226,7 +262,10 @@ namespace Peek.FilePreviewer.Controls
             Navigate();
         }
 
-        private List<Control> GetContextMenuItems(CoreWebView2 sender, CoreWebView2ContextMenuRequestedEventArgs args)
+        private List<MenuFlyoutItemBase> GetContextMenuItems(
+            CoreWebView2 sender,
+            CoreWebView2ContextMenuRequestedEventArgs args,
+            Action<int?> completeDeferral)
         {
             var menuItems = args.MenuItems;
 
@@ -237,17 +276,31 @@ namespace Peek.FilePreviewer.Controls
 
             if (CustomContextMenu)
             {
-                MenuItem CreateCommandMenuItem(string resourceId, string commandName)
+                MenuFlyoutItem CreateCommandMenuItem(string resourceId, string commandName)
                 {
-                    MenuItem commandMenuItem = new()
+                    MenuFlyoutItem commandMenuItem = new()
                     {
-                        Header = ResourceLoaderInstance.ResourceLoader.GetString(resourceId),
+                        Text = ResourceLoaderInstance.ResourceLoader.GetString(resourceId),
                         IsEnabled = true,
                     };
 
-                    commandMenuItem.Click += async (s, ex) =>
+                    commandMenuItem.Click += async (_, _) =>
                     {
-                        await sender.ExecuteScriptAsync($"{commandName}()");
+                        completeDeferral(null);
+
+                        if (PreviewBrowser.IsLoaded)
+                        {
+                            PreviewBrowser.Focus(FocusState.Programmatic);
+                        }
+
+                        try
+                        {
+                            await sender.ExecuteScriptAsync($"{commandName}()");
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.LogError($"Failed to execute context menu command '{commandName}'. {ex.Message}");
+                        }
                     };
 
                     return commandMenuItem;
@@ -257,25 +310,30 @@ namespace Peek.FilePreviewer.Controls
                 // WebView2 isn't able to show a "Copy" menu item of its own.
                 return [
                     CreateCommandMenuItem("ContextMenu_Copy", "runCopyCommand"),
-                    new Separator(),
+                    new MenuFlyoutSeparator(),
                     CreateCommandMenuItem("ContextMenu_ToggleTextWrapping", "runToggleTextWrapCommand"),
-                    CreateCommandMenuItem("ContextMenu_ToggleMinimap", "runToggleMinimap")
+                    CreateCommandMenuItem("ContextMenu_ToggleMinimap", "runToggleMinimap"),
                 ];
             }
             else
             {
-                MenuItem CreateMenuItemFromWebViewMenuItem(CoreWebView2ContextMenuItem webViewMenuItem)
+                MenuFlyoutItem CreateMenuItemFromWebViewMenuItem(CoreWebView2ContextMenuItem webViewMenuItem)
                 {
-                    MenuItem menuItem = new()
+                    MenuFlyoutItem menuItem = new()
                     {
-                        Header = webViewMenuItem.Label.Replace('&', '_'),  // replace with '_' so it is underlined in the label
+                        Text = BrowserContextMenuHelper.FormatMenuItemLabel(webViewMenuItem.Label),
                         IsEnabled = webViewMenuItem.IsEnabled,
-                        InputGestureText = webViewMenuItem.ShortcutKeyDescription,
                     };
 
+                    if (!string.IsNullOrEmpty(webViewMenuItem.ShortcutKeyDescription))
+                    {
+                        menuItem.KeyboardAcceleratorTextOverride = webViewMenuItem.ShortcutKeyDescription;
+                    }
+
+                    int commandId = webViewMenuItem.CommandId;
                     menuItem.Click += (_, _) =>
                     {
-                        args.SelectedCommandId = webViewMenuItem.CommandId;
+                        completeDeferral(commandId);
                     };
 
                     return menuItem;
@@ -284,27 +342,115 @@ namespace Peek.FilePreviewer.Controls
                 // When not using Monaco, we keep the "Copy" menu item from WebView2's default context menu.
                 return menuItems.Where(menuItem => menuItem.Name == "copy")
                                 .Select(CreateMenuItemFromWebViewMenuItem)
-                                .ToList<Control>();
+                                .ToList<MenuFlyoutItemBase>();
             }
         }
 
         private void CoreWebView2_ContextMenuRequested(CoreWebView2 sender, CoreWebView2ContextMenuRequestedEventArgs args)
         {
-            var deferral = args.GetDeferral();
+            CloseActiveContextMenu();
             args.Handled = true;
 
-            var menuItems = GetContextMenuItems(sender, args);
-
-            if (menuItems.Count != 0)
+            if (!PreviewBrowser.IsLoaded || PreviewBrowser.XamlRoot is not { } xamlRoot || args.MenuItems.IsReadOnly)
             {
-                var contextMenu = new ContextMenu();
-                contextMenu.Closed += (_, _) => deferral.Complete();
-                contextMenu.IsOpen = true;
+                return;
+            }
 
-                foreach (var menuItem in menuItems)
+            Action<int?>? completeDeferral = null;
+
+            var menuItems = GetContextMenuItems(sender, args, selectedCommandId => completeDeferral?.Invoke(selectedCommandId));
+            if (menuItems.Count == 0)
+            {
+                return;
+            }
+
+            var menuFlyout = new MenuFlyout();
+            foreach (var menuItem in menuItems)
+            {
+                menuFlyout.Items.Add(menuItem);
+            }
+
+            var showOptions = new FlyoutShowOptions
+            {
+                Position = BrowserContextMenuHelper.GetMenuPosition(args.Location, xamlRoot.RasterizationScale),
+                ShowMode = FlyoutShowMode.Standard,
+            };
+
+            var deferral = args.GetDeferral();
+            var deferralCompleted = false;
+            Action? completeDeferralWithoutCommand = null;
+
+            void CompleteDeferral(int? selectedCommandId)
+            {
+                if (deferralCompleted)
                 {
-                    contextMenu.Items.Add(menuItem);
+                    return;
                 }
+
+                deferralCompleted = true;
+                if (ReferenceEquals(_completeActiveContextMenuDeferral, completeDeferralWithoutCommand))
+                {
+                    _completeActiveContextMenuDeferral = null;
+                }
+
+                try
+                {
+                    if (selectedCommandId.HasValue)
+                    {
+                        args.SelectedCommandId = selectedCommandId.Value;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogError("Failed to set WebView2 context menu SelectedCommandId. " + ex.Message);
+                }
+                finally
+                {
+                    try
+                    {
+                        deferral.Complete();
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogError("Failed to complete WebView2 context menu deferral. " + ex.Message);
+                    }
+                }
+            }
+
+            completeDeferral = CompleteDeferral;
+            completeDeferralWithoutCommand = () => CompleteDeferral(null);
+
+            menuFlyout.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_activeContextMenu, menuFlyout))
+                {
+                    _activeContextMenu = null;
+                }
+
+                // In WinUI 3, MenuFlyout.Closed can fire before MenuFlyoutItem.Click.
+                // Queue deferral completion at Low priority so a Click handler can set
+                // args.SelectedCommandId before the deferral completes.
+                if (!deferralCompleted)
+                {
+                    if (DispatcherQueue is not { } dispatcherQueue ||
+                        !dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => CompleteDeferral(null)))
+                    {
+                        CompleteDeferral(null);
+                    }
+                }
+            };
+
+            _activeContextMenu = menuFlyout;
+            _completeActiveContextMenuDeferral = completeDeferralWithoutCommand;
+
+            try
+            {
+                menuFlyout.ShowAt(PreviewBrowser, showOptions);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Failed to show WebView2 context menu. " + ex.Message);
+                CloseActiveContextMenu();
             }
         }
 

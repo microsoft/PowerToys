@@ -5,8 +5,6 @@
 using System;
 using System.IO;
 
-using Common.UI;
-
 namespace Peek.FilePreviewer.Previewers
 {
     public class MarkdownHelper
@@ -16,7 +14,7 @@ namespace Peek.FilePreviewer.Previewers
         /// </summary>
         public static string PreviewTempFile(string fileText, string filePath, string tempFolder)
         {
-            string theme = ThemeManager.GetWindowsBaseColor().ToLowerInvariant();
+            string theme = BrowserContextMenuHelper.GetWebBrowserThemeName();
             string markdownHTML = Microsoft.PowerToys.FilePreviewCommon.MarkdownHelper.MarkdownHtml(fileText, theme, filePath, ImageBlockedCallback);
 
             string filename = tempFolder + "\\" + Guid.NewGuid().ToString() + ".html";
