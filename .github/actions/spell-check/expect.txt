@@ -1476,7 +1476,6 @@ powerrenameinput
 POWERRENAMETEST
 POWERTOYNAME
 powertoyssetup
-powertoystextexpandersnippets
 powertoysusersetup
 Powrprof
 ppenum
