@@ -192,4 +192,8 @@
     <value>Keyboard Manager profile: {0}</value>
     <comment>{Locked="Keyboard Manager","{0}"}</comment>
   </data>
+  <data name="ProfileUnreadableError" xml:space="preserve">
+    <value>The Keyboard Manager profile could not be read and was left unchanged: {0}</value>
+    <comment>{Locked="Keyboard Manager","{0}"}</comment>
+  </data>
 </root>

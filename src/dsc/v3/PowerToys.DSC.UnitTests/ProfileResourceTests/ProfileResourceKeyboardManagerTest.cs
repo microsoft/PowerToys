@@ -351,6 +351,97 @@ public sealed class ProfileResourceKeyboardManagerTest : BaseDscTest
         Assert.AreEqual(original, File.ReadAllText(path));
     }
 
+    // Key sequences are written into the profile by hand, so a slip in the
+    // file is to be expected. The first profile is cut off in the middle;
+    // the second has a number where an ordinary remapping needs a string,
+    // which the engine skips while it still loads the sequences. No verb
+    // may replace such a file: reading it used to store an empty profile
+    // in its place, for get, test and export as well.
+    private const string CutOffProfile = "{\"remapKeys\":{\"inProcess\":[{\"originalKeys\":\"65\",\"newRemapKeys\":\"66\"}],\"inProcessSequence\":[{\"originalKeys\":\"112\",\"newRemapKeys\":\"65;66\"}";
+
+    private const string WrongTypeProfile = "{\"remapKeys\":{\"inProcess\":[{\"originalKeys\":65,\"newRemapKeys\":\"66\"}],\"inProcessSequence\":[{\"originalKeys\":\"112\",\"newRemapKeys\":\"65;66\"}]},\"remapKeysToText\":{\"inProcess\":[]},\"remapShortcuts\":{\"global\":[],\"appSpecific\":[]},\"remapShortcutsToText\":{\"global\":[],\"appSpecific\":[]}}";
+
+    [DataTestMethod]
+    [DataRow(CutOffProfile)]
+    [DataRow(WrongTypeProfile)]
+    public void Get_WhenTheProfileCannotBeParsed_FailsAndLeavesTheFile(string stored)
+    {
+        WriteProfileText(DefaultProfileFileName, stored);
+
+        var result = ExecuteDscCommand<GetCommand>("--resource", ProfileResource.ResourceName, "--module", Module);
+
+        AssertProfileWasLeftAndReportedAsUnreadable(result, stored);
+    }
+
+    [DataTestMethod]
+    [DataRow(CutOffProfile)]
+    [DataRow(WrongTypeProfile)]
+    public void Export_WhenTheProfileCannotBeParsed_FailsAndLeavesTheFile(string stored)
+    {
+        WriteProfileText(DefaultProfileFileName, stored);
+
+        var result = ExecuteDscCommand<ExportCommand>("--resource", ProfileResource.ResourceName, "--module", Module);
+
+        AssertProfileWasLeftAndReportedAsUnreadable(result, stored);
+    }
+
+    [DataTestMethod]
+    [DataRow(CutOffProfile)]
+    [DataRow(WrongTypeProfile)]
+    public void Test_WhenTheProfileCannotBeParsed_FailsAndLeavesTheFile(string stored)
+    {
+        WriteProfileText(DefaultProfileFileName, stored);
+        var input = CreateInputResourceObject(CreateSampleProfileModel());
+
+        var result = ExecuteDscCommand<TestCommand>("--resource", ProfileResource.ResourceName, "--module", Module, "--input", input);
+
+        AssertProfileWasLeftAndReportedAsUnreadable(result, stored);
+    }
+
+    // Set does not put the desired state in the place of a profile it could
+    // not read: the key sequences in it could not be carried over.
+    [DataTestMethod]
+    [DataRow(CutOffProfile)]
+    [DataRow(WrongTypeProfile)]
+    public void Set_WhenTheProfileCannotBeParsed_FailsAndLeavesTheFile(string stored)
+    {
+        WriteProfileText(DefaultProfileFileName, stored);
+        var input = CreateInputResourceObject(CreateSampleProfileModel());
+
+        var result = ExecuteDscCommand<SetCommand>("--resource", ProfileResource.ResourceName, "--module", Module, "--input", input);
+
+        AssertProfileWasLeftAndReportedAsUnreadable(result, stored);
+    }
+
+    // Reading the state of a profile that does not exist reports an empty
+    // profile and does not create the file.
+    [TestMethod]
+    public void Get_WhenTheProfileDoesNotExist_DoesNotCreateIt()
+    {
+        var path = _settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName, DefaultProfileFileName);
+        File.Delete(path);
+
+        var result = ExecuteDscCommand<GetCommand>("--resource", ProfileResource.ResourceName, "--module", Module);
+        var state = result.OutputState<ProfileResourceObject>();
+
+        Assert.IsTrue(result.Success);
+        Assert.IsFalse(File.Exists(path));
+        AssertProfilesAreEqual(new KbmProfileModel(), state.Profile);
+    }
+
+    private void AssertProfileWasLeftAndReportedAsUnreadable(DscExecuteResult result, string stored)
+    {
+        // The file first: it is what must not be lost
+        Assert.AreEqual(stored, File.ReadAllText(_settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName, DefaultProfileFileName)));
+        Assert.IsFalse(result.Success);
+        Assert.AreEqual(string.Empty, result.Output);
+
+        var messages = result.Messages();
+        Assert.AreEqual(1, messages.Count);
+        Assert.AreEqual(DscMessageLevel.Error, messages[0].Level);
+        StringAssert.StartsWith(messages[0].Message, GetResourceString("ProfileUnreadableError", DefaultProfileFileName + ": "));
+    }
+
     private static void WriteProfileText(string fileName, string json)
     {
         File.WriteAllText(_settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName, fileName), json);

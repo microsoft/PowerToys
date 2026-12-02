@@ -26,6 +26,7 @@ public sealed class ProfileResource : BaseResource
     private static readonly CompositeFormat FailedToWriteManifests = CompositeFormat.Parse(Resources.FailedToWriteManifests);
     private static readonly CompositeFormat InvalidProfileError = CompositeFormat.Parse(Resources.InvalidProfileError);
     private static readonly CompositeFormat ProfileWarning = CompositeFormat.Parse(Resources.ProfileWarning);
+    private static readonly CompositeFormat ProfileUnreadableError = CompositeFormat.Parse(Resources.ProfileUnreadableError);
 
     public const string ResourceName = "profile";
 
@@ -38,7 +39,11 @@ public sealed class ProfileResource : BaseResource
     public override bool ExportState(string? input)
     {
         var data = new ProfileFunctionData();
-        data.GetState();
+        if (!TryReadState(data))
+        {
+            return false;
+        }
+
         WriteWarnings(data);
         WriteJsonOutputLine(data.Output.ToJson());
         return true;
@@ -59,7 +64,14 @@ public sealed class ProfileResource : BaseResource
             return false;
         }
 
-        data.GetState();
+        // A profile that cannot be read is not replaced by the desired
+        // state: what is in it (remappings this resource does not model
+        // included) could not be carried over.
+        if (!TryReadState(data))
+        {
+            return false;
+        }
+
         WriteWarnings(data);
 
         // Capture the diff before updating the output
@@ -91,7 +103,11 @@ public sealed class ProfileResource : BaseResource
             return false;
         }
 
-        data.GetState();
+        if (!TryReadState(data))
+        {
+            return false;
+        }
+
         WriteWarnings(data);
         data.Output.InDesiredState = data.TestState();
 
@@ -182,6 +198,27 @@ public sealed class ProfileResource : BaseResource
         }
 
         return data;
+    }
+
+    /// <summary>
+    /// Reads the current profile into the function data. A profile file that
+    /// cannot be read or parsed is reported as an error; the file is left as
+    /// it is and nothing is written to the output.
+    /// </summary>
+    /// <param name="data">The function data to read the state into.</param>
+    /// <returns>True when the state was read; false when the error was reported.</returns>
+    private bool TryReadState(ProfileFunctionData data)
+    {
+        try
+        {
+            data.GetState();
+            return true;
+        }
+        catch (InvalidDataException ex)
+        {
+            WriteMessageOutputLine(DscMessageLevel.Error, string.Format(CultureInfo.InvariantCulture, ProfileUnreadableError, ex.Message));
+            return false;
+        }
     }
 
     /// <summary>

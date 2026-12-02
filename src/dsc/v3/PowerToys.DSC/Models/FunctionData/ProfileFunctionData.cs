@@ -105,12 +105,35 @@ public sealed class ProfileFunctionData : BaseFunctionData
     }
 
     /// <summary>
-    /// Reads the current profile file into the output state.
+    /// Reads the current profile file into the output state. This only
+    /// reads: a profile file that does not exist is reported as an empty
+    /// profile and is not created, and one that cannot be read or parsed is
+    /// left exactly as it is. (Reading it with the call that falls back to
+    /// defaults would replace such a file with an empty profile, also for
+    /// get, test and export, and the remappings in it would be lost.)
     /// </summary>
+    /// <exception cref="InvalidDataException">The profile file exists but cannot be read or parsed.</exception>
     public void GetState()
     {
-        var profile = _settingsUtils.GetSettingsOrDefault<KeyboardManagerProfile>(
-            KeyboardManagerSettings.ModuleName, GetProfileFileName());
+        var fileName = GetProfileFileName();
+        KeyboardManagerProfile? profile;
+        try
+        {
+            profile = _settingsUtils.GetSettingsOrDefaultReadOnly<KeyboardManagerProfile>(
+                KeyboardManagerSettings.ModuleName, fileName);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // The message of the read or parse failure itself, when there is one
+            throw new InvalidDataException($"{fileName}: {(ex.InnerException ?? ex).Message}", ex);
+        }
+
+        if (profile == null)
+        {
+            // The file holds the JSON value null
+            throw new InvalidDataException($"{fileName}: the file does not hold a profile");
+        }
+
         Output.Profile = KbmProfileConverter.FromProfile(profile, Warnings);
     }
 
