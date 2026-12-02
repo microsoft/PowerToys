@@ -2932,8 +2932,10 @@ namespace KeyboardEventHandlers
         }
         if (sequencePressStep == SequencePressStep::PassThrough)
         {
-            // The press is passed through, past the handlers that remap a single key: a Disabled
-            // remap of the same key must not take the rest of a press whose key-down the system got.
+            // The press is passed through. Its auto-repeats skip every handler that comes later
+            // (single key, shortcut and key to text alike), as its key-down did; its key-up skips
+            // the single-key and key-to-text handlers: a Disabled remap of the same key must not
+            // take the rest of a press whose key-down the system got.
             // Its key-up still goes to the shortcut remaps. While the key was held it may have
             // become the modifier of a shortcut remap that is invoked now (Left Alt passed through,
             // then Left Alt+X -> Left Ctrl+Y), and that remap ends with this key-up: without it the

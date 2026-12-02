@@ -591,8 +591,10 @@ namespace BugReportToolUnitTests
         }
 
         // An app-specific shortcut is stored twice: in the profile ("targetApp") and in the new editor's
-        // settings ("TargetApp"). The two files of one report agree: the app stays in both (it tells which
-        // shortcut the report is about), and the program the shortcut starts is hidden in both.
+        // settings ("TargetApp"). For a shortcut that starts a program, the two files of one report agree: the
+        // app stays in both (it tells which shortcut the report is about), and the program is hidden in both.
+        // (They do not agree for every kind of mapping: of a shortcut that sends text the profile loses the
+        // whole entry, the editor's settings only the text.)
         TEST_METHOD (AppOfAnAppSpecificShortcut_StaysInTheProfileAndInTheEditorSettingsAlike)
         {
             const fs::path report = workDir / L"report";

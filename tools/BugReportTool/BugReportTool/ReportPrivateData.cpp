@@ -70,9 +70,12 @@ const wchar_t* const privateDataPlaceholder = L"<private_data>";
 // profile has (KeyboardManagerEditorUI: EditorSettings, ShortcutSettings, ShortcutKeyMapping; written with the
 // property names as they are in the code). These members hold text, a program, its arguments, a folder or a
 // URI: hidden wherever they occur under exactly these names in a Keyboard Manager json file, unless empty.
-// They are what keyboardManagerProfileEscapeInfo hides in a profile. "TargetApp", the app an app-specific
-// shortcut is for, is not among them: the profile keeps it too ("targetApp"), as it always did, and it is
-// needed to diagnose such a shortcut.
+// They are the kinds of value keyboardManagerProfileEscapeInfo hides in a profile. "TargetApp", the app an
+// app-specific shortcut is for, is not among them: the profile keeps it too ("targetApp" of a shortcut to
+// shortcut, program or URI remap), as it always did, and it is needed to diagnose such a shortcut.
+// The two files do not come out alike for every mapping: of a mapping that sends text, the profile loses its
+// whole section ("remapKeysToText", "remapShortcutsToText": keys and app with the text), while this file loses
+// the text only and keeps the keys and the app of the same mapping.
 const vector<wstring> keyboardManagerEditorPrivateMembers = {
     L"TargetText",
     L"ProgramPath",
