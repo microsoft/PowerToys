@@ -860,8 +860,9 @@ private:
             // Don't show in history or allow data roaming.
             SetClipboardData(no_clipboard_history_or_roaming_format, 0);
 
-            clipboard_sequence = GetClipboardSequenceNumber();
             CloseClipboard();
+            // CloseClipboard advances the sequence number when it synthesizes formats, so capture it afterwards.
+            clipboard_sequence = GetClipboardSequenceNumber();
             // Copy text to clipboard end
         }
         {
