@@ -46,6 +46,7 @@ ALLOWUNDO
 ALLVIEW
 ALPHATYPE
 altkey
+altwindowcycle
 amr
 animatedvisuals
 Animnate
@@ -104,6 +105,7 @@ authenticode
 AUTOBUDDY
 AUTOCHECKBOX
 AUTOHIDE
+autohidecursor
 AUTOHSCROLL
 AUTOMATIONPROPERTIES
 autopf
@@ -216,6 +218,7 @@ CHILDWINDOW
 CHOOSEFONT
 chu
 CIBUILD
+cifhbcnohmdccbgoicgdjpfamggdegmo
 cidl
 CIELCh
 cim
@@ -242,6 +245,7 @@ CLOSEAPP
 clsids
 Clusion
 cmder
+cmdnotfound
 CMDNOTFOUNDMODULEINTERFACE
 cmdpal
 CMIC
@@ -255,6 +259,7 @@ coclass
 CODENAME
 codereview
 Codespaces
+codicon
 Coen
 cognitiveservices
 COINIT
@@ -334,6 +339,7 @@ cursorwrap
 customaction
 CUSTOMACTIONTEST
 CUSTOMFORMATPLACEHOLDER
+cw5n1h2txyewy
 cvd
 CWMO
 CXSCREEN
@@ -417,6 +423,7 @@ dfx
 DIALOGEX
 diffs
 digicert
+dimm
 DINORMAL
 DISABLEASACTIONKEY
 DISABLENOSCROLL
@@ -436,12 +443,14 @@ dllmain
 Dmdo
 DMy
 DNLEN
+dompurify
 DONOTROUND
 DONTVALIDATEPATH
 dotnet
 downsampled
 downsampling
 downscale
+dpapi
 DPICHANGED
 DPIs
 dpm
@@ -500,7 +509,9 @@ ENABLETAB
 ENABLETEMPLATE
 encodedlaunch
 encryptor
+endfacet
 ENDSESSION
+endsolid
 ENSUREVISIBLE
 ENTERIDLE
 ENTERMENULOOP
@@ -515,6 +526,7 @@ EREOF
 EResize
 ERRORIMAGE
 ERRORTITLE
+esbuild
 esrp
 etd
 ETDT
@@ -557,6 +569,7 @@ Fairlight
 FANCYZONESDRAWLAYOUTTEST
 FANCYZONESEDITOR
 FARPROC
+faststart
 fdw
 fdx
 fesf
@@ -565,6 +578,7 @@ fffffffzzz
 FFh
 Figma
 figma
+fmgjjmmmlfnkbppncijlocphclkkleod
 FILEEXPLORER
 fileexploreraddons
 fileexplorerpreview
@@ -694,6 +708,7 @@ HCRYPTPROV
 hcursor
 hcwhite
 hdc
+hdd
 HDEVNOTIFY
 hdmi
 hdr
@@ -746,6 +761,7 @@ HORZRES
 HORZSIZE
 Hostbackdropbrush
 hostfxr
+hostpolicy
 hostsfileeditor
 hotfixes
 hotkeycontrol
@@ -755,6 +771,7 @@ hotlight
 hotspot
 HPAINTBUFFER
 HPS
+hqdn
 HRAWINPUT
 HREDRAW
 hres
@@ -816,6 +833,7 @@ imagingdevices
 ime
 IMEAceept
 imgflip
+immersivecontrolpanel
 inapp
 inbox
 INCONTACT
@@ -961,6 +979,7 @@ livezoom
 LLKH
 llkhf
 LLMHF
+lmb
 LMEM
 LMENU
 lng
@@ -1041,7 +1060,6 @@ manifestdependency
 MAPPEDTOSAMEKEY
 MAPTOSAMESHORTCUT
 MAPVK
-MARKDOWNPREVIEWHANDLERCPP
 maximizebox
 MAXSHORTCUTSIZE
 maxversiontested
@@ -1088,6 +1106,7 @@ minwindef
 Mip
 mkdn
 mlcfg
+mmb
 mmc
 mmcexe
 mmi
@@ -1103,6 +1122,7 @@ MONITORINFOEX
 MONITORINFOEXW
 monitorinfof
 MOUSEACTIVATE
+mousebuttonlock
 mousecrosshairs
 MOUSEDATA
 MOUSEEVENTF
@@ -1111,6 +1131,7 @@ MOUSEHWHEEL
 MOUSEINPUT
 mousejump
 mousepointer
+mousepointercrosshairs
 mouseutils
 MOVESIZEEND
 MOVESIZESTART
@@ -1180,11 +1201,14 @@ NCMOUSEMOVE
 ncpa
 NCPAINT
 NCRENDERING
+ncrypt
+ncryptprotect
 ndp
 NEEDDISPATCH
 netcoreapp
 netcpl
 netframework
+NETSDK
 netsetup
 netsh
 NEWDIALOGSTYLE
@@ -1264,6 +1288,7 @@ nowarn
 NOZORDER
 NPH
 npmjs
+npmrc
 NPU
 NResize
 NTAPI
@@ -1276,6 +1301,7 @@ NULLCURSOR
 nullonfailure
 nullref
 numberbox
+nvme
 nwc
 ocr
 Ocrsettings
@@ -1308,6 +1334,7 @@ openxmlformats
 OPTIMIZEFORINVOKE
 Optronics
 ORPHANEDDIALOGTITLE
+osk
 oss
 OSVERSIONINFO
 OSVERSIONINFOEX
@@ -1483,6 +1510,7 @@ psapi
 pscid
 pscustomobject
 PSECURITY
+pseudolocalizer
 psfgao
 psfi
 PSMODULEPATH
@@ -1606,10 +1634,12 @@ RIDEV
 RIGHTBUTTON
 RIGHTSCROLLBAR
 riid
+rmb
 rollups
 ROUNDSMALL
 rpcrt
 RRF
+rsmb
 rsop
 Rsp
 rstringalnum
@@ -1669,6 +1699,7 @@ SETFOREGROUND
 SETHOTKEY
 SETICON
 SETLOWPOWERACTIVE
+setparams
 SETPOWEROFFACTIVE
 SETRANGE
 SETREDRAW
@@ -1686,10 +1717,12 @@ SETWORKAREA
 SFBS
 sfgao
 SFGAOF
+SGNR
 SHACF
 SHANDLE
 sharepoint
 sharpfuzz
+shasum
 SHCNE
 SHCNF
 SHCONTF
@@ -1761,10 +1794,12 @@ slnx
 SMALLICON
 smartphone
 smileys
+smpte
 SMTO
 SNAPPROCESS
 snk
 snwprintf
+sodimm
 softline
 softpub
 SOURCECLIENTAREAONLY
@@ -1772,6 +1807,7 @@ sourced
 sourcedoc
 SOURCEHEADER
 sourcesdirectory
+sparkline
 spdisp
 spdlog
 spdo
@@ -1961,6 +1997,7 @@ tstoi
 tsv
 tweakable
 TWF
+txyewy
 tymed
 TYPEKEYBOARD
 TYPEMOUSE
@@ -1981,6 +2018,7 @@ UIA
 UIDs
 UIEx
 uild
+UIPI
 uitests
 UITo
 ULONGLONG
@@ -2024,6 +2062,7 @@ Usb
 USEDEFAULT
 USEFILEATTRIBUTES
 USEINSTALLERFORTEST
+USERCONFIG
 USESHOWWINDOW
 USESTDHANDLES
 USRDLL
@@ -2106,6 +2145,7 @@ wcsicmp
 wcsncpy
 wcsnicmp
 WDA
+wdk
 wdm
 wdp
 wdupenv
@@ -2151,6 +2191,7 @@ wingetpkgs
 Winhook
 WINL
 winlogon
+WINM
 winmd
 winml
 WINNT
@@ -2203,6 +2244,7 @@ wprp
 wql
 wregex
 WResize
+WRITEFAULT
 WRITEOBJECTS
 Wrk
 wrl
@@ -2218,6 +2260,7 @@ WTSAT
 Wubi
 WUX
 Wwanpp
+Wzhudev
 xap
 Xbuttondown
 xclip

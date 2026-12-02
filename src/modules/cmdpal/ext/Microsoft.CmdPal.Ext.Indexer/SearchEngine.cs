@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
@@ -11,12 +11,10 @@ using ManagedCommon;
 using Microsoft.CmdPal.Ext.Indexer.Data;
 using Microsoft.CmdPal.Ext.Indexer.Indexer;
 using Microsoft.CommandPalette.Extensions;
-using Microsoft.CommandPalette.Extensions.Toolkit;
-using Windows.Storage.Streams;
 
 namespace Microsoft.CmdPal.Ext.Indexer;
 
-public sealed partial class SearchEngine : IDisposable
+public sealed partial class SearchEngine : IIndexerFallbackSearchEngine
 {
     private SearchQuery? _searchQuery = new();
 
@@ -47,7 +45,7 @@ public sealed partial class SearchEngine : IDisposable
         return BuildNotice(searchQuery);
     }
 
-    public IList<IListItem> FetchItems(int offset, int limit, uint queryCookie, out bool hasMore, out SearchNoticeInfo? notice, bool noIcons = false)
+    public IList<IListItem> FetchItems(int offset, int limit, uint queryCookie, out bool hasMore, out SearchNoticeInfo? notice)
     {
         hasMore = false;
         notice = null;
@@ -77,31 +75,16 @@ public sealed partial class SearchEngine : IDisposable
                 FullPath = result.LaunchUri,
             });
 
-            if (!noIcons)
-            {
-                IconInfo? icon = null;
-                try
-                {
-                    var stream = ThumbnailHelper.GetThumbnail(result.LaunchUri).Result;
-                    if (stream is not null)
-                    {
-                        var data = new IconData(RandomAccessStreamReference.CreateFromStream(stream));
-                        icon = new IconInfo(data, data);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError("Failed to get the icon.", ex);
-                }
-
-                indexerListItem.Icon = icon;
-            }
-
             results.Add(indexerListItem);
         }
 
         hasMore = hasMoreItems;
         return results;
+    }
+
+    public IList<IListItem> FetchNextItems(int limit, uint queryCookie, out bool hasMore, out SearchNoticeInfo? notice)
+    {
+        return FetchItems(0, limit, queryCookie, out hasMore, out notice);
     }
 
     private static SearchNoticeInfo? BuildNotice(SearchQuery searchQuery)

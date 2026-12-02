@@ -194,7 +194,52 @@ namespace Microsoft.CmdPal.Ext.WinGet.Properties {
                 return ResourceManager.GetString("winget_no_packages_found", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Gets the name of the WinGet fallback command.
+        /// </summary>
+        public static string winget_fallback_display_title {
+            get {
+                return ResourceManager.GetString("winget_fallback_display_title", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Gets the description of the WinGet fallback command.
+        /// </summary>
+        public static string winget_fallback_subtitle {
+            get {
+                return ResourceManager.GetString("winget_fallback_subtitle", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Gets the title template of the WinGet fallback command.
+        /// </summary>
+        public static string winget_fallback_title_template {
+            get {
+                return ResourceManager.GetString("winget_fallback_title_template", resourceCulture);
+            }
+        }
         
+        /// <summary>
+        ///   Looks up a localized string similar to Operation canceled for {0}.
+        /// </summary>
+        public static string winget_operation_canceled {
+            get {
+                return ResourceManager.GetString("winget_operation_canceled", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Operation failed for {0}.
+        /// </summary>
+        public static string winget_operation_failed {
+            get {
+                return ResourceManager.GetString("winget_operation_failed", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   Looks up a localized string similar to Find apps on WinGet.
         /// </summary>

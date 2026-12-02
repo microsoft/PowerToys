@@ -5,22 +5,27 @@
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace ScreenRuler.UITests
-{
-    [TestClass]
-    public class TestSpacingHorizontal : UITestBase
-    {
-        public TestSpacingHorizontal()
-            : base(PowerToysModule.PowerToysSettings, WindowSize.Large)
-        {
-        }
+namespace ScreenRuler.UITests;
 
-        [TestMethod("ScreenRuler.HorizontalSpacingTool")]
-        [TestCategory("Spacing")]
-        public void TestScreenRulerHorizontalSpacingTool()
+[TestClass]
+public class TestSpacingHorizontal : UITestBase
+{
+    public TestSpacingHorizontal()
+        : base(PowerToysModule.PowerToysSettings, WindowSize.Large, enableModules: new[] { TestHelper.ModuleSettingsKey })
+    {
+    }
+
+    [TestMethod]
+    [TestCategory("Spacing")]
+    public void TestScreenRulerHorizontalSpacingTool()
+    {
+        TestHelper.InitializeTest(this, "horizontal spacing test");
+        try
         {
-            TestHelper.InitializeTest(this, "horizontal spacing test");
             TestHelper.PerformSpacingToolTest(this, TestHelper.HorizontalSpacingButtonName, "Horizontal Spacing");
+        }
+        finally
+        {
             TestHelper.CleanupTest(this);
         }
     }

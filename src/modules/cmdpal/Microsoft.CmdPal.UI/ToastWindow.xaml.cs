@@ -29,20 +29,16 @@ namespace Microsoft.CmdPal.UI;
 /// surface supplies the acrylic, border, corners, shadow, and the fade/slide
 /// animation, driven automatically off the window's show/hide events. This class
 /// adds only the bits bespoke to CmdPal toasts: a bound message <c>TextBlock</c>,
-/// a 2.5 s auto-dismiss timer, settings-driven positioning (bottom center by
+/// a per-toast auto-dismiss timer (2.5 s by default), settings-driven positioning (bottom center by
 /// default), and <see cref="QuitMessage"/> handling.
 /// </summary>
 public sealed partial class ToastWindow : TransparentWindow,
     IRecipient<QuitMessage>
 {
-    private static readonly TimeSpan VisibleDuration = TimeSpan.FromMilliseconds(2500);
-
-    // Toasts carrying an action button stay up longer so there's time to click it.
-    private static readonly TimeSpan VisibleDurationWithCommand = TimeSpan.FromMilliseconds(5000);
-
     private readonly DispatcherQueueTimer _autoHideTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
 
-    private TimeSpan _visibleDuration = VisibleDuration;
+    private TimeSpan _visibleDuration;
+    private IDisposable? _fallbackSnapshotLease;
 
     public ToastViewModel ViewModel { get; } = new();
 
@@ -60,18 +56,20 @@ public sealed partial class ToastWindow : TransparentWindow,
 
         // Don't auto-hide out from under a pointer that's heading for the action button.
         Surface.PointerEntered += (_, _) => _autoHideTimer.Stop();
-        Surface.PointerExited += (_, _) => _autoHideTimer.Debounce(Hide, interval: _visibleDuration, immediate: false);
+        Surface.PointerExited += (_, _) => _autoHideTimer.Debounce(HideToast, interval: _visibleDuration, immediate: false);
 
         WeakReferenceMessenger.Default.Register<QuitMessage>(this);
     }
 
     public void ShowToast(ShowToastMessage toast)
     {
+        _fallbackSnapshotLease?.Dispose();
+        _fallbackSnapshotLease = toast.SnapshotLease;
         ViewModel.ToastMessage = toast.Message;
         ViewModel.Icon = toast.Icon;
         ViewModel.Command = toast.Command;
 
-        _visibleDuration = toast.Command is not null ? VisibleDurationWithCommand : VisibleDuration;
+        _visibleDuration = toast.VisibleDuration;
 
         DispatcherQueue.TryEnqueue(
             DispatcherQueuePriority.Low,
@@ -80,7 +78,7 @@ public sealed partial class ToastWindow : TransparentWindow,
                 _autoHideTimer.Stop();
                 PositionWindow(App.Current.Services.GetRequiredService<ISettingsService>().Settings.ToastPosition);
                 Show();
-                _autoHideTimer.Debounce(Hide, interval: _visibleDuration, immediate: false);
+                _autoHideTimer.Debounce(HideToast, interval: _visibleDuration, immediate: false);
             });
     }
 
@@ -93,10 +91,16 @@ public sealed partial class ToastWindow : TransparentWindow,
         }
 
         _autoHideTimer.Stop();
-        Hide();
 
         // ShowWindowIfPage summons the palette when the command is a page.
-        WeakReferenceMessenger.Default.Send<PerformCommandMessage>(new(command.Model) { ShowWindowIfPage = true });
+        WeakReferenceMessenger.Default.Send<PerformCommandMessage>(new(command) { ShowWindowIfPage = true });
+        HideToast();
+    }
+
+    private void HideToast()
+    {
+        Hide();
+        Interlocked.Exchange(ref _fallbackSnapshotLease, null)?.Dispose();
     }
 
     public void Receive(QuitMessage message)

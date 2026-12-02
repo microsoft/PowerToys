@@ -63,9 +63,9 @@ function Invoke-AzDevOpsRest
 
         [string] $OutFile,
 
-        [string] $Organization = 'microsoft',
+        [string] $Organization = 'shine-oss',
 
-        [string] $Project = 'Dart'
+        [string] $Project = 'PowerToys'
     )
 
     $token = $null
@@ -143,9 +143,9 @@ function Get-AzDevOpsPagedValues
         [Parameter(Mandatory)]
         [string] $Uri,
 
-        [string] $Organization = 'microsoft',
+        [string] $Organization = 'shine-oss',
 
-        [string] $Project = 'Dart'
+        [string] $Project = 'PowerToys'
     )
 
     $items = [Collections.Generic.List[object]]::new()
@@ -208,6 +208,13 @@ function ConvertTo-AzDevOpsBuildSnapshot
         [Parameter(Mandatory)]
         [string] $ExpectedSourceVersion
     )
+
+    $requiredProperties = @('id', 'buildNumber', 'status', 'sourceBranch', 'sourceVersion')
+    $missingProperties = @($requiredProperties | Where-Object { $null -eq $Build.PSObject.Properties[$_] })
+    if ($missingProperties.Count -gt 0)
+    {
+        throw "Azure DevOps returned a malformed build response for requested build ${RequestedId}; missing: $($missingProperties -join ', ')."
+    }
 
     if ([int]$Build.id -ne $RequestedId)
     {

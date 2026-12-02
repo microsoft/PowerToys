@@ -39,9 +39,9 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         public Func<string, int> SendConfigMSG { get; }
 
-        public ObservableCollection<DashboardListItem> AllModules { get; set; } = new ObservableCollection<DashboardListItem>();
+        public ObservableCollection<DashboardListItem> AllModules { get; } = new ObservableCollection<DashboardListItem>();
 
-        public ObservableCollection<DashboardListItem> ShortcutModules { get; set; } = new ObservableCollection<DashboardListItem>();
+        public ObservableCollection<DashboardListItem> ShortcutModules { get; } = new ObservableCollection<DashboardListItem>();
 
         public ObservableCollection<QuickAccessItem> QuickAccessItems => _quickAccessViewModel.Items;
 
@@ -221,7 +221,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                     IsEnabled = gpo == GpoRuleConfigured.Enabled || (gpo != GpoRuleConfigured.Disabled && ModuleHelper.GetIsModuleEnabled(generalSettingsConfig, moduleType)),
                     IsLocked = gpo == GpoRuleConfigured.Enabled || gpo == GpoRuleConfigured.Disabled,
                     Icon = ModuleHelper.GetModuleTypeFluentIconName(moduleType),
-                    IsNew = moduleType == ModuleType.AltWindowCycle,
+                    IsNew = moduleType == ModuleType.AutoHideCursor,
                     ClickCommand = new RelayCommand<object>(DashboardListItemClick),
                 };
                 newItem.EnabledChangedCallback = EnabledChangedOnUI;
@@ -464,7 +464,12 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 return;
             }
 
-            item.DashboardModuleItems = GetModuleItems(item.Tag);
+            item.DashboardModuleItems.Clear();
+            foreach (var moduleItem in GetModuleItems(item.Tag))
+            {
+                item.DashboardModuleItems.Add(moduleItem);
+            }
+
             item.AreDashboardModuleItemsLoaded = true;
         }
 
@@ -897,6 +902,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 _settingsRepository.SettingsChanged -= OnSettingsChanged;
             }
 
+            _quickAccessViewModel?.Dispose();
             GC.SuppressFinalize(this);
         }
     }
