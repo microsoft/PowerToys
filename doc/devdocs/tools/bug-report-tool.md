@@ -71,6 +71,10 @@ The tool redacts certain types of private information:
 - User-specific paths
 - Machine names
 
+When private data in the report's copy of the settings folder can be neither hidden nor taken out, the tool stops with exit code 1 and makes no ZIP.
+
+In the json files of the `Keyboard Manager` folder (the profiles and the new editor's `editorSettings.json`) the text, program, argument, folder and URI values of the mappings and the keys a key sequence sends are replaced by `<private_data>`, and a json file that cannot be read is replaced by a note. The module's own `settings.json` is kept as it is, and any other file is taken out, except `.log` files in subfolders.
+
 ## Implementation Details
 
 The tool is implemented as a C# console application that:
