@@ -6,8 +6,8 @@ namespace Microsoft.CmdPal.Common.Text;
 
 public struct FuzzyTargetCache
 {
-    // Scoring reads this while property-change handlers invalidate it on other threads.
-    // Publishing the key and target as one immutable reference keeps each lookup consistent.
+    // Keep snapshots consistent with concurrent invalidation without allocating cache entries.
+    private SpinLock _entryLock;
     private Entry? _entry;
 
     public FuzzyTarget GetOrUpdate(IPrecomputedFuzzyMatcher matcher, string? raw)
@@ -15,18 +15,52 @@ public struct FuzzyTargetCache
         raw ??= string.Empty;
         var schemaId = matcher.SchemaId;
 
-        var entry = Volatile.Read(ref _entry);
-        if (entry is not null && entry.SchemaId == schemaId && string.Equals(entry.Raw, raw, StringComparison.Ordinal))
+        var entry = ReadEntry();
+        if (entry is { } cached && cached.SchemaId == schemaId && string.Equals(cached.Raw, raw, StringComparison.Ordinal))
         {
-            return entry.Target;
+            return cached.Target;
         }
 
         var target = matcher.PrecomputeTarget(raw);
-        Volatile.Write(ref _entry, new Entry(raw, schemaId, target));
+        WriteEntry(new Entry(raw, schemaId, target));
         return target;
     }
 
-    public void Invalidate() => Volatile.Write(ref _entry, null);
+    public void Invalidate() => WriteEntry(null);
 
-    private sealed record Entry(string Raw, uint SchemaId, FuzzyTarget Target);
+    private Entry? ReadEntry()
+    {
+        var lockTaken = false;
+        try
+        {
+            _entryLock.Enter(ref lockTaken);
+            return _entry;
+        }
+        finally
+        {
+            if (lockTaken)
+            {
+                _entryLock.Exit();
+            }
+        }
+    }
+
+    private void WriteEntry(Entry? entry)
+    {
+        var lockTaken = false;
+        try
+        {
+            _entryLock.Enter(ref lockTaken);
+            _entry = entry;
+        }
+        finally
+        {
+            if (lockTaken)
+            {
+                _entryLock.Exit();
+            }
+        }
+    }
+
+    private readonly record struct Entry(string Raw, uint SchemaId, FuzzyTarget Target);
 }
