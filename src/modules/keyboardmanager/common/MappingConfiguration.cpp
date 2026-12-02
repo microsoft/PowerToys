@@ -197,6 +197,28 @@ namespace
 
         return static_cast<DWORD>(key);
     }
+
+    // What the log says about the source key of a key-sequence entry that was skipped. The value as
+    // written is shown only when it is a short run of digits, i.e. looks like a key code. Anything else
+    // is not shown: the list is written by hand, the text can be anything (the keys to send, when the two
+    // members are swapped), and the log is part of a bug report.
+    std::wstring SequenceSourceKeyForLog(const std::wstring_view originalKey)
+    {
+        if (originalKey.empty() || originalKey.size() > 10)
+        {
+            return L"not shown";
+        }
+
+        for (const wchar_t c : originalKey)
+        {
+            if (c < L'0' || c > L'9')
+            {
+                return L"not shown";
+            }
+        }
+
+        return std::wstring{ originalKey };
+    }
 }
 
 std::vector<DWORD> MappingConfiguration::ParseKeySequence(const std::wstring& value)
@@ -412,8 +434,12 @@ bool MappingConfiguration::LoadSingleKeyRemaps(const json::JsonObject& jsonData)
         else if (sequenceValue)
         {
             auto sequenceRemapKeys = sequenceValue.GetArray();
+
+            // The place of the entry in the list, counted from 1, for the warning below
+            unsigned int entryNumber = 0;
             for (const auto& it : sequenceRemapKeys)
             {
+                ++entryNumber;
                 std::wstring originalKey;
                 try
                 {
@@ -437,7 +463,8 @@ bool MappingConfiguration::LoadSingleKeyRemaps(const json::JsonObject& jsonData)
                 }
                 catch (...)
                 {
-                    Logger::warn(L"Ignored the key sequence remap for key {}: not a valid entry.", originalKey.c_str());
+                    // Not the text of the entry as written: see SequenceSourceKeyForLog
+                    Logger::warn(L"Ignored key sequence remap number {} in the list (key: {}): not a valid entry.", entryNumber, SequenceSourceKeyForLog(originalKey));
                 }
             }
         }
@@ -824,8 +851,9 @@ json::JsonObject MappingConfiguration::ToSettingsJson() const
 
         inProcessRemapKeysArray.Append(keys);
     }
-    // Serialize key-sequence remaps into their own array (see InProcessSequenceRemapKeysSettingName).
-    // Without this, saving from the editor would silently drop them.
+    // Serialize key-sequence remaps from the table into their own array (see
+    // InProcessSequenceRemapKeysSettingName). This array is written only when there is no stored list
+    // (see storedSequenceRemaps below): a list that was loaded from the file is written back as it was.
     json::JsonArray inProcessSequenceRemapKeysArray;
     for (const auto& [originalKey, sequence] : singleKeyToSequenceReMap)
     {

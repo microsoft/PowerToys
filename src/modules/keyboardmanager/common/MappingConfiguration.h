@@ -123,8 +123,9 @@ public:
     // Stores the current configuration name.
     std::wstring currentConfig = KeyboardManagerConstants::DefaultConfiguration;
 
-    // Parses the single-key remap section of a settings JSON object into singleKeyReMap /
-    // aloneSingleKeyReMap / singleKeyToSequenceReMap, routing by the optional per-entry "condition" field. Public so the
+    // Parses the single-key remap section of a settings JSON object: its ordinary entries into
+    // singleKeyReMap / aloneSingleKeyReMap, routing by the optional per-entry "condition" field, and its
+    // separate key-sequence list (inProcessSequence) into singleKeyToSequenceReMap. Public so the
     // dual-key (tap-alone) condition round-trip can be unit tested without touching disk.
     bool LoadSingleKeyRemaps(const json::JsonObject& jsonData);
 
@@ -139,7 +140,8 @@ public:
     // Parses the source key of a key-sequence remap: a complete decimal key code that the keyboard hook
     // can report (1-254, or a numpad key with the numpad-origin marker, see Helpers::EncodeKeyNumpadOrigin).
     // The hook never reports 260 (Win) or the generic Shift/Ctrl/Alt (16/17/18) for a physical key, so
-    // those are expanded to the left and right keys (saving the profile then writes both entries).
+    // those are expanded to the left and right keys. (Only in the table: a save after a load writes the
+    // stored list back unchanged, so such an entry stays one entry in the file.)
     // Throws on anything else, and on 231 (VK_PACKET, never a physical press); the loader then skips
     // that remap with a warning.
     static std::vector<DWORD> ParseSequenceSourceKeys(const std::wstring& value);

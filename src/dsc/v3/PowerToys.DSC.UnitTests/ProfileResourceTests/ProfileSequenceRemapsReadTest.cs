@@ -1,0 +1,170 @@
+// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
+
+using System.IO;
+using System.Text.Json.Nodes;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using PowerToys.DSC.Models.FunctionData;
+
+namespace PowerToys.DSC.UnitTests.ProfileResourceTests;
+
+/// <summary>
+/// How Set reads the key sequences stored in a profile file before it
+/// replaces the file (<see cref="ProfileFunctionData.ReadSequenceRemaps"/>).
+/// Each test works on a file of its own in the temp folder; the Keyboard
+/// Manager settings folder is not touched.
+/// </summary>
+[TestClass]
+public sealed class ProfileSequenceRemapsReadTest
+{
+    private const string StoredList = /*lang=json,strict*/ """[{"originalKeys":"112","newRemapKeys":"65;66"},{"originalKeys":"113","newRemapKeys":"27;0x1A","note":"typo"}]""";
+
+    private string _directory;
+    private string _path;
+
+    [TestInitialize]
+    public void TestInitialize()
+    {
+        _directory = Path.Combine(Path.GetTempPath(), "PowerToys.DSC.UnitTests", Path.GetRandomFileName());
+        Directory.CreateDirectory(_directory);
+        _path = Path.Combine(_directory, "default.json");
+    }
+
+    [TestCleanup]
+    public void TestCleanup()
+    {
+        if (Directory.Exists(_directory))
+        {
+            Directory.Delete(_directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void FileThatDoesNotExist_HasNoList()
+    {
+        Assert.IsNull(ProfileFunctionData.ReadSequenceRemaps(_path));
+    }
+
+    [TestMethod]
+    public void StoredList_IsReturnedAsItIs()
+    {
+        File.WriteAllText(_path, "{\"remapKeys\":{\"inProcess\":[],\"inProcessSequence\":" + StoredList + "}}");
+
+        var list = ProfileFunctionData.ReadSequenceRemaps(_path);
+
+        Assert.IsTrue(JsonNode.DeepEquals(JsonNode.Parse(StoredList), list), list?.ToJsonString());
+    }
+
+    // A value of another type is not this resource's to judge: it is kept as it is.
+    [TestMethod]
+    public void StoredValueOfAnotherType_IsReturnedAsItIs()
+    {
+        File.WriteAllText(_path, /*lang=json,strict*/ """{"remapKeys":{"inProcess":[],"inProcessSequence":"not a list"}}""");
+
+        var value = ProfileFunctionData.ReadSequenceRemaps(_path);
+
+        Assert.IsNotNull(value);
+        Assert.AreEqual("not a list", value.GetValue<string>());
+    }
+
+    [DataTestMethod]
+    [DataRow(/*lang=json,strict*/ """{}""")]
+    [DataRow(/*lang=json,strict*/ """{"remapKeys":null}""")]
+    [DataRow(/*lang=json,strict*/ """{"remapKeys":{"inProcess":[]}}""")]
+    [DataRow(/*lang=json,strict*/ """{"remapKeys":{"inProcess":[],"inProcessSequence":null}}""")]
+    public void ProfileWithoutAList_HasNoList(string profile)
+    {
+        File.WriteAllText(_path, profile);
+
+        Assert.IsNull(ProfileFunctionData.ReadSequenceRemaps(_path));
+    }
+
+    // "A file that cannot be read right now fails the operation": Set must
+    // not write a profile without the list that is in a file it could not
+    // open. Here the file is held open by someone else without sharing.
+    [TestMethod]
+    public void FileThatCannotBeOpened_Fails()
+    {
+        File.WriteAllText(_path, "{\"remapKeys\":{\"inProcess\":[],\"inProcessSequence\":" + StoredList + "}}");
+
+        using (new FileStream(_path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            AssertReadFails();
+        }
+    }
+
+    // A file that is not valid JSON may still hold a list (written by hand,
+    // with a slip further down): it is not treated as a file without one.
+    [DataTestMethod]
+    [DataRow("{\"remapKeys\":{\"inProcess\":[],\"inProcessSequence\":[{\"originalKeys\":\"112\",\"newRemapKeys\":\"65;66\"}],}}")]
+    [DataRow("{\"remapKeys\":{\"inProcessSequence\":[{\"originalKeys\":\"112\"")]
+    [DataRow("")]
+    public void FileThatIsNotJson_Fails(string content)
+    {
+        File.WriteAllText(_path, content);
+
+        AssertReadFails();
+    }
+
+    [DataTestMethod]
+    [DataRow(/*lang=json,strict*/ """[]""")]
+    [DataRow("\"text\"")]
+    [DataRow(/*lang=json,strict*/ """12""")]
+    [DataRow(/*lang=json,strict*/ """null""")]
+    public void FileThatIsNotAJsonObject_Fails(string content)
+    {
+        File.WriteAllText(_path, content);
+
+        AssertReadFails();
+    }
+
+    [DataTestMethod]
+    [DataRow(/*lang=json,strict*/ """{"remapKeys":5}""")]
+    [DataRow(/*lang=json,strict*/ """{"remapKeys":"text"}""")]
+    [DataRow(/*lang=json,strict*/ """{"remapKeys":[{"inProcessSequence":[]}]}""")]
+    public void RemapKeysThatIsNotAnObject_Fails(string content)
+    {
+        File.WriteAllText(_path, content);
+
+        AssertReadFails();
+    }
+
+    // A member name that is there twice (a second block pasted in). What
+    // the JSON reader does with it depends on its version: it takes one of
+    // the two, or it refuses the file. Either is a defined outcome here: a
+    // value, or the one exception Set reports. Nothing else comes out.
+    [DataTestMethod]
+    [DataRow("{\"remapKeys\":{\"inProcess\":[],\"inProcessSequence\":[1],\"inProcessSequence\":[2]}}")]
+    [DataRow("{\"remapKeys\":{\"inProcessSequence\":[1]},\"remapKeys\":{\"inProcessSequence\":[2]}}")]
+    public void MemberNameThatIsThereTwice_GivesAValueOrFails(string content)
+    {
+        File.WriteAllText(_path, content);
+
+        try
+        {
+            var list = ProfileFunctionData.ReadSequenceRemaps(_path);
+            Assert.IsNotNull(list);
+            Assert.AreEqual(1, list.AsArray().Count);
+        }
+        catch (InvalidDataException ex)
+        {
+            StringAssert.StartsWith(ex.Message, "default.json: ");
+        }
+    }
+
+    private void AssertReadFails()
+    {
+        try
+        {
+            ProfileFunctionData.ReadSequenceRemaps(_path);
+        }
+        catch (InvalidDataException ex)
+        {
+            StringAssert.StartsWith(ex.Message, "default.json: ");
+            return;
+        }
+
+        Assert.Fail("The list was read (or taken to be absent) from a file it cannot be read from.");
+    }
+}

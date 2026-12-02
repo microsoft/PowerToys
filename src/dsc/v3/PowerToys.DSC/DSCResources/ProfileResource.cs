@@ -80,7 +80,21 @@ public sealed class ProfileResource : BaseResource
         // Only call Set if the desired state is different from the current state
         if (!data.TestState())
         {
-            if (!data.SetState())
+            bool signaled;
+            try
+            {
+                signaled = data.SetState();
+            }
+            catch (InvalidDataException ex)
+            {
+                // The key sequences stored in the profile could not be read
+                // (the file changed since it was read above, for one):
+                // nothing was written
+                WriteMessageOutputLine(DscMessageLevel.Error, string.Format(CultureInfo.InvariantCulture, ProfileUnreadableError, ex.Message));
+                return false;
+            }
+
+            if (!signaled)
             {
                 WriteMessageOutputLine(DscMessageLevel.Info, Resources.FailedToSignalSettingsEvent);
             }

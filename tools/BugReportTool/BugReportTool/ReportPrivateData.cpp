@@ -534,7 +534,15 @@ bool HideKeyboardManagerFiles(const path& dir, const path& folder)
     for (directory_iterator it{ folder, err }; !err && it != directory_iterator{}; it.increment(err))
     {
         error_code entryErr;
-        if (!it->is_regular_file(entryErr))
+        const bool regularFile = it->is_regular_file(entryErr);
+        if (entryErr)
+        {
+            // What the entry is cannot be told, so it cannot be skipped as "not a file" either
+            wprintf(L"Failed to check the Keyboard Manager file %s\n", it->path().c_str());
+            return false;
+        }
+
+        if (!regularFile)
         {
             continue;
         }
@@ -564,7 +572,15 @@ bool HideKeyboardManagerFiles(const path& dir, const path& folder)
     for (recursive_directory_iterator it{ folder, err }; !err && it != recursive_directory_iterator{}; it.increment(err))
     {
         error_code entryErr;
-        if (it.depth() == 0 || !it->is_regular_file(entryErr))
+        const bool regularFile = it->is_regular_file(entryErr);
+        if (entryErr)
+        {
+            wprintf(L"Failed to check the Keyboard Manager file %s\n", it->path().c_str());
+            return false;
+        }
+
+        // The files of the folder itself (depth 0) were handled above
+        if (it.depth() == 0 || !regularFile)
         {
             continue;
         }

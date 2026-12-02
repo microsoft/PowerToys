@@ -254,6 +254,43 @@ namespace BugReportToolUnitTests
             Assert::IsTrue(fs::exists(report / L"Keyboard Manager" / L"settings.json"), L"kept as it is");
         }
 
+        // The module's own settings.json (the name of the active profile, no mapping) is the one Keyboard
+        // Manager file that is kept as it is: byte for byte, in the folder itself and in the updater's copy.
+        TEST_METHOD (KeyboardManagerSettingsFile_IsKeptByteForByte)
+        {
+            const fs::path settings = MakeSettingsFolderWithUpdaterCopy();
+            const std::string original = ReadFile(settings / L"Keyboard Manager" / L"settings.json");
+            Assert::IsFalse(original.empty());
+            const fs::path report = CopyForReport(settings);
+
+            Assert::IsTrue(HideUserPrivateInfo(report));
+
+            Assert::AreEqual(original, ReadFile(report / L"Keyboard Manager" / L"settings.json"));
+            Assert::AreEqual(original, ReadFile(report / L"ConfigBackup" / L"Keyboard Manager" / L"settings.json"));
+        }
+
+        // A file in the folder itself that is not a json file is taken out, whatever it is: the new editor's
+        // lock file and the temporary file it writes its settings to first are two that Keyboard Manager
+        // itself leaves there, and the second can hold every mapping.
+        TEST_METHOD (FilesInTheKeyboardManagerFolderThatAreNotJson_AreTakenOut)
+        {
+            const fs::path report = CopyForReport(MakeSettingsFolderWithUpdaterCopy());
+            const fs::path folder = report / L"Keyboard Manager";
+            WriteFile(folder / L"editorTransaction.lock", "");
+            WriteFile(folder / L"editorSettings.11112222333344445555666677778888.tmp", EditorSettingsJson);
+            WriteFile(folder / L"default.json.tmp", ProfileJson);
+            WriteFile(folder / L"notes", "private-text-fixture");
+
+            Assert::IsTrue(HideUserPrivateInfo(report));
+
+            Assert::IsFalse(fs::exists(folder / L"editorTransaction.lock"));
+            Assert::IsFalse(fs::exists(folder / L"editorSettings.11112222333344445555666677778888.tmp"));
+            Assert::IsFalse(fs::exists(folder / L"default.json.tmp"));
+            Assert::IsFalse(fs::exists(folder / L"notes"));
+            Assert::IsTrue(fs::exists(folder / L"default.json"), L"the profile stays");
+            Assert::IsTrue(fs::exists(folder / L"editorSettings.json"), L"the new editor's settings stay");
+        }
+
         // A profile copy that can be neither cleaned nor removed (here: held open without sharing) makes the
         // tool report failure, so that no archive is made.
         TEST_METHOD (ProfileThatCanBeNeitherCleanedNorRemoved_FailsTheReport)

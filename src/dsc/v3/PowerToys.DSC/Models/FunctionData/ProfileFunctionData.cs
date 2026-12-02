@@ -143,6 +143,10 @@ public sealed class ProfileFunctionData : BaseFunctionData
     /// the profile is loaded on the next PowerToys start.
     /// </summary>
     /// <returns>True when the running engine was signaled; otherwise false.</returns>
+    /// <exception cref="InvalidDataException">
+    /// The stored key sequences could not be read from the profile file
+    /// (see <see cref="ReadSequenceRemaps"/>); nothing was written.
+    /// </exception>
     public bool SetState()
     {
         if (_isProcessElevated())
@@ -161,7 +165,8 @@ public sealed class ProfileFunctionData : BaseFunctionData
         var fileName = GetProfileFileName();
         var profile = KbmProfileConverter.ToProfile(Input.Profile);
         var profileNode = JsonSerializer.SerializeToNode(profile, _profileSerializerOptions)!.AsObject();
-        CarryOverSequenceRemaps(profileNode, ReadSequenceRemaps(fileName));
+        var path = _settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName, fileName);
+        CarryOverSequenceRemaps(profileNode, ReadSequenceRemaps(path));
         _settingsUtils.SaveSettings(profileNode.ToJsonString(), KeyboardManagerSettings.ModuleName, fileName);
 
         return SignalSettingsChangedEvent();
@@ -169,28 +174,56 @@ public sealed class ProfileFunctionData : BaseFunctionData
 
     /// <summary>
     /// Reads "remapKeys.inProcessSequence" (one key that sends a sequence of
-    /// keys) from the profile file as it is now. This resource does not
-    /// model that list, so Set copies it over unchanged instead of dropping
-    /// it. A file that cannot be read right now fails the operation; a file
-    /// that is not valid JSON has no list that could be kept.
+    /// keys) from a profile file as it is now. This resource does not model
+    /// that list, so Set copies it over unchanged instead of dropping it.
+    /// A profile file that exists and from which the list cannot be read
+    /// fails the operation, whatever the reason (the file cannot be opened
+    /// right now, it is not valid JSON, it is not an object, "remapKeys" is
+    /// not an object, a member name is there twice and the JSON reader
+    /// refuses it): writing the new profile would drop a list that may be
+    /// in the file. Public so that the tests can call it on a file of their
+    /// own.
     /// </summary>
-    /// <param name="fileName">The profile file name, e.g. "default.json".</param>
-    /// <returns>A copy of the stored value, of whatever type; null when there is none.</returns>
-    private static JsonNode? ReadSequenceRemaps(string fileName)
+    /// <param name="path">The full path of the profile file.</param>
+    /// <returns>
+    /// A copy of the stored value, of whatever type; null when the file does
+    /// not exist or has no such list (also when the list is the JSON value
+    /// null).
+    /// </returns>
+    /// <exception cref="InvalidDataException">The file exists, but the list could not be read from it.</exception>
+    public static JsonNode? ReadSequenceRemaps(string path)
     {
-        var path = _settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName, fileName);
         if (!File.Exists(path))
         {
             return null;
         }
 
+        var fileName = Path.GetFileName(path);
         try
         {
-            return JsonNode.Parse(File.ReadAllText(path))?[RemapKeysName]?[SequenceRemapsName]?.DeepClone();
+            if (JsonNode.Parse(File.ReadAllText(path)) is not JsonObject profile)
+            {
+                throw new InvalidDataException($"{fileName}: the file does not hold a JSON object");
+            }
+
+            if (!profile.TryGetPropertyValue(RemapKeysName, out var remapKeysNode) || remapKeysNode == null)
+            {
+                return null;
+            }
+
+            if (remapKeysNode is not JsonObject remapKeys)
+            {
+                throw new InvalidDataException($"{fileName}: '{RemapKeysName}' is not a JSON object");
+            }
+
+            return remapKeys.TryGetPropertyValue(SequenceRemapsName, out var sequenceRemaps) ? sequenceRemaps?.DeepClone() : null;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
-            return null;
+            // ArgumentException and InvalidOperationException: what the JSON
+            // reader throws, depending on its version, for a member name
+            // that is there twice or for a node of another kind than asked for
+            throw new InvalidDataException($"{fileName}: {ex.Message}", ex);
         }
     }
 

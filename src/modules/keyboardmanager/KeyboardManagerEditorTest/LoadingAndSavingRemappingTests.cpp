@@ -484,8 +484,9 @@ namespace RemappingUITests
             Assert::IsTrue(config.aloneSingleKeyReMap.find(0x43) == config.aloneSingleKeyReMap.end());
         }
 
-        // Test that a key-sequence remap round-trips: KeySequenceToString writes the target exactly as
-        // SaveSettingsToFile stores it (in the separate inProcessSequence array), and
+        // Test that a key-sequence remap round-trips: KeySequenceToString writes the target in the
+        // format of the separate inProcessSequence array (the one SaveSettingsToFile uses when it
+        // writes the list from the table; a list loaded from a file is written back as stored), and
         // LoadSingleKeyRemaps loads it into the sequence table in the same order -- not into the
         // regular table as a shortcut, even though both use the ';'-separated format.
         TEST_METHOD (LoadSingleKeyRemaps_ShouldRouteSequenceToSequenceTable_InOrder)
