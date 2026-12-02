@@ -402,6 +402,103 @@ namespace KeyboardManagerEditorUI.UnitTests
             CollectionAssert.AreEqual(new List<int> { VkA }, new List<int>(orphanedKeys));
         }
 
+        [TestMethod]
+        public void GetOrphanedKeysCausedBy_ShouldReturnNewlyOrphanedKey_WhenEditingSwapIntoMultiKeyShortcut()
+        {
+            ShortcutKeyMapping multiKeyReplacement = CreateKeyRemap(VkB, VkA);
+            multiKeyReplacement.OriginalKeys = string.Join(";", VkControl, VkB);
+
+            // Editing B -> A into Ctrl+B -> A breaks the A/B swap, so A becomes orphaned.
+            IReadOnlyList<int> orphanedKeys = ValidationHelper.GetOrphanedKeysCausedBy(
+                new[] { CreateKeyRemap(VkA, VkB) },
+                CreateKeyRemap(VkB, VkA),
+                multiKeyReplacement);
+
+            CollectionAssert.AreEqual(new List<int> { VkA }, new List<int>(orphanedKeys));
+        }
+
+        [TestMethod]
+        public void GetOrphanedKeysCausedBy_ShouldReturnNewlyOrphanedKey_WhenEditingSwapIntoOpenUrlOrOpenApp()
+        {
+            ShortcutKeyMapping openUrlReplacement = new()
+            {
+                OperationType = ShortcutOperationType.OpenUri,
+                OriginalKeys = VkB.ToString(CultureInfo.InvariantCulture),
+                UriToOpen = "https://example.com",
+            };
+            ShortcutKeyMapping openAppReplacement = new()
+            {
+                OperationType = ShortcutOperationType.RunProgram,
+                OriginalKeys = VkB.ToString(CultureInfo.InvariantCulture),
+                ProgramPath = "notepad.exe",
+            };
+
+            IReadOnlyList<int> orphanedByUrl = ValidationHelper.GetOrphanedKeysCausedBy(
+                new[] { CreateKeyRemap(VkA, VkB) },
+                CreateKeyRemap(VkB, VkA),
+                openUrlReplacement);
+            IReadOnlyList<int> orphanedByApp = ValidationHelper.GetOrphanedKeysCausedBy(
+                new[] { CreateKeyRemap(VkA, VkB) },
+                CreateKeyRemap(VkB, VkA),
+                openAppReplacement);
+
+            CollectionAssert.AreEqual(new List<int> { VkA }, new List<int>(orphanedByUrl));
+            CollectionAssert.AreEqual(new List<int> { VkA }, new List<int>(orphanedByApp));
+        }
+
+        [TestMethod]
+        public void GetOrphanedKeysCausedBy_ShouldReturnNewlyOrphanedKey_WhenEditingAloneTargetProviderIntoNonSingleKey()
+        {
+            ShortcutKeyMapping multiKeyReplacement = CreateKeyRemap(VkCapsLock, VkA);
+            multiKeyReplacement.OriginalKeys = string.Join(";", VkControl, VkCapsLock);
+
+            // CapsLock -> A (Alone) previously provided A; editing it into a shortcut leaves A orphaned.
+            IReadOnlyList<int> orphanedKeys = ValidationHelper.GetOrphanedKeysCausedBy(
+                new[] { CreateKeyRemap(VkA, VkB) },
+                CreateKeyRemap(VkCapsLock, VkA, SingleKeyRemapCondition.Alone),
+                multiKeyReplacement);
+
+            CollectionAssert.AreEqual(new List<int> { VkA }, new List<int>(orphanedKeys));
+        }
+
+        [TestMethod]
+        public void GetOrphanedKeysCausedBy_ShouldReturnNewlyOrphanedKey_WhenEditingAloneShadowIntoNonSingleKey()
+        {
+            ShortcutKeyMapping openUrlReplacement = new()
+            {
+                OperationType = ShortcutOperationType.OpenUri,
+                OriginalKeys = VkCapsLock.ToString(CultureInfo.InvariantCulture),
+                UriToOpen = "https://example.com",
+            };
+
+            // Removing CapsLock -> B (Alone) exposes the shadowed CapsLock -> A (Always), leaving CapsLock orphaned.
+            IReadOnlyList<int> orphanedKeys = ValidationHelper.GetOrphanedKeysCausedBy(
+                new[] { CreateKeyRemap(VkCapsLock, VkA, SingleKeyRemapCondition.Always) },
+                CreateKeyRemap(VkCapsLock, VkB, SingleKeyRemapCondition.Alone),
+                openUrlReplacement);
+
+            CollectionAssert.AreEqual(new List<int> { VkCapsLock }, new List<int>(orphanedKeys));
+        }
+
+        [TestMethod]
+        public void GetOrphanedKeysCausedBy_ShouldNotReportPreExistingOrphans_WhenEditingSingleKeyIntoNonSingleKey()
+        {
+            ShortcutKeyMapping openUrlReplacement = new()
+            {
+                OperationType = ShortcutOperationType.OpenUri,
+                OriginalKeys = VkB.ToString(CultureInfo.InvariantCulture),
+                UriToOpen = "https://example.com",
+            };
+
+            // A is already orphaned before the edit; editing B -> C into OpenUrl should not report A or B.
+            IReadOnlyList<int> orphanedKeys = ValidationHelper.GetOrphanedKeysCausedBy(
+                new[] { CreateKeyRemap(VkA, VkC) },
+                CreateKeyRemap(VkB, VkC),
+                openUrlReplacement);
+
+            Assert.AreEqual(0, orphanedKeys.Count);
+        }
+
         private static ShortcutKeyMapping CreateKeyRemap(int originalKey, int targetKey, SingleKeyRemapCondition condition = SingleKeyRemapCondition.Always) =>
             new()
             {

@@ -38,6 +38,7 @@ namespace KeyboardManagerEditorUI.Controls
 
         private bool _disposed;
         private bool _internalUpdate;
+        private int _keyCollectionUpdateDepth;
 
         private KeyInputMode _currentInputMode = KeyInputMode.OriginalKeys;
 
@@ -158,6 +159,11 @@ namespace KeyboardManagerEditorUI.Controls
 
             _triggerKeys.CollectionChanged += (_, _) =>
             {
+                if (_keyCollectionUpdateDepth > 0)
+                {
+                    return;
+                }
+
                 UpdatePlaceholderVisibility();
                 UpdateConditionVisibility();
                 RaiseValidationStateChanged();
@@ -165,6 +171,11 @@ namespace KeyboardManagerEditorUI.Controls
 
             _actionKeys.CollectionChanged += (_, _) =>
             {
+                if (_keyCollectionUpdateDepth > 0)
+                {
+                    return;
+                }
+
                 UpdatePlaceholderVisibility();
                 RaiseValidationStateChanged();
             };
@@ -179,8 +190,10 @@ namespace KeyboardManagerEditorUI.Controls
 
         private void UserControl_Loaded(object sender, RoutedEventArgs e)
         {
-            // Set up event handlers for app-specific checkbox
+            // Set up event handlers for app-specific checkbox without accumulating duplicates across re-opens.
+            AppSpecificCheckBox.Checked -= AppSpecificCheckBox_Changed;
             AppSpecificCheckBox.Checked += AppSpecificCheckBox_Changed;
+            AppSpecificCheckBox.Unchecked -= AppSpecificCheckBox_Changed;
             AppSpecificCheckBox.Unchecked += AppSpecificCheckBox_Changed;
 
             // Activate keyboard hook for the trigger input
@@ -193,6 +206,8 @@ namespace KeyboardManagerEditorUI.Controls
 
         private void UnifiedMappingControl_Unloaded(object sender, RoutedEventArgs e)
         {
+            AppSpecificCheckBox.Checked -= AppSpecificCheckBox_Changed;
+            AppSpecificCheckBox.Unchecked -= AppSpecificCheckBox_Changed;
             Reset();
             CleanupKeyboardHook();
         }
@@ -275,13 +290,21 @@ namespace KeyboardManagerEditorUI.Controls
                 }
             }
 
-            HideValidationMessage();
+            _advisoryWarning = null;
             UpdateConditionVisibility();
-            RaiseValidationStateChanged();
+            if (!_internalUpdate)
+            {
+                RaiseValidationStateChanged();
+            }
         }
 
         private void ConditionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (_internalUpdate)
+            {
+                return;
+            }
+
             RaiseValidationStateChanged();
         }
 
@@ -399,9 +422,13 @@ namespace KeyboardManagerEditorUI.Controls
                         return;
                     }
 
-                    _triggerKeys[index] = e.NewKeyName;
-                    HandleAutoGrowShrink(_triggerKeys, index, e.NewKeyCode);
-                    UpdateAppSpecificCheckBoxState();
+                    RunBatchedKeyUpdate(
+                        () =>
+                        {
+                            _triggerKeys[index] = e.NewKeyName;
+                            HandleAutoGrowShrink(_triggerKeys, index, e.NewKeyCode);
+                        },
+                        isTrigger: true);
                 }
             }
         }
@@ -428,8 +455,13 @@ namespace KeyboardManagerEditorUI.Controls
                         return;
                     }
 
-                    _actionKeys[index] = e.NewKeyName;
-                    HandleAutoGrowShrink(_actionKeys, index, e.NewKeyCode);
+                    RunBatchedKeyUpdate(
+                        () =>
+                        {
+                            _actionKeys[index] = e.NewKeyName;
+                            HandleAutoGrowShrink(_actionKeys, index, e.NewKeyCode);
+                        },
+                        isTrigger: false);
                 }
             }
         }
@@ -448,25 +480,31 @@ namespace KeyboardManagerEditorUI.Controls
                 return;
             }
 
-            keys.Clear();
-            keys.Add(e.NewKeyName);
-            HandleAutoGrowShrink(keys, 0, e.NewKeyCode);
-
-            if (isTrigger)
-            {
-                UpdateAppSpecificCheckBoxState();
-            }
+            RunBatchedKeyUpdate(
+                () =>
+                {
+                    keys.Clear();
+                    keys.Add(e.NewKeyName);
+                    HandleAutoGrowShrink(keys, 0, e.NewKeyCode);
+                },
+                isTrigger);
         }
 
         /// <summary>
         /// Reverts a key selection by re-inserting the current value via the bound ObservableCollection,
         /// which forces the binding to refresh without breaking the binding expression.
         /// </summary>
-        private static void RevertKeySelection(ObservableCollection<string> keys, int index)
+        private void RevertKeySelection(ObservableCollection<string> keys, int index)
         {
-            string current = keys[index];
-            keys.RemoveAt(index);
-            keys.Insert(index, current);
+            RunBatchedKeyUpdate(
+                () =>
+                {
+                    string current = keys[index];
+                    keys.RemoveAt(index);
+                    keys.Insert(index, current);
+                },
+                isTrigger: ReferenceEquals(keys, _triggerKeys),
+                raiseValidation: false);
         }
 
         private static int GetDropDownIndex(ItemsControl itemsControl, KeyDropDownButton dropDown)
@@ -599,6 +637,8 @@ namespace KeyboardManagerEditorUI.Controls
             AppNameTextBox.Visibility = AppSpecificCheckBox.IsChecked == true
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+
+            RaiseValidationStateChanged();
         }
 
         private void UpdateAppSpecificCheckBoxState()
@@ -634,6 +674,16 @@ namespace KeyboardManagerEditorUI.Controls
             UncheckAllToggleButtons();
         }
 
+        private void AppNameTextBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_internalUpdate)
+            {
+                return;
+            }
+
+            RaiseValidationStateChanged();
+        }
+
         private void TextContentBox_GotFocus(object sender, RoutedEventArgs e)
         {
             CleanupKeyboardHook();
@@ -642,6 +692,11 @@ namespace KeyboardManagerEditorUI.Controls
 
         private void TextContentBox_TextChanged(object sender, TextChangedEventArgs e)
         {
+            if (_internalUpdate)
+            {
+                return;
+            }
+
             _textContentDirty = true;
             RaiseValidationStateChanged();
         }
@@ -654,6 +709,11 @@ namespace KeyboardManagerEditorUI.Controls
 
         private void UrlPathInput_TextChanged(object sender, TextChangedEventArgs e)
         {
+            if (_internalUpdate)
+            {
+                return;
+            }
+
             _urlPathDirty = true;
             RaiseValidationStateChanged();
         }
@@ -666,6 +726,11 @@ namespace KeyboardManagerEditorUI.Controls
 
         private void ProgramPathInput_TextChanged(object sender, TextChangedEventArgs e)
         {
+            if (_internalUpdate)
+            {
+                return;
+            }
+
             _programPathDirty = true;
             RaiseValidationStateChanged();
         }
@@ -747,21 +812,29 @@ namespace KeyboardManagerEditorUI.Controls
         {
             if (_currentInputMode == KeyInputMode.OriginalKeys)
             {
-                _triggerKeys.Clear();
-                foreach (var keyName in formattedKeys)
-                {
-                    _triggerKeys.Add(keyName);
-                }
-
-                UpdateAppSpecificCheckBoxState();
+                RunBatchedKeyUpdate(
+                    () =>
+                    {
+                        _triggerKeys.Clear();
+                        foreach (var keyName in formattedKeys)
+                        {
+                            _triggerKeys.Add(keyName);
+                        }
+                    },
+                    isTrigger: true);
             }
             else if (_currentInputMode == KeyInputMode.RemappedKeys)
             {
-                _actionKeys.Clear();
-                foreach (var keyName in formattedKeys)
-                {
-                    _actionKeys.Add(keyName);
-                }
+                RunBatchedKeyUpdate(
+                    () =>
+                    {
+                        _actionKeys.Clear();
+                        foreach (var keyName in formattedKeys)
+                        {
+                            _actionKeys.Add(keyName);
+                        }
+                    },
+                    isTrigger: false);
             }
         }
 
@@ -959,16 +1032,19 @@ namespace KeyboardManagerEditorUI.Controls
         /// </summary>
         public void SetTriggerKeys(List<string> keys)
         {
-            _triggerKeys.Clear();
-            if (keys != null)
-            {
-                foreach (var key in keys)
+            RunBatchedKeyUpdate(
+                () =>
                 {
-                    _triggerKeys.Add(key);
-                }
-            }
-
-            UpdateAppSpecificCheckBoxState();
+                    _triggerKeys.Clear();
+                    if (keys != null)
+                    {
+                        foreach (var key in keys)
+                        {
+                            _triggerKeys.Add(key);
+                        }
+                    }
+                },
+                isTrigger: true);
         }
 
         /// <summary>
@@ -976,14 +1052,19 @@ namespace KeyboardManagerEditorUI.Controls
         /// </summary>
         public void SetActionKeys(List<string> keys)
         {
-            _actionKeys.Clear();
-            if (keys != null)
-            {
-                foreach (var key in keys)
+            RunBatchedKeyUpdate(
+                () =>
                 {
-                    _actionKeys.Add(key);
-                }
-            }
+                    _actionKeys.Clear();
+                    if (keys != null)
+                    {
+                        foreach (var key in keys)
+                        {
+                            _actionKeys.Add(key);
+                        }
+                    }
+                },
+                isTrigger: false);
         }
 
         /// <summary>
@@ -1122,11 +1203,19 @@ namespace KeyboardManagerEditorUI.Controls
         {
             if (AppSpecificCheckBox != null)
             {
-                AppSpecificCheckBox.IsChecked = isAppSpecific;
-                if (isAppSpecific && AppNameTextBox != null)
+                try
                 {
-                    AppNameTextBox.Text = appName;
-                    AppNameTextBox.Visibility = Visibility.Visible;
+                    _internalUpdate = true;
+                    AppSpecificCheckBox.IsChecked = isAppSpecific;
+                    if (AppNameTextBox != null)
+                    {
+                        AppNameTextBox.Text = isAppSpecific ? appName : string.Empty;
+                        AppNameTextBox.Visibility = isAppSpecific ? Visibility.Visible : Visibility.Collapsed;
+                    }
+                }
+                finally
+                {
+                    _internalUpdate = false;
                 }
             }
         }
@@ -1186,16 +1275,43 @@ namespace KeyboardManagerEditorUI.Controls
             }
         }
 
+        private void RunBatchedKeyUpdate(Action update, bool isTrigger, bool raiseValidation = true)
+        {
+            _keyCollectionUpdateDepth++;
+            try
+            {
+                update();
+            }
+            finally
+            {
+                _keyCollectionUpdateDepth--;
+            }
+
+            if (_keyCollectionUpdateDepth == 0)
+            {
+                UpdatePlaceholderVisibility();
+                if (isTrigger)
+                {
+                    UpdateConditionVisibility();
+                    UpdateAppSpecificCheckBoxState();
+                }
+
+                if (raiseValidation)
+                {
+                    RaiseValidationStateChanged();
+                }
+            }
+        }
+
         private void RestoreKeysBeforeRecording()
         {
             if (_currentInputMode == KeyInputMode.OriginalKeys)
             {
-                RestoreKeys(_triggerKeys, _triggerKeysBeforeRecording);
-                UpdateAppSpecificCheckBoxState();
+                RunBatchedKeyUpdate(() => RestoreKeys(_triggerKeys, _triggerKeysBeforeRecording), isTrigger: true);
             }
             else
             {
-                RestoreKeys(_actionKeys, _actionKeysBeforeRecording);
+                RunBatchedKeyUpdate(() => RestoreKeys(_actionKeys, _actionKeysBeforeRecording), isTrigger: false);
             }
         }
 
@@ -1249,7 +1365,7 @@ namespace KeyboardManagerEditorUI.Controls
             switch (CurrentActionType)
             {
                 case ActionType.Text:
-                    if (TextContentBox != null && _textContentDirty && string.IsNullOrWhiteSpace(TextContentBox.Text))
+                    if (TextContentBox != null && _textContentDirty && string.IsNullOrEmpty(TextContentBox.Text))
                     {
                         ShowValidationErrorFromType(ValidationErrorType.EmptyTargetText);
                         return;
@@ -1276,18 +1392,25 @@ namespace KeyboardManagerEditorUI.Controls
                     break;
             }
 
+            // When input is complete and a host listens to ValidationStateChanged, let the host
+            // update the InfoBar directly so we don't close and reopen it between states.
+            if (ValidationStateChanged != null && IsInputComplete())
+            {
+                return;
+            }
+
             ShowAdvisoryWarningOrHide();
         }
 
         /// <summary>
         /// Sets a non-blocking warning that is shown whenever no validation error is visible.
-        /// Pass null to clear it.
+        /// Pass null to clear it, or <paramref name="clearError"/> = true to replace an active error.
         /// </summary>
-        public void SetAdvisoryWarning(string? message)
+        public void SetAdvisoryWarning(string? message, bool clearError = false)
         {
             _advisoryWarning = string.IsNullOrEmpty(message) ? null : message;
 
-            if (ValidationInfoBar?.IsOpen == true && ValidationInfoBar.Severity == InfoBarSeverity.Error)
+            if (!clearError && ValidationInfoBar?.IsOpen == true && ValidationInfoBar.Severity == InfoBarSeverity.Error)
             {
                 return;
             }
@@ -1312,98 +1435,118 @@ namespace KeyboardManagerEditorUI.Controls
         /// </summary>
         public void Reset()
         {
-            _triggerKeys.Clear();
-            _actionKeys.Clear();
-
-            UncheckAllToggleButtons();
-
-            _currentInputMode = KeyInputMode.OriginalKeys;
-
-            // Reset dirty tracking
+            // Reset dirty tracking and advisory warning before mutating collections or controls
+            // so intermediate events cannot reopen a stale message.
             _textContentDirty = false;
             _urlPathDirty = false;
             _programPathDirty = false;
             _advisoryWarning = null;
 
+            RunBatchedKeyUpdate(
+                () =>
+                {
+                    _triggerKeys.Clear();
+                    _actionKeys.Clear();
+                },
+                isTrigger: true,
+                raiseValidation: false);
+
+            UncheckAllToggleButtons();
+
+            _currentInputMode = KeyInputMode.OriginalKeys;
+
             // Hide any validation messages
             HideValidationMessage();
 
-            // Reset combo boxes
-            if (TriggerTypeComboBox != null)
+            try
             {
-                TriggerTypeComboBox.SelectedIndex = 0;
+                _internalUpdate = true;
+
+                // Reset combo boxes
+                if (TriggerTypeComboBox != null)
+                {
+                    TriggerTypeComboBox.SelectedIndex = 0;
+                }
+
+                if (ActionTypeComboBox != null)
+                {
+                    ActionTypeComboBox.SelectedIndex = 0;
+                }
+
+                if (MouseTriggerComboBox != null)
+                {
+                    MouseTriggerComboBox.SelectedIndex = -1;
+                }
+
+                // Reset text inputs
+                if (TextContentBox != null)
+                {
+                    TextContentBox.Text = string.Empty;
+                }
+
+                if (UrlPathInput != null)
+                {
+                    UrlPathInput.Text = string.Empty;
+                }
+
+                if (ProgramPathInput != null)
+                {
+                    ProgramPathInput.Text = string.Empty;
+                }
+
+                if (ProgramArgsInput != null)
+                {
+                    ProgramArgsInput.Text = string.Empty;
+                }
+
+                if (StartInPathInput != null)
+                {
+                    StartInPathInput.Text = string.Empty;
+                }
+
+                if (AppNameTextBox != null)
+                {
+                    AppNameTextBox.Text = string.Empty;
+                    AppNameTextBox.Visibility = Visibility.Collapsed;
+                }
+
+                // Reset checkboxes
+                if (AppSpecificCheckBox != null)
+                {
+                    AppSpecificCheckBox.IsChecked = false;
+                    AppSpecificCheckBox.IsEnabled = false;
+                }
+
+                // Reset app combo boxes
+                if (ElevationComboBox != null)
+                {
+                    ElevationComboBox.SelectedIndex = 0;
+                }
+
+                if (ConditionComboBox != null)
+                {
+                    ConditionComboBox.SelectedIndex = 0;
+                }
+
+                if (IfRunningComboBox != null)
+                {
+                    IfRunningComboBox.SelectedIndex = 0;
+                }
+
+                if (VisibilityComboBox != null)
+                {
+                    VisibilityComboBox.SelectedIndex = 0;
+                }
+            }
+            finally
+            {
+                _internalUpdate = false;
             }
 
-            if (ActionTypeComboBox != null)
-            {
-                ActionTypeComboBox.SelectedIndex = 0;
-            }
-
-            if (MouseTriggerComboBox != null)
-            {
-                MouseTriggerComboBox.SelectedIndex = -1;
-            }
-
-            // Reset text inputs
-            if (TextContentBox != null)
-            {
-                TextContentBox.Text = string.Empty;
-            }
-
-            if (UrlPathInput != null)
-            {
-                UrlPathInput.Text = string.Empty;
-            }
-
-            if (ProgramPathInput != null)
-            {
-                ProgramPathInput.Text = string.Empty;
-            }
-
-            if (ProgramArgsInput != null)
-            {
-                ProgramArgsInput.Text = string.Empty;
-            }
-
-            if (StartInPathInput != null)
-            {
-                StartInPathInput.Text = string.Empty;
-            }
-
-            if (AppNameTextBox != null)
-            {
-                AppNameTextBox.Text = string.Empty;
-                AppNameTextBox.Visibility = Visibility.Collapsed;
-            }
-
-            // Reset checkboxes
-            if (AppSpecificCheckBox != null)
-            {
-                AppSpecificCheckBox.IsChecked = false;
-                AppSpecificCheckBox.IsEnabled = false;
-            }
-
-            // Reset app combo boxes
-            if (ElevationComboBox != null)
-            {
-                ElevationComboBox.SelectedIndex = 0;
-            }
-
-            if (ConditionComboBox != null)
-            {
-                ConditionComboBox.SelectedIndex = 0;
-            }
-
-            if (IfRunningComboBox != null)
-            {
-                IfRunningComboBox.SelectedIndex = 0;
-            }
-
-            if (VisibilityComboBox != null)
-            {
-                VisibilityComboBox.SelectedIndex = 0;
-            }
-
+            _textContentDirty = false;
+            _urlPathDirty = false;
+            _programPathDirty = false;
+            _advisoryWarning = null;
             HideValidationMessage();
         }
 
@@ -1432,6 +1575,7 @@ namespace KeyboardManagerEditorUI.Controls
         /// </summary>
         public void ShowValidationError(string title, string message)
         {
+            _advisoryWarning = null;
             ShowValidationMessage(title, message, InfoBarSeverity.Error);
         }
 
@@ -1455,13 +1599,23 @@ namespace KeyboardManagerEditorUI.Controls
         /// </summary>
         private void ShowValidationMessage(string title, string message, InfoBarSeverity severity)
         {
-            if (ValidationInfoBar != null)
+            if (ValidationInfoBar == null)
             {
-                ValidationInfoBar.Title = title;
-                ValidationInfoBar.Message = message;
-                ValidationInfoBar.Severity = severity;
-                ValidationInfoBar.IsOpen = true;
+                return;
             }
+
+            if (ValidationInfoBar.IsOpen &&
+                ValidationInfoBar.Severity == severity &&
+                string.Equals(ValidationInfoBar.Title, title, StringComparison.Ordinal) &&
+                string.Equals(ValidationInfoBar.Message, message, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            ValidationInfoBar.Title = title;
+            ValidationInfoBar.Message = message;
+            ValidationInfoBar.Severity = severity;
+            ValidationInfoBar.IsOpen = true;
         }
 
         /// <summary>
@@ -1469,7 +1623,7 @@ namespace KeyboardManagerEditorUI.Controls
         /// </summary>
         public void HideValidationMessage()
         {
-            if (ValidationInfoBar != null)
+            if (ValidationInfoBar != null && ValidationInfoBar.IsOpen)
             {
                 ValidationInfoBar.IsOpen = false;
             }

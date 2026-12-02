@@ -351,17 +351,25 @@ namespace KeyboardManagerEditorUI.Helpers
             ShortcutKeyMapping? replacedMapping,
             ShortcutKeyMapping replacement)
         {
-            if (otherMappings == null || replacement == null || !IsOrphanedKeyWarningCandidate(replacement))
+            if (otherMappings == null || replacement == null)
+            {
+                return Array.Empty<int>();
+            }
+
+            bool replacementIsCandidate = IsOrphanedKeyWarningCandidate(replacement);
+            bool replacedIsCandidate = replacedMapping != null && IsOrphanedKeyWarningCandidate(replacedMapping);
+            if (!replacementIsCandidate && !replacedIsCandidate)
             {
                 return Array.Empty<int>();
             }
 
             IEnumerable<ShortcutKeyMapping> before = replacedMapping == null ? otherMappings : otherMappings.Append(replacedMapping);
             var previouslyOrphaned = new HashSet<int>(GetOrphanedKeys(before));
-            TryGetSingleKey(replacement.OriginalKeys, out int replacementKey);
+            int replacementKey = 0;
+            bool hasReplacementKey = replacementIsCandidate && TryGetSingleKey(replacement.OriginalKeys, out replacementKey);
 
             return GetOrphanedKeys(otherMappings.Append(replacement))
-                .Where(key => key == replacementKey || !previouslyOrphaned.Contains(key))
+                .Where(key => (hasReplacementKey && key == replacementKey) || !previouslyOrphaned.Contains(key))
                 .ToList();
         }
 
