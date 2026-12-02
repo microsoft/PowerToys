@@ -349,6 +349,14 @@ public sealed class ProfileResourceKeyboardManagerTest : BaseDscTest
 
         Assert.IsFalse(result.Success);
         Assert.AreEqual(original, File.ReadAllText(path));
+
+        // The file is intact, only in use: the one error line says that it
+        // could not be read, and does not advise to correct or delete it
+        var messages = result.Messages();
+        Assert.AreEqual(1, messages.Count);
+        Assert.AreEqual(DscMessageLevel.Error, messages[0].Level);
+        StringAssert.StartsWith(messages[0].Message, GetResourceString("ProfileUnreadableError", DefaultProfileFileName + ": "));
+        Assert.IsFalse(messages[0].Message.Contains("delete", StringComparison.OrdinalIgnoreCase), messages[0].Message);
     }
 
     // Key sequences are written into the profile by hand, so a slip in the
@@ -539,6 +547,85 @@ public sealed class ProfileResourceKeyboardManagerTest : BaseDscTest
         Assert.AreEqual(1, messages.Count);
         Assert.AreEqual(DscMessageLevel.Error, messages[0].Level);
         StringAssert.StartsWith(messages[0].Message, GetResourceString("ProfileUnreadableError", SettingsUtils.DefaultFileName + ": "));
+
+        // settings.json is not a profile: deleting it would not "start from
+        // an empty profile", so that advice is not given here
+        Assert.IsFalse(messages[0].Message.Contains("delete", StringComparison.OrdinalIgnoreCase), messages[0].Message);
+    }
+
+    // Applying a configuration again must leave a settings.json the engine
+    // can use, also when the profile is in the desired state already and is
+    // not written: without that file the engine cannot resolve the active
+    // profile and loads no remapping. The file is written when it is
+    // missing, holds nothing, or holds the JSON value null.
+    [DataTestMethod]
+    [DataRow("missing")]
+    [DataRow("empty")]
+    [DataRow("nulls")]
+    [DataRow("whitespace")]
+    [DataRow("jsonNull")]
+    public void Set_WhenTheProfileIsInTheDesiredState_StillWritesModuleSettingsTheEngineCannotUse(string kind)
+    {
+        var profile = CreateSampleProfileModel();
+        SaveProfile(KbmProfileConverter.ToProfile(profile), DefaultProfileFileName);
+        var profileBefore = ReadProfileText(DefaultProfileFileName);
+        var settingsPath = _settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName);
+        if (kind == "missing")
+        {
+            File.Delete(settingsPath);
+        }
+        else
+        {
+            File.WriteAllText(settingsPath, kind == "jsonNull" ? "null" : ContentThatHoldsNothing(kind));
+        }
+
+        var result = ExecuteDscCommand<SetCommand>("--resource", ProfileResource.ResourceName, "--module", Module, "--input", CreateInputResourceObject(profile));
+
+        Assert.IsTrue(result.Success, result.Error);
+        var (_, diff) = result.OutputStateAndDiff<ProfileResourceObject>();
+        CollectionAssert.AreEqual(new List<string>(), diff);
+        Assert.IsTrue(File.Exists(settingsPath), "settings.json was not written");
+        Assert.IsNotNull(JsonNode.Parse(File.ReadAllText(settingsPath))?["properties"], "settings.json was not written with defaults");
+        Assert.AreEqual(profileBefore, ReadProfileText(DefaultProfileFileName), "the profile was in the desired state and is not rewritten");
+    }
+
+    // The same state is left alone by test: only set writes.
+    [DataTestMethod]
+    [DataRow("empty")]
+    [DataRow("jsonNull")]
+    public void Test_WhenTheModuleSettingsHoldNothing_LeavesThem(string kind)
+    {
+        var profile = CreateSampleProfileModel();
+        SaveProfile(KbmProfileConverter.ToProfile(profile), DefaultProfileFileName);
+        var settingsPath = _settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName);
+        var stored = kind == "jsonNull" ? "null" : ContentThatHoldsNothing(kind);
+        File.WriteAllText(settingsPath, stored);
+
+        var result = ExecuteDscCommand<TestCommand>("--resource", ProfileResource.ResourceName, "--module", Module, "--input", CreateInputResourceObject(profile));
+
+        Assert.IsTrue(result.Success, result.Error);
+        Assert.AreEqual(stored, File.ReadAllText(settingsPath));
+    }
+
+    // A profile file that holds nothing is read as an empty profile, but it
+    // is not a file the engine can load. Set writes it also when the
+    // desired profile is empty, i.e. when the comparison finds no difference.
+    [DataTestMethod]
+    [DataRow("empty")]
+    [DataRow("nulls")]
+    [DataRow("whitespace")]
+    public void Set_WhenTheProfileHoldsNothingAndTheDesiredProfileIsEmpty_WritesAnEmptyProfile(string kind)
+    {
+        WriteProfileText(DefaultProfileFileName, ContentThatHoldsNothing(kind));
+        var input = CreateInputResourceObject(new KbmProfileModel());
+
+        var result = ExecuteDscCommand<SetCommand>("--resource", ProfileResource.ResourceName, "--module", Module, "--input", input);
+
+        Assert.IsTrue(result.Success, result.Error);
+        var (_, diff) = result.OutputStateAndDiff<ProfileResourceObject>();
+        CollectionAssert.AreEqual(new List<string>(), diff);
+        var stored = JsonNode.Parse(ReadProfileText(DefaultProfileFileName));
+        Assert.IsNotNull(stored?["remapKeys"], "the profile file was not written");
     }
 
     // Set writes a settings.json that holds nothing like a missing one, so
@@ -583,7 +670,10 @@ public sealed class ProfileResourceKeyboardManagerTest : BaseDscTest
         var messages = result.Messages();
         Assert.AreEqual(1, messages.Count);
         Assert.AreEqual(DscMessageLevel.Error, messages[0].Level);
-        StringAssert.StartsWith(messages[0].Message, GetResourceString("ProfileUnreadableError", DefaultProfileFileName + ": "));
+
+        // The file holds something that is not a profile: this is the
+        // message that says to correct or delete it
+        StringAssert.StartsWith(messages[0].Message, GetResourceString("ProfileUnparsableError", DefaultProfileFileName + ": "));
     }
 
     private static void WriteProfileText(string fileName, string json)

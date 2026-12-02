@@ -177,6 +177,96 @@ public sealed class ProfileSequenceRemapsReadTest
         Assert.AreEqual(content, ProfileFunctionData.ReadFileTextOrNothing(_path));
     }
 
+    [DataTestMethod]
+    [DataRow("empty")]
+    [DataRow("nulls")]
+    [DataRow("whitespace")]
+    [DataRow("nullsAndWhitespace")]
+    public void FileHoldsNothing_FileWithoutContent_IsTrue(string kind)
+    {
+        File.WriteAllText(_path, ContentThatHoldsNothing(kind));
+
+        Assert.IsTrue(ProfileFunctionData.FileHoldsNothing(_path));
+    }
+
+    // A missing file is not a file that holds nothing (the callers tell the two apart).
+    [TestMethod]
+    public void FileHoldsNothing_MissingFile_IsFalse()
+    {
+        Assert.IsFalse(ProfileFunctionData.FileHoldsNothing(_path));
+    }
+
+    [DataTestMethod]
+    [DataRow("{}")]
+    [DataRow("null")]
+    [DataRow("x")]
+    public void FileHoldsNothing_FileWithContent_IsFalse(string content)
+    {
+        File.WriteAllText(_path, content);
+
+        Assert.IsFalse(ProfileFunctionData.FileHoldsNothing(_path));
+    }
+
+    // When Set has to write the module's settings.json so that the engine
+    // can resolve the active profile: the file is missing ...
+    [TestMethod]
+    public void ModuleSettingsNeedWriting_MissingFile_IsTrue()
+    {
+        Assert.IsTrue(ProfileFunctionData.ModuleSettingsNeedWriting(_path));
+    }
+
+    // ... or holds nothing ...
+    [DataTestMethod]
+    [DataRow("empty")]
+    [DataRow("nulls")]
+    [DataRow("whitespace")]
+    [DataRow("nullsAndWhitespace")]
+    public void ModuleSettingsNeedWriting_FileWithoutContent_IsTrue(string kind)
+    {
+        File.WriteAllText(_path, ContentThatHoldsNothing(kind));
+
+        Assert.IsTrue(ProfileFunctionData.ModuleSettingsNeedWriting(_path));
+    }
+
+    // ... or holds the JSON value null, which reads as "no settings".
+    [DataTestMethod]
+    [DataRow("null")]
+    [DataRow(" null\r\n")]
+    public void ModuleSettingsNeedWriting_JsonNull_IsTrue(string content)
+    {
+        File.WriteAllText(_path, content + new string('\0', 8));
+
+        Assert.IsTrue(ProfileFunctionData.ModuleSettingsNeedWriting(_path));
+    }
+
+    // Settings that hold anything else are never replaced here: valid ones
+    // are in use, and ones that cannot be parsed fail the verb before
+    // (the name of the active profile may still be in them).
+    [DataTestMethod]
+    [DataRow(/*lang=json,strict*/ """{"properties":{"activeConfiguration":{"value":"work"}}}""")]
+    [DataRow(/*lang=json,strict*/ """{}""")]
+    [DataRow("{\"properties\":{\"activeConfiguration\":{\"value\":\"work\"}")]
+    [DataRow("nullx")]
+    public void ModuleSettingsNeedWriting_FileWithContent_IsFalse(string content)
+    {
+        File.WriteAllText(_path, content);
+
+        Assert.IsFalse(ProfileFunctionData.ModuleSettingsNeedWriting(_path));
+    }
+
+    // A file that cannot be read right now is not taken to be unusable.
+    [TestMethod]
+    public void ModuleSettingsNeedWriting_FileThatCannotBeOpened_IsFalse()
+    {
+        File.WriteAllText(_path, string.Empty);
+
+        using (new FileStream(_path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.IsFalse(ProfileFunctionData.ModuleSettingsNeedWriting(_path));
+            Assert.IsFalse(ProfileFunctionData.FileHoldsNothing(_path));
+        }
+    }
+
     private static string ContentThatHoldsNothing(string kind)
     {
         return kind switch

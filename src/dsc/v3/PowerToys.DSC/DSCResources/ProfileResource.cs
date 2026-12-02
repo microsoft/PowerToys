@@ -27,6 +27,7 @@ public sealed class ProfileResource : BaseResource
     private static readonly CompositeFormat InvalidProfileError = CompositeFormat.Parse(Resources.InvalidProfileError);
     private static readonly CompositeFormat ProfileWarning = CompositeFormat.Parse(Resources.ProfileWarning);
     private static readonly CompositeFormat ProfileUnreadableError = CompositeFormat.Parse(Resources.ProfileUnreadableError);
+    private static readonly CompositeFormat ProfileUnparsableError = CompositeFormat.Parse(Resources.ProfileUnparsableError);
 
     public const string ResourceName = "profile";
 
@@ -77,8 +78,11 @@ public sealed class ProfileResource : BaseResource
         // Capture the diff before updating the output
         var diff = data.GetDiffJson();
 
-        // Only call Set if the desired state is different from the current state
-        if (!data.TestState())
+        // Only call Set if the desired state is different from the current
+        // state, or if the stored profile file holds nothing: that file was
+        // read as an empty profile, but the engine cannot load it, so it is
+        // written also when the desired profile is empty.
+        if (!data.TestState() || data.StoredProfileHoldsNothing)
         {
             bool signaled;
             try
@@ -101,6 +105,13 @@ public sealed class ProfileResource : BaseResource
 
             // Report the canonical form of the applied profile as the new state
             data.Output.Profile = KbmProfileConverter.Canonicalize(data.Input.Profile);
+        }
+        else if (ProfileFunctionData.EnsureModuleSettings() == false)
+        {
+            // The profile is in the desired state and was not written, but
+            // the module's settings.json was missing or held nothing and has
+            // been written, so that the engine can resolve the active profile
+            WriteMessageOutputLine(DscMessageLevel.Info, Resources.FailedToSignalSettingsEvent);
         }
 
         WriteJsonOutputLine(data.Output.ToJson());
@@ -232,7 +243,12 @@ public sealed class ProfileResource : BaseResource
         }
         catch (InvalidDataException ex)
         {
-            WriteMessageOutputLine(DscMessageLevel.Error, string.Format(CultureInfo.InvariantCulture, ProfileUnreadableError, ex.Message));
+            // The advice to correct or delete the file is given only for a
+            // profile that holds something that is not a profile. A file
+            // that is in use or may not be read is intact, and the module's
+            // settings.json is not a profile.
+            var format = data.StoredProfileCannotBeParsed ? ProfileUnparsableError : ProfileUnreadableError;
+            WriteMessageOutputLine(DscMessageLevel.Error, string.Format(CultureInfo.InvariantCulture, format, ex.Message));
             return false;
         }
     }

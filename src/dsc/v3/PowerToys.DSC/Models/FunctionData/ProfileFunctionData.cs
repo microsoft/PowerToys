@@ -66,6 +66,25 @@ public sealed class ProfileFunctionData : BaseFunctionData
     public IList<string> Warnings { get; } = [];
 
     /// <summary>
+    /// Gets a value indicating whether the profile file read by
+    /// <see cref="GetState"/> exists and holds nothing (see
+    /// <see cref="FileHoldsNothing"/>). It was read as an empty profile, but
+    /// it is not a file the engine can load: Set writes it, also when the
+    /// desired profile is empty.
+    /// </summary>
+    public bool StoredProfileHoldsNothing { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether <see cref="GetState"/> failed because
+    /// the profile file holds something that is not a profile (it is not
+    /// valid JSON, or not of the shape of a profile). That is the one
+    /// failure for which correcting or deleting the file is the remedy; a
+    /// file that is in use or may not be read is intact, and settings.json
+    /// is not a profile.
+    /// </summary>
+    public bool StoredProfileCannotBeParsed { get; private set; }
+
+    /// <summary>
     /// Gets or sets the check used to decide whether the current process is
     /// elevated when no check is supplied to the constructor. Tests that drive
     /// the commands end to end replace it, because CI agents run elevated.
@@ -136,16 +155,19 @@ public sealed class ProfileFunctionData : BaseFunctionData
             if (!IsParseFailureOfAFileThatHoldsNothing(ex, _settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName, fileName)))
             {
                 // The message of the read or parse failure itself, when there is one
+                StoredProfileCannotBeParsed = ex.InnerException is JsonException;
                 throw new InvalidDataException($"{fileName}: {(ex.InnerException ?? ex).Message}", ex);
             }
 
-            // Nothing in the file: nothing to lose, and Set may write it
+            // Nothing in the file: nothing to lose, and Set writes it
+            StoredProfileHoldsNothing = true;
             profile = new KeyboardManagerProfile();
         }
 
         if (profile == null)
         {
             // The file holds the JSON value null
+            StoredProfileCannotBeParsed = true;
             throw new InvalidDataException($"{fileName}: the file does not hold a profile");
         }
 
@@ -155,7 +177,11 @@ public sealed class ProfileFunctionData : BaseFunctionData
     /// <summary>
     /// Writes the desired profile to the profile file and signals the
     /// Keyboard Manager engine to reload. Failing to signal is not an error;
-    /// the profile is loaded on the next PowerToys start.
+    /// the profile is loaded on the next PowerToys start. The module's
+    /// settings.json is written too when the engine could not use it (see
+    /// <see cref="ModuleSettingsNeedWriting"/>). A write that fails is not
+    /// reported: the settings library logs it and goes on, as it always did
+    /// for this resource.
     /// </summary>
     /// <returns>True when the running engine was signaled; otherwise false.</returns>
     /// <exception cref="InvalidDataException">
@@ -178,19 +204,78 @@ public sealed class ProfileFunctionData : BaseFunctionData
         var path = _settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName, fileName);
         CarryOverSequenceRemaps(profileNode, ReadSequenceRemaps(path));
 
-        // Ensure the module settings exist so the engine can resolve the
-        // active configuration; without it LoadSettings() bails out early.
-        // A settings file that holds nothing is written like a missing one.
-        if (!_settingsUtils.SettingsExists(KeyboardManagerSettings.ModuleName) ||
-            HoldsNothing(_settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName)))
-        {
-            var settings = new KeyboardManagerSettings();
-            _settingsUtils.SaveSettings(settings.ToJsonString(), KeyboardManagerSettings.ModuleName);
-        }
-
+        WriteModuleSettingsIfNeeded();
         _settingsUtils.SaveSettings(profileNode.ToJsonString(), KeyboardManagerSettings.ModuleName, fileName);
 
         return SignalSettingsChangedEvent();
+    }
+
+    /// <summary>
+    /// Makes sure the engine can use the module's settings.json, for a Set
+    /// that finds the profile in the desired state already and so does not
+    /// call <see cref="SetState"/>: the file is written with defaults when
+    /// it is missing, holds nothing or holds the JSON value null (see
+    /// <see cref="ModuleSettingsNeedWriting"/>), and the engine is signaled
+    /// to reload. Without the file the engine cannot resolve the active
+    /// profile and loads no remapping, whatever the profile file holds.
+    /// Get, test and export do not call this: they write nothing.
+    /// </summary>
+    /// <returns>
+    /// Null when the file was left as it is; otherwise whether the running
+    /// engine was signaled.
+    /// </returns>
+    public static bool? EnsureModuleSettings()
+    {
+        return WriteModuleSettingsIfNeeded() ? SignalSettingsChangedEvent() : (bool?)null;
+    }
+
+    /// <summary>
+    /// Writes the module's settings.json with defaults when the engine could
+    /// not use the one that is there; see <see cref="ModuleSettingsNeedWriting"/>.
+    /// </summary>
+    /// <returns>True when the file was written.</returns>
+    private static bool WriteModuleSettingsIfNeeded()
+    {
+        // Ensure the module settings exist so the engine can resolve the
+        // active configuration; without it LoadSettings() bails out early.
+        if (!ModuleSettingsNeedWriting(_settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName)))
+        {
+            return false;
+        }
+
+        var settings = new KeyboardManagerSettings();
+        _settingsUtils.SaveSettings(settings.ToJsonString(), KeyboardManagerSettings.ModuleName);
+        return true;
+    }
+
+    /// <summary>
+    /// Tells whether Set has to write the module's settings.json: it is
+    /// missing, holds nothing (see <see cref="FileHoldsNothing"/>), or holds
+    /// the JSON value null. In each case the name of the active profile was
+    /// read as the default one, there is nothing in the file to lose, and
+    /// the engine cannot use it. A file that holds anything else is left
+    /// alone here (one that cannot be parsed has failed the verb before),
+    /// and so is one that cannot be read right now. Public so that the tests
+    /// can call it on a file of their own.
+    /// </summary>
+    /// <param name="path">The full path of the module's settings.json.</param>
+    /// <returns>True when the file is to be written with defaults.</returns>
+    public static bool ModuleSettingsNeedWriting(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return true;
+            }
+
+            var text = ReadFileTextOrNothing(path);
+            return text == null || text.Trim() == "null";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -203,9 +288,11 @@ public sealed class ProfileFunctionData : BaseFunctionData
     /// not an object, a member name is there twice and the JSON reader
     /// refuses it): writing the new profile would drop a list that may be
     /// in the file. The text is read as the settings library reads it (see
-    /// <see cref="ReadFileTextOrNothing"/>), so that Set accepts every file
-    /// that get and test accept: a file that holds nothing has no list, and
-    /// NUL characters after the JSON text are ignored. Public so that the
+    /// <see cref="ReadFileTextOrNothing"/>), so that Set agrees with get and
+    /// test on these two points: a file that holds nothing has no list, and
+    /// NUL characters after the JSON text are ignored. (Not on every file:
+    /// a member name that is there twice is accepted by the typed reader of
+    /// get and test and may be refused here, see above.) Public so that the
     /// tests can call it on a file of their own.
     /// </summary>
     /// <param name="path">The full path of the profile file.</param>
@@ -287,11 +374,12 @@ public sealed class ProfileFunctionData : BaseFunctionData
     /// <summary>
     /// Tells whether a file exists and holds nothing (see
     /// <see cref="ReadFileTextOrNothing"/>). A file that cannot be read
-    /// right now is not taken to hold nothing.
+    /// right now is not taken to hold nothing. Public so that the tests can
+    /// call it on a file of their own.
     /// </summary>
     /// <param name="path">The full path of the file.</param>
     /// <returns>True when the file exists, could be read and holds nothing.</returns>
-    private static bool HoldsNothing(string path)
+    public static bool FileHoldsNothing(string path)
     {
         try
         {
@@ -325,7 +413,7 @@ public sealed class ProfileFunctionData : BaseFunctionData
     /// <returns>True when the file could not be parsed because nothing is in it.</returns>
     private static bool IsParseFailureOfAFileThatHoldsNothing(Exception ex, string path)
     {
-        return ex.InnerException is JsonException && HoldsNothing(path);
+        return ex.InnerException is JsonException && FileHoldsNothing(path);
     }
 
     /// <summary>
