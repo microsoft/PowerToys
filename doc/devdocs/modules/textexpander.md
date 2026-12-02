@@ -20,10 +20,9 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
 | `src/modules/textexpander/TextExpander.Core` | Shared rules: `SnippetFile`, `SnippetTemplate`, `Variables`, `TriggerIndex`, `WordBoundaryRules`, `TextExpanderTriggerReach`, `SnippetPathResolution`, `TextExpanderStarter`, the clipboard rules `ClipboardFormats`, `ClipboardPrivacy`, `ClipboardLoan`, `ClipboardEntry` and `ClipboardHandBack`, and `InjectionPolicy`, which decides between pasting and typing. |
 | `src/modules/textexpander/TextExpander.Storage` | `TextExpanderSettingsUtils`, for guarded `settings.json` access. |
 | `src/modules/textexpander/TextExpander.Editor` | The editor, `WinUI3Apps\PowerToys.TextExpander.Editor.exe`. |
-| `src/modules/cmdpal/ext/Microsoft.CmdPal.Ext.TextExpander` | Command Palette's **Text Expander snippets** extension. See [Command Palette](#command-palette). |
 | `src/settings-ui/Settings.UI/SettingsXAML/Views/TextExpanderPage.xaml`, `src/settings-ui/Settings.UI/ViewModels/TextExpanderViewModel.cs` | The Settings page. |
 | `src/settings-ui/Settings.UI.Library/TextExpanderSettings.cs`, `TextExpanderProperties.cs` | The `settings.json` schema. |
-| `src/modules/textexpander/TextExpander.UnitTests`, `.Editor.UnitTests`, `.FuzzTests`, `.UITests` | [Tests](#tests). |
+| `src/modules/textexpander/TextExpander.UnitTests`, `.Editor.UnitTests`, `.FuzzTests` | [Tests](#tests). |
 
 - The engine references only Core and `GPOWrapper`. Core references neither Settings nor WinUI.
 - The engine's own words (the prompt, its notices and the diagnostics report) come from
@@ -65,8 +64,7 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
   event goes to `InsertionGuard.Swallows` first, and only key-downs reach matching.
 - `HostInputTags.Classify` ignores the engine's tag and Keyboard Manager's suppressed keys (`0x111`).
   `0x110` bypasses the runner's hotkeys but remains input here, including Quick Accent's edits.
-  Command Palette's extension (`InputTags.CommandPalette`) never matches,
-  but ends what was typed, like a remap. Other injected input, like the touch keyboard, is typing.
+  Other injected input, like the touch keyboard, is typing.
 - With `treat_remaps_as_typing` off, keys with Keyboard Manager's bit `0x1` aren't matched. The
   engine's random tag sets that bit, so Keyboard Manager's key remaps skip it.
 - Keys count in the foreground window unless its check refused it, and never in standard password
@@ -239,7 +237,7 @@ keys out of an insertion.
   so a copy made in between isn't taken for ours. The restore checks before opening the clipboard, and
   again once it's open, before emptying it: the open may have waited for an app that was copying. A
   refusal counts as skipped, not lost.
-- It tries 3 times, 40 ms apart, in Core's `ClipboardHandBack`, which Command Palette shares. Only an
+- It tries 3 times, 40 ms apart, in Core's `ClipboardHandBack`. Only an
   attempt that emptied the clipboard takes the new sequence number. One that couldn't open it changed
   nothing, so it adopts nothing.
 
@@ -423,40 +421,6 @@ Accessibility contracts, checked by `TextExpanderPageMarkup` and `TextExpanderRo
 - Every visible string has an English resource. UI tests find controls by AutomationId; keep those
   stable.
 
-## Command Palette
-
-Command Palette's built-in **Text Expander snippets** extension lists the snippets, searches them by
-trigger and text, and pastes the one picked into the app Command Palette was opened over. It runs in
-Command Palette's process; its
-[README](../../../src/modules/cmdpal/ext/Microsoft.CmdPal.Ext.TextExpander/README.md) has the details.
-
-- It follows the engine's policy and enable setting, and says "Text Expander is off" rather than
-  pasting while either turns it off.
-- Paste checks that the original window returns to the foreground after its Command Palette session
-  closes. If the target cannot be confirmed, the action offers Copy.
-- Copy keeps the previous clipboard for an empty expansion and tries to restore it if publication fails
-  after clearing. If the previous contents cannot be saved safely, Copy reports a failure.
-- It finds and reads the snippets file with Core's `SnippetPathResolution` and `SnippetFile`, and
-  never writes it. It expands with `Variables.ExpandWithPromptRequests`, so new variables work there
-  without changes.
-- Questions are boxes in Command Palette's search bar. A snippet that takes part of the copy, such as
-  `{{clipboard:email}}`, then opens a pick page. The copy is read once, and each choice Core asks for
-  through its `choose` callback gets a page, in Core's order. Core's `ExpandedSnippet.Gaps` say which
-  spots were left empty, and a toast says so.
-- A copy picked from clipboard history (`{{clipboard:pick}}` and the like) needs the engine's window,
-  so those snippets are listed but not inserted.
-- It pastes or types as Settings' **Insertion method** says, by the engine's rule (Core's
-  `InjectionPolicy`), so Automatic types short snippets and one line in Windows Terminal, unless it has
-  text from a copy or a control character. It pastes
-  with Core's `ClipboardFormats`, `ClipboardPrivacy`, `ClipboardLoan` and `ClipboardEntry`, hands the
-  clipboard back with the engine's loop, Core's `ClipboardHandBack`, and types when the clipboard can't
-  be put back exactly.
-- Its key events carry `InputTags.CommandPalette`: Keyboard Manager's bit, so remaps leave its Ctrl+V
-  alone, in a value the engine's hook never matches. It sends a key that does nothing before letting go of a
-  held Alt or Windows key, and refuses targets above medium integrity, as the engine does.
-- Command Palette compiles Core ahead of time, so Core imports `Common.Dotnet.AotCompatibility.props`.
-  Keep reflection-based JSON and other code the trimming analyzers flag out of it.
-
 ## Threading
 
 - Main thread (STA): the message window, the clipboard owner and all hook callbacks.
@@ -530,23 +494,3 @@ Privacy:
 - `BugReportTool.UnitTests` (`TextExpanderPrivacyTests`): no snippets in bug reports.
 - `TextExpander.FuzzTests`: OneFuzz targets `FuzzSnippetFile`, `FuzzExpandSnippet` and
   `FuzzClipboardParts`.
-- `Microsoft.CmdPal.Ext.TextExpander.UnitTests` (in `src/modules/cmdpal/Tests`): the Command Palette
-  extension, with an in-memory clipboard, desktop and clock.
-- `TextExpander.UITests`: Settings, editor and expansion, end to end, plus Windows Terminal where it's
-  installed. Each test seeds the files, runs PowerToys with only Text Expander on, then restores the
-  files. It also turns Run at startup off: while it's on, the runner deletes and re-creates its scheduled
-  task each time it starts, and the pipeline's launcher fails when it polls its own task during that churn.
-  The notice tests (`TestCategory=TextExpander.Notice`) run the notice window in the test
-  process, from the engine's sources, with an English `EngineText`.
-
-UI tests must run without administrator rights, because the engine refuses elevated targets and
-Settings run as administrator turns off Manage snippets. CI doesn't run this suite without
-administrator rights yet, so when the test process is elevated, every test is skipped with that
-reason before PowerToys starts, and the run exits 0 rather than failing because no test ran. Running
-it non-elevated in CI is a follow-up for when the shared UI tests are stable: add
-`TextExpander.UITests` to `$authenticatedSettingsIpcModules` and `$nonElevatedSuites` in
-`.pipelines/v2/templates/job-test-project.yml`, and to their lists in
-`.pipelines/tests/runUiTestAsUser.Tests.ps1` and `.pipelines/tests/uiTestSigningSelection.Tests.ps1`.
-The pipeline then signs the runner and Settings and runs the suite through
-`.pipelines/runUiTestAsUser.ps1`. The tests replace your Text Expander files, so use a VM, and run
-them without administrator rights: `TextExpander.UITests.exe --filter "TestCategory=TextExpander"`.

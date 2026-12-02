@@ -20,8 +20,7 @@ internal enum InjectionBackend
 }
 
 /// <summary>
-/// Decides how a given replacement should be injected; free of Win32 so the rule can be tested. Text Expander and
-/// Command Palette's extension share it, so Settings' Insertion method means the same in both.
+/// Decides how a given replacement should be injected; free of Win32 so the rule can be tested.
 /// </summary>
 internal static class InjectionPolicy
 {

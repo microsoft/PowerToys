@@ -166,7 +166,7 @@ public sealed class ClipboardPolicyTests
     [TestMethod]
     public void TheSharedHandBackTriesAsOftenAsItsCallerSaysAndPausesOnlyBetweenTries()
     {
-        // Text Expander and Command Palette's extension share Core's loop, each with its own tries and pause.
+        // Core's clipboard hand-back loop tries as often as its caller says and pauses only between tries.
         int calls = 0;
         ClipboardRestore NeverOpens(Func<uint, bool> stillOurs)
         {
