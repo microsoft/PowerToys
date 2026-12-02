@@ -227,8 +227,8 @@ namespace RemappingLogicTests
         }
 
         // Work's file was corrected and Work became the live profile since: its earlier failures are
-        // over. If it fails again soon after (the user broke the file again and a request to go
-        // back to Work fails), the pause is the short one.
+        // over. If it fails again soon after (the file was broken again), the pause is the short
+        // one. Only the pause is looked at here; the headings of the key-downs do not matter.
         TEST_METHOD (ProfileThatBecameLiveSince_PausesForTheShortDelay)
         {
             AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);

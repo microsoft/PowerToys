@@ -157,6 +157,34 @@ void KeyboardManager::OnRawKeyEvent(const RawInputKeyboardTracker::KeyEvent& key
         return;
     }
 
+    std::wstring current;
+    std::wstring requested;
+    std::wstring failedReload;
+    uint64_t failedReloadAt = 0;
+    {
+        std::lock_guard<std::mutex> lock(activeProfileMutex);
+        current = activeProfileName;
+        requested = requestedProfile;
+        failedReload.swap(failedReloadProfile);
+        failedReloadAt = failedReloadTick;
+    }
+
+    // Tell the policy which profile is live, before any failure: a profile that became live since it
+    // failed has loaded, which ends its pause, while a failure reported below is newer than that.
+    // This comes before the returns below, so that a key-down from a keyboard without a profile (the
+    // one the cycle hotkey is pressed on, say) shows the policy the live profile too.
+    autoSwitchPolicy.OnProfileApplied(current);
+
+    // A switch this thread requested was saved, but the reload that was to load the profile failed
+    // afterwards on the settings thread (the profile's file is there but cannot be parsed). Treat it
+    // like a switch that could not be saved. Otherwise the engine would be heading to the previous
+    // profile again and every second key-down on this keyboard would request the same switch, each
+    // time loading the file twice and logging the same errors.
+    if (!failedReload.empty())
+    {
+        autoSwitchPolicy.OnSwitchFailed(failedReload, failedReloadAt);
+    }
+
     // A physical keystroke whose keyboard can't be identified (observed on Surface Type Cover right
     // after idle, when its KIP device node re-enumerates). Engine logs go into bug reports, so no key
     // code and no device path is logged anywhere in this function: only how often this happened.
@@ -183,31 +211,6 @@ void KeyboardManager::OnRawKeyEvent(const RawInputKeyboardTracker::KeyEvent& key
         target = it->second;
     }
 
-    std::wstring current;
-    std::wstring requested;
-    std::wstring failedReload;
-    uint64_t failedReloadAt = 0;
-    {
-        std::lock_guard<std::mutex> lock(activeProfileMutex);
-        current = activeProfileName;
-        requested = requestedProfile;
-        failedReload.swap(failedReloadProfile);
-        failedReloadAt = failedReloadTick;
-    }
-
-    // Tell the policy which profile is live, before any failure: a profile that became live since it
-    // failed has loaded, which ends its pause, while a failure reported below is newer than that.
-    autoSwitchPolicy.OnProfileApplied(current);
-
-    // A switch this thread requested was saved, but the reload that was to load the profile failed
-    // afterwards on the settings thread (the profile's file is there but cannot be parsed). Treat it
-    // like a switch that could not be saved. Otherwise the engine would be heading to the previous
-    // profile again and every second key-down on this keyboard would request the same switch, each
-    // time loading the file twice and logging the same errors.
-    if (!failedReload.empty())
-    {
-        autoSwitchPolicy.OnSwitchFailed(failedReload, failedReloadAt);
-    }
 
     // Where the engine is heading: the requested/staged profile while a switch is in flight, else the
     // live one. The policy requests nothing for a keyboard of that profile (which also dedupes

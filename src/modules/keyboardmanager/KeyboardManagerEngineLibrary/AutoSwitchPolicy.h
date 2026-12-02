@@ -99,10 +99,12 @@ public:
         m_retryNotBeforeMs = failedAtMs + delayMs;
     }
 
-    // `profile` is the live profile; the engine says so at every key-down, before it reports a
-    // failure. When the live profile has changed to the one that failed last, that profile has
-    // loaded since its failure (by the cycle hotkey or the editor, say), so its pause and the memory
-    // of the failure are over. While the live profile stays the same nothing is forgotten: the live
+    // `profile` is the live profile; the engine says so at each key-down it looks at while
+    // auto-switch is on (not a modifier, not injected), before it reports a failure. A profile that
+    // was live only between two such key-downs is not seen. When the live profile has changed to the
+    // one that failed last, that profile has loaded since its failure (by the cycle hotkey or the
+    // editor, say), so its pause and the memory of the failure are over. While the live profile
+    // stays the same nothing is forgotten: the live
     // profile can fail too (a request to go back to it while a switch away is staged), and that is
     // paused, and paused longer when it fails again, like any other failure.
     void OnProfileApplied(const std::wstring& profile)
