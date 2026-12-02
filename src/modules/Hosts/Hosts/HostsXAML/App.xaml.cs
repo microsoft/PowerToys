@@ -64,6 +64,11 @@ namespace Hosts
             {
                 SettingsDeepLink.OpenSettings();
             });
+            var dispatcher = DispatcherQueue.GetForCurrentThread();
+            services.AddSingleton<QuitFunction>(() =>
+            {
+                dispatcher.TryEnqueue(Application.Current.Exit);
+            });
 
             services.AddSingleton<MainViewModel, MainViewModel>();
             services.AddSingleton<HostsMainPage, HostsMainPage>();
