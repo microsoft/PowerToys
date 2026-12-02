@@ -374,9 +374,11 @@ namespace BugReportToolUnitTests
             OtherModuleFileWithAttributes_IsCleaned(FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_READONLY);
         }
 
-        // A file of another module that cannot be read as JSON cannot be searched for private data: it is taken
-        // out of the report, and the report is still made.
-        TEST_METHOD (FileOfAnotherModuleThatIsNotJson_IsTakenOut)
+        // A file of another module that cannot be read as JSON cannot be searched for private data: its content
+        // is taken out of the report and a note is left in its place, as for a Keyboard Manager file (the
+        // broken file is often the reason for the report, so the report says that it was there). The report is
+        // still made.
+        TEST_METHOD (FileOfAnotherModuleThatIsNotJson_IsReplacedByANote)
         {
             const fs::path report = CopyForReport(MakeSettingsFolderWithUpdaterCopy());
             const fs::path broken = report / L"AdvancedPaste" / L"settings.json";
@@ -384,7 +386,9 @@ namespace BugReportToolUnitTests
 
             Assert::IsTrue(HideUserPrivateInfo(report));
 
-            Assert::IsFalse(fs::exists(broken));
+            const std::string note = ReadFile(broken);
+            Assert::IsTrue(Contains(note, "bugReportToolNote"), L"no note was left in the place of the file");
+            Assert::IsFalse(Contains(note, "private-prompt-fixture"));
             const std::string backupCopy = ReadFile(report / L"ConfigBackup" / L"AdvancedPaste" / L"settings.json");
             Assert::IsFalse(Contains(backupCopy, "private-prompt-fixture"), L"the other copy is cleaned as before");
             Assert::IsTrue(Contains(backupCopy, "<private_data>"));

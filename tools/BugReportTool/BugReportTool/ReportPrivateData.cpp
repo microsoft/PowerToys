@@ -471,18 +471,19 @@ void DeleteReportCopyOrSayWhere(const path& reportDir)
     }
 }
 
-// A Keyboard Manager json file (a profile, or the new editor's settings) whose private data could not be hidden
-// must not stay in the report as it is: either it could not be parsed, so it cannot be searched for private
-// data, or the result could not be written back. Leave a short note in its place, worded for both cases: that
-// the file could not be processed is useful for diagnosis.
+// A json file whose private data could not be hidden (a Keyboard Manager profile, the new editor's settings, or
+// a file of another module that the tool cleans) must not stay in the report as it is: either it could not be
+// parsed, so it cannot be searched for private data, or the result could not be written back. Leave a short
+// note in its place, worded for both cases: that the file was there and could not be processed is useful for
+// diagnosis, and without the note the report would look as if the module had no such file.
 // Returns false when the file could neither be replaced nor deleted, so its content is still in the report.
-bool RemoveKeyboardManagerProfileContent(const path& profilePath)
+bool ReplaceFileContentWithNote(const path& profilePath)
 {
     bool replaced = false;
     try
     {
         ofstream note{ profilePath, ios::binary | ios::trunc };
-        note << R"({"bugReportToolNote":"The private data in this Keyboard Manager file could not be hidden: the file could not be read as JSON, or it could not be rewritten. Its content was removed from the report."})";
+        note << R"({"bugReportToolNote":"The private data in this file could not be hidden: the file could not be read as JSON, or it could not be rewritten. Its content was removed from the report."})";
         note.flush();
         replaced = note.good();
     }
@@ -630,7 +631,7 @@ bool HideKeyboardManagerFiles(const path& dir, const path& folder)
             wprintf(L"Failed to hide private data in %s\n", profile.c_str());
         }
 
-        if (!hidden && !RemoveKeyboardManagerProfileContent(profile))
+        if (!hidden && !ReplaceFileContentWithNote(profile))
         {
             allHidden = false;
         }
@@ -677,8 +678,8 @@ bool HideKeyboardManagerPrivateInfo(const path& dir)
 
 // Hides the private data in one file of another module (see escapeInfo), with the same policy as for a Keyboard
 // Manager file: a file whose private data could not be hidden (it cannot be parsed, or the result cannot be
-// written back) is taken out of the report, and if that fails too, the report is not created. Returns false
-// when the private data could still be in the report.
+// written back) is replaced by a note or, failing that, taken out of the report, and if that fails too, the
+// report is not created. Returns false when the private data could still be in the report.
 bool HideOtherModuleFile(const path& dir, const wstring& relativePath, const vector<wstring>& escapePaths)
 {
     path filePath = dir;
@@ -709,7 +710,14 @@ bool HideOtherModuleFile(const path& dir, const wstring& relativePath, const vec
         return true;
     }
 
-    wprintf(L"Removing %s from the report\n", filePath.c_str());
+    // A note in its place (see ReplaceFileContentWithNote), or the file is deleted
+    wprintf(L"Removing the content of %s from the report\n", filePath.c_str());
+    if (ReplaceFileContentWithNote(filePath))
+    {
+        return true;
+    }
+
+    // Whatever is at this path instead of a file that can be replaced or deleted
     return DeleteFolder(filePath.wstring());
 }
 
