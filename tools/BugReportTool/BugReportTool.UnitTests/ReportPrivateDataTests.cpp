@@ -44,7 +44,7 @@ namespace BugReportToolUnitTests
             "      \"Shortcut\": {\r\n"
             "        \"OriginalKeys\": \"113\",\r\n"
             "        \"TargetKeys\": \"\",\r\n"
-            "        \"TargetApp\": \"private-editor-app-fixture\",\r\n"
+            "        \"TargetApp\": \"editor-app-fixture.exe\",\r\n"
             "        \"OperationType\": 1,\r\n"
             "        \"ExactMatch\": false,\r\n"
             "        \"TargetText\": \"private-editor-text-fixture\",\r\n"
@@ -140,8 +140,8 @@ namespace BugReportToolUnitTests
             Assert::IsTrue(Contains(profile, R"("originalKeys":"112")"), L"the source key stays, for diagnosis");
         }
 
-        // The cleaned form of EditorSettingsJson: no text, program, arguments, folder, URI or app name, and what
-        // serves diagnosis is still there
+        // The cleaned form of EditorSettingsJson: no text, program, arguments, folder or URI, and what serves
+        // diagnosis is still there. The app of an app-specific shortcut is part of that, as it is in a profile.
         static void AssertEditorSettingsCleaned(const std::string& editorSettings)
         {
             Assert::IsFalse(Contains(editorSettings, "private-editor-text-fixture"), L"TargetText");
@@ -149,7 +149,6 @@ namespace BugReportToolUnitTests
             Assert::IsFalse(Contains(editorSettings, "private-editor-args-fixture"), L"ProgramArgs");
             Assert::IsFalse(Contains(editorSettings, "private-editor-folder-fixture"), L"StartInDirectory");
             Assert::IsFalse(Contains(editorSettings, "private-editor-uri-fixture"), L"UriToOpen");
-            Assert::IsFalse(Contains(editorSettings, "private-editor-app-fixture"), L"TargetApp");
             Assert::IsFalse(Contains(editorSettings, "private-editor"), L"no fixture value is left under any member");
             Assert::IsTrue(Contains(editorSettings, R"("TargetText":"<private_data>")"));
 
@@ -160,7 +159,9 @@ namespace BugReportToolUnitTests
             Assert::IsTrue(Contains(editorSettings, R"("TargetKeys":"17;86")"), L"the key codes stay");
             Assert::IsTrue(Contains(editorSettings, R"("OperationType":1)"), L"the kind of mapping stays");
             Assert::IsTrue(Contains(editorSettings, R"("ActiveProfile":"default")"));
+            Assert::IsTrue(Contains(editorSettings, R"("TargetApp":"editor-app-fixture.exe")"), L"the app of an app-specific shortcut stays, as in a profile");
             Assert::IsTrue(Contains(editorSettings, R"("TargetApp":"")"), L"an empty member stays empty: the mapping does not use it");
+            Assert::IsTrue(Contains(editorSettings, R"("TargetText":"")"), L"an empty member stays empty: the mapping does not use it");
         }
 
     public:
@@ -568,7 +569,7 @@ namespace BugReportToolUnitTests
         }
 
         // The new editor keeps every mapping a second time in editorSettings.json, under other member names than
-        // a profile has. The members that hold text, a program, its arguments, a folder, a URI or an app name
+        // a profile has. The members that hold text, a program, its arguments, a folder or a URI
         // are hidden in the folder itself, in the updater's copy and in a copy in a subfolder, under any file
         // name; ids and key codes stay.
         TEST_METHOD (EditorSettings_PrivateMembersAreHidden_IdsAndKeyCodesStay)
@@ -583,6 +584,27 @@ namespace BugReportToolUnitTests
             AssertEditorSettingsCleaned(ReadFile(report / L"ConfigBackup" / L"Keyboard Manager" / L"editorSettings.json"));
             AssertEditorSettingsCleaned(ReadFile(report / L"Keyboard Manager" / L"old copies" / L"editorSettings.json"));
             AssertEditorSettingsCleaned(ReadFile(report / L"Keyboard Manager" / L"old copies" / L"editorSettings - Copy.json"));
+        }
+
+        // An app-specific shortcut is stored twice: in the profile ("targetApp") and in the new editor's
+        // settings ("TargetApp"). The two files of one report agree: the app stays in both (it tells which
+        // shortcut the report is about), and the program the shortcut starts is hidden in both.
+        TEST_METHOD (AppOfAnAppSpecificShortcut_StaysInTheProfileAndInTheEditorSettingsAlike)
+        {
+            const fs::path report = workDir / L"report";
+            const fs::path profile = report / L"Keyboard Manager" / L"default.json";
+            const fs::path editorSettings = report / L"Keyboard Manager" / L"editorSettings.json";
+            WriteFile(profile, R"({"remapKeys":{"inProcess":[]},"remapKeysToText":{"inProcess":[]},"remapShortcuts":{"global":[],"appSpecific":[{"originalKeys":"17;65","newRemapKeys":"","targetApp":"app-fixture.exe","runProgramFilePath":"C:\\private-program-fixture.exe"}]},"remapShortcutsToText":{"global":[],"appSpecific":[]}})");
+            WriteFile(editorSettings, R"({"ShortcutSettingsDictionary":{"id-1":{"Id":"id-1","Shortcut":{"OriginalKeys":"17;65","TargetKeys":"","TargetApp":"app-fixture.exe","ProgramPath":"C:\\private-program-fixture.exe"}}}})");
+
+            Assert::IsTrue(HideUserPrivateInfo(report));
+
+            const std::string cleanedProfile = ReadFile(profile);
+            const std::string cleanedEditorSettings = ReadFile(editorSettings);
+            Assert::IsTrue(Contains(cleanedProfile, R"("targetApp":"app-fixture.exe")"));
+            Assert::IsTrue(Contains(cleanedEditorSettings, R"("TargetApp":"app-fixture.exe")"));
+            Assert::IsFalse(Contains(cleanedProfile, "private-program-fixture"));
+            Assert::IsFalse(Contains(cleanedEditorSettings, "private-program-fixture"));
         }
 
         // The key members of the new editor's settings are kept only while they hold key codes: text in their

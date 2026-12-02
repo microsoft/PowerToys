@@ -50,6 +50,14 @@ const wstring configBackupFolder = L"ConfigBackup";
 //   of the active profile and no mapping: it is kept as it is. A settings.json in a subfolder is cleaned.
 // - Any other file in the folder itself, and any file in a subfolder that is not a log (.log), is taken out: it
 //   cannot be searched for private data.
+// What this does not cover:
+// - A value is hidden by where it is and what it is called (the lists and members named below), not by what it
+//   holds. Text written by hand in another place, or under another name, stays: a key sequence list under a
+//   misspelled name or outside "remapKeys", text in the "newRemapKeys" of an ordinary remap, a member of the
+//   new editor's settings in another letter case. Keyboard Manager reads none of these.
+// - Only the folder with this name is handled: a copy of the whole folder next to it ("Keyboard Manager - Copy")
+//   is copied to the report as it is.
+// - A file in a subfolder is kept when its name ends in .log, whatever it holds.
 const wstring keyboardManagerFolder = L"Keyboard Manager";
 const vector<wstring> keyboardManagerFilesKeptAsIs = {
     L"settings.json",
@@ -60,18 +68,21 @@ const wchar_t* const privateDataPlaceholder = L"<private_data>";
 
 // The new editor's editorSettings.json keeps every mapping a second time, by id, with other member names than a
 // profile has (KeyboardManagerEditorUI: EditorSettings, ShortcutSettings, ShortcutKeyMapping; written with the
-// property names as they are in the code). These members hold text, a program, its arguments, a folder, a URI
-// or an app name: hidden wherever they occur in a Keyboard Manager json file, unless empty.
+// property names as they are in the code). These members hold text, a program, its arguments, a folder or a
+// URI: hidden wherever they occur under exactly these names in a Keyboard Manager json file, unless empty.
+// They are what keyboardManagerProfileEscapeInfo hides in a profile. "TargetApp", the app an app-specific
+// shortcut is for, is not among them: the profile keeps it too ("targetApp"), as it always did, and it is
+// needed to diagnose such a shortcut.
 const vector<wstring> keyboardManagerEditorPrivateMembers = {
     L"TargetText",
     L"ProgramPath",
     L"ProgramArgs",
     L"StartInDirectory",
     L"UriToOpen",
-    L"TargetApp",
 };
 
 // These hold key codes (decimal, ';' between them), which are kept for diagnosis. Any other content is hidden.
+// (Any run of digits and ';' counts as key codes here; its length is not checked.)
 const vector<wstring> keyboardManagerEditorKeyMembers = {
     L"OriginalKeys",
     L"TargetKeys",
@@ -84,7 +95,8 @@ constexpr int keyboardManagerMaxJsonDepth = 32;
 // The key sequences of a profile ("remapKeys"."inProcessSequence", one key sends several keys one after another):
 // a sequence of letter keys can spell out text. The list is written by hand, and Keyboard Manager keeps it through
 // every save as it found it, entries it cannot use included. So it is cleaned by what may stay, not by what must
-// go: see HideKeyboardManagerKeySequences.
+// go: see HideKeyboardManagerKeySequences. The list is found under its name, in any letter case, inside
+// "remapKeys" (in any letter case) at the root of the file, and nowhere else.
 const wchar_t* const keyboardManagerRemapKeysMember = L"remapKeys";
 const wchar_t* const keyboardManagerKeySequencesMember = L"inProcessSequence";
 const wchar_t* const keyboardManagerSequenceSourceMember = L"originalKeys";
@@ -311,7 +323,8 @@ bool IsPlainKeyCode(const IJsonValue& value)
 }
 
 // The members of object whose name is name in any letter case. Keyboard Manager reads the exact name only, but
-// the file keeps a member under another spelling of it, with whatever was written there.
+// the file keeps a member whose name differs from it in letter case only, with whatever was written there.
+// (A name that differs in more than letter case is not found.)
 vector<winrt::hstring> MemberNamesIgnoringCase(const JsonObject& object, const wchar_t* const name)
 {
     vector<winrt::hstring> names;
