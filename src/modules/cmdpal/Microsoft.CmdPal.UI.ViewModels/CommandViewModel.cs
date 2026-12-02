@@ -9,9 +9,19 @@ namespace Microsoft.CmdPal.UI.ViewModels;
 
 public partial class CommandViewModel : ExtensionObjectViewModel
 {
+    private ExtensionPropertySubscription _modelSubscription;
+
     public ExtensionObject<ICommand> Model { get; private set; } = new(null);
 
-    public bool IsSet => Model.Unsafe is not null;
+    public virtual bool IsSet => Model.Unsafe is not null;
+
+    protected bool IsCleanedUp => _modelSubscription.IsClosed;
+
+    public bool IsPage { get; private set; }
+
+    public bool IsListPage { get; private set; }
+
+    public bool IsInvokableCommand { get; private set; }
 
     protected bool IsInitialized { get; private set; }
 
@@ -25,11 +35,11 @@ public partial class CommandViewModel : ExtensionObjectViewModel
     // [ObservableProperty]s, because PropChanged comes in off the UI thread,
     // and ObservableProperty is not smart enough to raise the PropertyChanged
     // on the UI thread.
-    public string Id { get; private set; } = string.Empty;
+    public string Id { get; protected set; } = string.Empty;
 
-    public string Name { get; private set; } = string.Empty;
+    public string Name { get; protected set; } = string.Empty;
 
-    public IconInfoViewModel Icon { get; private set; }
+    public IconInfoViewModel Icon { get; protected set; }
 
     // UNDER NO CIRCUMSTANCES MAY SOMEONE WRITE TO THIS DICTIONARY.
     // This is our copy of the data from the extension.
@@ -47,9 +57,9 @@ public partial class CommandViewModel : ExtensionObjectViewModel
         Icon = new(null);
     }
 
-    public void FastInitializeProperties()
+    public virtual void FastInitializeProperties()
     {
-        if (IsFastInitialized)
+        if (IsFastInitialized || IsCleanedUp)
         {
             return;
         }
@@ -62,12 +72,15 @@ public partial class CommandViewModel : ExtensionObjectViewModel
 
         Id = model.Id ?? string.Empty;
         Name = model.Name ?? string.Empty;
+        IsListPage = model is IListPage;
+        IsPage = IsListPage || model is IPage;
+        IsInvokableCommand = model is IInvokableCommand;
         IsFastInitialized = true;
     }
 
     public override void InitializeProperties()
     {
-        if (IsInitialized)
+        if (IsInitialized || IsCleanedUp)
         {
             return;
         }
@@ -96,11 +109,19 @@ public partial class CommandViewModel : ExtensionObjectViewModel
             UpdatePropertiesFromExtension(command2);
         }
 
-        model.PropChanged += Model_PropChanged;
+        if (_modelSubscription.TrySubscribe(model, Model_PropChanged))
+        {
+            IsInitialized = true;
+        }
     }
 
     private void Model_PropChanged(object sender, IPropChangedEventArgs args)
     {
+        if (IsCleanedUp)
+        {
+            return;
+        }
+
         try
         {
             FetchProperty(args.PropertyName);
@@ -140,12 +161,13 @@ public partial class CommandViewModel : ExtensionObjectViewModel
 
     protected override void UnsafeCleanup()
     {
+        var wasSubscribed = _modelSubscription.Close();
         base.UnsafeCleanup();
 
         Icon = new(null); // necessary?
 
         var model = Model.Unsafe;
-        if (model is not null)
+        if (wasSubscribed && model is not null)
         {
             model.PropChanged -= Model_PropChanged;
         }

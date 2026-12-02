@@ -355,45 +355,33 @@ function Test-CoreFiles {
         # Preview handlers
         'PowerToys.GcodePreviewHandler.dll',
         'PowerToys.GcodePreviewHandler.exe',
-        'PowerToys.GcodePreviewHandlerCpp.dll',
         'PowerToys.GcodeThumbnailProvider.dll',
         'PowerToys.GcodeThumbnailProvider.exe',
-        'PowerToys.GcodeThumbnailProviderCpp.dll',
         'PowerToys.BgcodePreviewHandler.dll',
         'PowerToys.BgcodePreviewHandler.exe',
-        'PowerToys.BgcodePreviewHandlerCpp.dll',
         'PowerToys.BgcodeThumbnailProvider.dll',
         'PowerToys.BgcodeThumbnailProvider.exe',
-        'PowerToys.BgcodeThumbnailProviderCpp.dll',
         'PowerToys.MarkdownPreviewHandler.dll',
         'PowerToys.MarkdownPreviewHandler.exe',
-        'PowerToys.MarkdownPreviewHandlerCpp.dll',
         'PowerToys.MonacoPreviewHandler.dll',
         'PowerToys.MonacoPreviewHandler.exe',
-        'PowerToys.MonacoPreviewHandlerCpp.dll',
         'PowerToys.PdfPreviewHandler.dll',
         'PowerToys.PdfPreviewHandler.exe',
-        'PowerToys.PdfPreviewHandlerCpp.dll',
         'PowerToys.PdfThumbnailProvider.dll',
         'PowerToys.PdfThumbnailProvider.exe',
-        'PowerToys.PdfThumbnailProviderCpp.dll',
         'PowerToys.powerpreview.dll',
+        'PowerToys.FileExplorerDLLExporter.dll',
         'PowerToys.PreviewHandlerCommon.dll',
         'PowerToys.QoiPreviewHandler.dll',
         'PowerToys.QoiPreviewHandler.exe',
-        'PowerToys.QoiPreviewHandlerCpp.dll',
         'PowerToys.QoiThumbnailProvider.dll',
         'PowerToys.QoiThumbnailProvider.exe',
-        'PowerToys.QoiThumbnailProviderCpp.dll',
         'PowerToys.StlThumbnailProvider.dll',
         'PowerToys.StlThumbnailProvider.exe',
-        'PowerToys.StlThumbnailProviderCpp.dll',
         'PowerToys.SvgPreviewHandler.dll',
         'PowerToys.SvgPreviewHandler.exe',
-        'PowerToys.SvgPreviewHandlerCpp.dll',
         'PowerToys.SvgThumbnailProvider.dll',
         'PowerToys.SvgThumbnailProvider.exe',
-        'PowerToys.SvgThumbnailProviderCpp.dll',
         
         # Image Resizer
         'PowerToys.ImageResizer.exe',
@@ -415,6 +403,7 @@ function Test-CoreFiles {
         
         # Mouse utilities
         'PowerToys.FindMyMouse.dll',
+        'PowerToys.MouseButtonLock.dll',
         'PowerToys.MouseHighlighter.dll',
         'PowerToys.MouseJump.dll',
         'PowerToys.MouseJump.Common.dll',
@@ -437,10 +426,10 @@ function Test-CoreFiles {
         'PowerToys.WorkspacesSnapshotTool.exe',
         'PowerToys.WorkspacesLauncher.exe',
         'PowerToys.WorkspacesWindowArranger.exe',
-        'PowerToys.WorkspacesEditor.exe',
-        'PowerToys.WorkspacesEditor.dll',
-        'PowerToys.WorkspacesLauncherUI.exe',
-        'PowerToys.WorkspacesLauncherUI.dll',
+        'WinUI3Apps\PowerToys.WorkspacesEditor.exe',
+        'WinUI3Apps\PowerToys.WorkspacesEditor.dll',
+        'WinUI3Apps\PowerToys.WorkspacesLauncherUI.exe',
+        'WinUI3Apps\PowerToys.WorkspacesLauncherUI.dll',
         'PowerToys.WorkspacesModuleInterface.dll',
         'PowerToys.WorkspacesCsharpLibrary.dll',
         
@@ -454,8 +443,7 @@ function Test-CoreFiles {
         'PowerToys.ZoomItSettingsInterop.dll',
         
         # Command Palette
-        'PowerToys.CmdPalModuleInterface.dll',
-        'CmdPalKeyboardService.dll'
+        'PowerToys.CmdPalModuleInterface.dll'
     )
     
     # WinUI3Apps signed files (in WinUI3Apps subdirectory)

@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.CmdPal.Common;
 using Microsoft.CmdPal.Common.Helpers;
 using Microsoft.CmdPal.Common.Text;
+using Microsoft.CmdPal.UI.ViewModels.Commands;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
 using Microsoft.CmdPal.UI.ViewModels.Models;
 using Microsoft.CommandPalette.Extensions;
@@ -21,11 +22,10 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
 
     private readonly IContextMenuFactory? _contextMenuFactory;
 
-    private readonly Lock _moreCommandsLock = new();
-    private readonly List<IContextItemViewModel> _moreCommands = [];
-    private volatile CommandContextItemViewModel? _secondaryMoreCommand;
-    private volatile IContextItemViewModel[] _moreCommandsSnapshot = [];
-    private volatile IContextItemViewModel[] _allCommandsSnapshot = [];
+    private readonly Lock _contextItemsLock = new();
+    private readonly List<IContextItemViewModel> _contextItems = [];
+    private volatile int _contextItemsVersion;
+    private volatile CommandContextSnapshot _snapshot = CommandContextSnapshot.Empty;
 
     private ExtensionObject<IExtendedAttributesProvider>? ExtendedAttributesProvider { get; set; }
 
@@ -37,7 +37,12 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
     private FuzzyTargetCache _titleCache;
     private FuzzyTargetCache _subtitleCache;
 
+    private ExtensionPropertySubscription _modelSubscription;
+
     internal InitializedState Initialized { get; private set; } = InitializedState.Uninitialized;
+
+    // Use this atomic gate for lifetime checks; InitializedState.CleanedUp is recorded after teardown.
+    protected bool IsCleanedUp => _modelSubscription.IsClosed;
 
     protected bool IsFastInitialized => IsInErrorState || Initialized.HasFlag(InitializedState.FastInitialized);
 
@@ -80,36 +85,41 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
     /// <remarks>
     /// Read-only on purpose. Assigning it directly would silently drop the  previous view-model without unsubscribing it,
     /// which strands it and its extension command across the process boundary for good.
-    /// Mutate it through <see cref="ReplaceCommand"/> when this item owns the command,
+    /// Mutate it through <see cref="ReplaceOwnedCommand"/> when this item owns the command,
     /// or <see cref="BorrowCommand"/> when it is holding one owned elsewhere.
     /// </remarks>
     public CommandViewModel Command => _commandState.Command;
 
-    // Reuse a cached read-only snapshot so repeated reads don't allocate.
-    public IReadOnlyList<IContextItemViewModel> MoreCommands => _moreCommandsSnapshot;
+    protected Lock ContextItemsLock => _contextItemsLock;
 
-    IReadOnlyList<IContextItemViewModel> IContextMenuContext.MoreCommands => _moreCommandsSnapshot;
+    protected List<IContextItemViewModel> UnsafeContextItems => _contextItems;
 
-    protected Lock MoreCommandsLock => _moreCommandsLock;
+    /// <summary>
+    /// Identifies child-entry rebuilds for SDK adapters. Synthetic-primary and visibility
+    /// changes leave this value unchanged.
+    /// </summary>
+    internal int ContextItemsVersion => _contextItemsVersion;
 
-    protected List<IContextItemViewModel> UnsafeMoreCommands => _moreCommands;
+    /// <summary>
+    /// Gets whether this command has child actions and opens a submenu, even while their names are empty.
+    /// A synthetic entry for the command itself does not make it a submenu.
+    /// </summary>
+    public bool HasSubmenu => _snapshot.HasSubmenu;
 
-    public bool HasMoreCommands => _secondaryMoreCommand is not null;
+    public bool HasOverflowCommands => _snapshot.HasOverflowCommands;
 
-    public string SecondaryCommandName => _secondaryMoreCommand?.Name ?? string.Empty;
+    public string SecondaryCommandName => _snapshot.SecondaryCommand?.Name ?? string.Empty;
 
     public CommandItemViewModel? PrimaryCommand => this;
 
-    public CommandItemViewModel? SecondaryCommand => _secondaryMoreCommand;
+    // Nested menus do not inherit the root primary action's Enter hint.
+    internal CommandContextItemViewModel? PrimaryMenuItem => IsContextMenuItem ? null : _defaultCommandContextItemViewModel;
 
+    public CommandItemViewModel? SecondaryCommand => _snapshot.SecondaryCommand;
+
+    // Fast initialization publishes the synthetic primary entry before SDK child actions are loaded.
     public bool CanOpenContextMenu =>
-
-        // BEAR LOADING: A visible synthetic primary command makes the item
-        // context-openable immediately, even if out-of-proc MoreCommands are still
-        // hydrating. Without this fast path, the first open request can race slow
-        // menu initialization and get dropped.
-        _defaultCommandContextItemViewModel?.ShouldBeVisible == true ||
-        _moreCommandsSnapshot.Any(item => item is CommandItemViewModel command && command.ShouldBeVisible);
+        _snapshot.AllCommands.Any(item => item is CommandItemViewModel command && command.ShouldBeVisible);
 
     public bool ShouldBeVisible => !string.IsNullOrEmpty(Name);
 
@@ -121,7 +131,7 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
 
     public DataPackageView? DataPackage { get; private set; }
 
-    public IReadOnlyList<IContextItemViewModel> AllCommands => _allCommandsSnapshot;
+    public IReadOnlyList<IContextItemViewModel> AllCommands => _snapshot.AllCommands;
 
     private static readonly IconInfoViewModel _errorIcon;
 
@@ -135,16 +145,26 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
         ExtensionObject<ICommandItem> item,
         WeakReference<IPageContext> errorContext,
         IContextMenuFactory? contextMenuFactory)
+        : this(item, errorContext, contextMenuFactory, null)
+    {
+    }
+
+    internal CommandItemViewModel(
+        ExtensionObject<ICommandItem> item,
+        WeakReference<IPageContext> errorContext,
+        IContextMenuFactory? contextMenuFactory,
+        FallbackQueryContext? fallbackContext)
         : base(errorContext)
     {
         _commandItemModel = item;
         _contextMenuFactory = contextMenuFactory;
-        _commandState = new(new CommandViewModel(null, errorContext), Owned: true);
+        InheritFallbackContext(fallbackContext);
+        _commandState = new(ShareFallbackContext(new CommandViewModel(null, errorContext)), Owned: true);
     }
 
     public void FastInitializeProperties()
     {
-        if (IsFastInitialized)
+        if (IsFastInitialized || IsCleanedUp)
         {
             return;
         }
@@ -155,15 +175,16 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
             return;
         }
 
-        var command = model.Command;
-        ReplaceCommand(command);
-        Command.FastInitializeProperties();
+        if (!UnsafeFetchCommand(model))
+        {
+            return;
+        }
 
         _itemTitle = model.Title;
         Subtitle = model.Subtitle;
         _titleCache.Invalidate();
         _subtitleCache.Invalidate();
-        TryCreateDefaultCommandContextItem(command);
+        TryCreateDefaultCommandContextItem();
 
         Initialized |= InitializedState.FastInitialized;
     }
@@ -171,7 +192,7 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
     //// Called from ListViewModel on background thread started in ListPage.xaml.cs
     public override void InitializeProperties()
     {
-        if (IsInitialized)
+        if (IsInitialized || IsCleanedUp)
         {
             return;
         }
@@ -182,12 +203,12 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
         }
 
         var model = _commandItemModel.Unsafe;
-        if (model is null)
+        if (model is null || IsCleanedUp)
         {
             return;
         }
 
-        Command.InitializeProperties();
+        InitializeOwnedCommandProperties();
 
         var icon = model.Icon;
         if (icon is not null)
@@ -196,9 +217,15 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
             _icon.InitializeProperties();
         }
 
+        // The primary context item can exist before the icons load
+        UpdateDefaultContextItemIcon();
+
         // TODO: Do these need to go into FastInit?
-        model.PropChanged += Model_PropChanged;
-        Command.PropertyChanged += Command_PropertyChanged;
+        SubscribeToChanges(model);
+        if (IsCleanedUp)
+        {
+            return;
+        }
 
         UpdateProperty(nameof(Name));
         UpdateProperty(nameof(Title));
@@ -206,7 +233,7 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
         UpdateProperty(nameof(Icon));
 
         // Load-bearing: if you don't raise a IsInitialized here, then
-        // TopLevelViewModel will never know what the command's ID is, so it
+        // host adapters will never know what the command's ID is, so they
         // will never be able to load Hotkeys & aliases
         UpdateProperty(nameof(IsInitialized));
 
@@ -221,7 +248,7 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
 
     public virtual void SlowInitializeProperties()
     {
-        if (IsSelectedInitialized)
+        if (IsSelectedInitialized || IsCleanedUp)
         {
             return;
         }
@@ -232,25 +259,22 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
         }
 
         var model = _commandItemModel.Unsafe;
-        if (model is null)
+        if (model is null || IsCleanedUp)
         {
             return;
         }
 
-        BuildAndInitMoreCommands();
+        BuildAndInitContextMenu();
 
-        TryCreateDefaultCommandContextItem(model.Command);
+        TryCreateDefaultCommandContextItem();
 
-        lock (_moreCommandsLock)
+        lock (_contextItemsLock)
         {
-            RefreshMoreCommandStateUnsafe();
+            RefreshContextMenuSnapshotUnsafe();
         }
 
         Initialized |= InitializedState.SelectionInitialized;
-        UpdateProperty(nameof(MoreCommands));
-        UpdateProperty(nameof(AllCommands));
-        UpdateProperty(nameof(SecondaryCommand), nameof(SecondaryCommandName), nameof(HasMoreCommands));
-        UpdateProperty(nameof(CanOpenContextMenu));
+        NotifyContextMenuChanged();
         UpdateProperty(nameof(IsSelectedInitialized));
     }
 
@@ -264,10 +288,10 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
         catch (Exception ex)
         {
             CoreLogger.LogError("error fast initializing CommandItemViewModel", ex);
-            ReplaceCommand(null);
+            ReplaceOwnedCommand(null);
             _itemTitle = "Error";
             Subtitle = "Item failed to load";
-            ClearMoreCommands();
+            ClearContextMenu();
             _icon = _errorIcon;
             _titleCache.Invalidate();
             _subtitleCache.Invalidate();
@@ -303,10 +327,10 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
         catch (Exception ex)
         {
             CoreLogger.LogError("error initializing CommandItemViewModel", ex);
-            ReplaceCommand(null);
+            ReplaceOwnedCommand(null);
             _itemTitle = "Error";
             Subtitle = "Item failed to load";
-            ClearMoreCommands();
+            ClearContextMenu();
             _icon = _errorIcon;
             _titleCache.Invalidate();
             _subtitleCache.Invalidate();
@@ -316,8 +340,37 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
         return false;
     }
 
+    private void SubscribeToChanges(ICommandItem model)
+    {
+        if (_modelSubscription.TrySubscribe(model, Model_PropChanged))
+        {
+            SubscribeToCommand(Command);
+        }
+    }
+
+    private void SubscribeToCommand(CommandViewModel command)
+    {
+        if (IsCleanedUp)
+        {
+            return;
+        }
+
+        // A host adapter can report the same borrowed command more than once.
+        command.PropertyChanged -= Command_PropertyChanged;
+        command.PropertyChanged += Command_PropertyChanged;
+        if (IsCleanedUp || !ReferenceEquals(command, Command))
+        {
+            command.PropertyChanged -= Command_PropertyChanged;
+        }
+    }
+
     private void Model_PropChanged(object sender, IPropChangedEventArgs args)
     {
+        if (IsCleanedUp)
+        {
+            return;
+        }
+
         try
         {
             FetchProperty(args.PropertyName);
@@ -339,14 +392,14 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
         switch (propertyName)
         {
             case nameof(Command):
-                var command = model.Command;
+                var currentIcon = Icon;
+                if (!UnsafeFetchCommand(model))
+                {
+                    return;
+                }
 
-                // ReplaceCommand detaches this item's handler from the command it
-                // displaces, so there is no manual unsubscribe to remember here.
-                ReplaceCommand(command);
-
-                Command.InitializeProperties();
-                Command.PropertyChanged += Command_PropertyChanged;
+                InitializeOwnedCommandProperties();
+                SubscribeToCommand(Command);
 
                 // Extensions based on Command Palette SDK < 0.3 CommandItem class won't notify when Title changes because Command
                 // or Command.Name change. This is a workaround to ensure that the Title is always up-to-date for extensions with old SDK.
@@ -360,12 +413,18 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
                 }
                 else
                 {
-                    TryCreateDefaultCommandContextItem(command);
+                    TryCreateDefaultCommandContextItem();
                 }
 
                 UpdateProperty(nameof(Name));
                 UpdateProperty(nameof(Title));
-                UpdateProperty(nameof(Icon));
+
+                // A needless notification restarts icon loading
+                if (!ReferenceEquals(currentIcon, Icon))
+                {
+                    UpdateProperty(nameof(Icon));
+                }
+
                 UpdateProperty(nameof(HasText));
                 UpdateProperty(nameof(CanOpenContextMenu));
                 break;
@@ -398,10 +457,9 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
                 break;
 
             case nameof(model.MoreCommands):
-                BuildAndInitMoreCommands();
-                UpdateProperty(nameof(SecondaryCommand), nameof(SecondaryCommandName), nameof(HasMoreCommands), nameof(AllCommands), nameof(CanOpenContextMenu));
-
-                break;
+                BuildAndInitContextMenu();
+                NotifyContextMenuChanged();
+                return;
             case nameof(DataPackage):
                 UpdateDataPackage(GetExtendedAttributes());
                 break;
@@ -415,6 +473,11 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
 
     private void Command_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (IsCleanedUp)
+        {
+            return;
+        }
+
         var propertyName = e.PropertyName;
         var model = _commandItemModel.Unsafe;
         if (model is null)
@@ -434,18 +497,24 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
 
                 if (_defaultCommandContextItemViewModel is not null)
                 {
-                    _defaultCommandContextItemViewModel.UpdateTitle(model.Command.Name);
+                    _defaultCommandContextItemViewModel.UpdateTitle(Command.Name);
                 }
                 else
                 {
-                    TryCreateDefaultCommandContextItem(model.Command);
+                    TryCreateDefaultCommandContextItem();
                 }
 
                 break;
 
             case nameof(Command.Icon):
                 UpdateDefaultContextItemIcon();
-                UpdateProperty(nameof(Icon));
+
+                // Our own icon have precedence over the command icon
+                if (!_icon.IsSet)
+                {
+                    UpdateProperty(nameof(Icon));
+                }
+
                 break;
         }
     }
@@ -458,22 +527,27 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
     /// When a new instance is created, the snapshot is refreshed and
     /// <see cref="AllCommands"/> is notified.
     /// </summary>
-    private void TryCreateDefaultCommandContextItem(ICommand? commandModel)
+    private void TryCreateDefaultCommandContextItem()
     {
-        if (_defaultCommandContextItemViewModel is not null)
+        if (IsCleanedUp || _defaultCommandContextItemViewModel is not null)
         {
             return;
         }
 
         // We only synthesize the primary entry when the command is already
         // usable; a null/empty primary must still fall back to late
-        // MoreCommands-based opening.
-        if (string.IsNullOrEmpty(Command.Name) || commandModel is null)
+        // menu opening through child actions.
+        var command = Command;
+        if (string.IsNullOrEmpty(command.Name) || !command.IsSet)
         {
             return;
         }
 
-        var defaultContextItem = new CommandContextItemViewModel(new CommandContextItem(commandModel), PageContext)
+        var commandModel = command.Model.Unsafe;
+
+        // Set the cached title first so the SDK item does not resolve it through ICommand.Name.
+        var contextItem = new CommandContextItem(command.Name) { Command = commandModel };
+        var defaultContextItem = new CommandContextItemViewModel(contextItem, PageContext, FallbackContext)
         {
             _itemTitle = Name,
             Subtitle = Subtitle,
@@ -485,24 +559,33 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
         // The synthesized entry stands in for this item's own command, so it
         // shares the view-model rather than building a second one for the same
         // extension object.
-        defaultContextItem.BorrowCommand(Command);
+        defaultContextItem.BorrowCommand(command);
 
-        _defaultCommandContextItemViewModel = defaultContextItem;
-
-        UpdateDefaultContextItemIcon();
-
-        lock (_moreCommandsLock)
+        var published = false;
+        lock (_contextItemsLock)
         {
-            RefreshMoreCommandStateUnsafe();
+            if (!IsCleanedUp && _defaultCommandContextItemViewModel is null && ReferenceEquals(command, Command))
+            {
+                _defaultCommandContextItemViewModel = defaultContextItem;
+                RefreshContextMenuSnapshotUnsafe();
+                published = true;
+            }
         }
 
+        if (!published)
+        {
+            defaultContextItem.SafeCleanup();
+            return;
+        }
+
+        UpdateDefaultContextItemIcon();
         UpdateProperty(nameof(AllCommands));
     }
 
     private void UpdateDefaultContextItemIcon() =>
 
         // Command icon takes precedence over our icon on the primary command
-        _defaultCommandContextItemViewModel?.UpdateIcon(Command.Icon.IsSet ? Command.Icon : _icon);
+        _defaultCommandContextItemViewModel?.UpdateIcon(Command.Icon.HasAnyIcon ? Command.Icon : _icon);
 
     private void UpdateTitle(string? title)
     {
@@ -543,17 +626,55 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
         => _subtitleCache.GetOrUpdate(matcher, Subtitle);
 
     /// <summary>
-    /// Replaces <see cref="Command"/> with a newly built view-model this item owns, cleaning up the one being dropped.
+    /// Fetches the current command on the background thread under the caller's exception handler.
     /// </summary>
-    /// <remarks>
-    /// Takes the extension command instead of a view-model - the view-model is built here so that we can guarantee ownership..
-    /// </remarks>
-    private void ReplaceCommand(ICommand? model)
+    private bool UnsafeFetchCommand(ICommandItem model)
     {
-        var command = new CommandViewModel(model, PageContext);
-        var replaced = Interlocked.Exchange(ref _commandState, new CommandOwnership(command, Owned: true));
+        if (IsCleanedUp)
+        {
+            return false;
+        }
+
+        // This managed class check cannot query an extension's COM interfaces.
+        if (model is CommandItemViewModelAdapter adapter && adapter.CommandViewModel is { } command)
+        {
+            return BorrowCommand(command);
+        }
+
+        return ReplaceOwnedCommand(model.Command);
+    }
+
+    /// <summary>
+    /// Creates and owns a new command view-model, releasing the previous command according to its ownership.
+    /// </summary>
+    private bool ReplaceOwnedCommand(ICommand? model)
+    {
+        if (IsCleanedUp)
+        {
+            return false;
+        }
+
+        var command = ShareFallbackContext(new CommandViewModel(model, PageContext));
+
+        // Publish only after the command's cached identity and type flags are ready.
+        command.FastInitializeProperties();
+        CommandOwnership? replaced = null;
+        lock (_contextItemsLock)
+        {
+            if (!IsCleanedUp)
+            {
+                replaced = Interlocked.Exchange(ref _commandState, new CommandOwnership(command, Owned: true));
+            }
+        }
+
+        if (replaced is null)
+        {
+            command.SafeCleanup();
+            return false;
+        }
 
         ReleaseReplaced(replaced, command);
+        return !IsCleanedUp;
     }
 
     /// <summary>
@@ -562,11 +683,29 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
     /// <remarks>
     /// The borrowed instance is never cleaned up here - that is its owner's job.
     /// </remarks>
-    private void BorrowCommand(CommandViewModel command)
+    private bool BorrowCommand(CommandViewModel command)
     {
-        var replaced = Interlocked.Exchange(ref _commandState, new CommandOwnership(command, Owned: false));
+        CommandOwnership replaced;
+        lock (_contextItemsLock)
+        {
+            if (IsCleanedUp)
+            {
+                return false;
+            }
+
+            replaced = Interlocked.Exchange(ref _commandState, new CommandOwnership(command, Owned: false));
+        }
 
         ReleaseReplaced(replaced, command);
+        return !IsCleanedUp;
+    }
+
+    private void InitializeOwnedCommandProperties()
+    {
+        if (_commandState.Owned)
+        {
+            _commandState.Command.InitializeProperties();
+        }
     }
 
     /// <summary>
@@ -594,7 +733,7 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
     /// * Does call SlowInitializeProperties on the created items.
     /// * does NOT call UpdateProperty ; caller must do that.
     /// </remarks>
-    private void BuildAndInitMoreCommands()
+    private void BuildAndInitContextMenu()
     {
         var model = _commandItemModel.Unsafe;
         if (model is null)
@@ -607,10 +746,10 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
         var results = factory.UnsafeBuildAndInitMoreCommands(more, this);
 
         List<IContextItemViewModel>? freedItems;
-        lock (_moreCommandsLock)
+        lock (_contextItemsLock)
         {
-            ListHelpers.InPlaceUpdateList(_moreCommands, results, out freedItems);
-            RefreshMoreCommandStateUnsafe();
+            ListHelpers.InPlaceUpdateList(_contextItems, results, out freedItems);
+            RefreshContextMenuSnapshotUnsafe(contextItemsChanged: true);
         }
 
         freedItems.OfType<CommandContextItemViewModel>()
@@ -618,48 +757,44 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
                   .ForEach(c => c.SafeCleanup());
     }
 
-    public void RefreshMoreCommands()
+    public void RefreshContextMenu()
     {
-        Task.Run(RefreshMoreCommandsSynchronous);
+        Task.Run(RefreshContextMenuSynchronous);
     }
 
-    private void RefreshMoreCommandsSynchronous()
+    private void RefreshContextMenuSynchronous()
     {
         try
         {
-            BuildAndInitMoreCommands();
-            UpdateProperty(nameof(MoreCommands));
-            UpdateProperty(nameof(AllCommands));
-            UpdateProperty(nameof(SecondaryCommand));
-            UpdateProperty(nameof(SecondaryCommandName));
-            UpdateProperty(nameof(HasMoreCommands));
-            UpdateProperty(nameof(CanOpenContextMenu));
+            BuildAndInitContextMenu();
+            NotifyContextMenuChanged();
         }
         catch (Exception ex)
         {
             // Handle any exceptions that might occur during the refresh process
-            CoreLogger.LogError("Error refreshing MoreCommands in CommandItemViewModel", ex);
+            CoreLogger.LogError("Error refreshing context menu in CommandItemViewModel", ex);
             ShowException(ex, _commandItemModel?.Unsafe?.Title);
         }
     }
 
     protected override void UnsafeCleanup()
     {
+        var wasSubscribed = _modelSubscription.Close();
         base.UnsafeCleanup();
 
         List<IContextItemViewModel> freedItems;
         CommandContextItemViewModel? freedDefault;
-        lock (_moreCommandsLock)
+        lock (_contextItemsLock)
         {
-            freedItems = [.. _moreCommands];
-            _moreCommands.Clear();
+            freedItems = [.. _contextItems];
+            _contextItems.Clear();
 
-            // Null out here so the single RefreshMoreCommandStateUnsafe call
-            // produces an _allCommandsSnapshot that excludes the default command.
+            // Null out here so the single RefreshContextMenuSnapshotUnsafe call
+            // publishes a menu that excludes the default command.
             freedDefault = _defaultCommandContextItemViewModel;
             _defaultCommandContextItemViewModel = null;
 
-            RefreshMoreCommandStateUnsafe();
+            RefreshContextMenuSnapshotUnsafe(contextItemsChanged: true);
         }
 
         // Cleanup outside lock to avoid holding it during RPC calls
@@ -684,10 +819,13 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
             commandState.Command.SafeCleanup();
         }
 
-        var model = _commandItemModel.Unsafe;
-        if (model is not null)
+        if (wasSubscribed)
         {
-            model.PropChanged -= Model_PropChanged;
+            var model = _commandItemModel.Unsafe;
+            if (model is not null)
+            {
+                model.PropChanged -= Model_PropChanged;
+            }
         }
     }
 
@@ -697,33 +835,149 @@ public partial class CommandItemViewModel : ExtensionObjectViewModel, ICommandBa
         Initialized |= InitializedState.CleanedUp;
     }
 
-    protected void RefreshMoreCommandStateUnsafe()
+    private void ContextItem_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        _moreCommandsSnapshot = [.. _moreCommands];
-
-        _secondaryMoreCommand = null;
-        foreach (var item in _moreCommands)
+        if (e.PropertyName != nameof(Name) || sender is not CommandContextItemViewModel command)
         {
-            if (item is CommandContextItemViewModel command)
+            return;
+        }
+
+        bool rolesChanged;
+        lock (_contextItemsLock)
+        {
+            // A queued notification may arrive after the entry was replaced.
+            if (!_contextItems.Contains(command))
             {
-                _secondaryMoreCommand = command;
+                return;
+            }
+
+            var previousSnapshot = _snapshot;
+            RefreshContextMenuSnapshotUnsafe();
+            rolesChanged = !ReferenceEquals(previousSnapshot, _snapshot);
+        }
+
+        if (rolesChanged)
+        {
+            NotifyContextMenuChanged();
+        }
+        else if (ReferenceEquals(command, SecondaryCommand))
+        {
+            UpdateProperty(nameof(SecondaryCommandName));
+        }
+    }
+
+    /// <summary>
+    /// Updates the cached menu while <see cref="ContextItemsLock"/> is held.
+    /// </summary>
+    /// <param name="contextItemsChanged">
+    /// Must be <see langword="true"/> after any change to <see cref="UnsafeContextItems"/>,
+    /// including replacements or reordering that leave its count unchanged. This rebuilds
+    /// the entry snapshot and updates subscriptions and the SDK adapter version.
+    /// </param>
+    protected void RefreshContextMenuSnapshotUnsafe(bool contextItemsChanged = false)
+    {
+        if (contextItemsChanged)
+        {
+            foreach (var command in _snapshot.AllCommands.OfType<CommandContextItemViewModel>())
+            {
+                command.PropertyChangedBackground -= ContextItem_PropertyChanged;
+            }
+
+            foreach (var command in _contextItems.OfType<CommandContextItemViewModel>())
+            {
+                command.PropertyChangedBackground += ContextItem_PropertyChanged;
+            }
+
+            _contextItemsVersion++;
+        }
+
+        CommandContextItemViewModel? secondary = null;
+        var hasSubmenu = false;
+        var hasOverflowCommands = false;
+        foreach (var item in _contextItems)
+        {
+            if (item is not CommandContextItemViewModel command)
+            {
+                continue;
+            }
+
+            hasSubmenu = true;
+            if (!command.ShouldBeVisible)
+            {
+                continue;
+            }
+
+            if (secondary is null)
+            {
+                secondary = command;
+            }
+            else
+            {
+                hasOverflowCommands = true;
                 break;
             }
         }
 
-        _allCommandsSnapshot = _defaultCommandContextItemViewModel is null ?
-            _moreCommandsSnapshot :
-            [_defaultCommandContextItemViewModel, .. _moreCommandsSnapshot];
+        // Child name updates can change action roles without changing the menu entries.
+        var allCommands = _snapshot.AllCommands;
+        var entryCount = _contextItems.Count + (_defaultCommandContextItemViewModel is null ? 0 : 1);
+        if (contextItemsChanged || allCommands.Length != entryCount)
+        {
+            allCommands = _defaultCommandContextItemViewModel is null
+                ? [.. _contextItems]
+                : [_defaultCommandContextItemViewModel, .. _contextItems];
+        }
+
+        if (ReferenceEquals(allCommands, _snapshot.AllCommands) &&
+            ReferenceEquals(this, _snapshot.PrimaryCommand) &&
+            ReferenceEquals(secondary, _snapshot.SecondaryCommand) &&
+            hasOverflowCommands == _snapshot.HasOverflowCommands &&
+            hasSubmenu == _snapshot.HasSubmenu)
+        {
+            return;
+        }
+
+        _snapshot = new(allCommands, this, secondary, hasOverflowCommands, hasSubmenu);
     }
 
-    private void ClearMoreCommands()
+    protected void NotifyContextMenuChanged() =>
+        UpdateProperty(
+            nameof(AllCommands),
+            nameof(SecondaryCommand),
+            nameof(SecondaryCommandName),
+            nameof(HasSubmenu),
+            nameof(HasOverflowCommands),
+            nameof(CanOpenContextMenu));
+
+    /// <summary>
+    /// Copies cached entries back to the SDK for top-level item adapters, excluding the synthetic primary.
+    /// </summary>
+    internal void CopySdkContextItemsTo(List<IContextItem?> contextItems)
+    {
+        lock (_contextItemsLock)
+        {
+            foreach (var item in _contextItems)
+            {
+                if (item is SeparatorViewModel separator)
+                {
+                    contextItems.Add(separator);
+                }
+                else if (item is CommandContextItemViewModel command)
+                {
+                    contextItems.Add(command.Model.Unsafe);
+                }
+            }
+        }
+    }
+
+    private void ClearContextMenu()
     {
         List<IContextItemViewModel> freedItems;
-        lock (_moreCommandsLock)
+        lock (_contextItemsLock)
         {
-            freedItems = [.. _moreCommands];
-            _moreCommands.Clear();
-            RefreshMoreCommandStateUnsafe();
+            freedItems = [.. _contextItems];
+            _contextItems.Clear();
+            RefreshContextMenuSnapshotUnsafe(contextItemsChanged: true);
         }
 
         freedItems.OfType<CommandContextItemViewModel>()
