@@ -83,8 +83,19 @@ namespace RunnerUnitTests
             using namespace HotkeyConflictDetector;
 
             constexpr int testHotkeyId = 0x0FFE;
-            Assert::IsTrue(RegisterHotKey(nullptr, testHotkeyId, MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_F24) != FALSE);
-            auto unregisterHotkey = wil::scope_exit([&] { UnregisterHotKey(nullptr, testHotkeyId); });
+            const BOOL registered = RegisterHotKey(nullptr, testHotkeyId, MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_F24);
+            if (!registered && GetLastError() != ERROR_HOTKEY_ALREADY_REGISTERED)
+            {
+                Logger::WriteMessage(L"Skipping: RegisterHotKey unavailable in non-interactive session.");
+                return;
+            }
+
+            auto unregisterHotkey = wil::scope_exit([&] {
+                if (registered)
+                {
+                    UnregisterHotKey(nullptr, testHotkeyId);
+                }
+            });
 
             auto& manager = HotkeyConflictManager::GetInstance();
             const Hotkey hotkey{ .win = false, .ctrl = true, .shift = true, .alt = true, .key = VK_F24 };
