@@ -871,7 +871,6 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         public static string GetExportVersion(JsonNode backupRestoreSettings, string settingFileKey, string settingsFileName)
         {
             var ignoredSettings = GetIgnoredSettings(backupRestoreSettings, settingFileKey);
-
             // The snippet library supports hand-written comments and trailing commas, as its editor and engine do.
             bool isSnippetLibrary = IsTextExpanderSnippetLibrary(settingFileKey);
             var options = isSnippetLibrary

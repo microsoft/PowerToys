@@ -141,6 +141,17 @@ namespace Microsoft.PowerToys.Settings.UI
             }
         }
 
+        internal static bool IsCurrentProcessElevated()
+        {
+            using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+            return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        }
+
+        internal static bool ResolveElevatedStatus(bool isProcessElevated, string elevatedStatusArg)
+        {
+            return isProcessElevated || string.Equals(elevatedStatusArg, "true", StringComparison.Ordinal);
+        }
+
         private void OnLaunchedToSetSetting(string[] cmdArgs)
         {
             var settingName = cmdArgs[2];
@@ -204,7 +215,7 @@ namespace Microsoft.PowerToys.Settings.UI
             _ = int.TryParse(cmdArgs[(int)Arguments.PTPid], out int powerToysPID);
             PowerToysPID = powerToysPID;
 
-            IsElevated |= cmdArgs[(int)Arguments.ElevatedStatus] == "true";
+            IsElevated = ResolveElevatedStatus(IsElevated, cmdArgs[(int)Arguments.ElevatedStatus]);
             IsUserAnAdmin = cmdArgs[(int)Arguments.IsUserAdmin] == "true";
             ShowOobe = cmdArgs[(int)Arguments.ShowOobeWindow] == "true";
             ShowScoobe = cmdArgs[(int)Arguments.ShowScoobeWindow] == "true";
@@ -267,12 +278,6 @@ namespace Microsoft.PowerToys.Settings.UI
                     OpenScoobe();
                 }
             }
-        }
-
-        private static bool IsCurrentProcessElevated()
-        {
-            using WindowsIdentity identity = WindowsIdentity.GetCurrent();
-            return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
         }
 
         /// <summary>

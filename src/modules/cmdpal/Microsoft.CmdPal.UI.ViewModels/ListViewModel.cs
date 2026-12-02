@@ -1175,8 +1175,6 @@ public partial class ListViewModel : PageViewModel, IDisposable
     {
         CancelAndDisposeTokenSource(ref _selectedItemCts);
 
-        // An empty list keeps its empty content's command, such as an extension's Open settings, in the command bar. The
-        // view clears the selection once the empty list comes in, which can be after UpdateEmptyContent showed it.
         SetCommandBarContext(ShowEmptyContent && EmptyContent.Model.Unsafe is not null ? EmptyContent : null);
         SetDetails(null);
         SetSearchSuggestion(string.Empty);

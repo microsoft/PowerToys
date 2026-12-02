@@ -288,8 +288,12 @@ Remove the former `mwbSandboxExperiment` parameter from saved queue/REST request
 the selected modules now determine whether MWB runs.
 
 `.pipelines\mwb\New-MwbSandboxCiArtifact.ps1` produces the verified runtime/tool
-bundle with the isolated MWB UI-test variant, outside shipping outputs. Affected-PR
-builds prepare it only when the resolver selects MWB.
+bundle with the isolated MWB UI-test variant, outside shipping outputs. Changes
+under `src/modules/MouseWithoutBorders/` automatically select the suite in PR CI.
+To verify it on the OSS pool, check that **Resolve affected UI test projects**
+lists `MouseWithoutBorders.UITests` and that the suite publishes test results on
+both Windows 10 and Windows 11 x64. A green build without those results does not
+verify the Sandbox suite.
 `.pipelines\mwb\mwbSandboxExperiment.ps1` dispatches protected preparation,
 the complete suite, recovery and cleanup using this project's `Scripts` and
 `Payload`. The build artifact and installer are not modified by test signing.
