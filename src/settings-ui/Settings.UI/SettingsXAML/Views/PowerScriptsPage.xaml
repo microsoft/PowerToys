@@ -36,12 +36,28 @@
                     AutomationProperties.AutomationId="PowerScriptsEditorError"
                     IsClosable="False"
                     Severity="Error" />
+                <StackPanel
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsSettingsSaving), Mode=OneWay}">
+                    <ProgressRing
+                        Width="20"
+                        Height="20"
+                        AutomationProperties.AutomationId="PowerScriptsSettingsSaveProgress"
+                        AutomationProperties.Name="{x:Bind views:PowerScriptsPage.GetPolicyLabel('PowerScripts_SettingsSaving'), Mode=OneWay}"
+                        IsActive="{x:Bind ViewModel.IsSettingsSaving, Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="PowerScriptsSettingsSaveStatus"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind views:PowerScriptsPage.GetPolicyLabel('PowerScripts_SettingsSaving'), Mode=OneWay}" />
+                </StackPanel>
                 <tkcontrols:SettingsCard
                     Name="PowerScriptsFolderSettingsCard"
                     Description="{x:Bind ViewModel.ScriptsFolder, Mode=OneWay}"
                     Header="Scripts folder"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE8B7;}"
-                    IsEnabled="{x:Bind ViewModel.IsEnabled, Mode=OneWay}">
+                    IsEnabled="{x:Bind views:PowerScriptsPage.CanEditSettings(ViewModel.IsEnabled, ViewModel.IsSettingsSaving), Mode=OneWay}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Button
                             x:Name="OpenScriptsFolderButton"
@@ -65,7 +81,7 @@
                     </StackPanel>
                 </tkcontrols:SettingsCard>
 
-                <controls:SettingsGroup x:Name="SandboxSettings" IsEnabled="{x:Bind ViewModel.IsEnabled, Mode=OneWay}">
+                <controls:SettingsGroup x:Name="SandboxSettings" IsEnabled="{x:Bind views:PowerScriptsPage.CanEditSettings(ViewModel.IsEnabled, ViewModel.IsSettingsSaving), Mode=OneWay}">
                     <tkcontrols:SettingsExpander
                         x:Uid="PowerScripts_MxcEnabled"
                         AutomationProperties.AutomationId="PowerScriptsSandboxExpander"
@@ -222,7 +238,7 @@
                         Severity="Warning" />
                 </controls:SettingsGroup>
 
-                <controls:SettingsGroup x:Uid="PowerScripts_PythonEnvironmentGroup" IsEnabled="{x:Bind ViewModel.IsEnabled, Mode=OneWay}">
+                <controls:SettingsGroup x:Uid="PowerScripts_PythonEnvironmentGroup" IsEnabled="{x:Bind views:PowerScriptsPage.CanEditSettings(ViewModel.IsEnabled, ViewModel.IsSettingsSaving), Mode=OneWay}">
                     <tkcontrols:SettingsCard
                         x:Uid="PowerScripts_PythonEnvironment"
                         HorizontalContentAlignment="Stretch"
@@ -233,7 +249,7 @@
                             MinWidth="160"
                             HorizontalAlignment="Stretch"
                             AutomationProperties.AutomationId="PowerScriptsPythonModeComboBox"
-                            SelectedIndex="{x:Bind ViewModel.PythonModeIndex, Mode=TwoWay}"
+                            SelectedIndex="{x:Bind ViewModel.PythonModeIndex, Mode=OneWay}"
                             SelectionChanged="PythonEnvironment_SelectionChanged">
                             <ComboBoxItem x:Uid="PowerScripts_EnvironmentDisabled" />
                             <ComboBoxItem x:Uid="PowerScripts_EnvironmentWindows" />
@@ -254,9 +270,11 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBox
+                                x:Name="PythonInterpreterPathTextBox"
                                 MinWidth="160"
                                 AutomationProperties.AutomationId="PowerScriptsPythonInterpreterPathTextBox"
-                                Text="{x:Bind ViewModel.PythonInterpreterPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                LostFocus="PythonInterpreterPath_LostFocus"
+                                Text="{x:Bind ViewModel.PythonInterpreterPath, Mode=OneWay}" />
                             <Button
                                 x:Name="BrowsePythonInterpreterButton"
                                 Grid.Column="1"
@@ -273,12 +291,16 @@
                         HeaderIcon="{ui:FontIcon Glyph=&#xEC7A;}"
                         Visibility="{x:Bind ViewModel.IsWslMode, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                         <ComboBox
+                            x:Name="WslDistributionComboBox"
                             MinWidth="200"
                             AutomationProperties.AutomationId="PowerScriptsWslDistributionComboBox"
                             DropDownOpened="WslDistribution_DropDownOpened"
                             IsEditable="True"
                             ItemsSource="{x:Bind ViewModel.WslDistributions, Mode=OneWay}"
-                            Text="{x:Bind ViewModel.WslDistribution, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            LostFocus="WslDistribution_LostFocus"
+                            SelectionChanged="WslDistribution_SelectionChanged"
+                            Text="{x:Bind ViewModel.WslDistribution, Mode=OneWay}"
+                            TextSubmitted="WslDistribution_TextSubmitted" />
                     </tkcontrols:SettingsCard>
                     <tkcontrols:SettingsCard
                         x:Uid="PowerScripts_LinuxImage"
@@ -288,11 +310,13 @@
                         Visibility="{x:Bind ViewModel.IsManagedLinuxMode, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                         <StackPanel Spacing="8">
                             <TextBox
+                                x:Name="LinuxContainerImageTextBox"
                                 x:Uid="PowerScripts_LinuxImageInput"
                                 MinWidth="200"
                                 AutomationProperties.AutomationId="PowerScriptsLinuxImage"
                                 IsEnabled="{x:Bind ViewModel.CanEditLinuxContainerImage, Mode=OneWay}"
-                                Text="{x:Bind ViewModel.LinuxContainerImage, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                LostFocus="LinuxContainerImage_LostFocus"
+                                Text="{x:Bind ViewModel.LinuxContainerImage, Mode=OneWay}" />
                             <InfoBar
                                 Title="{x:Bind ViewModel.LinuxContainerStatusTitle, Mode=OneWay}"
                                 AutomationProperties.AutomationId="PowerScriptsLinuxStatusBanner"

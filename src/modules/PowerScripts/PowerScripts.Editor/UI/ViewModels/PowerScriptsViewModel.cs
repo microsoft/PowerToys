@@ -44,6 +44,7 @@ namespace PowerScripts.UI.ViewModels
         private string _mxcSupportMessage = GetResourceString("PowerScripts_MxcSupportChecking");
         private List<string> _mxcDisabledPolicies = new();
         private Task _wslDiscovery;
+        private Task _settingsSaveTail = Task.CompletedTask;
         private int _mxcProbeGeneration;
         private int _scriptSortIndex;
         private int _scriptInputFilterIndex;
@@ -217,22 +218,31 @@ namespace PowerScripts.UI.ViewModels
         /// <c>config.json</c>'s <c>python.mode</c> so the Host runs Python PowerScripts the same way from
         /// every surface (a hotkey, the context menu, or Advanced Paste).
         /// </summary>
-        public int PythonModeIndex
+        public int PythonModeIndex => _pythonModeIndex;
+
+        public bool IsSettingsSaving { get; private set; }
+
+        public Task SetPythonModeAsync(int value)
         {
-            get => _pythonModeIndex;
-            set
-            {
-                if (_pythonModeIndex != value)
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 2);
+            return UpdatePythonSettingsAsync(
+                () => _pythonModeIndex != value,
+                python => python["mode"] = value switch
+                {
+                    1 => "windows",
+                    2 => "wsl",
+                    _ => "disabled",
+                },
+                () =>
                 {
                     _pythonModeIndex = value;
-                    SavePythonSettings();
-                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(PythonModeIndex));
                     OnPropertyChanged(nameof(IsWindowsMode));
                     NotifyPythonEnvironmentChanged();
                     RefreshScriptMxcStates();
                     RefreshCatalogue();
-                }
-            }
+                });
         }
 
         public bool IsWindowsMode => _pythonModeIndex == 1;
@@ -289,89 +299,83 @@ namespace PowerScripts.UI.ViewModels
         }
 
         /// <summary>Optional explicit Windows interpreter path; empty means auto-detect (py.exe / python.exe).</summary>
-        public string PythonInterpreterPath
+        public string PythonInterpreterPath => _pythonInterpreterPath;
+
+        public Task SetPythonInterpreterPathAsync(string path)
         {
-            get => _pythonInterpreterPath;
-            set
-            {
-                var normalized = value ?? string.Empty;
-                if (_pythonInterpreterPath != normalized)
+            var normalized = path ?? string.Empty;
+            return UpdatePythonSettingsAsync(
+                () => _pythonInterpreterPath != normalized,
+                python => GetOrCreateObject(python, "windows")["interpreterPath"] = normalized,
+                () =>
                 {
                     _pythonInterpreterPath = normalized;
-                    SavePythonSettings();
-                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(PythonInterpreterPath));
                     RefreshScriptMxcStates();
-                }
-            }
+                });
         }
 
         /// <summary>The WSL distribution scripts run in; empty means the default distribution.</summary>
-        public string WslDistribution
+        public string WslDistribution => _wslDistribution;
+
+        public Task SetWslDistributionAsync(string distribution)
         {
-            get => _wslDistribution;
-            set
-            {
-                var normalized = value ?? string.Empty;
-                if (_wslDistribution != normalized)
+            var normalized = distribution ?? string.Empty;
+            return UpdatePythonSettingsAsync(
+                () => _wslDistribution != normalized,
+                python => GetOrCreateObject(python, "wsl")["distribution"] = normalized,
+                () =>
                 {
                     _wslDistribution = normalized;
-                    SavePythonSettings();
-                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(WslDistribution));
                     RefreshScriptMxcStates();
+                });
+        }
+
+        public Task<bool> TrySetMxcEnabledAsync(bool enabled, bool isRiskAccepted) =>
+            SaveSettingsAsync(async () =>
+            {
+                if (_isMxcEnabled == enabled)
+                {
+                    return true;
                 }
-            }
-        }
 
-        public void SetPythonInterpreterPath(string path)
-        {
-            if (!string.IsNullOrWhiteSpace(path))
-            {
-                PythonInterpreterPath = path.Trim();
-            }
-        }
+                if (!enabled && !isRiskAccepted)
+                {
+                    return false;
+                }
 
-        public bool TrySetMxcEnabled(bool enabled, bool isRiskAccepted)
-        {
-            if (_isMxcEnabled == enabled)
-            {
+                await SaveGlobalMxcSettingsAsync(enabled, false, _mxcDisabledPolicies, _mxcAccess);
+                OnPropertyChanged(nameof(IsMxcEnabled));
+                NotifyPythonEnvironmentChanged();
+                RefreshScriptMxcStates();
                 return true;
-            }
-
-            if (!enabled && !isRiskAccepted)
-            {
-                return false;
-            }
-
-            SaveGlobalMxcSettings(enabled, false, _mxcDisabledPolicies, _mxcAccess);
-            OnPropertyChanged(nameof(IsMxcEnabled));
-            NotifyPythonEnvironmentChanged();
-            RefreshScriptMxcStates();
-            return true;
-        }
+            });
 
         public bool IsGlobalMxcPolicyEnabled(string policy) =>
             !_mxcDisabledPolicies.Contains(policy, StringComparer.Ordinal);
 
-        public bool TrySetGlobalMxcPolicy(string policy, bool isEnabled, bool isRiskAccepted)
-        {
-            if (!IsKnownMxcPolicy(policy) || IsGlobalMxcPolicyEnabled(policy) == isEnabled)
+        public Task<bool> TrySetGlobalMxcPolicyAsync(string policy, bool isEnabled, bool isRiskAccepted) =>
+            SaveSettingsAsync(async () =>
             {
-                return IsKnownMxcPolicy(policy);
-            }
+                if (!IsKnownMxcPolicy(policy) || IsGlobalMxcPolicyEnabled(policy) == isEnabled)
+                {
+                    return IsKnownMxcPolicy(policy);
+                }
 
-            if (!isEnabled && !isRiskAccepted)
-            {
-                return false;
-            }
+                if (!isEnabled && !isRiskAccepted)
+                {
+                    return false;
+                }
 
-            var disabled = isEnabled
-                ? _mxcDisabledPolicies.Where(item => !string.Equals(item, policy, StringComparison.OrdinalIgnoreCase))
-                : _mxcDisabledPolicies.Append(CanonicalizeMxcPolicy(policy));
-            SaveGlobalMxcSettings(_isMxcEnabled, _mxcUsesPlatformDefault, PowerScriptListItem.NormalizeMxcPolicies(disabled), _mxcAccess);
-            NotifyGlobalMxcPolicyChanged(policy);
-            RefreshScriptMxcStates();
-            return true;
-        }
+                var disabled = isEnabled
+                    ? _mxcDisabledPolicies.Where(item => !string.Equals(item, policy, StringComparison.OrdinalIgnoreCase))
+                    : _mxcDisabledPolicies.Append(CanonicalizeMxcPolicy(policy));
+                await SaveGlobalMxcSettingsAsync(_isMxcEnabled, _mxcUsesPlatformDefault, PowerScriptListItem.NormalizeMxcPolicies(disabled), _mxcAccess);
+                NotifyGlobalMxcPolicyChanged(policy);
+                RefreshScriptMxcStates();
+                return true;
+            });
 
         public static bool RequiresMxcRiskAcceptance(bool? enabled, IEnumerable<string> disabledPolicies) =>
             enabled == false || PowerScriptListItem.NormalizeMxcPolicies(disabledPolicies).Count > 0;
@@ -462,23 +466,27 @@ namespace PowerScripts.UI.ViewModels
         }
 
         /// <summary>Persists a user-chosen scripts folder and refreshes every surface that reads it.</summary>
-        public void SetScriptsFolder(string folder)
-        {
-            if (string.IsNullOrWhiteSpace(folder))
+        public Task SetScriptsFolderAsync(string folder) =>
+            SaveSettingsAsync(async () =>
             {
-                return;
-            }
+                if (string.IsNullOrWhiteSpace(folder))
+                {
+                    return false;
+                }
 
-            PowerScriptsPaths.SaveConfiguredScriptsRoot(folder);
-            ScriptsFolder = PowerScriptsPaths.ResolveScriptsRoot();
-        }
+                await Task.Run(() => PowerScriptsPaths.SaveConfiguredScriptsRoot(folder));
+                ScriptsFolder = PowerScriptsPaths.ResolveScriptsRoot();
+                return true;
+            });
 
         /// <summary>Clears the override so the default folder under %LOCALAPPDATA% is used again.</summary>
-        public void ResetScriptsFolder()
-        {
-            PowerScriptsPaths.SaveConfiguredScriptsRoot(null);
-            ScriptsFolder = PowerScriptsPaths.ResolveScriptsRoot();
-        }
+        public Task ResetScriptsFolderAsync() =>
+            SaveSettingsAsync(async () =>
+            {
+                await Task.Run(() => PowerScriptsPaths.SaveConfiguredScriptsRoot(null));
+                ScriptsFolder = PowerScriptsPaths.ResolveScriptsRoot();
+                return true;
+            });
 
         private void LoadMxcSettings()
         {
@@ -536,9 +544,33 @@ namespace PowerScripts.UI.ViewModels
             }
         }
 
-        private void SaveGlobalMxcSettings(bool enabled, bool usePlatformDefault, List<string> disabledPolicies, SandboxAccessSettings access)
+        private async Task<T> SaveSettingsAsync<T>(Func<Task<T>> save)
         {
-            PowerScriptsConfig.Update(
+            var previous = _settingsSaveTail;
+            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _settingsSaveTail = completion.Task;
+            IsSettingsSaving = true;
+            try
+            {
+                OnPropertyChanged(nameof(IsSettingsSaving));
+                await previous;
+                return await save();
+            }
+            finally
+            {
+                IsSettingsSaving = _settingsSaveTail != completion.Task;
+
+                // A failed save must not prevent the next queued edit from being saved.
+                completion.SetResult();
+                OnPropertyChanged(nameof(IsSettingsSaving));
+            }
+        }
+
+        private async Task SaveGlobalMxcSettingsAsync(bool enabled, bool usePlatformDefault, List<string> disabledPolicies, SandboxAccessSettings access)
+        {
+            disabledPolicies = new List<string>(disabledPolicies);
+            access = access.Clone();
+            await Task.Run(() => PowerScriptsConfig.Update(
                 config =>
                 {
                     var mxc = GetOrCreateObject(config, "mxc");
@@ -556,7 +588,7 @@ namespace PowerScripts.UI.ViewModels
                     mxc["access"] = JsonSerializer.SerializeToNode(access, AccessJsonOptions);
                     mxc.Remove("scripts");
                 },
-                replaceInvalid: true);
+                replaceInvalid: true));
 
             _isMxcEnabled = enabled;
             _mxcUsesPlatformDefault = usePlatformDefault;
@@ -695,29 +727,27 @@ namespace PowerScripts.UI.ViewModels
         }
 
         /// <summary>
-        /// Persists the Python section into <c>config.json</c>, preserving <c>scriptsRoot</c> and any
-        /// timeout the Host may have written. Existing environment settings are retained when switching.
+        /// Merges one Python edit into the latest config, then applies the saved value on the UI thread.
         /// </summary>
-        private void SavePythonSettings()
-        {
-            PowerScriptsConfig.Update(
-                config =>
+        private Task UpdatePythonSettingsAsync(Func<bool> hasChanged, Action<JsonObject> edit, Action apply) =>
+            SaveSettingsAsync(async () =>
+            {
+                if (!hasChanged())
                 {
-                    var python = GetOrCreateObject(config, "python");
-                    python["mode"] = _pythonModeIndex switch
+                    return false;
+                }
+
+                await Task.Run(() => PowerScriptsConfig.Update(
+                    config =>
                     {
-                        1 => "windows",
-                        2 => "wsl",
-                        _ => "disabled",
-                    };
-                    GetOrCreateObject(python, "windows")["interpreterPath"] = _pythonInterpreterPath ?? string.Empty;
-                    var wsl = GetOrCreateObject(python, "wsl");
-                    wsl["distribution"] = _wslDistribution ?? string.Empty;
-                    wsl["containerImage"] = _linuxContainerImage;
-                    python["timeoutSeconds"] ??= 30;
-                },
-                replaceInvalid: true);
-        }
+                        var python = GetOrCreateObject(config, "python");
+                        edit(python);
+                        python["timeoutSeconds"] ??= 30;
+                    },
+                    replaceInvalid: true));
+                apply();
+                return true;
+            });
 
         /// <summary>Populates <see cref="WslDistributions"/> from <c>wsl.exe -l -q</c> (best-effort).</summary>
         public Task LoadWslDistributionsAsync()

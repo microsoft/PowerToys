@@ -29,29 +29,27 @@ public partial class PowerScriptsViewModel
 
     public InfoBarSeverity LinuxContainerStatusSeverity { get; private set; } = InfoBarSeverity.Informational;
 
-    public string LinuxContainerImage
-    {
-        get => _linuxContainerImage;
-        set
-        {
-            var image = value ?? string.Empty;
-            if (_linuxContainerImage == image)
-            {
-                return;
-            }
+    public string LinuxContainerImage => _linuxContainerImage;
 
-            _linuxContainerImage = image;
-            SavePythonSettings();
-            _isLinuxContainerReady = false;
-            _canRecoverLinuxContainer = false;
-            _linuxContainerStatus = GetResourceString(string.IsNullOrWhiteSpace(image)
-                ? "PowerScripts_LinuxImageRequired"
-                : "PowerScripts_LinuxNotChecked");
-            LinuxContainerStatusTitle = GetResourceString("PowerScripts_LinuxImageStatusTitle");
-            LinuxContainerStatusSeverity = InfoBarSeverity.Informational;
-            OnPropertyChanged();
-            NotifyLinuxState();
-        }
+    public Task SetLinuxContainerImageAsync(string value)
+    {
+        var image = value ?? string.Empty;
+        return UpdatePythonSettingsAsync(
+            () => _linuxContainerImage != image,
+            python => GetOrCreateObject(python, "wsl")["containerImage"] = image,
+            () =>
+            {
+                _linuxContainerImage = image;
+                _isLinuxContainerReady = false;
+                _canRecoverLinuxContainer = false;
+                _linuxContainerStatus = GetResourceString(string.IsNullOrWhiteSpace(image)
+                    ? "PowerScripts_LinuxImageRequired"
+                    : "PowerScripts_LinuxNotChecked");
+                LinuxContainerStatusTitle = GetResourceString("PowerScripts_LinuxImageStatusTitle");
+                LinuxContainerStatusSeverity = InfoBarSeverity.Informational;
+                OnPropertyChanged(nameof(LinuxContainerImage));
+                NotifyLinuxState();
+            });
     }
 
     public bool IsLinuxContainerReady => _isLinuxContainerReady;

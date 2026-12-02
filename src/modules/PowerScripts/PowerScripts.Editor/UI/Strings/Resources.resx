@@ -383,6 +383,9 @@ This can expose files, network access, the desktop, or elevated capabilities to 
   <data name="PowerScripts_SettingsInvalidResponse" xml:space="preserve">
     <value>PowerScripts Host returned an invalid settings response.</value>
   </data>
+  <data name="PowerScripts_SettingsSaving" xml:space="preserve">
+    <value>Saving settings...</value>
+  </data>
   <data name="PowerScripts_SettingsHostFailed" xml:space="preserve">
     <value>PowerScripts could not save the settings. Your edits have been kept. Check that the script and its settings are accessible, then try again.</value>
   </data>

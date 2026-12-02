@@ -99,18 +99,21 @@ namespace PowerScripts.UI.ViewModels
         public static SandboxAccessSettings ResolveAdvancedAccess(SandboxAccessSettings access, bool riskAccepted) =>
             riskAccepted ? access.Clone() : access.WithoutGrants();
 
-        public bool TrySetAdvancedAccess(SandboxAccessSettings proposed, bool riskConfirmed)
+        public Task<bool> TrySetAdvancedAccessAsync(SandboxAccessSettings proposed, bool riskConfirmed)
         {
             proposed = proposed.Clone();
-            if (RequiresAdvancedAccessConfirmation(proposed) && !riskConfirmed)
+            return SaveSettingsAsync(async () =>
             {
-                return false;
-            }
+                if (RequiresAdvancedAccessConfirmation(proposed) && !riskConfirmed)
+                {
+                    return false;
+                }
 
-            SaveGlobalMxcSettings(_isMxcEnabled, _mxcUsesPlatformDefault, _mxcDisabledPolicies, proposed);
-            LoadAdvancedAccessDraft();
-            RefreshScriptMxcStates();
-            return true;
+                await SaveGlobalMxcSettingsAsync(_isMxcEnabled, _mxcUsesPlatformDefault, _mxcDisabledPolicies, proposed);
+                LoadAdvancedAccessDraft();
+                RefreshScriptMxcStates();
+                return true;
+            });
         }
 
         public static async Task ValidateAdvancedAccessAsync(SandboxAccessSettings proposed)

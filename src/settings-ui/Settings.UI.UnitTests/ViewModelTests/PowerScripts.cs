@@ -3,10 +3,13 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Nodes;
+using System.Threading;
 using System.Threading.Tasks;
 
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -31,7 +34,7 @@ namespace ViewModelTests
         [DataRow("enabled")]
         [DataRow("policy")]
         [DataRow("access")]
-        public void FailedSandboxSaveLeavesCommittedStateAndCanBeRetried(string change)
+        public async Task FailedSandboxSaveLeavesCommittedStateAndCanBeRetried(string change)
         {
             var directory = Directory.CreateTempSubdirectory("PowerScripts-settings-");
             var previous = SettingsStore.Current;
@@ -40,20 +43,21 @@ namespace ViewModelTests
                 SettingsStore.Current = new FileSettingsStore(directory.FullName);
                 SettingsStore.Current.WriteBlob(PowerScriptsPaths.ConfigFileName, """{"mxc":{"enabled":true}}""");
                 var vm = CreateViewModel();
-                bool Apply() => change switch
+                Task<bool> Apply() => change switch
                 {
-                    "enabled" => vm.TrySetMxcEnabled(false, true),
-                    "policy" => vm.TrySetGlobalMxcPolicy("network", false, true),
-                    _ => vm.TrySetAdvancedAccess(PowerScriptsViewModel.WithDesktopRestriction(vm.GetAdvancedAccess(), "dialogs", false), true),
+                    "enabled" => vm.TrySetMxcEnabledAsync(false, true),
+                    "policy" => vm.TrySetGlobalMxcPolicyAsync("network", false, true),
+                    _ => vm.TrySetAdvancedAccessAsync(PowerScriptsViewModel.WithDesktopRestriction(vm.GetAdvancedAccess(), "dialogs", false), true),
                 };
                 using (File.Open(Path.Combine(directory.FullName, PowerScriptsPaths.ConfigFileName), FileMode.Open, FileAccess.Read, FileShare.None))
                 {
-                    Assert.ThrowsException<IOException>(() => Apply());
+                    await Assert.ThrowsExceptionAsync<IOException>(() => Apply());
                 }
 
                 Assert.IsTrue(vm.IsMxcEnabled && vm.IsMxcNetworkRestrictionEnabled && vm.IsDialogRestrictionEnabled);
                 Assert.IsNull(PowerScriptsConfig.Read()["mxc"]["riskAccepted"]);
-                Assert.IsTrue(Apply());
+                Assert.IsFalse(vm.IsSettingsSaving);
+                Assert.IsTrue(await Apply());
                 var reloaded = CreateViewModel();
                 Assert.AreEqual(change != "enabled", reloaded.IsMxcEnabled);
                 Assert.AreEqual(change != "policy", reloaded.IsMxcNetworkRestrictionEnabled);
@@ -64,6 +68,249 @@ namespace ViewModelTests
             {
                 SettingsStore.Current = previous;
                 directory.Delete(true);
+            }
+        }
+
+        [TestMethod]
+        [DoNotParallelize]
+        [DataRow("mode")]
+        [DataRow("interpreter")]
+        [DataRow("distribution")]
+        [DataRow("image")]
+        [DataRow("folder")]
+        public async Task FailedRuntimeSaveKeepsCommittedValuesAndCanBeRetried(string change)
+        {
+            var directory = Directory.CreateTempSubdirectory("PowerScripts-settings-");
+            var previous = SettingsStore.Current;
+            try
+            {
+                SettingsStore.Current = new FileSettingsStore(directory.FullName);
+                SettingsStore.Current.WriteBlob(PowerScriptsPaths.ConfigFileName, "{}");
+                var vm = CreateViewModel();
+                var folder = vm.ScriptsFolder;
+                Task Apply() => change switch
+                {
+                    "mode" => vm.SetPythonModeAsync(1),
+                    "interpreter" => vm.SetPythonInterpreterPathAsync(@"C:\python.exe"),
+                    "distribution" => vm.SetWslDistributionAsync("Ubuntu"),
+                    "image" => vm.SetLinuxContainerImageAsync("test-image"),
+                    _ => vm.SetScriptsFolderAsync(@"C:\scripts"),
+                };
+                using (File.Open(Path.Combine(directory.FullName, PowerScriptsPaths.ConfigFileName), FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    await Assert.ThrowsExceptionAsync<IOException>(() => Apply());
+                }
+
+                Assert.AreEqual(0, vm.PythonModeIndex);
+                Assert.AreEqual(string.Empty, vm.PythonInterpreterPath);
+                Assert.AreEqual(string.Empty, vm.WslDistribution);
+                Assert.AreEqual(string.Empty, vm.LinuxContainerImage);
+                Assert.AreEqual(folder, vm.ScriptsFolder);
+                Assert.IsFalse(vm.IsSettingsSaving);
+                await Apply();
+                var reloaded = CreateViewModel();
+                Assert.AreEqual(change == "mode" ? 1 : 0, reloaded.PythonModeIndex);
+                Assert.AreEqual(change == "interpreter" ? @"C:\python.exe" : string.Empty, reloaded.PythonInterpreterPath);
+                Assert.AreEqual(change == "distribution" ? "Ubuntu" : string.Empty, reloaded.WslDistribution);
+                Assert.AreEqual(change == "image" ? "test-image" : string.Empty, reloaded.LinuxContainerImage);
+                if (change == "folder")
+                {
+                    Assert.AreEqual(@"C:\scripts", PowerScriptsConfig.Read()["scriptsRoot"].GetValue<string>());
+                }
+            }
+            finally
+            {
+                SettingsStore.Current = previous;
+                directory.Delete(true);
+            }
+        }
+
+        [TestMethod]
+        [DoNotParallelize]
+        [DataRow(false)]
+        [DataRow(true)]
+        public async Task SettingsSavesStayResponsiveAndOrderedAndPreserveConcurrentEdits(bool failFirst)
+        {
+            var directory = Directory.CreateTempSubdirectory("PowerScripts-settings-");
+            var previous = SettingsStore.Current;
+            var inner = new FileSettingsStore(directory.FullName);
+            using var store = new BlockingSettingsStore(inner, failFirst);
+            var tasks = new List<Task>();
+            try
+            {
+                inner.WriteBlob(PowerScriptsPaths.ConfigFileName, """{"python":{"timeoutSeconds":91,"wsl":{"containerImage":"existing-image"}}}""");
+                SettingsStore.Current = store;
+                var vm = CreateViewModel();
+                var first = vm.SetPythonModeAsync(1);
+                tasks.Add(first);
+                await store.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                var second = vm.SetPythonModeAsync(2);
+                var third = vm.SetPythonInterpreterPathAsync(@"C:\python.exe");
+                tasks.Add(second);
+                tasks.Add(third);
+                Assert.IsFalse(first.IsCompleted);
+                Assert.IsFalse(second.IsCompleted);
+                Assert.IsFalse(third.IsCompleted);
+                Assert.IsTrue(vm.IsSettingsSaving);
+                Assert.AreEqual(0, vm.PythonModeIndex);
+                Assert.AreEqual(string.Empty, vm.PythonInterpreterPath);
+                Assert.AreEqual(1, store.Writes);
+                PowerScriptsConfig.Update(
+                    config =>
+                    {
+                        config["scriptsRoot"] = @"C:\new-root";
+                        ((JsonObject)config["python"])["futureOption"] = true;
+                    },
+                    inner);
+                store.Release.Set();
+                if (failFirst)
+                {
+                    await Assert.ThrowsExceptionAsync<IOException>(() => first);
+                }
+                else
+                {
+                    await first;
+                }
+
+                await Task.WhenAll(second, third).WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.AreEqual(2, vm.PythonModeIndex);
+                Assert.AreEqual(@"C:\python.exe", vm.PythonInterpreterPath);
+                Assert.IsFalse(vm.IsSettingsSaving);
+                var config = PowerScriptsConfig.Read();
+                Assert.AreEqual("wsl", config["python"]["mode"].GetValue<string>());
+                Assert.AreEqual(@"C:\python.exe", config["python"]["windows"]["interpreterPath"].GetValue<string>());
+                Assert.AreEqual("existing-image", config["python"]["wsl"]["containerImage"].GetValue<string>());
+                Assert.AreEqual(91, config["python"]["timeoutSeconds"].GetValue<int>());
+                Assert.IsTrue(config["python"]["futureOption"].GetValue<bool>());
+                Assert.AreEqual(@"C:\new-root", config["scriptsRoot"].GetValue<string>());
+            }
+            finally
+            {
+                store.Release.Set();
+                try
+                {
+                    await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(5));
+                }
+                catch (IOException)
+                {
+                }
+
+                SettingsStore.Current = previous;
+                directory.Delete(true);
+            }
+        }
+
+        [TestMethod]
+        [DoNotParallelize]
+        public void SettingsWriterRunsOffTheUiContextAndCommitsBackOnIt()
+        {
+            var directory = Directory.CreateTempSubdirectory("PowerScripts-settings-");
+            var previous = SettingsStore.Current;
+            var previousContext = SynchronizationContext.Current;
+            var context = new PumpSynchronizationContext();
+            using var store = new BlockingSettingsStore(new FileSettingsStore(directory.FullName), false);
+            Task save = null;
+            try
+            {
+                SettingsStore.Current = store;
+                var vm = CreateViewModel();
+                var uiThread = Environment.CurrentManagedThreadId;
+                var notifications = new List<int>();
+                vm.PropertyChanged += (_, _) => notifications.Add(Environment.CurrentManagedThreadId);
+                SynchronizationContext.SetSynchronizationContext(context);
+                save = vm.SetPythonModeAsync(1);
+                Assert.IsTrue(store.Entered.Task.Wait(TimeSpan.FromSeconds(5)));
+                Assert.AreNotEqual(uiThread, store.WriterThread);
+                Assert.IsFalse(save.IsCompleted);
+                var heartbeat = false;
+                context.Post(_ => heartbeat = true, null);
+                context.RunUntil(() => heartbeat);
+                Assert.AreEqual(0, vm.PythonModeIndex);
+                store.Release.Set();
+                context.RunUntil(() => save.IsCompleted);
+                save.GetAwaiter().GetResult();
+                Assert.AreEqual(1, vm.PythonModeIndex);
+                Assert.IsTrue(notifications.Count > 0);
+                Assert.IsTrue(notifications.All(thread => thread == uiThread));
+            }
+            finally
+            {
+                store.Release.Set();
+                if (save is not null)
+                {
+                    context.RunUntil(() => save.IsCompleted);
+                }
+
+                SynchronizationContext.SetSynchronizationContext(previousContext);
+                SettingsStore.Current = previous;
+                directory.Delete(true);
+            }
+        }
+
+        private sealed class BlockingSettingsStore(ISettingsStore inner, bool failFirst) : ISettingsStore, IDisposable
+        {
+            private int _writes;
+
+            public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public ManualResetEventSlim Release { get; } = new();
+
+            public int Writes => Volatile.Read(ref _writes);
+
+            public int WriterThread { get; private set; }
+
+            public string ReadBlob(string key) => inner.ReadBlob(key);
+
+            public void WriteBlob(string key, string contents) => inner.WriteBlob(key, contents);
+
+            public bool UpdateBlob(string key, Func<string, string> update)
+            {
+                if (Interlocked.Increment(ref _writes) == 1)
+                {
+                    WriterThread = Environment.CurrentManagedThreadId;
+                    Entered.SetResult();
+                    if (!Release.Wait(TimeSpan.FromSeconds(10)))
+                    {
+                        throw new TimeoutException("The test did not release the writer.");
+                    }
+
+                    if (failFirst)
+                    {
+                        throw new IOException("The first test write failed.");
+                    }
+                }
+
+                return inner.UpdateBlob(key, update);
+            }
+
+            public void Dispose() => Release.Dispose();
+        }
+
+        private sealed class PumpSynchronizationContext : SynchronizationContext
+        {
+            private readonly ConcurrentQueue<(SendOrPostCallback Callback, object State)> _callbacks = new();
+
+            public override void Post(SendOrPostCallback callback, object state) => _callbacks.Enqueue((callback, state));
+
+            public void RunUntil(Func<bool> completed)
+            {
+                var timer = Stopwatch.StartNew();
+                while (!completed())
+                {
+                    if (timer.Elapsed > TimeSpan.FromSeconds(5))
+                    {
+                        throw new TimeoutException("The UI context did not complete the save.");
+                    }
+
+                    if (_callbacks.TryDequeue(out var work))
+                    {
+                        work.Callback(work.State);
+                    }
+                    else
+                    {
+                        Thread.Sleep(1);
+                    }
+                }
             }
         }
 
