@@ -19,7 +19,10 @@ namespace PowerToys.DSC.DSCResources;
 /// <summary>
 /// Represents the DSC resource for managing the Keyboard Manager remapping
 /// profile (key and shortcut remappings). Applying the resource replaces the
-/// whole profile with the desired state.
+/// key and shortcut remappings of the profile with the desired state. Key
+/// sequences written by hand in "remapKeys.inProcessSequence" are not part
+/// of the resource: set keeps them as they are, and get, export and test
+/// neither show nor compare them (a warning gives their number).
 /// </summary>
 public sealed class ProfileResource : BaseResource
 {
@@ -28,6 +31,8 @@ public sealed class ProfileResource : BaseResource
     private static readonly CompositeFormat ProfileWarning = CompositeFormat.Parse(Resources.ProfileWarning);
     private static readonly CompositeFormat ProfileUnreadableError = CompositeFormat.Parse(Resources.ProfileUnreadableError);
     private static readonly CompositeFormat ProfileUnparsableError = CompositeFormat.Parse(Resources.ProfileUnparsableError);
+    private static readonly CompositeFormat ProfileSequenceRemapsWarning = CompositeFormat.Parse(Resources.ProfileSequenceRemapsWarning);
+    private static readonly CompositeFormat ProfileWriteFailedError = CompositeFormat.Parse(Resources.ProfileWriteFailedError);
 
     public const string ResourceName = "profile";
 
@@ -82,36 +87,43 @@ public sealed class ProfileResource : BaseResource
         // state, or if the stored profile file holds nothing: that file was
         // read as an empty profile, but the engine cannot load it, so it is
         // written also when the desired profile is empty.
-        if (!data.TestState() || data.StoredProfileHoldsNothing)
+        var writeProfile = !data.TestState() || data.StoredProfileHoldsNothing;
+        bool? signaled;
+        try
         {
-            bool signaled;
-            try
-            {
-                signaled = data.SetState();
-            }
-            catch (InvalidDataException ex)
-            {
-                // The key sequences stored in the profile could not be read
-                // (the file changed since it was read above, for one).
-                // SetState reads before it writes, so nothing was written.
-                WriteMessageOutputLine(DscMessageLevel.Error, string.Format(CultureInfo.InvariantCulture, ProfileUnreadableError, ex.Message));
-                return false;
-            }
+            // When the profile is in the desired state it is not written,
+            // but the module's settings.json is when it is missing or holds
+            // nothing, so that the engine can resolve the active profile
+            signaled = writeProfile ? data.SetState() : data.EnsureModuleSettings();
+        }
+        catch (InvalidDataException ex)
+        {
+            // The key sequences stored in the profile could not be read
+            // (the file changed since it was read above, for one).
+            // SetState reads before it writes, so nothing was written.
+            WriteMessageOutputLine(DscMessageLevel.Error, string.Format(CultureInfo.InvariantCulture, ProfileUnreadableError, ex.Message));
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A file could not be written (it is read-only or in use), or
+            // the process is elevated. No new state is printed. The profile
+            // file was not replaced; a settings.json that was missing or
+            // held nothing may have been written before the profile file
+            // failed (see ProfileFunctionData.SetState).
+            WriteMessageOutputLine(DscMessageLevel.Error, string.Format(CultureInfo.InvariantCulture, ProfileWriteFailedError, ex.Message));
+            return false;
+        }
 
-            if (!signaled)
-            {
-                WriteMessageOutputLine(DscMessageLevel.Info, Resources.FailedToSignalSettingsEvent);
-            }
+        if (signaled == false)
+        {
+            WriteMessageOutputLine(DscMessageLevel.Info, Resources.FailedToSignalSettingsEvent);
+        }
 
+        if (writeProfile)
+        {
             // Report the canonical form of the applied profile as the new state
             data.Output.Profile = KbmProfileConverter.Canonicalize(data.Input.Profile);
-        }
-        else if (data.EnsureModuleSettings() == false)
-        {
-            // The profile is in the desired state and was not written, but
-            // the module's settings.json was missing or held nothing and has
-            // been written, so that the engine can resolve the active profile
-            WriteMessageOutputLine(DscMessageLevel.Info, Resources.FailedToSignalSettingsEvent);
         }
 
         WriteJsonOutputLine(data.Output.ToJson());
@@ -270,6 +282,9 @@ public sealed class ProfileResource : BaseResource
     /// Surfaces the warnings collected while reading the current profile
     /// (entries that could not be parsed and were skipped) through the DSC
     /// warning channel, so an export that omits remappings is never silent.
+    /// The key sequences in the profile, which this resource does not show,
+    /// compare or change, get one line with their number and nothing of
+    /// what they hold.
     /// </summary>
     /// <param name="data">The function data whose state was read.</param>
     private void WriteWarnings(ProfileFunctionData data)
@@ -277,6 +292,11 @@ public sealed class ProfileResource : BaseResource
         foreach (var warning in data.Warnings)
         {
             WriteMessageOutputLine(DscMessageLevel.Warning, string.Format(CultureInfo.InvariantCulture, ProfileWarning, warning));
+        }
+
+        if (data.StoredSequenceRemapCount > 0)
+        {
+            WriteMessageOutputLine(DscMessageLevel.Warning, string.Format(CultureInfo.InvariantCulture, ProfileSequenceRemapsWarning, data.StoredSequenceRemapCount));
         }
     }
 

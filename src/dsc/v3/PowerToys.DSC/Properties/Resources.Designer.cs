@@ -214,20 +214,29 @@ namespace PowerToys.DSC.Properties {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Keyboard Manager profile: {0}.
-        /// </summary>
-        internal static string ProfileWarning {
-            get {
-                return ResourceManager.GetString("ProfileWarning", resourceCulture);
-            }
-        }
-
-        /// <summary>
         ///   Looks up a localized string similar to The Keyboard Manager profile equals the desired one, but a settings file of Keyboard Manager is missing or empty; set writes it.
         /// </summary>
         internal static string ProfileFilesNeedWritingInfo {
             get {
                 return ResourceManager.GetString("ProfileFilesNeedWritingInfo", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The Keyboard Manager profile holds key sequences (remapKeys.inProcessSequence, entries: {0}) that this resource does not show, compare or change.
+        /// </summary>
+        internal static string ProfileSequenceRemapsWarning {
+            get {
+                return ResourceManager.GetString("ProfileSequenceRemapsWarning", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The Keyboard Manager profile does not hold a valid profile and was left unchanged (correct the file by hand, or delete it to start from an empty profile): {0}.
+        /// </summary>
+        internal static string ProfileUnparsableError {
+            get {
+                return ResourceManager.GetString("ProfileUnparsableError", resourceCulture);
             }
         }
         
@@ -239,16 +248,25 @@ namespace PowerToys.DSC.Properties {
                 return ResourceManager.GetString("ProfileUnreadableError", resourceCulture);
             }
         }
-
+        
         /// <summary>
-        ///   Looks up a localized string similar to The Keyboard Manager profile does not hold a valid profile and was left unchanged (correct the file by hand, or delete it to start from an empty profile): {0}.
+        ///   Looks up a localized string similar to Keyboard Manager profile: {0}.
         /// </summary>
-        internal static string ProfileUnparsableError {
+        internal static string ProfileWarning {
             get {
-                return ResourceManager.GetString("ProfileUnparsableError", resourceCulture);
+                return ResourceManager.GetString("ProfileWarning", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   Looks up a localized string similar to A Keyboard Manager settings file could not be written: {0}.
+        /// </summary>
+        internal static string ProfileWriteFailedError {
+            get {
+                return ResourceManager.GetString("ProfileWriteFailedError", resourceCulture);
+            }
+        }
+        
         /// <summary>
         ///   Looks up a localized string similar to The resource name.
         /// </summary>

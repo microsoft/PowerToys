@@ -85,6 +85,14 @@ public sealed class ProfileFunctionData : BaseFunctionData
     public bool StoredProfileCannotBeParsed { get; private set; }
 
     /// <summary>
+    /// Gets the number of key sequences in the profile file read by
+    /// <see cref="GetState"/> (see <see cref="CountSequenceRemaps"/>). This
+    /// resource does not show, compare or change them; the number is for
+    /// the warning that says so.
+    /// </summary>
+    public int StoredSequenceRemapCount { get; private set; }
+
+    /// <summary>
     /// Gets or sets the check used to decide whether the current process is
     /// elevated when no check is supplied to the constructor. Tests that drive
     /// the commands end to end replace it, because CI agents run elevated.
@@ -172,22 +180,33 @@ public sealed class ProfileFunctionData : BaseFunctionData
         }
 
         Output.Profile = KbmProfileConverter.FromProfile(profile, Warnings);
+        StoredSequenceRemapCount = CountSequenceRemaps(_settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName, fileName));
     }
 
     /// <summary>
     /// Writes the desired profile to the profile file and signals the
     /// Keyboard Manager engine to reload. Failing to signal is not an error;
     /// the profile is loaded on the next PowerToys start. The module's
-    /// settings.json is written too when the engine could not use it (see
-    /// <see cref="ModuleSettingsNeedWriting"/>). A write that fails is not
-    /// reported: the settings library logs it and goes on, as it always did
-    /// for this resource.
+    /// settings.json is written too, and first, when the engine could not
+    /// use it (see <see cref="ModuleSettingsNeedWriting"/>). A write that
+    /// fails ends the call with the exception of the write, and the engine
+    /// is not signaled.
     /// </summary>
     /// <returns>True when the running engine was signaled; otherwise false.</returns>
     /// <exception cref="InvalidDataException">
     /// The stored key sequences could not be read from the profile file
     /// (see <see cref="ReadSequenceRemaps"/>), or the module's settings.json
     /// could not be read; nothing was written.
+    /// </exception>
+    /// <exception cref="IOException">
+    /// A file could not be written. When it is settings.json, nothing was
+    /// written. When it is the profile file, a settings.json that had to be
+    /// written has been written with defaults before (there was nothing in
+    /// it to lose), and the profile file was not replaced.
+    /// </exception>
+    /// <exception cref="UnauthorizedAccessException">
+    /// The process is elevated (nothing was written), or access to a file
+    /// was denied when writing it (as for <see cref="IOException"/>).
     /// </exception>
     public bool SetState()
     {
@@ -205,7 +224,7 @@ public sealed class ProfileFunctionData : BaseFunctionData
         CarryOverSequenceRemaps(profileNode, ReadSequenceRemaps(path));
 
         WriteModuleSettingsIfNeeded();
-        _settingsUtils.SaveSettings(profileNode.ToJsonString(), KeyboardManagerSettings.ModuleName, fileName);
+        _settingsUtils.SaveSettingsOrThrow(profileNode.ToJsonString(), KeyboardManagerSettings.ModuleName, fileName);
 
         return SignalSettingsChangedEvent();
     }
@@ -226,8 +245,10 @@ public sealed class ProfileFunctionData : BaseFunctionData
     /// </returns>
     /// <exception cref="UnauthorizedAccessException">
     /// The file has to be written and the process is elevated, as in
-    /// <see cref="SetState"/>.
+    /// <see cref="SetState"/>, or access to the file was denied when
+    /// writing it.
     /// </exception>
+    /// <exception cref="IOException">The file could not be written.</exception>
     public bool? EnsureModuleSettings()
     {
         if (!ModuleSettingsNeedWriting(_settingsUtils.GetSettingsFilePath(KeyboardManagerSettings.ModuleName)))
@@ -260,6 +281,8 @@ public sealed class ProfileFunctionData : BaseFunctionData
     /// not use the one that is there; see <see cref="ModuleSettingsNeedWriting"/>.
     /// </summary>
     /// <returns>True when the file was written.</returns>
+    /// <exception cref="IOException">The file could not be written.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the file was denied when writing it.</exception>
     private static bool WriteModuleSettingsIfNeeded()
     {
         // Ensure the module settings exist so the engine can resolve the
@@ -270,7 +293,7 @@ public sealed class ProfileFunctionData : BaseFunctionData
         }
 
         var settings = new KeyboardManagerSettings();
-        _settingsUtils.SaveSettings(settings.ToJsonString(), KeyboardManagerSettings.ModuleName);
+        _settingsUtils.SaveSettingsOrThrow(settings.ToJsonString(), KeyboardManagerSettings.ModuleName);
         return true;
     }
 
@@ -367,6 +390,30 @@ public sealed class ProfileFunctionData : BaseFunctionData
             // reader throws, depending on its version, for a member name
             // that is there twice or for a node of another kind than asked for
             throw new InvalidDataException($"{fileName}: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
+    /// Counts the entries of "remapKeys.inProcessSequence" in a profile file
+    /// as it is now (see <see cref="ReadSequenceRemaps"/>). The entries are
+    /// only counted, whatever they hold. Public so that the tests can call
+    /// it on a file of their own.
+    /// </summary>
+    /// <param name="path">The full path of the profile file.</param>
+    /// <returns>
+    /// The number of entries; 0 when the file does not exist, has no such
+    /// list, holds a value there that is not a list, or the list cannot be
+    /// read from it.
+    /// </returns>
+    public static int CountSequenceRemaps(string path)
+    {
+        try
+        {
+            return ReadSequenceRemaps(path) is JsonArray sequenceRemaps ? sequenceRemaps.Count : 0;
+        }
+        catch (InvalidDataException)
+        {
+            return 0;
         }
     }
 

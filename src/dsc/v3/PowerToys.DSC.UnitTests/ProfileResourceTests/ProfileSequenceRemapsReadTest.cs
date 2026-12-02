@@ -11,7 +11,8 @@ namespace PowerToys.DSC.UnitTests.ProfileResourceTests;
 
 /// <summary>
 /// How Set reads the key sequences stored in a profile file before it
-/// replaces the file (<see cref="ProfileFunctionData.ReadSequenceRemaps"/>).
+/// replaces the file (<see cref="ProfileFunctionData.ReadSequenceRemaps"/>),
+/// and how they are counted for the warning that gives their number.
 /// Each test works on a file of its own in the temp folder; the Keyboard
 /// Manager settings folder is not touched.
 /// </summary>
@@ -322,6 +323,72 @@ public sealed class ProfileSequenceRemapsReadTest
         catch (InvalidDataException ex)
         {
             StringAssert.StartsWith(ex.Message, "default.json: ");
+        }
+    }
+
+    // The number of key sequences in a profile file, for the warning that
+    // says this resource does not show or change them: every entry of the
+    // list counts, whatever it holds.
+    [TestMethod]
+    public void CountSequenceRemaps_GivesTheNumberOfEntries()
+    {
+        File.WriteAllText(_path, "{\"remapKeys\":{\"inProcess\":[],\"inProcessSequence\":" + StoredList + "}}");
+
+        Assert.AreEqual(2, ProfileFunctionData.CountSequenceRemaps(_path));
+    }
+
+    [TestMethod]
+    public void CountSequenceRemaps_CountsEntriesOfAnyShape()
+    {
+        File.WriteAllText(_path, /*lang=json,strict*/ """{"remapKeys":{"inProcessSequence":[1,"text",null,{},{"originalKeys":"112","newRemapKeys":"65;66"}]}}""");
+
+        Assert.AreEqual(5, ProfileFunctionData.CountSequenceRemaps(_path));
+    }
+
+    // No list, an empty one, or a value that is not a list: nothing to count.
+    [DataTestMethod]
+    [DataRow(/*lang=json,strict*/ """{}""")]
+    [DataRow(/*lang=json,strict*/ """{"remapKeys":null}""")]
+    [DataRow(/*lang=json,strict*/ """{"remapKeys":{"inProcess":[]}}""")]
+    [DataRow(/*lang=json,strict*/ """{"remapKeys":{"inProcess":[],"inProcessSequence":null}}""")]
+    [DataRow(/*lang=json,strict*/ """{"remapKeys":{"inProcess":[],"inProcessSequence":[]}}""")]
+    [DataRow(/*lang=json,strict*/ """{"remapKeys":{"inProcess":[],"inProcessSequence":"not a list"}}""")]
+    [DataRow(/*lang=json,strict*/ """{"remapKeys":{"inProcess":[],"inProcessSequence":{"originalKeys":"112","newRemapKeys":"65;66"}}}""")]
+    public void CountSequenceRemaps_ProfileWithoutEntries_IsZero(string profile)
+    {
+        File.WriteAllText(_path, profile);
+
+        Assert.AreEqual(0, ProfileFunctionData.CountSequenceRemaps(_path));
+    }
+
+    [TestMethod]
+    public void CountSequenceRemaps_FileThatDoesNotExist_IsZero()
+    {
+        Assert.AreEqual(0, ProfileFunctionData.CountSequenceRemaps(_path));
+    }
+
+    // A file the list cannot be read from has no number to give; the
+    // count does not fail (Set fails on such a file when it reads the list).
+    [DataTestMethod]
+    [DataRow("not json")]
+    [DataRow("{\"remapKeys\":{\"inProcessSequence\":[{\"originalKeys\":\"112\"")]
+    [DataRow(/*lang=json,strict*/ """{"remapKeys":5}""")]
+    [DataRow("")]
+    public void CountSequenceRemaps_FileTheListCannotBeReadFrom_IsZero(string content)
+    {
+        File.WriteAllText(_path, content);
+
+        Assert.AreEqual(0, ProfileFunctionData.CountSequenceRemaps(_path));
+    }
+
+    [TestMethod]
+    public void CountSequenceRemaps_FileThatCannotBeOpened_IsZero()
+    {
+        File.WriteAllText(_path, "{\"remapKeys\":{\"inProcess\":[],\"inProcessSequence\":" + StoredList + "}}");
+
+        using (new FileStream(_path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.AreEqual(0, ProfileFunctionData.CountSequenceRemaps(_path));
         }
     }
 
