@@ -278,11 +278,6 @@ namespace Peek.FilePreviewer
                 imagePreviewer.ScalingFactor = ScalingFactor;
             }
 
-            if (Previewer is IUnsupportedFilePreviewer unsupportedFilePreviewer)
-            {
-                unsupportedFilePreviewer.PeekShortcutTargetCommand = PeekShortcutTargetCommand;
-            }
-
             await UpdatePreviewAsync(_cancellationTokenSource.Token);
         }
 
@@ -357,6 +352,11 @@ namespace Peek.FilePreviewer
 
         partial void OnPreviewerChanged(IPreviewer? value)
         {
+            if (value is IUnsupportedFilePreviewer unsupportedFilePreviewer)
+            {
+                unsupportedFilePreviewer.PeekShortcutTargetCommand = PeekShortcutTargetCommand;
+            }
+
             // Ensure the media transport controls are only present when viewing video media.
             VideoPreview.MediaPlayer.CommandManager.IsEnabled = value is IVideoPreviewer;
         }

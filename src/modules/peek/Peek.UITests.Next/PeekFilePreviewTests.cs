@@ -156,6 +156,32 @@ public class PeekFilePreviewTests : UITestBase
         peekWindow.Find<TextBlock>(By.Name("File Type: File folder"), 5_000);
     }
 
+    [TestMethod("Peek.FilePreview.ShortcutTarget")]
+    [TestCategory("Preview files")]
+    public void PeekShortcutTargetPreview()
+    {
+        var targetPath = Path.GetFullPath(@".\TestAssets\8.png");
+        singleFilePreviewDirectory = Directory.CreateDirectory(
+            Path.Combine(Path.GetTempPath(), "PowerToys.Peek.UITests", Guid.NewGuid().ToString("N"))).FullName;
+        var shortcutPath = Path.Combine(singleFilePreviewDirectory, "image-shortcut.lnk");
+        var shellType = Type.GetTypeFromProgID("WScript.Shell");
+        Assert.IsNotNull(shellType, "Windows Script Host is required to create a shortcut.");
+        dynamic shell = Activator.CreateInstance(shellType)!;
+        dynamic shortcut = shell.CreateShortcut(shortcutPath);
+        shortcut.TargetPath = targetPath;
+        shortcut.Save();
+
+        var shortcutWindow = OpenPeekWindow(shortcutPath);
+        shortcutWindow.Find(By.Name("Open in Peek")).Invoke();
+
+        var targetWindow = WaitForPeekWindow(targetPath, PeekWindowTimeoutMS);
+        Assert.IsNotNull(targetWindow, "Open in Peek did not preview the target.");
+        EnsurePeekReady(targetWindow);
+
+        targetWindow.Find<Button>(By.AccessibilityId("ShortcutButton")).Invoke();
+        Assert.IsNotNull(WaitForPeekWindow(shortcutPath, PeekWindowTimeoutMS), "Back did not return to the shortcut.");
+    }
+
     [TestMethod("Peek.FilePreview.JPEGImage")]
     [TestCategory("Preview files")]
     public void PeekJPEGImagePreview()
