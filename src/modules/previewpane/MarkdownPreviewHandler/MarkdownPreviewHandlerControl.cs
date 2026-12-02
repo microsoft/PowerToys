@@ -156,8 +156,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Markdown
 
                 var webView2Options = new CoreWebView2EnvironmentOptions("--block-new-web-contents");
                 ConfiguredTaskAwaitable<CoreWebView2Environment>.ConfiguredTaskAwaiter
-                        webView2EnvironmentAwaiter = CoreWebView2Environment
-                            .CreateAsync(userDataFolder: _webView2UserDataFolder, options: webView2Options)
+                        webView2EnvironmentAwaiter = CreateWebView2EnvironmentAsync(_webView2UserDataFolder, webView2Options)
                             .ConfigureAwait(true).GetAwaiter();
                 webView2EnvironmentAwaiter.OnCompleted(async () =>
                 {
@@ -307,6 +306,17 @@ namespace Microsoft.PowerToys.PreviewHandler.Markdown
             {
                 base.DoPreview(dataSource);
             }
+        }
+
+        /// <summary>
+        /// Creates the WebView2 environment used to render the Markdown preview.
+        /// </summary>
+        /// <param name="userDataFolder">The WebView2 user data folder path.</param>
+        /// <param name="options">The WebView2 environment options.</param>
+        /// <returns>A task representing the asynchronous environment creation.</returns>
+        protected virtual Task<CoreWebView2Environment> CreateWebView2EnvironmentAsync(string userDataFolder, CoreWebView2EnvironmentOptions options)
+        {
+            return CoreWebView2Environment.CreateAsync(userDataFolder: userDataFolder, options: options);
         }
 
         /// <summary>
