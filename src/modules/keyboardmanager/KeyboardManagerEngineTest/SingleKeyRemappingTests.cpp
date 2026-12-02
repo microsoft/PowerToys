@@ -3578,6 +3578,45 @@ namespace RemappingLogicTests
             Assert::IsTrue(testState.SequencePresses().Empty());
         }
 
+        // Left Alt has a sequence remap that cannot be sent. Before the taps, a key-up of Left Alt went
+        // out to reset the modifier state, marked to be suppressed; then the press is passed through.
+        // The system gets the events of the press itself and nothing else: the marked key-up is
+        // Keyboard Manager's own and is suppressed, although the taps it was sent for never followed.
+        TEST_METHOD (SequenceRemap_ModifierSource_InjectionFailed_OnlyThePressItselfReachesTheSystem)
+        {
+            ReloadSequenceRemaps({ { VK_LMENU, { 0x41, 0x42 } } });
+            bool blocked = true;
+            BlockInjectionWhile(blocked);
+
+            // Every event that goes through the hook, in order: (virtual key, extra info)
+            std::vector<std::pair<DWORD, ULONG_PTR>> seen;
+            mockedInputHandler.SetSendVirtualInputTestHandler([&seen](LowlevelKeyboardEvent* data) {
+                seen.emplace_back(data->lParam->vkCode, data->lParam->dwExtraInfo);
+                return false;
+            });
+
+            SendKey(VK_LMENU, false);
+            SendKey(VK_LMENU, false); // auto-repeat
+            SendKey(VK_LMENU, true);
+            mockedInputHandler.SetSendVirtualInputTestHandler(nullptr);
+            mockedInputHandler.SetSendVirtualInputShouldFail(nullptr);
+
+            // The key-down, then the marked key-up sent from inside its hook call, then the rest of the press
+            Assert::AreEqual((size_t)4, seen.size());
+            const auto isLeftAltWith = [&seen](const size_t index, const ULONG_PTR extraInfo) {
+                return seen[index].first == static_cast<DWORD>(VK_LMENU) && seen[index].second == extraInfo;
+            };
+            Assert::IsTrue(isLeftAltWith(0, 0));
+            Assert::IsTrue(isLeftAltWith(1, KeyboardManagerConstants::KEYBOARDMANAGER_SUPPRESS_FLAG));
+            Assert::IsTrue(isLeftAltWith(2, 0));
+            Assert::IsTrue(isLeftAltWith(3, 0));
+
+            AssertDeliveredFrom(0, { { VK_LMENU, false }, { VK_LMENU, false }, { VK_LMENU, true } });
+            Assert::AreEqual((size_t)0, SequenceEvents());
+            Assert::AreEqual(false, mockedInputHandler.GetVirtualKeyState(VK_LMENU));
+            Assert::IsTrue(testState.SequencePresses().Empty());
+        }
+
         // True if the last event of the key in the trace is a key-down: the key was pressed and nothing released it
         static bool EndsWithKeyDown(const KeyTrace& trace, const DWORD key)
         {

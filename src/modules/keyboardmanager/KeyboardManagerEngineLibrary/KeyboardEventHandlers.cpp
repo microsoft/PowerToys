@@ -978,6 +978,15 @@ namespace KeyboardEventHandlers
             ii.SendVirtualInput(suppressList);
         }
 
+        // SendVirtualInput returns false only when no event at all was sent (Input::SendVirtualInput).
+        // When SendInput stops part-way, it returns true and logs a warning, and the press counts as
+        // replaced: the original key is not passed through on top of the events that did go out. What
+        // is then missing is the tail of the list. A tap can be left with its key-down and no key-up
+        // (that key stays down for the system until it is pressed and released by hand), and when the
+        // cut falls inside the events that put a shortcut remap back, its original keys are not all
+        // pressed again although the remap was reset above. Nothing here releases such a key: the
+        // input interface does not say how many events went out. A known limit. (When SendInput
+        // stops part-way has not been measured; the policy for it is the one all remaps share.)
         if (!ii.SendVirtualInput(keyEventList))
         {
             // Injection was blocked (e.g. by UIPI). Pass the original key through instead of leaving

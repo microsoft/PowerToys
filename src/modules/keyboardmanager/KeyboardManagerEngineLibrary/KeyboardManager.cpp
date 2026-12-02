@@ -390,10 +390,15 @@ intptr_t KeyboardManager::HandleKeyboardHookEvent(LowlevelKeyboardEvent* data) n
     // The hook is to be removed once the presses that key sequences replaced have ended. This event
     // may have ended the last one (its key-up was just suppressed): ask the hook thread to try
     // again, from its message loop rather than from inside the hook.
+    // The removal stops being pending only when the message was posted. If it could not be (the
+    // message queue of the hook thread is full), the next key event asks again; forgetting it
+    // would leave the hook installed with no remapping until the next reload.
     if (hookStopPending && !state.SequencePresses().HasSuppressedPress())
     {
-        hookStopPending = false;
-        PostThreadMessageW(mainThreadId, StopHookMessageID, 0, 0);
+        if (PostThreadMessageW(mainThreadId, StopHookMessageID, 0, 0))
+        {
+            hookStopPending = false;
+        }
     }
 
     return result;
