@@ -15,6 +15,7 @@ namespace Microsoft.PowerToys.TextExpander;
 /// </summary>
 internal readonly record struct SnippetPathResolution(string FilePath, bool IsDefault)
 {
+    // BugReportTool's TextExpanderPrivacy.h recognizes the same encoding.
     private const string LiteralPathPrefix = "literal:\"";
 
     /// <summary>Encodes an absolute file picker path when a pair of percent signs could be expanded on read.</summary>
