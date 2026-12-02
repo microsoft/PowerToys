@@ -4,15 +4,22 @@
 
 Use the existing public `shine-oss/PowerToys` **UI Test Automation** definition `36`. Its YAML is
 `.pipelines/v2/templates/pipeline-ui-tests-automation.yml` on `main`. The Saturday 06:00 UTC
-schedule uses the existing defaults (`buildNow`, x64 and ARM64, no explicit suite/shard overrides)
-even without source changes, so it can also catch dependency or agent drift. A narrower manual
-run is not a substitute. Other Azure definitions that use the same root YAML also inherit its
+schedule runs even without source changes, so it can also catch dependency or agent drift.
+Schedules can't pass parameters, so it uses the defaults (`buildNow`, x64 and ARM64, all eligible
+suites), except that the YAML selects three shards per platform when `Build.Reason` is `Schedule`.
+A single-shard full run nears the 300-minute test-job timeout. The definition also sets
+`Codeql.Enabled: false`. Without it, CodeQL is auto-injected only into `main` builds, where it times
+out build jobs and its elevated extractor steals UI-test foreground. To reproduce the weekly
+configuration manually, queue `buildNow` with an empty `uiTestModules` and 3/3/3 shards. A narrower
+manual run is not a substitute. Other Azure definitions that use the same root YAML also inherit its
 schedule; check the definition's scheduled-run settings if that is not intended.
 
 After merging, have a maintainer verify that the definition's **Scheduled runs** page lists the
 Saturday entry. Azure UI-defined schedules take precedence over YAML schedules. Do not create a
 second definition or add a competing schedule; confirm any override with the definition owner.
-Do not edit schedules, queue, or retry unrelated runs from the local repair loop.
+Do not edit schedules, queue, or retry unrelated runs from the local repair loop. Don't retry a
+failed build stage of a weekly run: attempt 1 may already have published `build-<platform>-Release`,
+so the retry fails with `Artifact ... already exists`. Queue a fresh comparable run when authorized.
 
 ## GitHub tracking issue
 
