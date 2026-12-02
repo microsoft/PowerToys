@@ -594,6 +594,29 @@ namespace RemappingUITests
             }
         }
 
+        // The log line for a skipped key-sequence entry shows the source key only when it is one the
+        // loader accepts (the entry was skipped for another reason, e.g. its targets). Any other value is
+        // not shown, a run of digits that is not a key code included: it can be anything.
+        TEST_METHOD (SequenceSourceKeyForLog_ShowsOnlyAnAcceptedSourceKey)
+        {
+            const DWORD numpadEnd = Helpers::EncodeKeyNumpadOrigin(VK_END, false);
+            const std::wstring shownValues[] = { L"1", L"27", L"254", L"16", L"260", std::to_wstring(numpadEnd) };
+            for (const auto& shown : shownValues)
+            {
+                Assert::AreEqual(shown, MappingConfiguration::SequenceSourceKeyForLog(shown));
+            }
+
+            const std::wstring notShownValues[] = {
+                L"", L"0", L"231", L"255", L"256", L"999999", L"0901234567", L"4294967295", L"99999999999",
+                L"65;66", L"abc", L" 27", std::wstring(L"27\0abc", 6),
+                std::to_wstring(VK_F1 | Helpers::GetNumpadOriginEncodingBit()),
+            };
+            for (const auto& notShown : notShownValues)
+            {
+                Assert::AreEqual(std::wstring(L"not shown"), MappingConfiguration::SequenceSourceKeyForLog(notShown), notShown.c_str());
+            }
+        }
+
         // The loader validates the complete JSON strings: a NUL inside the source or the target makes the
         // entry invalid instead of cutting the string there. A source of 260 (Win) loads for both Win keys.
         // The key-code boundaries: source 1-254 and the numpad-origin encodings, target 1-254 and the aliases.

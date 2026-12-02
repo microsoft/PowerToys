@@ -298,8 +298,41 @@ void HideKeyboardManagerEditorMembers(const IJsonValue& value, const int depth)
     }
 }
 
-// True for a string that is one key code as Keyboard Manager writes it: decimal digits only, and not more of them
-// than a key code can have
+// True for a key code that Keyboard Manager accepts as the source key of a key sequence
+// (MappingConfiguration::ParseSequenceSourceKeys): 1-254 without 231 (VK_PACKET), 260 (either Win key), or one of
+// the keys that can come from the numpad (Helpers::EncodeKeyNumpadOrigin) with the numpad bit (bit 31) set.
+bool IsKeySequenceSourceKeyCode(const uint64_t code)
+{
+    constexpr uint64_t numpadOriginBit = 1ull << 31;
+    constexpr uint64_t winBoth = 260;
+    if ((code & numpadOriginBit) == 0)
+    {
+        return (code >= 1 && code <= 0xFE && code != VK_PACKET) || code == winBoth;
+    }
+
+    switch (code & ~numpadOriginBit)
+    {
+    case VK_LEFT:
+    case VK_RIGHT:
+    case VK_UP:
+    case VK_DOWN:
+    case VK_INSERT:
+    case VK_DELETE:
+    case VK_PRIOR:
+    case VK_NEXT:
+    case VK_HOME:
+    case VK_END:
+    case VK_RETURN:
+    case VK_DIVIDE:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// True for a string that is one key code as Keyboard Manager reads the source key of a key sequence: decimal
+// digits only, not more of them than a key code can have, and a code it accepts there. Any other run of digits
+// is not a key code and can be anything.
 bool IsPlainKeyCode(const IJsonValue& value)
 {
     if (value.ValueType() != JsonValueType::String)
@@ -314,15 +347,18 @@ bool IsPlainKeyCode(const IJsonValue& value)
     }
 
     // Checked over the full length: the string may hold a NUL
+    uint64_t code = 0;
     for (const wchar_t ch : text)
     {
         if (ch < L'0' || ch > L'9')
         {
             return false;
         }
+
+        code = code * 10 + static_cast<uint64_t>(ch - L'0');
     }
 
-    return true;
+    return IsKeySequenceSourceKeyCode(code);
 }
 
 // The members of object whose name is name in any letter case. Keyboard Manager reads the exact name only, but
@@ -343,10 +379,11 @@ vector<winrt::hstring> MemberNamesIgnoringCase(const JsonObject& object, const w
 }
 
 // Cleans one value of "inProcessSequence". What stays is the number of entries, the member names of an entry and
-// its source key ("originalKeys") when that is a plain key code: enough to tell which key has a sequence and
-// whether the entry has the shape Keyboard Manager reads. Everything else is replaced by the placeholder: the
-// keys that are sent, a source key that is not a plain number (the two members swapped), any member under
-// another name (a misspelled or an added one), an element that is not an object, and a value that is not a list.
+// its source key ("originalKeys") when that is a plain key code (see IsPlainKeyCode): enough to tell which key has
+// a sequence and whether the entry has the shape Keyboard Manager reads. Everything else is replaced by the
+// placeholder: the keys that are sent, a source key that is not a plain key code (the two members swapped, a run
+// of digits that is not a key code), any member under another name (a misspelled or an added one), an element
+// that is not an object, and a value that is not a list.
 void HideKeyboardManagerKeySequenceList(const JsonObject& remapKeys, const winrt::hstring& listName)
 {
     const auto list = remapKeys.GetNamedValue(listName);
@@ -738,12 +775,12 @@ bool HideUserPrivateInfoInSettingsCopy(const filesystem::path& dir)
 
     allHidden = HideKeyboardManagerPrivateInfo(dir) && allHidden;
 
-    // Delete files
+    // Delete files. A path that is not there is not a failure; one that is there and cannot be deleted is.
     for (auto it : filesToDelete)
     {
         auto path = dir;
         path = path.append(it);
-        DeleteFolder(path);
+        allHidden = DeleteFolder(path) && allHidden;
     }
 
     return allHidden;

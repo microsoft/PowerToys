@@ -420,6 +420,61 @@ namespace BugReportToolUnitTests
             Assert::IsTrue(fs::exists(report / L"settings.json"));
         }
 
+        // The files and folders the tool takes out of the report whole (queries, history, templates) are taken
+        // out, a read-only one included: the report's copy keeps the attributes of the user's file.
+        TEST_METHOD (FilesOnTheDeleteList_AreTakenOut)
+        {
+            const fs::path report = workDir / L"report";
+            WriteFile(report / L"settings.json", R"({"enabled":{}})");
+            const fs::path history = report / L"PowerToys Run" / L"Settings" / L"QueryHistory.json";
+            const fs::path readOnlyTemplate = report / L"NewPlus" / L"Templates" / L"private-template-fixture.txt";
+            WriteFile(history, "private-query-fixture");
+            WriteFile(readOnlyTemplate, "private-template-fixture");
+            Assert::IsTrue(SetFileAttributesW(readOnlyTemplate.c_str(), FILE_ATTRIBUTE_READONLY) != FALSE);
+
+            const bool hidden = HideUserPrivateInfo(report);
+
+            // An ordinary file again, so that the work folder can be deleted if the file is still there
+            SetFileAttributesW(readOnlyTemplate.c_str(), FILE_ATTRIBUTE_NORMAL);
+            Assert::IsTrue(hidden);
+            Assert::IsFalse(fs::exists(history));
+            Assert::IsFalse(fs::exists(report / L"NewPlus" / L"Templates"));
+            Assert::IsTrue(fs::exists(report / L"settings.json"));
+        }
+
+        // One of those files that cannot be deleted (here: held open without sharing) makes the tool report
+        // failure, so that no archive is made with it.
+        TEST_METHOD (FileOnTheDeleteListThatCannotBeDeleted_FailsTheReport)
+        {
+            const fs::path report = workDir / L"report";
+            const fs::path locked = report / L"PowerToys Run" / L"Settings" / L"QueryHistory.json";
+            WriteFile(locked, "private-query-fixture");
+            HANDLE handle = CreateFileW(locked.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(handle != INVALID_HANDLE_VALUE);
+
+            const bool hidden = HideUserPrivateInfo(report);
+            CloseHandle(handle);
+
+            Assert::IsFalse(hidden);
+            Assert::IsTrue(Contains(ReadFile(locked), "private-query-fixture"), L"the file really was left as it was");
+        }
+
+        // The same for a file inside a folder that is taken out whole, in the updater's copy.
+        TEST_METHOD (FileInAFolderOnTheDeleteListThatCannotBeDeleted_FailsTheReport)
+        {
+            const fs::path report = workDir / L"report";
+            const fs::path locked = report / L"ConfigBackup" / L"NewPlus" / L"Templates" / L"private-template-fixture.txt";
+            WriteFile(locked, "private-template-fixture");
+            HANDLE handle = CreateFileW(locked.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            Assert::IsTrue(handle != INVALID_HANDLE_VALUE);
+
+            const bool hidden = HideUserPrivateInfo(report);
+            CloseHandle(handle);
+
+            Assert::IsFalse(hidden);
+            Assert::IsTrue(Contains(ReadFile(locked), "private-template-fixture"), L"the file really was left as it was");
+        }
+
         // The letter keys S, E, C, R, E, T: what a key sequence must not show in the report
         static constexpr const char* SecretKeys = "83;69;67;82;69;84";
 
@@ -556,6 +611,43 @@ namespace BugReportToolUnitTests
             Assert::IsFalse(Contains(cleaned, "12345678901"));
             Assert::AreEqual((size_t)6, Count(cleaned, R"("originalKeys":"<private_data>")"));
             Assert::AreEqual((size_t)6, Count(cleaned, R"("newRemapKeys":"<private_data>")"));
+        }
+
+        // A source key that is a run of digits but not a key code Keyboard Manager accepts there: 10 digits that
+        // are no key code, 0, 231 (VK_PACKET), 255, 256, a number above 254, the largest 32-bit number, a letter
+        // key with the numpad bit (bit 31), and that bit alone. Such a run of digits can be anything.
+        TEST_METHOD (KeySequences_SourceKeyThatIsNotAnAcceptedKeyCode_IsHidden)
+        {
+            const std::string cleaned = CleanProfileWithSequences(
+                R"([{"originalKeys":"0901234567","newRemapKeys":"65"},{"originalKeys":"0","newRemapKeys":"65"},)"
+                R"({"originalKeys":"231","newRemapKeys":"65"},{"originalKeys":"255","newRemapKeys":"65"},)"
+                R"({"originalKeys":"256","newRemapKeys":"65"},{"originalKeys":"999","newRemapKeys":"65"},)"
+                R"({"originalKeys":"4294967295","newRemapKeys":"65"},{"originalKeys":"2147483713","newRemapKeys":"65"},)"
+                R"({"originalKeys":"2147483648","newRemapKeys":"65"}])");
+
+            Assert::IsFalse(Contains(cleaned, "0901234567"));
+            Assert::IsFalse(Contains(cleaned, "4294967295"));
+            Assert::IsFalse(Contains(cleaned, "2147483713"));
+            Assert::AreEqual((size_t)9, Count(cleaned, R"("originalKeys":"<private_data>")"));
+            Assert::AreEqual((size_t)9, Count(cleaned, R"("newRemapKeys":"<private_data>")"));
+        }
+
+        // The source keys Keyboard Manager accepts stay: 1-254, 260 (either Win key), and the keys that can come
+        // from the numpad with the numpad bit (Enter, Divide and End here)
+        TEST_METHOD (KeySequences_SourceKeysThatAreAcceptedKeyCodes_Stay)
+        {
+            const std::string cleaned = CleanProfileWithSequences(
+                R"([{"originalKeys":"1","newRemapKeys":"65"},{"originalKeys":"16","newRemapKeys":"65"},)"
+                R"({"originalKeys":"27","newRemapKeys":"65"},{"originalKeys":"254","newRemapKeys":"65"},)"
+                R"({"originalKeys":"260","newRemapKeys":"65"},{"originalKeys":"2147483661","newRemapKeys":"65"},)"
+                R"({"originalKeys":"2147483759","newRemapKeys":"65"},{"originalKeys":"2147483683","newRemapKeys":"65"}])");
+
+            for (const char* key : { "1", "16", "27", "254", "260", "2147483661", "2147483759", "2147483683" })
+            {
+                Assert::IsTrue(Contains(cleaned, std::string(R"("originalKeys":")") + key + R"(")"), L"an accepted source key was hidden");
+            }
+            Assert::AreEqual((size_t)0, Count(cleaned, R"("originalKeys":"<private_data>")"));
+            Assert::AreEqual((size_t)8, Count(cleaned, R"("newRemapKeys":"<private_data>")"));
         }
 
         // The list, or the object it is in, under a name in another letter case: Keyboard Manager does not read

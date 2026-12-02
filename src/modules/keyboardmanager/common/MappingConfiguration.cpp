@@ -197,27 +197,18 @@ namespace
 
         return static_cast<DWORD>(key);
     }
+}
 
-    // What the log says about the source key of a key-sequence entry that was skipped. The value as
-    // written is shown only when it is a short run of digits, i.e. looks like a key code. Anything else
-    // is not shown: the list is written by hand, the text can be anything (the keys to send, when the two
-    // members are swapped), and the log is part of a bug report.
-    std::wstring SequenceSourceKeyForLog(const std::wstring_view originalKey)
+std::wstring MappingConfiguration::SequenceSourceKeyForLog(const std::wstring& originalKey)
+{
+    try
     {
-        if (originalKey.empty() || originalKey.size() > 10)
-        {
-            return L"not shown";
-        }
-
-        for (const wchar_t c : originalKey)
-        {
-            if (c < L'0' || c > L'9')
-            {
-                return L"not shown";
-            }
-        }
-
-        return std::wstring{ originalKey };
+        ParseSequenceSourceKeys(originalKey);
+        return originalKey;
+    }
+    catch (...)
+    {
+        return L"not shown";
     }
 }
 

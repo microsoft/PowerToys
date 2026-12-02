@@ -146,6 +146,13 @@ public:
     // that remap with a warning.
     static std::vector<DWORD> ParseSequenceSourceKeys(const std::wstring& value);
 
+    // What the log says about the source key of a key-sequence entry that was skipped. The value as
+    // written is shown only when it is a source key ParseSequenceSourceKeys accepts. Anything else is
+    // "not shown": the list is written by hand, the text can be anything (the keys to send, when the two
+    // members are swapped; a run of digits that is not a key code), and the log is part of a bug report.
+    // Public so that it can be unit tested.
+    static std::wstring SequenceSourceKeyForLog(const std::wstring& originalKey);
+
 private:
     bool configurationNameResolved = false;
     bool configurationFileRead = false;
