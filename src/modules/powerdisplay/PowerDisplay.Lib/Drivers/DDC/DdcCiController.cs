@@ -3,8 +3,10 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -32,13 +34,22 @@ namespace PowerDisplay.Common.Drivers.DDC
     /// </summary>
     public partial class DdcCiController : IMonitorController, IDisposable
     {
+        private const int MaxVerifiedWriteAttempts = 3;
+        private const int MaxVerifyReadAttempts = 4;
+
+        private static readonly TimeSpan PostWriteSettleDelay = TimeSpan.FromMilliseconds(350);
+        private static readonly TimeSpan VerifyReadInterval = TimeSpan.FromMilliseconds(85);
+        private static readonly TimeSpan WriteRetryDelay = TimeSpan.FromMilliseconds(150);
+
         private readonly PhysicalMonitorHandleManager _handleManager = new();
         private readonly MonitorDiscoveryHelper _discoveryHelper;
         private readonly IKnownGoodVcpStore _knownGoodStore;
         private readonly IVcpFeatureReader _vcpReader;
+        private readonly IVcpFeatureWriter _vcpWriter;
         private readonly VcpFeatureProbeService _probeService;
         private readonly ContinuousVcpInitializer _continuousInitializer;
         private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
+        private readonly ConcurrentDictionary<(IntPtr Handle, byte VcpCode), CancellationTokenSource> _activeWrites = new();
 
         private bool _disposed;
 
@@ -63,16 +74,19 @@ namespace PowerDisplay.Common.Drivers.DDC
         /// <param name="knownGoodStore">Persisted store for known-good VCP observations.</param>
         /// <param name="reader">VCP feature reader; the production implementation wraps Dxva2.</param>
         /// <param name="delayAsync">
-        /// Pacing delay for the capabilities retry loop and the VCP probe. Injected so tests can
-        /// drive the discovery pipeline without waiting out the real inter-transaction intervals.
+        /// Pacing delay for the capabilities retry loop, VCP probe, and verified writes. Injected so
+        /// tests can drive the controller without waiting out real inter-transaction intervals.
         /// </param>
+        /// <param name="writer">VCP feature writer; the production implementation wraps Dxva2.</param>
         internal DdcCiController(
             IKnownGoodVcpStore knownGoodStore,
             IVcpFeatureReader reader,
-            Func<TimeSpan, CancellationToken, Task>? delayAsync = null)
+            Func<TimeSpan, CancellationToken, Task>? delayAsync = null,
+            IVcpFeatureWriter? writer = null)
         {
             _knownGoodStore = knownGoodStore;
             _vcpReader = reader;
+            _vcpWriter = writer ?? new NativeVcpFeatureWriter();
             _delayAsync = delayAsync ?? Task.Delay;
             _probeService = new VcpFeatureProbeService(_vcpReader, _delayAsync);
             _continuousInitializer = new ContinuousVcpInitializer(_vcpReader, _knownGoodStore);
@@ -891,7 +905,10 @@ namespace PowerDisplay.Common.Drivers.DDC
         }
 
         /// <summary>
-        /// Generic method to set VCP feature value directly.
+        /// Generic method to set VCP feature value directly. When <see cref="MaxCompatibilityMode"/>
+        /// is enabled, retries transient write failures and verifies continuous VCP writes
+        /// (brightness, contrast, volume) via readback so monitors whose scalers silently drop
+        /// <c>SetVCPFeature</c> packets during I²C busy windows converge on the requested value.
         /// </summary>
         private Task<MonitorOperationResult> SetVcpFeatureAsync(
             Monitor monitor,
@@ -901,32 +918,230 @@ namespace PowerDisplay.Common.Drivers.DDC
         {
             ArgumentNullException.ThrowIfNull(monitor);
 
+            if (monitor.Handle == IntPtr.Zero)
+            {
+                return Task.FromResult(MonitorOperationResult.Failure("Invalid monitor handle"));
+            }
+
+            if (MaxCompatibilityMode)
+            {
+                return SetVcpFeatureWithVerificationAsync(monitor, vcpCode, value, cancellationToken);
+            }
+
             return Task.Run(
                 () =>
                 {
-                    if (monitor.Handle == IntPtr.Zero)
-                    {
-                        return MonitorOperationResult.Failure("Invalid monitor handle");
-                    }
-
                     try
                     {
-                        if (SetVCPFeature(monitor.Handle, vcpCode, (uint)value))
+                        var write = _vcpWriter.Write(monitor.Handle, vcpCode, (uint)value);
+                        if (write.IsSuccess)
                         {
                             RefreshKnownGoodAfterWrite(monitor, vcpCode, value);
                             return MonitorOperationResult.Success();
                         }
 
-                        var lastError = Marshal.GetLastWin32Error();
-                        return MonitorOperationResult.Failure($"Failed to set VCP 0x{vcpCode:X2}", lastError);
+                        return MonitorOperationResult.Failure($"Failed to set VCP 0x{vcpCode:X2}", write.ErrorCode);
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
                     {
                         return MonitorOperationResult.Failure($"Exception setting VCP 0x{vcpCode:X2}: {ex.Message}");
                     }
                 },
                 cancellationToken);
         }
+
+        private async Task<MonitorOperationResult> SetVcpFeatureWithVerificationAsync(
+            Monitor monitor,
+            byte vcpCode,
+            int value,
+            CancellationToken cancellationToken)
+        {
+            var key = (monitor.Handle, vcpCode);
+            var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+            // Supersede any in-flight verified write for the same (handle, vcpCode) so an older
+            // retry waking up after a settle delay cannot overwrite a newer slider value.
+            CancellationTokenSource? previousCts = null;
+            _activeWrites.AddOrUpdate(
+                key,
+                linkedCts,
+                (_, existing) =>
+                {
+                    previousCts = existing;
+                    return linkedCts;
+                });
+
+            if (previousCts != null)
+            {
+                try
+                {
+                    previousCts.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Previous write already completed and disposed its CTS.
+                }
+            }
+
+            var effectiveToken = linkedCts.Token;
+            var verifyContinuous = IsContinuousVcpCode(vcpCode);
+
+            try
+            {
+                for (var attempt = 1; attempt <= MaxVerifiedWriteAttempts; attempt++)
+                {
+                    effectiveToken.ThrowIfCancellationRequested();
+
+                    VcpWriteAttempt write;
+                    try
+                    {
+                        write = await Task.Run(
+                            () => _vcpWriter.Write(monitor.Handle, vcpCode, (uint)value),
+                            effectiveToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (
+                        ex is not OperationCanceledException &&
+                        ex is not OutOfMemoryException)
+                    {
+                        return MonitorOperationResult.Failure($"Exception setting VCP 0x{vcpCode:X2}: {ex.Message}");
+                    }
+
+                    if (!write.IsSuccess)
+                    {
+                        if (DdcErrorClassifier.IsPhysicalMonitorUnavailable(write.ErrorCode) ||
+                            !DdcErrorClassifier.IsTransient(write.ErrorCode) ||
+                            attempt == MaxVerifiedWriteAttempts)
+                        {
+                            return MonitorOperationResult.Failure($"Failed to set VCP 0x{vcpCode:X2}", write.ErrorCode);
+                        }
+
+                        Logger.LogDebug(
+                            $"DDC: [max-compat] VCP 0x{vcpCode:X2} write failed transiently " +
+                            $"(attempt={attempt}/{MaxVerifiedWriteAttempts}, error={DdcErrorClassifier.Format(write.ErrorCode)}); retrying");
+                        await _delayAsync(WriteRetryDelay, effectiveToken).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    if (!verifyContinuous)
+                    {
+                        RefreshKnownGoodAfterWrite(monitor, vcpCode, value);
+                        return MonitorOperationResult.Success();
+                    }
+
+                    await _delayAsync(PostWriteSettleDelay, effectiveToken).ConfigureAwait(false);
+
+                    var verification = await VerifyWrittenVcpValueAsync(
+                        monitor.Handle,
+                        vcpCode,
+                        (uint)value,
+                        effectiveToken).ConfigureAwait(false);
+
+                    if (verification.IsVerified || verification.IsReadNotSupported)
+                    {
+                        RefreshKnownGoodAfterWrite(monitor, vcpCode, value);
+                        return MonitorOperationResult.Success();
+                    }
+
+                    if (verification.IsHandleUnavailable)
+                    {
+                        return MonitorOperationResult.Failure(
+                            $"Monitor handle became unavailable while verifying VCP 0x{vcpCode:X2}",
+                            verification.ErrorCode);
+                    }
+
+                    if (attempt < MaxVerifiedWriteAttempts)
+                    {
+                        Logger.LogDebug(
+                            $"DDC: [max-compat] VCP 0x{vcpCode:X2} write not confirmed " +
+                            $"(attempt={attempt}/{MaxVerifiedWriteAttempts}, target={value}, " +
+                            $"observed={verification.ObservedValue?.ToString(CultureInfo.InvariantCulture) ?? "none"}, " +
+                            $"error={DdcErrorClassifier.Format(verification.ErrorCode)}); retrying");
+                        await _delayAsync(WriteRetryDelay, effectiveToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        Logger.LogWarning(
+                            $"DDC: [max-compat] VCP 0x{vcpCode:X2} write could not be confirmed after " +
+                            $"{MaxVerifiedWriteAttempts} attempts (target={value}, " +
+                            $"observed={verification.ObservedValue?.ToString(CultureInfo.InvariantCulture) ?? "none"}, " +
+                            $"error={DdcErrorClassifier.Format(verification.ErrorCode)})");
+                        RefreshKnownGoodAfterWrite(monitor, vcpCode, value);
+                        return MonitorOperationResult.Success();
+                    }
+                }
+
+                return MonitorOperationResult.Failure($"Failed to set VCP 0x{vcpCode:X2}");
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Superseded by a newer write for the same (handle, vcpCode).
+                return MonitorOperationResult.Success();
+            }
+            finally
+            {
+                _activeWrites.TryRemove(new KeyValuePair<(IntPtr Handle, byte VcpCode), CancellationTokenSource>(key, linkedCts));
+                linkedCts.Dispose();
+            }
+        }
+
+        private async Task<VcpWriteVerification> VerifyWrittenVcpValueAsync(
+            IntPtr handle,
+            byte vcpCode,
+            uint expectedValue,
+            CancellationToken cancellationToken)
+        {
+            int? lastError = null;
+
+            for (var attempt = 1; attempt <= MaxVerifyReadAttempts; attempt++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                VcpReadAttempt read;
+                try
+                {
+                    read = await Task.Run(
+                        () => _vcpReader.Read(handle, vcpCode),
+                        cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (
+                    ex is not OperationCanceledException &&
+                    ex is not OutOfMemoryException)
+                {
+                    return VcpWriteVerification.MismatchOrTransient(null, lastError);
+                }
+
+                if (read.IsSuccess)
+                {
+                    return read.Current == expectedValue
+                        ? VcpWriteVerification.Verified(read.Current)
+                        : VcpWriteVerification.MismatchOrTransient(read.Current, null);
+                }
+
+                lastError = read.ErrorCode;
+
+                if (DdcErrorClassifier.IsPhysicalMonitorUnavailable(read.ErrorCode))
+                {
+                    return VcpWriteVerification.HandleUnavailable(read.ErrorCode);
+                }
+
+                if (!DdcErrorClassifier.IsTransient(read.ErrorCode))
+                {
+                    // Definitive refusal (e.g. VCP_NOT_SUPPORTED on a write-only code): do not
+                    // burn retries or treat the successful SetVCPFeature as a failure.
+                    return VcpWriteVerification.ReadNotSupported(read.ErrorCode);
+                }
+
+                if (attempt < MaxVerifyReadAttempts)
+                {
+                    await _delayAsync(VerifyReadInterval, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            return VcpWriteVerification.MismatchOrTransient(null, lastError);
+        }
+
+        private static bool IsContinuousVcpCode(byte vcpCode) =>
+            vcpCode is VcpCodeBrightness or VcpCodeContrast or VcpCodeVolume;
 
         /// <summary>
         /// Keeps an existing known-good cache entry aligned with a successful write. The cache is
@@ -983,9 +1198,42 @@ namespace PowerDisplay.Common.Drivers.DDC
         {
             if (!_disposed && disposing)
             {
+                foreach (var entry in _activeWrites)
+                {
+                    try
+                    {
+                        entry.Value.Cancel();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // Already disposed by the completing write task.
+                    }
+                }
+
+                _activeWrites.Clear();
                 _handleManager?.Dispose();
                 _disposed = true;
             }
+        }
+
+        private readonly record struct VcpWriteVerification(
+            bool IsVerified,
+            bool IsReadNotSupported,
+            bool IsHandleUnavailable,
+            uint? ObservedValue,
+            int? ErrorCode)
+        {
+            public static VcpWriteVerification Verified(uint observedValue) =>
+                new(true, false, false, observedValue, null);
+
+            public static VcpWriteVerification ReadNotSupported(int errorCode) =>
+                new(false, true, false, null, errorCode);
+
+            public static VcpWriteVerification HandleUnavailable(int errorCode) =>
+                new(false, false, true, null, errorCode);
+
+            public static VcpWriteVerification MismatchOrTransient(uint? observedValue, int? errorCode) =>
+                new(false, false, false, observedValue, errorCode);
         }
     }
 }
