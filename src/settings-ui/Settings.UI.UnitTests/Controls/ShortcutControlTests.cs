@@ -3,8 +3,10 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.WinUI;
@@ -26,21 +28,32 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests.Controls
     [DoNotParallelize]
     public partial class ShortcutControlTests
     {
+        private const int UoiFlags = 1;
+        private const uint WsfVisible = 0x0001;
+
         private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
         private static readonly FieldInfo RepositoryField = typeof(SettingsRepository<GeneralSettings>).GetField("settingsRepository", BindingFlags.Static | BindingFlags.NonPublic);
         private static DispatcherQueue dispatcher;
         private static Thread uiThread;
         private static object previousRepository;
+        private static bool repositoryReplaced;
+        private static string skipReason;
 
         [ClassInitialize]
         public static async Task Initialize(TestContext context)
         {
+            if (!CanHostInProcessWinUI(out skipReason))
+            {
+                return;
+            }
+
             // Use an in-memory repository before the conflict helper is initialized.
             // No Settings app, settings files, IPC connection or visible window is needed.
             previousRepository = RepositoryField.GetValue(null);
             var repository = (SettingsRepository<GeneralSettings>)Activator.CreateInstance(typeof(SettingsRepository<GeneralSettings>), nonPublic: true);
             repository.SettingsConfig = new GeneralSettings();
             RepositoryField.SetValue(null, repository);
+            repositoryReplaced = true;
 
             var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             uiThread = new Thread(() =>
@@ -81,9 +94,17 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests.Controls
             {
                 Assert.IsTrue(dispatcher.TryEnqueue(() => Application.Current.Exit()));
                 Assert.IsTrue(uiThread.Join(Timeout), "The test XAML thread did not exit.");
+                dispatcher = null;
+                uiThread = null;
             }
 
-            RepositoryField.SetValue(null, previousRepository);
+            if (repositoryReplaced)
+            {
+                RepositoryField.SetValue(null, previousRepository);
+                repositoryReplaced = false;
+            }
+
+            skipReason = null;
         }
 
         [TestMethod]
@@ -309,6 +330,11 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests.Controls
 
         private static async Task RunOnUIThread(Action action)
         {
+            if (!string.IsNullOrEmpty(skipReason))
+            {
+                Assert.Inconclusive(skipReason);
+            }
+
             var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             Assert.IsTrue(dispatcher.TryEnqueue(() =>
             {
@@ -333,6 +359,61 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests.Controls
         private static void Invoke(object instance, string name, params object[] arguments)
         {
             instance.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(instance, arguments);
+        }
+
+        private static bool CanHostInProcessWinUI(out string reason)
+        {
+            if (string.Equals(Environment.GetEnvironmentVariable("TF_BUILD"), "true", StringComparison.OrdinalIgnoreCase))
+            {
+                reason = "In-process WinUI XAML tests require an interactive desktop and are skipped on Azure Pipelines build agents.";
+                return false;
+            }
+
+            if (!Environment.UserInteractive || Process.GetCurrentProcess().SessionId == 0)
+            {
+                reason = "In-process WinUI XAML tests require an interactive user desktop session.";
+                return false;
+            }
+
+            var windowStation = GetProcessWindowStation();
+            if (windowStation == IntPtr.Zero ||
+                !GetUserObjectInformationW(windowStation, UoiFlags, out UserObjectFlags flags, (uint)Marshal.SizeOf<UserObjectFlags>(), out _) ||
+                (flags.Flags & WsfVisible) == 0)
+            {
+                reason = "In-process WinUI XAML tests require a visible interactive window station.";
+                return false;
+            }
+
+            if (DwmIsCompositionEnabled(out bool dwmEnabled) != 0 || !dwmEnabled)
+            {
+                reason = "In-process WinUI XAML tests require Desktop Window Manager composition.";
+                return false;
+            }
+
+            reason = null;
+            return true;
+        }
+
+        [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+        private static extern IntPtr GetProcessWindowStation();
+
+        [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetUserObjectInformationW(IntPtr hObj, int nIndex, out UserObjectFlags pvInfo, uint nLength, out uint lpnLengthNeeded);
+
+        [DllImport("dwmapi.dll", ExactSpelling = true)]
+        private static extern int DwmIsCompositionEnabled([MarshalAs(UnmanagedType.Bool)] out bool pfEnabled);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct UserObjectFlags
+        {
+            [MarshalAs(UnmanagedType.Bool)]
+            public bool Inherit;
+
+            [MarshalAs(UnmanagedType.Bool)]
+            public bool Reserved;
+
+            public uint Flags;
         }
 
         private sealed partial class ShortcutTestApplication : Application, IXamlMetadataProvider
