@@ -63,8 +63,6 @@ public sealed partial class PowerScriptsPage : NavigablePage, IRefreshablePage
 
     public static bool CanEditSettings(bool enabled, bool saving) => enabled && !saving;
 
-    public static string GetPolicyLabel(string key) => ResourceLoaderInstance.ResourceLoader.GetString(key);
-
     private void SettingsSaveStateChanged(object sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(PowerScriptsViewModel.IsSettingsSaving))

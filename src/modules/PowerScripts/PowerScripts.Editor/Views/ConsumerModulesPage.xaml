@@ -61,6 +61,7 @@
                     IsIndeterminate="True"
                     Visibility="{x:Bind local:ConsumerModulesPage.BoolToVisibility(ViewModel.IsModuleCatalogueLoading), Mode=OneWay}" />
                 <tkcontrols:SettingsExpander
+                    x:Name="AdvancedPasteExpander"
                     x:Uid="PowerScripts_AdvancedPasteConsumer"
                     AutomationProperties.AutomationId="PowerScriptsAdvancedPasteScripts"
                     Description="{x:Bind ViewModel.AdvancedPasteConsumer.Description, Mode=OneWay}"
@@ -82,13 +83,14 @@
                     </tkcontrols:SettingsExpander.ItemsFooter>
                     <ToggleSwitch
                         AutomationProperties.AutomationId="PowerScriptsAdvancedPasteEnabled"
-                        AutomationProperties.Name="Advanced Paste"
+                        AutomationProperties.Name="{x:Bind (x:String)AdvancedPasteExpander.Header, Mode=OneWay}"
                         IsEnabled="{x:Bind ViewModel.AdvancedPasteConsumer.CanChange, Mode=OneWay}"
                         IsOn="{x:Bind ViewModel.AdvancedPasteConsumer.IsEnabled, Mode=OneWay}"
                         Tag="advanced-paste"
                         Toggled="ConsumerEnabledToggle_Toggled" />
                 </tkcontrols:SettingsExpander>
                 <tkcontrols:SettingsExpander
+                    x:Name="FileExplorerExpander"
                     x:Uid="PowerScripts_FileExplorerConsumer"
                     AutomationProperties.AutomationId="PowerScriptsFileExplorerScripts"
                     Description="{x:Bind ViewModel.FileExplorerConsumer.Description, Mode=OneWay}"
@@ -110,13 +112,14 @@
                     </tkcontrols:SettingsExpander.ItemsFooter>
                     <ToggleSwitch
                         AutomationProperties.AutomationId="PowerScriptsFileExplorerEnabled"
-                        AutomationProperties.Name="File Explorer"
+                        AutomationProperties.Name="{x:Bind (x:String)FileExplorerExpander.Header, Mode=OneWay}"
                         IsEnabled="{x:Bind ViewModel.FileExplorerConsumer.CanChange, Mode=OneWay}"
                         IsOn="{x:Bind ViewModel.FileExplorerConsumer.IsEnabled, Mode=OneWay}"
                         Tag="file-explorer"
                         Toggled="ConsumerEnabledToggle_Toggled" />
                 </tkcontrols:SettingsExpander>
                 <tkcontrols:SettingsExpander
+                    x:Name="KeyboardManagerExpander"
                     x:Uid="PowerScripts_KeyboardManagerConsumer"
                     AutomationProperties.AutomationId="PowerScriptsKeyboardManagerScripts"
                     Description="{x:Bind ViewModel.KeyboardManagerConsumer.Description, Mode=OneWay}"
@@ -138,13 +141,14 @@
                     </tkcontrols:SettingsExpander.ItemsFooter>
                     <ToggleSwitch
                         AutomationProperties.AutomationId="PowerScriptsKeyboardManagerEnabled"
-                        AutomationProperties.Name="Keyboard Manager"
+                        AutomationProperties.Name="{x:Bind (x:String)KeyboardManagerExpander.Header, Mode=OneWay}"
                         IsEnabled="{x:Bind ViewModel.KeyboardManagerConsumer.CanChange, Mode=OneWay}"
                         IsOn="{x:Bind ViewModel.KeyboardManagerConsumer.IsEnabled, Mode=OneWay}"
                         Tag="keyboard-manager"
                         Toggled="ConsumerEnabledToggle_Toggled" />
                 </tkcontrols:SettingsExpander>
                 <tkcontrols:SettingsExpander
+                    x:Name="CommandPaletteExpander"
                     x:Uid="PowerScripts_CommandPaletteConsumer"
                     AutomationProperties.AutomationId="PowerScriptsCommandPaletteScripts"
                     Description="{x:Bind ViewModel.CommandPaletteConsumer.Description, Mode=OneWay}"
@@ -166,7 +170,7 @@
                     </tkcontrols:SettingsExpander.ItemsFooter>
                     <ToggleSwitch
                         AutomationProperties.AutomationId="PowerScriptsCommandPaletteEnabled"
-                        AutomationProperties.Name="Command Palette"
+                        AutomationProperties.Name="{x:Bind (x:String)CommandPaletteExpander.Header, Mode=OneWay}"
                         IsEnabled="{x:Bind ViewModel.CommandPaletteConsumer.CanChange, Mode=OneWay}"
                         IsOn="{x:Bind ViewModel.CommandPaletteConsumer.IsEnabled, Mode=OneWay}"
                         Tag="command-palette"

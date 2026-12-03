@@ -202,12 +202,6 @@
                             AutomationProperties.AutomationId="AwakeNavItem"
                             Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/Awake.png}" />
                         <NavigationViewItem
-                            x:Name="PowerScriptsNavigationItem"
-                            Content="PowerScripts"
-                            helpers:NavHelper.NavigateTo="views:PowerScriptsPage"
-                            AutomationProperties.AutomationId="PowerScriptsNavItem"
-                            Icon="{ui:FontIcon Glyph=&#xE756;}" />
-                        <NavigationViewItem
                             x:Name="CmdPalNavigationItem"
                             x:Uid="Shell_CmdPal"
                             helpers:NavHelper.NavigateTo="views:CmdPalPage"
@@ -225,6 +219,12 @@
                             helpers:NavHelper.NavigateTo="views:LightSwitchPage"
                             AutomationProperties.AutomationId="LightSwitchNavItem"
                             Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/LightSwitch.png}" />
+                        <NavigationViewItem
+                            x:Name="PowerScriptsNavigationItem"
+                            x:Uid="Shell_PowerScripts"
+                            helpers:NavHelper.NavigateTo="views:PowerScriptsPage"
+                            AutomationProperties.AutomationId="PowerScriptsNavItem"
+                            Icon="{ui:FontIcon Glyph=&#xE756;}" />
                         <NavigationViewItem
                             x:Name="PowerLauncherNavigationItem"
                             x:Uid="Shell_PowerLauncher"

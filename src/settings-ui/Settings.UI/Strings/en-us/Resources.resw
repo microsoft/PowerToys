@@ -600,6 +600,10 @@ opera.exe</value>
     <value>Awake</value>
     <comment>{Locked}</comment>
   </data>
+  <data name="Shell_PowerScripts.Content" xml:space="preserve">
+    <value>PowerScripts</value>
+    <comment>Product name: Navigation view item name for PowerScripts</comment>
+  </data>
   <data name="Shell_PowerLauncher.Content" xml:space="preserve">
     <value>PowerToys Run</value>
     <comment>Product name: Navigation view item name for PowerToys Run</comment>
@@ -7622,6 +7626,9 @@ This can expose files, network access, the desktop, or elevated capabilities to 
   <data name="PowerScripts_LinuxRestartWindowsTitle" xml:space="preserve"><value>Windows restart needed</value></data>
   <data name="PowerScripts_LinuxRestartWindowsHelp" xml:space="preserve"><value>WSL could not safely clean up the Linux session. Save your work and restart Windows, then select Check Python. Do not delete or download the image again: cached images, settings, and script approvals are kept. PowerToys has not forcibly stopped any process or WSL distribution.</value></data>
   <data name="PowerScripts_LinuxCacheBusyHelp" xml:space="preserve"><value>The cached image is in use, not missing. Close other apps using MXC Linux and select Check Python again. If this persists with those apps closed, save your work and restart Windows; do not delete or download the image again.</value></data>
+  <data name="PowerScripts_SettingsSaveStatus.Text" xml:space="preserve">
+    <value>Saving settings...</value>
+  </data>
   <data name="PowerScripts_OpenEditorCard.Header" xml:space="preserve">
     <value>Launch script manager</value>
   </data>
@@ -7691,22 +7698,22 @@ This can expose files, network access, the desktop, or elevated capabilities to 
   <data name="PowerScripts_AccessDesktopNote.Text" xml:space="preserve"><value>Exceptions are shared by approved scripts. Host notifications, dialogs, application launches and registry operations additionally require descriptor approval and a terminal host-action request. They run outside MXC under standard-user rights. Applications use their own network permissions and may execute opened content; URL hosts constrain initial navigation, not redirects or subresources. Clipboard restrictions are unchanged.</value></data>
   <data name="PowerScripts_MxcWindows.Header" xml:space="preserve"><value>Block controlling app windows (Windows only)</value></data>
   <data name="PowerScripts_MxcWindows.Description" xml:space="preserve"><value>Prevent scripts from controlling other apps' windows. Example: turn this off for a script that moves or resizes a window. Desktop access must also be allowed.</value></data>
-  <data name="PowerScripts_MxcWindowsToggle.Header" xml:space="preserve"><value>Block controlling app windows (Windows only)</value></data>
+  <data name="PowerScripts_MxcWindowsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Block controlling app windows (Windows only)</value></data>
   <data name="PowerScripts_MxcInput.Header" xml:space="preserve"><value>Block automatic typing and clicks (Windows only)</value></data>
   <data name="PowerScripts_MxcInput.Description" xml:space="preserve"><value>Prevent scripts from sending keyboard presses or mouse clicks. Example: turn this off for a script that types a template into another app. Desktop access must also be allowed.</value></data>
-  <data name="PowerScripts_MxcInputToggle.Header" xml:space="preserve"><value>Block automatic typing and clicks (Windows only)</value></data>
+  <data name="PowerScripts_MxcInputToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Block automatic typing and clicks (Windows only)</value></data>
   <data name="PowerScripts_MxcNotifications.Header" xml:space="preserve"><value>Block notifications (Windows only)</value></data>
   <data name="PowerScripts_MxcNotifications.Description" xml:space="preserve"><value>Prevent approved scripts from sending Windows notifications through PowerToys. Example: turn this off to notify you when a batch conversion finishes.</value></data>
-  <data name="PowerScripts_MxcNotificationsToggle.Header" xml:space="preserve"><value>Block notifications (Windows only)</value></data>
+  <data name="PowerScripts_MxcNotificationsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Block notifications (Windows only)</value></data>
   <data name="PowerScripts_MxcDialogs.Header" xml:space="preserve"><value>Block pop-up messages (Windows only)</value></data>
   <data name="PowerScripts_MxcDialogs.Description" xml:space="preserve"><value>Prevent approved scripts from showing message dialogs through PowerToys. Example: turn this off to show a summary of renamed files.</value></data>
-  <data name="PowerScripts_MxcDialogsToggle.Header" xml:space="preserve"><value>Block pop-up messages (Windows only)</value></data>
+  <data name="PowerScripts_MxcDialogsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Block pop-up messages (Windows only)</value></data>
   <data name="PowerScripts_MxcApplications.Header" xml:space="preserve"><value>Block opening apps and files (Windows only)</value></data>
   <data name="PowerScripts_MxcApplications.Description" xml:space="preserve"><value>Block opening apps, documents and links through PowerToys. When off, only configured apps and locations are allowed. Example: open a generated report in your approved viewer.</value></data>
-  <data name="PowerScripts_MxcApplicationsToggle.Header" xml:space="preserve"><value>Block opening apps and files (Windows only)</value></data>
+  <data name="PowerScripts_MxcApplicationsToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Block opening apps and files (Windows only)</value></data>
   <data name="PowerScripts_MxcRegistry.Header" xml:space="preserve"><value>Block registry access (Windows only)</value></data>
   <data name="PowerScripts_MxcRegistry.Description" xml:space="preserve"><value>Block reading or changing configured registry keys for your Windows account. Example: turn this off to save a script's preference under its approved application key.</value></data>
-  <data name="PowerScripts_MxcRegistryToggle.Header" xml:space="preserve"><value>Block registry access (Windows only)</value></data>
+  <data name="PowerScripts_MxcRegistryToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Block registry access (Windows only)</value></data>
   <data name="PowerScripts_AccessConfigure.Content" xml:space="preserve"><value>Configure...</value></data>
   <data name="PowerScripts_AccessFilesTitle" xml:space="preserve"><value>File access rules (Windows only)</value></data>
   <data name="PowerScripts_AccessApplicationsTitle" xml:space="preserve"><value>Approved apps and locations (Windows only)</value></data>
