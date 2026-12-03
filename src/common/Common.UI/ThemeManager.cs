@@ -143,7 +143,7 @@ namespace Common.UI
                 return GetHighContrastBaseType();
             }
 
-            return ThemeHelpers.GetAppTheme() == AppTheme.Dark ? Theme.Dark : Theme.Light;
+            return ThemeHelpers.GetEffectiveAppTheme() == AppTheme.Dark ? Theme.Dark : Theme.Light;
         }
 
         private void ResetTheme()

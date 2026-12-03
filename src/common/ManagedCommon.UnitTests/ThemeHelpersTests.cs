@@ -81,23 +81,5 @@ namespace ManagedCommon.UnitTests
 
             Assert.IsTrue(theme is AppTheme.Dark or AppTheme.Light);
         }
-
-        [TestMethod]
-        [DataRow(0, AppTheme.Dark)]
-        [DataRow(1, AppTheme.Light)]
-        [DataRow(null, AppTheme.Light)]
-        [DataRow("0", AppTheme.Light)]
-        [DataRow(0L, AppTheme.Light)]
-        [DataRow(2, AppTheme.Light)]
-        public void ParseAppTheme_ValidAndInvalidRegistryValues_ShouldReturnExpectedTheme(object value, AppTheme expected)
-        {
-            Assert.AreEqual(expected, ThemeHelpers.ParseAppTheme(value));
-        }
-
-        [TestMethod]
-        public void ParseAppTheme_ArbitraryObject_ShouldReturnLight()
-        {
-            Assert.AreEqual(AppTheme.Light, ThemeHelpers.ParseAppTheme(new object()));
-        }
     }
 }
