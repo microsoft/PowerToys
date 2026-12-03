@@ -321,11 +321,11 @@ try {
         }
         
         if ($filePattern.EndsWith('\*')) {
-            # Copy directory contents
+            # Copy directory contents, keeping the folder so manifest paths such as Images\Square44x44Logo.png resolve
             $sourceDir = $sourcePath.TrimEnd('\*')
-            $targetDir = Join-Path $stagingDir (Split-Path $relativePath.TrimEnd('\*') -Parent)
+            $targetDir = Join-Path $stagingDir $relativePath.TrimEnd('\*')
             if (Test-Path $sourceDir) {
-                Copy-Item -Path "$sourceDir\*" -Destination $targetDir -Force -ErrorAction SilentlyContinue
+                Copy-Item -Path "$sourceDir\*" -Destination $targetDir -Recurse -Force -ErrorAction SilentlyContinue
             }
         } else {
             # Copy single file
