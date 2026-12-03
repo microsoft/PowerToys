@@ -41,6 +41,7 @@ namespace Microsoft.PowerToys.Settings.UI.Helpers
                 case ModuleType.NewPlus: return GPOWrapper.GetConfiguredNewPlusEnabledValue();
                 case ModuleType.Peek: return GPOWrapper.GetConfiguredPeekEnabledValue();
                 case ModuleType.PowerRename: return GPOWrapper.GetConfiguredPowerRenameEnabledValue();
+                case ModuleType.PowerScripts: return GPOWrapper.GetConfiguredPowerScriptsEnabledValue();
                 case ModuleType.PowerLauncher: return GPOWrapper.GetConfiguredPowerLauncherEnabledValue();
                 case ModuleType.PowerAccent: return GPOWrapper.GetConfiguredQuickAccentEnabledValue();
                 case ModuleType.Workspaces: return GPOWrapper.GetConfiguredWorkspacesEnabledValue();
@@ -63,7 +64,6 @@ namespace Microsoft.PowerToys.Settings.UI.Helpers
                 ModuleType.AlwaysOnTop => typeof(AlwaysOnTopPage),
                 ModuleType.AutoHideCursor => typeof(MouseUtilsPage),
                 ModuleType.Awake => typeof(AwakePage),
-                ModuleType.PowerScripts => typeof(PowerScriptsPage),
                 ModuleType.CmdPal => typeof(CmdPalPage),
                 ModuleType.ColorPicker => typeof(ColorPickerPage),
                 ModuleType.CropAndLock => typeof(CropAndLockPage),
@@ -86,6 +86,7 @@ namespace Microsoft.PowerToys.Settings.UI.Helpers
                 ModuleType.NewPlus => typeof(NewPlusPage),
                 ModuleType.Peek => typeof(PeekPage),
                 ModuleType.PowerRename => typeof(PowerRenamePage),
+                ModuleType.PowerScripts => typeof(PowerScriptsPage),
                 ModuleType.PowerLauncher => typeof(PowerLauncherPage),
                 ModuleType.PowerAccent => typeof(PowerAccentPage),
                 ModuleType.Workspaces => typeof(WorkspacesPage),

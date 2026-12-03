@@ -8,7 +8,6 @@
   <resources minRequiredRevision="1.21"/><!-- Last changed with PowerToys v0.100.0 -->
   <supportedOn>
     <definitions>
-      <definition name="SUPPORTED_POWERTOYS_POWERSCRIPTS" displayName="$(string.SUPPORTED_POWERTOYS_POWERSCRIPTS)" />
       <definition name="SUPPORTED_POWERTOYS_0_64_0" displayName="$(string.SUPPORTED_POWERTOYS_0_64_0)"/>
       <definition name="SUPPORTED_POWERTOYS_0_68_0" displayName="$(string.SUPPORTED_POWERTOYS_0_68_0)"/>
       <definition name="SUPPORTED_POWERTOYS_0_69_0" displayName="$(string.SUPPORTED_POWERTOYS_0_69_0)"/>
@@ -34,6 +33,7 @@
       <definition name="SUPPORTED_POWERTOYS_0_100_0" displayName="$(string.SUPPORTED_POWERTOYS_0_100_0)"/>
       <definition name="SUPPORTED_POWERTOYS_0_101_0" displayName="$(string.SUPPORTED_POWERTOYS_0_101_0)"/>
       <definition name="SUPPORTED_POWERTOYS_0_102_0" displayName="$(string.SUPPORTED_POWERTOYS_0_102_0)"/>
+      <definition name="SUPPORTED_POWERTOYS_POWERSCRIPTS" displayName="$(string.SUPPORTED_POWERTOYS_POWERSCRIPTS)"/>
     </definitions>
   </supportedOn>
   <categories>
@@ -64,38 +64,6 @@
     </category>
   </categories>
   <policies>
-    <policy name="ConfigureEnabledUtilityPowerScripts" class="Both" displayName="$(string.ConfigureEnabledUtilityPowerScripts)" explainText="$(string.ConfigureEnabledUtilityDescription)" key="Software\Policies\PowerToys" valueName="ConfigureEnabledUtilityPowerScripts">
-      <parentCategory ref="PowerToys" />
-      <supportedOn ref="SUPPORTED_POWERTOYS_POWERSCRIPTS" />
-      <enabledValue><decimal value="1" /></enabledValue>
-      <disabledValue><decimal value="0" /></disabledValue>
-    </policy>
-    <policy name="ConfigurePowerScriptsAdvancedPaste" class="Both" displayName="$(string.ConfigurePowerScriptsAdvancedPaste)" explainText="$(string.ConfigurePowerScriptsAdvancedPasteDescription)" key="Software\Policies\PowerToys\PowerScripts\Consumers" valueName="advanced-paste">
-      <parentCategory ref="PowerScripts" />
-      <supportedOn ref="SUPPORTED_POWERTOYS_POWERSCRIPTS" />
-      <enabledValue><decimal value="1" /></enabledValue>
-      <disabledValue><decimal value="0" /></disabledValue>
-    </policy>
-    <policy name="ConfigurePowerScriptsKeyboardManager" class="Both" displayName="$(string.ConfigurePowerScriptsKeyboardManager)" explainText="$(string.ConfigurePowerScriptsKeyboardManagerDescription)" key="Software\Policies\PowerToys\PowerScripts\Consumers" valueName="keyboard-manager">
-      <parentCategory ref="PowerScripts" />
-      <supportedOn ref="SUPPORTED_POWERTOYS_POWERSCRIPTS" />
-      <enabledValue><decimal value="1" /></enabledValue>
-      <disabledValue><decimal value="0" /></disabledValue>
-    </policy>
-    <policy name="ConfigurePowerScriptsCommandPalette" class="Both" displayName="$(string.ConfigurePowerScriptsCommandPalette)" explainText="$(string.ConfigurePowerScriptsCommandPaletteDescription)" key="Software\Policies\PowerToys\PowerScripts\Consumers" valueName="command-palette">
-      <parentCategory ref="PowerScripts" />
-      <supportedOn ref="SUPPORTED_POWERTOYS_POWERSCRIPTS" />
-      <enabledValue><decimal value="1" /></enabledValue>
-      <disabledValue><decimal value="0" /></disabledValue>
-    </policy>
-
-    <policy name="ConfigurePowerScriptsFileExplorer" class="Both" displayName="$(string.ConfigurePowerScriptsFileExplorer)" explainText="$(string.ConfigurePowerScriptsFileExplorerDescription)" key="Software\Policies\PowerToys\PowerScripts\Consumers" valueName="file-explorer">
-      <parentCategory ref="PowerScripts" />
-      <supportedOn ref="SUPPORTED_POWERTOYS_POWERSCRIPTS" />
-      <enabledValue><decimal value="1" /></enabledValue>
-      <disabledValue><decimal value="0" /></disabledValue>
-    </policy>
-
  <!--The name (id) of the policy is different to sort it as first policy in edit dialog. The order is sorted alphabetically based on the "name" property.-->
     <policy name="ConfigureAllUtilityGlobalEnabledState" class="Both" displayName="$(string.ConfigureAllUtilityGlobalEnabledState)" explainText="$(string.ConfigureAllUtilityGlobalEnabledStateDescription)" key="Software\Policies\PowerToys" valueName="ConfigureGlobalUtilityEnabledState">
       <parentCategory ref="PowerToys" />
@@ -518,6 +486,16 @@
         <decimal value="0" />
       </disabledValue>
     </policy>
+    <policy name="ConfigureEnabledUtilityPowerScripts" class="Both" displayName="$(string.ConfigureEnabledUtilityPowerScripts)" explainText="$(string.ConfigureEnabledUtilityDescription)" key="Software\Policies\PowerToys" valueName="ConfigureEnabledUtilityPowerScripts">
+      <parentCategory ref="PowerToys" />
+      <supportedOn ref="SUPPORTED_POWERTOYS_POWERSCRIPTS" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
     <policy name="ConfigureEnabledUtilityPowerLauncher" class="Both" displayName="$(string.ConfigureEnabledUtilityPowerLauncher)" explainText="$(string.ConfigureEnabledUtilityDescription)" key="Software\Policies\PowerToys" valueName="ConfigureEnabledUtilityPowerLauncher">
       <parentCategory ref="PowerToys" />
       <supportedOn ref="SUPPORTED_POWERTOYS_0_64_0" />
@@ -788,6 +766,46 @@
     <policy name="AllowAdvancedPasteFoundryLocal" class="Both" displayName="$(string.AllowAdvancedPasteFoundryLocal)" explainText="$(string.AllowAdvancedPasteFoundryLocalDescription)" key="Software\Policies\PowerToys" valueName="AllowAdvancedPasteFoundryLocal">
       <parentCategory ref="AdvancedPaste" />
       <supportedOn ref="SUPPORTED_POWERTOYS_0_96_0" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="ConfigurePowerScriptsAdvancedPaste" class="Both" displayName="$(string.ConfigurePowerScriptsAdvancedPaste)" explainText="$(string.ConfigurePowerScriptsAdvancedPasteDescription)" key="Software\Policies\PowerToys\PowerScripts\Consumers" valueName="advanced-paste">
+      <parentCategory ref="PowerScripts" />
+      <supportedOn ref="SUPPORTED_POWERTOYS_POWERSCRIPTS" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="ConfigurePowerScriptsCommandPalette" class="Both" displayName="$(string.ConfigurePowerScriptsCommandPalette)" explainText="$(string.ConfigurePowerScriptsCommandPaletteDescription)" key="Software\Policies\PowerToys\PowerScripts\Consumers" valueName="command-palette">
+      <parentCategory ref="PowerScripts" />
+      <supportedOn ref="SUPPORTED_POWERTOYS_POWERSCRIPTS" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="ConfigurePowerScriptsFileExplorer" class="Both" displayName="$(string.ConfigurePowerScriptsFileExplorer)" explainText="$(string.ConfigurePowerScriptsFileExplorerDescription)" key="Software\Policies\PowerToys\PowerScripts\Consumers" valueName="file-explorer">
+      <parentCategory ref="PowerScripts" />
+      <supportedOn ref="SUPPORTED_POWERTOYS_POWERSCRIPTS" />
+      <enabledValue>
+        <decimal value="1" />
+      </enabledValue>
+      <disabledValue>
+        <decimal value="0" />
+      </disabledValue>
+    </policy>
+    <policy name="ConfigurePowerScriptsKeyboardManager" class="Both" displayName="$(string.ConfigurePowerScriptsKeyboardManager)" explainText="$(string.ConfigurePowerScriptsKeyboardManagerDescription)" key="Software\Policies\PowerToys\PowerScripts\Consumers" valueName="keyboard-manager">
+      <parentCategory ref="PowerScripts" />
+      <supportedOn ref="SUPPORTED_POWERTOYS_POWERSCRIPTS" />
       <enabledValue>
         <decimal value="1" />
       </enabledValue>

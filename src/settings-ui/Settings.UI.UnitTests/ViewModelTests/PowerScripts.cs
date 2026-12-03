@@ -2,6 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+extern alias SettingsApp;
+
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -28,6 +30,14 @@ namespace ViewModelTests
     {
         private static readonly string[] UnknownPolicy = { "futurePolicy" };
         private static readonly string[] ListThenClear = { "list", "clear" };
+
+        [TestMethod]
+        public void DashboardUsesPowerScriptsUtilityPolicy()
+        {
+            var expected = SettingsApp::PowerToys.GPOWrapper.GPOWrapper.GetConfiguredPowerScriptsEnabledValue();
+            var actual = Microsoft.PowerToys.Settings.UI.Helpers.ModuleGpoHelper.GetModuleGpoConfiguration(ManagedCommon.ModuleType.PowerScripts);
+            Assert.AreEqual(expected, actual);
+        }
 
         [TestMethod]
         [DoNotParallelize]
