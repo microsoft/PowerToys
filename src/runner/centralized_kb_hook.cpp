@@ -94,7 +94,8 @@ namespace CentralizedKeyboardHook
 
         const auto& keyPressInfo = *reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
 
-        if (keyPressInfo.dwExtraInfo == PowertoyModuleIface::CENTRALIZED_KEYBOARD_HOOK_DONT_TRIGGER_FLAG)
+        if (keyPressInfo.dwExtraInfo == PowertoyModuleIface::CENTRALIZED_KEYBOARD_HOOK_DONT_TRIGGER_FLAG ||
+            CommonSharedConstants::HasPowerToysInputFlag(keyPressInfo.dwExtraInfo, CommonSharedConstants::POWERTOYS_INPUT_FLAG_SKIP_CENTRALIZED_HOOK))
         {
             // The new keystroke was generated from one of our actions. We should pass it along.
             return CallNextHookEx(hHook, nCode, wParam, lParam);

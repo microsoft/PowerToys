@@ -1161,7 +1161,11 @@
       <Platform Solution="*|ARM64" Project="ARM64" />
       <Platform Solution="*|x64" Project="x64" />
     </Project>
-    <Project Path="src/modules/textexpander/TextExpander.Storage/TextExpander.Storage.csproj">
+    <Project Path="src/modules/textexpander/InputEngine/PowerToys.InputEngine.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/modules/textexpander/InputEngine.UnitTests/PowerToys.InputEngine.UnitTests.csproj">
       <Platform Solution="*|ARM64" Project="ARM64" />
       <Platform Solution="*|x64" Project="x64" />
     </Project>
@@ -1190,7 +1194,7 @@
       <Platform Solution="*|x64" Project="x64" />
     </Project>
   </Folder>
-    <Folder Name="/modules/PowerAccent/">
+  <Folder Name="/modules/PowerAccent/">
     <Project Path="src/modules/poweraccent/PowerAccent.Common.UnitTests/PowerAccent.Common.UnitTests.csproj">
       <Platform Solution="*|ARM64" Project="ARM64" />
       <Platform Solution="*|x64" Project="x64" />

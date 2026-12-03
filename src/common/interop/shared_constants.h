@@ -7,6 +7,26 @@ namespace CommonSharedConstants
     // Flag that can be set on an input event so that it is ignored by Keyboard Manager
     const uintptr_t KEYBOARDMANAGER_INJECTED_FLAG = 0x1;
 
+    // 64-bit PowerToys synthetic input tag protocol (PTIN v2).
+    // Upper 32 bits carry the "PTIN" magic (0x5054494E); lower 32 bits carry flags, subtype, and nonce.
+    static_assert(sizeof(uintptr_t) == 8, "PowerToys PTIN v2 input tags require 64-bit uintptr_t");
+    constexpr uintptr_t POWERTOYS_INPUT_MAGIC_MASK = 0xFFFFFFFF00000000ULL;
+    constexpr uintptr_t POWERTOYS_INPUT_MAGIC = 0x5054494E00000000ULL; // "PTIN"
+    constexpr uintptr_t POWERTOYS_INPUT_FLAG_SKIP_KBM_SINGLEKEY = 0x1ULL;
+    constexpr uintptr_t POWERTOYS_INPUT_FLAG_SKIP_KBM_SHORTCUT = 0x2ULL;
+    constexpr uintptr_t POWERTOYS_INPUT_FLAG_SKIP_CENTRALIZED_HOOK = 0x4ULL;
+    constexpr uintptr_t POWERTOYS_INPUT_FLAG_NOT_USER_TYPING = 0x8ULL;
+
+    inline constexpr bool IsPowerToysInputTag(uintptr_t extraInfo) noexcept
+    {
+        return (extraInfo & POWERTOYS_INPUT_MAGIC_MASK) == POWERTOYS_INPUT_MAGIC;
+    }
+
+    inline constexpr bool HasPowerToysInputFlag(uintptr_t extraInfo, uintptr_t flag) noexcept
+    {
+        return flag != 0 && IsPowerToysInputTag(extraInfo) && (extraInfo & flag) == flag;
+    }
+
     // Fake key code to represent VK_WIN.
     inline const DWORD VK_WIN_BOTH = 0x104;
 
