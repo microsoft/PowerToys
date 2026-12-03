@@ -61,11 +61,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Align runtime assemblies with other apps in the shared WinUI3Apps output directory. -->
-    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="OpenAI" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="CommunityToolkit.WinUI.Animations" />

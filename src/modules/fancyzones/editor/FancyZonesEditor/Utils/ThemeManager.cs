@@ -11,7 +11,7 @@ using System.Windows;
 using ManagedCommon;
 using Microsoft.Win32;
 
-namespace Common.UI
+namespace FancyZonesEditor.Utils
 {
     public partial class ThemeManager : IDisposable
     {
@@ -28,8 +28,6 @@ namespace Common.UI
         private Theme _currentTheme;
         private Theme _settingsTheme;
         private volatile bool _disposed;
-
-        public event ThemeChangedHandler ThemeChanged;
 
         public ThemeManager(Application app)
         {
@@ -154,11 +152,6 @@ namespace Common.UI
             }
         }
 
-        public static string GetWindowsBaseColor()
-        {
-            return ThemeHelpers.GetEffectiveAppTheme() == AppTheme.Dark ? "Dark" : "Light";
-        }
-
         public void ChangeTheme(Theme theme, bool fromSettings = false)
         {
             if (fromSettings)
@@ -184,10 +177,8 @@ namespace Common.UI
                 mergedDictionaries.Add(newThemeDictionary);
             }
 
-            Theme oldTheme = _currentTheme;
             _currentThemeDictionary = newThemeDictionary;
             _currentTheme = resolvedTheme;
-            ThemeChanged?.Invoke(oldTheme, _currentTheme);
         }
 
         protected virtual void Dispose(bool disposing)
@@ -210,6 +201,4 @@ namespace Common.UI
             GC.SuppressFinalize(this);
         }
     }
-
-    public delegate void ThemeChangedHandler(Theme oldTheme, Theme newTheme);
 }

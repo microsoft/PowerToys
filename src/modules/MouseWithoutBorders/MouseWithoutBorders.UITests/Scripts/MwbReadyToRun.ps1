@@ -86,8 +86,11 @@ function Get-MwbReadyToRunRuntime {
         $frameworks = @($runtimeConfiguration.runtimeOptions.includedFrameworks)
         $core = @($frameworks | Where-Object name -eq 'Microsoft.NETCore.App')
         $desktop = @($frameworks | Where-Object name -eq 'Microsoft.WindowsDesktop.App')
-        if ($core.Count -ne 1 -or $desktop.Count -ne 1 -or
-            $core[0].version -cne $desktop[0].version -or
+        $requiresDesktop = -not $application.StartsWith('WinUI3Apps\', [StringComparison]::OrdinalIgnoreCase)
+        if ($core.Count -ne 1 -or
+            ($requiresDesktop -and $desktop.Count -ne 1) -or
+            ($desktop.Count -gt 1) -or
+            ($desktop.Count -eq 1 -and $core[0].version -cne $desktop[0].version) -or
             $core[0].version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') {
             throw "ReadyToRun requires matching self-contained Core/Desktop runtime versions: $application"
         }

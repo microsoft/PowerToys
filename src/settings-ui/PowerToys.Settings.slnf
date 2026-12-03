@@ -4,7 +4,6 @@
     "projects": [
       "src\\common\\Common.Search\\Common.Search.csproj",
       "src\\common\\Common.UI.Controls\\Common.UI.Controls.csproj",
-      "src\\common\\Common.UI\\Common.UI.csproj",
       "src\\common\\GPOWrapper\\GPOWrapper.vcxproj",
       "src\\common\\LanguageModelProvider\\LanguageModelProvider.csproj",
       "src\\common\\ManagedCommon\\ManagedCommon.csproj",

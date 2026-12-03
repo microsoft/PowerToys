@@ -15,11 +15,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Align runtime assemblies with other projects scanned by verifyDepsJsonLibraryVersions.ps1 without enabling WPF/WinForms. -->
-    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="MSTest" />
   </ItemGroup>
 

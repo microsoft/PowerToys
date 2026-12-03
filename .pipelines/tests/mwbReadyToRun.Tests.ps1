@@ -34,12 +34,19 @@ function New-ReadyToRunFixtureProduct {
         $base = Join-Path $Root $application
         $null = New-Item -ItemType Directory -Path (Split-Path $base) -Force
         Copy-Item -LiteralPath $Assembly -Destination "$base.dll"
+        $includedFrameworks = if ($application.StartsWith('WinUI3Apps\', [StringComparison]::OrdinalIgnoreCase)) {
+            @(@{ name = 'Microsoft.NETCore.App'; version = '10.0.12' })
+        }
+        else {
+            @(
+                @{ name = 'Microsoft.NETCore.App'; version = '10.0.12' },
+                @{ name = 'Microsoft.WindowsDesktop.App'; version = '10.0.12' }
+            )
+        }
         @{
             runtimeOptions = @{
                 tfm = 'net10.0'
-                includedFrameworks = @(
-                    @{ name = 'Microsoft.NETCore.App'; version = '10.0.12' },
-                    @{ name = 'Microsoft.WindowsDesktop.App'; version = '10.0.12' })
+                includedFrameworks = $includedFrameworks
             }
         } | ConvertTo-Json -Depth 5 | Set-Content "$base.runtimeconfig.json"
     }
@@ -214,6 +221,14 @@ Describe 'MWB expected-configuration runtime/compiler coherence' {
         $path = Join-Path $stage 'PowerToys.MouseWithoutBorders.runtimeconfig.json'
         $data = Get-Content $path -Raw | ConvertFrom-Json
         $data.runtimeOptions.includedFrameworks[1].version = '10.0.11'
+        $data | ConvertTo-Json -Depth 5 | Set-Content $path
+        { Get-MwbReadyToRunRuntime $stage $compiler } | Should Throw 'Core/Desktop'
+    }
+
+    It 'rejects missing Desktop framework on root WinForms apps' {
+        $path = Join-Path $stage 'PowerToys.MouseWithoutBorders.runtimeconfig.json'
+        $data = Get-Content $path -Raw | ConvertFrom-Json
+        $data.runtimeOptions.includedFrameworks = @($data.runtimeOptions.includedFrameworks | Where-Object name -eq 'Microsoft.NETCore.App')
         $data | ConvertTo-Json -Depth 5 | Set-Content $path
         { Get-MwbReadyToRunRuntime $stage $compiler } | Should Throw 'Core/Desktop'
     }
