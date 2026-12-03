@@ -83,6 +83,33 @@ namespace ViewModelTests
 
         [TestMethod]
         [DoNotParallelize]
+        public async Task OrdinarySettingsEditsPreserveAnUnreadableConfig()
+        {
+            var directory = Directory.CreateTempSubdirectory("PowerScripts-settings-");
+            var previous = SettingsStore.Current;
+            try
+            {
+                SettingsStore.Current = new FileSettingsStore(directory.FullName);
+                var vm = CreateViewModel();
+                const string invalid = """[{"unrelated":"preserve me"}]""";
+                SettingsStore.Current.WriteBlob(PowerScriptsPaths.ConfigFileName, invalid);
+
+                await Assert.ThrowsExceptionAsync<InvalidDataException>(() => vm.SetPythonModeAsync(1));
+                await Assert.ThrowsExceptionAsync<InvalidDataException>(() => vm.TrySetGlobalMxcPolicyAsync("network", false, true));
+
+                Assert.AreEqual(invalid, SettingsStore.Current.ReadBlob(PowerScriptsPaths.ConfigFileName));
+                Assert.AreEqual(0, vm.PythonModeIndex);
+                Assert.IsTrue(vm.IsMxcNetworkRestrictionEnabled);
+            }
+            finally
+            {
+                SettingsStore.Current = previous;
+                directory.Delete(true);
+            }
+        }
+
+        [TestMethod]
+        [DoNotParallelize]
         public async Task StaleSettingsPagePreservesOtherIsolationEditsAndRejectsStaleAccessRules()
         {
             var directory = Directory.CreateTempSubdirectory("PowerScripts-settings-");

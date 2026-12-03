@@ -7,24 +7,28 @@ namespace PowerScripts.UI.ViewModels;
 internal sealed class PowerScriptModuleState(bool enabled)
 {
     private bool? _pendingValue;
+    private bool _confirmedValue = enabled;
 
-    public bool IsEnabled { get; private set; } = enabled;
+    public bool IsEnabled => _pendingValue ?? _confirmedValue;
 
-    public void Request(bool value)
+    public void Request(bool value) => _pendingValue = value;
+
+    public bool CancelPendingRequest()
     {
-        _pendingValue = value;
-        IsEnabled = value;
+        var wasPending = _pendingValue.HasValue;
+        _pendingValue = null;
+        return wasPending;
     }
 
     public bool ApplySnapshot(bool value, bool policyControlled)
     {
+        _confirmedValue = value;
         if (!policyControlled && _pendingValue is { } pending && pending != value)
         {
             return false;
         }
 
         _pendingValue = null;
-        IsEnabled = value;
         return true;
     }
 }

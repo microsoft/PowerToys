@@ -595,8 +595,7 @@ namespace PowerScripts.UI.ViewModels
                     mxc["access"] = JsonSerializer.SerializeToNode(settings.Access, AccessJsonOptions);
                     mxc.Remove("scripts");
                     return true;
-                },
-                replaceInvalid: true));
+                }));
 
             NotifySavedMxcSettings(settings);
             if (!saved)
@@ -745,8 +744,7 @@ namespace PowerScripts.UI.ViewModels
                         var python = GetOrCreateObject(config, "python");
                         edit(python);
                         python["timeoutSeconds"] ??= 30;
-                    },
-                    replaceInvalid: true));
+                    }));
                 apply();
                 return true;
             });

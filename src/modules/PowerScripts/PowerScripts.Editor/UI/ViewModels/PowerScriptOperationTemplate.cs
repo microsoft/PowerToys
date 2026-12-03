@@ -40,12 +40,6 @@ public sealed class PowerScriptOperationTemplate
     [JsonPropertyName("inputArgument")]
     public PowerScriptOperationTemplateParameter InputArgument { get; set; }
 
-    [JsonPropertyName("commandId")]
-    public string CommandId { get; set; }
-
-    [JsonPropertyName("unavailableReason")]
-    public string UnavailableReason { get; set; }
-
     [JsonPropertyName("parameters")]
     public List<PowerScriptOperationTemplateParameter> Parameters { get; set; } = new();
 

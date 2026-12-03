@@ -266,7 +266,7 @@ public sealed partial class PowerScriptTemplatesPage : Page
             return false;
         }
 
-        if (parameter.HasDefault && !parameter.IsBoolean && string.IsNullOrWhiteSpace(parameter.DefaultText))
+        if (parameter.HasDefault && (parameter.IsInteger || parameter.IsFile) && string.IsNullOrWhiteSpace(parameter.DefaultText))
         {
             error = Format("PowerScripts_TemplateParameterValueRequired", name);
             return false;
@@ -1171,6 +1171,13 @@ public sealed partial class PowerScriptTemplatesPage : Page
                 cliContent: SelectedCliContent?.Id,
                 cliBindings: CreateCliBindings());
             ShowStatus(InfoBarSeverity.Success, GetString("PowerScripts_TemplateCreated") + Environment.NewLine + Path.GetDirectoryName(entry));
+            await ViewModel.ReloadScriptsAsync();
+        }
+        catch (Exception ex) when (entry is not null)
+        {
+            Logger.LogError("PowerScript created, but the script list could not be refreshed.", ex);
+            TemplateStatus.Severity = InfoBarSeverity.Warning;
+            TemplateStatus.Message += Environment.NewLine + GetString("PowerScripts_TemplateRefreshFailed") + " " + ex.Message;
         }
         catch (Exception ex)
         {

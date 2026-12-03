@@ -15,26 +15,6 @@
             Modifiers="Menu" />
     </Page.KeyboardAccelerators>
     <Page.Resources>
-        <Style x:Key="ScriptCardStyle" TargetType="Border">
-            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}" />
-            <Setter Property="Padding" Value="20" />
-        </Style>
-        <Style
-            x:Key="SideCardStyle"
-            BasedOn="{StaticResource ScriptCardStyle}"
-            TargetType="Border">
-            <Setter Property="Padding" Value="0" />
-        </Style>
-        <Style
-            x:Key="HintTextStyle"
-            BasedOn="{StaticResource CaptionTextBlockStyle}"
-            TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-        </Style>
         <Style
             x:Key="CardHeadingStyle"
             BasedOn="{StaticResource BodyStrongTextBlockStyle}"
@@ -82,7 +62,7 @@
                     Spacing="1">
                     <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" />
                     <TextBlock
-                        Style="{StaticResource HintTextStyle}"
+                        Style="{StaticResource EditorHintTextStyle}"
                         Text="{x:Bind Detail}"
                         Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(HasDetail)}" />
                 </StackPanel>
@@ -234,21 +214,21 @@
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Glyph="&#xE943;" />
-                            <TextBlock Style="{StaticResource HintTextStyle}" Text="{Binding RuntimeDisplay, Mode=OneWay}" />
+                            <TextBlock Style="{StaticResource EditorHintTextStyle}" Text="{Binding RuntimeDisplay, Mode=OneWay}" />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Glyph="&#xE8AB;" />
-                            <TextBlock Style="{StaticResource HintTextStyle}" Text="{Binding ContractDisplay, Mode=OneWay}" />
+                            <TextBlock Style="{StaticResource EditorHintTextStyle}" Text="{Binding ContractDisplay, Mode=OneWay}" />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Glyph="&#xE823;" />
-                            <TextBlock Style="{StaticResource HintTextStyle}" Text="{Binding LastRunDisplay, Mode=OneWay}" />
+                            <TextBlock Style="{StaticResource EditorHintTextStyle}" Text="{Binding LastRunDisplay, Mode=OneWay}" />
                         </StackPanel>
                         <StackPanel
                             Orientation="Horizontal"
@@ -390,7 +370,7 @@
                     <Border
                         x:Name="RunCard"
                         AutomationProperties.AutomationId="PowerScriptsRunPanel"
-                        Style="{StaticResource ScriptCardStyle}">
+                        Style="{StaticResource EditorSurfaceStyle}">
                         <StackPanel Spacing="16">
                             <Grid ColumnSpacing="12">
                                 <Grid.ColumnDefinitions>
@@ -403,12 +383,12 @@
                                     VerticalAlignment="Center"
                                     AutomationProperties.AutomationId="PowerScriptsRunStatus"
                                     AutomationProperties.LiveSetting="Polite"
-                                    Style="{StaticResource HintTextStyle}"
+                                    Style="{StaticResource EditorHintTextStyle}"
                                     Text="{x:Bind RunModel.Status, Mode=OneWay}"
                                     TextWrapping="NoWrap" />
                             </Grid>
                             <TextBlock
-                                Style="{StaticResource HintTextStyle}"
+                                Style="{StaticResource EditorHintTextStyle}"
                                 Text="{x:Bind RunModel.UnsupportedReason, Mode=OneWay}"
                                 Visibility="{x:Bind RunModel.HasUnsupportedReason, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
                             <ContentControl
@@ -490,7 +470,7 @@
                                                         </StackPanel>
                                                     </ContentControl>
                                                     <TextBlock
-                                                        Style="{StaticResource HintTextStyle}"
+                                                        Style="{StaticResource EditorHintTextStyle}"
                                                         Text="{x:Bind Description}"
                                                         Visibility="{x:Bind views:PowerScriptSettingsPage.BoolToVisibility(HasDescription), Mode=OneWay}" />
                                                 </StackPanel>
@@ -564,12 +544,12 @@
                                 <TextBlock
                                     x:Uid="PowerScripts_Script_ResultPlaceholder"
                                     HorizontalAlignment="Center"
-                                    Style="{StaticResource HintTextStyle}" />
+                                    Style="{StaticResource EditorHintTextStyle}" />
                             </Border>
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource ScriptCardStyle}">
+                    <Border Style="{StaticResource EditorSurfaceStyle}">
                         <StackPanel Spacing="16">
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
@@ -617,7 +597,7 @@
                     x:Name="SidePanel"
                     Grid.Column="1"
                     Spacing="16">
-                    <Border Style="{StaticResource SideCardStyle}">
+                    <Border Style="{StaticResource EditorSideCardStyle}">
                         <StackPanel>
                             <TextBlock
                                 x:Uid="PowerScripts_NewScript_PlacesHeading"
@@ -639,7 +619,7 @@
                                     FontSize="16"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                     Glyph="&#xE946;" />
-                                <TextBlock x:Uid="PowerScripts_NewScript_PlacesEmpty" Style="{StaticResource HintTextStyle}" />
+                                <TextBlock x:Uid="PowerScripts_NewScript_PlacesEmpty" Style="{StaticResource EditorHintTextStyle}" />
                             </StackPanel>
                             <Expander
                                 x:Name="UnavailableExpander"
@@ -658,7 +638,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource SideCardStyle}">
+                    <Border Style="{StaticResource EditorSideCardStyle}">
                         <StackPanel Padding="0,0,0,6">
                             <TextBlock
                                 x:Uid="PowerScripts_Script_SafetyHeading"
@@ -699,7 +679,7 @@
                                     VerticalAlignment="Center"
                                     Spacing="1">
                                     <TextBlock x:Uid="PowerScripts_Script_Sandbox" />
-                                    <TextBlock Style="{StaticResource HintTextStyle}" Text="{Binding ExecutionPolicyDisplay, Mode=OneWay}" />
+                                    <TextBlock Style="{StaticResource EditorHintTextStyle}" Text="{Binding ExecutionPolicyDisplay, Mode=OneWay}" />
                                 </StackPanel>
                             </Grid>
                             <Grid
@@ -718,7 +698,7 @@
                                     VerticalAlignment="Center"
                                     Spacing="1">
                                     <TextBlock Text="{Binding RuntimeDisplay, Mode=OneWay}" />
-                                    <TextBlock Style="{StaticResource HintTextStyle}" Text="{Binding ExecutionSummary, Mode=OneWay}" />
+                                    <TextBlock Style="{StaticResource EditorHintTextStyle}" Text="{Binding ExecutionSummary, Mode=OneWay}" />
                                     <TextBlock
                                         Foreground="{ThemeResource SystemFillColorCautionBrush}"
                                         Style="{StaticResource CaptionTextBlockStyle}"
@@ -745,13 +725,13 @@
                                     VerticalAlignment="Center"
                                     Spacing="1">
                                     <TextBlock x:Uid="PowerScripts_Script_Capabilities" />
-                                    <TextBlock x:Name="CapabilitiesText" Style="{StaticResource HintTextStyle}" />
+                                    <TextBlock x:Name="CapabilitiesText" Style="{StaticResource EditorHintTextStyle}" />
                                 </StackPanel>
                             </Grid>
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource SideCardStyle}">
+                    <Border Style="{StaticResource EditorSideCardStyle}">
                         <StackPanel>
                             <Grid Margin="16,10,8,6" ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
@@ -778,11 +758,11 @@
                                 x:Name="RecentEmpty"
                                 x:Uid="PowerScripts_Script_NotRun"
                                 Margin="16,4,16,14"
-                                Style="{StaticResource HintTextStyle}" />
+                                Style="{StaticResource EditorHintTextStyle}" />
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource SideCardStyle}">
+                    <Border Style="{StaticResource EditorSideCardStyle}">
                         <StackPanel Padding="0,0,0,14" Spacing="4">
                             <Grid Margin="16,10,8,2" ColumnSpacing="4">
                                 <Grid.ColumnDefinitions>

@@ -18,7 +18,6 @@ namespace PowerScripts.UI.ViewModels;
 
 public partial class PowerScriptsViewModel
 {
-    private static readonly string[] OperationTemplateListArguments = new[] { "template", "list" };
     private static readonly string[] CliContentListArguments = new[] { "template", "cli-list" };
     private int _catalogueGeneration;
     private string _loadedScriptsRoot;
@@ -35,7 +34,6 @@ public partial class PowerScriptsViewModel
         JsonArray parameters = null,
         string iconPreset = null,
         string iconSource = null,
-        JsonObject operation = null,
         string cliContent = null,
         JsonObject cliBindings = null)
     {
@@ -55,10 +53,6 @@ public partial class PowerScriptsViewModel
             ["cliContent"] = cliContent,
             ["cliBindings"] = cliBindings,
         };
-        if (operation is not null)
-        {
-            request["operation"] = operation;
-        }
 
         var result = JsonNode.Parse(await InvokeHostAsync(new[] { "template", "create", "--configure", "--root", ScriptsFolder }, request));
         var entry = result?["entryPath"]?.GetValue<string>();
@@ -67,25 +61,7 @@ public partial class PowerScriptsViewModel
             throw new InvalidDataException(GetResourceString("PowerScripts_SettingsInvalidResponse"));
         }
 
-        await ReloadScriptsAsync();
         return entry;
-    }
-
-    public async Task<IReadOnlyList<PowerScriptOperationTemplate>> LoadOperationTemplatesAsync()
-    {
-        var json = await InvokeHostAsync(OperationTemplateListArguments);
-        var templates = JsonSerializer.Deserialize<List<PowerScriptOperationTemplate>>(json, JsonOptions)
-            ?? throw new InvalidDataException(GetResourceString("PowerScripts_SettingsInvalidResponse"));
-        var operations = templates.Where(template => !string.IsNullOrWhiteSpace(template.CommandId)).ToArray();
-        if (operations.Any(template => string.IsNullOrWhiteSpace(template.Id) || string.IsNullOrWhiteSpace(template.Name) ||
-                template.Parameters is null || template.Parameters.Any(parameter => parameter is null ||
-                    string.IsNullOrWhiteSpace(parameter.Name) || parameter.Schema is null)) ||
-            operations.Select(template => template.Id).Distinct(StringComparer.Ordinal).Count() != operations.Length)
-        {
-            throw new InvalidDataException(GetResourceString("PowerScripts_SettingsInvalidResponse"));
-        }
-
-        return operations;
     }
 
     public async Task<IReadOnlyList<PowerScriptOperationTemplate>> LoadCliContentTemplatesAsync()

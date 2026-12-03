@@ -91,6 +91,7 @@ public sealed partial class ConsumerModulesPage : Page
         }
         catch (Exception exception)
         {
+            toggle.IsOn = consumer.IsEnabled;
             ShowError(exception);
         }
         finally

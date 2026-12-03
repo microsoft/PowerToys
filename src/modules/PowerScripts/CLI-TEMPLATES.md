@@ -347,36 +347,21 @@ PowerScripts owns the built-in operation catalogue and execution. Keyboard Manag
 Command Palette and other consumers discover the resulting ordinary PowerScripts.
 There is no separate Keyboard Manager CLI action type, command catalogue or binding store.
 
-Existing restricted-operation packages and the Host operation-template APIs
-remain supported. New script now opens normal editable creation directly,
-without a duplicate restricted-operation entry. The retained dedicated form uses
-two-level **Module** and **Operation** selection, friendly parameter fields, a script
-name and **Test run** at the bottom of the form.
-It does not ask users to edit runtime names, parameter keys, schemas or JSON files.
-The embedded `PowerScripts.Core/Cli/catalog.json` drives operation discovery, labels,
-help, types, choices, ranges and defaults through the Host's existing template-list
-JSON response.
-The editor uses the same renderer for every operation; launch paths and flags remain
-inside the controlled catalogue, never in user-provided UI configuration.
+The Host can create restricted-operation packages using `template create --configure`
+and can run existing packages. The editor's **Create Script** page creates editable
+scripts, not restricted operations. Launch paths and flags for restricted operations
+come from `PowerScripts.Core/Cli/catalog.json`, not from caller-provided commands.
 
-Users enter the values to save directly in the parameter fields. Catalogue defaults
-prefill those fields, and **Test run** uses the same fixed configuration that **Create**
-saves. There is no runtime-source selector, **Ask when running** option or separate test
-sample in this creation form. File Locksmith's **Output format** offers **JSON** and
-**Text**; the underlying boolean is not shown as a parameter type. Explicit empty
-strings, zero, false and omitted optional values remain distinct.
-
-## JSON catalogue and form generation
+## JSON catalogue
 
 The embedded catalogue uses `schemaVersion: 2` and a `modules` array. Each module has
 an `id`, a display `title` and an `operations` array. Each operation supplies its own
 identity, title, input schema, controlled execution definition and requirements.
 The Host keeps `template list` flat for existing callers: every operation entry carries
-the stable `moduleId` and the module's display title as `group`. The editor groups those
-entries into the **Module** and **Operation** selectors.
+the stable `moduleId` and the module's display title as `group`.
 
-Schema metadata also controls how values appear. For example, this boolean property
-renders as a friendly choice while its saved value remains a typed boolean:
+Schema metadata includes display hints for clients. For example, a caller can show
+named choices for a boolean without converting its saved value to a string:
 
 ```json
 {
@@ -402,20 +387,12 @@ file-output adaptation is outside this initial catalogue.
 
 File Locksmith's query needs host-process visibility, which an MXC process container
 does not provide. FancyZones queries need the host desktop, which desktop isolation
-blocks. The template list and creation page explain these known incompatibilities;
+blocks. The template list reports these known incompatibilities;
 execution refuses them with exit code 125 instead of returning an unreliable empty
 query result. Templates can still be created and edited. Nothing automatically changes
 the user's global isolation preferences or accepted-risk settings.
 
 ## The generated package
-
-**Test run** uses a private, unpublished preview package and the ordinary Host/Client
-trust and execution path. It does not install a script, create a hotkey or approve
-trust automatically. Known isolation incompatibilities are reported before creating
-a preview package. Completion or failure appears in a dismissible result flyout next
-to the test button; the same button can cancel a running request. When **Test run** is
-disabled, hovering its area explains the reason. Preview cleanup is best effort and
-limited to that preview's directory and approval.
 
 ```text
 find-processes-<unique-id>/
@@ -424,8 +401,8 @@ find-processes-<unique-id>/
   README.md
 ```
 
-The creation form writes an entry selecting a known operation with the entered values
-as typed constants:
+For a request with fixed bindings, the Host writes an entry selecting a known
+operation with typed constants:
 
 ```json
 {
@@ -439,8 +416,8 @@ as typed constants:
 ```
 
 The sibling descriptor declares `x-execute: { "provider": "powertoys-cli" }`, standard
-input/output schemas and the required capabilities. The form supplies an empty
-`parameters` array, so the generated script exposes no runtime parameter questions.
+input/output schemas and the required capabilities. In this example all bindings
+are fixed, so the generated script exposes no runtime parameters.
 Both output-format choices retain the PowerScript's text-output contract; **JSON**
 selects structured command output within that text. This provider cannot be mixed with
 an arbitrary `command`, argument map or other process recipe. It resolves program paths,
@@ -456,8 +433,8 @@ keep their execution paths.
 ## Host and consumer interfaces
 
 `template list` includes the flat operation entries, module metadata and typed parameter
-schemas, including their `x-ui` display hints. The form uses the existing
-configured-creation command with explicit fixed bindings and no exposed parameters:
+schemas, including their `x-ui` display hints. For example, this configured-creation
+request uses explicit fixed bindings and no exposed parameters:
 
 ```json
 {
@@ -481,8 +458,7 @@ The advanced Host API also supports runtime bindings. Omitting explicit bindings
 and fixes the catalogue's declared defaults. Advanced callers can use bindings such as
 `"path": { "parameter": "file" }` with the normal `parameters` array to choose exposed
 names, constraints and defaults. Those runtime parameters must be supplied by the
-eventual caller when required. This underlying capability remains available independently
-of the creation form's fixed-value workflow.
+eventual caller when required.
 
 Instances run through the existing `list`, `run` and `transform` interfaces. In Script
 details, **Run** opens an expander for this invocation's inputs, output, diagnostics and

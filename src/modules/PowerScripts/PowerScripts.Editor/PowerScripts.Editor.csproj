@@ -36,10 +36,6 @@
     <ProjectReference Include="$(RepoRoot)src\common\Common.UI\Common.UI.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="$(SettingsSource)SettingsXAML\Controls\SettingsGroup\*.cs" Link="Controls\%(Filename)%(Extension)" />
-    <Page Include="$(SettingsSource)SettingsXAML\Controls\SettingsGroup\SettingsGroup.xaml" Link="Controls\SettingsGroup.xaml" />
-    <Compile Include="$(SettingsSource)Helpers\OpenFileName.cs" Link="Helpers\OpenFileName.cs" />
-    <Compile Include="$(SettingsSource)Helpers\ShellGetFolder.cs" Link="Helpers\ShellGetFolder.cs" />
     <PRIResource Include="$(IntermediateOutputPath)Strings\en-US\Resources.resw" Link="Strings\en-US\Resources.resw" />
     <Content Include="$(SettingsSource)Assets\Settings\Icons\AdvancedPaste.png;$(SettingsSource)Assets\Settings\Icons\KeyboardManager.png;$(SettingsSource)Assets\Settings\Icons\CmdPal.png;$(SettingsSource)Assets\Settings\Icons\FileExplorerPreview.png;$(SettingsSource)Assets\Settings\Icons\PowerToys.png;$(SettingsSource)Assets\Settings\Icons\PowerDisplay.png;$(SettingsSource)Assets\Settings\Icons\FileLocksmith.png;$(SettingsSource)Assets\Settings\Icons\FancyZones.png;$(SettingsSource)Assets\Settings\Icons\Workspaces.png;$(SettingsSource)Assets\Settings\Icons\ImageResizer.png;$(SettingsSource)Assets\Settings\Icons\Awake.png;$(SettingsSource)Assets\Settings\Icons\LightSwitch.png"
              Link="Assets\Settings\Icons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

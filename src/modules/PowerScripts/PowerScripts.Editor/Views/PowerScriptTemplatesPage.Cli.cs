@@ -49,12 +49,6 @@ public sealed partial class PowerScriptTemplatesPage
             return;
         }
 
-        if (cli.Input == "files")
-        {
-            MinimumFilesNumberBox.Value = 1;
-            MaximumFilesNumberBox.Value = cli.SupportsFileBatch ? 0 : 1;
-        }
-
         if (!_cliDrafts.TryGetValue(cli.Id, out var draft))
         {
             var arguments = cli.Parameters.Select(parameter => new PowerScriptCliArgument(parameter, useInput: false)).ToList();

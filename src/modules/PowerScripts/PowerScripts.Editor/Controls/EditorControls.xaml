@@ -9,6 +9,19 @@
         <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}" />
         <Setter Property="Padding" Value="20" />
     </Style>
+    <Style
+        x:Key="EditorSideCardStyle"
+        BasedOn="{StaticResource EditorSurfaceStyle}"
+        TargetType="Border">
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style
+        x:Key="EditorHintTextStyle"
+        BasedOn="{StaticResource CaptionTextBlockStyle}"
+        TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
     <Style TargetType="local:ManagementPage">
         <Setter Property="IsTabStop" Value="False" />
         <Setter Property="Template">

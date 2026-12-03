@@ -181,13 +181,8 @@ public sealed class PowerScriptRunViewModel : Observable
     {
         ArgumentNullException.ThrowIfNull(script);
         var drafts = Parameters.ToDictionary(parameter => parameter.Name, StringComparer.OrdinalIgnoreCase);
-        foreach (var parameter in Parameters)
-        {
-            parameter.PropertyChanged -= Parameter_PropertyChanged;
-        }
-
         _script = script;
-        Parameters.Clear();
+        ClearParameters();
         foreach (var definition in script.Parameters)
         {
             var parameter = new PowerScriptRunParameter(definition);
@@ -205,6 +200,21 @@ public sealed class PowerScriptRunViewModel : Observable
 
         IsLoading = false;
         Status = Resource("PowerScripts_RunReady");
+        NotifyContractChanged();
+    }
+
+    private void ClearParameters()
+    {
+        foreach (var parameter in Parameters)
+        {
+            parameter.PropertyChanged -= Parameter_PropertyChanged;
+        }
+
+        Parameters.Clear();
+    }
+
+    private void NotifyContractChanged()
+    {
         OnPropertyChanged(nameof(Script));
         OnPropertyChanged(nameof(HasNoParameters));
         OnPropertyChanged(nameof(HasTextInput));
@@ -218,10 +228,11 @@ public sealed class PowerScriptRunViewModel : Observable
     public void LoadingFailed(string message)
     {
         _script = null;
+        ClearParameters();
         IsLoading = false;
         FailureMessage = message;
         Status = Resource("PowerScripts_RunFailed");
-        NotifyAvailability();
+        NotifyContractChanged();
     }
 
     public bool TryCreateInput(out PowerScriptTransformInput input, out string error)

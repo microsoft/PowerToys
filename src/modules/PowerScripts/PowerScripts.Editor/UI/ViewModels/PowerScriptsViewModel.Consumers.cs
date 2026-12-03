@@ -15,6 +15,8 @@ namespace PowerScripts.UI.ViewModels;
 
 public partial class PowerScriptsViewModel
 {
+    private static readonly string[] ConsumerListArguments = ["consumers", "list"];
+
     private bool _consumerSettingsLoaded;
     private bool _consumerSettingsBusy;
     private bool _isPowerScriptsPolicyControlled;
@@ -39,7 +41,7 @@ public partial class PowerScriptsViewModel
 
     public bool AreModuleCataloguesReady => AreConsumerSettingsReady && !_moduleCatalogueBusy;
 
-    public Task RefreshConsumersAsync() => UpdateConsumersAsync(["consumers", "list"]);
+    public Task RefreshConsumersAsync() => UpdateConsumersAsync(ConsumerListArguments);
 
     public Task SetConsumerEnabledAsync(PowerScriptConsumerItem consumer, bool enabled) =>
         UpdateConsumersAsync(["consumers", "set", consumer.Id, enabled ? "on" : "off"]);
@@ -132,6 +134,7 @@ public partial class PowerScriptsViewModel
 
         _consumerSettingsBusy = true;
         NotifyConsumerAvailability();
+        bool timedOut = false;
         try
         {
             var json = await InvokeHostAsync(arguments);
@@ -141,12 +144,14 @@ public partial class PowerScriptsViewModel
             {
                 if (attempt >= 20)
                 {
-                    throw new TimeoutException(GetResourceString("PowerScripts_SettingsTimeout"));
+                    CancelPendingModuleRequest();
+                    timedOut = true;
+                    break;
                 }
 
                 // Runner persists the general preference asynchronously after Settings sends IPC.
                 await Task.Delay(100);
-                json = await InvokeHostAsync(arguments);
+                json = await InvokeHostAsync(ConsumerListArguments);
                 snapshot = JsonSerializer.Deserialize<ConsumerSettingsSnapshot>(json, JsonOptions)
                     ?? throw new InvalidOperationException(GetResourceString("PowerScripts_SettingsInvalidResponse"));
             }
@@ -169,6 +174,7 @@ public partial class PowerScriptsViewModel
         }
         catch
         {
+            CancelPendingModuleRequest();
             _consumerSettingsLoaded = false;
             AdvancedPasteConsumer.ClearApplicableScripts("PowerScripts_ModuleScriptsUnavailable");
             KeyboardManagerConsumer.ClearApplicableScripts("PowerScripts_ModuleScriptsUnavailable");
@@ -180,6 +186,20 @@ public partial class PowerScriptsViewModel
         {
             _consumerSettingsBusy = false;
             NotifyConsumerAvailability();
+        }
+
+        if (timedOut)
+        {
+            throw new TimeoutException(GetResourceString("PowerScripts_SettingsTimeout"));
+        }
+    }
+
+    private void CancelPendingModuleRequest()
+    {
+        if (_moduleEnabledState.CancelPendingRequest())
+        {
+            _generalSettingsRepository.SettingsConfig.Enabled.PowerScripts = IsEnabled;
+            OnPropertyChanged(nameof(IsEnabled));
         }
     }
 

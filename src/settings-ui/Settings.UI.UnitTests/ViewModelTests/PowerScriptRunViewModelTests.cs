@@ -70,6 +70,21 @@ public sealed class PowerScriptRunViewModelTests
     }
 
     [TestMethod]
+    public void FailedRefreshClearsInputsAndValidationFromTheOldContract()
+    {
+        var model = new PowerScriptRunViewModel();
+        model.FinishLoading(Script(new PowerScriptParameter("count", "int", true, null, null, null, Array.Empty<string>(), 1, 5)));
+        Assert.IsTrue(model.HasValidationError);
+        model.StartLoading();
+        model.LoadingFailed("Script unavailable");
+
+        Assert.AreEqual(0, model.Parameters.Count);
+        Assert.IsFalse(model.CanRun);
+        Assert.IsFalse(model.HasValidationError);
+        Assert.AreEqual("Script unavailable", model.FailureMessage);
+    }
+
+    [TestMethod]
     public void RequiredParameterWithDefaultCanBeOmitted()
     {
         var model = new PowerScriptRunViewModel();

@@ -29,6 +29,20 @@ public class PowerScriptsConsumerTests
     }
 
     [TestMethod]
+    public void UnacknowledgedPreferenceCanBeRolledBackAndRetried()
+    {
+        var state = new PowerScriptModuleState(false);
+        state.Request(true);
+        Assert.IsFalse(state.ApplySnapshot(false, policyControlled: false));
+        state.CancelPendingRequest();
+        Assert.IsFalse(state.IsEnabled);
+        Assert.IsTrue(state.ApplySnapshot(false, policyControlled: false));
+
+        state.Request(true);
+        Assert.IsTrue(state.ApplySnapshot(true, policyControlled: false));
+    }
+
+    [TestMethod]
     public void ModulePolicyOverridesAPendingUserPreference()
     {
         var state = new PowerScriptModuleState(false);

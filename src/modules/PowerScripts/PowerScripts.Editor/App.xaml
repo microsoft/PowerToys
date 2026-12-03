@@ -8,13 +8,9 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
                 <ResourceDictionary Source="Controls/EditorControls.xaml" />
-                <ResourceDictionary Source="Controls/SettingsGroup.xaml" />
                 <ResourceDictionary Source="Styles/NavigationView.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
-            <converters:BoolNegationConverter x:Key="BoolNegationConverter" />
-            <x:Double x:Key="SettingsCardSpacing">4</x:Double>
-            <TransitionCollection x:Key="SettingsCardsAnimations" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

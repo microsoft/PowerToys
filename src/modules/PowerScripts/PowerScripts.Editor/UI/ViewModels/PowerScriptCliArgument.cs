@@ -19,9 +19,7 @@ public sealed class PowerScriptCliArgument : Observable
     public PowerScriptCliArgument(PowerScriptOperationTemplateParameter definition, bool useInput)
     {
         Value = new PowerScriptOperationParameter(definition);
-        Value.IsValueProvided = true;
         DefaultValue = new PowerScriptOperationParameter(definition);
-        DefaultValue.IsValueProvided = true;
         _useDefaultValue = DefaultValue.HasDefault;
         Value.PropertyChanged += (_, args) =>
         {
@@ -191,15 +189,14 @@ public sealed class PowerScriptCliArgument : Observable
         var result = new JsonObject { ["source"] = source };
         if (IsFixed)
         {
-            result["value"] = Value.ToBinding()?["constant"]?.DeepClone()
-                ?? throw new ArgumentException("Provide a fixed value for " + Value.Label + ".");
+            result["value"] = Value.GetValue();
         }
         else if (IsAsk)
         {
             result["useDefault"] = UseDefaultValue;
             if (UseDefaultValue)
             {
-                result["defaultValue"] = DefaultValue.ToBinding()["constant"].DeepClone();
+                result["defaultValue"] = DefaultValue.GetValue();
             }
         }
 

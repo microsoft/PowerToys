@@ -11,11 +11,10 @@ using Microsoft.PowerToys.Settings.UI.Library.Helpers;
 
 namespace PowerScripts.UI.ViewModels;
 
-/// <summary>A schema-backed fixed value used by both creation and test runs.</summary>
+/// <summary>A typed fixed value or runtime default for a CLI recipe argument.</summary>
 public sealed class PowerScriptOperationParameter : Observable
 {
     private readonly JsonObject _schema;
-    private bool _isValueProvided;
     private string _textValue;
     private bool _booleanValue;
 
@@ -47,7 +46,6 @@ public sealed class PowerScriptOperationParameter : Observable
             throw new ArgumentException("Operation choices must contain string values.", nameof(definition));
         }
 
-        BooleanChoices = Array.Empty<string>();
         if (IsBoolean && _schema["x-ui"] is JsonObject ui && UiString(ui, "control") == "choice")
         {
             var trueLabel = UiString(ui, "trueLabel");
@@ -57,14 +55,11 @@ public sealed class PowerScriptOperationParameter : Observable
             {
                 throw new ArgumentException("Boolean choices require two distinct, non-empty labels.", nameof(definition));
             }
-
-            BooleanChoices = new[] { trueLabel, falseLabel };
         }
 
         HasDefault = _schema["default"] is not null;
         _textValue = HasDefault && !IsBoolean ? DefaultText() : string.Empty;
         _booleanValue = HasDefault && IsBoolean && _schema["default"].GetValue<bool>();
-        _isValueProvided = Required || HasDefault;
     }
 
     public string Name { get; }
@@ -83,13 +78,7 @@ public sealed class PowerScriptOperationParameter : Observable
 
     public bool HasDefault { get; }
 
-    public bool CanOmit => !Required && !HasDefault;
-
     public bool IsBoolean { get; }
-
-    public bool IsBooleanChoice => IsBoolean && BooleanChoices.Count > 0;
-
-    public bool IsBooleanToggle => IsBoolean && !IsBooleanChoice;
 
     public bool IsInteger { get; }
 
@@ -101,23 +90,9 @@ public sealed class PowerScriptOperationParameter : Observable
 
     public IReadOnlyList<string> Choices { get; }
 
-    public IReadOnlyList<string> BooleanChoices { get; }
-
     public string FileExtensions { get; }
 
-    public string OptionalValueLabel => Format("PowerScripts_OperationsProvideValue", Label);
-
-    public string HelpLabel => Format("PowerScripts_OperationsAbout", Label);
-
     public string BrowseLabel => Format("PowerScripts_OperationsBrowseFor", Label);
-
-    public string ValuePlaceholder => PowerScriptsViewModel.GetResourceString("PowerScripts_OperationsFixedValue");
-
-    public bool IsValueProvided
-    {
-        get => _isValueProvided;
-        set => Set(ref _isValueProvided, !CanOmit || value);
-    }
 
     public string TextValue
     {
@@ -128,48 +103,19 @@ public sealed class PowerScriptOperationParameter : Observable
     public bool BooleanValue
     {
         get => _booleanValue;
-        set
-        {
-            if (Set(ref _booleanValue, value))
-            {
-                OnPropertyChanged(nameof(SelectedBooleanChoice));
-            }
-        }
+        set => Set(ref _booleanValue, value);
     }
-
-    public string SelectedBooleanChoice
-    {
-        get => IsBooleanChoice ? BooleanChoices[BooleanValue ? 0 : 1] : null;
-        set
-        {
-            if (!IsBooleanChoice || value is null)
-            {
-                return;
-            }
-
-            if (string.Equals(value, BooleanChoices[0], StringComparison.Ordinal))
-            {
-                BooleanValue = true;
-            }
-            else if (string.Equals(value, BooleanChoices[1], StringComparison.Ordinal))
-            {
-                BooleanValue = false;
-            }
-        }
-    }
-
-    public string ControlId(string suffix) => "PowerScriptsOperationParameter_" + Name + "_" + suffix;
 
     public bool TryValidateForCreate(out string error) => TryReadValue(out _, out error);
 
-    public JsonObject ToBinding()
+    public JsonNode GetValue()
     {
         if (!TryReadValue(out var value, out var error))
         {
             throw new ArgumentException(error);
         }
 
-        return IsValueProvided ? new JsonObject { ["constant"] = value } : null;
+        return value;
     }
 
     private static string UiString(JsonObject ui, string name) =>
@@ -188,11 +134,6 @@ public sealed class PowerScriptOperationParameter : Observable
     {
         value = null;
         error = null;
-        if (!IsValueProvided)
-        {
-            return true;
-        }
-
         if (IsBoolean)
         {
             value = JsonValue.Create(BooleanValue);
