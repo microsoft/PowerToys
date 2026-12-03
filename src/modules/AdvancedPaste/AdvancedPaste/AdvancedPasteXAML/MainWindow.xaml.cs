@@ -118,8 +118,9 @@ namespace AdvancedPaste
             await _optionsViewModel.CancelPasteActionAsync();
         }
 
-        private void Hide()
+        internal void Hide()
         {
+            _optionsViewModel.InvalidatePowerScriptDiscovery();
             Windows.Win32.PInvoke.ShowWindow(new Windows.Win32.Foundation.HWND(this.GetWindowHandle()), Windows.Win32.UI.WindowsAndMessaging.SHOW_WINDOW_CMD.SW_HIDE);
         }
 

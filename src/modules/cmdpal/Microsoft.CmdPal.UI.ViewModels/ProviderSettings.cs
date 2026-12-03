@@ -34,6 +34,7 @@ public record ProviderSettings
         "com.microsoft.cmdpal.builtin.indexer.fallback",
         "com.microsoft.cmdpal.builtin.calculator.fallback",
         "com.microsoft.cmdpal.builtin.remotedesktop.fallback",
+        "com.microsoft.cmdpal.builtin.powerscripts.fallback",
         ];
 
     public bool IsEnabled { get; init; } = true;
@@ -101,7 +102,6 @@ public record ProviderSettings
                 if (!string.IsNullOrEmpty(fallback.Id) && !builder.ContainsKey(fallback.Id))
                 {
                     var enableGlobalResults = (wrapper.Extension is null)
-                        && !fallback.HasFallbackQueryHandler
                         && !_excludedBuiltInFallbacks.Contains(fallback.Id);
                     uint? maximumVisibleItemCount = fallback.HasFallbackQueryHandler
                         ? FallbackResultQueryManager.InitialRequestedItemCount

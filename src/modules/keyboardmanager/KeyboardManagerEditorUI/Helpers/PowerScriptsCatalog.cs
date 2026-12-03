@@ -4,10 +4,12 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using KeyboardManagerEditorUI.Interop;
 using PowerScripts.Client;
 
 namespace KeyboardManagerEditorUI.Helpers
@@ -102,12 +104,24 @@ namespace KeyboardManagerEditorUI.Helpers
             }
         }
 
-        public static bool IsPowerScriptProgramPath(string? programPath) =>
-            !string.IsNullOrEmpty(programPath) &&
-            string.Equals(Path.GetFileName(programPath), HostExeName, StringComparison.OrdinalIgnoreCase);
+        internal static bool TryParseShortcut(ShortcutKeyMapping mapping, out string scriptId, out IReadOnlyDictionary<string, string?> parameters)
+        {
+            // Match the native hotkey launch options. A custom working directory also needs the
+            // Run Program editor: the PowerScript editor would replace it with an empty one.
+            if (mapping.OperationType == ShortcutOperationType.RunProgram &&
+                mapping.Visibility == ShortcutKeyMapping.StartWindowType.Hidden &&
+                mapping.Elevation == ShortcutKeyMapping.ElevationLevel.NonElevated &&
+                mapping.IfRunningAction == ShortcutKeyMapping.ProgramAlreadyRunningAction.StartAnother &&
+                string.IsNullOrEmpty(mapping.StartInDirectory) &&
+                string.Equals(Path.GetFileName(mapping.ProgramPath), HostExeName, StringComparison.OrdinalIgnoreCase))
+            {
+                return PowerScriptInvocation.TryParseArguments(mapping.ProgramArgs, out scriptId, out parameters);
+            }
 
-        public static string? ParseScriptId(string? arguments) =>
-            PowerScriptInvocation.TryParseArguments(arguments, out string id, out _) ? id : null;
+            scriptId = string.Empty;
+            parameters = ReadOnlyDictionary<string, string?>.Empty;
+            return false;
+        }
 
         /// <summary>Uses the last successful snapshot, avoiding a Host launch for each saved row.</summary>
         public static string GetScriptName(string id) =>

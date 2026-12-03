@@ -50,7 +50,9 @@ namespace KeyboardManagerEditorUI.Helpers
         {
             scriptId = string.Empty;
             parameters = new Dictionary<string, string?>();
-            if (string.IsNullOrWhiteSpace(arguments))
+
+            // CommandLineToArgvW separates unquoted arguments only on spaces and tabs.
+            if (string.IsNullOrEmpty(arguments) || arguments.Any(c => char.IsWhiteSpace(c) && c is not (' ' or '\t')))
             {
                 return false;
             }
@@ -83,7 +85,7 @@ namespace KeyboardManagerEditorUI.Helpers
                             {
                                 string decoded = StrictUtf8.GetString(Convert.FromBase64String(tokens[++index]));
                                 int separator = decoded.IndexOf('\0');
-                                if (separator <= 0 || decoded.IndexOf('\0', separator + 1) >= 0 ||
+                                if (separator <= 0 || decoded.AsSpan(0, separator).IsWhiteSpace() || decoded.IndexOf('\0', separator + 1) >= 0 ||
                                     !values.TryAdd(decoded[..separator], decoded[(separator + 1)..]))
                                 {
                                     return false;

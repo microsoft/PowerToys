@@ -3,9 +3,8 @@
 Read the relevant section only. Matching scripts can appear in multiple consumers;
 there is no per-script module assignment, `surface`, or `kind`.
 
-`consumers list` reports the registered integrations' enablement/policy, not UI
-installation or clipboard capabilities. Check File Explorer in the PowerScripts
-app rather than assuming it is absent if the command doesn't list it.
+`consumers list` reports the registered integrations' enablement and policy,
+including File Explorer. It does not check shell registration or clipboard capabilities.
 Attributed discovery applies that gate, not actual clipboard/selection matching.
 Verify the installed adapter; unknown/newer contracts must remain unknown.
 Module enablement lives in PowerToys Settings; integration switches live in

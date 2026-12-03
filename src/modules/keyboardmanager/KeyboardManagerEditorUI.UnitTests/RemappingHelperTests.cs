@@ -10,6 +10,7 @@ using KeyboardManagerEditorUI.Interop;
 using KeyboardManagerEditorUI.Settings;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Windows.System;
+using static KeyboardManagerEditorUI.Interop.ShortcutKeyMapping;
 
 namespace KeyboardManagerEditorUI.UnitTests
 {
@@ -199,6 +200,52 @@ namespace KeyboardManagerEditorUI.UnitTests
             Assert.IsTrue(settings.ShortcutSettingsDictionary[mappingId].IsActive);
             Assert.IsTrue(settings.ShortcutSettingsDictionary[mappingId].Shortcut.ExactMatch);
             CollectionAssert.AreEqual(new[] { mappingId }, settings.ShortcutsByOperationType[ShortcutOperationType.RemapShortcut]);
+        }
+
+        [TestMethod]
+        [DataRow("--consumer keyboard-manager")]
+        [DataRow("--no-consent")]
+        [DataRow("--consumer keyboard-manager --no-consent")]
+        public void TryParseShortcut_RecognizesCurrentAndLegacyPowerScripts(string flags)
+        {
+            var mapping = CreatePowerScriptMapping("true");
+            mapping.ProgramPath = @"C:\PowerToys\PowerScripts\POWERSCRIPTS.HOST.EXE";
+            mapping.ProgramArgs = $"run sample-script {flags} --set-base64 anNvbgB0cnVl";
+
+            Assert.IsTrue(PowerScriptsCatalog.TryParseShortcut(mapping, out var scriptId, out var parameters));
+            Assert.AreEqual("sample-script", scriptId);
+            Assert.AreEqual("true", parameters["json"]);
+        }
+
+        [TestMethod]
+        [DataRow(StartWindowType.Normal, ElevationLevel.NonElevated, ProgramAlreadyRunningAction.StartAnother, "")]
+        [DataRow(StartWindowType.Hidden, ElevationLevel.Elevated, ProgramAlreadyRunningAction.StartAnother, "")]
+        [DataRow(StartWindowType.Hidden, ElevationLevel.NonElevated, ProgramAlreadyRunningAction.ShowWindow, "")]
+        [DataRow(StartWindowType.Hidden, ElevationLevel.NonElevated, ProgramAlreadyRunningAction.StartAnother, @"C:\Work")]
+        public void TryParseShortcut_KeepsCustomLaunchOptionsInRunProgram(StartWindowType visibility, ElevationLevel elevation, ProgramAlreadyRunningAction ifRunning, string directory)
+        {
+            var mapping = CreatePowerScriptMapping("true");
+            mapping.Visibility = visibility;
+            mapping.Elevation = elevation;
+            mapping.IfRunningAction = ifRunning;
+            mapping.StartInDirectory = directory;
+
+            Assert.IsFalse(PowerScriptsCatalog.TryParseShortcut(mapping, out _, out _));
+        }
+
+        [TestMethod]
+        [DataRow("PowerToys.PowerScripts.Host.exe", "run sample --consumer keyboard-manager")]
+        [DataRow("PowerScripts.Host.exe", "run sample --consumer command-palette")]
+        [DataRow("PowerScripts.Host.exe", "run sample --no-consent --root other")]
+        [DataRow("PowerScripts.Host.exe", "run\u00a0sample --no-consent")]
+        [DataRow("PowerScripts.Host.exe", "run sample --no-consent --set-base64 IAAx")]
+        public void TryParseShortcut_KeepsUnrecognizedHostOrArgumentsInRunProgram(string executable, string arguments)
+        {
+            var mapping = CreatePowerScriptMapping("true");
+            mapping.ProgramPath = executable;
+            mapping.ProgramArgs = arguments;
+
+            Assert.IsFalse(PowerScriptsCatalog.TryParseShortcut(mapping, out _, out _));
         }
 
         [TestMethod]
@@ -836,8 +883,10 @@ namespace KeyboardManagerEditorUI.UnitTests
         private static ShortcutKeyMapping CreatePowerScriptMapping(string jsonValue)
         {
             var mapping = CreateMapping(ShortcutOperationType.RunProgram, IssueTrigger, string.Empty);
-            mapping.ProgramPath = @"C:\PowerToys\PowerScripts\PowerToys.PowerScripts.Host.exe";
+            mapping.ProgramPath = @"C:\PowerToys\PowerScripts\PowerScripts.Host.exe";
             mapping.ProgramArgs = PowerScriptInvocation.BuildArguments("sample-script", new Dictionary<string, string> { ["json"] = jsonValue });
+            mapping.Visibility = StartWindowType.Hidden;
+            mapping.IfRunningAction = ProgramAlreadyRunningAction.StartAnother;
             return mapping;
         }
 

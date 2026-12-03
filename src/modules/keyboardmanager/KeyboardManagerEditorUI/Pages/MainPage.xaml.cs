@@ -1291,7 +1291,6 @@ namespace KeyboardManagerEditorUI.Pages
             LoadRemappings();
             LoadTextMappings();
             LoadProgramShortcuts();
-            LoadPowerScriptShortcuts();
             LoadUrlShortcuts();
             RefreshAppFilterOptions();
             ApplyFilter();
@@ -1399,55 +1398,6 @@ namespace KeyboardManagerEditorUI.Pages
             SettingsManager.EditorSettings.ShortcutsByOperationType.TryGetValue(ShortcutOperationType.RunProgram, out var remapShortcutIds);
 
             _allProgramShortcuts.Clear();
-
-            if (remapShortcutIds == null)
-            {
-                return;
-            }
-
-            foreach (var id in remapShortcutIds)
-            {
-                if (!SettingsManager.EditorSettings.ShortcutSettingsDictionary.TryGetValue(id, out ShortcutSettings? shortcutSettings) ||
-                    !SettingsManager.IsMappingInActiveProfile(shortcutSettings))
-                {
-                    continue;
-                }
-
-                ShortcutKeyMapping mapping = shortcutSettings.Shortcut;
-
-                // PowerScript hotkeys are stored as Run-Program mappings but shown in their own
-                // dedicated section, so skip them here.
-                if (PowerScriptsCatalog.IsPowerScriptProgramPath(mapping.ProgramPath) &&
-                    PowerScriptInvocation.TryParseArguments(mapping.ProgramArgs, out _, out _))
-                {
-                    continue;
-                }
-
-                var originalKeyNames = ParseKeyCodes(mapping.OriginalKeys);
-
-                _allProgramShortcuts.Add(new ProgramShortcut
-                {
-                    Shortcut = originalKeyNames,
-                    AppToRun = mapping.ProgramPath,
-                    Args = mapping.ProgramArgs,
-                    IsActive = shortcutSettings.IsActive,
-                    Id = shortcutSettings.Id,
-                    IsAllApps = string.IsNullOrEmpty(mapping.TargetApp),
-                    AppName = mapping.TargetApp ?? string.Empty,
-                    StartInDirectory = mapping.StartInDirectory,
-                    Elevation = mapping.Elevation.ToString(),
-                    IfRunningAction = mapping.IfRunningAction.ToString(),
-                    Visibility = mapping.Visibility.ToString(),
-                    TriggerKeyCodes = ParseVkCodes(mapping.OriginalKeys),
-                    SearchableText = BuildSearchableText(originalKeyNames.Append(mapping.ProgramPath).Append(mapping.ProgramArgs).Append(mapping.TargetApp ?? string.Empty)),
-                });
-            }
-        }
-
-        private void LoadPowerScriptShortcuts()
-        {
-            SettingsManager.EditorSettings.ShortcutsByOperationType.TryGetValue(ShortcutOperationType.RunProgram, out var remapShortcutIds);
-
             _allPowerScriptShortcuts.Clear();
 
             if (remapShortcutIds == null)
@@ -1464,32 +1414,41 @@ namespace KeyboardManagerEditorUI.Pages
                 }
 
                 ShortcutKeyMapping mapping = shortcutSettings.Shortcut;
-
-                if (!PowerScriptsCatalog.IsPowerScriptProgramPath(mapping.ProgramPath))
-                {
-                    continue;
-                }
-
-                if (!PowerScriptInvocation.TryParseArguments(mapping.ProgramArgs, out string scriptId, out var parameterValues))
-                {
-                    continue;
-                }
-
                 var originalKeyNames = ParseKeyCodes(mapping.OriginalKeys);
+                if (PowerScriptsCatalog.TryParseShortcut(mapping, out string scriptId, out var parameterValues))
+                {
+                    var scriptName = PowerScriptsCatalog.GetScriptName(scriptId);
+                    _allPowerScriptShortcuts.Add(new PowerScriptShortcut
+                    {
+                        Shortcut = originalKeyNames,
+                        ScriptId = scriptId,
+                        ScriptName = scriptName,
+                        ParameterValues = parameterValues,
+                        IsActive = shortcutSettings.IsActive,
+                        Id = shortcutSettings.Id,
+                        AppName = mapping.TargetApp ?? string.Empty,
+                        IsAllApps = string.IsNullOrEmpty(mapping.TargetApp),
+                        TriggerKeyCodes = ParseVkCodes(mapping.OriginalKeys),
+                        SearchableText = BuildSearchableText(originalKeyNames.Append(scriptName).Append(scriptId).Append(mapping.TargetApp ?? string.Empty)),
+                    });
+                    continue;
+                }
 
-                var scriptName = PowerScriptsCatalog.GetScriptName(scriptId);
-                _allPowerScriptShortcuts.Add(new PowerScriptShortcut
+                _allProgramShortcuts.Add(new ProgramShortcut
                 {
                     Shortcut = originalKeyNames,
-                    ScriptId = scriptId,
-                    ScriptName = scriptName,
-                    ParameterValues = parameterValues,
+                    AppToRun = mapping.ProgramPath,
+                    Args = mapping.ProgramArgs,
                     IsActive = shortcutSettings.IsActive,
                     Id = shortcutSettings.Id,
-                    AppName = mapping.TargetApp ?? string.Empty,
                     IsAllApps = string.IsNullOrEmpty(mapping.TargetApp),
+                    AppName = mapping.TargetApp ?? string.Empty,
+                    StartInDirectory = mapping.StartInDirectory,
+                    Elevation = mapping.Elevation.ToString(),
+                    IfRunningAction = mapping.IfRunningAction.ToString(),
+                    Visibility = mapping.Visibility.ToString(),
                     TriggerKeyCodes = ParseVkCodes(mapping.OriginalKeys),
-                    SearchableText = BuildSearchableText(originalKeyNames.Append(scriptName).Append(scriptId).Append(mapping.TargetApp ?? string.Empty)),
+                    SearchableText = BuildSearchableText(originalKeyNames.Append(mapping.ProgramPath).Append(mapping.ProgramArgs).Append(mapping.TargetApp ?? string.Empty)),
                 });
             }
         }

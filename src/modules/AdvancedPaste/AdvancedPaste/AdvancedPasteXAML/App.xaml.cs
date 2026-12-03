@@ -226,7 +226,7 @@ namespace AdvancedPaste
                 viewModel.PasteTarget = foreground;
             }
 
-            await viewModel.OnShowAsync();
+            var generation = await viewModel.OnShowAsync();
 
             if (window is null)
             {
@@ -246,6 +246,7 @@ namespace AdvancedPaste
             }
 
             window.SetFocus();
+            viewModel.DiscoverPowerScripts(generation);
         }
 
         private void MoveWindowToActiveMonitor()
@@ -267,6 +268,7 @@ namespace AdvancedPaste
             {
                 if (disposing)
                 {
+                    viewModel.InvalidatePowerScriptDiscovery();
                     PowerScriptsService.Shutdown();
                     EtwTrace?.Dispose();
                     window?.Dispose();

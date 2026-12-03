@@ -51,7 +51,9 @@ File-input scripts retain their extension/count matching. A single locally avail
 WebP, WAV, MP3 or FLAC can also match image/audio-input scripts that accept its MIME type.
 Menu classification reads at most 64 header bytes (plus a four-byte MP3 frame after ID3 metadata),
 on Explorer's allowed slow/background state path, or during classic-menu enumeration if
-no verified state is available. The fast state callback never reads media.
+no verified state is available. The fast state callback checks policy without reading the
+catalogue or inspecting selected files. When visibility depends on either, it returns
+`E_PENDING` so Explorer can request slow state.
 Cloud placeholders are not hydrated, and media is not decoded or transcoded in Explorer.
 Invocation revalidates and supplies the existing scalar/array media payload, at most 16 MiB.
 Multiple selections, larger assets and unsupported formats remain file-input only.

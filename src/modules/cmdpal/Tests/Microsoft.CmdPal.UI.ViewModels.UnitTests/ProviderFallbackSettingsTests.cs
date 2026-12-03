@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,6 +28,7 @@ public partial class ProviderFallbackSettingsTests
 {
     private const string ProviderId = "test-provider";
     private const string FallbackId = "test-provider.fallback";
+    private const string PowerScriptsFallbackId = "com.microsoft.cmdpal.builtin.powerscripts.fallback";
 
     [TestMethod]
     [DataRow(false)]
@@ -48,26 +50,28 @@ public partial class ProviderFallbackSettingsTests
     }
 
     [TestMethod]
-    public async Task LoadTopLevelCommands_BuiltInResultsFallback_DefaultsToItsOwnSection()
+    [DataRow(FallbackId, true)]
+    [DataRow(PowerScriptsFallbackId, false)]
+    public async Task LoadTopLevelCommands_BuiltInResultsFallback_UsesPerIdGroupingDefault(string fallbackId, bool includeInGlobalResults)
     {
         var settingsService = new FakeSettingsService();
         await using var services = CreateServices(settingsService);
-        var wrapper = new CommandProviderWrapper(new TestCommandProvider(fallback: new TestResultsFallback()), TaskScheduler.Default);
+        var wrapper = new CommandProviderWrapper(new TestCommandProvider(fallback: new TestResultsFallback(fallbackId)), TaskScheduler.Default);
 
         await wrapper.LoadTopLevelCommands(services);
 
-        var fallbackSettings = settingsService.Settings.ProviderSettings[ProviderId].FallbackCommands[FallbackId];
+        var fallbackSettings = settingsService.Settings.ProviderSettings[ProviderId].FallbackCommands[fallbackId];
         Assert.IsTrue(fallbackSettings.IsEnabled);
-        Assert.IsFalse(fallbackSettings.IncludeInGlobalResults);
+        Assert.AreEqual(includeInGlobalResults, fallbackSettings.IncludeInGlobalResults);
         Assert.IsTrue(wrapper.FallbackItems[0].HasFallbackQueryHandler);
-        Assert.IsFalse(wrapper.FallbackItems[0].IncludeInGlobalResults);
-        CollectionAssert.DoesNotContain(settingsService.Settings.GetGlobalFallbacks(), FallbackId);
+        Assert.AreEqual(includeInGlobalResults, wrapper.FallbackItems[0].IncludeInGlobalResults);
+        Assert.AreEqual(includeInGlobalResults, settingsService.Settings.GetGlobalFallbacks().Contains(fallbackId));
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task LoadTopLevelCommands_BuiltInResultsFallback_PreservesSavedGrouping(bool includeInGlobalResults)
+    [DataRow(FallbackId, false)]
+    [DataRow(PowerScriptsFallbackId, true)]
+    public async Task LoadTopLevelCommands_BuiltInResultsFallback_PreservesSavedGrouping(string fallbackId, bool includeInGlobalResults)
     {
         var settingsService = new FakeSettingsService();
         var savedFallback = new FallbackSettings { IsEnabled = true, IncludeInGlobalResults = includeInGlobalResults };
@@ -77,15 +81,15 @@ public partial class ProviderFallbackSettingsTests
                 ProviderId,
                 new ProviderSettings
                 {
-                    FallbackCommands = ImmutableDictionary<string, FallbackSettings>.Empty.Add(FallbackId, savedFallback),
+                    FallbackCommands = ImmutableDictionary<string, FallbackSettings>.Empty.Add(fallbackId, savedFallback),
                 }),
         };
         await using var services = CreateServices(settingsService);
-        var wrapper = new CommandProviderWrapper(new TestCommandProvider(fallback: new TestResultsFallback()), TaskScheduler.Default);
+        var wrapper = new CommandProviderWrapper(new TestCommandProvider(fallback: new TestResultsFallback(fallbackId)), TaskScheduler.Default);
 
         await wrapper.LoadTopLevelCommands(services);
 
-        Assert.AreSame(savedFallback, settingsService.Settings.ProviderSettings[ProviderId].FallbackCommands[FallbackId]);
+        Assert.AreSame(savedFallback, settingsService.Settings.ProviderSettings[ProviderId].FallbackCommands[fallbackId]);
         Assert.AreEqual(includeInGlobalResults, wrapper.FallbackItems[0].IncludeInGlobalResults);
     }
 
@@ -291,7 +295,7 @@ public partial class ProviderFallbackSettingsTests
         public override IFallbackCommandItem[] FallbackCommands() => [_fallback];
     }
 
-    private sealed partial class TestResultsFallback() : FallbackResultsItem("Test fallback", FallbackId)
+    private sealed partial class TestResultsFallback(string fallbackId) : FallbackResultsItem("Test fallback", fallbackId)
     {
         protected override Task<IFallbackCommandResult> QueryAsync(
             FallbackQueryArgs args,

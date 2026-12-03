@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,6 +23,30 @@ using namespace winrt::Windows::Data::Json;
 namespace
 {
     HMODULE moduleHandle;
+
+    std::optional<bool> ReadPolicy(const wchar_t* key, const wchar_t* name)
+    {
+        // Match Host's 64-bit machine-before-user policy resolution. Malformed or unreadable values cannot enable the menu.
+        for (const auto hive : { HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER })
+        {
+            DWORD value{};
+            DWORD size = sizeof(value);
+            const auto result = RegGetValueW(hive, key, name, RRF_SUBKEY_WOW6464KEY | RRF_RT_REG_DWORD, nullptr, &value, &size);
+            if (result != ERROR_FILE_NOT_FOUND && result != ERROR_PATH_NOT_FOUND)
+            {
+                return result == ERROR_SUCCESS && size == sizeof(value) && value == 1;
+            }
+        }
+        return std::nullopt;
+    }
+
+    bool DisabledByPolicy()
+    {
+        constexpr auto key = L"Software\\Policies\\PowerToys";
+        const auto module = ReadPolicy(key, L"ConfigureEnabledUtilityPowerScripts");
+        return !(module ? module : ReadPolicy(key, L"ConfigureGlobalUtilityEnabledState")).value_or(true) ||
+               !ReadPolicy(L"Software\\Policies\\PowerToys\\PowerScripts\\Consumers", L"file-explorer").value_or(true);
+    }
 
     winrt::handle OpenCatalogue(const std::filesystem::path& path)
     {
@@ -38,7 +63,7 @@ namespace
         return result;
     }
 
-    JsonObject ReadCatalogue(bool okToBeSlow = false)
+    JsonObject ReadCatalogue()
     {
         const auto path = DataDirectory() / L"catalogue.json";
         auto file = OpenCatalogue(path);
@@ -47,10 +72,6 @@ namespace
         // ReplaceFile briefly publishes its exclusively held replacement handle.
         while (!file && error == ERROR_SHARING_VIOLATION)
         {
-            if (!okToBeSlow)
-            {
-                winrt::throw_hresult(HRESULT_FROM_WIN32(error));
-            }
             if (std::chrono::steady_clock::now() >= deadline)
             {
                 return JsonObject{};
@@ -452,34 +473,31 @@ public:
         {
             if (!root)
             {
-                *state = enabled ? ECS_ENABLED : ECS_DISABLED;
+                if (!DisabledByPolicy())
+                {
+                    *state = enabled ? ECS_ENABLED : ECS_DISABLED;
+                }
                 return S_OK;
             }
-            const auto currentFiles = GetFiles(selection ? selection : storedSelection.Get());
-            if (currentFiles != files)
+            // Enumeration can follow without a slow state callback. Retain the array, not paths from a prior menu.
+            deferredSelection = selection ? selection : storedSelection.Get();
+            if (!deferredSelection)
             {
-                mediaChecked = false;
-                mediaMime.clear();
+                SetSelection(nullptr);
+                return S_OK;
             }
-            files = currentFiles;
-            catalogue = ReadCatalogue(okToBeSlow != FALSE);
-            if (!files.empty() && catalogue.GetNamedBoolean(L"enabled", false))
+            if (!okToBeSlow)
+            {
+                return DisabledByPolicy() ? S_OK : E_PENDING;
+            }
+            if (LoadMenu())
             {
                 const auto scripts = catalogue.GetNamedArray(L"scripts", JsonArray{});
-                const auto mediaState = CheckMedia(okToBeSlow);
-                if (mediaState != S_OK)
-                {
-                    return mediaState;
-                }
                 const auto available = catalogue.GetNamedBoolean(L"truncated", false) || catalogue.HasKey(L"error") ||
                                        std::any_of(scripts.begin(), scripts.end(), [&](const auto& script) { return Accepts(script.GetObject(), files, mediaMime); });
                 *state = available ? ECS_ENABLED : ECS_HIDDEN;
             }
             return S_OK;
-        }
-        catch (const winrt::hresult_error& error)
-        {
-            return !okToBeSlow && error.code() == HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION) ? E_PENDING : error.code().value;
         }
         catch (...)
         {
@@ -490,7 +508,8 @@ public:
     {
         try
         {
-            return Launch(id, selection ? GetFiles(selection) : files);
+            auto selected = selection ? selection : deferredSelection.Get();
+            return Launch(id, selected ? GetFiles(selected) : files);
         }
         catch (...)
         {
@@ -506,6 +525,7 @@ public:
     IFACEMETHODIMP SetSelection(IShellItemArray* selection) override
     {
         storedSelection = selection;
+        deferredSelection = selection;
         files.clear();
         mediaChecked = false;
         mediaMime.clear();
@@ -517,7 +537,37 @@ public:
     }
 
 private:
-    HRESULT CheckMedia(BOOL okToBeSlow)
+    bool LoadMenu()
+    {
+        if (DisabledByPolicy())
+        {
+            return false;
+        }
+        catalogue = ReadCatalogue();
+        if (!catalogue.GetNamedBoolean(L"enabled", false))
+        {
+            return false;
+        }
+        if (deferredSelection)
+        {
+            auto currentFiles = GetFiles(deferredSelection.Get());
+            deferredSelection.Reset();
+            if (currentFiles != files)
+            {
+                mediaChecked = false;
+                mediaMime.clear();
+                files = std::move(currentFiles);
+            }
+        }
+        if (files.empty())
+        {
+            return false;
+        }
+        CheckMedia();
+        return true;
+    }
+
+    void CheckMedia()
     {
         const auto candidate = files.size() == 1 ? MediaMimeType(files[0]) : L"";
         const auto scripts = catalogue.GetNamedArray(L"scripts", JsonArray{});
@@ -527,15 +577,9 @@ private:
                 return script.GetNamedString(L"kind", L"files") != L"files" && Accepts(script, files, candidate);
             }))
         {
-            // Keep the fast GetState path free of media reads.
-            if (!okToBeSlow)
-            {
-                return E_PENDING;
-            }
             mediaMime = ProbeMedia(files[0]);
             mediaChecked = true;
         }
-        return S_OK;
     }
 
     bool root = true;
@@ -549,6 +593,7 @@ private:
     bool mediaChecked = false;
     JsonObject catalogue;
     ComPtr<IShellItemArray> storedSelection;
+    ComPtr<IShellItemArray> deferredSelection;
 };
 
 class CommandEnumerator : public RuntimeClass<RuntimeClassFlags<ClassicCom>, IEnumExplorerCommand>
@@ -599,17 +644,11 @@ HRESULT ScriptCommand::EnumSubCommands(IEnumExplorerCommand** result)
     try
     {
         const auto list = Make<CommandEnumerator>();
-        catalogue = ReadCatalogue(true);
-        if (files.empty() && storedSelection)
-        {
-            files = GetFiles(storedSelection.Get());
-        }
-        if (files.empty() || !catalogue.GetNamedBoolean(L"enabled", false))
+        // The classic menu can enumerate without a preceding slow GetState callback.
+        if (!LoadMenu())
         {
             return list.CopyTo(result);
         }
-        // The classic menu can enumerate without a preceding slow GetState callback.
-        winrt::check_hresult(CheckMedia(TRUE));
         const auto showParameters = catalogue.GetNamedBoolean(L"showParameters", true);
         auto needsPicker = catalogue.GetNamedBoolean(L"truncated", false) || catalogue.HasKey(L"error");
         for (const auto& item : catalogue.GetNamedArray(L"scripts", JsonArray{}))

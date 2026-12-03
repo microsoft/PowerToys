@@ -7,18 +7,68 @@
 #include <shlwapi.h>
 #include <string>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <memory>
-#include <thread>
+#include <optional>
+#include <string_view>
 
 namespace
 {
     std::wstring localAppDataOverride;
+    unsigned catalogueLookups = 0;
+    unsigned attributeLookups = 0;
+    std::optional<DWORD> consumerPolicy, modulePolicy, globalPolicy;
+    std::function<void()> releaseOnRetry;
+
+    void TestSleep(DWORD milliseconds)
+    {
+        if (releaseOnRetry)
+        {
+            releaseOnRetry();
+        }
+        else
+        {
+            Sleep(milliseconds);
+        }
+    }
+
+    LSTATUS TestRegGetValue(HKEY hive, LPCWSTR key, LPCWSTR name, DWORD flags, LPDWORD, PVOID data, LPDWORD size)
+    {
+        if (hive != HKEY_LOCAL_MACHINE || flags != (RRF_SUBKEY_WOW6464KEY | RRF_RT_REG_DWORD))
+        {
+            return ERROR_FILE_NOT_FOUND;
+        }
+        std::optional<DWORD> policy;
+        if (std::wstring_view(key) == L"Software\\Policies\\PowerToys\\PowerScripts\\Consumers" && std::wstring_view(name) == L"file-explorer")
+        {
+            policy = consumerPolicy;
+        }
+        else if (std::wstring_view(key) == L"Software\\Policies\\PowerToys")
+        {
+            policy = std::wstring_view(name) == L"ConfigureGlobalUtilityEnabledState" ? globalPolicy :
+                     std::wstring_view(name) == L"ConfigureEnabledUtilityPowerScripts" ? modulePolicy : std::nullopt;
+        }
+        if (!policy)
+        {
+            return ERROR_FILE_NOT_FOUND;
+        }
+        *static_cast<DWORD*>(data) = *policy;
+        *size = sizeof(DWORD);
+        return ERROR_SUCCESS;
+    }
+
+    DWORD TestFileAttributes(LPCWSTR path)
+    {
+        ++attributeLookups;
+        return GetFileAttributesW(path);
+    }
 
     HRESULT TestKnownFolderPath(REFKNOWNFOLDERID folder, DWORD flags, HANDLE token, PWSTR* path)
     {
         if (!localAppDataOverride.empty() && folder == FOLDERID_LocalAppData)
         {
+            ++catalogueLookups;
             return SHStrDupW(localAppDataOverride.c_str(), path);
         }
         return SHGetKnownFolderPath(folder, flags, token, path);
@@ -26,7 +76,13 @@ namespace
 }
 
 #define SHGetKnownFolderPath TestKnownFolderPath
+#define GetFileAttributesW TestFileAttributes
+#define RegGetValueW TestRegGetValue
+#define Sleep TestSleep
 #include "ShellExtension.cpp"
+#undef Sleep
+#undef RegGetValueW
+#undef GetFileAttributesW
 #undef SHGetKnownFolderPath
 
 namespace
@@ -185,11 +241,11 @@ namespace
         {
             throw std::runtime_error("An unreleased catalogue lock must fail closed with a bounded slow callback.");
         }
-        std::jthread release([handle = std::move(locked)]() mutable {
-            Sleep(5);
-            handle.close();
-        });
-        winrt::check_hresult(command->GetState(selection.Get(), TRUE, &state));
+        // Release after the reader actually encounters contention, not on a racing timer.
+        releaseOnRetry = [&] { locked.close(); };
+        const auto recovered = command->GetState(selection.Get(), TRUE, &state);
+        releaseOnRetry = {};
+        winrt::check_hresult(recovered);
         if (state != ECS_ENABLED)
         {
             throw std::runtime_error("Slow state must recover when the catalogue publication lock is released.");
@@ -212,6 +268,66 @@ namespace
             child.Reset();
         }
         return titles;
+    }
+
+    void VerifyFastState(IClassFactory* factory, const std::filesystem::path& root)
+    {
+        const auto path = root / L"plain.txt";
+        std::ofstream(path) << "fixture";
+        ComPtr<IShellItem> item;
+        winrt::check_hresult(SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&item)));
+        ComPtr<IShellItemArray> selection;
+        winrt::check_hresult(SHCreateShellItemArrayFromShellItem(item.Get(), IID_PPV_ARGS(&selection)));
+        const auto command = CreateCommand(factory);
+        EXPCMDSTATE state{};
+        const auto fast = [&](IShellItemArray* selected, HRESULT expected) {
+            const auto beforeCatalogue = catalogueLookups;
+            const auto beforeAttributes = attributeLookups;
+            if (command->GetState(selected, FALSE, &state) != expected || state != ECS_HIDDEN ||
+                catalogueLookups != beforeCatalogue || attributeLookups != beforeAttributes)
+            {
+                throw std::runtime_error("Fast state must hide or defer without opening the catalogue or inspecting selected files.");
+            }
+        };
+        fast(nullptr, S_OK);
+        fast(selection.Get(), E_PENDING);
+        const std::vector<std::wstring> expected{ L"Files - fixture" };
+        if (Titles(command.Get()) != expected)
+        {
+            throw std::runtime_error("Enumeration after deferred state must use the supplied selection.");
+        }
+        consumerPolicy = 0;
+        fast(selection.Get(), S_OK);
+        if (!Titles(command.Get()).empty())
+        {
+            throw std::runtime_error("A disabled consumer must not expose cached commands.");
+        }
+        consumerPolicy.reset();
+        globalPolicy = 0;
+        fast(selection.Get(), S_OK);
+        modulePolicy = 1;
+        fast(selection.Get(), E_PENDING);
+        globalPolicy.reset();
+        modulePolicy.reset();
+        winrt::check_hresult(command->GetState(selection.Get(), TRUE, &state));
+        if (state != ECS_ENABLED || Titles(command.Get()) != expected)
+        {
+            throw std::runtime_error("Slow visibility and file-only commands must recover after policy removal.");
+        }
+        const auto catalogue = DataDirectory() / L"catalogue.json";
+        const auto saved = DataDirectory() / L"enabled.json";
+        std::filesystem::rename(catalogue, saved);
+        const auto updated = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        std::ofstream(catalogue) << R"({"enabled":false,"updated":)" << updated << "}";
+        fast(selection.Get(), E_PENDING);
+        winrt::check_hresult(command->GetState(selection.Get(), TRUE, &state));
+        if (state != ECS_HIDDEN || !Titles(command.Get()).empty())
+        {
+            throw std::runtime_error("Slow state and enumeration must honor a newly disabled catalogue.");
+        }
+        std::filesystem::remove(catalogue);
+        std::filesystem::rename(saved, catalogue);
+        std::wcout << L"PASS fast state avoids filesystem reads and honors disabled policy\n";
     }
 
     void Verify(IClassFactory* factory, IExplorerCommand* classic, const wchar_t* path, const wchar_t* mediaPrefix)
@@ -244,6 +360,10 @@ namespace
 
         ComPtr<IObjectWithSelection> stored;
         winrt::check_hresult(classic->QueryInterface(IID_PPV_ARGS(&stored)));
+        if (classic->GetState(selection.Get(), FALSE, &state) != E_PENDING || Titles(classic) != expected)
+        {
+            throw std::runtime_error("A deferred replacement selection must supersede commands from the previous menu.");
+        }
         winrt::check_hresult(stored->SetSelection(selection.Get()));
         if (Titles(classic) != expected)
         {
@@ -330,6 +450,7 @@ int wmain(int argc, wchar_t** argv)
         winrt::check_hresult(getClass(__uuidof(ScriptCommand), IID_PPV_ARGS(&factory)));
         if (isolated)
         {
+            VerifyFastState(factory.Get(), fixture->root);
             VerifyCatalogueContention(factory.Get(), argv[2]);
         }
         const auto classic = CreateCommand(factory.Get());

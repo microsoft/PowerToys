@@ -5,8 +5,10 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json;
+using System.Threading.Tasks;
 using AdvancedPaste.Models;
 using AdvancedPaste.Services;
+using AdvancedPaste.ViewModels;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PowerScripts.Client;
 
@@ -15,6 +17,60 @@ namespace AdvancedPaste.UnitTests.ServicesTests;
 [TestClass]
 public sealed class PowerScriptsServiceTests
 {
+    [TestMethod]
+    public async Task ReopeningDuringDiscoveryCoalescesShowsAndPublishesOnlyTheLatestCatalogue()
+    {
+        var first = new TaskCompletionSource<IReadOnlyList<PowerScriptInfo>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var published = new List<string>();
+        var refresh = new PowerScriptDiscovery(
+            () => ++calls == 1 ? first.Task : Task.FromResult<IReadOnlyList<PowerScriptInfo>>([new() { Id = "current" }]),
+            scripts => published.Add(scripts[0].Id),
+            ex => Assert.Fail(ex.Message));
+
+        var firstShow = refresh.Invalidate();
+        var pending = refresh.RefreshAsync(firstShow);
+        Assert.AreSame(pending, refresh.RefreshAsync(refresh.Invalidate()));
+        Assert.AreSame(pending, refresh.RefreshAsync(refresh.Invalidate()));
+        Assert.IsTrue(refresh.RefreshAsync(firstShow).IsCompletedSuccessfully, "A superseded show must not queue another discovery.");
+        Assert.AreEqual(1, calls);
+        Assert.AreEqual(0, published.Count);
+
+        first.SetResult([new() { Id = "stale" }]);
+        await pending;
+        Assert.AreEqual(2, calls);
+        Assert.AreEqual(1, published.Count);
+        Assert.AreEqual("current", published[0]);
+    }
+
+    [TestMethod]
+    public async Task HidingDropsQueuedDiscoveryAndIgnoresLateFailures()
+    {
+        var first = new TaskCompletionSource<IReadOnlyList<PowerScriptInfo>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        var failures = 0;
+        var refresh = new PowerScriptDiscovery(
+            () =>
+            {
+                calls++;
+                return first.Task;
+            },
+            _ => Assert.Fail("No scripts should be published."),
+            _ => failures++);
+
+        var pending = refresh.RefreshAsync(refresh.Invalidate());
+        _ = refresh.RefreshAsync(refresh.Invalidate());
+        refresh.Invalidate();
+        first.SetException(new TimeoutException());
+        await pending;
+        Assert.AreEqual(1, calls);
+        Assert.AreEqual(0, failures);
+
+        await refresh.RefreshAsync(refresh.Invalidate());
+        Assert.AreEqual(2, calls);
+        Assert.AreEqual(1, failures);
+    }
+
     [TestMethod]
     public void CompatibilityRequiresPastableOutputWithoutModuleTargeting()
     {

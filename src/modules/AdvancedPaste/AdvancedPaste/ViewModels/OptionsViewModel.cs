@@ -44,6 +44,7 @@ namespace AdvancedPaste.ViewModels
         private readonly IPasteFormatExecutor _pasteFormatExecutor;
         private readonly IAICredentialsProvider _credentialsProvider;
         private readonly ICustomActionTransformService _customActionTransformService;
+        private readonly PowerScriptDiscovery _powerScriptDiscovery;
 
         private CancellationTokenSource _pasteActionCancellationTokenSource;
 
@@ -308,6 +309,28 @@ namespace AdvancedPaste.ViewModels
             _userSettings = userSettings;
             _pasteFormatExecutor = pasteFormatExecutor;
             _customActionTransformService = customActionTransformService;
+            _powerScriptDiscovery = new(
+                () => Task.Run(PowerScriptsService.GetAdvancedPasteScriptsAsync),
+                scripts =>
+                {
+                    if (scripts.Count == 0 && _powerScripts.Count == 0)
+                    {
+                        return;
+                    }
+
+                    _powerScripts = scripts;
+                    OnPropertyChanged(nameof(PowerScriptCount));
+                    EnqueueRefreshPasteFormats();
+                },
+                ex =>
+                {
+                    Logger.LogError("Unable to discover Advanced Paste PowerScripts.", ex);
+                    if (!IsBusy && !PasteActionError.HasText)
+                    {
+                        PasteActionError = PasteActionError.FromException(new PasteActionException(
+                            ResourceLoaderInstance.ResourceLoader.GetString("PowerScriptsDiscoveryFailed"), ex));
+                    }
+                });
 
             GeneratedResponses = [];
             GeneratedResponses.CollectionChanged += (s, e) =>
@@ -611,25 +634,15 @@ namespace AdvancedPaste.ViewModels
             CurrentClipboardItem = null;
         }
 
-        public async Task OnShowAsync()
+        internal async Task<long> OnShowAsync()
         {
+            var generation = _powerScriptDiscovery.Invalidate();
+            _powerScripts = [];
             PasteActionError = PasteActionError.None;
             Query = string.Empty;
             CoachingExplanation = null;
 
             await ReadClipboardAsync();
-
-            try
-            {
-                _powerScripts = await PowerScriptsService.GetAdvancedPasteScriptsAsync();
-            }
-            catch (Exception ex)
-            {
-                _powerScripts = [];
-                Logger.LogError("Unable to discover Advanced Paste PowerScripts.", ex);
-                PasteActionError = PasteActionError.FromException(new PasteActionException(
-                    ResourceLoaderInstance.ResourceLoader.GetString("PowerScriptsDiscoveryFailed"), ex));
-            }
 
             OnPropertyChanged(nameof(PowerScriptCount));
             RefreshPasteFormats();
@@ -651,7 +664,12 @@ namespace AdvancedPaste.ViewModels
 
             ClipboardHistoryEnabled = IsClipboardHistoryEnabled();
             GeneratedResponses.Clear();
+            return generation;
         }
+
+        internal void DiscoverPowerScripts(long generation) => _ = _powerScriptDiscovery.RefreshAsync(generation);
+
+        internal void InvalidatePowerScriptDiscovery() => _powerScriptDiscovery.Invalidate();
 
         // List to store generated responses
         public ObservableCollection<string> GeneratedResponses { get; set; } = [];
@@ -1009,16 +1027,7 @@ namespace AdvancedPaste.ViewModels
             await ExecutePasteFormatAsync(CreateCustomAIPasteFormat(customAction?.Name ?? "Default", Query, isSavedQuery: customAction != null, customAction?.ProviderId), triggerSource);
         }
 
-        private void HideWindow()
-        {
-            var mainWindow = GetMainWindow();
-
-            if (mainWindow != null)
-            {
-                Windows.Win32.Foundation.HWND hwnd = (Windows.Win32.Foundation.HWND)mainWindow.GetWindowHandle();
-                Windows.Win32.PInvoke.ShowWindow(hwnd, Windows.Win32.UI.WindowsAndMessaging.SHOW_WINDOW_CMD.SW_HIDE);
-            }
-        }
+        private void HideWindow() => GetMainWindow()?.Hide();
 
         private bool IsClipboardHistoryEnabled()
         {
