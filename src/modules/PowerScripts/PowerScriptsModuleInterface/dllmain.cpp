@@ -3,9 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 #include <Windows.h>
-#include <filesystem>
-
-#include <common/SettingsAPI/settings_helpers.h>
+#include "legacy_enabled.h"
 #include <common/SettingsAPI/settings_objects.h>
 #include <modules/interface/powertoy_module_interface.h>
 
@@ -51,47 +49,7 @@ public:
 
     bool is_enabled_by_default() const override
     {
-        try
-        {
-            const auto generalPath = PTSettingsHelper::get_powertoys_general_save_file_location();
-            std::error_code error;
-            const auto generalExists = std::filesystem::exists(generalPath, error);
-            if (error)
-            {
-                return false;
-            }
-
-            if (generalExists)
-            {
-                const auto general = json::from_file(generalPath);
-                if (!general)
-                {
-                    return false;
-                }
-
-                if (general->HasKey(L"enabled"))
-                {
-                    if (!json::has(*general, L"enabled"))
-                    {
-                        return false;
-                    }
-
-                    if (general->GetNamedObject(L"enabled").HasKey(L"PowerScripts"))
-                    {
-                        return false;
-                    }
-                }
-            }
-
-            // Only a genuinely absent general preference can inherit a prototype choice.
-            const auto path = std::filesystem::path(PTSettingsHelper::get_module_save_folder_location(L"PowerScripts")) / L"config.json";
-            const auto legacy = json::from_file(path.wstring());
-            return legacy && json::has(*legacy, L"enabled", json::JsonValueType::Boolean) && legacy->GetNamedBoolean(L"enabled");
-        }
-        catch (...)
-        {
-            return false;
-        }
+        return powerscripts::legacy_enabled_by_default();
     }
 
     powertoys_gpo::gpo_rule_configured_t gpo_policy_enabled_configuration() override
