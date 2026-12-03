@@ -386,6 +386,12 @@ This can expose files, network access, the desktop, or elevated capabilities to 
   <data name="PowerScripts_SettingsSaving" xml:space="preserve">
     <value>Saving settings...</value>
   </data>
+  <data name="PowerScripts_AccessChanged" xml:space="preserve">
+    <value>Access rules changed while you were editing. Review the current rules and try again.</value>
+  </data>
+  <data name="PowerScripts_PythonExecutables" xml:space="preserve"><value>Python executables</value></data>
+  <data name="PowerScripts_AllExecutables" xml:space="preserve"><value>All executables</value></data>
+  <data name="PowerScripts_SelectInterpreter" xml:space="preserve"><value>Select Python interpreter</value></data>
   <data name="PowerScripts_SettingsHostFailed" xml:space="preserve">
     <value>PowerScripts could not save the settings. Your edits have been kept. Check that the script and its settings are accessible, then try again.</value>
   </data>

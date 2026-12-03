@@ -14,9 +14,20 @@ public static class PowerScriptsConfig
     public static JsonObject Read() => Parse(SettingsStore.Current.ReadBlob(PowerScriptsPaths.ConfigFileName));
 
     /// <summary>Apply a synchronous edit to the latest config while holding the store's writer lock.</summary>
-    public static void Update(Action<JsonObject> edit, ISettingsStore? store = null, bool replaceInvalid = false)
+    public static void Update(Action<JsonObject> edit, ISettingsStore? store = null, bool replaceInvalid = false) =>
+        TryUpdate(
+            config =>
+            {
+                edit(config);
+                return true;
+            },
+            store,
+            replaceInvalid);
+
+    /// <summary>Return false from the edit to leave the existing blob untouched.</summary>
+    public static bool TryUpdate(Func<JsonObject, bool> edit, ISettingsStore? store = null, bool replaceInvalid = false)
     {
-        (store ?? SettingsStore.Current).UpdateBlob(PowerScriptsPaths.ConfigFileName, text =>
+        return (store ?? SettingsStore.Current).UpdateBlob(PowerScriptsPaths.ConfigFileName, text =>
         {
             JsonObject config;
             try
@@ -28,8 +39,7 @@ public static class PowerScriptsConfig
                 config = new JsonObject();
             }
 
-            edit(config);
-            return config.ToJsonString(Options);
+            return edit(config) ? config.ToJsonString(Options) : null;
         });
     }
 

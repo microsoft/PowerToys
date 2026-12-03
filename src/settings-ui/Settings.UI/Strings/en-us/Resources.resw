@@ -7018,6 +7018,22 @@ Text uses the current drawing color.</value>
   <data name="PowerScripts_Cancel" xml:space="preserve">
     <value>Cancel</value>
   </data>
+  <data name="PowerScripts_SettingsOverview.ModuleTitle" xml:space="preserve"><value>PowerScripts</value></data>
+  <data name="PowerScripts_SettingsOverview.ModuleDescription" xml:space="preserve"><value>Configure PowerScripts runtimes and isolation. Manage individual scripts and integrations in the standalone app.</value></data>
+  <data name="PowerScripts_EnableCard.Header" xml:space="preserve"><value>PowerScripts</value></data>
+  <data name="PowerScripts_EnableCard.Description" xml:space="preserve"><value>Enable PowerScripts</value></data>
+  <data name="PowerScripts_EnableSwitch.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Enable PowerScripts</value></data>
+  <data name="PowerScripts_ScriptsFolder.Header" xml:space="preserve"><value>Scripts folder</value></data>
+  <data name="PowerScripts_OpenScriptsFolder.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Open scripts folder</value></data>
+  <data name="PowerScripts_OpenScriptsFolder.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Open scripts folder in File Explorer</value></data>
+  <data name="PowerScripts_Browse.Content" xml:space="preserve"><value>Browse...</value></data>
+  <data name="PowerScripts_ResetFolder.Content" xml:space="preserve"><value>Reset</value></data>
+  <data name="PowerScripts_InterpreterCard.Header" xml:space="preserve"><value>Python interpreter path</value></data>
+  <data name="PowerScripts_InterpreterCard.Description" xml:space="preserve"><value>Optional. Leave empty to auto-detect via the Python launcher (py.exe) or python.exe on PATH.</value></data>
+  <data name="PowerScripts_InterpreterInput.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Python interpreter path</value></data>
+  <data name="PowerScripts_DistributionCard.Header" xml:space="preserve"><value>WSL distribution</value></data>
+  <data name="PowerScripts_DistributionCard.Description" xml:space="preserve"><value>The WSL distribution scripts run in. Leave empty to use the default distribution.</value></data>
+  <data name="PowerScripts_DistributionInput.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>WSL distribution</value></data>
   <data name="PowerScripts_MxcEnabled.Header" xml:space="preserve">
     <value>Run scripts in sandbox environment</value>
   </data>

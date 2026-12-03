@@ -73,6 +73,71 @@ namespace ViewModelTests
 
         [TestMethod]
         [DoNotParallelize]
+        public async Task StaleSettingsPagePreservesOtherIsolationEditsAndRejectsStaleAccessRules()
+        {
+            var directory = Directory.CreateTempSubdirectory("PowerScripts-settings-");
+            var previous = SettingsStore.Current;
+            try
+            {
+                SettingsStore.Current = new FileSettingsStore(directory.FullName);
+                var first = CreateViewModel();
+                var second = CreateViewModel();
+                var baseline = second.GetAdvancedAccess();
+                var proposed = PowerScriptsViewModel.WithDesktopRestriction(baseline, "input", false);
+                Assert.IsTrue(await first.TrySetGlobalMxcPolicyAsync("network", false, true));
+                Assert.IsTrue(await first.TrySetAdvancedAccessAsync(PowerScriptsViewModel.WithDesktopRestriction(first.GetAdvancedAccess(), "dialogs", false), true));
+                Assert.IsTrue(await second.TrySetGlobalMxcPolicyAsync("filesystem", false, true));
+                Assert.IsFalse(second.IsMxcNetworkRestrictionEnabled);
+                Assert.IsFalse(second.IsDialogRestrictionEnabled);
+                var before = SettingsStore.Current.ReadBlob(PowerScriptsPaths.ConfigFileName);
+                await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => second.TrySetAdvancedAccessAsync(proposed, true, baseline));
+                Assert.AreEqual(before, SettingsStore.Current.ReadBlob(PowerScriptsPaths.ConfigFileName));
+                var reloaded = CreateViewModel();
+                Assert.IsFalse(reloaded.IsMxcFilesystemRestrictionEnabled);
+                Assert.IsFalse(reloaded.IsMxcNetworkRestrictionEnabled);
+                Assert.IsFalse(reloaded.IsDialogRestrictionEnabled);
+                Assert.IsTrue(reloaded.IsInputSimulationRestrictionEnabled);
+                Assert.IsNull(PowerScriptsConfig.Read()["mxc"]["enabled"]);
+            }
+            finally
+            {
+                SettingsStore.Current = previous;
+                directory.Delete(true);
+            }
+        }
+
+        [TestMethod]
+        [DoNotParallelize]
+        public async Task AcceptingOnePolicyDoesNotApprovePreviouslyUnconfirmedGrants()
+        {
+            var directory = Directory.CreateTempSubdirectory("PowerScripts-settings-");
+            var previous = SettingsStore.Current;
+            try
+            {
+                SettingsStore.Current = new FileSettingsStore(directory.FullName);
+                var vm = CreateViewModel();
+                const string unconfirmed = """
+                    {"mxc":{"enabled":false,"riskAccepted":false,"disabledPolicies":["filesystem"],
+                    "access":{"desktop":{"allowDialogs":true},"filesystem":{"blockedPaths":["C:\\private"]}}}}
+                    """;
+                SettingsStore.Current.WriteBlob(PowerScriptsPaths.ConfigFileName, unconfirmed);
+                Assert.IsTrue(await vm.TrySetGlobalMxcPolicyAsync("network", false, true));
+                var saved = CreateViewModel();
+                Assert.IsTrue(saved.IsMxcEnabled);
+                Assert.IsFalse(saved.IsMxcNetworkRestrictionEnabled);
+                Assert.IsTrue(saved.IsMxcFilesystemRestrictionEnabled);
+                Assert.IsTrue(saved.IsDialogRestrictionEnabled);
+                Assert.AreEqual(@"C:\private", saved.GetAdvancedAccess().Filesystem.BlockedPaths.Single());
+            }
+            finally
+            {
+                SettingsStore.Current = previous;
+                directory.Delete(true);
+            }
+        }
+
+        [TestMethod]
+        [DoNotParallelize]
         [DataRow("mode")]
         [DataRow("interpreter")]
         [DataRow("distribution")]
@@ -144,6 +209,8 @@ namespace ViewModelTests
                 var first = vm.SetPythonModeAsync(1);
                 tasks.Add(first);
                 await store.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                var closing = vm.WaitForPendingSettingsSavesAsync();
+                Assert.IsFalse(closing.IsCompleted);
                 var second = vm.SetPythonModeAsync(2);
                 var third = vm.SetPythonInterpreterPathAsync(@"C:\python.exe");
                 tasks.Add(second);
@@ -173,6 +240,8 @@ namespace ViewModelTests
                 }
 
                 await Task.WhenAll(second, third).WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.AreEqual(!failFirst, await closing.WaitAsync(TimeSpan.FromSeconds(5)));
+                Assert.IsTrue(await vm.WaitForPendingSettingsSavesAsync());
                 Assert.AreEqual(2, vm.PythonModeIndex);
                 Assert.AreEqual(@"C:\python.exe", vm.PythonInterpreterPath);
                 Assert.IsFalse(vm.IsSettingsSaving);

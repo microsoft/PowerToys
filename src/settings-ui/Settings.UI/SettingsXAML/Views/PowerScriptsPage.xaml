@@ -8,13 +8,13 @@
     xmlns:ui="using:CommunityToolkit.WinUI"
     xmlns:views="using:Microsoft.PowerToys.Settings.UI.Views"
     AutomationProperties.LandmarkType="Main">
-    <controls:SettingsPageControl ModuleDescription="Configure PowerScripts runtimes and isolation. Manage individual scripts and integrations in the standalone app." ModuleTitle="PowerScripts">
+    <controls:SettingsPageControl x:Uid="PowerScripts_SettingsOverview">
         <controls:SettingsPageControl.ModuleContent>
             <StackPanel Spacing="8">
-                <tkcontrols:SettingsCard Description="Enable PowerScripts" Header="PowerScripts">
+                <tkcontrols:SettingsCard x:Uid="PowerScripts_EnableCard">
                     <ToggleSwitch
+                        x:Uid="PowerScripts_EnableSwitch"
                         AutomationProperties.AutomationId="PowerScriptsEnabledToggle"
-                        AutomationProperties.Name="PowerScripts"
                         IsEnabled="{x:Bind ViewModel.CanChangePowerScriptsEnabled, Mode=OneWay}"
                         IsOn="{x:Bind ViewModel.IsEnabled, Mode=OneWay}"
                         Toggled="PowerScriptsEnabledToggle_Toggled" />
@@ -54,29 +54,28 @@
                 </StackPanel>
                 <tkcontrols:SettingsCard
                     Name="PowerScriptsFolderSettingsCard"
+                    x:Uid="PowerScripts_ScriptsFolder"
                     Description="{x:Bind ViewModel.ScriptsFolder, Mode=OneWay}"
-                    Header="Scripts folder"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE8B7;}"
                     IsEnabled="{x:Bind views:PowerScriptsPage.CanEditSettings(ViewModel.IsEnabled, ViewModel.IsSettingsSaving), Mode=OneWay}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Button
                             x:Name="OpenScriptsFolderButton"
+                            x:Uid="PowerScripts_OpenScriptsFolder"
                             AutomationProperties.AutomationId="PowerScriptsOpenFolderButton"
-                            AutomationProperties.Name="Open scripts folder"
-                            Click="OpenScriptsFolderButton_Click"
-                            ToolTipService.ToolTip="Open scripts folder in File Explorer">
+                            Click="OpenScriptsFolderButton_Click">
                             <FontIcon FontSize="16" Glyph="&#xE838;" />
                         </Button>
                         <Button
                             x:Name="BrowseScriptsFolderButton"
+                            x:Uid="PowerScripts_Browse"
                             AutomationProperties.AutomationId="PowerScriptsBrowseFolderButton"
-                            Click="BrowseScriptsFolderButton_Click"
-                            Content="Browse..." />
+                            Click="BrowseScriptsFolderButton_Click" />
                         <Button
                             x:Name="ResetScriptsFolderButton"
+                            x:Uid="PowerScripts_ResetFolder"
                             AutomationProperties.AutomationId="PowerScriptsResetFolderButton"
                             Click="ResetScriptsFolderButton_Click"
-                            Content="Reset"
                             IsEnabled="{x:Bind ViewModel.IsCustomFolder, Mode=OneWay}" />
                     </StackPanel>
                 </tkcontrols:SettingsCard>
@@ -258,10 +257,9 @@
                     </tkcontrols:SettingsCard>
 
                     <tkcontrols:SettingsCard
+                        x:Uid="PowerScripts_InterpreterCard"
                         HorizontalContentAlignment="Stretch"
                         ContentAlignment="Vertical"
-                        Description="Optional. Leave empty to auto-detect via the Python launcher (py.exe) or python.exe on PATH."
-                        Header="Python interpreter path"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE756;}"
                         Visibility="{x:Bind ViewModel.IsWindowsMode, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                         <Grid ColumnSpacing="8">
@@ -271,27 +269,28 @@
                             </Grid.ColumnDefinitions>
                             <TextBox
                                 x:Name="PythonInterpreterPathTextBox"
+                                x:Uid="PowerScripts_InterpreterInput"
                                 MinWidth="160"
                                 AutomationProperties.AutomationId="PowerScriptsPythonInterpreterPathTextBox"
                                 LostFocus="PythonInterpreterPath_LostFocus"
                                 Text="{x:Bind ViewModel.PythonInterpreterPath, Mode=OneWay}" />
                             <Button
                                 x:Name="BrowsePythonInterpreterButton"
+                                x:Uid="PowerScripts_Browse"
                                 Grid.Column="1"
                                 VerticalAlignment="Center"
                                 AutomationProperties.AutomationId="PowerScriptsBrowsePythonInterpreterButton"
-                                Click="BrowsePythonInterpreterButton_Click"
-                                Content="Browse..." />
+                                Click="BrowsePythonInterpreterButton_Click" />
                         </Grid>
                     </tkcontrols:SettingsCard>
 
                     <tkcontrols:SettingsCard
-                        Description="The WSL distribution scripts run in. Leave empty to use the default distribution."
-                        Header="WSL distribution"
+                        x:Uid="PowerScripts_DistributionCard"
                         HeaderIcon="{ui:FontIcon Glyph=&#xEC7A;}"
                         Visibility="{x:Bind ViewModel.IsWslMode, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                         <ComboBox
                             x:Name="WslDistributionComboBox"
+                            x:Uid="PowerScripts_DistributionInput"
                             MinWidth="200"
                             AutomationProperties.AutomationId="PowerScriptsWslDistributionComboBox"
                             DropDownOpened="WslDistribution_DropDownOpened"

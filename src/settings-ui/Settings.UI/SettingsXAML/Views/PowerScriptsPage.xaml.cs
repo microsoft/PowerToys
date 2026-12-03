@@ -108,36 +108,40 @@ public sealed partial class PowerScriptsPage : NavigablePage, IRefreshablePage
 
     private async void PendingSave_Closing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        if (ViewModel.IsSettingsSaving || _closingSave)
+        if (_closingSave)
         {
             args.Cancel = true;
             return;
         }
 
-        if (!_isPageLoaded)
-        {
-            return;
-        }
-
-        // Closing can happen before text inputs lose focus.
-        var path = PythonInterpreterPathTextBox.Text;
-        var distribution = GetWslDistributionDraft(WslDistributionComboBox);
-        var image = LinuxContainerImageTextBox.Text;
-        if (path == ViewModel.PythonInterpreterPath && distribution == ViewModel.WslDistribution && image == ViewModel.LinuxContainerImage)
+        if (!ViewModel.IsSettingsSaving && (!_isPageLoaded ||
+            (PythonInterpreterPathTextBox.Text == ViewModel.PythonInterpreterPath &&
+             GetWslDistributionDraft(WslDistributionComboBox) == ViewModel.WslDistribution &&
+             LinuxContainerImageTextBox.Text == ViewModel.LinuxContainerImage)))
         {
             return;
         }
 
         args.Cancel = true;
         _closingSave = true;
-        var saved = false;
         try
         {
-            await ViewModel.SetPythonInterpreterPathAsync(path);
-            await ViewModel.SetWslDistributionAsync(distribution);
-            await ViewModel.SetLinuxContainerImageAsync(image);
-            EditorError.IsOpen = false;
-            saved = true;
+            if (!await ViewModel.WaitForPendingSettingsSavesAsync())
+            {
+                return;
+            }
+
+            if (_isPageLoaded)
+            {
+                // Closing can happen before text inputs lose focus. Snapshot drafts before saving changes focus.
+                var path = PythonInterpreterPathTextBox.Text;
+                var distribution = GetWslDistributionDraft(WslDistributionComboBox);
+                var image = LinuxContainerImageTextBox.Text;
+                await ViewModel.SetPythonInterpreterPathAsync(path);
+                await ViewModel.SetWslDistributionAsync(distribution);
+                await ViewModel.SetLinuxContainerImageAsync(image);
+                EditorError.IsOpen = false;
+            }
         }
         catch (Exception exception)
         {
@@ -145,6 +149,7 @@ public sealed partial class PowerScriptsPage : NavigablePage, IRefreshablePage
             RestoreWslDistributionInput(WslDistributionComboBox);
             LinuxContainerImageTextBox.Text = ViewModel.LinuxContainerImage;
             ShowError(exception);
+            return;
         }
         finally
         {
@@ -155,10 +160,7 @@ public sealed partial class PowerScriptsPage : NavigablePage, IRefreshablePage
             }
         }
 
-        if (saved && _isPageLoaded)
-        {
-            App.GetSettingsWindow()?.Close();
-        }
+        App.GetSettingsWindow()?.Close();
     }
 
     public async void RefreshEnabledState()
@@ -430,9 +432,9 @@ public sealed partial class PowerScriptsPage : NavigablePage, IRefreshablePage
     {
         try
         {
-            var file = PickFileDialog(
-                "Python Executable\0python.exe;python3.exe;py.exe\0All Executables\0*.exe\0",
-                "Select Python interpreter");
+            var resources = ResourceLoaderInstance.ResourceLoader;
+            var filter = $"{resources.GetString("PowerScripts_PythonExecutables")}\0python.exe;python3.exe;py.exe\0{resources.GetString("PowerScripts_AllExecutables")}\0*.exe\0";
+            var file = PickFileDialog(filter, resources.GetString("PowerScripts_SelectInterpreter"));
             if (!string.IsNullOrWhiteSpace(file))
             {
                 await ViewModel.SetPythonInterpreterPathAsync(file.Trim());
@@ -531,8 +533,9 @@ public sealed partial class PowerScriptsPage : NavigablePage, IRefreshablePage
         SandboxSettings.IsEnabled = false;
         try
         {
-            var proposed = PowerScriptsViewModel.WithDesktopRestriction(ViewModel.GetAdvancedAccess(), policy, toggle.IsOn);
-            await SaveAdvancedAccessAsync(proposed);
+            var baseline = ViewModel.GetAdvancedAccess();
+            var proposed = PowerScriptsViewModel.WithDesktopRestriction(baseline, policy, toggle.IsOn);
+            await SaveAdvancedAccessAsync(proposed, baseline);
         }
         catch (Exception exception)
         {
@@ -546,11 +549,11 @@ public sealed partial class PowerScriptsPage : NavigablePage, IRefreshablePage
         }
     }
 
-    private async Task SaveAdvancedAccessAsync(SandboxAccessSettings proposed)
+    private async Task SaveAdvancedAccessAsync(SandboxAccessSettings proposed, SandboxAccessSettings baseline)
     {
-        var confirmed = !ViewModel.RequiresAdvancedAccessConfirmation(proposed) ||
+        var confirmed = !PowerScriptsViewModel.RequiresAdvancedAccessConfirmation(proposed, baseline) ||
             await ShowMxcWeakeningWarningAsync(ResourceLoaderInstance.ResourceLoader.GetString("PowerScripts_AccessGrantWarning"));
-        await ViewModel.TrySetAdvancedAccessAsync(proposed, confirmed);
+        await ViewModel.TrySetAdvancedAccessAsync(proposed, confirmed, baseline);
     }
 
     private async void ConfigureAccess_Click(object sender, RoutedEventArgs e)
@@ -565,7 +568,8 @@ public sealed partial class PowerScriptsPage : NavigablePage, IRefreshablePage
         try
         {
             var resources = ResourceLoaderInstance.ResourceLoader;
-            var proposed = ViewModel.GetAdvancedAccess();
+            var baseline = ViewModel.GetAdvancedAccess();
+            var proposed = baseline.Clone();
             var panel = new StackPanel { Spacing = 12, MinWidth = 320 };
             var error = new InfoBar { IsClosable = false, Severity = InfoBarSeverity.Error };
             AutomationProperties.SetAutomationId(error, "PowerScriptsAccessValidationError");
@@ -652,7 +656,7 @@ public sealed partial class PowerScriptsPage : NavigablePage, IRefreshablePage
             };
             if (await dialog.ShowAsync() == ContentDialogResult.Primary)
             {
-                await SaveAdvancedAccessAsync(proposed);
+                await SaveAdvancedAccessAsync(proposed, baseline);
             }
         }
         catch (Exception exception)

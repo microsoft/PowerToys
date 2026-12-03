@@ -41,10 +41,12 @@ namespace PowerScripts.UI.ViewModels
         private bool _isMxcEnabled = true;
         private bool _isMxcSupported;
         private bool _mxcUsesPlatformDefault = true;
+        private bool _mxcPlatformDefaultEnabled = true;
         private string _mxcSupportMessage = GetResourceString("PowerScripts_MxcSupportChecking");
         private List<string> _mxcDisabledPolicies = new();
         private Task _wslDiscovery;
         private Task _settingsSaveTail = Task.CompletedTask;
+        private int _settingsSaveFailures;
         private int _mxcProbeGeneration;
         private int _scriptSortIndex;
         private int _scriptInputFilterIndex;
@@ -345,10 +347,7 @@ namespace PowerScripts.UI.ViewModels
                     return false;
                 }
 
-                await SaveGlobalMxcSettingsAsync(enabled, false, _mxcDisabledPolicies, _mxcAccess);
-                OnPropertyChanged(nameof(IsMxcEnabled));
-                NotifyPythonEnvironmentChanged();
-                RefreshScriptMxcStates();
+                await SaveGlobalMxcSettingsAsync(settings => settings.Enabled = enabled);
                 return true;
             });
 
@@ -368,12 +367,14 @@ namespace PowerScripts.UI.ViewModels
                     return false;
                 }
 
-                var disabled = isEnabled
-                    ? _mxcDisabledPolicies.Where(item => !string.Equals(item, policy, StringComparison.OrdinalIgnoreCase))
-                    : _mxcDisabledPolicies.Append(CanonicalizeMxcPolicy(policy));
-                await SaveGlobalMxcSettingsAsync(_isMxcEnabled, _mxcUsesPlatformDefault, PowerScriptListItem.NormalizeMxcPolicies(disabled), _mxcAccess);
-                NotifyGlobalMxcPolicyChanged(policy);
-                RefreshScriptMxcStates();
+                await SaveGlobalMxcSettingsAsync(settings =>
+                {
+                    settings.DisabledPolicies.RemoveAll(item => string.Equals(item, policy, StringComparison.OrdinalIgnoreCase));
+                    if (!isEnabled)
+                    {
+                        settings.DisabledPolicies.Add(CanonicalizeMxcPolicy(policy));
+                    }
+                });
                 return true;
             });
 
@@ -490,58 +491,54 @@ namespace PowerScripts.UI.ViewModels
 
         private void LoadMxcSettings()
         {
-            _isMxcSupported = false;
-            _isMxcEnabled = true;
-            _mxcUsesPlatformDefault = true;
-            _mxcDisabledPolicies = new List<string>();
-            _mxcAccess = new SandboxAccessSettings();
-
             try
             {
-                var config = PowerScriptsConfig.Read();
-                if (config["mxc"] is not JsonObject mxc)
-                {
-                    return;
-                }
-
-                var settings = mxc.Deserialize<MxcConfigurationSnapshot>(JsonOptions);
-                if (settings is null)
-                {
-                    return;
-                }
-
-                bool? explicitEnabled = null;
-                if (mxc["enabled"] is JsonValue enabledValue &&
-                    enabledValue.TryGetValue<bool>(out var enabled))
-                {
-                    explicitEnabled = enabled;
-                }
-
-                _mxcUsesPlatformDefault = !explicitEnabled.HasValue;
-                var disabledPolicies = PowerScriptListItem.NormalizeMxcPolicies(settings.DisabledPolicies);
-                var requestedEnabled = explicitEnabled ?? true;
-                var access = settings.Access?.Clone() ?? new SandboxAccessSettings();
-                _mxcAccess = ResolveAdvancedAccess(access, settings.RiskAccepted);
-                if (!(RequiresMxcRiskAcceptance(requestedEnabled, disabledPolicies) || access.HasGrants) ||
-                    settings.RiskAccepted)
-                {
-                    _isMxcEnabled = requestedEnabled;
-                    _mxcDisabledPolicies = disabledPolicies;
-                    _mxcAccess = access;
-                }
+                ApplyMxcSettings(ReadMxcSettings(PowerScriptsConfig.Read()["mxc"] as JsonObject));
             }
             catch (Exception)
             {
-                // An invalid preference falls back to the machine-derived default.
-                _isMxcEnabled = true;
-                _mxcUsesPlatformDefault = true;
-                _mxcDisabledPolicies = new List<string>();
-                _mxcAccess = new SandboxAccessSettings();
+                ApplyMxcSettings(new MxcConfigurationSnapshot());
             }
-            finally
+
+            LoadAdvancedAccessDraft();
+        }
+
+        private static MxcConfigurationSnapshot ReadMxcSettings(JsonObject mxc)
+        {
+            var settings = mxc?.Deserialize<MxcConfigurationSnapshot>(JsonOptions) ?? new();
+            settings.DisabledPolicies = PowerScriptListItem.NormalizeMxcPolicies(settings.DisabledPolicies);
+            settings.Access = settings.Access?.Clone() ?? new();
+            if (!settings.RiskAccepted)
             {
-                LoadAdvancedAccessDraft();
+                if (settings.Enabled == false)
+                {
+                    settings.Enabled = true;
+                }
+
+                settings.DisabledPolicies.Clear();
+                settings.Access = settings.Access.WithoutGrants();
             }
+
+            return settings;
+        }
+
+        private void ApplyMxcSettings(MxcConfigurationSnapshot settings)
+        {
+            _mxcUsesPlatformDefault = !settings.Enabled.HasValue;
+            _isMxcEnabled = settings.Enabled ?? _mxcPlatformDefaultEnabled;
+            _mxcDisabledPolicies = settings.DisabledPolicies;
+            _mxcAccess = settings.Access;
+        }
+
+        public async Task<bool> WaitForPendingSettingsSavesAsync()
+        {
+            var failures = _settingsSaveFailures;
+            while (IsSettingsSaving)
+            {
+                await _settingsSaveTail;
+            }
+
+            return _settingsSaveFailures == failures;
         }
 
         private async Task<T> SaveSettingsAsync<T>(Func<Task<T>> save)
@@ -556,6 +553,11 @@ namespace PowerScripts.UI.ViewModels
                 await previous;
                 return await save();
             }
+            catch
+            {
+                _settingsSaveFailures++;
+                throw;
+            }
             finally
             {
                 IsSettingsSaving = _settingsSaveTail != completion.Task;
@@ -566,34 +568,55 @@ namespace PowerScripts.UI.ViewModels
             }
         }
 
-        private async Task SaveGlobalMxcSettingsAsync(bool enabled, bool usePlatformDefault, List<string> disabledPolicies, SandboxAccessSettings access)
+        private async Task SaveGlobalMxcSettingsAsync(Action<MxcConfigurationSnapshot> edit, SandboxAccessSettings expectedAccess = null)
         {
-            disabledPolicies = new List<string>(disabledPolicies);
-            access = access.Clone();
-            await Task.Run(() => PowerScriptsConfig.Update(
+            MxcConfigurationSnapshot settings = null;
+            var saved = await Task.Run(() => PowerScriptsConfig.TryUpdate(
                 config =>
                 {
                     var mxc = GetOrCreateObject(config, "mxc");
-                    if (usePlatformDefault)
+                    settings = ReadMxcSettings(mxc);
+
+                    // The dialog validates the entire proposed ruleset. Don't apply that validation to different rules.
+                    if (expectedAccess is not null &&
+                        JsonSerializer.Serialize(settings.Access, AccessJsonOptions) != JsonSerializer.Serialize(expectedAccess, AccessJsonOptions))
                     {
-                        mxc.Remove("enabled");
-                    }
-                    else
-                    {
-                        mxc["enabled"] = enabled;
+                        return false;
                     }
 
-                    mxc["disabledPolicies"] = CreateJsonArray(disabledPolicies);
-                    mxc["riskAccepted"] = (!usePlatformDefault && !enabled) || disabledPolicies.Count > 0 || access.HasGrants;
-                    mxc["access"] = JsonSerializer.SerializeToNode(access, AccessJsonOptions);
+                    edit(settings);
+                    if (settings.Enabled.HasValue)
+                    {
+                        mxc["enabled"] = settings.Enabled.Value;
+                    }
+
+                    mxc["disabledPolicies"] = CreateJsonArray(settings.DisabledPolicies);
+                    mxc["riskAccepted"] = RequiresMxcRiskAcceptance(settings.Enabled, settings.DisabledPolicies) || settings.Access.HasGrants;
+                    mxc["access"] = JsonSerializer.SerializeToNode(settings.Access, AccessJsonOptions);
                     mxc.Remove("scripts");
+                    return true;
                 },
                 replaceInvalid: true));
 
-            _isMxcEnabled = enabled;
-            _mxcUsesPlatformDefault = usePlatformDefault;
-            _mxcDisabledPolicies = disabledPolicies;
-            _mxcAccess = access;
+            NotifySavedMxcSettings(settings);
+            if (!saved)
+            {
+                throw new InvalidOperationException(GetResourceString("PowerScripts_AccessChanged"));
+            }
+        }
+
+        private void NotifySavedMxcSettings(MxcConfigurationSnapshot settings)
+        {
+            ApplyMxcSettings(settings);
+            OnPropertyChanged(nameof(IsMxcEnabled));
+            OnPropertyChanged(nameof(IsMxcFilesystemRestrictionEnabled));
+            OnPropertyChanged(nameof(IsMxcNetworkRestrictionEnabled));
+            OnPropertyChanged(nameof(IsMxcUiRestrictionEnabled));
+            OnPropertyChanged(nameof(IsMxcSystemSettingsRestrictionEnabled));
+            OnPropertyChanged(nameof(IsMxcLeastPrivilegeRestrictionEnabled));
+            LoadAdvancedAccessDraft();
+            NotifyPythonEnvironmentChanged();
+            RefreshScriptMxcStates();
         }
 
         private void ApplyMxcSettingsToScript(PowerScriptListItem script)
@@ -612,6 +635,7 @@ namespace PowerScripts.UI.ViewModels
 
         private void ApplyMxcPlatformSupport(MxcSupportSnapshot support)
         {
+            _mxcPlatformDefaultEnabled = support.DefaultEnabled;
             _isMxcSupported = support.IsSupported;
             _mxcSupportMessage = support.Reason;
 
@@ -627,28 +651,6 @@ namespace PowerScripts.UI.ViewModels
             OnPropertyChanged(nameof(IsMxcUnsupported));
             OnPropertyChanged(nameof(CanChangeMxcEnabled));
             OnPropertyChanged(nameof(MxcSupportMessage));
-        }
-
-        private void NotifyGlobalMxcPolicyChanged(string policy)
-        {
-            switch (CanonicalizeMxcPolicy(policy))
-            {
-                case PowerScriptListItem.FilesystemPolicy:
-                    OnPropertyChanged(nameof(IsMxcFilesystemRestrictionEnabled));
-                    break;
-                case PowerScriptListItem.NetworkPolicy:
-                    OnPropertyChanged(nameof(IsMxcNetworkRestrictionEnabled));
-                    break;
-                case PowerScriptListItem.UiPolicy:
-                    OnPropertyChanged(nameof(IsMxcUiRestrictionEnabled));
-                    break;
-                case PowerScriptListItem.SystemSettingsPolicy:
-                    OnPropertyChanged(nameof(IsMxcSystemSettingsRestrictionEnabled));
-                    break;
-                case PowerScriptListItem.LeastPrivilegePolicy:
-                    OnPropertyChanged(nameof(IsMxcLeastPrivilegeRestrictionEnabled));
-                    break;
-            }
         }
 
         private static bool IsKnownMxcPolicy(string policy) =>
@@ -886,9 +888,7 @@ namespace PowerScripts.UI.ViewModels
 
         private sealed class MxcConfigurationSnapshot
         {
-            public bool Enabled { get; set; } = true;
-
-            public string ExecutorPath { get; set; } = string.Empty;
+            public bool? Enabled { get; set; }
 
             public List<string> DisabledPolicies { get; set; } = new();
 
