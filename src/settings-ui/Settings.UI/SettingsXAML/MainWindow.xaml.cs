@@ -23,7 +23,12 @@ namespace Microsoft.PowerToys.Settings.UI
 {
     public sealed partial class MainWindow : WindowEx
     {
+        private static readonly TimeSpan FirstShowTimeout = TimeSpan.FromSeconds(2);
+
         private bool _placementPending = true;
+        private bool _showPending;
+        private bool _bringToForegroundPending;
+        private DispatcherQueueTimer _firstShowTimer;
 
         public MainWindow()
         {
@@ -151,11 +156,56 @@ namespace Microsoft.PowerToys.Settings.UI
         }
 
         /// <summary>
-        /// Shows the window with its saved size, position and show state (normal or maximized)
-        /// the first time, then activates it.
+        /// Shows and activates the window. The first time, it waits for the content to load in the hidden window,
+        /// then shows it with its saved size, position and show state (normal or maximized), cloaked until the
+        /// content is on screen.
         /// </summary>
-        public void ShowWithSavedPlacement()
+        public void ShowWithSavedPlacement(bool bringToForeground = false)
         {
+            _bringToForegroundPending |= bringToForeground;
+
+            // Loading the content in a window that is already shown and activated is slower.
+            if (_placementPending && Content is FrameworkElement { IsLoaded: false } root)
+            {
+                if (!_showPending)
+                {
+                    _showPending = true;
+                    root.Loaded += Content_Loaded;
+
+                    _firstShowTimer = DispatcherQueue.CreateTimer();
+                    _firstShowTimer.Interval = FirstShowTimeout;
+                    _firstShowTimer.IsRepeating = false;
+                    _firstShowTimer.Tick += (_, _) => ShowNow();
+                    _firstShowTimer.Start();
+                }
+
+                return;
+            }
+
+            ShowNow();
+        }
+
+        private void Content_Loaded(object sender, RoutedEventArgs e)
+        {
+            ShowNow();
+        }
+
+        private void CancelPendingShow()
+        {
+            if (!_showPending)
+            {
+                return;
+            }
+
+            _showPending = false;
+            ((FrameworkElement)Content).Loaded -= Content_Loaded;
+            _firstShowTimer.Stop();
+        }
+
+        private void ShowNow()
+        {
+            CancelPendingShow();
+
             if (_placementPending)
             {
                 WindowHelper.CloakUntilContentRendered(this);
@@ -163,6 +213,15 @@ namespace Microsoft.PowerToys.Settings.UI
 
             RestorePlacement();
             Activate();
+
+            if (_bringToForegroundPending)
+            {
+                _bringToForegroundPending = false;
+
+                // https://github.com/microsoft/microsoft-ui-xaml/issues/7595 - Activate doesn't bring window to the foreground
+                // Need to call SetForegroundWindow to actually gain focus.
+                WindowHelpers.BringToForeground(WindowNative.GetWindowHandle(this));
+            }
         }
 
         public void BeginWindowSession()
@@ -173,7 +232,7 @@ namespace Microsoft.PowerToys.Settings.UI
         public void CloseHiddenWindow()
         {
             var hWnd = WindowNative.GetWindowHandle(this);
-            if (!NativeMethods.IsWindowVisible(hWnd))
+            if (!_showPending && !NativeMethods.IsWindowVisible(hWnd))
             {
                 Close();
             }
@@ -181,6 +240,8 @@ namespace Microsoft.PowerToys.Settings.UI
 
         private void Window_Closed(object sender, WindowEventArgs args)
         {
+            CancelPendingShow();
+
             var hWnd = WindowNative.GetWindowHandle(this);
             WindowHelper.SerializePlacement(hWnd);
 

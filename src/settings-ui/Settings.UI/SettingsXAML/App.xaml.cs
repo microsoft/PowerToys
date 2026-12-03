@@ -136,12 +136,7 @@ namespace Microsoft.PowerToys.Settings.UI
                 settingsWindow.EnsurePageIsSelected();
             }
 
-            settingsWindow.ShowWithSavedPlacement();
-
-            if (type != null)
-            {
-                WindowHelpers.BringToForeground(settingsWindow.GetWindowHandle());
-            }
+            settingsWindow.ShowWithSavedPlacement(bringToForeground: type != null);
         }
 
         internal static bool IsCurrentProcessElevated()
@@ -259,11 +254,7 @@ namespace Microsoft.PowerToys.Settings.UI
             {
                 settingsWindow = new MainWindow();
                 settingsWindow.NavigateToSection(StartupPage);
-                settingsWindow.ShowWithSavedPlacement();
-
-                // https://github.com/microsoft/microsoft-ui-xaml/issues/7595 - Activate doesn't bring window to the foreground
-                // Need to call SetForegroundWindow to actually gain focus.
-                WindowHelpers.BringToForeground(settingsWindow.GetWindowHandle());
+                settingsWindow.ShowWithSavedPlacement(bringToForeground: true);
             }
             else
             {
