@@ -13,10 +13,10 @@ namespace Microsoft.PowerToys.TextExpander.UnitTests;
 public sealed class HostSettingsTests
 {
     [TestMethod]
-    public void SettingsShapeParsesWrappedBareAndMalformedValues()
+    public void SettingsShapeParsesFlatAndMalformedValues()
     {
         const string json = """
-            {"properties":{"snippets_path":{"value":"C:\\snips"},"injection_backend":{"value":"type"},"clipboard_threshold_chars":{"value":42},"treat_remaps_as_typing":false,"require_word_boundary":{"value":true},"word_boundary_keeps_space":false,"case_sensitive":{"value":false}}}
+            {"properties":{"snippets_path":"C:\\snips","injection_backend":"type","clipboard_threshold_chars":42,"treat_remaps_as_typing":false,"require_word_boundary":true,"word_boundary_keeps_space":false,"case_sensitive":false}}
             """;
         HostSettings.Values values = Parsed(json);
         Assert.AreEqual("type", values.InjectionBackend);
@@ -27,9 +27,26 @@ public sealed class HostSettingsTests
         Assert.AreEqual(false, values.CaseSensitive);
         Assert.AreEqual(@"C:\snips", values.SnippetsPath);
 
-        Assert.AreEqual(9, Parsed("{\"properties\":{\"clipboard_threshold_chars\":\"9\"}}").ClipboardThresholdChars);
         Assert.IsNull(HostSettings.Parse("{\"properties\":42}")?.InjectionBackend);
         Assert.IsNull(Parsed("{\"properties\":{\"clipboard_threshold_chars\":\"abc\"}}").ClipboardThresholdChars);
+    }
+
+    [TestMethod]
+    public void WrappedValuesAndStringEncodedIntegersAreIgnored()
+    {
+        const string wrapped = """
+            {"properties":{"snippets_path":{"value":"C:\\snips"},"injection_backend":{"value":"type"},"clipboard_threshold_chars":{"value":42},"treat_remaps_as_typing":{"value":false},"require_word_boundary":{"value":true},"word_boundary_keeps_space":{"value":false},"case_sensitive":{"value":false}}}
+            """;
+        HostSettings.Values values = Parsed(wrapped);
+        Assert.IsNull(values.SnippetsPath);
+        Assert.IsNull(values.InjectionBackend);
+        Assert.IsNull(values.ClipboardThresholdChars);
+        Assert.IsNull(values.TreatRemapsAsTyping);
+        Assert.IsNull(values.RequireWordBoundary);
+        Assert.IsNull(values.WordBoundaryKeepsSpace);
+        Assert.IsNull(values.CaseSensitive);
+
+        Assert.IsNull(Parsed("{\"properties\":{\"clipboard_threshold_chars\":\"9\"}}").ClipboardThresholdChars);
     }
 
     [TestMethod]
@@ -53,7 +70,7 @@ public sealed class HostSettingsTests
             string.Empty,
             "{\"name\":\"TextExpander\"}",
             "{\"properties\":42}",
-            "{\"properties\":{\"clipboard_threshold_chars\":{\"value\":\"abc\"},\"treat_remaps_as_typing\":\"yes\"}}",
+            "{\"properties\":{\"clipboard_threshold_chars\":\"abc\",\"treat_remaps_as_typing\":\"yes\"}}",
         })
         {
             HostSettings.Values? parsed = HostSettings.Parse(json);
@@ -78,7 +95,7 @@ public sealed class HostSettingsTests
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string file = Path.Combine(scratch.Path, "settings.json");
-        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":{\"value\":42}}}");
+        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":42}}");
         using HostSettings settings = HostSettings.Create([$"--settings:{file}"])!;
         Assert.AreEqual(42, settings.Read()?.ClipboardThresholdChars);
         using (var held = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
@@ -92,7 +109,7 @@ public sealed class HostSettingsTests
             changed.Set();
             return true;
         });
-        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":{\"value\":11}}}");
+        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":11}}");
         Assert.IsTrue(changed.Wait(TimeSpan.FromSeconds(5)));
         Assert.AreEqual(11, settings.Read()?.ClipboardThresholdChars);
     }
@@ -115,14 +132,14 @@ public sealed class HostSettingsTests
             Assert.IsNull(HostSettings.Parse(json), json);
         }
 
-        Assert.IsTrue(HostSettings.Parse("{\"properties\":{\"snippets_path\":{\"value\":\"\"}}}") is { SnippetsPath: null });
+        Assert.IsTrue(HostSettings.Parse("{\"properties\":{\"snippets_path\":\"\"}}") is { SnippetsPath: null });
         Assert.IsTrue(HostSettings.Parse("{\"properties\":{}}") is { SnippetsPath: null });
     }
 
     [TestMethod]
     [DataRow("{")]
     [DataRow("""{"properties":{"snippets_path":"\ud800"}}""")]
-    [DataRow("""{"properties":{"clipboard_threshold_chars":{"value":"\ud800"}}}""")]
+    [DataRow("""{"properties":{"injection_backend":"\ud800"}}""")]
     public void SettingsThatCantBeReadKeepTheSnippetsLibraryInUse(string malformed)
     {
         // A bad write to settings.json must not switch a custom library to the default starters.
@@ -130,7 +147,7 @@ public sealed class HostSettingsTests
         string custom = Path.Combine(scratch.Path, "Custom.json");
         File.WriteAllText(custom, SnippetJson.Of("!c=custom"));
         string file = Path.Combine(scratch.Path, "settings.json");
-        File.WriteAllText(file, "{\"properties\":{\"snippets_path\":{\"value\":\"" + custom.Replace(@"\", @"\\", StringComparison.Ordinal) + "\"}}}");
+        File.WriteAllText(file, "{\"properties\":{\"snippets_path\":\"" + custom.Replace(@"\", @"\\", StringComparison.Ordinal) + "\"}}");
         using HostSettings settings = HostSettings.Create([$"--settings:{file}"])!;
         using var store = new SnippetStore(custom);
         Assert.AreEqual(1, store.Load().Count);
@@ -144,7 +161,7 @@ public sealed class HostSettingsTests
         Assert.AreEqual("custom", store.Current.Map["!c"]);
 
         // Read as settings, an empty path still means the default library, in the settings file's folder.
-        File.WriteAllText(file, "{\"properties\":{\"snippets_path\":{\"value\":\"\"}}}");
+        File.WriteAllText(file, "{\"properties\":{\"snippets_path\":\"\"}}");
         Assert.IsTrue(Program.ApplyChangedSettings(settings, store));
         Assert.IsTrue(store.IsDefaultPath);
         Assert.AreEqual(Path.Combine(scratch.Path, SnippetStore.FileName), store.FilePath);
@@ -215,14 +232,14 @@ public sealed class HostSettingsTests
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string file = Path.Combine(scratch.Path, "settings.json");
-        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":{\"value\":5}}}");
+        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":5}}");
         using var read = new ManualResetEventSlim(false);
         using HostSettings settings = HostSettings.Create([$"--settings:{file}"])!;
         HostSettings.Values? applied = settings.Read();
         Assert.AreEqual(5, applied?.ClipboardThresholdChars);
 
         // The Settings app can save while the engine loads its initial snippet library, before the watcher exists.
-        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":{\"value\":42}}}");
+        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":42}}");
         settings.StartWatching(
             () =>
             {
@@ -300,7 +317,7 @@ public sealed class HostSettingsTests
 
         void WriteSettings(string library) => File.WriteAllText(settingsFile, JsonSerializer.Serialize(new
         {
-            properties = new { case_sensitive = false, snippets_path = new { value = library } },
+            properties = new { case_sensitive = false, snippets_path = library },
         }));
 
         WriteSettings(firstLibrary);
@@ -387,14 +404,14 @@ public sealed class HostSettingsTests
             Parsed("{\"properties\":{\"require_word_boundary\":false}}").RequireWordBoundary);
         Assert.AreEqual(
             true,
-            Parsed("{\"properties\":{\"require_word_boundary\":{\"value\":true}}}").RequireWordBoundary);
+            Parsed("{\"properties\":{\"require_word_boundary\":true}}").RequireWordBoundary);
         Assert.IsNull(Parsed("{\"properties\":{}}").RequireWordBoundary);
     }
 
     [TestMethod]
-    public void CaseSensitivityParsesWrappedAndBareValues()
+    public void CaseSensitivityParsesBareValues()
     {
-        Assert.AreEqual(false, Parsed("{\"properties\":{\"case_sensitive\":{\"value\":false}}}").CaseSensitive);
+        Assert.AreEqual(false, Parsed("{\"properties\":{\"case_sensitive\":false}}").CaseSensitive);
         Assert.AreEqual(true, Parsed("{\"properties\":{\"case_sensitive\":true}}").CaseSensitive);
         Assert.IsNull(Parsed("{\"properties\":{}}").CaseSensitive);
     }

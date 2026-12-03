@@ -725,11 +725,11 @@ namespace ViewModelTests
             }
 
             settings ??= new TextExpanderSettings();
-            settings.Properties.SnippetsPath.Value = _path;
+            settings.Properties.SnippetsPath = _path;
             if (latest != null)
             {
                 // What the editor reads back after Settings changes an option.
-                latest.Properties.SnippetsPath.Value = _path;
+                latest.Properties.SnippetsPath = _path;
             }
 
             return new TextExpanderViewModel(

@@ -163,15 +163,10 @@ public sealed class InjectionPolicyTests
     }
 
     [TestMethod]
-    public void EnvironmentParsingAcceptsDocumentedValuesOnly()
+    public void BackendParsingAcceptsDocumentedValuesOnly()
     {
         Assert.AreEqual(InjectionBackend.Typing, InjectionPolicy.ParseBackend("type", InjectionBackend.Auto));
         Assert.AreEqual(InjectionBackend.Clipboard, InjectionPolicy.ParseBackend(" PASTE ", InjectionBackend.Auto));
         Assert.AreEqual(InjectionBackend.Auto, InjectionPolicy.ParseBackend("nonsense", InjectionBackend.Auto));
-        Assert.AreEqual(12, InjectionPolicy.ParseThreshold("12", 5));
-        Assert.AreEqual(5, InjectionPolicy.ParseThreshold("0", 5));
-        Assert.IsTrue(InjectionPolicy.ParseFlag("yes", false));
-        Assert.IsFalse(InjectionPolicy.ParseFlag("off", true));
-        Assert.IsTrue(InjectionPolicy.ParseFlag("banana", true));
     }
 }

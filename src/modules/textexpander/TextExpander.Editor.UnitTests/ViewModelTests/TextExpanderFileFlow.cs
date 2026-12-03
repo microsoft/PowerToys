@@ -147,12 +147,12 @@ namespace ViewModelTests
         [TestMethod]
         public void LongPathsKeepTheirStartAndFileNameOnOneLine()
         {
-            const string InOneDrive = @"C:\Users\alex\OneDrive - Contoso\Documents\Text Expander\PowerToysTextExpanderSnippets.json";
-            const string Default = @"C:\Users\alex\AppData\Local\Microsoft\PowerToys\TextExpander\PowerToysTextExpanderSnippets.json";
+            const string InOneDrive = @"C:\Users\alex\OneDrive - Contoso\Documents\Text Expander\snippets.json";
+            const string Default = @"C:\Users\alex\AppData\Local\Microsoft\PowerToys\TextExpander\snippets.json";
 
-            Assert.AreEqual(@"C:\Users\alex\OneDrive - Contoso\…\PowerToysTextExpanderSnippets.json", TextExpanderFolderText.TrimMiddle(InOneDrive, 69));
-            Assert.AreEqual(@"C:\Users\alex\AppData\Local\…\PowerToysTextExpanderSnippets.json", TextExpanderFolderText.TrimMiddle(Default, 69));
-            Assert.AreEqual(@"C:\…\PowerToysTextExpanderSnippets.json", TextExpanderFolderText.TrimMiddle(InOneDrive, 20), "The root and the name always stay.");
+            Assert.AreEqual(@"C:\Users\alex\OneDrive - Contoso\Documents\…\snippets.json", TextExpanderFolderText.TrimMiddle(InOneDrive, 69));
+            Assert.AreEqual(@"C:\Users\alex\AppData\Local\Microsoft\PowerToys\…\snippets.json", TextExpanderFolderText.TrimMiddle(Default, 69));
+            Assert.AreEqual(@"C:\…\snippets.json", TextExpanderFolderText.TrimMiddle(InOneDrive, 20), "The root and the name always stay.");
             Assert.AreEqual(InOneDrive, TextExpanderFolderText.TrimMiddle(InOneDrive, InOneDrive.Length), "A path that fits stays whole.");
             Assert.AreEqual(@"\\server\share\team\…\work.json", TextExpanderFolderText.TrimMiddle(@"\\server\share\team\snippets\work.json", 31));
             Assert.AreEqual(@"D:\A long file name.json", TextExpanderFolderText.TrimMiddle(@"D:\A long file name.json", 10), "There's no folder between the root and the name to drop.");
@@ -418,7 +418,7 @@ namespace ViewModelTests
 
             Assert.IsNull(move ? model.MoveSnippetsTo(picked, Choice.ReplaceFile, out _) : model.UseSnippetsFile(picked, out _));
 
-            string configured = store.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName).Properties.SnippetsPath.Value;
+            string configured = store.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName).Properties.SnippetsPath;
             Assert.AreEqual($"literal:\"{picked}\"", configured);
             Assert.AreEqual(picked, model.SnippetsFilePath);
             Assert.AreEqual(2, model.Snippets.Count);
@@ -501,7 +501,7 @@ namespace ViewModelTests
             string work = Write(Path.Combine(Synced, "work.json"), TwoSnippets);
             Mock<TextExpanderSettingsUtils> store = EditorSettings.Store(EditorSettings.For(string.Empty));
             store.Setup(s => s.UpdateSnippetsPath(It.IsAny<string>()))
-                .Throws(new AtomicSettingsPublicationException(AtomicSettingsPublicationOutcome.PreviousSettingsVerified, "settings.json", recoveryPaths: null, new IOException("Injected settings write failure.")));
+                .Throws(new IOException("settings write failed"));
             TextExpanderViewModel model = new(store.Object, isElevated: false, Resource, _environment);
 
             Assert.AreEqual(Resource("TextExpander_SnippetFolder_SettingsSaveFailed"), model.UseSnippetsFile(work, out string status));

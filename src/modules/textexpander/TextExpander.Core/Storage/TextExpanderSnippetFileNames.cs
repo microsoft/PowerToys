@@ -8,6 +8,6 @@ namespace Microsoft.PowerToys.TextExpander.Storage
     public static class TextExpanderSnippetFileNames
     {
         /// <summary>The snippets file's name in the default location, and the name Move snippets to… suggests.</summary>
-        public const string Current = "PowerToysTextExpanderSnippets.json";
+        public const string Current = "snippets.json";
     }
 }

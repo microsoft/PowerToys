@@ -49,9 +49,8 @@ internal static class HostInputTags
     /// <summary>
     /// Gets or sets a value indicating whether a Keyboard Manager remap counts as typing. True by default: the
     /// remapped character is the one the user meant, so ignoring it would stop remapped keys from forming
-    /// triggers (<see cref="InjectionPolicy.IgnoreRemappedVariable"/> flips it). The hook only matches an event after
-    /// downstream hooks have let it through, so a suppressed original isn't counted too. Volatile: written by the
-    /// settings watcher, read in the hook.
+    /// triggers. The hook only matches an event after downstream hooks have let it through, so a suppressed
+    /// original isn't counted too. Volatile: written by the settings watcher, read in the hook.
     /// </summary>
     public static bool AcceptRemappedInput
     {

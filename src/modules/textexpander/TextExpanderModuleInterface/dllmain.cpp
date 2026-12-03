@@ -77,7 +77,7 @@ static std::wstring settings_argument()
     wchar_t* localAppData = nullptr;
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &localAppData)) || !localAppData)
     {
-        Logger::warn(L"Could not resolve LocalAppData; the engine will fall back to environment settings.");
+        Logger::warn(L"Could not resolve LocalAppData; the engine will fall back to default settings.");
         if (localAppData)
         {
             CoTaskMemFree(localAppData);

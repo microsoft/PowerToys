@@ -26,7 +26,7 @@ public sealed class SnippetStoreTests
 
         // Without one, the file is in the host's folder, which is created.
         string host = Path.Combine(scratch.Path, "host");
-        var hostDefault = new SnippetPathResolution(Path.Combine(host, "PowerToysTextExpanderSnippets.json"), IsDefault: true);
+        var hostDefault = new SnippetPathResolution(Path.Combine(host, "snippets.json"), IsDefault: true);
         Assert.AreEqual(hostDefault, SnippetStore.ResolveConfiguredPathInfo(null, host));
         Assert.AreEqual(hostDefault, SnippetStore.ResolveConfiguredPathInfo("relative.json", host));
         Assert.IsTrue(Directory.Exists(host));
@@ -1079,7 +1079,7 @@ public sealed class SnippetStoreTests
     [TestMethod]
     public void SettingsAndTheEngineAgreeOnTheSnippetFile()
     {
-        Assert.AreEqual("PowerToysTextExpanderSnippets.json", SnippetStore.FileName);
+        Assert.AreEqual("snippets.json", SnippetStore.FileName);
         Assert.AreEqual(TextExpanderSnippetFileNames.Current, SnippetStore.FileName);
         Assert.AreEqual(SnippetStore.FileName, Path.GetFileName(SnippetStore.ResolveDefaultPath()));
     }
@@ -1166,7 +1166,7 @@ public sealed class SnippetStoreTests
         Assert.AreEqual(defaultPath, SnippetStore.ResolveConfiguredPathInfo("   ", null).FilePath);
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string host = Path.Combine(scratch.Path, "host");
-        string hostFile = Path.Combine(host, "PowerToysTextExpanderSnippets.json");
+        string hostFile = Path.Combine(host, "snippets.json");
         Assert.AreEqual(hostFile, SnippetStore.ResolveConfiguredPathInfo(null, host).FilePath);
         Assert.AreEqual(defaultPath, SnippetStore.ResolveConfiguredPathInfo(null, "::\0 not a path").FilePath);
 

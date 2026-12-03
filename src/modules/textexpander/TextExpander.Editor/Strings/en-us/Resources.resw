@@ -150,7 +150,7 @@
   </data>
   <data name="TextExpander_SnippetFile_Conflict_Message" xml:space="preserve">
     <value>Use the snippets in {0}, or replace them with this PC's snippets. Text Expander backs up the database before replacing it.</value>
-    <comment>{0} is the snippets database's file name, such as PowerToysTextExpanderSnippets.json. "Database" means the user's JSON file of snippets.</comment>
+    <comment>{0} is the snippets database's file name, such as snippets.json. "Database" means the user's JSON file of snippets.</comment>
   </data>
   <data name="TextExpander_SnippetFile_Conflict_Use" xml:space="preserve">
     <value>Use its snippets</value>

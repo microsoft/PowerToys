@@ -279,7 +279,7 @@ namespace ViewModelTests
         public void AJsonFileWithNoAppSetForItOpensInNotepadWithoutAsking()
         {
             // Opened through the shell, it brought up Windows' "How do you want to open this file?" instead.
-            string file = @"C:\Users\alex\OneDrive\My snippets\PowerToysTextExpanderSnippets.json";
+            string file = @"C:\Users\alex\OneDrive\My snippets\snippets.json";
             var started = new List<ProcessStartInfo>();
             var lookedUp = new List<string>();
 
@@ -299,7 +299,7 @@ namespace ViewModelTests
         [TestMethod]
         public void AnAppSetForJsonThatGoesAwayBeforeTheFileOpensLeavesItToNotepad()
         {
-            string file = @"C:\Users\alex\OneDrive\My snippets\PowerToysTextExpanderSnippets.json";
+            string file = @"C:\Users\alex\OneDrive\My snippets\snippets.json";
             var started = new List<ProcessStartInfo>();
 
             TextExpanderViewModel.OpenFile(
@@ -571,13 +571,13 @@ namespace ViewModelTests
         }
 
         [TestMethod]
-        public void OpeningTheEditorPreservesEngineCompatibleWrappedOptions()
+        public void OpeningTheEditorPreservesFlatOptionsWithoutRewritingSettings()
         {
             Write(_local, Current, SnippetJson.Of("!old=Old"));
             const string SettingsJson = """
                 {
                     "properties": {
-                        "case_sensitive": { "value": false },
+                        "case_sensitive": false,
                         "require_word_boundary": false
                     }
                 }
@@ -653,7 +653,7 @@ namespace ViewModelTests
         {
             Write(_local, Current, SnippetJson.Of("!old=Old"));
             TextExpanderSettings latest = EditorSettings.For(string.Empty);
-            latest.Properties.InjectionBackend.Value = "type";
+            latest.Properties.InjectionBackend = "type";
             using TextExpanderViewModel model = CreateViewModel(latest: () => latest);
             int revision = model.SnippetRevision;
             TextExpanderSnippetViewModel row = model.Snippets.Single();

@@ -49,7 +49,8 @@ public sealed class SetSettingCommandLineCommand
             throw new ArgumentException($"Property '{propertyName}' wasn't found");
         }
 
-        if (propertyInfo.PropertyType.GetCustomAttribute<CmdConfigureIgnoreAttribute>() != null)
+        if (propertyInfo.GetCustomAttribute<CmdConfigureIgnoreAttribute>() != null ||
+            propertyInfo.PropertyType.GetCustomAttribute<CmdConfigureIgnoreAttribute>() != null)
         {
             throw new ArgumentException($"Property '{propertyName}' is explicitly ignored");
         }

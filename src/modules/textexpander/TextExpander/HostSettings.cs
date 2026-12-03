@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Diagnostics;
-using System.Globalization;
 using System.Text.Json;
 
 namespace Microsoft.PowerToys.TextExpander;
@@ -106,8 +105,7 @@ internal sealed class HostSettings : IDisposable
 
     /// <summary>
     /// Parses the PowerToys settings shape, or returns null when <paramref name="json"/> isn't it: not JSON, or without a
-    /// <c>properties</c> object. <c>StringProperty</c> and <c>IntProperty</c> serialize as <c>{"value": x}</c> while a
-    /// plain bool serializes bare, so every lookup accepts both.
+    /// <c>properties</c> object. All properties under <c>properties</c> serialize as bare JSON values.
     /// </summary>
     internal static Values? Parse(string json)
     {
@@ -139,28 +137,9 @@ internal sealed class HostSettings : IDisposable
         }
     }
 
-    /// <summary>Unwraps <c>{"value": x}</c>, or returns the element itself when it is bare.</summary>
-    private static bool TryGetValue(JsonElement parent, string name, out JsonElement value)
-    {
-        value = default;
-        if (!parent.TryGetProperty(name, out JsonElement element))
-        {
-            return false;
-        }
-
-        if (element.ValueKind == JsonValueKind.Object && element.TryGetProperty("value", out JsonElement inner))
-        {
-            value = inner;
-            return true;
-        }
-
-        value = element;
-        return true;
-    }
-
     private static string? ReadString(JsonElement parent, string name)
     {
-        if (!TryGetValue(parent, name, out JsonElement value) || value.ValueKind != JsonValueKind.String)
+        if (!parent.TryGetProperty(name, out JsonElement value) || value.ValueKind != JsonValueKind.String)
         {
             return null;
         }
@@ -171,29 +150,17 @@ internal sealed class HostSettings : IDisposable
 
     private static int? ReadInt(JsonElement parent, string name)
     {
-        if (!TryGetValue(parent, name, out JsonElement value))
+        if (!parent.TryGetProperty(name, out JsonElement value) || value.ValueKind != JsonValueKind.Number)
         {
             return null;
         }
 
-        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int number))
-        {
-            return number;
-        }
-
-        // Tolerated because a hand-edited file, or a settings model that changes a property's
-        // type, should not silently drop the user's value.
-        if (value.ValueKind == JsonValueKind.String && int.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
-        {
-            return parsed;
-        }
-
-        return null;
+        return value.TryGetInt32(out int number) ? number : null;
     }
 
     private static bool? ReadBool(JsonElement parent, string name)
     {
-        if (!TryGetValue(parent, name, out JsonElement value))
+        if (!parent.TryGetProperty(name, out JsonElement value))
         {
             return null;
         }

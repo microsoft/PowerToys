@@ -27,7 +27,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 {
     public class SettingsBackupAndRestoreUtils
     {
-        private const string TextExpanderSnippetLibraryKey = @"\TextExpander\PowerToysTextExpanderSnippets.json";
+        private const string TextExpanderSnippetLibraryKey = @"\TextExpander\snippets.json";
 
         private static SettingsBackupAndRestoreUtils instance;
         private (bool Success, string Severity, bool LastBackupExists, DateTime? LastRan) lastBackupSettingsResults;
@@ -41,12 +41,6 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         private static readonly JsonSerializerOptions _serializerOptions = new JsonSerializerOptions
         {
             WriteIndented = true,
-        };
-
-        private static readonly JsonSerializerOptions _snippetLibrarySerializerOptions = new JsonSerializerOptions
-        {
-            WriteIndented = true,
-            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         };
 
         internal SettingsBackupAndRestoreUtils(Func<string> getTemporaryPath, Func<string> readBackupConfiguration)
@@ -879,12 +873,9 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 : default;
             using var settingsFile = JsonDocument.Parse(File.ReadAllText(settingsFileName), options);
 
-            if (isSnippetLibrary &&
-                (settingsFile.RootElement.ValueKind != JsonValueKind.Object ||
-                 settingsFile.RootElement.EnumerateObject().LastOrDefault(property =>
-                     property.Name.Equals("snippets", StringComparison.OrdinalIgnoreCase)).Value.ValueKind != JsonValueKind.Array))
+            if (isSnippetLibrary)
             {
-                throw new JsonException("The Text Expander snippet library must have a snippets array.");
+                ValidateSnippetLibrary(settingsFile.RootElement);
             }
 
             var outputBuffer = new ArrayBufferWriter<byte>();
@@ -904,6 +895,11 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 }
 
                 jsonWriter.WriteEndObject();
+            }
+
+            if (isSnippetLibrary)
+            {
+                return Encoding.UTF8.GetString(outputBuffer.WrittenSpan);
             }
 
             if (settingFileKey.Equals("\\PowerToys Run\\settings.json", StringComparison.OrdinalIgnoreCase))
@@ -930,8 +926,146 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             }
             else
             {
-                return JsonNode.Parse(Encoding.UTF8.GetString(outputBuffer.WrittenSpan)).ToJsonString(
-                    isSnippetLibrary ? _snippetLibrarySerializerOptions : _serializerOptions);
+                return JsonNode.Parse(Encoding.UTF8.GetString(outputBuffer.WrittenSpan)).ToJsonString(_serializerOptions);
+            }
+        }
+
+        private static void ValidateSnippetLibrary(JsonElement root)
+        {
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                throw new JsonException("The Text Expander snippet library must be a JSON object.");
+            }
+
+            var seenRootKeys = new HashSet<string>(StringComparer.Ordinal);
+            bool seenVersion = false;
+            bool seenSnippets = false;
+
+            foreach (JsonProperty property in root.EnumerateObject())
+            {
+                if (!seenRootKeys.Add(property.Name))
+                {
+                    throw new JsonException("The Text Expander snippet library contains duplicate property names.");
+                }
+
+                if (property.Name.Equals("version", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (seenVersion)
+                    {
+                        throw new JsonException("The Text Expander snippet library contains duplicate version properties.");
+                    }
+
+                    seenVersion = true;
+                    if (property.Value.ValueKind != JsonValueKind.Null &&
+                        (property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetInt32(out _)))
+                    {
+                        throw new JsonException("The Text Expander snippet library version must be a 32-bit integer.");
+                    }
+                }
+                else if (property.Name.Equals("snippets", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (seenSnippets)
+                    {
+                        throw new JsonException("The Text Expander snippet library contains duplicate snippets properties.");
+                    }
+
+                    seenSnippets = true;
+                    if (property.Value.ValueKind != JsonValueKind.Array)
+                    {
+                        throw new JsonException("The Text Expander snippet library must have a snippets array.");
+                    }
+
+                    foreach (JsonElement item in property.Value.EnumerateArray())
+                    {
+                        if (item.ValueKind == JsonValueKind.Null)
+                        {
+                            continue;
+                        }
+
+                        if (item.ValueKind != JsonValueKind.Object)
+                        {
+                            throw new JsonException("Each Text Expander snippet entry must be a JSON object.");
+                        }
+
+                        var seenEntryKeys = new HashSet<string>(StringComparer.Ordinal);
+                        bool seenTrigger = false;
+                        bool seenReplacement = false;
+
+                        foreach (JsonProperty entryProperty in item.EnumerateObject())
+                        {
+                            if (!seenEntryKeys.Add(entryProperty.Name))
+                            {
+                                throw new JsonException("A Text Expander snippet entry contains duplicate property names.");
+                            }
+
+                            if (entryProperty.Name.Equals("trigger", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (seenTrigger)
+                                {
+                                    throw new JsonException("A Text Expander snippet entry contains duplicate trigger properties.");
+                                }
+
+                                seenTrigger = true;
+                                if (entryProperty.Value.ValueKind != JsonValueKind.Null &&
+                                    entryProperty.Value.ValueKind != JsonValueKind.String)
+                                {
+                                    throw new JsonException("A Text Expander snippet trigger must be a string.");
+                                }
+                            }
+                            else if (entryProperty.Name.Equals("replacement", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (seenReplacement)
+                                {
+                                    throw new JsonException("A Text Expander snippet entry contains duplicate replacement properties.");
+                                }
+
+                                seenReplacement = true;
+                                if (entryProperty.Value.ValueKind != JsonValueKind.Null &&
+                                    entryProperty.Value.ValueKind != JsonValueKind.String)
+                                {
+                                    throw new JsonException("A Text Expander snippet replacement must be a string.");
+                                }
+                            }
+                            else
+                            {
+                                ValidateNoDuplicateObjectKeys(entryProperty.Value);
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    ValidateNoDuplicateObjectKeys(property.Value);
+                }
+            }
+
+            if (!seenSnippets)
+            {
+                throw new JsonException("The Text Expander snippet library must have a snippets array.");
+            }
+        }
+
+        private static void ValidateNoDuplicateObjectKeys(JsonElement element)
+        {
+            if (element.ValueKind == JsonValueKind.Object)
+            {
+                var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+                foreach (JsonProperty property in element.EnumerateObject())
+                {
+                    if (!seenKeys.Add(property.Name))
+                    {
+                        throw new JsonException("The Text Expander snippet library contains duplicate property names.");
+                    }
+
+                    ValidateNoDuplicateObjectKeys(property.Value);
+                }
+            }
+            else if (element.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement item in element.EnumerateArray())
+                {
+                    ValidateNoDuplicateObjectKeys(item);
+                }
             }
         }
 

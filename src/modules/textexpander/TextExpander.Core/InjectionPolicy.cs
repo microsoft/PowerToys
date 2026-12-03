@@ -40,40 +40,6 @@ internal static class InjectionPolicy
     public const int DefaultClipboardThresholdChars = 5;
 
     /// <summary>
-    /// Escape hatch for apps that refuse a synthetic Ctrl+V: <c>type</c> forces typing, <c>clipboard</c> always pastes.
-    /// </summary>
-    public const string BackendVariable = "POWERTOYS_TEXT_EXPANDER_INJECTION_BACKEND";
-
-    /// <summary>Overrides <see cref="DefaultClipboardThresholdChars"/>.</summary>
-    public const string ThresholdVariable = "POWERTOYS_TEXT_EXPANDER_CLIPBOARD_THRESHOLD";
-
-    /// <summary>
-    /// Set to <c>1</c> to stop treating Keyboard Manager remaps as typing (see the engine's <c>HostInputTags.AcceptRemappedInput</c>).
-    /// </summary>
-    public const string IgnoreRemappedVariable = "POWERTOYS_TEXT_EXPANDER_IGNORE_REMAPPED_INPUT";
-
-    /// <summary>
-    /// Makes a trigger wait for a word terminator before firing. On by default to prevent a
-    /// trigger from going off while the user is still typing a longer word.
-    /// </summary>
-    public const string RequireWordBoundaryVariable = "POWERTOYS_TEXT_EXPANDER_REQUIRE_WORD_BOUNDARY";
-
-    /// <summary>
-    /// Whether the terminator that released a trigger is handed back (on by default). Only meaningful with
-    /// the word-boundary mode on.
-    /// </summary>
-    public const string WordBoundaryKeepSpaceVariable = "POWERTOYS_TEXT_EXPANDER_WORD_BOUNDARY_KEEP_SPACE";
-
-    /// <summary>Reads a boolean escape hatch; anything unrecognized leaves the default alone.</summary>
-    public static bool ParseFlag(string? value, bool fallback)
-        => value?.Trim().ToLowerInvariant() switch
-        {
-            "1" or "true" or "yes" or "on" => true,
-            "0" or "false" or "no" or "off" => false,
-            _ => fallback,
-        };
-
-    /// <summary>
     /// True when <paramref name="text"/> should go via the clipboard. Multi-line text always does: synthesized
     /// Return presses trigger auto-indent and auto-complete. Its last <paramref name="givenBack"/> characters, the
     /// user's own keystrokes given back, such as the space that released the trigger, don't count toward
@@ -119,15 +85,6 @@ internal static class InjectionPolicy
             _ => fallback,
         };
     }
-
-    /// <summary>
-    /// Reads a threshold, rejecting anything below one character. Zero would mean pasting even
-    /// an empty replacement; "never paste" is spelled <see cref="InjectionBackend.Typing"/>.
-    /// </summary>
-    public static int ParseThreshold(string? value, int fallback)
-        => int.TryParse(value?.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int parsed) && parsed >= 1
-            ? parsed
-            : fallback;
 
     /// <summary>True for <see cref="WindowsTerminalClass"/>. Window classes ignore case.</summary>
     public static bool IsWindowsTerminalClass(string? className)

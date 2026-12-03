@@ -156,7 +156,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         /// </summary>
         public string SnippetsPath
         {
-            get => _settings.Properties.SnippetsPath.Value;
+            get => _settings.Properties.SnippetsPath;
             set
             {
                 if (!CanEditSnippets || !_hasReadSettings)
@@ -165,12 +165,12 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                 }
 
                 string path = value ?? string.Empty;
-                if (_settings.Properties.SnippetsPath.Value != path)
+                if (_settings.Properties.SnippetsPath != path)
                 {
-                    _settings.Properties.SnippetsPath.Value = path;
+                    _settings.Properties.SnippetsPath = path;
                     OnPropertyChanged(nameof(SnippetsPath));
                     OnPropertyChanged(nameof(SnippetsFolderPath));
-                    Save(properties => properties.SnippetsPath.Value = path);
+                    Save(properties => properties.SnippetsPath = path);
 
                     // The file changed, so the list on screen is now showing the wrong one.
                     LoadSnippets();
@@ -554,7 +554,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
 
             try
             {
-                if (SnippetPathResolution.FromConfiguredPath(_settings.Properties.SnippetsPath.Value, _storageEnvironment.ExpandEnvironmentVariables) is { } configured)
+                if (SnippetPathResolution.FromConfiguredPath(_settings.Properties.SnippetsPath, _storageEnvironment.ExpandEnvironmentVariables) is { } configured)
                 {
                     return configured;
                 }
@@ -1369,7 +1369,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             {
                 TextExpanderSettings persisted = _settingsUtils.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(
                     TextExpanderSettings.ModuleName);
-                string persistedPath = persisted?.Properties?.SnippetsPath?.Value ?? string.Empty;
+                string persistedPath = persisted?.Properties?.SnippetsPath ?? string.Empty;
                 if (string.Equals(persistedPath, newSnippetsPath, StringComparison.OrdinalIgnoreCase))
                 {
                     return new PersistedFolderSetting(
@@ -1401,25 +1401,19 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             }
         }
 
-        private string FormatSettingsPublicationRecovery(
-            string resourceKey,
-            AtomicSettingsPublicationException error)
+        private string FormatSettingsPublicationRecovery(string resourceKey)
         {
-            string settingsPath = error?.SettingsPath
-                ?? _settingsUtils.GetSettingsFilePath(TextExpanderSettings.ModuleName);
-            string recoveryPaths = error is not null && error.RecoveryPaths.Count > 0
-                ? string.Join("; ", error.RecoveryPaths)
-                : settingsPath;
+            string settingsPath = _settingsUtils.GetSettingsFilePath(TextExpanderSettings.ModuleName);
             return string.Format(
                 CultureInfo.CurrentCulture,
                 _getResourceString(resourceKey),
                 settingsPath,
-                recoveryPaths);
+                settingsPath);
         }
 
         private void AdoptPersistedFolderSetting(string snippetsPath)
         {
-            _settings.Properties.SnippetsPath.Value = snippetsPath ?? string.Empty;
+            _settings.Properties.SnippetsPath = snippetsPath ?? string.Empty;
             OnPropertyChanged(nameof(SnippetsPath));
             OnPropertyChanged(nameof(SnippetsFolderPath));
             LoadSnippets();
@@ -1578,7 +1572,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         /// <returns>null when the setting was saved; otherwise what happened to it.</returns>
         private string UseSnippetsPath(string path)
         {
-            string previous = _settings.Properties.SnippetsPath.Value;
+            string previous = _settings.Properties.SnippetsPath;
             string configuredPath = SnippetPathResolution.EncodePickedPath(path);
             if (string.Equals(path, _loadedPath, StringComparison.OrdinalIgnoreCase)
                 && (configuredPath == path || string.Equals(configuredPath, previous, StringComparison.OrdinalIgnoreCase)))
@@ -1596,18 +1590,14 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             catch (Exception ex)
             {
                 Logger.LogError("Error saving the Text Expander snippets file setting.", ex);
-                AtomicSettingsPublicationException atomicError = ex as AtomicSettingsPublicationException;
                 PersistedFolderSetting persisted = InspectPersistedFolderSetting(previous, configuredPath);
-                bool unreadable = persisted.Status == PersistedFolderSettingStatus.Unreadable;
-                if (persisted.Status == PersistedFolderSettingStatus.New
-                    || (unreadable && atomicError?.Outcome == AtomicSettingsPublicationOutcome.NewSettingsVerified))
+                if (persisted.Status == PersistedFolderSettingStatus.New)
                 {
                     AdoptPersistedFolderSetting(configuredPath);
-                    return FormatSettingsPublicationRecovery("TextExpander_SnippetFolder_SettingsCommittedAfterError", atomicError);
+                    return FormatSettingsPublicationRecovery("TextExpander_SnippetFolder_SettingsCommittedAfterError");
                 }
 
-                if (persisted.Status == PersistedFolderSettingStatus.Previous
-                    || (unreadable && atomicError?.Outcome == AtomicSettingsPublicationOutcome.PreviousSettingsVerified))
+                if (persisted.Status == PersistedFolderSettingStatus.Previous)
                 {
                     return _getResourceString("TextExpander_SnippetFolder_SettingsSaveFailed");
                 }
@@ -1617,7 +1607,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                     AdoptPersistedFolderSetting(persisted.SnippetsPath);
                 }
 
-                return FormatSettingsPublicationRecovery("TextExpander_SnippetFolder_SettingsStateUncertain", atomicError);
+                return FormatSettingsPublicationRecovery("TextExpander_SnippetFolder_SettingsStateUncertain");
             }
 
             AdoptPersistedFolderSetting(configuredPath);
@@ -1800,7 +1790,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                 return;
             }
 
-            bool folderChanged = latest.Properties.SnippetsPath.Value != _settings.Properties.SnippetsPath.Value;
+            bool folderChanged = latest.Properties.SnippetsPath != _settings.Properties.SnippetsPath;
             bool caseSensitivityChanged = latest.Properties.CaseSensitive != _settings.Properties.CaseSensitive;
             bool wordBoundaryChanged = latest.Properties.RequireWordBoundary != _settings.Properties.RequireWordBoundary;
             _settings = latest;

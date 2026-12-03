@@ -18,10 +18,9 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
 | `src/modules/textexpander/TextExpanderModuleInterface` | `PowerToys.TextExpanderModuleInterface.dll`, the runner's module, which starts and stops the engine. |
 | `src/modules/textexpander/TextExpander` | The engine, `WinUI3Apps\PowerToys.TextExpander.exe`. |
 | `src/modules/textexpander/TextExpander.Core` | Shared rules: `SnippetFile`, `SnippetTemplate`, `Variables`, `TriggerIndex`, `WordBoundaryRules`, `TextExpanderTriggerReach`, `SnippetPathResolution`, `TextExpanderStarter`, the clipboard rules `ClipboardFormats`, `ClipboardPrivacy`, `ClipboardLoan`, `ClipboardEntry` and `ClipboardHandBack`, and `InjectionPolicy`, which decides between pasting and typing. |
-| `src/modules/textexpander/TextExpander.Storage` | `TextExpanderSettingsUtils`, for guarded `settings.json` access. |
 | `src/modules/textexpander/TextExpander.Editor` | The editor, `WinUI3Apps\PowerToys.TextExpander.Editor.exe`. |
 | `src/settings-ui/Settings.UI/SettingsXAML/Views/TextExpanderPage.xaml`, `src/settings-ui/Settings.UI/ViewModels/TextExpanderViewModel.cs` | The Settings page. |
-| `src/settings-ui/Settings.UI.Library/TextExpanderSettings.cs`, `TextExpanderProperties.cs` | The `settings.json` schema. |
+| `src/settings-ui/Settings.UI.Library/TextExpanderSettings.cs`, `TextExpanderProperties.cs`, `TextExpanderSettingsUtils.cs` | The `settings.json` schema and guarded `settings.json` access. |
 | `src/modules/textexpander/TextExpander.UnitTests`, `.Editor.UnitTests`, `.FuzzTests` | [Tests](#tests). |
 
 - The engine references only Core and `GPOWrapper`. Core references neither Settings nor WinUI.
@@ -283,20 +282,20 @@ keys out of an insertion.
 
 ### settings.json
 
-`%LOCALAPPDATA%\Microsoft\PowerToys\TextExpander\settings.json` keeps the options in `properties`.
-Strings and numbers are `{"value": …}` objects, and booleans are bare.
+`%LOCALAPPDATA%\Microsoft\PowerToys\TextExpander\settings.json` keeps the options as bare JSON
+values in `properties`.
 
-| Key | Default | UI or override |
+| Key | Default | UI |
 | --- | --- | --- |
 | `snippets_path` | empty | Editor |
-| `injection_backend` | `auto` | Insertion method; `POWERTOYS_TEXT_EXPANDER_INJECTION_BACKEND` |
-| `clipboard_threshold_chars` | 5 | Minimum length to paste; `POWERTOYS_TEXT_EXPANDER_CLIPBOARD_THRESHOLD` |
-| `require_word_boundary` | true | Wait for space or punctuation; `POWERTOYS_TEXT_EXPANDER_REQUIRE_WORD_BOUNDARY` |
-| `word_boundary_keeps_space` | true | `POWERTOYS_TEXT_EXPANDER_WORD_BOUNDARY_KEEP_SPACE` |
+| `injection_backend` | `auto` | Insertion method |
+| `clipboard_threshold_chars` | 5 | Minimum length to paste |
+| `require_word_boundary` | true | Wait for space or punctuation |
+| `word_boundary_keeps_space` | true | — |
 | `case_sensitive` | true | Case-sensitive snippets |
-| `treat_remaps_as_typing` | true | Use PowerToys Keyboard Manager remaps…; `POWERTOYS_TEXT_EXPANDER_IGNORE_REMAPPED_INPUT=1` |
+| `treat_remaps_as_typing` | true | Use PowerToys Keyboard Manager remaps… |
 
-- Environment variables win over the file. Backends are `auto`, `clipboard` and `type`.
+- Backends are `auto`, `clipboard` and `type`.
 - Both the engine and the editor honor and preserve `word_boundary_keeps_space: false` without
   rewriting `settings.json` on startup.
 - `DefaultClipboardThresholdChars` must match in `TextExpanderSettings` and `InjectionPolicy`. The
@@ -309,10 +308,9 @@ Strings and numbers are `{"value": …}` objects, and booleans are bare.
   `File.Move` with up to 5 transient retries, removing `.tmp` best-effort on failure.
 - Settings and the editor read options without writing defaults. If an existing file cannot be
   read, the editor preserves it and retries a transient read failure. The **Retry** action rereads
-  the settings after a parse error. Both accept bare and wrapped values for compatible options
-  and write the standard settings shape. Settings UI uses `SettingsUtils.Default` without a redundant
-  initial refresh, and General Settings backup exports Text Expander snippets with
-  `UnsafeRelaxedJsonEscaping`.
+  the settings after a parse error. Both read and write the flat settings shape. Settings UI uses
+  `SettingsUtils.Default` without a redundant initial refresh, and General Settings backup exports
+  Text Expander snippets with `UnsafeRelaxedJsonEscaping`.
 - The engine reads 250 ms after a change. An unreadable file changes nothing, and it retries 4 times.
 
 ### Snippets file
@@ -336,8 +334,8 @@ The file looks like `{"version": 1, "snippets": [{"trigger": "!mysig", "replacem
 
 ### Where the file lives
 
-- The default is `PowerToysTextExpanderSnippets.json` in the settings folder. The bug report tool
-  repeats this name.
+- The default is `snippets.json` in the settings folder. The bug report tool excludes
+  `TextExpander\snippets.json` and masks `properties/snippets_path` in `TextExpander\settings.json`.
 - `snippets_path` holds a full file path, with any name. `SnippetPathResolution` trims quotes and
   expands environment variables in hand-written paths. A blank or relative value means the default.
   The editor stores a selected file containing a percent token as a literal path so the chosen file

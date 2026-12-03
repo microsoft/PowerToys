@@ -8,7 +8,7 @@ namespace Microsoft.PowerToys.TextExpander;
 /// The clipboard formats that mark content as not-for-keeping, so pasted expansions (including
 /// <c>{{clipboard}}</c> content a password manager marked excluded) stay out of Clipboard History and Cloud
 /// Clipboard. These are conventions, not enforcement: a third-party clipboard manager may ignore them, and
-/// only the typing backend (<c>POWERTOYS_TEXT_EXPANDER_INJECTION_BACKEND=type</c>) keeps expansions off the clipboard.
+/// only the typing backend (<see cref="InjectionBackend.Typing"/>) keeps expansions off the clipboard.
 /// </summary>
 internal static class ClipboardPrivacy
 {

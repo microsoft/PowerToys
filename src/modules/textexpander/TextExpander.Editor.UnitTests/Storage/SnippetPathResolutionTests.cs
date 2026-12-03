@@ -100,7 +100,7 @@ public sealed class SnippetPathResolutionTests
     public void TheDefaultLocationIsTheSnippetsFileInTheFolder()
     {
         string folder = Path.Combine(_root, "default");
-        Assert.AreEqual(new SnippetPathResolution(Path.Combine(folder, "PowerToysTextExpanderSnippets.json"), IsDefault: true), SnippetPathResolution.Default(folder));
+        Assert.AreEqual(new SnippetPathResolution(Path.Combine(folder, "snippets.json"), IsDefault: true), SnippetPathResolution.Default(folder));
         Assert.IsFalse(Directory.Exists(folder), "The caller creates it.");
     }
 
@@ -171,7 +171,7 @@ public sealed class SnippetPathResolutionTests
     private static TextExpanderViewModel CreateEditor(string snippetsPath, string defaultFolder, Func<string, string> expandEnvironmentVariables = null)
     {
         var settings = new TextExpanderSettings();
-        settings.Properties.SnippetsPath.Value = snippetsPath;
+        settings.Properties.SnippetsPath = snippetsPath;
         var utils = new Mock<TextExpanderSettingsUtils>(new FileSystem(), null);
         utils.Setup(u => u.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName, SettingsUtils.DefaultFileName)).Returns(settings);
 

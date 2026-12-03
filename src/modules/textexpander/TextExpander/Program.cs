@@ -195,8 +195,6 @@ internal static class Program
             ApplyHostSettings(values, store: null);
         }
 
-        ApplyEnvironmentOverrides();
-
         Injector.ClipboardRestoreFailed = message =>
         {
             if (Interlocked.Exchange(ref _clipboardLossReported, 1) == 0)
@@ -204,20 +202,6 @@ internal static class Program
                 Error(message);
             }
         };
-    }
-
-    // The environment variables are escape hatches, so they win over the settings file.
-    private static void ApplyEnvironmentOverrides()
-    {
-        Injector.Backend = InjectionPolicy.ParseBackend(Environment.GetEnvironmentVariable(InjectionPolicy.BackendVariable), Injector.Backend);
-
-        Injector.ClipboardThresholdChars = InjectionPolicy.ParseThreshold(Environment.GetEnvironmentVariable(InjectionPolicy.ThresholdVariable), Injector.ClipboardThresholdChars);
-
-        HostInputTags.AcceptRemappedInput = !InjectionPolicy.ParseFlag(Environment.GetEnvironmentVariable(InjectionPolicy.IgnoreRemappedVariable), fallback: !HostInputTags.AcceptRemappedInput);
-
-        WordBoundary.Required = InjectionPolicy.ParseFlag(Environment.GetEnvironmentVariable(InjectionPolicy.RequireWordBoundaryVariable), fallback: WordBoundary.Required);
-
-        WordBoundary.KeepTerminator = InjectionPolicy.ParseFlag(Environment.GetEnvironmentVariable(InjectionPolicy.WordBoundaryKeepSpaceVariable), fallback: WordBoundary.KeepTerminator);
     }
 
     private static void ApplyHostSettings(HostSettings.Values values, SnippetStore? store)
@@ -274,7 +258,6 @@ internal static class Program
         }
 
         ApplyHostSettings(values, store);
-        ApplyEnvironmentOverrides();
         RepointSnippetStore(values.SnippetsPath, store, HostSettings.DataFolder(settings.FilePath));
         return true;
     }

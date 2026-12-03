@@ -503,7 +503,6 @@ function Test-CoreFiles {
         'PowerToys.TextExpander.dll',
         'PowerToys.TextExpander.exe',
         'PowerToys.TextExpander.Core.dll',
-        'PowerToys.TextExpander.Storage.dll',
         'PowerToys.TextExpander.Editor.dll',
         'PowerToys.TextExpander.Editor.exe',
 
