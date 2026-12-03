@@ -8,7 +8,7 @@
     "*FancyZones\\layout-hotkeys.json",
     "*FancyZones\\layout-templates.json",
     "*Workspaces\\workspaces.json",
-    "*TextExpander\\PowerToysTextExpanderSnippets.json"
+    "*TextExpander\\snippets.json"
   ],
   "IgnoreFiles": [
     "*PowerToys\\log_settings.json",
@@ -36,7 +36,7 @@
     "\\Keyboard Manager\\editorSettings.json": {
       "overwrite": true
     },
-    "\\TextExpander\\PowerToysTextExpanderSnippets.json": {
+    "\\TextExpander\\snippets.json": {
       "overwrite": true
     }
   },

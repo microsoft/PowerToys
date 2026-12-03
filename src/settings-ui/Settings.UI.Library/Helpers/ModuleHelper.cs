@@ -14,7 +14,6 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Helpers
             {
                 ModuleType.Workspaces => "Workspaces/ModuleTitle",
                 ModuleType.PowerAccent => "QuickAccent/ModuleTitle",
-                ModuleType.TextExpander => "TextExpander/ModuleTitle",
                 ModuleType.PowerOCR => "TextExtractor/ModuleTitle",
                 ModuleType.AutoHideCursor => "MouseUtils_AutoHideCursor/Header",
                 ModuleType.FindMyMouse => "MouseUtils_FindMyMouse/Header",

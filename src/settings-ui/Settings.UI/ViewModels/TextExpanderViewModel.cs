@@ -6,28 +6,34 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
-using Microsoft.PowerToys.TextExpander.Storage;
 using PowerToys.GPOWrapper;
 
 namespace Microsoft.PowerToys.Settings.UI.ViewModels;
 
 public sealed class TextExpanderViewModel : Observable
 {
+    private const int MinClipboardThresholdChars = 1;
+    private const int MaxClipboardThresholdChars = 1000;
+
     private readonly TextExpanderSettingsUtils _settingsUtils;
     private readonly ISettingsRepository<GeneralSettings> _repository;
     private readonly Func<string, int> _sendConfig;
     private readonly Action _launchEditor;
-    private readonly GpoRuleConfigured _policy;
+    private readonly Func<GpoRuleConfigured> _getPolicy;
     private readonly bool _isElevated;
+    private GpoRuleConfigured _policy;
     private TextExpanderSettings _settings;
     private bool _isEnabled;
+    private bool _isRefreshing;
     private bool _hasEditorLaunchError;
     private bool _hasSettingsSaveError;
-    private bool _hasSettingsSaveWarning;
+    private bool _hasSettingsReadError;
 
     public TextExpanderViewModel(
         TextExpanderSettingsUtils settingsUtils,
@@ -42,7 +48,7 @@ public sealed class TextExpanderViewModel : Observable
         _sendConfig = sendConfig ?? throw new ArgumentNullException(nameof(sendConfig));
         _isElevated = isElevated;
         _launchEditor = launchEditor ?? LaunchEditorProcess;
-        _policy = (getPolicy ?? GPOWrapper.GetConfiguredTextExpanderEnabledValue)();
+        _getPolicy = getPolicy ?? GPOWrapper.GetConfiguredTextExpanderEnabledValue;
         RefreshEnabledState();
     }
 
@@ -72,24 +78,27 @@ public sealed class TextExpanderViewModel : Observable
         }
     }
 
-    public bool HasSettingsSaveWarning
+    public bool HasSettingsReadError
     {
-        get => _hasSettingsSaveWarning;
+        get => _hasSettingsReadError;
         private set
         {
-            _hasSettingsSaveWarning = value;
+            if (_hasSettingsReadError == value)
+            {
+                return;
+            }
+
+            _hasSettingsReadError = value;
             OnPropertyChanged();
         }
     }
-
-    public bool HasSettingsReadError { get; private set; }
 
     public bool IsEnabled
     {
         get => _isEnabled;
         set
         {
-            if (IsEnabledGpoConfigured || _isEnabled == value)
+            if (_isRefreshing || IsEnabledGpoConfigured || _isEnabled == value)
             {
                 return;
             }
@@ -103,39 +112,73 @@ public sealed class TextExpanderViewModel : Observable
 
     public int InjectionBackendIndex
     {
-        get => _settings.Properties.InjectionBackend.Value switch { "clipboard" => 1, "type" => 2, _ => 0 };
+        get => (_settings.Properties.InjectionBackend ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "clipboard" or "paste" => 1,
+            "type" or "typing" or "inject" or "keyboard" => 2,
+            _ => 0,
+        };
         set
         {
+            if (_isRefreshing)
+            {
+                return;
+            }
+
+            if (value is < 0 or > 2)
+            {
+                OnPropertyChanged(nameof(InjectionBackendIndex));
+                return;
+            }
+
             if (value == InjectionBackendIndex)
             {
                 return;
             }
 
             string backend = value switch { 1 => "clipboard", 2 => "type", _ => "auto" };
-            if (string.Equals(_settings.Properties.InjectionBackend.Value, backend, StringComparison.Ordinal))
+            if (string.Equals(_settings.Properties.InjectionBackend, backend, StringComparison.Ordinal))
             {
                 return;
             }
 
-            UpdateOptions(properties => properties.InjectionBackend.Value = backend);
+            UpdateOptions(properties => properties.InjectionBackend = backend);
             OnPropertyChanged(nameof(IsClipboardThresholdEnabled));
         }
     }
 
     public bool IsClipboardThresholdEnabled => InjectionBackendIndex == 0;
 
-    public int ClipboardThresholdChars
+    public double ClipboardThresholdChars
     {
-        get => _settings.Properties.ClipboardThresholdChars.Value;
+        get => Math.Clamp(_settings.Properties.ClipboardThresholdChars, MinClipboardThresholdChars, MaxClipboardThresholdChars);
         set
         {
-            int clamped = Math.Max(1, value);
-            if (clamped == ClipboardThresholdChars)
+            if (_isRefreshing)
             {
                 return;
             }
 
-            UpdateOptions(properties => properties.ClipboardThresholdChars.Value = clamped);
+            if (double.IsNaN(value) || double.IsInfinity(value))
+            {
+                OnPropertyChanged();
+                return;
+            }
+
+            double rounded = Math.Round(value, MidpointRounding.AwayFromZero);
+            int clamped = (int)Math.Clamp(rounded, MinClipboardThresholdChars, MaxClipboardThresholdChars);
+            int current = Math.Clamp(_settings.Properties.ClipboardThresholdChars, MinClipboardThresholdChars, MaxClipboardThresholdChars);
+            if (clamped == current)
+            {
+                if (value != clamped)
+                {
+                    OnPropertyChanged();
+                }
+
+                return;
+            }
+
+            UpdateOptions(properties => properties.ClipboardThresholdChars = clamped);
         }
     }
 
@@ -144,7 +187,7 @@ public sealed class TextExpanderViewModel : Observable
         get => _settings.Properties.CaseSensitive;
         set
         {
-            if (value == CaseSensitive)
+            if (_isRefreshing || value == CaseSensitive)
             {
                 return;
             }
@@ -158,7 +201,7 @@ public sealed class TextExpanderViewModel : Observable
         get => _settings.Properties.RequireWordBoundary;
         set
         {
-            if (value == RequireWordBoundary)
+            if (_isRefreshing || value == RequireWordBoundary)
             {
                 return;
             }
@@ -172,7 +215,7 @@ public sealed class TextExpanderViewModel : Observable
         get => _settings.Properties.TreatRemapsAsTyping;
         set
         {
-            if (value == TreatRemapsAsTyping)
+            if (_isRefreshing || value == TreatRemapsAsTyping)
             {
                 return;
             }
@@ -202,21 +245,30 @@ public sealed class TextExpanderViewModel : Observable
 
     public void RefreshEnabledState()
     {
-        _isEnabled = IsEnabledGpoConfigured ? _policy == GpoRuleConfigured.Enabled : _repository.SettingsConfig.Enabled.TextExpander;
+        _isRefreshing = true;
         try
         {
-            // Read-only: replacing an unreadable file with defaults would reset every option and the snippet folder.
-            _settings = _settingsUtils.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName);
-            HasSettingsReadError = false;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            Logger.LogError("Could not read Text Expander options.", ex);
-            _settings = new TextExpanderSettings();
-            HasSettingsReadError = true;
-        }
+            _policy = _getPolicy();
+            _isEnabled = IsEnabledGpoConfigured ? _policy == GpoRuleConfigured.Enabled : _repository.SettingsConfig.Enabled.TextExpander;
+            try
+            {
+                // Read-only: replacing an unreadable file with defaults would reset every option and the snippet folder.
+                _settings = _settingsUtils.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName);
+                HasSettingsReadError = false;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+            {
+                Logger.LogError("Could not read Text Expander options.", ex);
+                _settings = new TextExpanderSettings();
+                HasSettingsReadError = true;
+            }
 
-        OnPropertyChanged(string.Empty);
+            OnPropertyChanged(string.Empty);
+        }
+        finally
+        {
+            _isRefreshing = false;
+        }
     }
 
     private static void LaunchEditorProcess()
@@ -227,25 +279,36 @@ public sealed class TextExpanderViewModel : Observable
             ?? throw new InvalidOperationException("The Text Expander editor process could not be started.");
     }
 
-    private void UpdateOptions(Action<TextExpanderProperties> update, [System.Runtime.CompilerServices.CallerMemberName] string propertyName = null)
+    private void UpdateOptions(Action<TextExpanderProperties> update, [CallerMemberName] string propertyName = null)
     {
         HasSettingsSaveError = false;
-        HasSettingsSaveWarning = false;
+        bool hadReadError = HasSettingsReadError;
         try
         {
             _settings = _settingsUtils.UpdateOptions(update);
         }
-        catch (AtomicSettingsPublicationException ex) when (ex.Outcome == AtomicSettingsPublicationOutcome.NewSettingsVerified)
-        {
-            Logger.LogWarning(ex.Message);
-            RefreshEnabledState();
-            HasSettingsSaveWarning = true;
-            return;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
             Logger.LogError("Could not save Text Expander options.", ex);
             HasSettingsSaveError = true;
+            OnPropertyChanged(propertyName);
+            return;
+        }
+
+        if (hadReadError)
+        {
+            _isRefreshing = true;
+            try
+            {
+                HasSettingsReadError = false;
+                OnPropertyChanged(string.Empty);
+            }
+            finally
+            {
+                _isRefreshing = false;
+            }
+
+            return;
         }
 
         OnPropertyChanged(propertyName);

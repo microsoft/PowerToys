@@ -17,7 +17,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
     [TestClass]
     public sealed class TextExpanderBackupTests
     {
-        private const string SnippetsKey = "\\TextExpander\\PowerToysTextExpanderSnippets.json";
+        private const string SnippetsKey = "\\TextExpander\\snippets.json";
         private const string SettingsFile = "settings.json";
         private const string SavedSnippets = """
             {"snippets":[{"trigger":"!same","replacement":"first"},{"trigger":"!same","replacement":"second"}]}
@@ -29,10 +29,10 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
 
         private const string BackupConfiguration = """
             {
-                "IncludeFiles": ["*settings.json", "*TextExpander\\PowerToysTextExpanderSnippets.json"],
+                "IncludeFiles": ["*settings.json", "*TextExpander\\snippets.json"],
                 "IgnoreFiles": [],
                 "CustomRestoreSettings": {
-                    "\\TextExpander\\PowerToysTextExpanderSnippets.json": {"overwrite": true}
+                    "\\TextExpander\\snippets.json": {"overwrite": true}
                 }
             }
             """;
@@ -66,8 +66,40 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         }
 
         [TestMethod]
+        [DataRow("{\"version\":\"1\",\"snippets\":[]}")]
+        [DataRow("{\"version\":1.5,\"snippets\":[]}")]
+        [DataRow("{\"snippets\":[{\"trigger\":5}]}")]
+        [DataRow("{\"snippets\":[{\"trigger\":\"!a\",\"replacement\":5}]}")]
+        [DataRow("{\"snippets\":[\"!a\"]}")]
+        [DataRow("{\"version\":1,\"version\":2,\"snippets\":[]}")]
+        [DataRow("{\"version\":1,\"Version\":2,\"snippets\":[]}")]
+        [DataRow("{\"snippets\":[],\"Snippets\":[]}")]
+        [DataRow("{\"snippets\":[{\"trigger\":\"!a\",\"Trigger\":\"!b\",\"replacement\":\"x\"}]}")]
+        [DataRow("{\"snippets\":[{\"trigger\":\"!a\",\"replacement\":\"x\",\"Replacement\":\"y\"}]}")]
+        [DataRow("{\"extra\":1,\"extra\":2,\"snippets\":[]}")]
+        [DataRow("{\"snippets\":[{\"trigger\":\"!a\",\"replacement\":\"x\",\"meta\":{\"k\":1,\"k\":2}}]}")]
+        public void InvalidSnippetSchemaOrDuplicateKeysAreNotExported(string invalidLibrary)
+        {
+            WithFile(invalidLibrary, path =>
+                Assert.Throws<JsonException>(() => SettingsBackupAndRestoreUtils.GetExportVersion(new JsonObject(), SnippetsKey, path)));
+        }
+
+        [TestMethod]
+        public void ExportAcceptsOptionalNullFieldsAndDistinctCaseExtraKeys()
+        {
+            const string library = "{\"version\":null,\"snippets\":[null,{},{\"trigger\":null,\"replacement\":null},{\"trigger\":\"!a\",\"replacement\":\"b\",\"extra\":{\"a\":1,\"A\":2}}]}";
+            WithFile(library, path =>
+            {
+                string exported = SettingsBackupAndRestoreUtils.GetExportVersion(new JsonObject(), SnippetsKey, path);
+                using JsonDocument document = JsonDocument.Parse(exported);
+                Assert.AreEqual(4, document.RootElement.GetProperty("snippets").GetArrayLength());
+            });
+        }
+
+        [TestMethod]
         [DataRow("{")]
         [DataRow("{}")]
+        [DataRow("{\"version\":1,\"version\":2,\"snippets\":[]}")]
         public void BackupCarriesForwardLastGoodSnippetsWhenTheCurrentLibraryIsInvalid(string corruptLibrary)
         {
             using var folders = new BackupFolders();

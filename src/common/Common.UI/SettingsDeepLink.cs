@@ -43,6 +43,7 @@ namespace Common.UI
             NewPlus,
             CmdPal,
             ZoomIt,
+            TextExpander,
         }
 
         private static string SettingsWindowNameToString(SettingsWindow value)
@@ -109,6 +110,8 @@ namespace Common.UI
                     return "CmdPal";
                 case SettingsWindow.ZoomIt:
                     return "ZoomIt";
+                case SettingsWindow.TextExpander:
+                    return "TextExpander";
                 default:
                     {
                         return string.Empty;

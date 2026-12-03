@@ -9,7 +9,6 @@ using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
-using Microsoft.PowerToys.TextExpander.Storage;
 using Microsoft.UI.Xaml;
 
 namespace Microsoft.PowerToys.Settings.UI.Views;
