@@ -39,12 +39,19 @@ public sealed class SnippetStoreTests
         string path = Write(scratch, "snippets.json", "!ready=eventually");
 
         using var reloaded = new ManualResetEventSlim(false);
+        using var releaseRetry = new ManualResetEventSlim(false);
         int failures = 1;
         byte[] ReadBytes(string file)
         {
             if (Interlocked.Exchange(ref failures, 0) != 0)
             {
                 throw new IOException("Injected initial read failure.");
+            }
+
+            // The retry waits for the failed state to be checked: on a busy machine it could otherwise replace it first.
+            if (!releaseRetry.Wait(TimeSpan.FromSeconds(5)))
+            {
+                throw new IOException("The initial-load retry gate timed out.");
             }
 
             return File.ReadAllBytes(file);
@@ -63,6 +70,7 @@ public sealed class SnippetStoreTests
         Assert.IsFalse(result.HasCurrentState);
         Assert.IsFalse(store.HasLoadedState);
         Assert.AreEqual(0, store.Current.Map.Count);
+        releaseRetry.Set();
 
         Assert.IsTrue(reloaded.Wait(TimeSpan.FromSeconds(5)), "The desired initial library was not retried.");
         Assert.IsTrue(store.HasLoadedState);
@@ -77,13 +85,22 @@ public sealed class SnippetStoreTests
         string second = Write(scratch, "second.json", "!second=new");
 
         using var reloaded = new ManualResetEventSlim(false);
+        using var releaseRetry = new ManualResetEventSlim(false);
         int obstructed = 1;
         byte[] ReadBytes(string path)
         {
-            if (string.Equals(path, second, StringComparison.OrdinalIgnoreCase)
-                && Interlocked.Exchange(ref obstructed, 0) != 0)
+            if (string.Equals(path, second, StringComparison.OrdinalIgnoreCase))
             {
-                throw new IOException("Injected repoint failure.");
+                if (Interlocked.Exchange(ref obstructed, 0) != 0)
+                {
+                    throw new IOException("Injected repoint failure.");
+                }
+
+                // The retry waits for the failed repoint to be checked: on a busy machine it could otherwise replace it first.
+                if (!releaseRetry.Wait(TimeSpan.FromSeconds(5)))
+                {
+                    throw new IOException("The repoint retry gate timed out.");
+                }
             }
 
             return File.ReadAllBytes(path);
@@ -100,6 +117,7 @@ public sealed class SnippetStoreTests
         Assert.AreEqual(first, store.FilePath);
         Assert.IsTrue(store.Current.Map.ContainsKey("!first"));
         Assert.IsFalse(store.Current.Map.ContainsKey("!second"));
+        releaseRetry.Set();
 
         Assert.IsTrue(reloaded.Wait(TimeSpan.FromSeconds(5)), "The failed repoint target was not retained for retry.");
         Assert.AreEqual(second, store.FilePath);
