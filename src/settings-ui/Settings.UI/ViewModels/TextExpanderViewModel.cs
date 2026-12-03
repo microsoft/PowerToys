@@ -5,6 +5,7 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -41,13 +42,14 @@ public sealed class TextExpanderViewModel : Observable
         Func<string, int> sendConfig,
         bool isElevated,
         Action launchEditor = null,
-        Func<GpoRuleConfigured> getPolicy = null)
+        Func<GpoRuleConfigured> getPolicy = null,
+        int runnerProcessId = 0)
     {
         _settingsUtils = settingsUtils ?? throw new ArgumentNullException(nameof(settingsUtils));
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _sendConfig = sendConfig ?? throw new ArgumentNullException(nameof(sendConfig));
         _isElevated = isElevated;
-        _launchEditor = launchEditor ?? LaunchEditorProcess;
+        _launchEditor = launchEditor ?? (() => LaunchEditorProcess(runnerProcessId));
         _getPolicy = getPolicy ?? GPOWrapper.GetConfiguredTextExpanderEnabledValue;
         RefreshEnabledState();
     }
@@ -271,10 +273,16 @@ public sealed class TextExpanderViewModel : Observable
         }
     }
 
-    private static void LaunchEditorProcess()
+    // Given the PowerToys runner, the editor closes with it, as Settings and the other PowerToys windows do.
+    private static void LaunchEditorProcess(int runnerProcessId)
     {
         string path = Path.Combine(AppContext.BaseDirectory, "PowerToys.TextExpander.Editor.exe");
         var startInfo = new ProcessStartInfo(path) { UseShellExecute = true };
+        if (runnerProcessId > 0)
+        {
+            startInfo.Arguments = "--runner-pid:" + runnerProcessId.ToString(CultureInfo.InvariantCulture);
+        }
+
         using Process process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("The Text Expander editor process could not be started.");
     }

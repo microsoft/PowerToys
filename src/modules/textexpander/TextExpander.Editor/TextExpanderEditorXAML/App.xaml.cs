@@ -3,10 +3,13 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using ManagedCommon;
 using Microsoft.PowerToys.TextExpander.Editor.Helpers;
 using Microsoft.PowerToys.TextExpander.Editor.Views;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using WinUIEx;
@@ -15,6 +18,10 @@ namespace Microsoft.PowerToys.TextExpander.Editor;
 
 public partial class App : Application
 {
+    private const uint WmClose = 0x0010;
+
+    private readonly HashSet<int> _runners = new();
+    private DispatcherQueue _dispatcher;
     private WindowEx _window;
 
     public App()
@@ -79,7 +86,37 @@ public partial class App : Application
             EditorWindow = null;
             _window = null;
         };
+        _dispatcher = _window.DispatcherQueue;
         ActivateEditor();
+        FollowRunner(Program.RunnerProcessId(Environment.CommandLine));
+    }
+
+    /// <summary>
+    /// Closes the editor when the PowerToys runner that opened it exits, as Settings and the other PowerToys windows close.
+    /// It closes as the title bar's close button does, so a snippet with changes not saved yet asks first.
+    /// </summary>
+    internal void FollowRunner(int? runnerProcessId)
+    {
+        if (runnerProcessId is not int runner)
+        {
+            return;
+        }
+
+        lock (_runners)
+        {
+            if (!_runners.Add(runner))
+            {
+                return;
+            }
+        }
+
+        RunnerHelper.WaitForPowerToysRunner(runner, () => _dispatcher?.TryEnqueue(() =>
+        {
+            if (_window is not null)
+            {
+                _ = PostMessageW(_window.GetWindowHandle(), WmClose, 0, 0);
+            }
+        }));
     }
 
     internal void ActivateEditor()
@@ -107,4 +144,8 @@ public partial class App : Application
             _window.BringToFront();
         });
     }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessageW(nint window, uint message, nint wParam, nint lParam);
 }

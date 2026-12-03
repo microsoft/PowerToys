@@ -26,7 +26,8 @@ public sealed partial class TextExpanderPage : NavigablePage, IRefreshablePage
             settingsUtils,
             SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default),
             ShellPage.SendDefaultIPCMessage,
-            App.IsElevated);
+            App.IsElevated,
+            runnerProcessId: App.PowerToysPID);
         InitializeComponent();
         Loaded += OnLoaded;
     }

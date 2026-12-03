@@ -375,7 +375,10 @@ The file looks like `{"version": 1, "snippets": [{"trigger": "!mysig", "replacem
 
 **Manage snippets** starts `PowerToys.TextExpander.Editor.exe`, even with the engine off. It manages
 snippets and moves or switches the file. The `AppInstance` key `PowerToys_TextExpander_Editor` keeps
-one instance. A disabled policy blocks it, and as administrator it edits nothing.
+one instance. A disabled policy blocks it, and as administrator it edits nothing. Settings passes
+`--runner-pid:<runner pid>`, and the editor closes when that runner exits, as Settings does. It closes
+as its close button does, so a snippet with changes not saved yet asks first. An editor opened again
+from a newer PowerToys closes with that one too.
 
 Rules a change must keep:
 

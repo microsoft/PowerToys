@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,11 +11,15 @@ using ManagedCommon;
 using Microsoft.UI.Dispatching;
 using Microsoft.Windows.AppLifecycle;
 using PowerToys.GPOWrapper;
+using Windows.ApplicationModel.Activation;
 
 namespace Microsoft.PowerToys.TextExpander.Editor;
 
 public static partial class Program
 {
+    /// <summary>Names the PowerToys runner that opened the editor, which closes with it: <c>--runner-pid:&lt;id&gt;</c>.</summary>
+    internal const string RunnerPidSwitch = "--runner-pid:";
+
     [LibraryImport("ole32.dll")]
     private static partial int CoWaitForMultipleObjects(uint flags, uint timeout, int count, nint[] handles, out uint index);
 
@@ -38,7 +43,12 @@ public static partial class Program
         }
 
         App app = null;
-        instance.Activated += (_, _) => app?.ActivateEditor();
+        instance.Activated += (_, e) =>
+        {
+            // Opened again, maybe by a PowerToys started since.
+            app?.FollowRunner(RunnerProcessId(LaunchArguments(e)));
+            app?.ActivateEditor();
+        };
         Microsoft.UI.Xaml.Application.Start(_ =>
         {
             SynchronizationContext.SetSynchronizationContext(
@@ -46,6 +56,28 @@ public static partial class Program
             app = new App();
         });
     }
+
+    /// <summary>Gets the runner <paramref name="commandLine"/> names with <see cref="RunnerPidSwitch"/>, or null when it names none.</summary>
+    internal static int? RunnerProcessId(string commandLine)
+    {
+        int start = commandLine?.IndexOf(RunnerPidSwitch, StringComparison.OrdinalIgnoreCase) ?? -1;
+        if (start < 0)
+        {
+            return null;
+        }
+
+        start += RunnerPidSwitch.Length;
+        int end = start;
+        while (end < commandLine.Length && char.IsAsciiDigit(commandLine[end]))
+        {
+            end++;
+        }
+
+        return int.TryParse(commandLine.AsSpan(start, end - start), NumberStyles.None, CultureInfo.InvariantCulture, out int pid) && pid > 0 ? pid : null;
+    }
+
+    private static string LaunchArguments(AppActivationArguments activation)
+        => activation?.Kind == ExtendedActivationKind.Launch && activation.Data is ILaunchActivatedEventArgs launch ? launch.Arguments : null;
 
     private static void RedirectActivation(AppInstance instance, AppActivationArguments activation)
     {
