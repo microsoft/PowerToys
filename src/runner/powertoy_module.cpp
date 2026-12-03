@@ -5,7 +5,6 @@
 #include <common/logger/logger.h>
 #include <common/utils/package.h>
 #include <common/utils/winapi_error.h>
-#include <modules/PowerScripts/PowerScriptsModuleInterface/legacy_enabled.h>
 
 namespace
 {
@@ -14,14 +13,17 @@ namespace
 
 bool ModuleRegistration::enabled_by_default() const
 {
+    if (defaultEnabledOverride)
+    {
+        return defaultEnabledOverride();
+    }
+
     switch (defaultEnabled)
     {
     case DefaultEnabled::Yes:
         return true;
     case DefaultEnabled::BeforeWindows11:
         return !package::IsWin11OrGreater();
-    case DefaultEnabled::PowerScriptsLegacy:
-        return powerscripts::legacy_enabled_by_default();
     default:
         return false;
     }

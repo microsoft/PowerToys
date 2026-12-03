@@ -198,6 +198,10 @@ namespace RunnerUnitTests
 
         TEST_METHOD (MissingPreferencesUseNativeDefaults)
         {
+            const ModuleRegistration migrated{ L"Migrated", L"unused.dll", DefaultEnabled::No, nullptr, [] { return true; } };
+            Assert::IsTrue(migrated.is_enabled(json::JsonObject{}));
+            Assert::IsFalse(migrated.is_enabled(json::JsonObject::Parse(L"{\"enabled\":{\"Migrated\":false}}")));
+
             const ModuleRegistration enabled{ L"Module", L"unused.dll", DefaultEnabled::Yes };
             const ModuleRegistration disabled{ L"Module", L"unused.dll", DefaultEnabled::No };
             for (const auto* settings : { L"{}", L"{\"enabled\":{}}", L"{\"enabled\":{\"Other\":true}}" })
