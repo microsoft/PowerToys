@@ -377,7 +377,8 @@ namespace Microsoft.PowerToys.Settings.UI
                     settingsWindow?.CloseHiddenWindow();
                 };
 
-                WindowHelper.CloakUntilContentRendered(scoobeWindow);
+                // Cloaking is turned off for now.
+                // WindowHelper.CloakUntilContentRendered(scoobeWindow);
                 scoobeWindow.Activate();
             }
             else
@@ -400,7 +401,8 @@ namespace Microsoft.PowerToys.Settings.UI
                     settingsWindow?.CloseHiddenWindow();
                 };
 
-                WindowHelper.CloakUntilContentRendered(oobeWindow);
+                // Cloaking is turned off for now.
+                // WindowHelper.CloakUntilContentRendered(oobeWindow);
                 oobeWindow.Activate();
             }
             else
@@ -421,7 +423,8 @@ namespace Microsoft.PowerToys.Settings.UI
                     settingsWindow?.CloseHiddenWindow();
                 };
 
-                WindowHelper.CloakUntilContentRendered(shortcutConflictWindow);
+                // Cloaking is turned off for now.
+                // WindowHelper.CloakUntilContentRendered(shortcutConflictWindow);
                 shortcutConflictWindow.Activate();
             }
             else
@@ -442,7 +445,8 @@ namespace Microsoft.PowerToys.Settings.UI
                     settingsWindow?.CloseHiddenWindow();
                 };
 
-                WindowHelper.CloakUntilContentRendered(powerAccentReferenceGuideWindow);
+                // Cloaking is turned off for now.
+                // WindowHelper.CloakUntilContentRendered(powerAccentReferenceGuideWindow);
                 powerAccentReferenceGuideWindow.Activate();
             }
             else

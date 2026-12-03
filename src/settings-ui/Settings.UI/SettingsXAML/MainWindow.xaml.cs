@@ -157,8 +157,7 @@ namespace Microsoft.PowerToys.Settings.UI
 
         /// <summary>
         /// Shows and activates the window. The first time, it waits for the content to load in the hidden window,
-        /// then shows it with its saved size, position and show state (normal or maximized), cloaked until the
-        /// content is on screen.
+        /// then shows it with its saved size, position and show state (normal or maximized).
         /// </summary>
         public void ShowWithSavedPlacement(bool bringToForeground = false)
         {
@@ -206,11 +205,11 @@ namespace Microsoft.PowerToys.Settings.UI
         {
             CancelPendingShow();
 
-            if (_placementPending)
-            {
-                WindowHelper.CloakUntilContentRendered(this);
-            }
-
+            // Cloaking is turned off for now.
+            // if (_placementPending)
+            // {
+            //     WindowHelper.CloakUntilContentRendered(this);
+            // }
             RestorePlacement();
             Activate();
 
