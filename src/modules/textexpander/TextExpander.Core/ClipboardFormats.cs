@@ -2,8 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-#nullable enable
-
 namespace Microsoft.PowerToys.TextExpander;
 
 /// <summary>What can be done about one clipboard format when borrowing the clipboard.</summary>
@@ -49,6 +47,9 @@ internal static class ClipboardFormats
     public const uint CF_GDIOBJFIRST = 0x0300;
     public const uint CF_GDIOBJLAST = 0x03FF;
 
+    private const string DataObjectFormat = "DataObject";
+    private const string OlePrivateDataFormat = "Ole Private Data";
+
     public static ClipboardFormatHandling Classify(uint format) => format switch
     {
         // Windows synthesizes CF_BITMAP from CF_DIB; the caller checks that a DIB is present.
@@ -70,11 +71,21 @@ internal static class ClipboardFormats
     /// <summary>
     /// Works out which of <paramref name="formats"/> a snapshot must copy to put the clipboard back exactly.
     /// Returns null, a refusal, when something can't be reproduced; an empty result means the clipboard was
-    /// empty and restoring should clear it.
+    /// empty and restoring should clear it. When <paramref name="formatOf"/> is given, OLE bookkeeping formats
+    /// (<c>DataObject</c> and <c>Ole Private Data</c>) are skipped rather than copied; if skipping them leaves
+    /// a non-empty clipboard with nothing to copy, returns null.
     /// </summary>
-    public static IReadOnlyList<uint>? PlanCapture(IReadOnlyList<uint> formats)
+    public static IReadOnlyList<uint>? PlanCapture(IReadOnlyList<uint> formats, Func<string, uint>? formatOf = null)
     {
         ArgumentNullException.ThrowIfNull(formats);
+
+        if (formats.Count == 0)
+        {
+            return Array.Empty<uint>();
+        }
+
+        uint dataObject = formatOf?.Invoke(DataObjectFormat) ?? 0;
+        uint olePrivateData = formatOf?.Invoke(OlePrivateDataFormat) ?? 0;
 
         bool hasDib = false;
         foreach (uint format in formats)
@@ -89,6 +100,11 @@ internal static class ClipboardFormats
         var capture = new List<uint>(formats.Count);
         foreach (uint format in formats)
         {
+            if ((dataObject != 0 && format == dataObject) || (olePrivateData != 0 && format == olePrivateData))
+            {
+                continue;
+            }
+
             switch (Classify(format))
             {
                 case ClipboardFormatHandling.Copy:
@@ -108,7 +124,7 @@ internal static class ClipboardFormats
             }
         }
 
-        return capture;
+        return capture.Count == 0 ? null : capture;
     }
 
     /// <summary>

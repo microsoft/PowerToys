@@ -1550,6 +1550,7 @@ ptc
 PTCHAR
 ptcontrols
 ptd
+ptin
 PTOKEN
 ptstr
 ptsym
@@ -2139,6 +2140,7 @@ visiblecolorformats
 visio
 visualeffects
 vkey
+vks
 vmovl
 VMs
 vnd

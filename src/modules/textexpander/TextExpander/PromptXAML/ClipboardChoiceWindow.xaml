@@ -57,6 +57,7 @@
                 MaxHeight="320"
                 IsItemClickEnabled="True"
                 ItemClick="Options_ItemClick"
+                SelectionChanged="Options_SelectionChanged"
                 SelectionMode="Single">
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="local:ClipboardChoiceOption">

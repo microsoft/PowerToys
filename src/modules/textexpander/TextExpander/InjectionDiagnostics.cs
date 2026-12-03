@@ -60,6 +60,7 @@ internal static class InjectionDiagnostics
 
     private static int _lastOutcome = -1;
     private static int _lastOpen = -1;
+    private static int _lastPasteAttemptOutcome = -1;
 
     public static int Pasted => Volatile.Read(ref _pasted);
 
@@ -118,6 +119,7 @@ internal static class InjectionDiagnostics
         switch (outcome)
         {
             case PasteOutcome.Pasted:
+                Volatile.Write(ref _lastPasteAttemptOutcome, (int)outcome);
                 Interlocked.Increment(ref _pasted);
                 break;
 
@@ -130,10 +132,12 @@ internal static class InjectionDiagnostics
                 break;
 
             case PasteOutcome.RefusedBeforeErase:
+                Volatile.Write(ref _lastPasteAttemptOutcome, (int)outcome);
                 Interlocked.Increment(ref _refusedBeforeErase);
                 break;
 
             case PasteOutcome.FailedAfterErase:
+                Volatile.Write(ref _lastPasteAttemptOutcome, (int)outcome);
                 Interlocked.Increment(ref _failedAfterErase);
                 Interlocked.Increment(ref _abandoned);
                 break;
@@ -182,14 +186,31 @@ internal static class InjectionDiagnostics
     /// <summary>Reads the overall verdict, which is the one line most people need.</summary>
     public static InjectionHealth Assess(InjectionBackend backend)
     {
-        if (Pasted > 0)
+        if (backend == InjectionBackend.Typing)
+        {
+            return InjectionHealth.TypingByChoice;
+        }
+
+        int lastPaste = Volatile.Read(ref _lastPasteAttemptOutcome);
+        if (lastPaste == (int)PasteOutcome.Pasted)
         {
             return InjectionHealth.Pasting;
         }
 
-        if (backend == InjectionBackend.Typing)
+        // Recent paste failure or refusal reports degradation even when earlier pastes succeeded.
+        if (lastPaste is (int)PasteOutcome.RefusedBeforeErase or (int)PasteOutcome.FailedAfterErase)
         {
-            return InjectionHealth.TypingByChoice;
+            if (LastOpen == ClipboardOpen.Unowned && (OpensOwned == 0 || lastPaste == (int)PasteOutcome.RefusedBeforeErase))
+            {
+                return InjectionHealth.ClipboardOwnershipDeclined;
+            }
+
+            if (OpensUnowned > 0 && OpensOwned == 0)
+            {
+                return InjectionHealth.ClipboardOwnershipDeclined;
+            }
+
+            return InjectionHealth.PasteUnavailable;
         }
 
         if (Typed == 0
@@ -203,19 +224,7 @@ internal static class InjectionDiagnostics
 
         // Every expansion so far was short enough to type, so nothing has exercised the paste
         // path yet. Not a fault - just not evidence of anything either.
-        if (Volatile.Read(ref _refusedBeforeErase) == 0 && Volatile.Read(ref _failedAfterErase) == 0)
-        {
-            return InjectionHealth.Untested;
-        }
-
-        // The specific silent failure this whole class exists to catch: the clipboard opens, but
-        // never with an owner, so the write path refuses every time.
-        if (OpensUnowned > 0 && OpensOwned == 0)
-        {
-            return InjectionHealth.ClipboardOwnershipDeclined;
-        }
-
-        return InjectionHealth.PasteUnavailable;
+        return InjectionHealth.Untested;
     }
 
     /// <summary>Describes <see cref="Assess"/>'s verdict for the report, in the user's language.</summary>
@@ -286,8 +295,6 @@ internal static class InjectionDiagnostics
         report.Append("abandoned=").Append(Abandoned).Append('\n');
         report.Append("typed_too_short=").Append(Volatile.Read(ref _notAttempted)).Append('\n');
         report.Append("typed_refused=").Append(Volatile.Read(ref _refusedBeforeErase)).Append('\n');
-        report.Append("typed_failed_mid_paste=").Append(Volatile.Read(ref _failedAfterErase))
-              .Append('\n');
         report.Append("failed_after_erase=").Append(Volatile.Read(ref _failedAfterErase))
               .Append('\n');
         report.Append("opens_owned=").Append(OpensOwned).Append('\n');
@@ -319,5 +326,6 @@ internal static class InjectionDiagnostics
         Volatile.Write(ref _sendInputFailures, 0);
         Volatile.Write(ref _lastOutcome, -1);
         Volatile.Write(ref _lastOpen, -1);
+        Volatile.Write(ref _lastPasteAttemptOutcome, -1);
     }
 }

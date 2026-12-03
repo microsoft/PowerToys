@@ -2,8 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-#nullable enable
-
 using System.Text;
 
 namespace Microsoft.PowerToys.TextExpander;
@@ -62,19 +60,67 @@ public readonly record struct ClipboardVariable(bool PickCopy = false, Clipboard
     /// </summary>
     public static bool TryParse(string? token, out ClipboardVariable variable)
     {
-        variable = default;
-        if (string.IsNullOrEmpty(token) || !token.StartsWith("{{" + Name, StringComparison.Ordinal))
+        if (string.IsNullOrEmpty(token))
         {
+            variable = default;
             return false;
         }
 
-        IReadOnlyList<SnippetToken> tokens = SnippetTemplate.Parse(token);
-        if (tokens.Count != 1 || tokens[0].Kind != SnippetTokenKind.Clipboard)
+        return TryParse(token.AsSpan(), out variable);
+    }
+
+    /// <summary>
+    /// Reads <paramref name="token"/> as one whole clipboard variable, such as <c>{{clipboard:pick:link}}</c>, without
+    /// allocating. Anything else, including a variable with text around it or one with a mistake that leaves it as typed,
+    /// isn't one.
+    /// </summary>
+    public static bool TryParse(ReadOnlySpan<char> token, out ClipboardVariable variable)
+    {
+        const string prefix = "{{" + Name;
+        if (token.Length < prefix.Length + 2
+            || !token.StartsWith(prefix, StringComparison.Ordinal)
+            || !token.EndsWith("}}", StringComparison.Ordinal))
         {
+            variable = default;
             return false;
         }
 
-        variable = tokens[0].Clipboard;
+        ReadOnlySpan<char> rest = token[prefix.Length..^2];
+        if (rest.IsEmpty)
+        {
+            variable = default;
+            return true;
+        }
+
+        const string pickSuffix = ":" + PickName;
+        bool pickCopy = false;
+        if (rest.StartsWith(pickSuffix, StringComparison.Ordinal)
+            && (rest.Length == pickSuffix.Length || rest[pickSuffix.Length] == ':'))
+        {
+            pickCopy = true;
+            rest = rest[pickSuffix.Length..];
+            if (rest.IsEmpty)
+            {
+                variable = new ClipboardVariable(PickCopy: true, ClipboardPart.All);
+                return true;
+            }
+        }
+
+        ClipboardPart? part = rest switch
+        {
+            ":email" => ClipboardPart.Email,
+            ":link" => ClipboardPart.Link,
+            ":phone" => ClipboardPart.Phone,
+            ":number" => ClipboardPart.Number,
+            _ => null,
+        };
+        if (part is null)
+        {
+            variable = default;
+            return false;
+        }
+
+        variable = new ClipboardVariable(pickCopy, part.Value);
         return true;
     }
 
@@ -104,24 +150,5 @@ public readonly record struct ClipboardVariable(bool PickCopy = false, Clipboard
     /// comes from, then the part, each after a colon. The pattern already checked how it's written.
     /// </summary>
     internal static ClipboardVariable FromToken(ReadOnlySpan<char> token)
-    {
-        ReadOnlySpan<char> rest = token["{{clipboard".Length..^2];
-        bool pickCopy = rest.StartsWith(":" + PickName, StringComparison.Ordinal)
-            && (rest.Length == PickName.Length + 1 || rest[PickName.Length + 1] == ':');
-        if (pickCopy)
-        {
-            rest = rest[(PickName.Length + 1)..];
-        }
-
-        ClipboardPart part = rest switch
-        {
-            ":email" => ClipboardPart.Email,
-            ":link" => ClipboardPart.Link,
-            ":phone" => ClipboardPart.Phone,
-            ":number" => ClipboardPart.Number,
-            _ => ClipboardPart.All,
-        };
-
-        return new ClipboardVariable(pickCopy, part);
-    }
+        => TryParse(token, out ClipboardVariable variable) ? variable : default;
 }

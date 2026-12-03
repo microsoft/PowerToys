@@ -47,6 +47,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\InputEngine\PowerToys.InputEngine.csproj" />
     <ProjectReference Include="..\TextExpander.Core\TextExpander.Core.csproj" />
     <ProjectReference Include="..\..\..\common\GPOWrapper\GPOWrapper.vcxproj" />
   </ItemGroup>

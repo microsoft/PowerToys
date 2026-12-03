@@ -61,13 +61,13 @@ public sealed class MatchingAndBoundaryTests
         Assert.IsTrue(WordBoundaryRules.IsWordCharacter('a'));
         Assert.IsTrue(WordBoundaryRules.IsWordCharacter('7'));
         Assert.IsTrue(WordBoundaryRules.IsWordCharacter('_'));
-        Assert.IsTrue(WordBoundary.IsTerminator(' '));
-        Assert.IsTrue(WordBoundary.IsTerminator('.'));
-        Assert.IsFalse(WordBoundary.IsTerminator('a'));
-        Assert.IsFalse(WordBoundary.IsTerminator('\0'));
-        Assert.IsTrue(WordBoundary.StartsAtWordBoundary("hello ".AsSpan(), "btw"));
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary("hello".AsSpan(), "btw"));
-        Assert.IsTrue(WordBoundary.StartsAtWordBoundary("hello".AsSpan(), "#sig"));
+        Assert.IsTrue(WordBoundaryRules.IsTerminator(' '));
+        Assert.IsTrue(WordBoundaryRules.IsTerminator('.'));
+        Assert.IsFalse(WordBoundaryRules.IsTerminator('a'));
+        Assert.IsFalse(WordBoundaryRules.IsTerminator('\0'));
+        Assert.IsTrue(WordBoundaryRules.StartsAtWordBoundary("hello ".AsSpan(), "btw"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary("hello".AsSpan(), "btw"));
+        Assert.IsTrue(WordBoundaryRules.StartsAtWordBoundary("hello".AsSpan(), "#sig"));
     }
 
     [TestMethod]
@@ -111,7 +111,7 @@ public sealed class MatchingAndBoundaryTests
     {
         // '_' is part of a word, yet it also released triggers: typing addr_line expanded addr as soon as
         // the underscore was typed, although my_addr was left alone.
-        Assert.IsFalse(WordBoundary.IsTerminator('_'));
+        Assert.IsFalse(WordBoundaryRules.IsTerminator('_'));
 
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string path = Path.Combine(scratch.Path, "snippets.json");
@@ -156,32 +156,32 @@ public sealed class MatchingAndBoundaryTests
         Assert.IsFalse(WordBoundaryRules.IsWordCharacter('\u2764'));
 
         // Whether a character ends a word is unchanged: a combining mark or half a pair never did.
-        Assert.IsFalse(WordBoundary.IsTerminator('\u0301'));
-        Assert.IsFalse(WordBoundary.IsTerminator(Adlam[1]));
+        Assert.IsFalse(WordBoundaryRules.IsTerminator('\u0301'));
+        Assert.IsFalse(WordBoundaryRules.IsTerminator(Adlam[1]));
         for (int value = 0; value <= char.MaxValue; value++)
         {
             char ch = (char)value;
             bool before = !(char.IsLetterOrDigit(ch) || ch == '_') && (char.IsWhiteSpace(ch) || char.IsPunctuation(ch) || char.IsSymbol(ch));
-            if (WordBoundary.IsTerminator(ch) != before)
+            if (WordBoundaryRules.IsTerminator(ch) != before)
             {
                 Assert.Fail(Hex(ch.ToString()));
             }
         }
 
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary("e\u0301", "btw"));
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary(Adlam, "btw"));
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary("\u00E9", "btw"));
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary("a", Adlam + "x"));
-        Assert.IsTrue(WordBoundary.StartsAtWordBoundary("(", "btw"));
-        Assert.IsTrue(WordBoundary.StartsAtWordBoundary("\U0001F600", "btw"));
-        Assert.IsTrue(WordBoundary.StartsAtWordBoundary("\u2764\uFE0F", "btw"), "A variation selector goes with its emoji.");
-        Assert.IsTrue(WordBoundary.StartsAtWordBoundary(" ", Adlam + "x"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary("e\u0301", "btw"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary(Adlam, "btw"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary("\u00E9", "btw"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary("a", Adlam + "x"));
+        Assert.IsTrue(WordBoundaryRules.StartsAtWordBoundary("(", "btw"));
+        Assert.IsTrue(WordBoundaryRules.StartsAtWordBoundary("\U0001F600", "btw"));
+        Assert.IsTrue(WordBoundaryRules.StartsAtWordBoundary("\u2764\uFE0F", "btw"), "A variation selector goes with its emoji.");
+        Assert.IsTrue(WordBoundaryRules.StartsAtWordBoundary(" ", Adlam + "x"));
 
         // Half a pair, or marks with nothing before them, are taken for a word, so nothing expands.
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary(Adlam.AsSpan(1), "btw"));
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary(Adlam.AsSpan(0, 1), "btw"));
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary("\u0301", "btw"));
-        Assert.IsTrue(WordBoundary.StartsAtWordBoundary(ReadOnlySpan<char>.Empty, "btw"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary(Adlam.AsSpan(1), "btw"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary(Adlam.AsSpan(0, 1), "btw"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary("\u0301", "btw"));
+        Assert.IsTrue(WordBoundaryRules.StartsAtWordBoundary(ReadOnlySpan<char>.Empty, "btw"));
     }
 
     [TestMethod]
@@ -375,7 +375,7 @@ public sealed class MatchingAndBoundaryTests
     {
         char ch = typed[^1];
         int usable = wordMode ? typed.Length - 1 : typed.Length;
-        if (wordMode && (!WordBoundary.IsTerminator(ch) || usable <= 0))
+        if (wordMode && (!WordBoundaryRules.IsTerminator(ch) || usable <= 0))
         {
             return null;
         }

@@ -2,8 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-#nullable enable
-
 using System.Collections.ObjectModel;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -45,18 +43,26 @@ namespace Microsoft.PowerToys.TextExpander
         /// <summary>One snippet.</summary>
         public sealed class Entry
         {
+            internal Entry(int id, string trigger, string replacement, Dictionary<string, JsonElement>? extra = null)
+            {
+                Id = id;
+                Trigger = trigger;
+                Replacement = replacement;
+                Extra = extra;
+            }
+
             /// <summary>
             /// Gets the stable handle for this entry, unique within its <see cref="SnippetFile"/>. Entries aren't addressed
             /// by trigger because the engine's map is last-one-wins and a file may hold duplicate triggers.
             /// </summary>
-            public int Id { get; internal init; }
+            public int Id { get; }
 
-            public required string Trigger { get; set; }
+            public string Trigger { get; internal set; }
 
-            public required string Replacement { get; set; }
+            public string Replacement { get; internal set; }
 
             /// <summary>Gets the snippet's properties that this version doesn't know, written back as they were.</summary>
-            internal Dictionary<string, JsonElement>? Extra { get; init; }
+            internal Dictionary<string, JsonElement>? Extra { get; }
         }
 
         /// <summary>
@@ -143,7 +149,7 @@ namespace Microsoft.PowerToys.TextExpander
             var clone = new SnippetFile { Version = Version, _extra = _extra, _nextId = _nextId };
             foreach (Entry entry in _entries)
             {
-                clone._entries.Add(new Entry { Id = entry.Id, Trigger = entry.Trigger, Replacement = entry.Replacement, Extra = entry.Extra });
+                clone._entries.Add(new Entry(entry.Id, entry.Trigger, entry.Replacement, entry.Extra));
             }
 
             return clone;
@@ -224,13 +230,13 @@ namespace Microsoft.PowerToys.TextExpander
                 return false;
             }
 
-            if (!string.Equals(trigger, trigger.Trim(), StringComparison.Ordinal))
+            if (char.IsWhiteSpace(trigger[0]) || char.IsWhiteSpace(trigger[^1]))
             {
                 problem = SnippetProblem.TriggerHasOuterSpace;
                 return false;
             }
 
-            if (trigger.Any(char.IsControl))
+            if (ControlCharacters.HasAny(trigger))
             {
                 problem = SnippetProblem.TriggerHasControlCharacter;
                 return false;
@@ -246,7 +252,7 @@ namespace Microsoft.PowerToys.TextExpander
 
         private Entry Add(string trigger, string replacement, Dictionary<string, JsonElement>? extra = null)
         {
-            var entry = new Entry { Id = _nextId++, Trigger = trigger, Replacement = replacement, Extra = extra };
+            var entry = new Entry(_nextId++, trigger, replacement, extra);
             _entries.Add(entry);
             return entry;
         }

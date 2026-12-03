@@ -94,6 +94,27 @@ public sealed class DeadKeyTests
         });
     }
 
+    [TestMethod]
+    public void UncomposedKeyAfterDeadKeyClearsBufferInsteadOfCorruptingIt()
+    {
+        // When ToUnicodeEx with TOUNICODE_NO_STATE_CHANGE returns only the base uncomposed letter 'e',
+        // we cannot confirm what the app composed (likely 'ê'). Clearing the buffer prevents "!et" + ^ + "e"
+        // from falsely matching "!ete", while a fresh trigger typed afterwards still expands normally.
+        WordMode(["!ete=Accent case"], readsAccent: false, (hook, layout) =>
+        {
+            layout.Type(hook, "!et");
+            Assert.IsFalse(layout.Press(hook, DeadCircumflex));
+            Assert.IsFalse(layout.Press(hook, 'E'), "Uncomposed base letter clears buffer instead of appending 'e'.");
+            Assert.IsFalse(layout.Press(hook, Space));
+            Assert.AreEqual(0, hook.Pending.Count);
+
+            layout.Type(hook, "!ete");
+            Assert.IsTrue(layout.Press(hook, Space));
+            Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion expansion));
+            Assert.AreEqual("!ete", expansion.Trigger);
+        });
+    }
+
     private static void WordMode(string[] snippets, bool readsAccent, Action<KeyboardHook, DeadKeyLayout> test)
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();

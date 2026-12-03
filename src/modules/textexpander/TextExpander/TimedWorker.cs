@@ -14,19 +14,16 @@ internal sealed class TimedWorker
     private readonly object _gate = new();
     private readonly string _name;
     private readonly ApartmentState _apartment;
-    private readonly Action? _started;
     private Thread? _thread;
     private Action? _next;
     private int _busy;
 
     /// <param name="name">The thread's name.</param>
     /// <param name="apartment">The thread's COM apartment.</param>
-    /// <param name="started">Runs first on the thread, such as to join COM's apartment.</param>
-    public TimedWorker(string name, ApartmentState apartment, Action? started = null)
+    public TimedWorker(string name, ApartmentState apartment)
     {
         _name = name;
         _apartment = apartment;
-        _started = started;
     }
 
     /// <summary>
@@ -52,7 +49,7 @@ internal sealed class TimedWorker
                 Monitor.Pulse(_gate);
             }
         }
-        catch (Exception ex) when (ex is ThreadStartException or OutOfMemoryException)
+        catch (Exception)
         {
             Volatile.Write(ref _busy, 0);
             return false;
@@ -106,7 +103,6 @@ internal sealed class TimedWorker
 
     private void Loop()
     {
-        _started?.Invoke();
         while (true)
         {
             Action work;

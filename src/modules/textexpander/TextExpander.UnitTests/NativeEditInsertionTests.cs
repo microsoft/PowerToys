@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using Microsoft.PowerToys.InputEngine;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.PowerToys.TextExpander.UnitTests;
@@ -9,6 +10,8 @@ namespace Microsoft.PowerToys.TextExpander.UnitTests;
 [TestClass]
 public sealed class NativeEditInsertionTests
 {
+    private static readonly (int Start, int End)[] ExpectedCollapseSelections = [(7, 9), (9, 9)];
+
     [TestMethod]
     public void FullDispatchDoesNotMakeClippedInsertionUndoable()
     {
@@ -146,13 +149,13 @@ public sealed class NativeEditInsertionTests
         using var target = new EditTarget("Prefix !x");
         var sleeps = new List<int>();
 
-        bool pasted = target.Paste("!x", "expanded snippet", sleeps.Add);
+        bool pasted = target.Paste("!x", "expanded snippet", sleeps.Add, slowTarget: true);
 
         Assert.IsTrue(pasted);
         Assert.AreEqual("Prefix expanded snippet", target.Read().Text);
         Assert.IsFalse(
-            sleeps.Contains(Injector.PrePasteDelayMs),
-            $"Synchronous EM_REPLACESEL should not sleep PrePasteDelayMs ({Injector.PrePasteDelayMs} ms).");
+            sleeps.Contains(TargetTimingProfile.Windows11Notepad.PrePasteDelayMs),
+            $"Synchronous EM_REPLACESEL should not sleep PrePasteDelayMs ({TargetTimingProfile.Windows11Notepad.PrePasteDelayMs} ms).");
     }
 
     [TestMethod]
@@ -168,6 +171,156 @@ public sealed class NativeEditInsertionTests
         Assert.IsFalse(changed.Replace(string.Empty, "!x", undo: recorded, onUndoRefused: () => refused = true));
         Assert.IsTrue(refused, "Verification mismatch before editing must notify the caller to forward Ctrl+Z.");
         Assert.AreEqual("CHANGE text", changed.Read().Text);
+    }
+
+    [TestMethod]
+    public void SelectNativeRangeRetriesTransientPrefixMismatchBeforeRefusing()
+    {
+        // Synchronous WM_GETTEXT/EM_GETSEL can run before the last prefix character finishes draining into the control.
+        string text = "Prefix !";
+        int selStart = text.Length;
+        int selEnd = text.Length;
+        int readCalls = 0;
+        var sleeps = new List<int>();
+        var editor = new NativeEdit(
+            read: () =>
+            {
+                if (++readCalls == 2 && text == "Prefix !")
+                {
+                    text = "Prefix !x";
+                    selStart = text.Length;
+                    selEnd = text.Length;
+                }
+
+                return new NativeEdit.Snapshot(text, selStart, selEnd);
+            },
+            select: (start, end) =>
+            {
+                selStart = start;
+                selEnd = end;
+                return true;
+            },
+            eraseSelection: () =>
+            {
+                text = text.Remove(selStart, selEnd - selStart);
+                selEnd = selStart;
+                return true;
+            },
+            singleLineOnly: false);
+
+        using var box = new FakeTextBox(string.Empty);
+        box.AfterKey = key =>
+        {
+            if (key.VkCode == Native.VK_PACKET && (key.Flags & Native.LLKHF_UP) == 0)
+            {
+                text = text.Insert(selStart, ((char)key.ScanCode).ToString());
+                selStart++;
+                selEnd = selStart;
+            }
+        };
+
+        InjectionBackend original = Injector.Backend;
+        try
+        {
+            Injector.Backend = InjectionBackend.Typing;
+            Assert.IsTrue(Injector.ReplaceCore(
+                2,
+                "expanded",
+                IntPtr.Zero,
+                0,
+                static _ => true,
+                box.Guard,
+                box.Hook.InputGeneration,
+                () => new IntPtr(1),
+                dispatch: box.Dispatch,
+                getAsyncKeyState: static _ => 0,
+                sleep: sleeps.Add,
+                isWindowsTerminal: static _ => false,
+                isConsole: static _ => false,
+                nativeEdit: new NativeEdit.Operation(editor, "!x", string.Empty, Undo: null, RecordUndo: null)));
+
+            Assert.AreEqual("Prefix expanded", text);
+            Assert.IsTrue(sleeps.Contains(15), "SelectNativeRange retries with a 15 ms pause before refusing.");
+        }
+        finally
+        {
+            Injector.Backend = original;
+        }
+    }
+
+    [TestMethod]
+    public void SelectNativeRangeCollapsesSelectionWhenVerificationAfterSelectFails()
+    {
+        // If text changes between Select and the post-select readback, EM_SETSEL must collapse back to the caret
+        // and the swallowed key must NOT be typed over the uncertain selection.
+        var selections = new List<(int Start, int End)>();
+        int reads = 0;
+        var editor = new NativeEdit(
+            read: () => ++reads == 1
+                ? new NativeEdit.Snapshot("Prefix !x", 9, 9)
+                : new NativeEdit.Snapshot("Prefix !y", 7, 9),
+            select: (start, end) =>
+            {
+                selections.Add((start, end));
+                return true;
+            },
+            eraseSelection: static () => throw new AssertFailedException("Erase must not run when selection verification fails."),
+            singleLineOnly: false);
+
+        using var box = new FakeTextBox("Prefix !x");
+        InjectionBackend original = Injector.Backend;
+        try
+        {
+            Injector.Backend = InjectionBackend.Typing;
+            Assert.IsFalse(Injector.ReplaceCore(
+                2,
+                "expanded",
+                IntPtr.Zero,
+                0,
+                static _ => true,
+                box.Guard,
+                box.Hook.InputGeneration,
+                () => new IntPtr(1),
+                dispatch: box.Dispatch,
+                getAsyncKeyState: static _ => 0,
+                sleep: static _ => { },
+                isWindowsTerminal: static _ => false,
+                isConsole: static _ => false,
+                swallowed: " ",
+                nativeEdit: new NativeEdit.Operation(editor, "!x", string.Empty, Undo: null, RecordUndo: null)));
+
+            CollectionAssert.AreEqual(ExpectedCollapseSelections, selections, "Failed post-select verification collapses selection back to the caret.");
+            Assert.AreEqual("Prefix !x|", box.ToString(), "Swallowed space must not be typed after a failed selection verification.");
+        }
+        finally
+        {
+            Injector.Backend = original;
+        }
+    }
+
+    [TestMethod]
+    public void ClassicEditMultilineStyleControlsSingleLineOnlyFlag()
+    {
+        const int esMultiline = 0x0004;
+        using var singleLine = new EditTarget("Prefix !x");
+        Assert.IsTrue(singleLine.Editor.SingleLineOnly, "A single-line classic Edit lacks ES_MULTILINE.");
+
+        using var multiline = new EditTarget("Prefix !x", extraStyle: esMultiline);
+        Assert.IsFalse(multiline.Editor.SingleLineOnly, "A multiline classic Edit with ES_MULTILINE supports multiline ranges.");
+    }
+
+    [TestMethod]
+    public void VerifiedCursorSnippetUndoRestoresOriginalTriggerFromMiddleOfExpansion()
+    {
+        using var target = new EditTarget("PREFIX !abc");
+        NativeEdit.Undo? recorded = null;
+
+        Assert.IsTrue(target.Replace("!abc", "AbXYZ ", caretSuffix: "XYZ ", recordUndo: undo => recorded = undo));
+        Assert.AreEqual(new NativeEdit.Snapshot("PREFIX AbXYZ ", 9, 9), target.Read(), "Caret sits at $|$ inside the expansion.");
+        Assert.IsNotNull(recorded);
+
+        Assert.IsTrue(target.Replace(string.Empty, "!abc ", undo: recorded));
+        Assert.AreEqual("PREFIX !abc ", target.Read().Text);
     }
 
     /// <summary>A hidden native Edit with test-only input delivery. No global input or clipboard operations.</summary>
@@ -235,7 +388,7 @@ public sealed class NativeEditInsertionTests
             }
         }
 
-        public bool Paste(string typedPrefix, string text, Action<int> sleep)
+        public bool Paste(string typedPrefix, string text, Action<int> sleep, bool slowTarget = false)
         {
             InjectionBackend backend = Injector.Backend;
             string clipboard = string.Empty;
@@ -286,7 +439,8 @@ public sealed class NativeEditInsertionTests
                     isOpenByTarget: () => tookPaste,
                     isWindowsTerminal: static _ => false,
                     isConsole: static _ => false,
-                    nativeEdit: new(_edit, typedPrefix, string.Empty, Undo: null, RecordUndo: null));
+                    nativeEdit: new(_edit, typedPrefix, string.Empty, Undo: null, RecordUndo: null),
+                    isSlowTarget: _ => slowTarget);
             }
             finally
             {

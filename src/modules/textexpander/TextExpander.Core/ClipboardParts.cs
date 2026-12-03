@@ -2,8 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-#nullable enable
-
 using System.Buffers;
 using System.Globalization;
 using System.Text;
@@ -46,7 +44,7 @@ public static class ClipboardParts
     // digits, isn't one. A time also takes the character after it, which isn't a digit or a colon, as there's no
     // look-ahead without backtracking.
     private static readonly Regex DateTimePattern = new(
-        @"\b(?:(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}|\d{4}-\d{1,2}-\d{1,2}(?:[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+\-]\d{2}:?\d{2})?)?|\d{4}/\d{1,2}/\d{1,2}|\d{4}\.\d{1,2}\.\d{1,2}|\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})|\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2})|\d{1,2}-\d{1,2}-(?:\d{4}|\d{2}))\b|\d{1,2}:\d{2}(?::\d{2})?(?:[^\d:]|$))",
+        @"\b(?:(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}|\d{4}-\d{1,2}-\d{1,2}(?:[Tt ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+\-]\d{2}:?\d{2})?)?|\d{4}/\d{1,2}/\d{1,2}|\d{4}\.\d{1,2}\.\d{1,2}|\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})|\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2})|\d{1,2}-\d{1,2}-(?:\d{4}|\d{2}))\b|\d{1,2}:\d{2}(?::\d{2})?(?:[^\d:]|$))",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     /// <summary>
@@ -89,7 +87,7 @@ public static class ClipboardParts
         }
         else
         {
-            List<(int Start, int End)> notNumbers = [.. FindLinks(text), .. FindEmails(text), .. Matches(DateTimePattern, text)];
+            List<(int Start, int End)> notNumbers = [.. FindLinks(text), .. FindEmails(text), .. FindDateTimes(text)];
             List<(int Start, int End)> phones = FindPhones(text, culture, new Mask(notNumbers));
             spans = part == ClipboardPart.Phone ? phones : FindNumbers(text, culture, new Mask([.. notNumbers, .. phones]));
         }
@@ -123,6 +121,112 @@ public static class ClipboardParts
 
         return spans;
     }
+
+    private static List<(int Start, int End)> FindDateTimes(string text)
+    {
+        var spans = new List<(int Start, int End)>();
+        foreach (ValueMatch match in DateTimePattern.EnumerateMatches(text))
+        {
+            int start = match.Index;
+            int end = start + match.Length;
+            if (IsValidDateTimeMatch(text, start, end))
+            {
+                spans.Add((start, end));
+            }
+        }
+
+        return spans;
+    }
+
+    private static bool IsValidDateTimeMatch(string text, int start, int end)
+    {
+        ReadOnlySpan<char> match = text.AsSpan(start, end - start);
+        int sep1 = 0;
+        while (sep1 < match.Length && char.IsDigit(match[sep1]))
+        {
+            sep1++;
+        }
+
+        if (sep1 >= match.Length)
+        {
+            return false;
+        }
+
+        if (match[sep1] == ':')
+        {
+            return true;
+        }
+
+        int sep2 = sep1 + 1;
+        while (sep2 < match.Length && char.IsDigit(match[sep2]))
+        {
+            sep2++;
+        }
+
+        if (sep2 >= match.Length)
+        {
+            return false;
+        }
+
+        int end3 = sep2 + 1;
+        while (end3 < match.Length && char.IsDigit(match[end3]))
+        {
+            end3++;
+        }
+
+        // IPv4 address (four dot-separated octets already range-checked by DateTimePattern).
+        if (match[sep1] == '.' && end3 < match.Length && match[end3] == '.')
+        {
+            return !HasAdjacentPhoneContinuation(text, start, end);
+        }
+
+        // Bare dates (without an ISO time component) must not mask part of an adjacent phone number.
+        bool hasTime = end3 < match.Length;
+        if (!hasTime && HasAdjacentPhoneContinuation(text, start, end))
+        {
+            return false;
+        }
+
+        return TryParseDigits(match[..sep1], out int first)
+            && TryParseDigits(match[(sep1 + 1)..sep2], out int second)
+            && TryParseDigits(match[(sep2 + 1)..end3], out int third)
+            && IsValidDateValues(sep1, first, second, third);
+    }
+
+    private static bool HasAdjacentPhoneContinuation(string text, int start, int end)
+        => (start > 0 && text[start - 1] == '+')
+            || (start >= 2 && IsDateSeparator(text[start - 1]) && char.IsDigit(text[start - 2]))
+            || (end + 1 < text.Length && IsDateSeparator(text[end]) && char.IsDigit(text[end + 1]));
+
+    private static bool IsDateSeparator(char character) => character is '/' or '.' or '-';
+
+    private static bool TryParseDigits(ReadOnlySpan<char> digits, out int value)
+    {
+        value = 0;
+        if (digits.IsEmpty)
+        {
+            return false;
+        }
+
+        foreach (char character in digits)
+        {
+            int digit = character is >= '0' and <= '9' ? character - '0' : CharUnicodeInfo.GetDecimalDigitValue(character);
+            if (digit < 0)
+            {
+                return false;
+            }
+
+            value = (value * 10) + digit;
+        }
+
+        return true;
+    }
+
+    private static bool IsValidDateValues(int firstLength, int first, int second, int third)
+        => firstLength == 4
+            ? second is >= 1 and <= 12 && third is >= 1 and <= 31
+            : (first is >= 1 and <= 12 && second is >= 1 and <= 31)
+                || (first is >= 1 and <= 31 && second is >= 1 and <= 12);
 
     private static List<(int Start, int End)> FindLinks(string text)
     {
@@ -283,7 +387,7 @@ public static class ClipboardParts
             }
         }
 
-        if (!hasMarker || ((text[opening] is '_' or '~') && opening > 0 && WordBoundaryRules.IsWordCharacter(text[opening - 1])))
+        if (!hasMarker || ((text[opening] is '_' or '~') && opening > 0 && WordBoundaryRules.EndsInWord(text.AsSpan(0, opening))))
         {
             return end;
         }
@@ -452,10 +556,9 @@ public static class ClipboardParts
 
             // A match must not start inside an unsupported name or stop inside a domain label, including an unsupported
             // ending after a dot. Check its original start, before removing sentence dots and paired quotes.
-            bool startsInsideName = matchStart > 0 && IsEmailNameCharacter(text[matchStart - 1])
+            bool startsInsideName = matchStart > 0 && EndsInEmailName(text.AsSpan(0, matchStart))
                 && !HasPairedEmailWrapper(text, matchStart, quoteEnd);
-            bool continuesDomain = end < text.Length && (IsEmailDomainCharacter(text[end])
-                || (text[end] == '.' && end + 1 < text.Length && IsEmailDomainCharacter(text[end + 1])));
+            bool continuesDomain = end < text.Length && StartsEmailDomainContinuation(text.AsSpan(end));
             if (text[start] != '@' && !startsInsideName && !continuesDomain)
             {
                 spans.Add((start, end));
@@ -480,18 +583,29 @@ public static class ClipboardParts
         }
 
         int count = start - opening;
-        return (opening == 0 || !IsEmailNameCharacter(text[opening - 1]))
+        return (opening == 0 || !EndsInEmailName(text.AsSpan(0, opening)))
             && end <= text.Length - count
             && text.AsSpan(end, count).SequenceEqual(text.AsSpan(opening, count));
     }
 
-    // Both sides use the shared Unicode continuation rule, including marks and surrogate halves. An equals sign
-    // still separates an assignment such as list=you@example.com; these punctuation checks add no new email syntax.
-    private static bool IsEmailNameCharacter(char character)
-        => WordBoundaryRules.IsWordCharacter(character) || ".!#$%&'*+-/?^`{|}~".Contains(character, StringComparison.Ordinal);
+    // Both sides use the shared Unicode word-boundary rules on whole characters (Runes), so emoji and variation
+    // selectors separate an email address while combining marks and supplementary-plane letters still continue one.
+    // An equals sign still separates an assignment such as list=you@example.com; these punctuation checks add no new email syntax.
+    private static bool EndsInEmailName(ReadOnlySpan<char> before)
+        => !before.IsEmpty
+            && (WordBoundaryRules.EndsInWord(before)
+                || ".!#$%&'*+-/?^`{|}~".Contains(before[^1], StringComparison.Ordinal));
 
-    private static bool IsEmailDomainCharacter(char character)
-        => WordBoundaryRules.IsWordCharacter(character) || character == '-';
+    private static bool StartsEmailDomainContinuation(ReadOnlySpan<char> after)
+        => !after.IsEmpty
+            && (after[0] == '.'
+                ? after.Length > 1 && StartsEmailDomainCharacter(after[1..])
+                : StartsEmailDomainCharacter(after));
+
+    private static bool StartsEmailDomainCharacter(ReadOnlySpan<char> text)
+        => Rune.DecodeFromUtf16(text, out Rune first, out _) != OperationStatus.Done
+            || WordBoundaryRules.IsWordCharacter(first)
+            || first.Value == '-';
 
     /// <summary>
     /// Finds phone numbers: 7 to 15 digits written in groups with spaces, dashes, dots, slashes or brackets between them,
@@ -604,11 +718,13 @@ public static class ClipboardParts
                 separators.RemoveAt(separators.Count - 1);
             }
 
+            bool isDotDecimal = groups.Count == 2 && separators.Count == 1 && separators[0] == '.';
+            bool isDotGroupedNumber = separators.Count > 0 && separators[0] == '.' && IsGroupedNumber(text, groups, separators, format);
             bool isPhone = digits >= MinPhoneDigits && digits <= MaxPhoneDigits
                 && (plus || brackets || separators.Count > 0)
                 && CanEndPhoneBefore(text, end)
-                && (plus || brackets || (!IsDate(groups, separators) && !IsGroupedNumber(groups, separators, format)
-                    && !(groups.Count == 2 && separators[0] is '.' or ',')));
+                && (brackets || (!isDotDecimal && !isDotGroupedNumber))
+                && (plus || brackets || (!IsDate(text, groups, separators) && !IsGroupedNumber(text, groups, separators, format)));
             if (isPhone)
             {
                 spans.Add((index, end));
@@ -679,33 +795,42 @@ public static class ClipboardParts
         => character is ' ' or '\u00A0' or '\u202F' or '-' or '\u2010' or '\u2011' or '.' or '/';
 
     /// <summary>Gets a value indicating whether three groups with one separator are a date, such as 2026-11-02 or 02.11.2026.</summary>
-    private static bool IsDate(List<(int Start, int End)> groups, List<char> separators)
+    private static bool IsDate(string text, List<(int Start, int End)> groups, List<char> separators)
     {
-        if (groups.Count != 3 || separators.Count != 2 || separators[0] != separators[1] || separators[0] is not ('/' or '.' or '-'))
+        if (groups.Count != 3 || separators.Count != 2 || separators[0] != separators[1] || !IsDateSeparator(separators[0]))
         {
             return false;
         }
 
-        int first = groups[0].End - groups[0].Start;
-        int second = groups[1].End - groups[1].Start;
-        int third = groups[2].End - groups[2].Start;
-        return second <= 2 && ((first == 4 && third <= 2) || (first <= 2 && third is 2 or 4));
+        int firstLength = groups[0].End - groups[0].Start;
+        int secondLength = groups[1].End - groups[1].Start;
+        int thirdLength = groups[2].End - groups[2].Start;
+        if (secondLength > 2 || !((firstLength == 4 && thirdLength <= 2) || (firstLength <= 2 && thirdLength is 2 or 4)))
+        {
+            return false;
+        }
+
+        return TryParseDigits(text.AsSpan(groups[0].Start, firstLength), out int first)
+            && TryParseDigits(text.AsSpan(groups[1].Start, secondLength), out int second)
+            && TryParseDigits(text.AsSpan(groups[2].Start, thirdLength), out int third)
+            && IsValidDateValues(firstLength, first, second, third);
     }
 
     /// <summary>
-    /// Gets a value indicating whether the groups are a number written in groups, such as 1,234,567, 1.234.567 or, where
-    /// the region groups with spaces, 1 234 567: one separator throughout, and groups of the region's sizes or of three.
+    /// Gets a value indicating whether the groups are a number written in groups, such as 1.234.567 or, where
+    /// the region groups with spaces, 1 234 567: one separator throughout, no leading zero, and groups of the
+    /// region's sizes or of three.
     /// </summary>
-    private static bool IsGroupedNumber(List<(int Start, int End)> groups, List<char> separators, NumberFormat format)
+    private static bool IsGroupedNumber(string text, List<(int Start, int End)> groups, List<char> separators, NumberFormat format)
     {
-        if (separators.Count == 0 || separators.Exists(separator => separator != separators[0]))
+        if (separators.Count == 0 || text[groups[0].Start] == '0' || separators.Exists(separator => separator != separators[0]))
         {
             return false;
         }
 
         char separator = separators[0];
         bool regionGroups = format.IsGroupSeparator(separator);
-        if (!regionGroups && separator is not ('.' or ',' or '\''))
+        if (!regionGroups && separator != '.')
         {
             return false;
         }
@@ -736,9 +861,15 @@ public static class ClipboardParts
 
             char character = text[index];
             bool sign = character is '-' or '\u2212' && index + 1 < text.Length && char.IsDigit(text[index + 1]) && !mask.Covers(index + 1);
-            if (!(sign || char.IsDigit(character)) || (index > 0 && !CanStartNumberAfter(text, index, format)))
+            if (!(sign || char.IsDigit(character)))
             {
                 index++;
+                continue;
+            }
+
+            if (index > 0 && !CanStartNumberAfter(text, index, mask))
+            {
+                index = sign ? index + 1 : SkipDotVersion(text, index, mask);
                 continue;
             }
 
@@ -789,12 +920,46 @@ public static class ClipboardParts
         return spans;
     }
 
-    /// <summary>A number starts after anything but a letter or digit, and not after a separator that follows a digit.</summary>
-    private static bool CanStartNumberAfter(string text, int index, NumberFormat format)
+    /// <summary>
+    /// A number starts after anything that isn't a word character, except when continuing an unmasked
+    /// dot-separated identifier or version such as <c>v1.2.3</c>.
+    /// </summary>
+    private static bool CanStartNumberAfter(string text, int index, Mask mask)
+        => !WordBoundaryRules.EndsInWord(text.AsSpan(0, index))
+            && !IsDotVersionContinuation(text, index, mask);
+
+    private static bool IsDotVersionContinuation(string text, int index, Mask mask)
     {
-        char previous = text[index - 1];
-        return !WordBoundaryRules.EndsInWord(text.AsSpan(0, index))
-            && !(format.IsSeparator(previous) && index >= 2 && char.IsDigit(text[index - 2]));
+        if (index < 2 || text[index - 1] != '.' || !char.IsDigit(text[index - 2]) || mask.Covers(index - 2))
+        {
+            return false;
+        }
+
+        int cursor = index;
+        while (cursor >= 2 && text[cursor - 1] == '.' && char.IsDigit(text[cursor - 2]) && !mask.Covers(cursor - 2))
+        {
+            cursor -= 2;
+            while (cursor > 0 && char.IsDigit(text[cursor - 1]) && !mask.Covers(cursor - 1))
+            {
+                cursor--;
+            }
+        }
+
+        return cursor > 0 && WordBoundaryRules.EndsInWord(text.AsSpan(0, cursor));
+    }
+
+    private static int SkipDotVersion(string text, int index, Mask mask)
+    {
+        while (index < text.Length && char.IsDigit(text[index]) && !mask.Covers(index))
+        {
+            index++;
+            if (index + 1 < text.Length && text[index] == '.' && !mask.Covers(index) && char.IsDigit(text[index + 1]) && !mask.Covers(index + 1))
+            {
+                index++;
+            }
+        }
+
+        return index;
     }
 
     /// <summary>

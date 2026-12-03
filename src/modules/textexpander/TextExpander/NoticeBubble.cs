@@ -27,6 +27,9 @@ internal static class NoticeBubble
     // UI Automation's Window pattern closed the notice whose generation is in wParam.
     private const uint CloseMessage = Native.WM_APP + 3;
 
+    // Requests clean teardown of the notice window and its thread.
+    private const uint ShutdownMessage = Native.WM_APP + 4;
+
     private static readonly IntPtr AnimationTimer = new(3);
 
     private static readonly object StartLock = new();
@@ -114,6 +117,49 @@ internal static class NoticeBubble
         return Volatile.Read(ref _shown) != 0 && window != IntPtr.Zero && Native.WindowFromPoint(point) == window;
     }
 
+    /// <summary>Returns whether <paramref name="window"/> is the currently visible notice bubble window.</summary>
+    internal static bool IsNoticeWindow(IntPtr window)
+    {
+        IntPtr current = Volatile.Read(ref _window);
+        return window != IntPtr.Zero && Volatile.Read(ref _shown) != 0 && window == current;
+    }
+
+    /// <summary>
+    /// Destroys the notice window, disconnects and disposes its UIA provider and GDI painter, and waits up to
+    /// <paramref name="timeout"/> for the notice thread to exit cleanly.
+    /// </summary>
+    public static void Shutdown(TimeSpan timeout)
+    {
+        Thread? thread;
+        lock (StartLock)
+        {
+            thread = _thread;
+            _thread = null;
+        }
+
+        if (thread is null)
+        {
+            return;
+        }
+
+        _ = Requests.Set(null);
+        if (!Post(ShutdownMessage, 0))
+        {
+            int waitMs = Math.Min(50, (int)Math.Max(0, timeout.TotalMilliseconds));
+            if (waitMs > 0)
+            {
+                _ = SpinWait.SpinUntil(() => Volatile.Read(ref _window) != IntPtr.Zero || !thread.IsAlive, waitMs);
+            }
+
+            _ = Post(ShutdownMessage, 0);
+        }
+
+        if (timeout > TimeSpan.Zero)
+        {
+            _ = thread.Join(timeout);
+        }
+    }
+
     /// <summary>
     /// Whether the notice may show at the caret in <paramref name="target"/> while <paramref name="foreground"/> is in front:
     /// not over another app the user went to while the caret was found. With no window in front, Windows is between two.
@@ -156,6 +202,9 @@ internal static class NoticeBubble
     {
         try
         {
+            _synced = 0;
+            Volatile.Write(ref _inputReported, 0);
+
             // Drawn in physical pixels for the monitor the caret is on.
             _ = Native.SetThreadDpiAwarenessContext(Native.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             IntPtr window = CreateWindow();
@@ -191,6 +240,23 @@ internal static class NoticeBubble
         {
             // Without its notices, the engine goes on expanding.
             Trace.TraceWarning($"Text Expander's notice thread stopped: {ex.Message}");
+        }
+        finally
+        {
+            IntPtr window = Interlocked.Exchange(ref _window, IntPtr.Zero);
+            Volatile.Write(ref _shown, 0);
+            if (window != IntPtr.Zero)
+            {
+                Hide(window);
+                _ = Native.DestroyWindow(window);
+            }
+
+            _frame?.Dispose();
+            _frame = null;
+            _automation?.Dispose();
+            _automation = null;
+            _painter?.Dispose();
+            _painter = null;
         }
     }
 
@@ -253,6 +319,17 @@ internal static class NoticeBubble
                         Hide(hwnd);
                     }
 
+                    return IntPtr.Zero;
+
+                case ShutdownMessage:
+                    Hide(hwnd);
+                    _ = Interlocked.Exchange(ref _window, IntPtr.Zero);
+                    _ = Native.DestroyWindow(hwnd);
+                    return IntPtr.Zero;
+
+                case Native.WM_DESTROY:
+                    _ = Interlocked.Exchange(ref _window, IntPtr.Zero);
+                    Native.PostQuitMessage(0);
                     return IntPtr.Zero;
 
                 case Native.WM_TIMER:
@@ -356,6 +433,7 @@ internal static class NoticeBubble
         if (!IsForTheAppInFront(notice.Target, Native.GetForegroundWindow(), static window => Native.GetAncestor(window, Native.GA_ROOT)))
         {
             _synced = generation;
+            Hide(hwnd);
             return;
         }
 
@@ -364,12 +442,13 @@ internal static class NoticeBubble
         var info = new Native.MONITORINFO { CbSize = (uint)Marshal.SizeOf<Native.MONITORINFO>() };
         if (!Native.GetMonitorInfoW(monitor, ref info))
         {
+            Hide(hwnd);
             return;
         }
 
         uint dpi = Native.GetDpiForMonitor(monitor, Native.MDT_EFFECTIVE_DPI, out uint dpiX, out _) == 0 && dpiX > 0 ? dpiX : 96;
         _painter ??= new NoticePainter();
-        NoticePainter.Frame frame = _painter.Paint(notice.Heading, notice.Message, caret, info.RcWork, dpi, TextScale(), NoticeTheme.Current(), PowerToysLanguage.IsRightToLeft());
+        NoticePainter.Frame frame = _painter.Paint(notice.Heading, notice.Message, caret, info.RcWork, dpi, SystemTextScale.Current(), NoticeTheme.Current(), PowerToysLanguage.IsRightToLeft());
         if (Requests.Overtaken(generation))
         {
             frame.Dispose();
@@ -574,9 +653,6 @@ internal static class NoticeBubble
     // Accessibility > Visual effects > Animation effects.
     private static bool AnimationsEnabled()
         => !Native.SystemParametersInfoW(Native.SPI_GETCLIENTAREAANIMATION, 0, out uint enabled, 0) || enabled != 0;
-
-    // Accessibility > Text size, which Windows' own flyouts, and the prompt window, follow.
-    private static double TextScale() => SystemTextScale.Current();
 
     // Accessibility > Visual effects > Dismiss notifications after this amount of time.
     private static uint MessageDurationSeconds()

@@ -96,11 +96,12 @@ public static class FuzzTests
         {
             _ = Variables.NeedsPrompt(snippet);
             _ = Variables.MayAsk(snippet);
+            _ = Variables.PicksFromHistory(snippet);
             _ = Variables.UsesSensitiveRuntimeInput(snippet);
 
             // Answer each prompt with its label, paste the snippet itself, keep it in clipboard history too, and pick the last
             // choice, so codes also arrive where they must stay literal.
-            _ = Variables.Expand(snippet, label => label, () => snippet, PickLast, () => new ClipboardHistory(ClipboardHistoryState.Read, [snippet]));
+            _ = Variables.ExpandWithPromptRequests(snippet, request => request.Label, () => snippet, PickLast, () => new ClipboardHistory(ClipboardHistoryState.Read, [snippet]));
         }
     }
 
@@ -159,7 +160,20 @@ public static class FuzzTests
         }
 
         Check(index.MatchLongestSuffix(typed) == longest, "The trigger matcher disagreed with a linear scan.");
-        _ = TriggerIndex.Build(triggers, caseSensitive: false).MatchLongestSuffix(typed);
+
+        TriggerIndex insensitive = TriggerIndex.Build(triggers, caseSensitive: false);
+        foreach (string trigger in triggers)
+        {
+            string? insensitiveSelf = insensitive.MatchLongestSuffix(trigger);
+            Check(
+                trigger.Length == 0 ? insensitiveSelf is null : string.Equals(insensitiveSelf, trigger, StringComparison.OrdinalIgnoreCase),
+                "Typing a trigger did not match case-insensitively.");
+        }
+
+        string? insensitiveMatch = insensitive.MatchLongestSuffix(typed);
+        Check(
+            insensitiveMatch is null || typed.EndsWith(insensitiveMatch, StringComparison.OrdinalIgnoreCase),
+            "A case-insensitive trigger match was not a suffix of the typed text.");
     }
 
     private static void CheckSameSnippets(SnippetFile expected, SnippetFile actual, string message)

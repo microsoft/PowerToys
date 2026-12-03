@@ -2,8 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-#nullable enable
-
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -25,9 +23,9 @@ internal static class SnippetTemplate
     {
         var variables = new List<(int Start, int End)>();
         bool cursorPlaced = false;
-        foreach (Match match in VariablePattern.Matches(text))
+        foreach (ValueMatch match in VariablePattern.EnumerateMatches(text))
         {
-            if (match.Value == Variables.CursorMarker)
+            if (text.AsSpan(match.Index, match.Length).SequenceEqual(Variables.CursorMarker))
             {
                 if (cursorPlaced)
                 {
@@ -79,17 +77,22 @@ internal static class SnippetTemplate
 
     private static void AddLiteral(ReadOnlySpan<char> text, List<SnippetToken> tokens, ref bool cursorPlaced)
     {
-        var literal = new StringBuilder();
-        while (!text.IsEmpty)
+        if (text.IsEmpty)
         {
-            // Plain text goes in whole, up to the next character that can start a token.
-            int next = text.IndexOfAny("\n\t$");
-            if (next < 0)
-            {
-                literal.Append(text);
-                break;
-            }
+            return;
+        }
 
+        // Plain text goes in whole when it has no characters that can start a token.
+        int next = text.IndexOfAny('\n', '\t', '$');
+        if (next < 0)
+        {
+            tokens.Add(new(SnippetTokenKind.Text, text.ToString()));
+            return;
+        }
+
+        var literal = new StringBuilder();
+        while (true)
+        {
             literal.Append(text[..next]);
             text = text[next..];
             SnippetTokenKind? kind = null;
@@ -117,6 +120,17 @@ internal static class SnippetTemplate
             }
 
             text = text[length..];
+            if (text.IsEmpty)
+            {
+                break;
+            }
+
+            next = text.IndexOfAny('\n', '\t', '$');
+            if (next < 0)
+            {
+                literal.Append(text);
+                break;
+            }
         }
 
         FlushLiteral(literal, tokens);

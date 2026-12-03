@@ -220,6 +220,12 @@ public sealed class CaretLocatorTests
         Assert.IsTrue(worker.TryRun(() => 7, 1_000, out int next) && next == 7, "And doesn't stop the worker.");
     }
 
+    [TestMethod]
+    public void CaretAutomationUsesBoundedFourHundredMillisecondDeadline()
+    {
+        Assert.AreEqual(400, CaretAutomation.TimeoutMs);
+    }
+
     private static CaretLocator.Sources Fakes(List<string> asked, Native.RECT? system, CaretLocator.Focus? automation, Native.RECT? window, Native.POINT? pointer = null, Func<bool>? inFront = null)
         => new(
             _ =>

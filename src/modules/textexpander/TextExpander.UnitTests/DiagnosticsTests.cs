@@ -59,8 +59,49 @@ public sealed class DiagnosticsTests
         Assert.AreEqual(0, InjectionDiagnostics.Typed);
         Assert.AreEqual(1, InjectionDiagnostics.Abandoned);
         Assert.AreEqual(InjectionHealth.PasteUnavailable, InjectionDiagnostics.Assess(InjectionBackend.Auto));
-        StringAssert.Contains(InjectionDiagnostics.BuildMachineReport(InjectionBackend.Auto, 5), "failed_after_erase=1\n");
+        string failedReport = InjectionDiagnostics.BuildMachineReport(InjectionBackend.Auto, 5);
+        StringAssert.Contains(failedReport, "failed_after_erase=1\n");
+        Assert.IsFalse(failedReport.Contains("typed_failed_mid_paste=", StringComparison.Ordinal), "Obsolete duplicate key must not appear in machine report.");
         InjectionDiagnostics.Reset();
+    }
+
+    [TestMethod]
+    public void AssessReflectsTypingByChoiceTargetLostAndRecentPasteDegradation()
+    {
+        InjectionDiagnostics.Reset();
+        try
+        {
+            // TargetLost increments Abandoned without inflating TypingAbandoned.
+            InjectionDiagnostics.RecordOutcome(PasteOutcome.TargetLost);
+            Assert.AreEqual(1, InjectionDiagnostics.Abandoned);
+            Assert.AreEqual(0, InjectionDiagnostics.TypingAbandoned);
+            Assert.AreEqual(PasteOutcome.TargetLost, InjectionDiagnostics.LastOutcome);
+
+            // Typing backend always assesses as TypingByChoice even when historical pastes succeeded.
+            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Owned);
+            InjectionDiagnostics.RecordOutcome(PasteOutcome.Pasted);
+            Assert.AreEqual(InjectionHealth.Pasting, InjectionDiagnostics.Assess(InjectionBackend.Auto));
+            Assert.AreEqual(InjectionHealth.TypingByChoice, InjectionDiagnostics.Assess(InjectionBackend.Typing));
+
+            // Recent paste degradation overrides historical Pasted > 0.
+            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Unowned);
+            InjectionDiagnostics.RecordOutcome(PasteOutcome.RefusedBeforeErase);
+            Assert.AreEqual(InjectionHealth.ClipboardOwnershipDeclined, InjectionDiagnostics.Assess(InjectionBackend.Auto));
+
+            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Owned);
+            InjectionDiagnostics.RecordOutcome(PasteOutcome.FailedAfterErase);
+            Assert.AreEqual(InjectionHealth.PasteUnavailable, InjectionDiagnostics.Assess(InjectionBackend.Auto));
+
+            // A subsequent successful paste restores healthy Pasting status.
+            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Owned);
+            InjectionDiagnostics.RecordOutcome(PasteOutcome.Pasted);
+            Assert.AreEqual(InjectionHealth.Pasting, InjectionDiagnostics.Assess(InjectionBackend.Auto));
+            Assert.AreEqual(InjectionHealth.TypingByChoice, InjectionDiagnostics.Assess(InjectionBackend.Typing));
+        }
+        finally
+        {
+            InjectionDiagnostics.Reset();
+        }
     }
 
     [TestMethod]

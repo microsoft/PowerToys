@@ -24,7 +24,7 @@ namespace Microsoft.PowerToys.TextExpander
         /// <paramref name="trigger"/> it starts, or -1. The triggers in <paramref name="added"/>, if any, count as
         /// <paramref name="triggers"/> too. Allocates nothing unless it finds one.
         /// </summary>
-        public static (string Trigger, char Next)? FindBlocker(string trigger, TextExpanderTriggerSet triggers, bool wordMode, out int start, TriggerIndex added = null)
+        public static (string Trigger, char Next)? FindBlocker(string trigger, TextExpanderTriggerSet triggers, bool wordMode, out int start, TriggerIndex? added = null)
         {
             for (int typed = 1; typed < trigger.Length; typed++)
             {
@@ -34,7 +34,7 @@ namespace Microsoft.PowerToys.TextExpander
                     continue;
                 }
 
-                string fired = triggers.Index.MatchLongestSuffix(trigger.AsSpan(0, typed), wordMode);
+                string? fired = triggers.Index.MatchLongestSuffix(trigger.AsSpan(0, typed), wordMode);
                 if (added?.MatchLongestSuffix(trigger.AsSpan(0, typed), wordMode) is { } longer && longer.Length > (fired?.Length ?? 0))
                 {
                     fired = longer;

@@ -292,4 +292,16 @@ public sealed class VariableTests
         StringAssert.StartsWith(expanded, "Dear Sam, on ");
         Assert.IsTrue(allocated < 10_000_000, $"{allocated} bytes for {text.Length} characters");
     }
+
+    [TestMethod]
+    public void PicksFromHistoryDetectsOnlyRealClipboardHistoryTokens()
+    {
+        Assert.IsTrue(Variables.PicksFromHistory("{{clipboard:pick}}"));
+        Assert.IsTrue(Variables.PicksFromHistory("Hi {{prompt:Name}}, {{clipboard:pick:email}}"));
+        Assert.IsFalse(Variables.PicksFromHistory("{{clipboard}}"));
+        Assert.IsFalse(Variables.PicksFromHistory("{{clipboard:email}}"));
+        Assert.IsFalse(Variables.PicksFromHistory("{{date:'{{clipboard:pick}}'}}"));
+        Assert.IsFalse(Variables.PicksFromHistory(null));
+        Assert.IsFalse(Variables.PicksFromHistory(string.Empty));
+    }
 }

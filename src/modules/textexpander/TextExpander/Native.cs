@@ -18,14 +18,15 @@ internal static class Native
     public const int HC_ACTION = 0;
 
     public const int WM_KEYDOWN = 0x0100;
+    public const int WM_KEYUP = 0x0101;
     public const int WM_SYSKEYDOWN = 0x0104;
+    public const int WM_SYSKEYUP = 0x0105;
 
     // Low-level mouse button-downs: a click moves the caret without a foreground change, so the typed-character
     // buffer must be cleared. A wheel can also change text/selection in an editable ComboBox.
     public const int WM_LBUTTONDOWN = 0x0201;
     public const int WM_RBUTTONDOWN = 0x0204;
     public const int WM_MBUTTONDOWN = 0x0207;
-    public const int WM_NCLBUTTONDOWN = 0x00A1;
     public const int WM_XBUTTONDOWN = 0x020B;
     public const int WM_MOUSEWHEEL = 0x020A;
 
@@ -88,7 +89,6 @@ internal static class Native
     public const int VK_TAB = 0x09;
     public const int VK_ESCAPE = 0x1B;
     public const int VK_LEFT = 0x25;
-    public const int VK_RIGHT = 0x27;
     public const int VK_PACKET = 0xE7;
     public const int VK_V = 0x56;
     public const int VK_Z = 0x5A;
@@ -699,7 +699,6 @@ internal static class Native
     public const uint DEFAULT_CHARSET = 1;
     public const int FW_NORMAL = 400;
     public const int FW_SEMIBOLD = 600;
-    public const int FW_BOLD = 700;
     public const uint DT_CENTER = 0x00000001;
     public const uint DT_RIGHT = 0x00000002;
     public const uint DT_WORDBREAK = 0x00000010;
@@ -764,12 +763,8 @@ internal static class Native
     public static extern int DrawTextW(IntPtr hdc, string lpchText, int cchText, ref RECT lprc, uint format);
 
     // ── COM, for UI Automation ──
-    public const uint COINIT_MULTITHREADED = 0x0;
     public const uint CLSCTX_INPROC_SERVER = 0x1;
     public const ushort VT_R8 = 5;
-
-    [DllImport("ole32.dll")]
-    public static extern int CoInitializeEx(IntPtr pvReserved, uint dwCoInit);
 
     [DllImport("ole32.dll")]
     public static extern int CoCreateInstance(in Guid rclsid, IntPtr pUnkOuter, uint dwClsContext, in Guid riid, out IntPtr ppv);

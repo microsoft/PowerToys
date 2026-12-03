@@ -5,6 +5,8 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+
+using Microsoft.PowerToys.InputEngine;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PowerToys.GPOWrapper;
 
@@ -62,10 +64,9 @@ public sealed class HostIntegrationPolicyTests
     [TestMethod]
     public void HostInputTagsDistinguishOwnInjectedRemappedAndOrdinaryInput()
     {
-        // Keyboard Manager's own tags (KeyboardManagerConstants.h). Only a bare 0x1, which it never sends, was
-        // taken for a remap, and 0x111, which it swallows itself, counted as a key press. With remaps not counting
-        // as typing, a remap was then dropped like our own input, although it still reaches the app.
+        // Keyboard Manager's legacy tags (KeyboardManagerConstants.h) plus 64-bit PTIN v2 tags.
         IntPtr own = KeyboardHook.InjectionSignature;
+        IntPtr otherInstance = InputTagProtocol.CreateSignature();
         (long Tag, HostInputKind RemapsCount, HostInputKind RemapsDoNotCount)[] cases =
         [
             (0x11, HostInputKind.Typing, HostInputKind.Unmatched), // a single-key remap
@@ -75,7 +76,10 @@ public sealed class HostIntegrationPolicyTests
             (0x111, HostInputKind.Ignored, HostInputKind.Ignored), // swallowed by Keyboard Manager itself
             (HostInputTags.CentralizedHookDontTrigger, HostInputKind.Typing, HostInputKind.Typing), // Quick Accent edits and Advanced Paste shortcuts
             (own.ToInt64(), HostInputKind.Ignored, HostInputKind.Ignored),
+            (HostInputTags.ExpiryMarkerTag(own).ToInt64(), HostInputKind.Ignored, HostInputKind.Ignored),
             (HostInputTags.ReturnedTriggerTag(own).ToInt64(), HostInputKind.Unmatched, HostInputKind.Unmatched),
+            (HostInputTags.CreateCleanupTag(own, 1).ToInt64(), HostInputKind.Unmatched, HostInputKind.Unmatched),
+            (HostInputTags.ExpiryMarkerTag(otherInstance).ToInt64(), HostInputKind.Unmatched, HostInputKind.Unmatched),
             (0, HostInputKind.Typing, HostInputKind.Typing),
         ];
 
@@ -97,20 +101,38 @@ public sealed class HostIntegrationPolicyTests
     }
 
     [TestMethod]
-    public void OwnInputCarriesKeyboardManagersBitAndIsIgnoredEitherWay()
+    public void OwnInputCarriesPtinV2ProtocolFlagsAndIsIgnoredEitherWay()
     {
-        // Keyboard Manager remaps every key without this bit: with Ctrl or V remapped, the paste chord
-        // became another key after the trigger had already been erased.
-        Assert.AreEqual(HostInputTags.KeyboardManagerInjected, KeyboardHook.InjectionSignature.ToInt64() & HostInputTags.KeyboardManagerInjected);
+        IntPtr own = KeyboardHook.InjectionSignature;
+        ulong raw = unchecked((ulong)own.ToInt64());
+
+        // 64-bit PTIN v2 magic, all skip flags (including legacy bit 0 for Keyboard Manager single-key remapping).
+        Assert.IsTrue(InputTagProtocol.IsPowerToysTag(own));
+        Assert.AreEqual(InputTagProtocol.Magic, raw & InputTagProtocol.MagicMask);
+        Assert.IsTrue(InputTagProtocol.HasFlag(own, InputTagProtocol.SkipKbmSingleKey | InputTagProtocol.SkipKbmShortcut | InputTagProtocol.SkipCentralizedHook));
+        Assert.AreEqual(HostInputTags.KeyboardManagerInjected, own.ToInt64() & HostInputTags.KeyboardManagerInjected);
+
+        IntPtr returned = HostInputTags.ReturnedTriggerTag(own);
+        Assert.IsTrue(InputTagProtocol.IsPowerToysTag(returned));
+        Assert.IsFalse(InputTagProtocol.HasFlag(returned, InputTagProtocol.NotUserTyping));
+        Assert.AreEqual(InputTagProtocol.ReturnedTriggerSubtype, unchecked((ulong)returned.ToInt64()) & InputTagProtocol.SubtypeMask);
+
+        IntPtr cleanup = HostInputTags.CreateCleanupTag(own, 1);
+        Assert.IsTrue(HostInputTags.IsCleanupTag(cleanup));
+        Assert.IsTrue(InputTagProtocol.HasFlag(cleanup, InputTagProtocol.NotUserTyping));
+
+        IntPtr expiry = HostInputTags.ExpiryMarkerTag(own);
+        Assert.IsTrue(HostInputTags.IsExpiryMarkerTag(expiry, own));
+        Assert.IsTrue(InputTagProtocol.HasFlag(expiry, InputTagProtocol.NotUserTyping));
 
         // Matched exactly first, so it is never taken for a remap.
         bool original = HostInputTags.AcceptRemappedInput;
         try
         {
             HostInputTags.AcceptRemappedInput = true;
-            Assert.AreEqual(HostInputKind.Ignored, HostInputTags.Classify(KeyboardHook.InjectionSignature, KeyboardHook.InjectionSignature));
+            Assert.AreEqual(HostInputKind.Ignored, HostInputTags.Classify(own, own));
             HostInputTags.AcceptRemappedInput = false;
-            Assert.AreEqual(HostInputKind.Ignored, HostInputTags.Classify(KeyboardHook.InjectionSignature, KeyboardHook.InjectionSignature));
+            Assert.AreEqual(HostInputKind.Ignored, HostInputTags.Classify(own, own));
         }
         finally
         {

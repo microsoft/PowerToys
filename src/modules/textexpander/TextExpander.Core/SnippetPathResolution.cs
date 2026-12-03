@@ -4,8 +4,6 @@
 
 using Microsoft.PowerToys.TextExpander.Storage;
 
-#nullable enable
-
 namespace Microsoft.PowerToys.TextExpander;
 
 /// <summary>

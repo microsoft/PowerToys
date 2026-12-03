@@ -2,8 +2,13 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
+using System.Security;
 using System.Security.Cryptography;
+
+using Microsoft.PowerToys.InputEngine;
 using Microsoft.PowerToys.TextExpander.Storage;
 
 namespace Microsoft.PowerToys.TextExpander;
@@ -50,55 +55,15 @@ internal sealed class SnippetStore : IDisposable
         public bool Succeeded => Status is TransitionStatus.Succeeded or TransitionStatus.Unchanged;
     }
 
-    internal sealed class TestHooks
-    {
-        public Action<long>? BeforeWatcherReload { get; init; }
-
-        public Action<long>? AfterWatcherReload { get; init; }
-
-        public Action<long>? BeforeWatcherActivation { get; init; }
-
-        public Action<long>? AfterWatcherHandoffRead { get; init; }
-
-        public Action<long, Action<Exception>>? WatcherErrorHandlerRegistered { get; init; }
-
-        public Action<long, Action>? WatcherFileEventHandlerRegistered { get; init; }
-    }
-
     private sealed record TargetState(long Generation, string FilePath, bool IsDefault, bool CaseSensitive);
 
-    private sealed class WatcherRegistration(long identity, string path, FileSystemWatcher watcher) : IDisposable
+    private sealed class WatcherEntry(string path, DebouncedFileWatcher watcher) : IDisposable
     {
-        private int _pendingEvent;
-        private int _disposed;
-
-        public long Identity => identity;
-
         public string Path => path;
 
-        public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+        public DebouncedFileWatcher Watcher => watcher;
 
-        public bool RecordPendingEvent()
-        {
-            if (IsDisposed)
-            {
-                return false;
-            }
-
-            Interlocked.Exchange(ref _pendingEvent, 1);
-            return !IsDisposed;
-        }
-
-        public bool ConsumePendingEvent() => !IsDisposed && Interlocked.Exchange(ref _pendingEvent, 0) != 0;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) == 0)
-            {
-                Interlocked.Exchange(ref _pendingEvent, 0);
-                watcher.Dispose();
-            }
-        }
+        public void Dispose() => watcher.Dispose();
     }
 
     private static readonly TimeSpan DefaultDebounceDelay = TimeSpan.FromMilliseconds(250);
@@ -113,28 +78,27 @@ internal sealed class SnippetStore : IDisposable
     private readonly TimeSpan _recoveryInterval;
     private readonly int _maxReloadAttempts;
     private readonly Action<string> _log;
-    private readonly TestHooks? _testHooks;
     private readonly HashSet<string> _starterAttempted = new(StringComparer.OrdinalIgnoreCase);
 
     // Zero-lock reads for the WH_KEYBOARD_LL hook thread and atomic status queries.
     private volatile Snapshot _current = Snapshot.Empty;
     private volatile TargetState _published;
     private volatile bool _hasLoadedState;
-    private volatile bool _isWatching;
+    private volatile WatcherEntry? _activeWatcher;
 
     // Guarded by _sync; _sync is never held across file I/O, watcher creation/disposal, or Reloaded callbacks.
     private TargetState _desired;
     private bool _watching;
-    private WatcherRegistration? _watcher;
+    private WatcherEntry? _watcher;
+    private DebouncedFileWatcher? _attachingWatcher;
     private bool _dirty;
     private bool _reconciling;
-    private bool _timerTickActive;
+    private bool _backgroundTickActive;
     private int _failureCount;
     private bool _inSlowRecovery;
     private Timer? _timer;
     private bool _timerArmed;
     private long _nextGeneration;
-    private long _nextWatcherId;
     private string? _missingFileLogged;
     private bool _disposed;
 
@@ -147,7 +111,7 @@ internal sealed class SnippetStore : IDisposable
 
     public bool HasLoadedState => _hasLoadedState;
 
-    public bool IsWatching => _isWatching;
+    public bool IsWatching => _activeWatcher?.Watcher.IsWatching ?? false;
 
     /// <summary>Gets a value indicating whether recovery is ticking, which it does only while the store needs it.</summary>
     internal bool IsRecoveryArmed
@@ -156,9 +120,17 @@ internal sealed class SnippetStore : IDisposable
         {
             lock (_sync)
             {
-                return !_disposed
-                    && _watching
-                    && (_timerArmed || _reconciling || _timerTickActive)
+                if (_disposed || !_watching)
+                {
+                    return false;
+                }
+
+                if (_watcher is { Watcher: { IsWatching: false, IsTimerArmed: true } })
+                {
+                    return true;
+                }
+
+                return (_timerArmed || _reconciling || _backgroundTickActive)
                     && (!IsConvergedLocked() || _inSlowRecovery);
             }
         }
@@ -168,7 +140,7 @@ internal sealed class SnippetStore : IDisposable
     public event Action<int>? Reloaded;
 
     public SnippetStore(string filePath, bool isDefault = false, bool caseSensitive = true)
-        : this(filePath, isDefault, caseSensitive, ReadAllBytesShared, DefaultDebounceDelay, DefaultRetryDelay, DefaultMaxReloadAttempts, message => System.Diagnostics.Trace.TraceWarning(message))
+        : this(filePath, isDefault, caseSensitive, SharedFileIO.ReadAllBytesShared, DefaultDebounceDelay, DefaultRetryDelay, DefaultMaxReloadAttempts, message => Trace.TraceWarning(message))
     {
     }
 
@@ -186,7 +158,6 @@ internal sealed class SnippetStore : IDisposable
         TimeSpan retryDelay,
         int maxReloadAttempts,
         Action<string>? log = null,
-        TestHooks? testHooks = null,
         TimeSpan? recoveryInterval = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
@@ -204,7 +175,6 @@ internal sealed class SnippetStore : IDisposable
         _recoveryInterval = recoveryInterval ?? DefaultRecoveryInterval;
         _maxReloadAttempts = maxReloadAttempts;
         _log = log ?? (_ => { });
-        _testHooks = testHooks;
     }
 
     // ── Path resolution ──────────────────────────────────────
@@ -254,6 +224,13 @@ internal sealed class SnippetStore : IDisposable
     // ── Public transitions ───────────────────────────────────
     public TransitionResult Load() => TransitionTo(filePath: null, isDefault: null, caseSensitive: null, forceReload: true);
 
+    /// <summary>Atomically updates the desired snippet file path, default flag, and optional case-sensitivity in a single reconcile pass.</summary>
+    public TransitionResult Configure(string filePath, bool isDefault, bool? caseSensitive = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        return TransitionTo(filePath, isDefault, caseSensitive, forceReload: false);
+    }
+
     public TransitionResult SetCaseSensitive(bool caseSensitive) => TransitionTo(filePath: null, isDefault: null, caseSensitive: caseSensitive, forceReload: false);
 
     public TransitionResult Repoint(string newPath, bool isDefault = false)
@@ -302,7 +279,7 @@ internal sealed class SnippetStore : IDisposable
 
     public void Dispose()
     {
-        WatcherRegistration? watcher;
+        WatcherEntry? watcher;
         Timer? timer;
         lock (_sync)
         {
@@ -313,12 +290,13 @@ internal sealed class SnippetStore : IDisposable
 
             _disposed = true;
             _watching = false;
-            _isWatching = false;
             _dirty = false;
             _inSlowRecovery = false;
             _timerArmed = false;
+            _attachingWatcher = null;
             watcher = _watcher;
             _watcher = null;
+            _activeWatcher = null;
             timer = _timer;
             _timer = null;
             Monitor.PulseAll(_sync);
@@ -348,7 +326,8 @@ internal sealed class SnippetStore : IDisposable
                 && SameTarget(_published, _desired)
                 && _desired.IsDefault == nextDefault
                 && _desired.CaseSensitive == nextCase
-                && SamePath(_desired.FilePath, requestedPath))
+                && SamePath(_desired.FilePath, requestedPath)
+                && (!_watching || (_watcher is { Watcher.IsWatching: true } && SamePath(_watcher.Path, requestedPath))))
             {
                 return new TransitionResult(TransitionStatus.Unchanged, _current.Map.Count, _published.FilePath, Error: null, _hasLoadedState);
             }
@@ -389,26 +368,24 @@ internal sealed class SnippetStore : IDisposable
         return ReconcileOnce(target);
     }
 
-    private void OnTimerTick()
+    private void OnTimerTick() => RunBackgroundReconcile();
+
+    private void RunBackgroundReconcile()
     {
-        long hookGeneration;
         lock (_sync)
         {
-            if (_disposed || _timerTickActive || _reconciling || !NeedsReconcileLocked())
+            if (_disposed || _backgroundTickActive || _reconciling || !NeedsReconcileLocked())
             {
                 return;
             }
 
-            _timerTickActive = true;
+            _backgroundTickActive = true;
             _timerArmed = false;
-            hookGeneration = _desired.Generation;
         }
 
         int? reloadedCount = null;
         try
         {
-            _testHooks?.BeforeWatcherReload?.Invoke(hookGeneration);
-
             TargetState? target = null;
             lock (_sync)
             {
@@ -437,35 +414,29 @@ internal sealed class SnippetStore : IDisposable
         {
             lock (_sync)
             {
-                _timerTickActive = false;
+                _backgroundTickActive = false;
                 if (!_disposed && NeedsReconcileLocked() && !_timerArmed && !_reconciling)
                 {
                     ArmTimerLocked(_inSlowRecovery ? _recoveryInterval : _debounceDelay);
                 }
             }
 
-            try
+            if (reloadedCount is int count)
             {
-                if (reloadedCount is int count)
-                {
-                    Reloaded?.Invoke(count);
-                }
-            }
-            finally
-            {
-                _testHooks?.AfterWatcherReload?.Invoke(hookGeneration);
+                Reloaded?.Invoke(count);
             }
         }
     }
 
     /// <summary>
-    /// Performs one off-lock reconcile pass: attaches the watcher for the desired path before reading bytes, skips
-    /// JSON re-parsing on unchanged SHA-256 hashes, and commits state atomically under <c>_sync</c>.
+    /// Performs one off-lock reconcile pass: attaches the <see cref="DebouncedFileWatcher"/> for the desired path before
+    /// reading bytes, skips JSON re-parsing on unchanged SHA-256 hashes, commits <see cref="Snapshot.Empty"/> when a
+    /// custom folder is missing while keeping slow recovery active, and commits state atomically under <c>_sync</c>.
     /// </summary>
     private TransitionResult ReconcileOnce(TargetState target)
     {
         bool wantWatch;
-        WatcherRegistration? currentWatcher;
+        WatcherEntry? currentWatcher;
         TargetState prevPublished;
         bool prevHasLoaded;
         Snapshot prevSnapshot;
@@ -482,9 +453,9 @@ internal sealed class SnippetStore : IDisposable
             _dirty = false;
         }
 
-        bool needNewWatcher = wantWatch && (currentWatcher is null || !SamePath(currentWatcher.Path, target.FilePath));
-        WatcherRegistration? candidateWatcher = null;
-        WatcherRegistration? watcherToDispose = null;
+        bool needNewWatcher = wantWatch && (currentWatcher is null || !currentWatcher.Watcher.IsWatching || !SamePath(currentWatcher.Path, target.FilePath));
+        WatcherEntry? candidateWatcher = null;
+        WatcherEntry? watcherToDispose = null;
         string? logMessage = null;
 
         try
@@ -510,34 +481,42 @@ internal sealed class SnippetStore : IDisposable
             if (needNewWatcher)
             {
                 string? dir = Path.GetDirectoryName(target.FilePath);
-                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+                string fileName = Path.GetFileName(target.FilePath);
+                if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(fileName))
                 {
-                    if (!target.IsDefault)
-                    {
-                        _ = ReadSnippets(target, prevPublished, prevHasLoaded, prevSnapshot);
-                    }
-
                     throw new DirectoryNotFoundException($"The Text Expander snippet folder '{dir}' is not available.");
                 }
 
-                candidateWatcher = CreateWatcher(target, dir);
+                candidateWatcher = CreateAndStartWatcher(target, dir, fileName);
+
+                // If a custom snippet directory does not exist, commit Snapshot.Empty immediately so stale triggers
+                // from a previous library never remain active, while keeping DebouncedFileWatcher's slow recovery running.
+                if (!Directory.Exists(dir) && !target.IsDefault)
+                {
+                    var missingDirError = new DirectoryNotFoundException($"The Text Expander snippet folder '{dir}' is not available.");
+                    LogMissingFileOnce(target.FilePath, missingDirError);
+
+                    lock (_sync)
+                    {
+                        if (!CanCommitLocked(target, ref candidateWatcher, out watcherToDispose, out TransitionResult abort, missingDirError))
+                        {
+                            return abort;
+                        }
+
+                        AttachWatcherLocked(ref candidateWatcher, out watcherToDispose);
+                        _published = target;
+                        _current = Snapshot.Empty;
+                        _hasLoadedState = true;
+                        _failureCount = 0;
+                        _inSlowRecovery = true;
+                        DisarmTimerLocked();
+                        EndReconcileLocked();
+                        return FailedLocked(target.FilePath, missingDirError);
+                    }
+                }
             }
 
             Snapshot snapshot = ReadSnippets(target, prevPublished, prevHasLoaded, prevSnapshot);
-
-            if (candidateWatcher is not null)
-            {
-                try
-                {
-                    _testHooks?.AfterWatcherHandoffRead?.Invoke(target.Generation);
-                }
-                catch (Exception ex) when (IsLoadError(ex))
-                {
-                    candidateWatcher.Dispose();
-                    candidateWatcher = null;
-                    throw;
-                }
-            }
 
             lock (_sync)
             {
@@ -546,17 +525,14 @@ internal sealed class SnippetStore : IDisposable
                     return abort;
                 }
 
-                if (AttachWatcherLocked(ref candidateWatcher, out watcherToDispose))
-                {
-                    _dirty = true;
-                }
+                AttachWatcherLocked(ref candidateWatcher, out watcherToDispose);
 
                 _published = target;
                 _current = snapshot;
                 _hasLoadedState = true;
                 _failureCount = 0;
 
-                if (_dirty || !IsConvergedLocked())
+                if (_dirty)
                 {
                     ArmTimerLocked(_debounceDelay);
                 }
@@ -570,7 +546,7 @@ internal sealed class SnippetStore : IDisposable
                 return new TransitionResult(TransitionStatus.Succeeded, snapshot.Map.Count, target.FilePath, Error: null, HasCurrentState: true);
             }
         }
-        catch (Exception ex) when (IsLoadError(ex) || ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        catch (Exception ex) when (IsLoadError(ex) || ex is Win32Exception or InvalidOperationException)
         {
             lock (_sync)
             {
@@ -587,13 +563,13 @@ internal sealed class SnippetStore : IDisposable
                 // Single-track: keep the prior snapshot live while watching the desired folder so repair activates quickly.
                 if (candidateWatcher is not null)
                 {
-                    _ = AttachWatcherLocked(ref candidateWatcher, out watcherToDispose);
+                    AttachWatcherLocked(ref candidateWatcher, out watcherToDispose);
                 }
                 else if (needNewWatcher && _watcher is not null && !SamePath(_watcher.Path, target.FilePath))
                 {
                     watcherToDispose = _watcher;
                     _watcher = null;
-                    _isWatching = false;
+                    _activeWatcher = null;
                 }
 
                 logMessage = HandleFailureLocked(target, ex);
@@ -607,6 +583,7 @@ internal sealed class SnippetStore : IDisposable
             candidateWatcher = null;
             lock (_sync)
             {
+                _attachingWatcher = null;
                 EndReconcileLocked();
             }
 
@@ -633,18 +610,7 @@ internal sealed class SnippetStore : IDisposable
         }
         catch (Exception ex) when (!target.IsDefault && ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            bool shouldLog;
-            lock (_sync)
-            {
-                shouldLog = !SamePath(_missingFileLogged, path);
-                _missingFileLogged = path;
-            }
-
-            if (shouldLog)
-            {
-                _log($"Text Expander has no snippets until the snippets file '{path}' is there: {ex.Message}");
-            }
-
+            LogMissingFileOnce(path, ex);
             return BuildSnapshot(new Dictionary<string, string>(target.CaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase), target.CaseSensitive, hash: null);
         }
 
@@ -666,125 +632,100 @@ internal sealed class SnippetStore : IDisposable
         return BuildSnapshot(Parse(bytes, target.CaseSensitive), target.CaseSensitive, hash);
     }
 
-    private WatcherRegistration CreateWatcher(TargetState target, string dir)
+    private void LogMissingFileOnce(string path, Exception ex)
     {
-        FileSystemWatcher? fileWatcher = null;
-        WatcherRegistration? registration = null;
+        bool shouldLog;
+        lock (_sync)
+        {
+            shouldLog = !SamePath(_missingFileLogged, path);
+            _missingFileLogged = path;
+        }
+
+        if (shouldLog)
+        {
+            _log($"Text Expander has no snippets until the snippets file '{path}' is there: {ex.Message}");
+        }
+    }
+
+    private WatcherEntry CreateAndStartWatcher(TargetState target, string dir, string fileName)
+    {
+        int debounceMs = (int)Math.Clamp(_debounceDelay.TotalMilliseconds, 0, int.MaxValue);
+        int recoveryMs = (int)Math.Clamp(_recoveryInterval.TotalMilliseconds, 1, int.MaxValue);
+
+        DebouncedFileWatcher? watcher = null;
         try
         {
-            string fileName = Path.GetFileName(target.FilePath);
-            fileWatcher = new FileSystemWatcher(dir)
-            {
-                Filter = "*",
-                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
-                IncludeSubdirectories = false,
-            };
-
-            long watcherId;
-            lock (_sync)
-            {
-                watcherId = ++_nextWatcherId;
-            }
-
-            registration = new WatcherRegistration(watcherId, target.FilePath, fileWatcher);
-            WatcherRegistration captured = registration;
-
-            // Callbacks capture only the file name and registration, never any Snapshot.
-            void OnEvent() => OnWatcherEvent(captured);
-            void OnPathEvent(object sender, FileSystemEventArgs e)
-            {
-                _ = sender;
-                if (SamePath(fileName, e.Name) || (e is RenamedEventArgs renamed && SamePath(fileName, renamed.OldName)))
-                {
-                    OnEvent();
-                }
-            }
-
-            Action<Exception> onError = error => OnWatcherError(captured, error);
-            fileWatcher.Changed += OnPathEvent;
-            fileWatcher.Created += OnPathEvent;
-            fileWatcher.Deleted += OnPathEvent;
-            fileWatcher.Renamed += OnPathEvent;
-            fileWatcher.Error += (_, e) => onError(e.GetException());
-
-            _testHooks?.WatcherErrorHandlerRegistered?.Invoke(target.Generation, onError);
-            _testHooks?.WatcherFileEventHandlerRegistered?.Invoke(captured.Identity, OnEvent);
-            _testHooks?.BeforeWatcherActivation?.Invoke(target.Generation);
+            DebouncedFileWatcher? captured = null;
+            watcher = new DebouncedFileWatcher(
+                dir,
+                new[] { fileName },
+                onChanged: () => OnWatcherChanged(captured!),
+                debounceMs: debounceMs,
+                slowRecoveryMs: recoveryMs,
+                onError: error => _log($"Text Expander watcher error for '{target.FilePath}': {error.Message}"),
+                startSlowRecoveryWhenMissing: true);
+            captured = watcher;
 
             lock (_sync)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
+                _attachingWatcher = watcher;
             }
 
-            fileWatcher.EnableRaisingEvents = true;
-            return registration;
+            watcher.Start();
+            var entry = new WatcherEntry(target.FilePath, watcher);
+            watcher = null;
+            return entry;
         }
-        catch (Exception ex) when (IsLoadError(ex) || ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        finally
         {
-            registration?.Dispose();
-            fileWatcher?.Dispose();
-            _log($"Text Expander could not watch '{target.FilePath}': {ex.Message}");
-            throw;
+            if (watcher is not null)
+            {
+                lock (_sync)
+                {
+                    if (ReferenceEquals(_attachingWatcher, watcher))
+                    {
+                        _attachingWatcher = null;
+                    }
+                }
+
+                watcher.Dispose();
+            }
         }
     }
 
-    private void OnWatcherEvent(WatcherRegistration registration)
+    private void OnWatcherChanged(DebouncedFileWatcher source)
     {
-        if (registration.IsDisposed)
-        {
-            return;
-        }
-
+        bool runNow;
         lock (_sync)
         {
-            if (_disposed || registration.IsDisposed)
+            if (_disposed)
             {
                 return;
             }
 
-            if (!ReferenceEquals(_watcher, registration))
-            {
-                _ = registration.RecordPendingEvent();
-                return;
-            }
-
-            MarkDirtyLocked(_debounceDelay);
-        }
-    }
-
-    private void OnWatcherError(WatcherRegistration registration, Exception error)
-    {
-        string? logMessage = null;
-        lock (_sync)
-        {
-            if (_disposed || !ReferenceEquals(_watcher, registration))
+            if (!ReferenceEquals(_watcher?.Watcher, source) && !ReferenceEquals(_attachingWatcher, source))
             {
                 return;
             }
 
-            _watcher = null;
-            _isWatching = false;
-            if (_watching)
-            {
-                TimeSpan delay = _maxReloadAttempts > 1 ? _retryDelay : _recoveryInterval;
-                MarkDirtyLocked(delay);
-                _inSlowRecovery = _maxReloadAttempts <= 1;
-                logMessage = FormatFailureLog(_desired.FilePath, attempt: 1, error, delay);
-            }
+            _dirty = true;
+            _failureCount = 0;
+            _inSlowRecovery = false;
+            runNow = !_reconciling && !_backgroundTickActive && ReferenceEquals(_watcher?.Watcher, source);
         }
 
-        registration.Dispose();
-        _log($"Text Expander stopped watcher {registration.Identity}: {error.Message}");
-        if (logMessage is not null)
+        if (runNow)
         {
-            _log(logMessage);
+            RunBackgroundReconcile();
         }
     }
 
     // ── State & timer helpers (called under _sync) ───────────
-    private bool CanCommitLocked(TargetState target, ref WatcherRegistration? candidateWatcher, out WatcherRegistration? watcherToDispose, out TransitionResult abort, Exception? failure = null)
+    private bool CanCommitLocked(TargetState target, ref WatcherEntry? candidateWatcher, out WatcherEntry? watcherToDispose, out TransitionResult abort, Exception? failure = null)
     {
         watcherToDispose = null;
+        _attachingWatcher = null;
         if (_disposed)
         {
             watcherToDispose = candidateWatcher;
@@ -807,26 +748,25 @@ internal sealed class SnippetStore : IDisposable
         return true;
     }
 
-    private bool AttachWatcherLocked(ref WatcherRegistration? candidateWatcher, out WatcherRegistration? watcherToDispose)
+    private void AttachWatcherLocked(ref WatcherEntry? candidateWatcher, out WatcherEntry? watcherToDispose)
     {
         watcherToDispose = null;
         if (candidateWatcher is null)
         {
-            return false;
+            return;
         }
 
-        WatcherRegistration candidate = candidateWatcher;
+        WatcherEntry candidate = candidateWatcher;
         candidateWatcher = null;
         if (!_watching)
         {
             watcherToDispose = candidate;
-            return false;
+            return;
         }
 
         watcherToDispose = _watcher;
         _watcher = candidate;
-        _isWatching = true;
-        return candidate.ConsumePendingEvent();
+        _activeWatcher = candidate;
     }
 
     private void EndReconcileLocked()
@@ -840,7 +780,7 @@ internal sealed class SnippetStore : IDisposable
         _dirty = true;
         _failureCount = 0;
         _inSlowRecovery = false;
-        if (!_reconciling && !_timerTickActive)
+        if (!_reconciling && !_backgroundTickActive)
         {
             ArmTimerLocked(delay);
         }
@@ -880,20 +820,20 @@ internal sealed class SnippetStore : IDisposable
         }
 
         _timer ??= new Timer(_ => OnTimerTick(), null, Timeout.Infinite, Timeout.Infinite);
-        _timer.Change(delay, Timeout.InfiniteTimeSpan);
+        _ = _timer.Change(delay, Timeout.InfiniteTimeSpan);
         _timerArmed = true;
     }
 
     private void DisarmTimerLocked()
     {
         _timerArmed = false;
-        _timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _ = _timer?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     private bool IsConvergedLocked()
         => _hasLoadedState
             && SameTarget(_published, _desired)
-            && (!_watching || (_watcher is not null && SamePath(_watcher.Path, _desired.FilePath)));
+            && (!_watching || (_watcher is { Watcher.IsWatching: true } && SamePath(_watcher.Path, _desired.FilePath)));
 
     private bool NeedsReconcileLocked() => !_disposed && (_dirty || !IsConvergedLocked());
 
@@ -918,28 +858,13 @@ internal sealed class SnippetStore : IDisposable
     private static bool SamePath(string? first, string? second) => string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsLoadError(Exception ex)
-        => ex is IOException or UnauthorizedAccessException or System.Security.SecurityException
+        => ex is IOException or UnauthorizedAccessException or SecurityException
             or ArgumentException or NotSupportedException or PathTooLongException;
 
     private static Snapshot BuildSnapshot(Dictionary<string, string> map, bool caseSensitive, byte[]? hash)
     {
         var index = TriggerIndex.Build(map.Keys, caseSensitive);
         return new Snapshot { Map = map, Triggers = index, MaxTriggerLength = index.MaxTriggerLength, Hash = hash };
-    }
-
-    /// <summary>Reads with permissive sharing so an open editor does not block us.</summary>
-    private static byte[] ReadAllBytesShared(string path)
-    {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        if (stream.Length > Array.MaxLength)
-        {
-            throw new IOException($"The snippets file '{path}' is too large to read.");
-        }
-
-        // A file still being written can end before its length said, which throws EndOfStreamException, an IOException.
-        byte[] bytes = new byte[stream.Length];
-        stream.ReadExactly(bytes);
-        return bytes;
     }
 
     /// <summary>

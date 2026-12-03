@@ -162,16 +162,16 @@ public sealed class TypingStraightOnTests
     [DataRow(true, true)]
     [DataRow(false, false)]
     [DataRow(false, true)]
-    public void WhenAnotherHookSwallowsTheMarkersTheSnippetGoesInUnlessKeysWereTypedOn(bool wordMode, bool typedOn)
+    public void WhenAnotherHookSwallowsTheMarkersTheSnippetAbortsAndReturnsSwallowedKeys(bool wordMode, bool typedOn)
     {
-        // Without its markers an insertion goes in unguarded, as before keys were held from the match on, when the key the
-        // hook swallowed counted as typed and cancelled every one. Keys typed on would be where the erase takes them.
+        // When another hook swallows the start marker, the guard aborts safely instead of erasing unguarded,
+        // returning the swallowed trigger key and any keys typed on so the text stays as typed.
         With(wordMode, "!abc=snippet", (hook, box) =>
         {
             hook.Guard.MarkerWaitMs = 50;
             box.UserTypes((wordMode ? "!abc " : "!abc") + (typedOn ? (wordMode ? "more" : " more") : string.Empty));
-            Assert.AreEqual(!typedOn, Expand(hook, box, dispatch: WithoutMarkers(box)));
-            Assert.AreEqual(typedOn ? "Before !abc more|" : wordMode ? "Before snippet |" : "Before snippet|", box.ToString());
+            Assert.IsFalse(Expand(hook, box, dispatch: WithoutMarkers(box)));
+            Assert.AreEqual(typedOn ? "Before !abc more|" : wordMode ? "Before !abc |" : "Before !abc|", box.ToString());
         });
     }
 
@@ -211,7 +211,7 @@ public sealed class TypingStraightOnTests
     {
         Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
         work = work with { TargetWindow = IntPtr.Zero };
-        Program.ReplaceText insert = (backspaces, text, target, left, right, guard, generation, inserted, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
+        Program.ReplaceText insert = (backspaces, text, target, left, guard, generation, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
             backspaces,
             text,
             target,
@@ -222,10 +222,8 @@ public sealed class TypingStraightOnTests
             () => new IntPtr(1),
             box.Paste,
             dispatch ?? box.Dispatch,
-            cursorRightUnits: right,
             getAsyncKeyState: _ => 0,
             sleep: _ => { },
-            inserted: inserted,
             givenBack: givenBack,
             isOpenByTarget: box.TookPaste,
             isWindowsTerminal: _ => false,

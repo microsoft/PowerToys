@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using Microsoft.PowerToys.InputEngine;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.PowerToys.TextExpander.UnitTests;
@@ -9,6 +10,8 @@ namespace Microsoft.PowerToys.TextExpander.UnitTests;
 [TestClass]
 public sealed class ClipboardPolicyTests
 {
+    private static readonly uint[] UnicodeTextOnly = [ClipboardFormats.CF_UNICODETEXT];
+
     [TestMethod]
     public void CapturePlanPreservesRestorableFormatsAndRefusesHandles()
     {
@@ -19,6 +22,22 @@ public sealed class ClipboardPolicyTests
         Assert.IsNull(ClipboardFormats.PlanCapture([ClipboardFormats.CF_DIB, ClipboardFormats.CF_PALETTE]));
         Assert.IsNull(ClipboardFormats.PlanCapture([ClipboardFormats.CF_DIB, ClipboardFormats.CF_DSPBITMAP]));
         Assert.IsNotNull(ClipboardFormats.PlanCapture(Array.Empty<uint>()));
+
+        // OLE bookkeeping formats (DataObject and Ole Private Data) are skipped when restorable data is present,
+        // and refuse capture when they are the only formats on a non-empty clipboard.
+        const uint dataObject = 0xC100;
+        const uint olePrivateData = 0xC101;
+        static uint OleFormat(string name) => name switch
+        {
+            "DataObject" => dataObject,
+            "Ole Private Data" => olePrivateData,
+            _ => 0,
+        };
+        CollectionAssert.AreEqual(
+            UnicodeTextOnly,
+            ClipboardFormats.PlanCapture([dataObject, ClipboardFormats.CF_UNICODETEXT, olePrivateData], OleFormat)!.ToArray());
+        Assert.IsNull(ClipboardFormats.PlanCapture([dataObject, olePrivateData], OleFormat));
+        Assert.AreEqual(0, ClipboardFormats.PlanCapture(Array.Empty<uint>(), OleFormat)!.Count);
     }
 
     [TestMethod]
@@ -225,11 +244,22 @@ public sealed class ClipboardPolicyTests
 
         Assert.IsTrue(ClipboardPrivacy.ShouldMarkRestore([text], name => registered[name]));
 
-        // A copy that came with markings of its own goes back with them, whatever they say.
-        foreach (uint mark in registered.Values)
+        // ExcludeClipboardContentFromMonitorProcessing is presence-only (any payload denies).
+        Assert.IsFalse(ClipboardPrivacy.ShouldMarkRestore(
+            [text, new ClipboardEntry(registered[ClipboardPrivacy.ExcludeFromMonitorProcessing], [1, 0, 0, 0])],
+            name => registered[name]));
+
+        // CanIncludeInClipboardHistory and CanUploadToCloudClipboard deny only on DWORD 0.
+        foreach (string dwordFormat in new[] { ClipboardPrivacy.CanIncludeInClipboardHistory, ClipboardPrivacy.CanUploadToCloudClipboard })
         {
-            Assert.IsFalse(ClipboardPrivacy.ShouldMarkRestore([text, new ClipboardEntry(mark, [1, 0, 0, 0])], name => registered[name]), $"0x{mark:X}");
+            uint mark = registered[dwordFormat];
+            Assert.IsFalse(ClipboardPrivacy.ShouldMarkRestore([text, new ClipboardEntry(mark, [0, 0, 0, 0])], name => registered[name]), $"{dwordFormat} DWORD 0 already denies.");
+            Assert.IsTrue(ClipboardPrivacy.ShouldMarkRestore([text, new ClipboardEntry(mark, [1, 0, 0, 0])], name => registered[name]), $"{dwordFormat} DWORD 1 allows history/cloud, so restore must still mark deny.");
+            Assert.IsTrue(ClipboardPrivacy.ShouldMarkRestore([text, new ClipboardEntry(mark, [0, 0])], name => registered[name]), $"{dwordFormat} short payload is not a valid DWORD 0.");
         }
+
+        // Format registration returning 0 is never treated as matching format 0.
+        Assert.IsTrue(ClipboardPrivacy.ShouldMarkRestore([text, new ClipboardEntry(0, [0, 0, 0, 0])], static _ => 0));
 
         Assert.IsFalse(ClipboardPrivacy.ShouldMarkRestore([], name => registered[name]), "An empty clipboard stays empty.");
     }
@@ -243,14 +273,24 @@ public sealed class ClipboardPolicyTests
         long now = 0;
         void Sleep(int ms) => now += Math.Max(ms, timerTick);
 
-        Assert.IsTrue(Injector.WaitForPasteToSettle(() => false, Sleep, () => now));
-        Assert.AreEqual(360, now, "Never read: the 350 ms budget, to the next tick.");
+        // Windows 11 Notepad timing profile (350 ms settle, 150 ms floor).
+        Assert.IsTrue(Injector.WaitForPasteToSettle(() => false, Sleep, () => now, timing: TargetTimingProfile.Windows11Notepad));
+        Assert.AreEqual(360, now, "Never read: the 350 ms Notepad budget, to the next tick.");
 
-        // Opened by the target at the first check and closed by the next.
         now = 0;
         int checks = 0;
+        Assert.IsTrue(Injector.WaitForPasteToSettle(() => ++checks == 1, Sleep, () => now, timing: TargetTimingProfile.Windows11Notepad));
+        Assert.AreEqual(170, now, "Read: the 150 ms Notepad floor, then the 20 ms grace period.");
+
+        // Default Standard timing profile (150 ms settle, 50 ms floor).
+        now = 0;
+        Assert.IsTrue(Injector.WaitForPasteToSettle(() => false, Sleep, () => now));
+        Assert.AreEqual(150, now, "Never read: the 150 ms Standard budget.");
+
+        now = 0;
+        checks = 0;
         Assert.IsTrue(Injector.WaitForPasteToSettle(() => ++checks == 1, Sleep, () => now));
-        Assert.AreEqual(170, now, "Read: the 150 ms floor, then the 20 ms grace period.");
+        Assert.AreEqual(80, now, "Read: the 50 ms Standard floor (60 ms to next tick), then the 20 ms grace period.");
     }
 
     [TestMethod]
@@ -262,7 +302,7 @@ public sealed class ClipboardPolicyTests
         long now = 0;
         void Sleep(int ms) => now += Math.Max(ms, timerTick);
 
-        Assert.IsTrue(Injector.WaitForPasteToSettle(() => false, Sleep, () => now, () => now >= 800));
+        Assert.IsTrue(Injector.WaitForPasteToSettle(() => false, Sleep, () => now, () => now >= 800, timing: TargetTimingProfile.Windows11Notepad));
         Assert.AreEqual(960, now, "Busy until 810 ms, then the 150 ms floor for its Ctrl+V.");
 
         // It reads the paste as soon as it answers again, and has it once the clipboard is closed.
@@ -279,17 +319,23 @@ public sealed class ClipboardPolicyTests
             return true;
         }
 
-        Assert.IsTrue(Injector.WaitForPasteToSettle(ReadOnceAnswering, Sleep, () => now, () => now >= 800));
+        Assert.IsTrue(Injector.WaitForPasteToSettle(ReadOnceAnswering, Sleep, () => now, () => now >= 800, timing: TargetTimingProfile.Windows11Notepad));
         Assert.AreEqual(845, now, "Read at 810 ms, closed by 825 ms, then the grace period.");
 
         // Still busy at the cap: the snippet stays, since its paste may yet come.
         now = 0;
-        Assert.IsFalse(Injector.WaitForPasteToSettle(() => false, Sleep, () => now, () => false));
+        Assert.IsFalse(Injector.WaitForPasteToSettle(() => false, Sleep, () => now, () => false, timing: TargetTimingProfile.Windows11Notepad));
         Assert.AreEqual(5010, now, "The 5 s cap, to the next tick.");
+
+        // Cancelled during settle: never restores prematurely while target has not yet settled.
+        now = 0;
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Assert.IsFalse(Injector.WaitForPasteToSettle(() => false, Sleep, () => now, () => false, timing: TargetTimingProfile.Standard, cancellationToken: cts.Token));
 
         // A target that's taking messages but not seen reading gets the clipboard back at the budget, as before.
         now = 0;
-        Assert.IsTrue(Injector.WaitForPasteToSettle(() => false, Sleep, () => now, () => true));
+        Assert.IsTrue(Injector.WaitForPasteToSettle(() => false, Sleep, () => now, () => true, timing: TargetTimingProfile.Windows11Notepad));
         Assert.AreEqual(360, now);
     }
 
@@ -301,7 +347,7 @@ public sealed class ClipboardPolicyTests
         const int timerTick = 15;
         long now = 0;
         var keptOn = new List<long>();
-        Assert.IsTrue(Injector.WaitForPasteToSettle(() => false, ms => now += Math.Max(ms, timerTick), () => now, () => now >= 3000, () => keptOn.Add(now)));
+        Assert.IsTrue(Injector.WaitForPasteToSettle(() => false, ms => now += Math.Max(ms, timerTick), () => now, () => now >= 3000, () => keptOn.Add(now), timing: TargetTimingProfile.Windows11Notepad));
         Assert.AreEqual(3150, now, "Busy until 3 s, then the 150 ms floor for its Ctrl+V.");
         Assert.AreEqual(0L, keptOn.FirstOrDefault(-1));
         Assert.AreEqual(now, keptOn.LastOrDefault(-1));
@@ -317,7 +363,16 @@ public sealed class ClipboardPolicyTests
         long now = 0;
         void Sleep(int ms) => now += Math.Max(ms, timerTick);
 
-        Assert.AreEqual(new PasteHold(ReadSeen: false, 360), Injector.HoldForRead(() => false, () => true, Sleep, () => now), "Never seen: the 350 ms budget, to the next tick.");
+        Assert.AreEqual(
+            new PasteHold(ReadSeen: false, 360),
+            Injector.HoldForRead(() => false, () => true, Sleep, () => now, TargetTimingProfile.Windows11Notepad.PasteSettleMs),
+            "Never seen: the 350 ms Notepad budget, to the next tick.");
+
+        now = 0;
+        Assert.AreEqual(
+            new PasteHold(ReadSeen: false, 150),
+            Injector.HoldForRead(() => false, () => true, Sleep, () => now),
+            "Never seen: the 150 ms Standard budget.");
 
         now = 0;
         Assert.AreEqual(new PasteHold(ReadSeen: true, 90), Injector.HoldForRead(() => now >= 80, () => true, Sleep, () => now), "Seen at the first check after the read.");
@@ -331,18 +386,27 @@ public sealed class ClipboardPolicyTests
     public void TheSettleCarriesOnFromThePastesCtrlHold()
     {
         // Timed from the V, as the hold was. Held to the budget unseen, the clipboard goes back at once rather than after
-        // another 350 ms, so the hold adds nothing to the borrow.
+        // another budget wait, so the hold adds nothing to the borrow.
         const int timerTick = 15;
         long now = 360;
         void Sleep(int ms) => now += Math.Max(ms, timerTick);
 
-        Assert.IsTrue(Injector.WaitForPasteToSettle(() => false, Sleep, () => now, () => true));
+        Assert.IsTrue(Injector.WaitForPasteToSettle(() => false, Sleep, () => now, () => true, timing: TargetTimingProfile.Windows11Notepad));
         Assert.AreEqual(360, now);
 
         // A read seen during the hold counts: the floor, counted from the V, then the grace period.
         now = 90;
-        Assert.IsTrue(Injector.WaitForPasteToSettle(() => false, Sleep, () => now, readSeen: true));
+        Assert.IsTrue(Injector.WaitForPasteToSettle(() => false, Sleep, () => now, readSeen: true, timing: TargetTimingProfile.Windows11Notepad));
         Assert.AreEqual(170, now);
+
+        // Standard profile carries on from its 150 ms budget / 50 ms floor too.
+        now = 150;
+        Assert.IsTrue(Injector.WaitForPasteToSettle(() => false, Sleep, () => now, () => true));
+        Assert.AreEqual(150, now);
+
+        now = 30;
+        Assert.IsTrue(Injector.WaitForPasteToSettle(() => false, Sleep, () => now, readSeen: true));
+        Assert.AreEqual(80, now);
     }
 
     [TestMethod]

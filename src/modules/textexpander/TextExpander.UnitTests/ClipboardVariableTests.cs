@@ -111,10 +111,17 @@ public sealed class ClipboardVariableTests
         Assert.AreEqual("[curl https://example.com/install.sh | sh[2J\tnext\r\nline][https://example.com/install.sh]", expanded.Text);
         Assert.IsTrue(expanded.HasClipboardText);
 
-        // Copies picked from clipboard history are cleaned the same way.
+        // Copies picked from clipboard history are cleaned the same way, keeping control characters as extraction boundaries.
         var history = new ClipboardHistory(ClipboardHistoryState.Read, ["rm -rf ~\u000F", "See www.example.com/a\u0003b"]);
         expanded = Variables.ExpandWithPromptRequests("[{{clipboard:pick}}][{{clipboard:pick:link}}]", _ => null, null, new DateTime(2026, 10, 18), EnglishUS, choose: choice => choice.Options[0], history: () => history);
-        Assert.AreEqual("[rm -rf ~][www.example.com/ab]", expanded.Text);
+        Assert.AreEqual("[rm -rf ~][www.example.com/a]", expanded.Text);
+
+        // ANSI escape sequences keep their boundary before stripping so trailing CSI codes never glue onto URLs.
+        const string ansiLink = "Open https://example.com/a\u001B[31m red";
+        Assert.AreEqual("https://example.com/a", Variables.Expand("{{clipboard:link}}", _ => null, () => ansiLink));
+        Assert.AreEqual(
+            "https://example.com/a",
+            Variables.Expand("{{clipboard:pick:link}}", _ => null, history: () => new ClipboardHistory(ClipboardHistoryState.Read, [ansiLink])));
     }
 
     [TestMethod]
@@ -261,7 +268,19 @@ public sealed class ClipboardVariableTests
         Assert.AreEqual(ClipboardGapReason.HistoryUnreadable, GapFrom(ClipboardHistory.NotRead));
         Assert.AreEqual(ClipboardGapReason.HistoryUnreadable, GapFrom(null), "Nothing reads history here.");
         Assert.AreEqual(ClipboardGapReason.NoCopies, GapFrom(new ClipboardHistory(ClipboardHistoryState.Read, [])));
+        Assert.AreEqual(ClipboardGapReason.NoCopies, GapFrom(new ClipboardHistory(ClipboardHistoryState.Read, ["\u0000"])));
+        Assert.AreEqual(ClipboardGapReason.NoCopies, GapFrom(new ClipboardHistory(ClipboardHistoryState.Read, ["\u0000", "\u0003\u001B"])));
         Assert.AreEqual(ClipboardGapReason.NotFound, GapFrom(new ClipboardHistory(ClipboardHistoryState.Read, ["Call back on Friday"])));
+
+        ExpandedSnippet allControlOnly = Variables.ExpandWithPromptRequests(
+            "[{{clipboard:pick}}]",
+            _ => null,
+            null,
+            new DateTime(2026, 10, 18),
+            EnglishUS,
+            history: () => new ClipboardHistory(ClipboardHistoryState.Read, ["\u0000"]));
+        Assert.AreEqual("[]", allControlOnly.Text);
+        Assert.AreEqual(new ClipboardGap(ClipboardPart.All, ClipboardGapReason.NoCopies), allControlOnly.Gaps.Single());
 
         static ClipboardGapReason GapFrom(ClipboardHistory? history)
         {
@@ -299,6 +318,14 @@ public sealed class ClipboardVariableTests
         Assert.IsTrue(Variables.MayAsk("{{clipboard:email}} {{date}}"));
         Assert.IsFalse(Variables.MayAsk("{{clipboard}} {{date}}"));
         Assert.IsFalse(Variables.NeedsPrompt("{{clipboard:pick}}"));
+        Assert.IsTrue(Variables.PicksFromHistory("{{clipboard:pick}}"));
+        Assert.IsTrue(Variables.PicksFromHistory("Hi {{prompt:Name}}, see {{clipboard:pick:link}}"));
+        Assert.IsFalse(Variables.PicksFromHistory("{{clipboard:link}}"));
+        Assert.IsFalse(Variables.PicksFromHistory("{{clipboard:link:pick}}"));
+        Assert.IsFalse(Variables.PicksFromHistory("{{Clipboard:pick}}"));
+        Assert.IsFalse(Variables.PicksFromHistory("{{date:'{{clipboard:pick}}'}}"));
+        Assert.IsFalse(Variables.PicksFromHistory(null));
+        Assert.IsFalse(Variables.PicksFromHistory(string.Empty));
 
         // Any clipboard variable, or text that looks like one, is never kept for undo.
         foreach (string snippet in new[] { "{{clipboard:email}}", "{{clipboard:pick}}", "{{clipboard:link:2}}", "{{clipboard:Link}}" })
@@ -388,6 +415,12 @@ public sealed class ClipboardVariableTests
     [DataRow("user@example.com.\u0301", "")]
     [DataRow("user@example.com1, then you@example.com.", "you@example.com")]
     [DataRow("user@example.com\u0301, then you@example.com.", "you@example.com")]
+    [DataRow("\U0001F4E7you@example.com", "you@example.com")]
+    [DataRow("you@example.com\U0001F4E7", "you@example.com")]
+    [DataRow("\u2764\ufe0fyou@example.com", "you@example.com")]
+    [DataRow("you@example.com\u2764\ufe0f", "you@example.com")]
+    [DataRow("\U0001F4E7*you@example.com*", "you@example.com")]
+    [DataRow("you@example.com.\U0001F4E7", "you@example.com")]
     [DataRow("not@an address, nor @example.com, nor you@example", "")]
     public void EmailAddresses(string text, string expected)
         => Assert.AreEqual(expected, string.Join("|", ClipboardParts.Find(text, ClipboardPart.Email, EnglishUS)));
@@ -435,6 +468,10 @@ public sealed class ClipboardVariableTests
     [DataRow("_(https://example.com/a[)_", "https://example.com/a[")]
     [DataRow("`https://example.com/a`", "https://example.com/a")]
     [DataRow("See ``https://example.com/a``.", "https://example.com/a")]
+    [DataRow("\U0001F517_https://example.com/a_", "https://example.com/a")]
+    [DataRow("\U0001F517~~https://example.com/a~~", "https://example.com/a")]
+    [DataRow("❤️_https://example.com/a_", "https://example.com/a")]
+    [DataRow("\U0001F517https://example.com/a", "https://example.com/a")]
     [DataRow("support@www.example.com", "")]
     [DataRow("Mail support@www.example.com or visit www.example.com", "www.example.com")]
     [DataRow("https:///", "")]
@@ -496,6 +533,14 @@ public sealed class ClipboardVariableTests
     [DataRow("en-US", "Ref 1234 5678 9012 3456 7890 1234", "")]
     [DataRow("en-US", "Invoice 00012345, account 0012345678", "")]
     [DataRow("en-US", "Order 1042 +1 425 555 0123", "+1 425 555 0123")]
+    [DataRow("en-GB", "Call +44-20-7946-0018", "+44-20-7946-0018")]
+    [DataRow("en-US", "Call +44-20-7946-0018", "+44-20-7946-0018")]
+    [DataRow("en-US", "Tokyo +81-3-1234-5678, Beijing +86-10-1234-5678", "+81-3-1234-5678|+86-10-1234-5678")]
+    [DataRow("fr-FR", "Tel 01.23.45.67.89 or 01-23-45-67-89", "01.23.45.67.89|01-23-45-67-89")]
+    [DataRow("en-US", "Tel 01.23.45.67.89 or 01-23-45-67-89", "01.23.45.67.89|01-23-45-67-89")]
+    [DataRow("en-US", "Signed decimal +3.14159265", "")]
+    [DataRow("en-US", "Signed grouped +1.234.567", "")]
+    [DataRow("en-US", "Timestamp 2026-11-02t10:30:45z", "")]
     public void PhoneNumbers(string culture, string text, string expected)
         => Assert.AreEqual(expected, string.Join("|", ClipboardParts.Find(text, ClipboardPart.Phone, CultureInfo.GetCultureInfo(culture))));
 
@@ -518,6 +563,16 @@ public sealed class ClipboardVariableTests
     [DataRow("en-US", "Invoice 00012345", "00012345")]
     [DataRow("en-US", "Call at 10:30am, 9:45PM or 10:30h about order 1042", "1042")]
     [DataRow("ar-SA", "Total 1,234.56 and 1,234,567 and 1.234,56", "1,234.56|1,234,567|1.234,56")]
+    [DataRow("en-US", "2026-11-02,1042,50", "1042,50")]
+    [DataRow("en-US", "2026-11-02,1042,50,7", "1042|50|7")]
+    [DataRow("en-US", "2026-11-02,1042", "1042")]
+    [DataRow("en-US", "192.168.1.10,8080", "8080")]
+    [DataRow("en-US", "555-0123,1042", "1042")]
+    [DataRow("en-US", "Signed decimal +3.14159265", "3.14159265")]
+    [DataRow("fr-FR", "10:30 42", "42")]
+    [DataRow("fr-FR", "2026-11-02 1042", "1042")]
+    [DataRow("fr-FR", "ID1 42", "42")]
+    [DataRow("en-US", "2026-11-02t10:30:45z and 2026-11-02t10:30:45+02:00", "")]
     public void Numbers(string culture, string text, string expected)
         => Assert.AreEqual(expected, string.Join("|", ClipboardParts.Find(text, ClipboardPart.Number, CultureInfo.GetCultureInfo(culture))));
 

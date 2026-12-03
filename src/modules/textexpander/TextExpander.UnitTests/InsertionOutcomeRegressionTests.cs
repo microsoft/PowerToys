@@ -20,7 +20,7 @@ public sealed class InsertionOutcomeRegressionTests
     [DataRow("a\r$|$b", "ab ", false, 2)]
     [DataRow("a$|$\r\r\nb", "a\nb ", false, 3)]
     [DataRow("a$|$\r", "a ", false, 1)]
-    public void CursorPlacementAndUndoUseTheTextActuallyTyped(string replacement, string expected, bool terminal, int expectedCursorLeft)
+    public void CursorPlacementUsesTheTextActuallyTyped(string replacement, string expected, bool terminal, int expectedCursorLeft)
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string path = Path.Combine(scratch.Path, "snippets.json");
@@ -45,7 +45,7 @@ public sealed class InsertionOutcomeRegressionTests
             box.UserTypes("!x ");
             Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
             work = work with { TargetWindow = IntPtr.Zero };
-            Program.ReplaceText replace = (erase, text, target, left, right, guard, generation, inserted, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
+            Program.ReplaceText replace = (erase, text, target, left, guard, generation, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
                 erase,
                 text,
                 target,
@@ -56,10 +56,8 @@ public sealed class InsertionOutcomeRegressionTests
                 () => new IntPtr(1),
                 box.Paste,
                 box.Dispatch,
-                cursorRightUnits: right,
                 getAsyncKeyState: _ => 0,
                 sleep: _ => { },
-                inserted: inserted,
                 givenBack: givenBack,
                 isWindowsTerminal: _ => terminal,
                 fromClipboard: fromClipboard,
@@ -69,12 +67,6 @@ public sealed class InsertionOutcomeRegressionTests
             Assert.IsTrue(Program.Expand(hook, work, () => Program.TryExpand(hook, work, replace)));
             Assert.AreEqual("PREFIX " + expected, box.Text);
             Assert.AreEqual(box.Text.Length - expectedCursorLeft, box.Caret);
-            Assert.IsTrue(hook.ProcessKey((uint)'Z', 0, ctrl: true, alt: false, shift: false, win: false));
-            Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion undo));
-            Assert.AreEqual(expected, undo.Replacement);
-            Assert.AreEqual(expectedCursorLeft, undo.CursorLeft);
-            Assert.IsTrue(Program.Expand(hook, undo, () => Program.TryExpand(hook, undo, replace, isKeyDown: _ => false)));
-            Assert.AreEqual("PREFIX !x ", box.Text);
         }
         finally
         {
@@ -89,8 +81,6 @@ public sealed class InsertionOutcomeRegressionTests
         using var box = new FakeTextBox("PREFIX ");
         InjectionBackend backend = Injector.Backend;
         string? published = null;
-        string? recorded = null;
-        int recordedCursorLeft = -1;
         try
         {
             Injector.Backend = InjectionBackend.Clipboard;
@@ -111,21 +101,49 @@ public sealed class InsertionOutcomeRegressionTests
                 box.Dispatch,
                 getAsyncKeyState: _ => 0,
                 sleep: _ => { },
-                inserted: (text, left) =>
-                {
-                    recorded = text;
-                    recordedCursorLeft = left;
-                },
                 isOpenByTarget: box.TookPaste,
                 isWindowsTerminal: _ => false,
                 isConsole: _ => false));
 
             Assert.AreEqual("ab\rcd", published);
-            Assert.AreEqual("ab\rcd", recorded);
-            Assert.AreEqual(3, recordedCursorLeft);
+            Assert.AreEqual("PREFIX ab\rcd", box.Text);
+            Assert.AreEqual(box.Text.Length - 3, box.Caret, "Caret moves back by the original 3 units on clipboard paste.");
         }
         finally
         {
+            Injector.Backend = backend;
+        }
+    }
+
+    [TestMethod]
+    public void PreDeliveryTargetLossCountsAsAbandonedNotTypingAbandoned()
+    {
+        using var box = new FakeTextBox("PREFIX !x");
+        InjectionBackend backend = Injector.Backend;
+        InjectionDiagnostics.Reset();
+        try
+        {
+            Injector.Backend = InjectionBackend.Typing;
+            Assert.IsFalse(Injector.ReplaceCore(
+                2,
+                "ab",
+                new IntPtr(10),
+                0,
+                static _ => false,
+                box.Guard,
+                box.Hook.InputGeneration,
+                static () => new IntPtr(10),
+                dispatch: box.Dispatch,
+                getAsyncKeyState: static _ => 0,
+                sleep: static _ => { }));
+
+            Assert.AreEqual(1, InjectionDiagnostics.Abandoned);
+            Assert.AreEqual(0, InjectionDiagnostics.TypingAbandoned);
+            Assert.AreEqual(PasteOutcome.TargetLost, InjectionDiagnostics.LastOutcome);
+        }
+        finally
+        {
+            InjectionDiagnostics.Reset();
             Injector.Backend = backend;
         }
     }

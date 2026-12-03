@@ -12,6 +12,7 @@ internal sealed class NativeEdit(Func<NativeEdit.Snapshot?> read, Func<int, int,
 {
     private const int MessageTimeoutMs = 50;
     private const int MaxTextLength = 256 * 1024;
+    private const int EsMultiline = 0x0004;
     private const int EsUppercase = 0x0008;
     private const int EsLowercase = 0x0010;
     private const uint WmGetText = 0x000D;
@@ -65,17 +66,16 @@ internal sealed class NativeEdit(Func<NativeEdit.Snapshot?> read, Func<int, int,
             return null;
         }
 
+        int style = Native.GetWindowLongW(window, Native.GWL_STYLE);
+        bool singleLineOnly = richEdit || (style & EsMultiline) == 0;
+
         return new(
             () => Read(window),
             (start, end) => Request(window, EmSetSel, new IntPtr(start), new IntPtr(end), out _),
             () => EraseSelection(window),
-            singleLineOnly: richEdit,
+            singleLineOnly: singleLineOnly,
             isPassword: () => (Native.GetWindowLongW(window, Native.GWL_STYLE) & Native.ES_PASSWORD) != 0);
     }
-
-    // Classic multiline Edit returns CRLF even when we generated the line break with Enter instead of pasting it.
-    internal static string WithEditLineBreaks(string text)
-        => text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal);
 
     internal static byte[] Hash(string text) => SHA256.HashData(MemoryMarshal.AsBytes(text.AsSpan()));
 

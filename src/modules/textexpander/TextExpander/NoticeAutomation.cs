@@ -15,7 +15,7 @@ namespace Microsoft.PowerToys.TextExpander;
 /// notice. UI Automation calls it on its own threads, so it only reads what the notice's thread set.
 /// </summary>
 [GeneratedComClass]
-internal sealed unsafe partial class NoticeAutomation : IRawElementProviderSimple, IWindowProvider
+internal sealed unsafe partial class NoticeAutomation : IRawElementProviderSimple, IWindowProvider, IDisposable
 {
     internal const string AutomationId = "TextExpanderNotice";
 
@@ -93,14 +93,29 @@ internal sealed unsafe partial class NoticeAutomation : IRawElementProviderSimpl
     };
 
     /// <summary>Answers UI Automation's WM_GETOBJECT for the notice's window.</summary>
-    public IntPtr Answer(IntPtr wParam, IntPtr lParam) => Native.UiaReturnRawElementProvider(_window, wParam, lParam, _provider);
+    public IntPtr Answer(IntPtr wParam, IntPtr lParam)
+    {
+        IntPtr provider = Volatile.Read(ref _provider);
+        return provider == IntPtr.Zero ? IntPtr.Zero : Native.UiaReturnRawElementProvider(_window, wParam, lParam, provider);
+    }
 
     /// <summary>Tells screen readers about the notice that has just appeared, unless none is listening.</summary>
     public void Announce()
     {
-        if (_provider != IntPtr.Zero && Native.UiaClientsAreListening())
+        IntPtr provider = Volatile.Read(ref _provider);
+        if (provider != IntPtr.Zero && Native.UiaClientsAreListening())
         {
-            _ = Native.UiaRaiseNotificationEvent(_provider, Native.NotificationKind_Other, Native.NotificationProcessing_ImportantMostRecent, _name, ActivityId);
+            _ = Native.UiaRaiseNotificationEvent(provider, Native.NotificationKind_Other, Native.NotificationProcessing_ImportantMostRecent, _name, ActivityId);
+        }
+    }
+
+    /// <summary>Releases the self-referenced COM wrapper pointer so the provider can be reclaimed cleanly.</summary>
+    public void Dispose()
+    {
+        IntPtr provider = Interlocked.Exchange(ref _provider, IntPtr.Zero);
+        if (provider != IntPtr.Zero)
+        {
+            _ = Marshal.Release(provider);
         }
     }
 

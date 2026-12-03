@@ -11,15 +11,18 @@ namespace Microsoft.PowerToys.TextExpander
     {
         private readonly HashSet<string> _triggers;
         private readonly bool _caseSensitive;
-        private TriggerIndex _index;
+        private TriggerIndex? _index;
 
-        public TextExpanderTriggerSet(IEnumerable<string> triggers = null, bool caseSensitive = true)
+        public TextExpanderTriggerSet(IEnumerable<string>? triggers = null, bool caseSensitive = true)
         {
             _caseSensitive = caseSensitive;
             _triggers = new HashSet<string>(caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
-            foreach (string trigger in triggers ?? Enumerable.Empty<string>())
+            if (triggers is not null)
             {
-                Add(trigger);
+                foreach (string trigger in triggers)
+                {
+                    Add(trigger);
+                }
             }
         }
 
@@ -27,10 +30,10 @@ namespace Microsoft.PowerToys.TextExpander
 
         public TriggerIndex Index => _index ??= TriggerIndex.Build(_triggers, _caseSensitive);
 
-        public bool Contains(string trigger) => trigger != null && _triggers.Contains(trigger);
+        public bool Contains(string? trigger) => trigger is not null && _triggers.Contains(trigger);
 
         /// <summary>Adds a trigger. Empty ones are ignored, as the engine ignores them.</summary>
-        public void Add(string trigger)
+        public void Add(string? trigger)
         {
             if (!string.IsNullOrEmpty(trigger) && _triggers.Add(trigger))
             {

@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using Microsoft.PowerToys.InputEngine;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.PowerToys.TextExpander.UnitTests;
@@ -98,9 +99,11 @@ public sealed class InsertionGuardTests
         // Sent back, it would carry our integrity level.
         var sent = new List<Native.INPUT[]>();
         using var guard = Guard(() => 1, sent);
+        Native.KBDLLHOOKSTRUCT lowIlKey = FakeTextBox.UserKey('a', up: false) with { Flags = Native.LLKHF_LOWER_IL_INJECTED | 0x10 };
+        Assert.IsFalse(guard.HoldAfterMatch(Target, 1, lowIlKey), "A lower-IL injected key must never start a post-match hold.");
         byte id = guard.Begin(1, Target);
         Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
-        Assert.IsFalse(guard.Swallows(FakeTextBox.UserKey('a', up: false) with { Flags = Native.LLKHF_LOWER_IL_INJECTED | 0x10 }));
+        Assert.IsFalse(guard.Swallows(lowIlKey));
         Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
         guard.AwaitEnd(markerSent: true, []);
         Assert.AreEqual(0, sent.Count);
@@ -126,13 +129,49 @@ public sealed class InsertionGuardTests
 
         now = (2 * InsertionGuard.TimeoutMs) - 1;
         guard.Expire();
-        Assert.AreEqual("x", FakeTextBox.Describe(sent.Single()), "Sent back, and let go of.");
+        Native.INPUT[] replayed = sent.Single();
+        Assert.AreEqual("x Mark", FakeTextBox.Describe(replayed), "Sent back with trailing expiry marker, and let go of.");
+        Assert.IsTrue(InputTagProtocol.IsExpiryMarkerTag(replayed[^1].U.Ki.DwExtraInfo, KeyboardHook.InjectionSignature));
         Assert.IsFalse(guard.Swallows(FakeTextBox.UserKey('y', up: false)), "The user's keys pass again.");
 
         // The worker carries on: its end marker is swallowed, and it doesn't wait.
         Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
         guard.AwaitEnd(markerSent: true, []);
         Assert.AreEqual(1, sent.Count);
+    }
+
+    [TestMethod]
+    public void ExpiryReplayWakesPromptlyOnTrailingExpiryMarkerWhenEarlierHookConsumesUserKey()
+    {
+        long now = 0;
+        using var queued = new ManualResetEventSlim();
+        Native.INPUT[]? batch = null;
+        using var guard = new InsertionGuard(() => 1, _ => true)
+        {
+            Clock = () => now,
+            MarkerWaitMs = 5_000,
+            Resend = inputs =>
+            {
+                batch = [.. inputs];
+                queued.Set();
+                return (uint)inputs.Length;
+            },
+        };
+
+        byte id = guard.Begin(1, Target);
+        Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
+        Assert.IsTrue(guard.Swallows(FakeTextBox.UserKey('x', up: false)));
+        now = InsertionGuard.TimeoutMs;
+
+        Task expireTask = Task.Run(guard.Expire);
+        Assert.IsTrue(queued.Wait(TimeSpan.FromSeconds(5)));
+        Assert.IsNotNull(batch);
+        Assert.IsTrue(InputTagProtocol.IsExpiryMarkerTag(batch[^1].U.Ki.DwExtraInfo, KeyboardHook.InjectionSignature));
+        Assert.IsFalse(expireTask.Wait(50), "Expire waits for the trailing expiry marker.");
+
+        // Simulate an upstream hook swallowing the user key while only the trailing ExpiryMarker reaches our hook.
+        Assert.IsTrue(guard.Swallows(FakeTextBox.ToHookEvent(batch[^1])));
+        Assert.IsTrue(expireTask.Wait(TimeSpan.FromSeconds(5)), "The trailing ExpiryMarker must wake Expire immediately.");
     }
 
     [TestMethod]
@@ -224,7 +263,7 @@ public sealed class InsertionGuardTests
         }
 
         Assert.IsTrue(sent.Task.Wait(10_000));
-        Assert.AreEqual(InsertionGuard.MaxHeld, sent.Task.Result);
+        Assert.AreEqual(InsertionGuard.MaxHeld + 1, sent.Task.Result);
     }
 
     [TestMethod]
@@ -285,6 +324,61 @@ public sealed class InsertionGuardTests
     }
 
     [TestMethod]
+    public void ToResendDropsShortcutsUnderUnclosedNonShiftModifiersAndMapsGenericModifiers()
+    {
+        // Unclosed Ctrl/Alt/Win must also drop following non-modifier keys so shortcuts never replay as literal text.
+        Native.INPUT[] unclosedCtrlV = InsertionGuard.ToResend(
+        [
+            FakeTextBox.UserVk(0x41, up: false),
+            FakeTextBox.UserVk(0x41, up: true),
+            FakeTextBox.UserVk(Native.VK_LCONTROL, up: false),
+            FakeTextBox.UserVk(Native.VK_V, up: false),
+            FakeTextBox.UserVk(Native.VK_V, up: true),
+        ]);
+        Assert.AreEqual("A", FakeTextBox.Describe(unclosedCtrlV), "Ctrl+V under unclosed Ctrl must not replay as literal V.");
+
+        Native.INPUT[] unclosedAltAndWin = InsertionGuard.ToResend(
+        [
+            FakeTextBox.UserVk(Native.VK_LMENU, up: false),
+            FakeTextBox.UserVk(0x46, up: false),
+            FakeTextBox.UserVk(0x46, up: true),
+            FakeTextBox.UserVk(Native.VK_LWIN, up: false),
+            FakeTextBox.UserVk(0x52, up: false),
+            FakeTextBox.UserVk(0x52, up: true),
+        ]);
+        Assert.AreEqual(string.Empty, FakeTextBox.Describe(unclosedAltAndWin));
+
+        // A closed Ctrl+V stays intact.
+        Native.INPUT[] closedCtrlV = InsertionGuard.ToResend(
+        [
+            FakeTextBox.UserVk(Native.VK_LCONTROL, up: false),
+            FakeTextBox.UserVk(Native.VK_V, up: false),
+            FakeTextBox.UserVk(Native.VK_V, up: true),
+            FakeTextBox.UserVk(Native.VK_LCONTROL, up: true),
+        ]);
+        Assert.AreEqual("LCtrl-down V LCtrl-up", FakeTextBox.Describe(closedCtrlV));
+
+        // Unclosed Shift is dropped, but text typed under it is still kept (Shift is not a shortcut modifier).
+        Native.INPUT[] unclosedShiftA = InsertionGuard.ToResend(
+        [
+            FakeTextBox.UserVk(Native.VK_LSHIFT, up: false),
+            FakeTextBox.UserVk(0x41, up: false),
+            FakeTextBox.UserVk(0x41, up: true),
+        ]);
+        Assert.AreEqual("A", FakeTextBox.Describe(unclosedShiftA));
+
+        // Generic VK_CONTROL with LLKHF_EXTENDED maps to VK_RCONTROL and pairs with VK_RCONTROL up.
+        Native.INPUT[] genericRightCtrl = InsertionGuard.ToResend(
+        [
+            new Native.KBDLLHOOKSTRUCT { VkCode = Native.VK_CONTROL, Flags = Native.LLKHF_EXTENDED },
+            FakeTextBox.UserVk(Native.VK_V, up: false),
+            FakeTextBox.UserVk(Native.VK_V, up: true),
+            new Native.KBDLLHOOKSTRUCT { VkCode = Native.VK_RCONTROL, Flags = Native.LLKHF_EXTENDED | Native.LLKHF_UP },
+        ]);
+        Assert.AreEqual(4, genericRightCtrl.Length, "Generic VK_CONTROL paired with VK_RCONTROL up is preserved.");
+    }
+
+    [TestMethod]
     public void AnAcceptedPromptAnswerHoldsKeysForTheInsertion()
     {
         // Typed at once after Enter, the first letter was lost, and the expansion with it. Held from the answer on,
@@ -328,6 +422,28 @@ public sealed class InsertionGuardTests
     }
 
     [TestMethod]
+    public void ReleaseHoldBeforeAWindowReturnsHeldKeysAndReportsTypedInput()
+    {
+        var sent = new List<Native.INPUT[]>();
+        using var guard = Guard(() => 3, sent);
+
+        // Only a modifier or key-up held during clipboard resolution: released cleanly and choice window may open.
+        guard.Hold(Target);
+        Assert.IsTrue(guard.Swallows(FakeTextBox.UserVk(Native.VK_LSHIFT, up: false)));
+        Assert.IsTrue(guard.Swallows(FakeTextBox.UserKey('x', up: true)));
+        Assert.IsTrue(guard.ReleaseHoldBeforeAWindow());
+        Assert.AreEqual("LShift-down x-up", FakeTextBox.Describe(sent.Single()));
+        Assert.IsFalse(guard.Holding);
+
+        // Non-modifier key-down typed during resolution: returned to target and returns false so choice cancels.
+        guard.Hold(Target);
+        Assert.IsTrue(guard.Swallows(FakeTextBox.UserKey('a', up: false)));
+        Assert.IsFalse(guard.ReleaseHoldBeforeAWindow());
+        Assert.AreEqual("a-down", FakeTextBox.Describe(sent[1]));
+        Assert.IsFalse(guard.Holding);
+    }
+
+    [TestMethod]
     public void DisposingTheGuardLetsTheWorkerGo()
     {
         using var guard = Guard(() => 1, []);
@@ -344,10 +460,15 @@ public sealed class InsertionGuardTests
     [TestMethod]
     public void OurTagIsKeyboardManagersBitAndClearOfTheOtherTags()
     {
-        long tag = KeyboardHook.InjectionSignature.ToInt64();
-        Assert.AreEqual(HostInputTags.KeyboardManagerInjected, tag & 0xFFF);
-        Assert.IsTrue(tag >= 0x0100_0000);
-        Assert.AreEqual(HostInputKind.Ignored, HostInputTags.Classify(KeyboardHook.InjectionSignature, KeyboardHook.InjectionSignature));
+        IntPtr signature = KeyboardHook.InjectionSignature;
+        ulong raw = unchecked((ulong)signature.ToInt64());
+        Assert.IsTrue(InputTagProtocol.IsPowerToysTag(signature));
+        Assert.AreEqual(InputTagProtocol.Magic, raw & InputTagProtocol.MagicMask);
+        Assert.AreEqual(
+            InputTagProtocol.SkipKbmSingleKey | InputTagProtocol.SkipKbmShortcut | InputTagProtocol.SkipCentralizedHook,
+            raw & 0xFFFUL);
+        Assert.AreEqual(HostInputTags.KeyboardManagerInjected, signature.ToInt64() & HostInputTags.KeyboardManagerInjected);
+        Assert.AreEqual(HostInputKind.Ignored, HostInputTags.Classify(signature, signature));
     }
 
     [TestMethod]
@@ -375,7 +496,7 @@ public sealed class InsertionGuardTests
     public void HeldKeysGoBackAfterTheUndoRecordAndTheUsersClipboard()
     {
         // A Ctrl+V right after a pasted expansion pasted the snippet again, and a Ctrl+Z ran the app's own undo: the
-        // guard let them go before the clipboard went back and the undo record was kept.
+        // guard let them go before the clipboard went back and the verified undo record was kept.
         using var box = new FakeTextBox(";email") { Clipboard = "the user's" };
         box.BeforeCall = calls =>
         {
@@ -385,11 +506,56 @@ public sealed class InsertionGuardTests
             }
         };
 
-        int recordedAt = -1;
-        Assert.IsTrue(Run(box, 6, "alex@contoso.com ", backend: InjectionBackend.Clipboard, inserted: (_, _) => recordedAt = box.Batches.Count));
-        Assert.AreEqual("Mark | BS | BS | BS | BS | BS | BS | Ctrl-down | V | Ctrl-up | Mark | LCtrl-down V LCtrl-up Mark", Calls(box));
-        Assert.AreEqual(10, recordedAt, "Kept before the end marker.");
+        Assert.IsTrue(Run(box, 6, "alex@contoso.com ", backend: InjectionBackend.Clipboard));
+        Assert.AreEqual("Mark | BS BS BS BS BS BS | Ctrl-down | V | Ctrl-up | Mark | LCtrl-down V LCtrl-up Mark", Calls(box));
         Assert.AreEqual("alex@contoso.com the user's|", box.ToString());
+
+        // Verified NativeEdit undo recording also runs before the end marker and held-key replay.
+        using var editBox = new FakeTextBox(string.Empty);
+        string editText = ";email";
+        int selStart = editText.Length;
+        int selEnd = editText.Length;
+        var nativeEdit = new NativeEdit(
+            read: () => new NativeEdit.Snapshot(editText, selStart, selEnd),
+            select: (start, end) =>
+            {
+                selStart = start;
+                selEnd = end;
+                return true;
+            },
+            eraseSelection: () =>
+            {
+                editText = editText.Remove(selStart, selEnd - selStart);
+                selEnd = selStart;
+                return true;
+            },
+            singleLineOnly: false);
+        editBox.AfterKey = key =>
+        {
+            if (key.VkCode == Native.VK_PACKET && (key.Flags & Native.LLKHF_UP) == 0)
+            {
+                editText = editText.Insert(selStart, ((char)key.ScanCode).ToString());
+                selStart++;
+                selEnd = selStart;
+            }
+        };
+        editBox.BeforeCall = calls =>
+        {
+            if (calls == 1)
+            {
+                editBox.UserTypes("s");
+            }
+        };
+        int recordedAt = -1;
+        Assert.IsTrue(Run(
+            editBox,
+            6,
+            "cat",
+            backend: InjectionBackend.Typing,
+            nativeEdit: new NativeEdit.Operation(nativeEdit, ";email", string.Empty, Undo: null, RecordUndo: _ => recordedAt = editBox.Batches.Count)));
+        Assert.AreEqual("Mark | c | a | t | Mark | s Mark", Calls(editBox));
+        Assert.AreEqual(4, recordedAt, "Kept before the end marker.");
+        Assert.AreEqual("cats", editText);
     }
 
     [TestMethod]
@@ -430,7 +596,7 @@ public sealed class InsertionGuardTests
         Assert.IsTrue(Run(box, 2, "SNIPPET ", backend: InjectionBackend.Clipboard, paste: PasteIntoBusyTarget));
         Assert.AreEqual("SNIPPET |", atHandBack, "Nothing went back before the user's clipboard.");
         Assert.AreEqual("SNIPPET ORIGINAL|", box.ToString());
-        Assert.AreEqual("Mark | BS | BS | Ctrl-down | V | Ctrl-up | Mark | LCtrl-down V LCtrl-up Mark", Calls(box));
+        Assert.AreEqual("Mark | BS BS | Ctrl-down | V | Ctrl-up | Mark | LCtrl-down V LCtrl-up Mark", Calls(box));
     }
 
     [TestMethod]
@@ -442,7 +608,7 @@ public sealed class InsertionGuardTests
         using var box = new FakeTextBox("!d");
         box.BeforeCall = calls =>
         {
-            if (calls == 2)
+            if (calls == 1)
             {
                 box.UserPresses((0x48, false), (0x48, true), (Native.VK_LCONTROL, false), (0x5A, false), (0x5A, true));
             }
@@ -450,14 +616,14 @@ public sealed class InsertionGuardTests
 
         box.AfterKey = key =>
         {
-            if (key.VkCode == Native.VK_LCONTROL && box.Batches.Count == 7 && !box.Text.Contains('x'))
+            if (key.VkCode == Native.VK_LCONTROL && box.Batches.Count == 6 && !box.Text.Contains('x'))
             {
                 box.UserTypes("x");
             }
         };
 
         Assert.IsTrue(Run(box, 2, "ab", keys: vk => vk == Native.VK_LSHIFT ? unchecked((short)0x8000) : (short)0));
-        Assert.AreEqual("Mark | LShift-up BS | BS | a | b | Mark | LShift-down H LCtrl-down Z Mark | x Mark", Calls(box));
+        Assert.AreEqual("Mark | LShift-up BS BS | a | b | Mark | LShift-down H LCtrl-down Z Mark | x Mark", Calls(box));
         Assert.AreEqual("abx|", box.ToString());
     }
 
@@ -490,14 +656,14 @@ public sealed class InsertionGuardTests
         box.AfterKey = key => order += key.VkCode == 0x50 ? ((key.Flags & Native.LLKHF_UP) != 0 ? "↑" : "↓") : string.Empty;
         box.BeforeCall = calls =>
         {
-            if (calls is 1 or 6)
+            if (calls is 1 or 5)
             {
                 box.Take(calls == 1 ? p : p with { Flags = p.Flags | Native.LLKHF_UP });
             }
         };
 
         Assert.IsTrue(Run(box, 2, "ab"));
-        Assert.AreEqual("Mark | BS | BS | a | b | Mark | P-down Mark | P-up Mark", Calls(box));
+        Assert.AreEqual("Mark | BS BS | a | b | Mark | P-down Mark | P-up Mark", Calls(box));
         Assert.AreEqual("↓↑", order, "Nothing is left down.");
     }
 
@@ -511,7 +677,7 @@ public sealed class InsertionGuardTests
             box.UserTypes("u");
             return PasteOutcome.RefusedBeforeErase;
         }));
-        Assert.AreEqual("Mark | BS | BS | a | b | Mark | u Mark", Calls(box));
+        Assert.AreEqual("Mark | BS BS | a | b | Mark | u Mark", Calls(box));
         Assert.AreEqual("abu|", box.ToString());
 
         // A click while it's borrowed isn't held, and may have moved the caret: nothing is erased.
@@ -547,15 +713,15 @@ public sealed class InsertionGuardTests
             Assert.IsFalse(box.Hook.ProcessKey(Native.VK_LCONTROL, 0, ctrl: false, alt: false, shift: false, win: false));
             return refused ? PasteOutcome.RefusedBeforeErase : box.Paste(text, target, send, keepAlive);
         }));
-        Assert.AreEqual($"Mark | Mark | LCtrl-up BS | BS | {(refused ? "a | b" : "Ctrl-down | V | Ctrl-up")} | Mark | LCtrl-down Mark", Calls(box));
+        Assert.AreEqual($"Mark | Mark | LCtrl-up BS BS | {(refused ? "a | b" : "Ctrl-down | V | Ctrl-up")} | Mark | LCtrl-down Mark", Calls(box));
         Assert.AreEqual("ab|", box.ToString());
     }
 
     [TestMethod]
-    public void WithNoMarkerSeenTheGuardEndsAndTheInsertionCounts()
+    public void WithNoStartMarkerSeenTheInsertionAbortsSafelyWithoutErasing()
     {
-        // Another hook swallowed the markers before ours saw them: the insertion goes in unguarded, and the worker
-        // doesn't wait for ever.
+        // Another hook swallowed the start marker before ours saw it: rather than erasing unguarded, the insertion
+        // aborts safely and leaves the trigger intact.
         using var box = new FakeTextBox(";email");
         box.Guard.MarkerWaitMs = 0;
         var markers = new List<Native.INPUT>();
@@ -566,9 +732,9 @@ public sealed class InsertionGuardTests
             return (uint)inputs.Length;
         }
 
-        Assert.IsTrue(Run(box, 6, "alex@contoso.com", dispatch: WithoutMarkers));
-        Assert.AreEqual("alex@contoso.com|", box.ToString());
-        Assert.AreEqual(2, markers.Count);
+        Assert.IsFalse(Run(box, 6, "alex@contoso.com", dispatch: WithoutMarkers));
+        Assert.AreEqual(";email|", box.ToString(), "Nothing is erased when the start marker is never observed.");
+        Assert.AreEqual(1, markers.Count, "Only the start marker was attempted.");
         Assert.IsTrue(box.Guard.Swallows(FakeTextBox.ToHookEvent(markers[0])));
         Assert.IsFalse(box.Guard.Swallows(FakeTextBox.UserKey('z', up: false)), "One turning up late after all changes nothing.");
     }
@@ -577,12 +743,20 @@ public sealed class InsertionGuardTests
     public void TypedCharactersGoOutOneACallPaced()
     {
         // Windows 11 Notepad smeared characters sent together, and even one a call without a pause: "Status: eeee".
-        using var box = new FakeTextBox("Status: !d");
-        var sleeps = new List<int>();
-        Assert.IsTrue(Run(box, 2, "Hi. Ok\n", cursorLeft: 1, sleep: sleeps.Add));
-        Assert.AreEqual("Mark | BS | BS | H | i | . |   | O | k | Enter | Left | Mark", Calls(box));
-        Assert.AreEqual("15 25 25 25 50 25 25 25 50", string.Join(" ", sleeps), "The pause before the erase and between its keys, then one after each character, longer after a sentence.");
-        Assert.AreEqual("Status: Hi. Ok|\n", box.ToString());
+        using var notepadBox = new FakeTextBox("Status: !d");
+        var notepadSleeps = new List<int>();
+        Assert.IsTrue(Run(notepadBox, 2, "Hi. Ok\n", cursorLeft: 1, sleep: notepadSleeps.Add, slowTarget: true));
+        Assert.AreEqual("Mark | BS | BS | H | i | . |   | O | k | Enter | Left | Mark", Calls(notepadBox));
+        Assert.AreEqual("15 25 25 25 50 25 25 25 50", string.Join(" ", notepadSleeps), "Windows 11 Notepad gets paced erase, per-character, and sentence pauses.");
+        Assert.AreEqual("Status: Hi. Ok|\n", notepadBox.ToString());
+
+        // Standard targets use TargetTimingProfile.Standard: batched erase and zero inter-character delay.
+        using var standardBox = new FakeTextBox("Status: !d");
+        var standardSleeps = new List<int>();
+        Assert.IsTrue(Run(standardBox, 2, "Hi. Ok\n", cursorLeft: 1, sleep: standardSleeps.Add, slowTarget: false));
+        Assert.AreEqual("Mark | BS BS | H | i | . |   | O | k | Enter | Left | Mark", Calls(standardBox));
+        Assert.AreEqual("15", string.Join(" ", standardSleeps), "Standard targets only sleep PreBackspaceDelayMs.");
+        Assert.AreEqual("Status: Hi. Ok|\n", standardBox.ToString());
     }
 
     [TestMethod]
@@ -593,7 +767,7 @@ public sealed class InsertionGuardTests
         IntPtr foreground = Target;
         box.BeforeCall = calls =>
         {
-            if (calls == 4)
+            if (calls == 3)
             {
                 foreground = new IntPtr(11);
             }
@@ -615,28 +789,31 @@ public sealed class InsertionGuardTests
         // after it goes back where it put the caret.
         using var box = new FakeTextBox("PREFIX !d");
         bool clicked = false;
-        bool recorded = false;
         InjectionDiagnostics.Reset();
         try
         {
-            bool completed = Run(box, 2, "abc", inserted: (_, _) => recorded = true, sleep: _ =>
-            {
-                if (!clicked && box.Text == "PREFIX a")
+            bool completed = Run(
+                box,
+                2,
+                "abc",
+                sleep: _ =>
                 {
-                    // What the mouse hook does on a click.
-                    clicked = true;
-                    box.Hook.Click();
-                    box.Caret = 0;
-                    if (typeAfter)
+                    if (!clicked && box.Text == "PREFIX a")
                     {
-                        box.UserTypes("z");
+                        // What the mouse hook does on a click.
+                        clicked = true;
+                        box.Hook.Click();
+                        box.Caret = 0;
+                        if (typeAfter)
+                        {
+                            box.UserTypes("z");
+                        }
                     }
-                }
-            });
+                },
+                slowTarget: true);
             Assert.AreEqual(typeAfter ? "z|PREFIX a" : "|PREFIX a", box.ToString());
             Assert.AreEqual("Mark | BS | BS | a | Mark" + (typeAfter ? " | z Mark" : string.Empty), Calls(box));
             Assert.IsFalse(completed);
-            Assert.IsFalse(recorded, "No undo for text that isn't all there.");
             Assert.IsFalse(box.Guard.Cancelled, "Its window is still in front.");
             Assert.AreEqual(1, InjectionDiagnostics.TypingAbandoned, "Counted as cut short.");
         }
@@ -706,7 +883,8 @@ public sealed class InsertionGuardTests
                     box.UserTypes("y");
                 }
             },
-            paste: (text, target, send, keepAlive) => box.Paste(text, target, () => WhileItSettles(send()), keepAlive));
+            paste: (text, target, send, keepAlive) => box.Paste(text, target, () => WhileItSettles(send()), keepAlive),
+            slowTarget: true);
 
         Assert.AreEqual("down down down up x y Mark", string.Join(" ", order), "Sent back once the button is up.");
         Assert.AreEqual(pasting ? "xy|PREFIX abc" : "xy|PREFIX a", box.ToString());
@@ -736,7 +914,8 @@ public sealed class InsertionGuardTests
                     box.UserTypes("x");
                     box.Hook.UnmatchedKey(Native.VK_LEFT);
                 }
-            });
+            },
+            slowTarget: true);
 
         Assert.IsFalse(completed);
         Assert.AreEqual(0, checks, "No button checked.");
@@ -758,7 +937,7 @@ public sealed class InsertionGuardTests
             }
         };
 
-        bool completed = Run(box, 0, new string('x', 100), sleep: ms => now += ms);
+        bool completed = Run(box, 0, new string('x', 100), sleep: ms => now += ms, slowTarget: true);
         Assert.AreEqual(new string('x', 80) + "u|", box.ToString());
         Assert.IsFalse(completed);
         Assert.AreEqual("Mark", FakeTextBox.Describe(box.Batches[81]), "Ended after 2 s of typing.");
@@ -781,7 +960,7 @@ public sealed class InsertionGuardTests
             }
         };
 
-        bool completed = Run(box, 0, new string('x', 100), sleep: ms => now += ms);
+        bool completed = Run(box, 0, new string('x', 100), sleep: ms => now += ms, slowTarget: true);
         Assert.AreEqual(typeAfter ? new string('x', 90) + "vx|" : new string('x', 100) + "|", box.ToString());
         Assert.AreEqual(!typeAfter, completed);
     }
@@ -793,22 +972,25 @@ public sealed class InsertionGuardTests
     {
         long now = 0;
         bool queued = false;
-        bool recorded = false;
         using var box = new FakeTextBox("PREFIX ");
         box.Guard.Clock = () => now;
 
-        bool completed = Run(box, 0, "abc", inserted: (_, _) => recorded = true, sleep: _ =>
-        {
-            if (!queued)
+        bool completed = Run(
+            box,
+            0,
+            "abc",
+            sleep: _ =>
             {
-                queued = true;
-                box.UserPresses((key, false), (key, true));
-                now = InsertionGuard.HoldCapMs;
-            }
-        });
+                if (!queued)
+                {
+                    queued = true;
+                    box.UserPresses((key, false), (key, true));
+                    now = InsertionGuard.HoldCapMs;
+                }
+            },
+            slowTarget: true);
 
         Assert.IsFalse(completed);
-        Assert.IsFalse(recorded, "A partial insertion must not create an undo record.");
         Assert.AreEqual(expected, box.ToString());
     }
 
@@ -845,19 +1027,26 @@ public sealed class InsertionGuardTests
             box.UserPresses((modifier, false));
         }
 
-        bool completed = Run(box, 0, "abc", cursorLeft: 2, keys: vk => vk == modifier && modifierDown ? unchecked((short)0x8000) : (short)0, sleep: _ =>
-        {
-            if (!queued)
+        bool completed = Run(
+            box,
+            0,
+            "abc",
+            cursorLeft: 2,
+            keys: vk => vk == modifier && modifierDown ? unchecked((short)0x8000) : (short)0,
+            sleep: _ =>
             {
-                queued = true;
-                if (!heldAtStart)
+                if (!queued)
                 {
-                    box.UserPresses((modifier, false));
-                }
+                    queued = true;
+                    if (!heldAtStart)
+                    {
+                        box.UserPresses((modifier, false));
+                    }
 
-                now = InsertionGuard.HoldCapMs;
-            }
-        });
+                    now = InsertionGuard.HoldCapMs;
+                }
+            },
+            slowTarget: true);
 
         Assert.IsTrue(completed);
         Assert.AreEqual("PREFIX a|bc", box.ToString());
@@ -905,7 +1094,8 @@ public sealed class InsertionGuardTests
                     box.UserPresses((Native.VK_LSHIFT, false));
                     now = InsertionGuard.HoldCapMs;
                 }
-            });
+            },
+            slowTarget: true);
 
         Assert.IsTrue(completed);
         Assert.IsTrue(typedChord);
@@ -919,7 +1109,6 @@ public sealed class InsertionGuardTests
     {
         // A click while held keys go back must stop the rest even though the same window is still in front.
         long now = 0;
-        bool recorded = false;
         using var box = new FakeTextBox(string.Empty);
         box.Guard.Clock = () => now;
         box.BeforeCall = calls =>
@@ -942,11 +1131,10 @@ public sealed class InsertionGuardTests
         try
         {
             // The "a" takes the typing to the hold cap.
-            bool completed = Run(box, 0, "abc", inserted: (_, _) => recorded = true, sleep: _ => now = InsertionGuard.HoldCapMs);
+            bool completed = Run(box, 0, "abc", sleep: _ => now = InsertionGuard.HoldCapMs, slowTarget: true);
             Assert.AreEqual("u|a", box.ToString(), "The held key goes where the click put the caret, and nothing after it.");
             Assert.AreEqual("Mark | a | Mark | u Mark", Calls(box));
             Assert.IsFalse(completed);
-            Assert.IsFalse(recorded, "No undo for text that isn't all there.");
             Assert.AreEqual(0, InjectionDiagnostics.Typed, "Not counted as typed.");
             Assert.AreEqual(1, InjectionDiagnostics.TypingAbandoned, "Counted as cut short.");
         }
@@ -1037,7 +1225,7 @@ public sealed class InsertionGuardTests
 
         now = InsertionGuard.TimeoutMs;
         guard.Expire();
-        Assert.AreEqual("x-down a-down", FakeTextBox.Describe(sent.Single()), "The swallowed key first.");
+        Assert.AreEqual("x-down a-down Mark", FakeTextBox.Describe(sent.Single()), "The swallowed key first, with trailing expiry marker.");
         Assert.IsFalse(guard.Swallows(FakeTextBox.UserKey('a', up: true)), "Let go of.");
 
         // They reached the app, so the insertion that comes at last doesn't go ahead, and takes nothing to send again.
@@ -1143,17 +1331,18 @@ public sealed class InsertionGuardTests
         }
 
         Assert.IsTrue(sent.Task.Wait(10_000));
-        Assert.AreEqual(InsertionGuard.MaxHeld, sent.Task.Result.Length);
+        Assert.AreEqual(InsertionGuard.MaxHeld + 1, sent.Task.Result.Length);
         Assert.AreEqual((ushort)'x', sent.Task.Result[0].U.Ki.WScan);
+        Assert.IsTrue(InputTagProtocol.IsExpiryMarkerTag(sent.Task.Result[^1].U.Ki.DwExtraInfo, KeyboardHook.InjectionSignature));
     }
 
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void WithNoStartMarkerTheInsertionGoesInUnguardedOnlyIfNothingWasTyped(bool typedOn)
+    public void WithNoStartMarkerTheInsertionAbortsAndReturnsSwallowedAndHeldKeys(bool typedOn)
     {
-        // Another hook swallowing the markers left every insertion cancelled after 2 s: the key the hook swallowed, held since
-        // the match, counted as typed. It doesn't, and doesn't go back; nor do key-ups or modifiers. Keys typed on cancel it.
+        // When another hook swallows the start marker, the guard aborts safely instead of erasing unguarded,
+        // returning the swallowed trigger key and any held keys via ToResend.
         var sent = new List<Native.INPUT[]>();
         using var guard = Guard(() => 5, sent);
         guard.MarkerWaitMs = 0;
@@ -1166,17 +1355,16 @@ public sealed class InsertionGuardTests
         }
 
         guard.Begin(5, Target);
-        Assert.AreEqual(!typedOn, guard.AwaitStart());
-        Assert.AreEqual(typedOn ? "x a" : "x-up", FakeTextBox.Describe(sent.Single()), "The Shift still down is dropped.");
+        Assert.IsFalse(guard.AwaitStart());
+        Assert.AreEqual(typedOn ? "x a" : "x", FakeTextBox.Describe(sent.Single()), "The Shift still down is dropped.");
         Assert.IsFalse(guard.Swallows(FakeTextBox.UserKey('b', up: false)), "The guard is over.");
     }
 
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void WhenTheTimerEndsAnInsertionWithNoStartMarkerItDecidesAsTheWaitWould(bool typedOn)
+    public void WhenTheTimerEndsAnInsertionWithNoStartMarkerItAbortsAndReturnsHeldKeys(bool typedOn)
     {
-        // The guard's own deadline comes as the wait for the marker does: the timer got there first, and cancelled.
         long now = 0;
         var sent = new List<Native.INPUT[]>();
         using var guard = Guard(() => 5, sent);
@@ -1191,8 +1379,8 @@ public sealed class InsertionGuardTests
         guard.Begin(5, Target);
         now = InsertionGuard.TimeoutMs;
         guard.Expire();
-        Assert.AreEqual(!typedOn, guard.AwaitStart());
-        Assert.AreEqual(typedOn ? "x a" : "x-up", string.Join(" | ", sent.Select(FakeTextBox.Describe)));
+        Assert.IsFalse(guard.AwaitStart());
+        Assert.AreEqual(typedOn ? "x a Mark" : "x Mark", string.Join(" | ", sent.Select(FakeTextBox.Describe)));
     }
 
     [TestMethod]
@@ -1235,7 +1423,9 @@ public sealed class InsertionGuardTests
             Assert.IsFalse(guard.AwaitStart(), "The keys went back to the app: it doesn't go ahead.");
             Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
             guard.AwaitEnd(markerSent: true, []);
-            Assert.AreEqual("x-down a-down | x-down a-down Mark", string.Join(" | ", sent.Select(FakeTextBox.Describe)), "Held as they came, and back once.");
+            Assert.AreEqual("x-down a-down Mark | x-down a-down Mark", string.Join(" | ", sent.Select(FakeTextBox.Describe)), "Held as they came, and back once.");
+            Assert.IsTrue(InputTagProtocol.IsExpiryMarkerTag(sent[0][^1].U.Ki.DwExtraInfo, KeyboardHook.InjectionSignature));
+            Assert.AreEqual(KeyboardHook.InjectionSignature, sent[1][^1].U.Ki.DwExtraInfo);
         }
     }
 
@@ -1260,7 +1450,7 @@ public sealed class InsertionGuardTests
         Assert.AreEqual(0, sent.Count);
         now++;
         guard.Expire();
-        Assert.AreEqual("x a-down", FakeTextBox.Describe(sent.Single()));
+        Assert.AreEqual("x a-down Mark", FakeTextBox.Describe(sent.Single()));
     }
 
     [TestMethod]
@@ -1280,7 +1470,7 @@ public sealed class InsertionGuardTests
         Assert.AreEqual(0, sent.Count);
         now++;
         guard.Expire();
-        Assert.AreEqual("x LShift-up", FakeTextBox.Describe(sent.Single()));
+        Assert.AreEqual("x LShift-up Mark", FakeTextBox.Describe(sent.Single()));
         Assert.IsFalse(guard.Swallows(FakeTextBox.UserKey('y', up: false)));
     }
 
@@ -1304,7 +1494,7 @@ public sealed class InsertionGuardTests
         Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
         Assert.IsTrue(guard.Swallows(FakeTextBox.UserKey('a', up: false)));
         Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
-        (bool Completed, long InputGeneration) drained = default;
+        bool drained = false;
         var worker = new Thread(() => drained = guard.AwaitEnd(markerSent: true, [], matchReturnedKeys: false));
         worker.Start();
         try
@@ -1317,12 +1507,12 @@ public sealed class InsertionGuardTests
             Interlocked.Increment(ref generation); // The admitted replay reaches ordinary input processing.
             Assert.IsTrue(guard.Swallows(FakeTextBox.ToHookEvent(batch[^1])));
             Assert.IsTrue(worker.Join(TimeSpan.FromSeconds(5)));
-            Assert.IsTrue(drained.Completed);
-            Assert.AreEqual(6L, drained.InputGeneration);
+            Assert.IsTrue(drained);
+            Assert.AreEqual(6L, Volatile.Read(ref generation));
             Assert.IsFalse(guard.Swallows(FakeTextBox.UserKey('b', up: false), observePassed: true, out mayMatch));
             Assert.IsTrue(mayMatch, "Fresh typing after the confirmed drain is no longer suppressed.");
             Interlocked.Increment(ref generation);
-            Assert.IsFalse(guard.Unchanged(drained.InputGeneration), "The caller must use the captured generation, not adopt typing after the drain.");
+            Assert.IsFalse(guard.Unchanged(5L), "The caller must keep its original generation, not adopt typing after the drain.");
         }
         finally
         {
@@ -1372,10 +1562,9 @@ public sealed class InsertionGuardTests
         Assert.IsTrue(guard.Swallows(FakeTextBox.UserKey('a', up: false)));
         Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
 
-        (bool completed, long generation) = guard.AwaitEnd(markerSent: true, []);
+        bool completed = guard.AwaitEnd(markerSent: true, []);
 
         Assert.IsFalse(completed);
-        Assert.AreEqual(0L, generation);
         Assert.AreEqual(advanceClock ? 2 : InsertionGuard.MaxDrainRounds, drainRounds);
         Assert.IsFalse(guard.Swallows(FakeTextBox.UserKey('c', up: false)), "The guard must exit Draining once bounded.");
     }
@@ -1407,7 +1596,7 @@ public sealed class InsertionGuardTests
         Assert.IsTrue(guard.Swallows(FakeTextBox.UserVk(Native.VK_LSHIFT, up: true)));
         Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
 
-        (bool Completed, long InputGeneration) drained = default;
+        bool drained = false;
         var worker = new Thread(() => drained = guard.AwaitEnd(markerSent: true, []));
         worker.Start();
         try
@@ -1424,8 +1613,7 @@ public sealed class InsertionGuardTests
             Assert.IsTrue(guard.Swallows(FakeTextBox.ToHookEvent(batch[^1])), "The tail marker finishes the drain.");
 
             Assert.IsTrue(worker.Join(TimeSpan.FromSeconds(5)));
-            Assert.IsTrue(drained.Completed);
-            Assert.AreEqual(5L, drained.InputGeneration);
+            Assert.IsTrue(drained);
         }
         finally
         {
@@ -1468,13 +1656,41 @@ public sealed class InsertionGuardTests
 
     private static string Calls(FakeTextBox box) => string.Join(" | ", box.Batches.Select(FakeTextBox.Describe));
 
-    private static bool Run(FakeTextBox box, int erase, string text, int cursorLeft = 0, InjectionBackend backend = InjectionBackend.Typing, Func<int, short>? keys = null, Action<string, int>? inserted = null, Action<int>? sleep = null, Func<IntPtr>? foreground = null, IntPtr target = default, Func<Native.INPUT[], uint>? dispatch = null, Func<string, IntPtr, Func<(bool Whole, bool SentAny, bool PasteQueued)>, Action, PasteOutcome>? paste = null)
+    private static bool Run(
+        FakeTextBox box,
+        int erase,
+        string text,
+        int cursorLeft = 0,
+        InjectionBackend backend = InjectionBackend.Typing,
+        Func<int, short>? keys = null,
+        Action<int>? sleep = null,
+        Func<IntPtr>? foreground = null,
+        IntPtr target = default,
+        Func<Native.INPUT[], uint>? dispatch = null,
+        Func<string, IntPtr, Func<(bool Whole, bool SentAny, bool PasteQueued)>, Action, PasteOutcome>? paste = null,
+        bool slowTarget = false,
+        NativeEdit.Operation? nativeEdit = null)
     {
         InjectionBackend original = Injector.Backend;
         try
         {
             Injector.Backend = backend;
-            return Injector.ReplaceCore(erase, text, target, cursorLeft, _ => true, box.Guard, box.Hook.InputGeneration, foreground ?? (() => new IntPtr(1)), paste ?? box.Paste, dispatch ?? box.Dispatch, getAsyncKeyState: keys ?? (_ => 0), sleep: sleep ?? (_ => { }), inserted: inserted, isOpenByTarget: box.TookPaste);
+            return Injector.ReplaceCore(
+                erase,
+                text,
+                target,
+                cursorLeft,
+                _ => true,
+                box.Guard,
+                box.Hook.InputGeneration,
+                foreground ?? (() => new IntPtr(1)),
+                paste ?? box.Paste,
+                dispatch ?? box.Dispatch,
+                getAsyncKeyState: keys ?? (_ => 0),
+                sleep: sleep ?? (_ => { }),
+                isOpenByTarget: box.TookPaste,
+                nativeEdit: nativeEdit,
+                isSlowTarget: _ => slowTarget);
         }
         finally
         {

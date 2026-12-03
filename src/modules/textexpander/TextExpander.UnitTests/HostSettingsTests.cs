@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 
+using Microsoft.PowerToys.InputEngine;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.PowerToys.TextExpander.UnitTests;
@@ -13,10 +14,10 @@ namespace Microsoft.PowerToys.TextExpander.UnitTests;
 public sealed class HostSettingsTests
 {
     [TestMethod]
-    public void SettingsShapeParsesWrappedBareAndMalformedValues()
+    public void SettingsShapeParsesFlatValuesAndRejectsWrappedOrMalformedValues()
     {
         const string json = """
-            {"properties":{"snippets_path":{"value":"C:\\snips"},"injection_backend":{"value":"type"},"clipboard_threshold_chars":{"value":42},"treat_remaps_as_typing":false,"require_word_boundary":{"value":true},"word_boundary_keeps_space":false,"case_sensitive":{"value":false}}}
+            {"properties":{"snippets_path":"C:\\snips","injection_backend":"type","clipboard_threshold_chars":42,"treat_remaps_as_typing":false,"require_word_boundary":true,"word_boundary_keeps_space":false,"case_sensitive":false}}
             """;
         HostSettings.Values values = Parsed(json);
         Assert.AreEqual("type", values.InjectionBackend);
@@ -27,7 +28,20 @@ public sealed class HostSettingsTests
         Assert.AreEqual(false, values.CaseSensitive);
         Assert.AreEqual(@"C:\snips", values.SnippetsPath);
 
-        Assert.AreEqual(9, Parsed("{\"properties\":{\"clipboard_threshold_chars\":\"9\"}}").ClipboardThresholdChars);
+        // Legacy {"value": ...} wrapper objects and string-encoded integers are rejected.
+        const string wrappedJson = """
+            {"properties":{"snippets_path":{"value":"C:\\snips"},"injection_backend":{"value":"type"},"clipboard_threshold_chars":{"value":42},"treat_remaps_as_typing":{"value":false},"require_word_boundary":{"value":true},"word_boundary_keeps_space":{"value":false},"case_sensitive":{"value":false}}}
+            """;
+        HostSettings.Values wrapped = Parsed(wrappedJson);
+        Assert.IsNull(wrapped.SnippetsPath);
+        Assert.IsNull(wrapped.InjectionBackend);
+        Assert.IsNull(wrapped.ClipboardThresholdChars);
+        Assert.IsNull(wrapped.TreatRemapsAsTyping);
+        Assert.IsNull(wrapped.RequireWordBoundary);
+        Assert.IsNull(wrapped.WordBoundaryKeepsSpace);
+        Assert.IsNull(wrapped.CaseSensitive);
+
+        Assert.IsNull(Parsed("{\"properties\":{\"clipboard_threshold_chars\":\"9\"}}").ClipboardThresholdChars);
         Assert.IsNull(HostSettings.Parse("{\"properties\":42}")?.InjectionBackend);
         Assert.IsNull(Parsed("{\"properties\":{\"clipboard_threshold_chars\":\"abc\"}}").ClipboardThresholdChars);
     }
@@ -78,7 +92,7 @@ public sealed class HostSettingsTests
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string file = Path.Combine(scratch.Path, "settings.json");
-        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":{\"value\":42}}}");
+        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":42}}");
         using HostSettings settings = HostSettings.Create([$"--settings:{file}"])!;
         Assert.AreEqual(42, settings.Read()?.ClipboardThresholdChars);
         using (var held = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
@@ -92,7 +106,7 @@ public sealed class HostSettingsTests
             changed.Set();
             return true;
         });
-        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":{\"value\":11}}}");
+        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":11}}");
         Assert.IsTrue(changed.Wait(TimeSpan.FromSeconds(5)));
         Assert.AreEqual(11, settings.Read()?.ClipboardThresholdChars);
     }
@@ -107,6 +121,49 @@ public sealed class HostSettingsTests
     }
 
     [TestMethod]
+    public void MissingSettingsFileOnFreshStartupDoesNotWarnOrRetryAndReloadsWhenCreated()
+    {
+        using ScratchDirectory scratch = ScratchDirectory.Create();
+        string file = Path.Combine(scratch.Path, "settings.json");
+        using HostSettings settings = HostSettings.Create([$"--settings:{file}"])!;
+        using var log = new StringWriter();
+        using var listener = new TextWriterTraceListener(log);
+        using var created = new ManualResetEventSlim(false);
+        int reads = 0;
+        Trace.Listeners.Add(listener);
+        try
+        {
+            settings.StartWatching(
+                () =>
+                {
+                    Interlocked.Increment(ref reads);
+                    if (settings.Read() is { ClipboardThresholdChars: 17 })
+                    {
+                        created.Set();
+                        return true;
+                    }
+
+                    return false;
+                },
+                readAgain: true);
+
+            // Wait through several debounce intervals: a missing settings.json on fresh startup must neither retry nor warn.
+            Thread.Sleep(4 * HostSettings.DebounceMs);
+            Assert.AreEqual(1, Volatile.Read(ref reads), "A missing file must not trigger a retry storm.");
+            Assert.AreEqual(string.Empty, log.ToString(), "A missing file on fresh startup must not emit warnings.");
+
+            // Once Settings creates settings.json later, the watcher picks it up automatically.
+            File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":17}}");
+            Assert.IsTrue(created.Wait(TimeSpan.FromSeconds(5)));
+            Assert.AreEqual(17, settings.Read()?.ClipboardThresholdChars);
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+        }
+    }
+
+    [TestMethod]
     public void AFileThatIsntSettingsIsNotAnEmptySnippetsPath()
     {
         // Both used to read as all nulls, and an empty snippets_path asks for the default library.
@@ -115,14 +172,14 @@ public sealed class HostSettingsTests
             Assert.IsNull(HostSettings.Parse(json), json);
         }
 
-        Assert.IsTrue(HostSettings.Parse("{\"properties\":{\"snippets_path\":{\"value\":\"\"}}}") is { SnippetsPath: null });
+        Assert.IsTrue(HostSettings.Parse("{\"properties\":{\"snippets_path\":\"\"}}") is { SnippetsPath: null });
         Assert.IsTrue(HostSettings.Parse("{\"properties\":{}}") is { SnippetsPath: null });
     }
 
     [TestMethod]
     [DataRow("{")]
     [DataRow("""{"properties":{"snippets_path":"\ud800"}}""")]
-    [DataRow("""{"properties":{"clipboard_threshold_chars":{"value":"\ud800"}}}""")]
+    [DataRow("""{"properties":{"injection_backend":"\ud800"}}""")]
     public void SettingsThatCantBeReadKeepTheSnippetsLibraryInUse(string malformed)
     {
         // A bad write to settings.json must not switch a custom library to the default starters.
@@ -130,7 +187,7 @@ public sealed class HostSettingsTests
         string custom = Path.Combine(scratch.Path, "Custom.json");
         File.WriteAllText(custom, SnippetJson.Of("!c=custom"));
         string file = Path.Combine(scratch.Path, "settings.json");
-        File.WriteAllText(file, "{\"properties\":{\"snippets_path\":{\"value\":\"" + custom.Replace(@"\", @"\\", StringComparison.Ordinal) + "\"}}}");
+        File.WriteAllText(file, "{\"properties\":{\"snippets_path\":\"" + custom.Replace(@"\", @"\\", StringComparison.Ordinal) + "\"}}");
         using HostSettings settings = HostSettings.Create([$"--settings:{file}"])!;
         using var store = new SnippetStore(custom);
         Assert.AreEqual(1, store.Load().Count);
@@ -144,7 +201,7 @@ public sealed class HostSettingsTests
         Assert.AreEqual("custom", store.Current.Map["!c"]);
 
         // Read as settings, an empty path still means the default library, in the settings file's folder.
-        File.WriteAllText(file, "{\"properties\":{\"snippets_path\":{\"value\":\"\"}}}");
+        File.WriteAllText(file, "{\"properties\":{\"snippets_path\":\"\"}}");
         Assert.IsTrue(Program.ApplyChangedSettings(settings, store));
         Assert.IsTrue(store.IsDefaultPath);
         Assert.AreEqual(Path.Combine(scratch.Path, SnippetStore.FileName), store.FilePath);
@@ -215,14 +272,14 @@ public sealed class HostSettingsTests
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string file = Path.Combine(scratch.Path, "settings.json");
-        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":{\"value\":5}}}");
+        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":5}}");
         using var read = new ManualResetEventSlim(false);
         using HostSettings settings = HostSettings.Create([$"--settings:{file}"])!;
         HostSettings.Values? applied = settings.Read();
         Assert.AreEqual(5, applied?.ClipboardThresholdChars);
 
         // The Settings app can save while the engine loads its initial snippet library, before the watcher exists.
-        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":{\"value\":42}}}");
+        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":42}}");
         settings.StartWatching(
             () =>
             {
@@ -237,7 +294,6 @@ public sealed class HostSettingsTests
     }
 
     [TestMethod]
-    [DoNotParallelize]
     public void OverlappingReloadsApplyTheLatestLibraryAfterTheEarlierCallbackFinishes()
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
@@ -300,7 +356,7 @@ public sealed class HostSettingsTests
 
         void WriteSettings(string library) => File.WriteAllText(settingsFile, JsonSerializer.Serialize(new
         {
-            properties = new { case_sensitive = false, snippets_path = new { value = library } },
+            properties = new { case_sensitive = false, snippets_path = library },
         }));
 
         WriteSettings(firstLibrary);
@@ -313,7 +369,7 @@ public sealed class HostSettingsTests
         {
             Volatile.Write(ref failNextRead, 1);
             first = Task.Run(settings.Reload);
-            Assert.IsTrue(firstPaused.Wait(TimeSpan.FromSeconds(5)), "The first callback did not pause between its comparison change and library repoint.");
+            Assert.IsTrue(firstPaused.Wait(TimeSpan.FromSeconds(5)), "The first callback did not pause while switching the snippet library.");
 
             WriteSettings(latestLibrary);
             second = Task.Run(() =>
@@ -385,22 +441,104 @@ public sealed class HostSettingsTests
         Assert.AreEqual(
             false,
             Parsed("{\"properties\":{\"require_word_boundary\":false}}").RequireWordBoundary);
-        Assert.AreEqual(
-            true,
+        Assert.IsNull(
             Parsed("{\"properties\":{\"require_word_boundary\":{\"value\":true}}}").RequireWordBoundary);
         Assert.IsNull(Parsed("{\"properties\":{}}").RequireWordBoundary);
     }
 
     [TestMethod]
-    public void CaseSensitivityParsesWrappedAndBareValues()
+    public void CaseSensitivityParsesFlatValuesAndRejectsWrappedValues()
     {
-        Assert.AreEqual(false, Parsed("{\"properties\":{\"case_sensitive\":{\"value\":false}}}").CaseSensitive);
+        Assert.IsNull(Parsed("{\"properties\":{\"case_sensitive\":{\"value\":false}}}").CaseSensitive);
+        Assert.AreEqual(false, Parsed("{\"properties\":{\"case_sensitive\":false}}").CaseSensitive);
         Assert.AreEqual(true, Parsed("{\"properties\":{\"case_sensitive\":true}}").CaseSensitive);
         Assert.IsNull(Parsed("{\"properties\":{}}").CaseSensitive);
     }
 
+    [TestMethod]
+    public void SettingsWatcherRecoversAfterWatcherErrorAndDeliversChanges()
+    {
+        using var recovered = new ManualResetEventSlim(false);
+        using var changedAfterRecovery = new ManualResetEventSlim(false);
+        var errors = new List<Exception>();
+        int createdBackends = 0;
+        int notifications = 0;
+        FakeWatcherBackend? firstBackend = null;
+        FakeWatcherBackend? secondBackend = null;
+
+        using var watcher = new DebouncedFileWatcher(
+            @"C:\settings",
+            ["settings.json"],
+            onChanged: () =>
+            {
+                if (Interlocked.Increment(ref notifications) == 1)
+                {
+                    recovered.Set();
+                }
+                else
+                {
+                    changedAfterRecovery.Set();
+                }
+            },
+            debounceMs: 10,
+            slowRecoveryMs: 30,
+            onError: errors.Add,
+            startSlowRecoveryWhenMissing: true,
+            timeProvider: null,
+            directoryExists: static _ => true,
+            watcherFactory: _ =>
+            {
+                var backend = new FakeWatcherBackend();
+                int count = Interlocked.Increment(ref createdBackends);
+                if (count == 1)
+                {
+                    firstBackend = backend;
+                }
+                else if (count == 2)
+                {
+                    secondBackend = backend;
+                }
+
+                return backend;
+            });
+
+        watcher.Start();
+        Assert.IsTrue(watcher.IsWatching);
+        Assert.IsNotNull(firstBackend);
+
+        firstBackend.RaiseError(new IOException("Buffer overflow"));
+        Assert.IsFalse(watcher.IsWatching);
+        Assert.AreEqual(1, errors.Count);
+        Assert.IsTrue(recovered.Wait(TimeSpan.FromSeconds(5)), "Watcher error recovery must re-attach and trigger reload.");
+        Assert.IsTrue(watcher.IsWatching);
+        Assert.AreEqual(2, Volatile.Read(ref createdBackends));
+        Assert.IsNotNull(secondBackend);
+
+        secondBackend.RaiseFileChanged("settings.json");
+        Assert.IsTrue(changedAfterRecovery.Wait(TimeSpan.FromSeconds(5)), "The recovered watcher must continue delivering changes.");
+    }
+
     private static HostSettings.Values Parsed(string json)
         => HostSettings.Parse(json) ?? throw new AssertFailedException("Not read as settings: " + json);
+
+    private sealed class FakeWatcherBackend : DebouncedFileWatcher.IWatcherBackend
+    {
+        public event Action<string?, string?>? FileChanged;
+
+        public event Action<Exception>? ErrorOccurred;
+
+        public void Start()
+        {
+        }
+
+        public void RaiseFileChanged(string? name, string? oldName = null) => FileChanged?.Invoke(name, oldName);
+
+        public void RaiseError(Exception error) => ErrorOccurred?.Invoke(error);
+
+        public void Dispose()
+        {
+        }
+    }
 
     private sealed class ComparisonFailureListener(Func<int> firstThread, ManualResetEventSlim paused, ManualResetEventSlim release) : TraceListener
     {
@@ -413,7 +551,7 @@ public sealed class HostSettingsTests
         public override void WriteLine(string? message)
         {
             if (Environment.CurrentManagedThreadId == firstThread()
-                && message?.Contains("could not apply the case-sensitive setting", StringComparison.Ordinal) == true)
+                && message?.Contains("could not switch the snippet library", StringComparison.Ordinal) == true)
             {
                 paused.Set();
                 TimedOut = !release.Wait(TimeSpan.FromSeconds(10));

@@ -2,8 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-#nullable enable
-
 using System.Diagnostics.CodeAnalysis;
 
 namespace Microsoft.PowerToys.TextExpander;
@@ -177,7 +175,7 @@ public sealed class TriggerIndex
             }
         }
 
-        return count == 0 && caseSensitive ? Empty : new TriggerIndex(root, max, count, keys);
+        return count == 0 ? Empty : new TriggerIndex(root, max, count, keys);
     }
 
     /// <summary>

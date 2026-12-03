@@ -2,8 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-#nullable enable
-
 using System.Globalization;
 using System.Text;
 
@@ -12,7 +10,7 @@ namespace Microsoft.PowerToys.TextExpander;
 /// <summary>
 /// Expands {{variables}}. Prompt placeholders are evaluated once per occurrence rather than once per label.
 /// </summary>
-public static partial class Variables
+public static class Variables
 {
     /// <summary>Marks where the caret ends up after the snippet is inserted.</summary>
     public const string CursorMarker = "$|$";
@@ -110,7 +108,8 @@ public static partial class Variables
     private static IReadOnlyList<ClipboardGap> ResolveClipboard(IReadOnlyList<SnippetToken> tokens, string?[] values, Func<string?>? clipboard, Func<ClipboardChoice, string?>? choose, Func<ClipboardHistory>? history, CultureInfo culture, Func<string?, ClipboardPart, CultureInfo, IReadOnlyList<string>> findParts)
     {
         IReadOnlyList<string>?[]? options = null;
-        var reasons = new ClipboardGapReason[tokens.Count];
+        ClipboardGapReason[]? reasons = null;
+        Dictionary<(bool PickCopy, ClipboardPart Part), (IReadOnlyList<string> Options, ClipboardGapReason Reason)>? cache = null;
         string? copied = null;
         bool readClipboard = false;
         ClipboardHistory? copies = null;
@@ -122,27 +121,44 @@ public static partial class Variables
             }
 
             options ??= new IReadOnlyList<string>?[tokens.Count];
+            reasons ??= new ClipboardGapReason[tokens.Count];
+            cache ??= new Dictionary<(bool PickCopy, ClipboardPart Part), (IReadOnlyList<string> Options, ClipboardGapReason Reason)>();
+
             ClipboardVariable variable = tokens[index].Clipboard;
-            if (variable.PickCopy)
+            var cacheKey = (variable.PickCopy, variable.Part);
+            if (cache.TryGetValue(cacheKey, out (IReadOnlyList<string> Options, ClipboardGapReason Reason) cached))
             {
-                copies ??= history?.Invoke() ?? ClipboardHistory.NotRead;
-                (options[index], reasons[index]) = FromHistory(copies, variable.Part, culture);
+                options[index] = cached.Options;
+                reasons[index] = cached.Reason;
                 continue;
             }
 
-            if (!readClipboard)
+            (IReadOnlyList<string> Options, ClipboardGapReason Reason) resolved;
+            if (variable.PickCopy)
             {
-                // Without the control characters a copy can carry unseen (see ControlCharacters).
-                copied = clipboard?.Invoke() is { } read ? ControlCharacters.Remove(read) : null;
-                readClipboard = true;
+                copies ??= history?.Invoke() ?? ClipboardHistory.NotRead;
+                resolved = FromHistory(copies, variable.Part, culture);
+            }
+            else
+            {
+                if (!readClipboard)
+                {
+                    copied = clipboard?.Invoke();
+                    readClipboard = true;
+                }
+
+                // Pass raw copied text so control characters stay hard boundaries during part extraction,
+                // then strip control characters from each candidate (see ControlCharacters).
+                IReadOnlyList<string> found = findParts(copied, variable.Part, culture);
+                resolved = (CleanCandidates(found, variable.Part), ClipboardGapReason.NotFound);
             }
 
-            IReadOnlyList<string> found = findParts(copied, variable.Part, culture);
-            options[index] = found.Count > ClipboardChoice.MaxOptions ? found.Take(ClipboardChoice.MaxOptions).ToList() : found;
-            reasons[index] = ClipboardGapReason.NotFound;
+            cache[cacheKey] = resolved;
+            options[index] = resolved.Options;
+            reasons[index] = resolved.Reason;
         }
 
-        if (options is null)
+        if (options is null || reasons is null)
         {
             return Array.Empty<ClipboardGap>();
         }
@@ -185,6 +201,63 @@ public static partial class Variables
         return gaps;
     }
 
+    private static IReadOnlyList<string> CleanCandidates(IReadOnlyList<string> found, ClipboardPart part)
+    {
+        if (found.Count == 0)
+        {
+            return Array.Empty<string>();
+        }
+
+        int limit = Math.Min(found.Count, ClipboardChoice.MaxOptions);
+        bool needsCleaning = false;
+        for (int index = 0; index < limit; index++)
+        {
+            if (string.IsNullOrEmpty(found[index]) || ControlCharacters.HasRemoved(found[index]))
+            {
+                needsCleaning = true;
+                break;
+            }
+        }
+
+        if (!needsCleaning)
+        {
+            if (found.Count <= ClipboardChoice.MaxOptions)
+            {
+                return found;
+            }
+
+            var capped = new List<string>(ClipboardChoice.MaxOptions);
+            for (int index = 0; index < ClipboardChoice.MaxOptions; index++)
+            {
+                capped.Add(found[index]);
+            }
+
+            return capped;
+        }
+
+        var seen = new HashSet<string>(part == ClipboardPart.Email ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var cleaned = new List<string>(limit);
+        foreach (string candidate in found)
+        {
+            if (string.IsNullOrEmpty(candidate))
+            {
+                continue;
+            }
+
+            string value = ControlCharacters.Remove(candidate);
+            if (value.Length > 0 && seen.Add(value))
+            {
+                cleaned.Add(value);
+                if (cleaned.Count == ClipboardChoice.MaxOptions)
+                {
+                    break;
+                }
+            }
+        }
+
+        return cleaned;
+    }
+
     /// <summary>
     /// Gets what a variable that picks from clipboard history can insert: the copies themselves, or the different matches of
     /// its part across them, newest first. None when history is off, couldn't be read, has no copies or none has the part,
@@ -208,12 +281,33 @@ public static partial class Variables
                 continue;
             }
 
-            anyCopy = true;
-            foreach (string found in ClipboardParts.Find(ControlCharacters.Remove(copy), part, culture))
+            string cleaned = ControlCharacters.Remove(copy);
+            if (string.IsNullOrEmpty(cleaned))
             {
-                if (seen.Add(found))
+                continue;
+            }
+
+            anyCopy = true;
+            if (part == ClipboardPart.All)
+            {
+                if (seen.Add(cleaned))
                 {
-                    options.Add(found);
+                    options.Add(cleaned);
+                    if (options.Count == ClipboardChoice.MaxOptions)
+                    {
+                        return (options, ClipboardGapReason.NotFound);
+                    }
+                }
+
+                continue;
+            }
+
+            foreach (string found in ClipboardParts.Find(copy, part, culture))
+            {
+                string value = ControlCharacters.Remove(found);
+                if (value.Length > 0 && seen.Add(value))
+                {
+                    options.Add(value);
                     if (options.Count == ClipboardChoice.MaxOptions)
                     {
                         return (options, ClipboardGapReason.NotFound);
@@ -251,9 +345,18 @@ public static partial class Variables
             return string.Empty;
         }
 
-        var typed = (DateTimeFormatInfo)culture.DateTimeFormat.Clone();
-        typed.DateSeparator = "/";
-        typed.TimeSeparator = ":";
+        DateTimeFormatInfo dateFormat = culture.DateTimeFormat;
+        DateTimeFormatInfo typed;
+        if (dateFormat.DateSeparator == "/" && dateFormat.TimeSeparator == ":")
+        {
+            typed = dateFormat;
+        }
+        else
+        {
+            typed = (DateTimeFormatInfo)dateFormat.Clone();
+            typed.DateSeparator = "/";
+            typed.TimeSeparator = ":";
+        }
 
         // A '%' means strftime (it is not a .NET custom specifier on its own); anything else goes to .NET,
         // which also reaches formats strftime can't spell, such as "dddd".
@@ -333,6 +436,12 @@ public static partial class Variables
     public static bool NeedsPrompt(string text)
         => text.Contains("{{prompt", StringComparison.Ordinal)
             && SnippetTemplate.Parse(text).Any(token => token.Kind == SnippetTokenKind.Prompt);
+
+    /// <summary>True when a clipboard variable in this snippet picks from clipboard history, as <c>{{clipboard:pick}}</c> does.</summary>
+    public static bool PicksFromHistory(string? text)
+        => !string.IsNullOrEmpty(text)
+            && text.Contains("{{clipboard:pick", StringComparison.Ordinal)
+            && SnippetTemplate.Parse(text).Any(token => token.Kind == SnippetTokenKind.Clipboard && token.Clipboard.PickCopy);
 
     /// <summary>
     /// True when a clipboard variable in this snippet may show a window to choose when it runs: a part, which may have two

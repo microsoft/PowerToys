@@ -116,7 +116,7 @@ public sealed class NoticeBubbleTests
     public void ItsWindowPatternClosesItAndSaysItCannotBeResized()
     {
         int closed = 0;
-        var automation = new NoticeAutomation(IntPtr.Zero, () => closed++);
+        using var automation = new NoticeAutomation(IntPtr.Zero, () => closed++);
         IRawElementProviderSimple simple = automation;
         IWindowProvider window = automation;
 
@@ -140,6 +140,18 @@ public sealed class NoticeBubbleTests
         Assert.AreEqual(Native.S_OK, window.GetIsTopmost(out int topmost));
         Assert.AreEqual(1, topmost);
         Assert.AreEqual(Native.UIA_E_INVALIDOPERATION, window.SetVisualState(1), "It can't be maximized.");
+    }
+
+    [TestMethod]
+    public void NoticeAutomationDisposeIsIdempotentAndClearsProvider()
+    {
+        var automation = new NoticeAutomation(IntPtr.Zero, static () => { });
+        automation.Name = Heading;
+        automation.Dispose();
+        automation.Dispose();
+
+        Assert.AreEqual(IntPtr.Zero, automation.Answer(IntPtr.Zero, IntPtr.Zero));
+        automation.Announce();
     }
 
     [TestMethod]
@@ -184,6 +196,9 @@ public sealed class NoticeBubbleTests
         NoticeBubble.Show(IntPtr.Zero, " ", string.Empty);
         NoticeBubble.OnUserInput();
         NoticeBubble.Dismiss();
+        NoticeBubble.Shutdown(TimeSpan.FromMilliseconds(50));
+        Assert.IsFalse(NoticeBubble.IsNoticeWindow(IntPtr.Zero));
+        Assert.IsFalse(NoticeBubble.IsNoticeWindow(new IntPtr(0x1234)));
         Assert.IsFalse(NoticeWindowExistsHere(), "Nothing to say starts no window.");
     }
 

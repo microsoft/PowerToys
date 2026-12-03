@@ -71,8 +71,6 @@ internal sealed class HostLink : IDisposable
     private Thread? _watcher;
     private int _requested;
 
-    public string ExitEventName { get; }
-
     /// <summary>Gets the host process being watched, or null when running unhosted.</summary>
     public int? HostProcessId { get; }
 
@@ -85,9 +83,8 @@ internal sealed class HostLink : IDisposable
     /// <summary>Gets a value indicating whether the link has asked this process to stop.</summary>
     public bool StopRequested => Volatile.Read(ref _requested) != 0;
 
-    private HostLink(string exitEventName, EventWaitHandle? exitEvent, int? hostProcessId, ManualResetEvent? hostExited, bool hostAlreadyExited)
+    private HostLink(EventWaitHandle? exitEvent, int? hostProcessId, ManualResetEvent? hostExited, bool hostAlreadyExited)
     {
-        ExitEventName = exitEventName;
         _exitEvent = exitEvent;
         HostProcessId = hostProcessId;
         _hostExited = hostExited;
@@ -127,7 +124,7 @@ internal sealed class HostLink : IDisposable
             return null;
         }
 
-        return new HostLink(name, exitEvent, hostPid, hostExited, hostAlreadyExited);
+        return new HostLink(exitEvent, hostPid, hostExited, hostAlreadyExited);
     }
 
     /// <summary>
@@ -149,7 +146,7 @@ internal sealed class HostLink : IDisposable
         _watcher = new Thread(() => Watch(requestShutdown, exitTimeoutMs, forceExit))
         {
             IsBackground = true,
-            Name = "GTE Host Link",
+            Name = "PowerToys Text Expander Host Link",
         };
         _watcher.Start();
     }
@@ -201,7 +198,7 @@ internal sealed class HostLink : IDisposable
             })
             {
                 IsBackground = true,
-                Name = "GTE Exit Deadline",
+                Name = "PowerToys Text Expander Exit Deadline",
             }.Start();
         }
     }

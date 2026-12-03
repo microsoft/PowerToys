@@ -129,7 +129,6 @@ internal sealed class FakeTextBox : IDisposable
                 Native.VK_LSHIFT => "LShift",
                 Native.VK_RETURN => "Enter",
                 Native.VK_LEFT => "Left",
-                Native.VK_RIGHT => "Right",
                 _ => ((char)key.WVk).ToString(),
             };
 
@@ -235,7 +234,7 @@ internal sealed class FakeTextBox : IDisposable
         _inHook++;
         try
         {
-            swallowed = Hook.HookCallback(Native.HC_ACTION, new IntPtr(down ? Native.WM_KEYDOWN : 0x0101), (IntPtr)(&key)) != IntPtr.Zero;
+            swallowed = Hook.HookCallback(Native.HC_ACTION, new IntPtr(down ? Native.WM_KEYDOWN : Native.WM_KEYUP), (IntPtr)(&key)) != IntPtr.Zero;
         }
         finally
         {
@@ -299,9 +298,6 @@ internal sealed class FakeTextBox : IDisposable
                     break;
                 case Native.VK_LEFT:
                     Caret--;
-                    break;
-                case Native.VK_RIGHT:
-                    Caret++;
                     break;
                 case Native.VK_RETURN:
                     Insert("\n");

@@ -5,6 +5,7 @@
     <AssemblyName>PowerToys.TextExpander.Core</AssemblyName>
     <RootNamespace>Microsoft.PowerToys.TextExpander</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <OutputPath>$(RepoRoot)$(Platform)\$(Configuration)\WinUI3Apps</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
@@ -12,6 +13,9 @@
     <!-- Only the apps' .deps.json files are read at run time, and they already list this library. -->
     <GenerateDependencyFile>false</GenerateDependencyFile>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\InputEngine\PowerToys.InputEngine.csproj" />
+  </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="PowerToys.TextExpander" />
     <InternalsVisibleTo Include="PowerToys.TextExpander.Editor" />

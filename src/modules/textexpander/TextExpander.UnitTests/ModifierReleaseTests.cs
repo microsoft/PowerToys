@@ -3,6 +3,8 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Collections.Concurrent;
+
+using Microsoft.PowerToys.InputEngine;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.PowerToys.TextExpander.UnitTests;
@@ -52,6 +54,7 @@ public sealed class ModifierReleaseTests
             Assert.AreEqual(1, sent.Length, "Neither the swallowed space nor later text goes to the new window.");
             Assert.AreEqual((ushort)Native.VK_LSHIFT, sent[0].U.Ki.WVk);
             Assert.AreEqual(Native.KEYEVENTF_KEYUP, sent[0].U.Ki.DwFlags);
+            Assert.IsTrue(InputTagProtocol.IsCleanupTag(sent[0].U.Ki.DwExtraInfo), "Cleanup release uses a PTIN v2 cleanup tag.");
             Assert.AreNotEqual(hookThread, harness.SendThread, "SendInput is never called on the hook/foreground thread.");
             Assert.IsFalse(harness.IsDown(Native.VK_LSHIFT));
             Assert.IsTrue(harness.IsDown(Native.VK_RSHIFT), "A modifier still physically held is not blanket-released.");
@@ -264,7 +267,7 @@ public sealed class ModifierReleaseTests
         harness.Guard.Dispose();
         Assert.IsTrue(shiftedA, "An early release must not turn the held capital into lowercase.");
         Assert.IsFalse(harness.IsDown(Native.VK_LSHIFT));
-        Assert.AreEqual("x-down A LShift-up", FakeTextBox.Describe(harness.Sent.Single()));
+        Assert.AreEqual(timeout ? "x-down A LShift-up Mark" : "x-down A LShift-up", FakeTextBox.Describe(harness.Sent.Single()));
     }
 
     [TestMethod]
@@ -530,6 +533,56 @@ public sealed class ModifierReleaseTests
         }
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AsyncCleanupWaitsForHookOrDownstreamConsumptionAndSwallowsStaleCleanupTags(bool consumedDownstream)
+    {
+        using var queued = new ManualResetEventSlim();
+        using var harness = new Harness();
+        Native.INPUT[]? asyncBatch = null;
+        harness.Guard.MarkerWaitMs = 5_000;
+        harness.Guard.Resend = keys =>
+        {
+            harness.Sent.Enqueue([.. keys]);
+            asyncBatch = [.. keys];
+            queued.Set();
+            return (uint)keys.Length; // Queued asynchronously like real SendInput.
+        };
+
+        Assert.IsTrue(harness.Take(Vk(Native.VK_LSHIFT)));
+        Assert.IsTrue(harness.Guard.HoldAfterMatch(Target, 1, FakeTextBox.UserKey('x', up: false)));
+        Assert.IsFalse(harness.Take(Vk(Native.VK_LSHIFT, up: true)));
+        harness.Guard.ForegroundChanged(Other);
+
+        Assert.IsTrue(queued.Wait(TimeSpan.FromSeconds(5)));
+        Assert.IsNotNull(asyncBatch);
+        Native.KBDLLHOOKSTRUCT cleanupEvent = FakeTextBox.ToHookEvent(asyncBatch.Single());
+        Assert.IsTrue(InputTagProtocol.IsCleanupTag(cleanupEvent.DwExtraInfo));
+
+        // Begin must wait while async cleanup has not yet been observed by the hook or downstream consumer.
+        Task beginTask = Task.Run(() => _ = harness.Guard.Begin(2, Other));
+        Assert.IsFalse(beginTask.Wait(50), "ReleaseModifier must wait for async hook observation before completing.");
+
+        if (consumedDownstream)
+        {
+            Assert.IsFalse(harness.Take(cleanupEvent, downstreamAllows: false));
+            Assert.IsTrue(harness.IsDown(Native.VK_LSHIFT), "Downstream hook consumed the cleanup key.");
+        }
+        else
+        {
+            Assert.IsTrue(harness.Take(cleanupEvent, downstreamAllows: true));
+            Assert.IsFalse(harness.IsDown(Native.VK_LSHIFT));
+        }
+
+        Assert.IsTrue(beginTask.Wait(TimeSpan.FromSeconds(5)), "Hook observation or DownstreamConsumed must wake ReleaseModifier promptly.");
+
+        // A stale cleanup tag arriving after cleanup exited is swallowed instead of leaking through.
+        Assert.IsTrue(harness.Guard.Swallows(cleanupEvent), "The completed cleanup tag is now stale and must be swallowed.");
+        Native.KBDLLHOOKSTRUCT unknownCleanup = cleanupEvent with { DwExtraInfo = InputTagProtocol.CreateCleanupTag(KeyboardHook.InjectionSignature, 999) };
+        Assert.IsTrue(harness.Guard.Swallows(unknownCleanup), "An unknown cleanup tag must also be swallowed.");
+    }
+
     private static Native.KBDLLHOOKSTRUCT Vk(int vk, bool up = false) => FakeTextBox.UserVk(vk, up);
 
     private sealed class Harness : IDisposable
@@ -577,7 +630,18 @@ public sealed class ModifierReleaseTests
         {
             lock (_input)
             {
-                if (Key(key) || !downstreamAllows || !Guard.Passed(key))
+                if (Key(key))
+                {
+                    return false;
+                }
+
+                if (!downstreamAllows)
+                {
+                    Guard.DownstreamConsumed(key);
+                    return false;
+                }
+
+                if (!Guard.Passed(key))
                 {
                     return false;
                 }

@@ -2,8 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-#nullable enable
-
 namespace Microsoft.PowerToys.TextExpander;
 
 /// <summary>A snippet expanded: its text, where its cursor marker was, and the spots its clipboard variables left empty.</summary>

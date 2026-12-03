@@ -2,6 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using Microsoft.PowerToys.InputEngine;
+
 namespace Microsoft.PowerToys.TextExpander;
 
 /// <summary>
@@ -34,14 +36,16 @@ namespace Microsoft.PowerToys.TextExpander;
 internal sealed class InsertionGuard : IDisposable
 {
     /// <summary>
-    /// The virtual key the markers use, sent as a key-up with <see cref="KeyboardHook.InjectionSignature"/> and the
-    /// insertion's id as its scan code. No key has it, and no app acts on it: the runner and Keyboard Manager send it
-    /// themselves, so Start doesn't open when Win is let go of. Neither's hook acts on it, and ours swallows every marker.
+    /// The virtual key the markers use, sent as a key-up with <see cref="KeyboardHook.InjectionSignature"/> (or
+    /// <see cref="InputTagProtocol.ExpiryMarkerTag"/>) and a monotonic id as its scan code. No key has it, and no app acts on it.
     /// </summary>
     internal const int MarkerVk = 0xFF;
 
-    /// <summary>How long the guard lasts with no event of ours or renewal, and the worker waits for the hook to take a marker.</summary>
+    /// <summary>How long the guard lasts with no event of ours or renewal.</summary>
     internal const int TimeoutMs = 2_000;
+
+    /// <summary>Default maximum time the worker waits for the hook to observe a start, end, or cleanup marker.</summary>
+    internal const int DefaultMarkerWaitMs = 500;
 
     /// <summary>How long the worker lets the guard hold keys while it types: a longer insertion goes on unguarded.</summary>
     internal const int HoldCapMs = 2_000;
@@ -57,9 +61,6 @@ internal sealed class InsertionGuard : IDisposable
 
     /// <summary>The flag on injected input, <c>LLKHF_INJECTED</c>.</summary>
     private const uint Injected = 0x10;
-
-    // Distinct from our normal tag and the host's small tags, with Keyboard Manager's injected bit preserved.
-    private const int CleanupTagBits = HostInputTags.KeyboardManagerInjected | 0x2;
 
     /// <summary>The deadline of a hold since a match with no key pressed since it: there's none.</summary>
     private const long NoDeadline = long.MaxValue;
@@ -79,6 +80,8 @@ internal sealed class InsertionGuard : IDisposable
     private readonly Dictionary<IntPtr, ModifierCleanup> _cleanup = [];
     private readonly List<ReplayBatch> _replays = [];
     private volatile ExpiryReplay? _expiryReplay;
+    private uint _cleanupSequence;
+    private byte _expiryMarkerId;
     private int _pendingCleanup;
     private int _resending;
     private bool _disposed;
@@ -96,13 +99,24 @@ internal sealed class InsertionGuard : IDisposable
         public long Generation { get; } = generation;
     }
 
-    private sealed record ModifierCleanup(Native.KBDLLHOOKSTRUCT Key, long Generation);
+    private sealed class ModifierCleanup(Native.KBDLLHOOKSTRUCT key, long generation)
+    {
+        public Native.KBDLLHOOKSTRUCT Key { get; } = key;
 
-    private sealed class ReplayBatch(Native.INPUT[] keys, bool fromExpiry)
+        public long Generation { get; } = generation;
+
+        public bool Completed { get; set; }
+    }
+
+    private sealed class ReplayBatch(Native.INPUT[] keys, bool fromExpiry, byte expiryMarkerId = 0)
     {
         public Native.INPUT[] Keys { get; } = keys;
 
         public bool FromExpiry { get; } = fromExpiry;
+
+        public byte ExpiryMarkerId { get; } = expiryMarkerId;
+
+        public bool MarkerSeen { get; set; }
 
         public Dictionary<int, HeldModifierRelease> Releases { get; } = [];
 
@@ -155,11 +169,7 @@ internal sealed class InsertionGuard : IDisposable
     // hold since the match: it goes back only if the insertion doesn't go ahead.
     private bool _swallowedFirst;
 
-    // Under _lock. Whether the insertion is still waiting for its start marker; whether it goes in unguarded, decided when
-    // the guard ended without that marker; and whether the keys held since its match went back to the app instead of to
-    // it, for which the marker can't tell, since they can get to the hook after it.
-    private bool _awaitingStart;
-    private bool _unguarded;
+    // Under _lock. Whether the keys held since this insertion's match went back to the app instead of to it.
     private bool _keysWentBack;
 
     // Under _lock. The input generation of the last match whose held keys went back to the app, as they ran out.
@@ -195,8 +205,8 @@ internal sealed class InsertionGuard : IDisposable
     /// <summary>Gets or sets whether a window is in front and may be driven: held keys go back only to their own.</summary>
     internal Func<IntPtr, bool> TargetInFront { get; set; }
 
-    /// <summary>Gets or sets how long the worker waits for the hook to take a marker before it carries on without.</summary>
-    internal int MarkerWaitMs { get; set; } = TimeoutMs;
+    /// <summary>Gets or sets how long the worker waits for the hook to observe a marker.</summary>
+    internal int MarkerWaitMs { get; set; } = DefaultMarkerWaitMs;
 
     /// <summary>Gets a value indicating whether the insertion's window lost the front once it started: it stays cancelled.</summary>
     public bool Cancelled
@@ -223,13 +233,9 @@ internal sealed class InsertionGuard : IDisposable
     }
 
     /// <summary>
-    /// Gets a value indicating whether the user's keys are being held, so none reaches the app while the paste keeps its Ctrl
-    /// down. Not while the insertion goes in unguarded.
+    /// Gets a value indicating whether the user's keys are being held, so none reaches the app while the paste keeps its Ctrl down.
     /// </summary>
     public bool Holding => _mode == Mode.Holding;
-
-    /// <summary>Gets the input generation now.</summary>
-    public long InputGeneration => _inputGeneration();
 
     /// <summary>
     /// Gets how many clicks have reached apps. Clicks aren't held, and unlike the input generation, the keys held and
@@ -244,21 +250,20 @@ internal sealed class InsertionGuard : IDisposable
     public bool Unchanged(long generation) => _inputGeneration() == generation;
 
     /// <summary>
-    /// Checked right before the erase: whether the guard is still on, renewing its deadline so it can't run out before
-    /// the erase goes out. A slow clipboard borrow can outlast it. True too when the insertion goes in unguarded because
-    /// the start marker never came. Renewed too while a paste settles, which sends nothing of ours.
+    /// Checked right before the erase and while a paste settles: whether the guard is still on, renewing its deadline
+    /// so it can't run out before the erase or paste finishes.
     /// </summary>
     public bool Renew()
     {
         lock (_lock)
         {
-            if (_disposed)
+            if (_disposed || _over)
             {
                 return false;
             }
 
             _deadline = Clock() + TimeoutMs;
-            return _markers == 0 || !_over;
+            return true;
         }
     }
 
@@ -281,16 +286,51 @@ internal sealed class InsertionGuard : IDisposable
     }
 
     /// <summary>
+    /// Run before opening a choice window after a prior prompt started <see cref="Hold"/> during clipboard resolution.
+    /// Ends the hold and returns held keys as they came. Returns <see langword="false"/> if a non-modifier key-down
+    /// was already typed so the caller cancels instead of stealing typed input into the choice window.
+    /// </summary>
+    public bool ReleaseHoldBeforeAWindow()
+    {
+        List<Native.KBDLLHOOKSTRUCT> keys;
+        IntPtr target;
+        bool typedOn = false;
+        lock (_lock)
+        {
+            if (_mode != Mode.Holding || !_over)
+            {
+                return true;
+            }
+
+            for (int i = 0; i < _held.Count; i++)
+            {
+                if ((_held[i].Flags & Native.LLKHF_UP) == 0 && !KeyboardHook.IsModifierKey(_held[i].VkCode))
+                {
+                    typedOn = true;
+                    break;
+                }
+            }
+
+            target = _target;
+            keys = EndLocked();
+        }
+
+        SendBackAsTheyCame(keys, target);
+        return !typedOn;
+    }
+
+    /// <summary>
     /// Run in the hook as a trigger matches, before its work is queued: holds the user's keys from now on, after
     /// <paramref name="swallowed"/>, the key the hook swallowed, for the insertion into <paramref name="target"/> the worker
-    /// begins with input generation <paramref name="generation"/>, which takes them over (<see cref="Begin"/>). Ends by
-    /// itself <see cref="TimeoutMs"/> after the first key press or passed modifier's release since, or at <see cref="MaxHeld"/> key events, sending them
-    /// back. With nothing pressed, it delays nobody, so it waits for the insertion, which a busy machine can be slow to
-    /// begin. Returns false, holding nothing, while keys are held since another match: none reaches the matcher then but a
-    /// lower-integrity app's. Arms no timer: the key that matched must be answered quickly, or Windows passes it on.
+    /// begins with input generation <paramref name="generation"/>, which takes them over (<see cref="Begin"/>).
     /// </summary>
     public bool HoldAfterMatch(IntPtr target, long generation, Native.KBDLLHOOKSTRUCT swallowed)
     {
+        if ((swallowed.Flags & Native.LLKHF_LOWER_IL_INJECTED) != 0)
+        {
+            return false;
+        }
+
         lock (_lock)
         {
             if (_disposed || _holdingAfterMatch)
@@ -300,7 +340,7 @@ internal sealed class InsertionGuard : IDisposable
 
             // Matching runs after the downstream hooks, so this event has already been remapped. Returning it must
             // change the input generation without firing the same trigger again, even if its hook callback arrives late.
-            _afterMatch.Add(swallowed with { DwExtraInfo = HostInputTags.ReturnedTriggerTag(KeyboardHook.InjectionSignature) });
+            _afterMatch.Add(swallowed with { DwExtraInfo = InputTagProtocol.ReturnedTriggerTag(KeyboardHook.InjectionSignature) });
             _afterMatchGeneration = generation;
             _afterMatchTarget = target;
             _afterMatchDeadline = NoDeadline;
@@ -311,8 +351,7 @@ internal sealed class InsertionGuard : IDisposable
 
     /// <summary>
     /// Runs a hold since a match once, on a guard of its own, before the hook is installed: the first trigger the user types
-    /// then compiles nothing, and starts no timer thread, on the hook's thread. Windows gives the hook about 300 ms a key,
-    /// and passes on a key it doesn't answer in time; on a busy single-core machine, a first trigger came close.
+    /// then compiles nothing, and starts no timer thread, on the hook's thread.
     /// </summary>
     internal static void WarmUp()
     {
@@ -351,9 +390,7 @@ internal sealed class InsertionGuard : IDisposable
     /// <summary>
     /// Run before a window of ours opens for the match with input generation <paramref name="generation"/>. With no key
     /// but a modifier pressed since the swallowed one, ends its hold: what it held after that key goes back, so no key
-    /// stays down, and the swallowed key stays with the worker, which gives it back after the window as before. A
-    /// modifier held through the trigger repeats, which isn't typing on. Returns false, holding on, when keys were typed
-    /// on: the window would take them, so the worker cancels the snippet and gives everything back as typed.
+    /// stays down, and the swallowed key stays with the worker. Returns false when keys were typed on.
     /// </summary>
     public bool ReleaseAfterMatchBeforeAWindow(long generation)
     {
@@ -403,7 +440,6 @@ internal sealed class InsertionGuard : IDisposable
 
             if (_disposed)
             {
-                _unguarded = false;
                 return _id;
             }
 
@@ -414,8 +450,6 @@ internal sealed class InsertionGuard : IDisposable
             _markers = 0;
             _over = false;
             _cancelled = false;
-            _awaitingStart = true;
-            _unguarded = false;
 
             // The keys held since its match ran out as the worker came to it: they're on their way to the app, and may get to
             // the hook after the start marker. It doesn't go ahead.
@@ -456,48 +490,37 @@ internal sealed class InsertionGuard : IDisposable
     }
 
     /// <summary>
-    /// Waits for the hook to take the start marker, and returns whether the insertion goes ahead: not if the guard ended
-    /// first, since what it held has gone back where the erase would take it. If the marker doesn't come, because another
-    /// hook swallowed it or ours is gone, the guard ends, and the insertion goes in unguarded only if nothing was typed
-    /// since its match (<see cref="EndWithoutMarkerLocked"/>), whether this wait or the timer ends it.
+    /// Waits for the hook to take the start marker, and returns whether the insertion goes ahead. If the marker does
+    /// not arrive within <see cref="MarkerWaitMs"/> (or the guard ends first), aborts safely and returns the swallowed
+    /// trigger and held keys instead of erasing unguarded.
     /// </summary>
     public bool AwaitStart()
     {
         List<Native.KBDLLHOOKSTRUCT> held;
         IntPtr target;
-        bool unguarded;
         lock (_lock)
         {
             if (Wait(MarkerWaitMs, () => _markers > 0 || _over))
             {
-                if (!_over)
-                {
-                    return _committed;
-                }
-
-                // Even an insertion that may proceed without its marker must wait until the timer has returned
-                // the held modifier events, so the worker observes their state before its first edit.
-                return _unguarded && Wait(MarkerWaitMs, () => _expiryReplay is null) && !_disposed && Unchanged(_generation);
+                return !_over && _committed;
             }
 
             target = _target;
-            held = EndWithoutMarkerLocked(out unguarded);
+            held = EndLocked();
         }
 
         SendBack(held, target);
-        return unguarded;
+        return false;
     }
 
     /// <summary>
     /// Once the hook has the end marker, waited for at most <see cref="MarkerWaitMs"/> if <paramref name="markerSent"/>,
     /// sends back what it held, after <paramref name="pressAgain"/>, the modifiers let go of, with a marker after them;
     /// once that one is in, what was held meanwhile, and so on until nothing is. With another window in front, what's
-    /// held is dropped instead. If a marker doesn't come, the guard ends here. Only a confirmed complete drain returns
-    /// its input generation, captured before fresh input can pass. A mid-insertion drain sets
-    /// <paramref name="matchReturnedKeys"/> false so its keys cannot queue work at a position the remainder of this
-    /// insertion is about to change.
+    /// held is dropped instead. If a marker doesn't come, the guard ends here. Returns <see langword="true"/> only for
+    /// a confirmed complete drain.
     /// </summary>
-    public (bool Completed, long InputGeneration) AwaitEnd(bool markerSent, Native.INPUT[] pressAgain, bool matchReturnedKeys = true)
+    public bool AwaitEnd(bool markerSent, Native.INPUT[] pressAgain, bool matchReturnedKeys = true)
     {
         int awaited = 2;
         int rounds = 0;
@@ -532,14 +555,13 @@ internal sealed class InsertionGuard : IDisposable
 
                     if (_over)
                     {
-                        return (false, 0);
+                        return false;
                     }
 
                     if (_held.Count == 0 && pressAgain.Length == 0)
                     {
-                        long generation = _inputGeneration();
                         DiscardLocked(EndLocked());
-                        return (true, generation);
+                        return true;
                     }
 
                     if (rounds >= MaxDrainRounds || (rounds > 0 && Clock() >= drainDeadline))
@@ -566,7 +588,7 @@ internal sealed class InsertionGuard : IDisposable
                 if (!TargetInFront(target))
                 {
                     Drop();
-                    return (false, 0);
+                    return false;
                 }
 
                 markerSent = Resend(batch) == (uint)batch.Length;
@@ -593,7 +615,7 @@ internal sealed class InsertionGuard : IDisposable
         }
 
         Abandon();
-        return (false, 0);
+        return false;
     }
 
     /// <summary>Ends the guard and drops what it held, zeroed: its window isn't in front, so it can't go back.</summary>
@@ -652,10 +674,7 @@ internal sealed class InsertionGuard : IDisposable
     }
 
     /// <summary>
-    /// The guard's part in the keyboard hook, ahead of everything else: whether a key event is swallowed. Markers always
-    /// are. While guarding, so is every other key event that isn't ours, held to be sent back, but for the held keys
-    /// coming back. Since a match the worker hasn't taken, so is every one that gets past that. It never sends anything or
-    /// asks about a window: the worker and the timer do.
+    /// The guard's part in the keyboard hook, ahead of everything else: whether a key event is swallowed.
     /// </summary>
     public bool Swallows(Native.KBDLLHOOKSTRUCT key) => Swallows(key, observePassed: true);
 
@@ -665,26 +684,33 @@ internal sealed class InsertionGuard : IDisposable
     internal bool Swallows(Native.KBDLLHOOKSTRUCT key, bool observePassed, out bool mayMatch)
     {
         mayMatch = true;
-        if ((key.DwExtraInfo.ToInt64() & 0xFFF) == CleanupTagBits)
+        if (InputTagProtocol.IsCleanupTag(key.DwExtraInfo))
         {
             lock (_lock)
             {
-                if (_cleanup.TryGetValue(key.DwExtraInfo, out ModifierCleanup? cleanup))
+                if (!_cleanup.TryGetValue(key.DwExtraInfo, out ModifierCleanup? cleanup))
                 {
-                    // Checked here, at the same place as physical input, rather than only before SendInput: a newer
-                    // modifier press can arrive while that call is waiting for this hook.
-                    if (!CanReleaseLocked(key, cleanup))
-                    {
-                        return true;
-                    }
-
-                    if (observePassed)
-                    {
-                        PassedLocked(key);
-                    }
-
-                    return false;
+                    // Stale cleanup tag (arrived after ReleaseModifier timed out or exited): swallow instead of passing through.
+                    return true;
                 }
+
+                // Checked here, at the same place as physical input, rather than only before SendInput: a newer
+                // modifier press can arrive while that call is waiting for this hook.
+                if (!CanReleaseLocked(key, cleanup))
+                {
+                    cleanup.Completed = true;
+                    Monitor.PulseAll(_lock);
+                    return true;
+                }
+
+                if (observePassed)
+                {
+                    PassedLocked(key);
+                    cleanup.Completed = true;
+                    Monitor.PulseAll(_lock);
+                }
+
+                return false;
             }
         }
 
@@ -721,7 +747,7 @@ internal sealed class InsertionGuard : IDisposable
             }
         }
 
-        if (!KeyboardHook.IsModifierKey(key.VkCode) || key.DwExtraInfo == HostInputTags.KeyboardManagerSuppressed)
+        if (!KeyboardHook.IsModifierKey(key.VkCode) || key.DwExtraInfo == new IntPtr(HostInputTags.KeyboardManagerSuppressed))
         {
             return SwallowsCore(key, out mayMatch, replayed);
         }
@@ -754,24 +780,62 @@ internal sealed class InsertionGuard : IDisposable
     }
 
     /// <summary>
+    /// Notifies the guard that a downstream hook consumed <paramref name="key"/> so an async
+    /// <see cref="ReleaseModifier"/> waiting on hook observation wakes cleanly.
+    /// </summary>
+    internal void DownstreamConsumed(Native.KBDLLHOOKSTRUCT key)
+    {
+        if (!InputTagProtocol.IsCleanupTag(key.DwExtraInfo))
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            if (_cleanup.TryGetValue(key.DwExtraInfo, out ModifierCleanup? cleanup))
+            {
+                cleanup.Completed = true;
+                Monitor.PulseAll(_lock);
+            }
+        }
+    }
+
+    /// <summary>
     /// Records a key only after the remaining hooks let it through. A remapped original may have passed our guard but
     /// been swallowed by Keyboard Manager. Tests that call <see cref="Swallows(Native.KBDLLHOOKSTRUCT)"/> directly model an unblocked next hook.
     /// </summary>
     internal bool Passed(Native.KBDLLHOOKSTRUCT key)
     {
-        if (!KeyboardHook.IsModifierKey(key.VkCode) || key.DwExtraInfo == HostInputTags.KeyboardManagerSuppressed)
+        if (InputTagProtocol.IsCleanupTag(key.DwExtraInfo))
+        {
+            lock (_lock)
+            {
+                if (!_cleanup.TryGetValue(key.DwExtraInfo, out ModifierCleanup? cleanup))
+                {
+                    return false;
+                }
+
+                cleanup.Completed = true;
+                Monitor.PulseAll(_lock);
+
+                // Another hook can inject input reentrantly. A cleanup must still be current after CallNextHookEx returns.
+                if (!CanReleaseLocked(key, cleanup))
+                {
+                    return false;
+                }
+
+                PassedLocked(key);
+                return true;
+            }
+        }
+
+        if (!KeyboardHook.IsModifierKey(key.VkCode) || key.DwExtraInfo == new IntPtr(HostInputTags.KeyboardManagerSuppressed))
         {
             return true;
         }
 
         lock (_lock)
         {
-            // Another hook can inject input reentrantly. A cleanup must still be current after CallNextHookEx returns.
-            if (_cleanup.TryGetValue(key.DwExtraInfo, out ModifierCleanup? cleanup) && !CanReleaseLocked(key, cleanup))
-            {
-                return false;
-            }
-
             PassedLocked(key);
             return true;
         }
@@ -784,6 +848,25 @@ internal sealed class InsertionGuard : IDisposable
         if (ours && key.VkCode == MarkerVk)
         {
             Mark((byte)key.ScanCode);
+            return true;
+        }
+
+        if (InputTagProtocol.IsExpiryMarkerTag(key.DwExtraInfo, KeyboardHook.InjectionSignature) && key.VkCode == MarkerVk)
+        {
+            byte markerId = (byte)key.ScanCode;
+            lock (_lock)
+            {
+                foreach (ReplayBatch replay in _replays)
+                {
+                    if (replay.FromExpiry && replay.ExpiryMarkerId == markerId)
+                    {
+                        replay.MarkerSeen = true;
+                        Monitor.PulseAll(_lock);
+                        break;
+                    }
+                }
+            }
+
             return true;
         }
 
@@ -807,7 +890,7 @@ internal sealed class InsertionGuard : IDisposable
             }
 
             // Keyboard Manager can replace a replayed event with an injected remap, such as Caps Lock becoming Ctrl.
-            bool remapped = (key.Flags & Injected) != 0 && (key.DwExtraInfo & HostInputTags.KeyboardManagerInjected) != 0;
+            bool remapped = (key.Flags & Injected) != 0 && (key.DwExtraInfo.ToInt64() & HostInputTags.KeyboardManagerInjected) != 0;
 
             if (_expiryReplay is { } expiry && !replayed && !remapped && expiry.Pending.Count < MaxHeld && Clock() < expiry.Deadline)
             {
@@ -942,28 +1025,87 @@ internal sealed class InsertionGuard : IDisposable
         },
     };
 
+    /// <summary>The trailing marker of an expiry replay batch with id <paramref name="id"/>.</summary>
+    internal static Native.INPUT ExpiryMarker(byte id) => new()
+    {
+        Type = Native.INPUT_KEYBOARD,
+        U = new Native.InputUnion
+        {
+            Ki = new Native.KEYBDINPUT
+            {
+                WVk = MarkerVk,
+                WScan = id,
+                DwFlags = Native.KEYEVENTF_KEYUP,
+                DwExtraInfo = InputTagProtocol.ExpiryMarkerTag(KeyboardHook.InjectionSignature),
+            },
+        },
+    };
+
     /// <summary>
-    /// The held key events to send back when the guard ends without its markers: as they came, with the same tag, but
-    /// nothing comes back pressed. A key still down at the end gets a key-up (its real one, if it comes later, is a
-    /// harmless extra), and a modifier still down is dropped, since its real key-up may already have gone by.
+    /// The held key events to send back when the guard ends without its markers: nothing comes back pressed.
+    /// Unclosed modifiers are dropped; non-modifier key events occurring under a dropped unclosed non-Shift modifier
+    /// (Ctrl, Alt, Win) are also dropped so shortcuts like Ctrl+C/Ctrl+V never replay as literal text.
+    /// Any remaining unclosed non-modifier key-down receives a synthetic key-up at the end.
     /// </summary>
     internal static Native.INPUT[] ToResend(IReadOnlyList<Native.KBDLLHOOKSTRUCT> held)
     {
-        // Walked backwards, so each key-down knows whether its key-up follows.
-        Span<bool> released = stackalloc bool[256];
-        var keys = new List<Native.INPUT>(held.Count);
-        var keyUps = new List<Native.INPUT>();
-        for (int i = held.Count - 1; i >= 0; i--)
+        int count = held.Count;
+        if (count == 0)
+        {
+            return [];
+        }
+
+        // Pass 1 (backward): find unclosed modifier key-downs that must be dropped.
+        bool[] droppedModifierDown = new bool[count];
+        Span<bool> seenUp = stackalloc bool[256];
+        for (int i = count - 1; i >= 0; i--)
         {
             Native.KBDLLHOOKSTRUCT key = held[i];
-            int vk = (int)(key.VkCode & 0xFF);
-            if ((key.Flags & Native.LLKHF_UP) == 0 && !released[vk])
+            int vk = ModifierKey(key);
+            if ((key.Flags & Native.LLKHF_UP) != 0)
             {
-                if (KeyboardHook.IsModifierKey(key.VkCode))
+                seenUp[vk] = true;
+            }
+            else if (KeyboardHook.IsModifierKey(key.VkCode) && !seenUp[vk])
+            {
+                droppedModifierDown[i] = true;
+            }
+        }
+
+        // Pass 2 (forward): drop unclosed modifiers and any non-modifier events under a dropped non-Shift modifier.
+        var kept = new List<Native.KBDLLHOOKSTRUCT>(count);
+        bool droppedShortcutModifier = false;
+        for (int i = 0; i < count; i++)
+        {
+            Native.KBDLLHOOKSTRUCT key = held[i];
+            if (droppedModifierDown[i])
+            {
+                if (IsNonShiftModifier(ModifierKey(key)))
                 {
-                    continue;
+                    droppedShortcutModifier = true;
                 }
 
+                continue;
+            }
+
+            if (droppedShortcutModifier && !KeyboardHook.IsModifierKey(key.VkCode))
+            {
+                continue;
+            }
+
+            kept.Add(key);
+        }
+
+        // Close any kept non-modifier key-down whose key-up did not survive into kept.
+        Span<bool> released = stackalloc bool[256];
+        var keys = new List<Native.INPUT>(kept.Count);
+        var keyUps = new List<Native.INPUT>();
+        for (int i = kept.Count - 1; i >= 0; i--)
+        {
+            Native.KBDLLHOOKSTRUCT key = kept[i];
+            int vk = ModifierKey(key);
+            if ((key.Flags & Native.LLKHF_UP) == 0 && !released[vk] && !KeyboardHook.IsModifierKey(key.VkCode))
+            {
                 keyUps.Add(ToInput(key with { Flags = key.Flags | Native.LLKHF_UP }));
             }
 
@@ -1010,9 +1152,7 @@ internal sealed class InsertionGuard : IDisposable
             if (expireInsertion)
             {
                 target = _target;
-
-                // Still waiting for its start marker, the insertion may go in unguarded, as when the wait for it ends.
-                held = _awaitingStart ? EndWithoutMarkerLocked(out _) : EndLocked();
+                held = EndLocked();
             }
 
             if (expireMatch)
@@ -1166,7 +1306,6 @@ internal sealed class InsertionGuard : IDisposable
             {
                 // The decision that counts: the hook has seen every key and click that reached the app before this. But not
                 // the keys held since the match that ran out as the worker came to it: they may get here after this.
-                _awaitingStart = false;
                 _committed = Unchanged(_generation) && !_keysWentBack;
                 if (_mode == Mode.None)
                 {
@@ -1205,36 +1344,11 @@ internal sealed class InsertionGuard : IDisposable
         _mode = Mode.None;
         _over = true;
         _swallowedFirst = false;
-        _awaitingStart = false;
         DiscardLocked(_expected);
         List<Native.KBDLLHOOKSTRUCT> held = _held;
         _held = [];
         Monitor.PulseAll(_lock);
         return held;
-    }
-
-    /// <summary>
-    /// Called under <c>_lock</c> once the start marker didn't come in time, by the wait for it or by the timer: ends the
-    /// guard, and returns what goes back. The insertion goes in unguarded only if nothing is where its erase would take it:
-    /// nothing went back to the app already, and no key but a modifier was pressed since its match. The key the hook
-    /// swallowed doesn't count, and doesn't go back: going ahead, the insertion takes its place or gives it back.
-    /// </summary>
-    private List<Native.KBDLLHOOKSTRUCT> EndWithoutMarkerLocked(out bool unguarded)
-    {
-        int first = _swallowedFirst ? 1 : 0;
-        unguarded = !_keysWentBack;
-        for (int i = first; unguarded && i < _held.Count; i++)
-        {
-            unguarded = (_held[i].Flags & Native.LLKHF_UP) != 0 || KeyboardHook.IsModifierKey(_held[i].VkCode);
-        }
-
-        if (unguarded && first == 1 && _held.Count > 0)
-        {
-            RemoveSwallowedLocked(_held);
-        }
-
-        _unguarded = unguarded;
-        return EndLocked();
     }
 
     /// <summary>Called under <c>_lock</c>: ends the hold since a match, and returns what it held, the swallowed key first.</summary>
@@ -1251,7 +1365,7 @@ internal sealed class InsertionGuard : IDisposable
     {
         int index = keys.Count;
         keys.Add(key);
-        if (KeyboardHook.IsModifierKey(key.VkCode) && (key.Flags & Native.LLKHF_UP) != 0 && key.DwExtraInfo != HostInputTags.KeyboardManagerSuppressed)
+        if (KeyboardHook.IsModifierKey(key.VkCode) && (key.Flags & Native.LLKHF_UP) != 0 && key.DwExtraInfo != new IntPtr(HostInputTags.KeyboardManagerSuppressed))
         {
             if (replayedRelease is not null)
             {
@@ -1354,6 +1468,15 @@ internal sealed class InsertionGuard : IDisposable
         _ => (int)(key.VkCode & 0xFF),
     };
 
+    private static bool IsNonShiftModifier(int vk) => vk is Native.VK_CONTROL
+        or Native.VK_LCONTROL
+        or Native.VK_RCONTROL
+        or Native.VK_MENU
+        or Native.VK_LMENU
+        or Native.VK_RMENU
+        or Native.VK_LWIN
+        or Native.VK_RWIN;
+
     private void PassedLocked(Native.KBDLLHOOKSTRUCT key)
     {
         int vk = ModifierKey(key);
@@ -1449,21 +1572,27 @@ internal sealed class InsertionGuard : IDisposable
         Native.INPUT[] input = [];
         try
         {
-            while (true)
+            lock (_lock)
             {
-                IntPtr candidate = new((System.Security.Cryptography.RandomNumberGenerator.GetInt32(0x0100_0000, int.MaxValue) & ~0xFFF) | CleanupTagBits);
-                lock (_lock)
+                while (_resending != 0)
                 {
-                    while (_resending != 0)
+                    Monitor.Wait(_lock);
+                }
+
+                if (!CanReleaseLocked(cleanup.Key, cleanup))
+                {
+                    return;
+                }
+
+                while (true)
+                {
+                    uint sequence = unchecked(++_cleanupSequence);
+                    if (sequence == 0)
                     {
-                        Monitor.Wait(_lock);
+                        sequence = ++_cleanupSequence;
                     }
 
-                    if (!CanReleaseLocked(cleanup.Key, cleanup))
-                    {
-                        return;
-                    }
-
+                    IntPtr candidate = InputTagProtocol.CreateCleanupTag(KeyboardHook.InjectionSignature, sequence);
                     if (_cleanup.TryAdd(candidate, cleanup))
                     {
                         signature = candidate;
@@ -1480,15 +1609,27 @@ internal sealed class InsertionGuard : IDisposable
             }
 
             input = [ToInput(cleanup.Key with { DwExtraInfo = signature })];
-            _ = Resend(input);
+            uint sent = Resend(input);
+            if (sent > 0)
+            {
+                lock (_lock)
+                {
+                    // Wait for the hook callback (or downstream consumption) without short-circuiting on _disposed,
+                    // because Dispose() keeps pumping sent messages while waiting on _pendingCleanup == 0.
+                    _ = Wait(MarkerWaitMs, () => cleanup.Completed);
+                }
+            }
         }
         finally
         {
             Array.Clear(input);
             lock (_lock)
             {
-                // This cleanup dispatch has returned; remove its local token and wake the waiting worker.
-                _cleanup.Remove(signature);
+                if (signature != IntPtr.Zero)
+                {
+                    _cleanup.Remove(signature);
+                }
+
                 _pendingCleanup--;
                 Monitor.PulseAll(_lock);
             }
@@ -1506,9 +1647,9 @@ internal sealed class InsertionGuard : IDisposable
             && ((sent.DwFlags & Native.KEYEVENTF_EXTENDEDKEY) != 0) == ((key.Flags & Native.LLKHF_EXTENDED) != 0);
     }
 
-    private ReplayBatch BeginResendLocked(Native.INPUT[] keys, List<Native.KBDLLHOOKSTRUCT> source, bool fromExpiry = false)
+    private ReplayBatch BeginResendLocked(Native.INPUT[] keys, List<Native.KBDLLHOOKSTRUCT> source, bool fromExpiry = false, byte expiryMarkerId = 0)
     {
-        var replay = new ReplayBatch(keys, fromExpiry);
+        var replay = new ReplayBatch(keys, fromExpiry, expiryMarkerId);
         int next = 0;
         foreach (HeldModifierRelease release in _modifierReleases.Where(release => ReferenceEquals(release.Owner, source)).OrderBy(release => release.Index))
         {
@@ -1545,7 +1686,14 @@ internal sealed class InsertionGuard : IDisposable
 
     private uint ResendWhileAlive(Native.INPUT[] keys, List<Native.KBDLLHOOKSTRUCT> source, ExpiryReplay? expiry)
     {
+        if (keys.Length == 0)
+        {
+            return 0;
+        }
+
         ReplayBatch replay;
+        Native.INPUT[] batch;
+        bool hasExpiryMarker = expiry is not null;
         lock (_lock)
         {
             if (_disposed || (expiry is not null && !ReferenceEquals(_expiryReplay, expiry)))
@@ -1553,19 +1701,33 @@ internal sealed class InsertionGuard : IDisposable
                 return 0;
             }
 
-            replay = BeginResendLocked(keys, source, fromExpiry: expiry is not null);
+            byte markerId = 0;
+            if (hasExpiryMarker)
+            {
+                markerId = _expiryMarkerId = (byte)((_expiryMarkerId % 255) + 1);
+                batch = [.. keys, ExpiryMarker(markerId)];
+            }
+            else
+            {
+                batch = keys;
+            }
+
+            replay = BeginResendLocked(keys, source, fromExpiry: hasExpiryMarker, expiryMarkerId: markerId);
         }
 
         try
         {
-            uint sent = Resend(keys);
+            uint sent = Resend(batch);
             if (expiry is not null && sent > 0)
             {
+                bool markerQueued = sent == (uint)batch.Length;
                 lock (_lock)
                 {
-                    // SendInput accepting a batch does not mean the hook has seen it. Keep newer keys behind it.
-                    // Expiry still fails open if the hook or a previous send has stopped making progress.
-                    _ = Wait(ExpiryReplayWaitMs(expiry), () => replay.Next >= sent || !ReferenceEquals(_expiryReplay, expiry));
+                    // Wait for the trailing ExpiryMarker (or replay.Next if partial send didn't queue the marker)
+                    // so an upstream hook consuming the last user key never stalls the expiry wait for 2s.
+                    _ = Wait(
+                        ExpiryReplayWaitMs(expiry),
+                        () => (markerQueued ? replay.MarkerSeen : replay.Next >= sent) || !ReferenceEquals(_expiryReplay, expiry));
                 }
             }
 
@@ -1573,6 +1735,11 @@ internal sealed class InsertionGuard : IDisposable
         }
         finally
         {
+            if (hasExpiryMarker)
+            {
+                Array.Clear(batch);
+            }
+
             EndResend(replay);
         }
     }

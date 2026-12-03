@@ -2,8 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-#nullable enable
-
 using System.Diagnostics;
 using System.Text;
 
@@ -27,7 +25,7 @@ namespace Microsoft.PowerToys.TextExpander.Storage
         private static readonly byte[] StarterFileBytes = CreateStarterFileBytes();
 
         /// <summary>Gets the exact text written for a new snippets file, in UTF-8 without a byte order mark.</summary>
-        public static string Content { get; } = Encoding.UTF8.GetString(StarterFileBytes);
+        public static string Content => Encoding.UTF8.GetString(StarterFileBytes);
 
         /// <summary>
         /// Writes the starter to <paramref name="path"/> unless a file is already there. The complete file is written

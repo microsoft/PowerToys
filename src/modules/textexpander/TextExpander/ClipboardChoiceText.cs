@@ -64,6 +64,11 @@ internal static class ClipboardChoiceText
 
             if (line.Length + (space ? 1 : 0) >= MaxShown)
             {
+                if (line.Length > 0 && char.IsHighSurrogate(line[^1]))
+                {
+                    line.Length--;
+                }
+
                 return line.Append('\u2026').ToString();
             }
 

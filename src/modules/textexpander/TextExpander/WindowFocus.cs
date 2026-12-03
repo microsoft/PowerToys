@@ -45,7 +45,7 @@ internal static class WindowFocus
 
     public static bool Force(IntPtr hwnd)
     {
-        if (hwnd == IntPtr.Zero)
+        if (hwnd == IntPtr.Zero || !Native.IsWindow(hwnd))
         {
             return false;
         }
@@ -57,6 +57,46 @@ internal static class WindowFocus
         }
 
         uint ourThread = Native.GetCurrentThreadId();
+        uint targetThread = Native.GetWindowThreadProcessId(hwnd, out uint targetProcessId);
+        bool isOwnWindow = targetProcessId == (uint)Environment.ProcessId;
+
+        if (!isOwnWindow)
+        {
+            // Never unhide or restore minimized external windows, and avoid synchronous cross-thread
+            // ShowWindow/BringWindowToTop/SetActiveWindow calls on external threads.
+            if (!Native.IsWindowVisible(hwnd) || Native.IsIconic(hwnd))
+            {
+                return false;
+            }
+
+            if (Native.SetForegroundWindow(hwnd))
+            {
+                return true;
+            }
+
+            uint externalForegroundThread = foreground == IntPtr.Zero
+                ? 0
+                : Native.GetWindowThreadProcessId(foreground, out _);
+
+            bool attachedExternal = false;
+            if (externalForegroundThread != 0 && externalForegroundThread != ourThread)
+            {
+                attachedExternal = Native.AttachThreadInput(ourThread, externalForegroundThread, true);
+            }
+
+            try
+            {
+                return Native.SetForegroundWindow(hwnd);
+            }
+            finally
+            {
+                if (attachedExternal)
+                {
+                    _ = Native.AttachThreadInput(ourThread, externalForegroundThread, false);
+                }
+            }
+        }
+
         uint foregroundThread = foreground == IntPtr.Zero
             ? 0
             : Native.GetWindowThreadProcessId(foreground, out _);
@@ -69,17 +109,21 @@ internal static class WindowFocus
 
         try
         {
-            Native.BringWindowToTop(hwnd);
-            Native.ShowWindow(hwnd, Native.SW_SHOW);
+            _ = Native.BringWindowToTop(hwnd);
+            _ = Native.ShowWindow(hwnd, Native.SW_SHOW);
             bool ok = Native.SetForegroundWindow(hwnd);
-            Native.SetActiveWindow(hwnd);
+            if (targetThread == ourThread)
+            {
+                _ = Native.SetActiveWindow(hwnd);
+            }
+
             return ok;
         }
         finally
         {
             if (attached)
             {
-                Native.AttachThreadInput(ourThread, foregroundThread, false);
+                _ = Native.AttachThreadInput(ourThread, foregroundThread, false);
             }
         }
     }

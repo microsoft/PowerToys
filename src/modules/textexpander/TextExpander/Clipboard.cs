@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -32,10 +33,10 @@ internal static class Clipboard
     public static IntPtr OwnerWindow { get; set; } = IntPtr.Zero;
 
     /// <summary>
-    /// Opens the clipboard, reporting whether the result may be written to. Both opens are retried because
-    /// another process usually holds the clipboard only for a moment.
+    /// Opens the clipboard, reporting whether the result may be written to. When <paramref name="requireOwner"/> is true,
+    /// retries only owned opens so transient contention never falls back to an unowned handle mid-loop.
     /// </summary>
-    private static ClipboardOpen TryOpen()
+    private static ClipboardOpen TryOpen(bool requireOwner = false)
     {
         for (int attempt = 0; attempt < OpenAttempts; attempt++)
         {
@@ -44,12 +45,18 @@ internal static class Clipboard
                 return Record(ClipboardOpen.Owned);
             }
 
-            if (Native.OpenClipboard(IntPtr.Zero))
+            if (!requireOwner && Native.OpenClipboard(IntPtr.Zero))
             {
                 return Record(ClipboardOpen.Unowned);
             }
 
             Thread.Sleep(OpenRetryDelayMs);
+        }
+
+        if (requireOwner && Native.OpenClipboard(IntPtr.Zero))
+        {
+            // All owned retries failed; distinguish "owned open declined" from "clipboard busy" and let caller close it.
+            return Record(ClipboardOpen.Unowned);
         }
 
         return Record(ClipboardOpen.Failed);
@@ -120,7 +127,7 @@ internal static class Clipboard
     /// don't become history entries or sync to other devices (see <see cref="ClipboardPrivacy"/>).
     /// </summary>
     public static ClipboardWrite SetText(string text, ClipboardSnapshot snapshot)
-        => SetText(snapshot, TryOpen, () => SequenceNumber, () => WriteOpenedText(text), () => Native.CloseClipboard());
+        => SetText(snapshot, () => TryOpen(requireOwner: true), () => SequenceNumber, () => WriteOpenedText(text), () => Native.CloseClipboard());
 
     /// <summary>
     /// Opens before checking the captured version, since another app can copy while the open waits. The write and its
@@ -192,20 +199,24 @@ internal static class Clipboard
         }
     }
 
-    /// <summary>The numeric id of a named clipboard format, registered once and cached.</summary>
+    /// <summary>The numeric id of a named clipboard format, registered once and cached (never caching 0).</summary>
     private static uint RegisteredFormat(string name)
     {
-        if (_registeredFormats.TryGetValue(name, out uint cached))
+        if (RegisteredFormats.TryGetValue(name, out uint cached))
         {
             return cached;
         }
 
         uint id = Native.RegisterClipboardFormatW(name);
-        _registeredFormats[name] = id;
+        if (id != 0)
+        {
+            _ = RegisteredFormats.TryAdd(name, id);
+        }
+
         return id;
     }
 
-    private static readonly Dictionary<string, uint> _registeredFormats = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, uint> RegisteredFormats = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Gets the clipboard's change counter. Incremented by any process writing to the clipboard, so a
@@ -350,21 +361,20 @@ internal static class Clipboard
             return null;
         }
 
-        return ClipboardFormats.PlanCapture(formats);
+        return ClipboardFormats.PlanCapture(formats, RegisteredFormat);
     }
 
     /// <summary>
     /// Puts a snapshot back, emptying the clipboard when the snapshot is empty. Every format goes back, including
-    /// exclusion formats, so protected content stays protected; content without any is marked with them (see
-    /// <see cref="ClipboardPrivacy.ShouldMarkRestore"/>). <paramref name="stillOurs"/>, given the sequence number, is asked
-    /// once the clipboard is open, before it's emptied: the open may have waited for another app that was copying, and
-    /// while the clipboard is held open nobody else can write to it.
+    /// exclusion formats, so protected content stays protected; content without any is marked with them after the
+    /// entries are published (see <see cref="ClipboardPrivacy.ShouldMarkRestore"/>). <paramref name="stillOurs"/>,
+    /// given the sequence number, is asked once the clipboard is open, before it's emptied.
     /// </summary>
     public static ClipboardRestore Restore(ClipboardSnapshot snapshot, Func<uint, bool>? stillOurs = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
-        ClipboardOpen open = TryOpen();
+        ClipboardOpen open = TryOpen(requireOwner: true);
         if (open == ClipboardOpen.Failed)
         {
             return ClipboardRestore.Untouched;
@@ -389,11 +399,6 @@ internal static class Clipboard
                 return ClipboardRestore.Untouched;
             }
 
-            if (ClipboardPrivacy.ShouldMarkRestore(snapshot.Entries, RegisteredFormat))
-            {
-                PublishPrivacyExclusions();
-            }
-
             bool allPublished = true;
             foreach (ClipboardEntry entry in snapshot.Entries)
             {
@@ -403,6 +408,13 @@ internal static class Clipboard
                 {
                     allPublished = false;
                 }
+            }
+
+            // Publish privacy exclusions AFTER snapshot entries so any prior allowing exclusion format in the
+            // snapshot cannot overwrite our denial payload during restore.
+            if (ClipboardPrivacy.ShouldMarkRestore(snapshot.Entries, RegisteredFormat))
+            {
+                PublishPrivacyExclusions();
             }
 
             return allPublished ? ClipboardRestore.Restored : ClipboardRestore.Incomplete;

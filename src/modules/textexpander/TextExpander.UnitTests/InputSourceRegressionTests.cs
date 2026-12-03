@@ -28,6 +28,8 @@ public sealed class InputSourceRegressionTests
                 Assert.IsTrue(Expand(hook, box, work));
                 Assert.AreEqual(expected, box.Text);
 
+                string inserted = expected["PREFIX".Length..];
+                Assert.IsTrue(hook.RecordExpansion("ab", inserted, IntPtr.Zero, work.InputGeneration, IntPtr.Zero, new NativeEdit.Undo(6, expected.Length, inserted, NativeEdit.Hash(expected))));
                 Assert.IsTrue(hook.ProcessKey(Native.VK_Z, 0, ctrl: true, alt: false, shift: false, win: false));
                 Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion undo));
                 Assert.IsTrue(Expand(hook, box, undo));
@@ -198,6 +200,7 @@ public sealed class InputSourceRegressionTests
             Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
             Assert.IsTrue(Expand(hook, box, work));
             Assert.AreEqual("PREFIXexpanded ", box.Text);
+            Assert.IsTrue(hook.RecordExpansion("!c ", "expanded ", IntPtr.Zero, work.InputGeneration, IntPtr.Zero, new NativeEdit.Undo(6, box.Text.Length, "expanded ", NativeEdit.Hash(box.Text))));
 
             box.Take(marker);
             Assert.IsTrue(hook.ProcessKey(Native.VK_Z, 0, ctrl: true, alt: false, shift: false, win: false));
@@ -294,7 +297,7 @@ public sealed class InputSourceRegressionTests
 
             box.UserTypes(" ");
             Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
-            Assert.IsFalse(Expand(hook, box, work, sleep: ms => now += ms));
+            Assert.IsFalse(Expand(hook, box, work, sleep: ms => now += ms, slowTarget: true));
             Assert.AreEqual(0, hook.Pending.Count, "Returning held input must not start another expansion inside the partial snippet.");
             Assert.IsTrue(box.Text.Contains("!b ", StringComparison.Ordinal));
             Assert.IsTrue(box.Text.Count(ch => ch == 'x') is > 0 and < 100, "Returned input stops the rest, whether or not its drain marker arrives.");
@@ -349,10 +352,10 @@ public sealed class InputSourceRegressionTests
         }
     }
 
-    private static bool Expand(KeyboardHook hook, FakeTextBox box, PendingExpansion pending, Func<PromptRequest, IntPtr, Action?, string?>? ask = null, Action<int>? sleep = null)
+    private static bool Expand(KeyboardHook hook, FakeTextBox box, PendingExpansion pending, Func<PromptRequest, IntPtr, Action?, string?>? ask = null, Action<int>? sleep = null, bool slowTarget = false)
     {
         PendingExpansion work = pending with { TargetWindow = IntPtr.Zero };
-        Program.ReplaceText replace = (erase, text, target, left, right, guard, generation, inserted, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
+        Program.ReplaceText replace = (erase, text, target, left, guard, generation, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
             erase,
             text,
             target,
@@ -363,16 +366,15 @@ public sealed class InputSourceRegressionTests
             getForegroundWindow: () => new IntPtr(1),
             tryPaste: box.Paste,
             dispatch: box.Dispatch,
-            cursorRightUnits: right,
             getAsyncKeyState: _ => 0,
             sleep: sleep ?? (_ => { }),
-            inserted: inserted,
             givenBack: givenBack,
             isOpenByTarget: box.TookPaste,
             isWindowsTerminal: _ => false,
             fromClipboard: fromClipboard,
             isConsole: _ => false,
-            swallowed: swallowed);
+            swallowed: swallowed,
+            isSlowTarget: _ => slowTarget);
         return Program.Expand(hook, work, () => Program.TryExpand(hook, work, replace, isKeyDown: _ => false, ask: ask));
     }
 

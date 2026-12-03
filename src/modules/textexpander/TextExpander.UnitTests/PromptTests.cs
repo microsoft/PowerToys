@@ -4,6 +4,7 @@
 
 using System.Collections.Concurrent;
 
+using Microsoft.PowerToys.InputEngine;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.PowerToys.TextExpander.UnitTests;
@@ -63,6 +64,13 @@ public sealed class PromptTests
         Assert.AreEqual(ClipboardChoiceText.MaxShown + 1, shown.Length);
         Assert.IsTrue(shown.EndsWith('\u2026'), "More is in its tooltip and name.");
         Assert.AreEqual("full\ntext", new ClipboardChoiceOption("full\ntext").Text, "What's inserted is the whole text.");
+
+        // Surrogate pairs spanning MaxShown must not be split into an unpaired high surrogate before the ellipsis.
+        string withTrailingEmoji = new string('a', ClipboardChoiceText.MaxShown - 1) + "\U0001F600z";
+        string oneLineEmoji = ClipboardChoiceText.OneLine(withTrailingEmoji);
+        Assert.AreEqual(ClipboardChoiceText.MaxShown, oneLineEmoji.Length);
+        Assert.IsTrue(oneLineEmoji.EndsWith('\u2026'));
+        Assert.IsFalse(char.IsHighSurrogate(oneLineEmoji[^2]), "OneLine must drop an unpaired high surrogate before appending the ellipsis.");
     }
 
     [TestMethod]
@@ -89,6 +97,29 @@ public sealed class PromptTests
     }
 
     [TestMethod]
+    public void ChoiceAndPromptDialogsFailClosedWithNoticeWhenUiHostIsUnavailable()
+    {
+        var unavailableHost = new UnavailableUiHost();
+        var notifier = new RecordingNotifier();
+        IntPtr target = new(0x55);
+        int accepted = 0;
+
+        var choice = new ClipboardChoice(ClipboardPart.Link, FromHistory: false, ["https://example.com/a", "https://example.com/b"], IsLast: true);
+        Assert.IsFalse(ClipboardChoiceDialog.TryShow(choice, target, () => accepted++, out string? chosen, unavailableHost, notifier, CancellationToken.None));
+        Assert.IsNull(chosen, "Choice dialog must fail closed and never silently accept Options[0].");
+        Assert.AreEqual(0, accepted);
+        Assert.AreEqual(1, notifier.Notices.Count);
+        Assert.AreEqual((target, "Couldn't open the choice window", "Text Expander couldn't open the choice window, so the trigger was left as you typed it."), notifier.Notices[0]);
+
+        var request = new PromptRequest("Name", Required: true);
+        Assert.IsFalse(PromptDialog.TryShow(request, target, () => accepted++, out string? answer, unavailableHost, notifier, CancellationToken.None));
+        Assert.IsNull(answer);
+        Assert.AreEqual(0, accepted);
+        Assert.AreEqual(2, notifier.Notices.Count);
+        Assert.AreEqual((target, "Couldn't open the prompt window", "Text Expander couldn't open the prompt window, so the trigger was left as you typed it."), notifier.Notices[1]);
+    }
+
+    [TestMethod]
     public void ShutdownPreventsOpeningAPromptOrAcceptingAChoice()
     {
         using var shutdown = new CancellationTokenSource();
@@ -97,8 +128,8 @@ public sealed class PromptTests
         var choice = new ClipboardChoice(ClipboardPart.All, FromHistory: true, ["one"], IsLast: true);
         int accepted = 0;
 
-        Assert.ThrowsException<OperationCanceledException>(() => PromptDialog.Show(request, IntPtr.Zero, () => accepted++, shutdown.Token));
-        Assert.ThrowsException<OperationCanceledException>(() => ClipboardChoiceDialog.Show(choice, IntPtr.Zero, () => accepted++, shutdown.Token));
+        Assert.ThrowsException<OperationCanceledException>(() => PromptDialog.Show(request, IntPtr.Zero, () => accepted++, cancellationToken: shutdown.Token));
+        Assert.ThrowsException<OperationCanceledException>(() => ClipboardChoiceDialog.Show(choice, IntPtr.Zero, () => accepted++, cancellationToken: shutdown.Token));
         Assert.AreEqual(0, accepted);
     }
 
@@ -319,7 +350,7 @@ public sealed class PromptTests
         Assert.ThrowsException<OperationCanceledException>(() => Program.TryExpand(
             hook,
             work,
-            (_, _, _, _, _, _, _, _, _, _, _) =>
+            (_, _, _, _, _, _, _, _, _) =>
             {
                 insertions++;
                 return true;
@@ -358,7 +389,7 @@ public sealed class PromptTests
         Assert.ThrowsException<OperationCanceledException>(() => Program.TryExpand(
             hook,
             work,
-            (_, _, _, _, _, _, _, _, _, _, _) =>
+            (_, _, _, _, _, _, _, _, _) =>
             {
                 insertions++;
                 return true;
@@ -381,12 +412,12 @@ public sealed class PromptTests
     [TestMethod]
     public void ClipboardHistoryIsReadAheadOnlyForASnippetThatPicksFromItAndWaitedForAtMostAWhile()
     {
-        Assert.IsTrue(ClipboardChoiceDialog.PicksCopy("{{clipboard:pick}}"));
-        Assert.IsTrue(ClipboardChoiceDialog.PicksCopy("Hi {{prompt:Name}}, see {{clipboard:pick:link}}"));
-        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy("{{clipboard:link}}"), "That takes from what's on the clipboard now.");
-        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy("{{clipboard:link:pick}}"), "Not a variable: it stays as typed.");
-        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy("{{Clipboard:pick}}"), "Typed as written.");
-        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy("{{date:'{{clipboard:pick}}'}}"), "Part of a date format.");
+        Assert.IsTrue(Variables.PicksFromHistory("{{clipboard:pick}}"));
+        Assert.IsTrue(Variables.PicksFromHistory("Hi {{prompt:Name}}, see {{clipboard:pick:link}}"));
+        Assert.IsFalse(Variables.PicksFromHistory("{{clipboard:link}}"), "That takes from what's on the clipboard now.");
+        Assert.IsFalse(Variables.PicksFromHistory("{{clipboard:link:pick}}"), "Not a variable: it stays as typed.");
+        Assert.IsFalse(Variables.PicksFromHistory("{{Clipboard:pick}}"), "Typed as written.");
+        Assert.IsFalse(Variables.PicksFromHistory("{{date:'{{clipboard:pick}}'}}"), "Part of a date format.");
 
         var read = new ClipboardHistory(ClipboardHistoryState.Read, ["you@example.com"]);
         Assert.AreSame(read, ClipboardChoiceDialog.Await(Task.FromResult(read)));
@@ -394,6 +425,10 @@ public sealed class PromptTests
         var never = new TaskCompletionSource<ClipboardHistory>();
         Assert.AreEqual(ClipboardHistoryState.Unreadable, ClipboardChoiceDialog.Await(never.Task, TimeSpan.FromMilliseconds(50)).State, "Not read in time.");
         Assert.AreEqual(ClipboardHistoryState.Unreadable, ClipboardChoiceDialog.Await(Task.FromException<ClipboardHistory>(new InvalidOperationException())).State);
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Assert.ThrowsException<OperationCanceledException>(() => ClipboardChoiceDialog.Await(never.Task, cancellationToken: cts.Token));
     }
 
     [TestMethod]
@@ -509,5 +544,41 @@ public sealed class PromptTests
         Assert.AreEqual(945, PromptWindowSize.ForTextScale(420, 2.25));
         Assert.AreEqual(420, PromptWindowSize.ForTextScale(420, 0.5), "Never narrower.");
         Assert.AreEqual(420, PromptWindowSize.ForTextScale(420, double.NaN));
+    }
+
+    private sealed class UnavailableUiHost : IExpansionUiHost
+    {
+        public bool TryPrompt(IntPtr targetWindow, string question, bool required, Action? accepted, out string? answer, CancellationToken cancellationToken = default)
+        {
+            answer = null;
+            return false;
+        }
+
+        public bool TryChoose(IntPtr targetWindow, string heading, IReadOnlyList<string> options, Action? accepted, out string? selected, CancellationToken cancellationToken = default)
+        {
+            selected = null;
+            return false;
+        }
+
+        public void Shutdown(TimeSpan timeout)
+        {
+        }
+    }
+
+    private sealed class RecordingNotifier : IUserNotifier
+    {
+        public List<(IntPtr Target, string Heading, string Message)> Notices { get; } = [];
+
+        public void Show(IntPtr targetWindow, string heading, string message) => Notices.Add((targetWindow, heading, message));
+
+        public void NotifyUserInput()
+        {
+        }
+
+        public bool IsNoticeWindow(IntPtr window) => false;
+
+        public void Shutdown(TimeSpan timeout)
+        {
+        }
     }
 }

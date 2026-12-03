@@ -273,4 +273,64 @@ public sealed class TargetAuthorizationTests
         Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(new IntPtr(12), 22, isModifier: false));
         Assert.IsTrue(hook.InputGeneration > before, "A non-modifier key in a new window still advances InputGeneration.");
     }
+
+    [TestMethod]
+    public void RecycledWindowHandleWithNewProcessIdRequiresFreshAuthorization()
+    {
+        using ScratchDirectory scratch = ScratchDirectory.Create();
+        using var store = new SnippetStore(Path.Combine(scratch.Path, "snippets.json"));
+        IntPtr recycledHwnd = new(77);
+        var requested = new List<IntPtr>();
+        uint activePid = 100;
+
+        using var hook = new KeyboardHook(store)
+        {
+            GetForeground = () => recycledHwnd,
+            ProcessIdFor = _ => activePid,
+            CanDriveWindow = (_, pid) => pid == 100,
+            RequestAuthorization = hwnd => requested.Add(hwnd),
+        };
+
+        // Authorize (recycledHwnd, 100).
+        hook.RefreshTargetAuthorization(recycledHwnd, asynchronous: false);
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Authorized, hook.CaptureForWindow(recycledHwnd, 100));
+        Assert.AreEqual(0, requested.Count);
+
+        // Same HWND recycled by PID 200: must not reuse PID 100's authorization and must request fresh authorization.
+        activePid = 200;
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(recycledHwnd, 200));
+        CollectionAssert.AreEqual(new[] { recycledHwnd }, requested);
+
+        // Refreshing for PID 200 refuses it (CanDriveWindow returns false for 200) and stops requesting.
+        hook.RefreshTargetAuthorization(recycledHwnd, asynchronous: false);
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Refused, hook.CaptureForWindow(recycledHwnd, 200));
+        Assert.AreEqual(1, requested.Count);
+    }
+
+    [TestMethod]
+    public void ProcessIdChangeDuringAuthorizationClearsPendingRequestForFreshCheck()
+    {
+        using ScratchDirectory scratch = ScratchDirectory.Create();
+        using var store = new SnippetStore(Path.Combine(scratch.Path, "snippets.json"));
+        IntPtr hwnd = new(88);
+        int pidLookups = 0;
+        var requests = new List<IntPtr>();
+
+        using var hook = new KeyboardHook(store)
+        {
+            GetForeground = () => hwnd,
+            RequestAuthorization = window => requests.Add(window),
+        };
+
+        // First lookup sees PID 100, final verification sees recycled PID 200: must clear stale pending request.
+        hook.RefreshTargetAuthorization(
+            hwnd,
+            asynchronous: false,
+            processIdFor: _ => ++pidLookups == 1 ? 100u : 200u,
+            canDriveWindow: static (_, _) => true,
+            getForegroundWindow: () => hwnd);
+
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(hwnd, 200));
+        CollectionAssert.AreEqual(new[] { hwnd }, requests, "Stale request for PID 100 was cleared so PID 200 requests fresh authorization.");
+    }
 }

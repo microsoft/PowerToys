@@ -2,8 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-#nullable enable
-
 namespace Microsoft.PowerToys.TextExpander;
 
 /// <summary>An example of text that counts as a part of a copy, or that doesn't, as the editor shows by each part.</summary>

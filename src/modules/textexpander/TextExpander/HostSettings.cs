@@ -3,14 +3,16 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Diagnostics;
-using System.Globalization;
+using System.Security;
 using System.Text.Json;
+
+using Microsoft.PowerToys.InputEngine;
 
 namespace Microsoft.PowerToys.TextExpander;
 
 /// <summary>
-/// Reads the settings file a host writes for us (opt-in via <c>--settings:&lt;path&gt;</c>) and keeps watching
-/// it. Parsed with <see cref="JsonDocument"/>, which needs no reflection.
+/// Reads the flat PowerToys settings file (<c>--settings:&lt;path&gt;</c>) and keeps watching it via
+/// <see cref="DebouncedFileWatcher"/>. Parsed with <see cref="JsonDocument"/>, which needs no reflection.
 /// </summary>
 internal sealed class HostSettings : IDisposable
 {
@@ -21,20 +23,26 @@ internal sealed class HostSettings : IDisposable
     internal const int DebounceMs = 250;
 
     /// <summary>
-    /// How many more times a change is read, <see cref="DebounceMs"/> apart, when the file can't be read yet. A save in
-    /// progress has usually finished by then.
+    /// How many more times a change is read, <see cref="DebounceMs"/> apart, when the file exists but can't be read yet.
+    /// A save in progress has usually finished by then.
     /// </summary>
     internal const int MaxRetries = 4;
 
-    private readonly string _path;
-    private readonly object _debounceLock = new();
-    private FileSystemWatcher? _watcher;
-    private Timer? _debounce;
-    private Func<bool>? _onChanged;
+    private const int SlowRecoveryMs = 30_000;
 
-    // Guarded by _debounceLock.
+    private readonly string _path;
+
+    // Guards watcher/timer/retry state only; never held across _onChanged() so Dispose never blocks on SnippetStore I/O.
+    private readonly object _stateLock = new();
+
+    // Serializes _onChanged() invocations so overlapping reloads never apply settings out of order.
+    private readonly object _reloadLock = new();
+
+    private DebouncedFileWatcher? _watcher;
+    private Timer? _retryTimer;
+    private Func<bool>? _onChanged;
     private int _retries;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public string FilePath => _path;
 
@@ -73,7 +81,7 @@ internal sealed class HostSettings : IDisposable
             {
                 return Path.GetFullPath(Environment.ExpandEnvironmentVariables(raw));
             }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or System.Security.SecurityException)
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or SecurityException)
             {
                 return null;
             }
@@ -88,26 +96,22 @@ internal sealed class HostSettings : IDisposable
     /// </summary>
     public Values? Read()
     {
-        string json;
+        byte[] bytes;
         try
         {
-            // Permissive sharing so the Settings app writing the file does not make us fail.
-            using var stream = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream);
-            json = reader.ReadToEnd();
+            bytes = SharedFileIO.ReadAllBytesShared(_path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             return null;
         }
 
-        return Parse(json);
+        return Parse(bytes);
     }
 
     /// <summary>
-    /// Parses the PowerToys settings shape, or returns null when <paramref name="json"/> isn't it: not JSON, or without a
-    /// <c>properties</c> object. <c>StringProperty</c> and <c>IntProperty</c> serialize as <c>{"value": x}</c> while a
-    /// plain bool serializes bare, so every lookup accepts both.
+    /// Parses the flat PowerToys Text Expander settings shape, or returns null when <paramref name="json"/> is invalid
+    /// or lacks a <c>properties</c> object.
     /// </summary>
     internal static Values? Parse(string json)
     {
@@ -119,48 +123,58 @@ internal sealed class HostSettings : IDisposable
         try
         {
             using JsonDocument doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                return null;
-            }
-
-            if (!doc.RootElement.TryGetProperty("properties", out JsonElement props) || props.ValueKind != JsonValueKind.Object)
-            {
-                return null;
-            }
-
-            return new Values(ReadString(props, "snippets_path"), ReadString(props, "injection_backend"), ReadInt(props, "clipboard_threshold_chars"), ReadBool(props, "treat_remaps_as_typing"), ReadBool(props, "require_word_boundary"), ReadBool(props, "word_boundary_keeps_space"), ReadBool(props, "case_sensitive"));
+            return ParseDocument(doc);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             // JsonElement.GetString can fail when decoding an incomplete UTF-16 escape.
-            // Keep the previous settings on either kind of failed read.
             return null;
         }
     }
 
-    /// <summary>Unwraps <c>{"value": x}</c>, or returns the element itself when it is bare.</summary>
-    private static bool TryGetValue(JsonElement parent, string name, out JsonElement value)
+    private static Values? Parse(byte[] utf8Json)
     {
-        value = default;
-        if (!parent.TryGetProperty(name, out JsonElement element))
+        if (utf8Json.Length == 0)
         {
-            return false;
+            return null;
         }
 
-        if (element.ValueKind == JsonValueKind.Object && element.TryGetProperty("value", out JsonElement inner))
+        try
         {
-            value = inner;
-            return true;
+            using JsonDocument doc = JsonDocument.Parse(utf8Json);
+            return ParseDocument(doc);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private static Values? ParseDocument(JsonDocument doc)
+    {
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            return null;
         }
 
-        value = element;
-        return true;
+        if (!doc.RootElement.TryGetProperty("properties", out JsonElement props) || props.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        return new Values(
+            ReadString(props, "snippets_path"),
+            ReadString(props, "injection_backend"),
+            ReadInt(props, "clipboard_threshold_chars"),
+            ReadBool(props, "treat_remaps_as_typing"),
+            ReadBool(props, "require_word_boundary"),
+            ReadBool(props, "word_boundary_keeps_space"),
+            ReadBool(props, "case_sensitive"));
     }
 
     private static string? ReadString(JsonElement parent, string name)
     {
-        if (!TryGetValue(parent, name, out JsonElement value) || value.ValueKind != JsonValueKind.String)
+        if (!parent.TryGetProperty(name, out JsonElement value) || value.ValueKind != JsonValueKind.String)
         {
             return null;
         }
@@ -171,29 +185,19 @@ internal sealed class HostSettings : IDisposable
 
     private static int? ReadInt(JsonElement parent, string name)
     {
-        if (!TryGetValue(parent, name, out JsonElement value))
+        if (!parent.TryGetProperty(name, out JsonElement value)
+            || value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt32(out int number))
         {
             return null;
         }
 
-        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int number))
-        {
-            return number;
-        }
-
-        // Tolerated because a hand-edited file, or a settings model that changes a property's
-        // type, should not silently drop the user's value.
-        if (value.ValueKind == JsonValueKind.String && int.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed))
-        {
-            return parsed;
-        }
-
-        return null;
+        return number;
     }
 
     private static bool? ReadBool(JsonElement parent, string name)
     {
-        if (!TryGetValue(parent, name, out JsonElement value))
+        if (!parent.TryGetProperty(name, out JsonElement value))
         {
             return null;
         }
@@ -207,85 +211,117 @@ internal sealed class HostSettings : IDisposable
     }
 
     /// <summary>
-    /// Watches the file so a change in the Settings app takes effect without restarting the
-    /// module. <paramref name="onChanged"/> runs on a timer thread, and returns false when it couldn't read the file:
-    /// it's then called again, up to <see cref="MaxRetries"/> more times, before waiting for the next change. With
-    /// <paramref name="readAgain"/>, it's called once soon to catch changes between the initial read and registration.
+    /// Watches the file so a change in the Settings app takes effect without restarting the module, with automatic
+    /// watcher error recovery via <see cref="DebouncedFileWatcher"/>. <paramref name="onChanged"/> returns false when
+    /// an existing file couldn't be read yet: it's then retried up to <see cref="MaxRetries"/> more times. With
+    /// <paramref name="readAgain"/>, schedules one initial reload to catch changes between startup read and watching.
     /// </summary>
     public void StartWatching(Func<bool> onChanged, bool readAgain = false)
     {
         ArgumentNullException.ThrowIfNull(onChanged);
-        _onChanged = onChanged;
 
-        string? dir = Path.GetDirectoryName(_path);
-        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
-        {
-            return;
-        }
-
-        try
-        {
-            _watcher = new FileSystemWatcher(dir)
-            {
-                // Watch the directory rather than the file: the Settings app saves by writing a
-                // temporary file and renaming over the original, which destroys a file-level watch.
-                Filter = Path.GetFileName(_path),
-                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
-                IncludeSubdirectories = false,
-            };
-
-            _watcher.Changed += OnFileEvent;
-            _watcher.Created += OnFileEvent;
-            _watcher.Renamed += OnFileEvent;
-            _watcher.EnableRaisingEvents = true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            // Settings that only apply at startup are much better than refusing to start.
-            _watcher = null;
-        }
-
-        if (readAgain)
-        {
-            _ = ScheduleReload(retry: false);
-        }
-    }
-
-    private void OnFileEvent(object sender, FileSystemEventArgs e) => ScheduleReload(retry: false);
-
-    /// <returns>False when the retries are used up.</returns>
-    private bool ScheduleReload(bool retry)
-    {
-        lock (_debounceLock)
-        {
-            if (_disposed || (retry && _retries >= MaxRetries))
-            {
-                return false;
-            }
-
-            // Each change gets the full number of tries.
-            _retries = retry ? _retries + 1 : 0;
-            _debounce ??= new Timer(_ => Reload(), null, Timeout.Infinite, Timeout.Infinite);
-            _debounce.Change(DebounceMs, Timeout.Infinite);
-            return true;
-        }
-    }
-
-    internal void Reload()
-    {
-        // Keep the read and its whole application together: a later callback must not finish before an older one
-        // repoints the snippets store using the settings it already read.
-        lock (_debounceLock)
+        DebouncedFileWatcher? watcherToStart = null;
+        lock (_stateLock)
         {
             if (_disposed)
             {
                 return;
             }
 
+            _onChanged = onChanged;
+
+            string? dir = Path.GetDirectoryName(_path);
+            string fileName = Path.GetFileName(_path);
+            if (_watcher is null && !string.IsNullOrEmpty(dir) && !string.IsNullOrEmpty(fileName))
+            {
+                try
+                {
+                    _watcher = new DebouncedFileWatcher(
+                        dir,
+                        new[] { fileName },
+                        onChanged: OnWatcherChanged,
+                        debounceMs: DebounceMs,
+                        slowRecoveryMs: SlowRecoveryMs,
+                        onError: ex => Trace.TraceWarning($"Text Expander settings watcher error for '{_path}': {ex.Message}"),
+                        startSlowRecoveryWhenMissing: true);
+                    watcherToStart = _watcher;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    _watcher = null;
+                }
+            }
+
+            if (readAgain)
+            {
+                _retries = 0;
+                ArmRetryTimerLocked();
+            }
+        }
+
+        watcherToStart?.Start();
+    }
+
+    private void OnWatcherChanged()
+    {
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            // Each file change gets a fresh retry budget.
+            _retries = 0;
+            _ = _retryTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+        }
+
+        Reload();
+    }
+
+    /// <returns>False when retries are exhausted or the instance is disposed.</returns>
+    private bool ScheduleRetry()
+    {
+        lock (_stateLock)
+        {
+            if (_disposed || _retries >= MaxRetries)
+            {
+                return false;
+            }
+
+            _retries++;
+            ArmRetryTimerLocked();
+            return true;
+        }
+    }
+
+    private void ArmRetryTimerLocked()
+    {
+        _retryTimer ??= new Timer(_ => Reload(), null, Timeout.Infinite, Timeout.Infinite);
+        _ = _retryTimer.Change(DebounceMs, Timeout.Infinite);
+    }
+
+    internal void Reload()
+    {
+        // Keep the read and its whole application together: a later callback must not finish before an older one
+        // configures the snippets store using the settings it already read.
+        lock (_reloadLock)
+        {
+            Func<bool>? onChanged;
+            lock (_stateLock)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                onChanged = _onChanged;
+            }
+
             bool read;
             try
             {
-                read = _onChanged?.Invoke() ?? true;
+                read = onChanged?.Invoke() ?? true;
             }
             catch
             {
@@ -293,25 +329,36 @@ internal sealed class HostSettings : IDisposable
                 return;
             }
 
-            if (!read)
+            // A missing file (such as on a fresh install before Settings writes settings.json) is not an error;
+            // DebouncedFileWatcher will trigger Reload once the file is created.
+            if (!read && !_disposed && File.Exists(_path))
             {
-                // The engine keeps no log file; a debugger or DebugView shows this.
                 Trace.TraceWarning($"Text Expander couldn't read its settings file '{_path}', so it kept the settings it had. "
-                    + (ScheduleReload(retry: true) ? $"Trying again in {DebounceMs} ms." : "It reads the file again when it changes."));
+                    + (ScheduleRetry() ? $"Trying again in {DebounceMs} ms." : "It reads the file again when it changes."));
             }
         }
     }
 
     public void Dispose()
     {
-        _watcher?.Dispose();
-        _watcher = null;
-        lock (_debounceLock)
+        DebouncedFileWatcher? watcher;
+        Timer? retryTimer;
+        lock (_stateLock)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             _disposed = true;
-            _debounce?.Dispose();
-            _debounce = null;
+            watcher = _watcher;
+            _watcher = null;
+            retryTimer = _retryTimer;
+            _retryTimer = null;
         }
+
+        watcher?.Dispose();
+        retryTimer?.Dispose();
     }
 
     /// <summary>
@@ -333,7 +380,7 @@ internal sealed class HostSettings : IDisposable
                 ? Path.GetDirectoryName(Path.GetFullPath(settingsFilePath))
                 : null;
         }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or System.Security.SecurityException)
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or SecurityException)
         {
             return null;
         }

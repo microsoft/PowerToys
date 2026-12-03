@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Runtime.InteropServices;
+
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -11,61 +12,90 @@ using Windows.System;
 namespace Microsoft.PowerToys.TextExpander;
 
 /// <summary>
-/// The window a {{prompt:Label}} snippet opens: the question over a box, then OK and Cancel. It
-/// follows Windows' theme, high contrast included, and is sharp at every scale. Shown by
-/// <see cref="PromptHost"/> on the prompt thread, never on the keyboard hook's.
+/// Reusable window opened for {{prompt:Label}} snippets: the question over a box, then OK and Cancel.
+/// Hidden between expansions rather than destroyed, preventing WinUI 3 per-window title bar leaks.
 /// </summary>
 public sealed partial class PromptWindow : Window
 {
     private const double WidthDip = 420;
 
     // What a one-line question lays out at, title bar included, so the window opens at its size.
-    // Refit once it's loaded, for a question that wraps or larger text.
+    // Refit once laid out, for a question that wraps, validation errors, or larger text.
     private const double EstimatedHeightDip = 209.6;
 
     private readonly PromptWindowChrome _chrome;
-    private readonly Action? _accepted;
-    private readonly Action<string?> _done;
-    private readonly PromptRequest _request;
-    private bool _finishing;
-    private bool _closing;
-    private bool _completed;
-    private string? _pendingResult;
+    private readonly Action _onDestroyed;
 
-    /// <param name="request">The snippet's question.</param>
-    /// <param name="target">The window being typed into. The prompt opens on the screen with its caret.</param>
-    /// <param name="accepted">Called synchronously on this thread before hiding/closing when the user accepts an answer.</param>
-    /// <param name="done">Called once, on this thread, after closing, with the answer, or with null when cancelled.</param>
-    internal PromptWindow(PromptRequest request, IntPtr target, Action? accepted, Action<string?> done)
+    private PromptRequest _request = new(string.Empty, Required: false);
+    private Action? _accepted;
+    private Action<string?>? _done;
+    private long _sessionGeneration;
+    private bool _loaded;
+    private bool _active;
+
+    /// <param name="onDestroyed">Invoked if the window is externally destroyed so <see cref="PromptHost"/> clears its cache.</param>
+    internal PromptWindow(Action onDestroyed)
     {
-        _request = request;
-        _accepted = accepted;
-        _done = done;
+        _onDestroyed = onDestroyed;
         InitializeComponent();
-        _chrome = new PromptWindowChrome(this, target, TitleBar, TitleBarIcon, TitleText);
+        _chrome = new PromptWindowChrome(this, IntPtr.Zero, TitleBar, TitleBarIcon, TitleText);
 
-        Answer.Header = PromptText.Label(request.Label);
         AnswerError.Text = PromptText.RequiredError;
         OkButton.Content = PromptText.OkText;
         CancelButton.Content = PromptText.CancelText;
-        OkButton.IsEnabled = !request.Required;
 
-        // The close button and Alt+F4 cancel, as Esc does.
-        _chrome.OnClose(closing: () => Finish(accepted: false, close: false), closed: OnClosed);
-
-        _chrome.Place(WidthDip, EstimatedHeightDip);
+        // The close button and Alt+F4 cancel and hide, as Esc does.
+        _chrome.OnClose(closing: () => Finish(accepted: false), closed: OnClosed);
     }
 
-    /// <summary>Shows the window and brings it in front of the app the user was typing in.</summary>
-    internal void Open() => _chrome.Open();
+    /// <summary>Configures and shows this reusable prompt window for <paramref name="request"/>.</summary>
+    /// <returns>A generation-checked cancel delegate that cancels only this session.</returns>
+    internal Action ShowFor(PromptRequest request, IntPtr target, Action? accepted, Action<string?> done)
+    {
+        long generation = ++_sessionGeneration;
+        _request = request;
+        _accepted = accepted;
+        _done = done;
+        _active = true;
 
-    /// <summary>Closes the window as cancelled and clears anything typed. Called on the prompt thread.</summary>
-    internal void Cancel() => Finish(accepted: false, close: true);
+        Root.Visibility = Visibility.Visible;
+        Answer.IsEnabled = true;
+        Answer.Text = string.Empty;
+        Answer.Header = PromptText.Label(request.Label);
+        AnswerError.Visibility = Visibility.Collapsed;
+        OkButton.IsEnabled = !request.Required;
+
+        _chrome.SetTarget(target);
+        _chrome.Place(WidthDip, EstimatedHeightDip);
+        _chrome.Open();
+
+        if (_loaded)
+        {
+            Root.UpdateLayout();
+            _chrome.FitToContent(Root);
+            _ = Answer.Focus(FocusState.Programmatic);
+        }
+
+        return () => Cancel(generation);
+    }
+
+    /// <summary>Closes the window permanently during host shutdown.</summary>
+    internal void CloseForShutdown() => _chrome.CloseForShutdown();
+
+    private void Cancel(long generation)
+    {
+        if (_active && _sessionGeneration == generation)
+        {
+            Finish(accepted: false);
+        }
+    }
 
     private void Root_Loaded(object sender, RoutedEventArgs e)
     {
+        _loaded = true;
+        Root.UpdateLayout();
         _chrome.FitToContent(Root);
-        Answer.Focus(FocusState.Programmatic);
+        _ = Answer.Focus(FocusState.Programmatic);
     }
 
     private void Root_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -80,99 +110,105 @@ public sealed partial class PromptWindow : Window
 
             case VirtualKey.Escape:
                 e.Handled = true;
-                Finish(accepted: false, close: true);
+                Finish(accepted: false);
                 break;
         }
     }
 
     private void Ok_Click(object sender, RoutedEventArgs e) => TryFinish();
 
-    private void Cancel_Click(object sender, RoutedEventArgs e) => Finish(accepted: false, close: true);
+    private void Cancel_Click(object sender, RoutedEventArgs e) => Finish(accepted: false);
 
     private void Answer_TextChanged(object sender, TextChangedEventArgs e)
     {
+        if (!_active)
+        {
+            return;
+        }
+
         bool valid = PromptText.HasRequiredAnswer(_request, Answer.Text);
         OkButton.IsEnabled = valid;
-        if (valid)
+        if (valid && AnswerError.Visibility != Visibility.Collapsed)
         {
             AnswerError.Visibility = Visibility.Collapsed;
+            Root.UpdateLayout();
+            _chrome.FitToContent(Root);
         }
     }
 
     private void TryFinish()
     {
+        if (!_active)
+        {
+            return;
+        }
+
         if (!PromptText.HasRequiredAnswer(_request, Answer.Text))
         {
-            AnswerError.Visibility = Visibility.Visible;
-            Answer.Focus(FocusState.Programmatic);
+            if (AnswerError.Visibility != Visibility.Visible)
+            {
+                AnswerError.Visibility = Visibility.Visible;
+                Root.UpdateLayout();
+                _chrome.FitToContent(Root);
+            }
+
+            _ = Answer.Focus(FocusState.Programmatic);
             return;
         }
 
-        Finish(accepted: true, close: true);
+        Finish(accepted: true);
     }
 
-    private void Finish(bool accepted, bool close)
+    private void Finish(bool accepted)
     {
-        if (_finishing)
+        if (!_active)
         {
             return;
         }
 
-        _finishing = true;
+        _active = false;
+        Action? onAccepted = _accepted;
+        Action<string?>? onDone = _done;
+        _accepted = null;
+        _done = null;
+
         if (accepted)
         {
-            _accepted?.Invoke();
+            onAccepted?.Invoke();
         }
 
         string typed = PromptText.Take(() => Answer.Text, () => Answer.Text = string.Empty);
         string? result = PromptText.Result(accepted, typed);
-        _pendingResult = result;
-        if (!close)
-        {
-            return;
-        }
 
-        _closing = true;
-        try
-        {
-            _chrome.Close();
-        }
-        finally
-        {
-            _closing = false;
-            Complete(result);
-        }
+        // Collapse error, disable TextBox (so its hidden caret never wakes the compositor), and collapse Root before hiding.
+        AnswerError.Visibility = Visibility.Collapsed;
+        Answer.IsEnabled = false;
+        Root.Visibility = Visibility.Collapsed;
+
+        _chrome.Hide();
+        onDone?.Invoke(result);
     }
 
     private void OnClosed()
     {
-        if (!_finishing)
-        {
-            _finishing = true;
-            try
-            {
-                Answer.Text = string.Empty;
-            }
-            catch (Exception ex) when (ex is COMException or ObjectDisposedException)
-            {
-            }
-        }
-
-        if (!_closing)
-        {
-            Complete(_pendingResult);
-        }
-    }
-
-    private void Complete(string? answer)
-    {
-        if (_completed)
+        _onDestroyed();
+        if (!_active)
         {
             return;
         }
 
-        _completed = true;
-        _pendingResult = null;
-        _done(answer);
+        _active = false;
+        _accepted = null;
+        Action<string?>? onDone = _done;
+        _done = null;
+        try
+        {
+            Answer.Text = string.Empty;
+        }
+        catch (Exception ex) when (ex is COMException or ObjectDisposedException)
+        {
+        }
+
+        onDone?.Invoke(null);
     }
 }
