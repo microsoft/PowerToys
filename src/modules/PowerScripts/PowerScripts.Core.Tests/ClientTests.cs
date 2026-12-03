@@ -96,6 +96,15 @@ public class ClientTests
     }
 
     [TestMethod]
+    public void DiscoverySkipsInvalidRowsWithoutLosingValidScriptsAndParameters()
+    {
+        var scripts = PowerScriptInfo.ParseList("""[null,42,{"id":"demo","parameters":[false,{"name":"label"}]}]""");
+        var script = scripts.Single();
+        Assert.AreEqual("demo", script.Id);
+        Assert.AreEqual("label", script.Parameters.Single().Name);
+    }
+
+    [TestMethod]
     public async Task AsyncDiscoverySurfacesMissingHostInsteadOfAnEmptyCatalogue()
     {
         var client = new PowerScriptsClient("test-harness", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "host.exe"));

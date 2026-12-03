@@ -32,27 +32,23 @@ public static class ToolDescriptorParser
         }
 
         var json = File.ReadAllText(descriptorPath);
-        using (var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = JsonOptions.MaxDepth }))
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = JsonOptions.MaxDepth });
+        var root = document.RootElement;
+        if (root.ValueKind == JsonValueKind.Object)
         {
-            if (document.RootElement.ValueKind == JsonValueKind.Object &&
-                document.RootElement.TryGetProperty("x-powerscript", out var extension) &&
+            var hasHostActions = root.TryGetProperty("x-powerscript", out var extension) &&
                 extension.ValueKind == JsonValueKind.Object &&
-                (extension.TryGetProperty("hostCli", out _) || extension.TryGetProperty("hostActions", out _)))
-            {
-                CliActionProvider.CheckDuplicateProperties(document.RootElement);
-            }
-
-            if (document.RootElement.ValueKind == JsonValueKind.Object &&
-                document.RootElement.EnumerateObject().Any(property => property.Name == "x-execute" &&
+                (extension.TryGetProperty("hostCli", out _) || extension.TryGetProperty("hostActions", out _));
+            if (hasHostActions || root.EnumerateObject().Any(property => property.NameEquals("x-execute") &&
                     property.Value.ValueKind == JsonValueKind.Object &&
-                    property.Value.EnumerateObject().Any(member => member.Name == "provider")))
+                    property.Value.EnumerateObject().Any(member => member.NameEquals("provider"))))
             {
-                CliActionProvider.CheckDuplicateProperties(document.RootElement);
+                CliActionProvider.CheckDuplicateProperties(root);
             }
         }
 
         return Parse(
-            JsonSerializer.Deserialize<ToolDescriptor>(json, JsonOptions),
+            root.Deserialize<ToolDescriptor>(JsonOptions),
             Path.GetFileName(descriptorPath[..^DescriptorSuffix.Length]));
     }
 

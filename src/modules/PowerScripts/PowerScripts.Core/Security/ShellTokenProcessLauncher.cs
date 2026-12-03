@@ -2,10 +2,12 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security.Principal;
 using System.Text;
 
 namespace PowerScripts.Core.Security;
@@ -45,7 +47,8 @@ internal static class ShellTokenProcessLauncher
                 return null;
             }
 
-            if (!DuplicateTokenEx(shellToken, MAXIMUMALLOWED, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out primaryToken))
+            if (!DuplicateTokenEx(shellToken, TOKENQUERY | TOKENDUPLICATE | TOKENASSIGNPRIMARY, IntPtr.Zero, SecurityImpersonation, TokenPrimary, out primaryToken) ||
+                !IsExpectedShellToken(primaryToken))
             {
                 return null;
             }
@@ -89,56 +92,31 @@ internal static class ShellTokenProcessLauncher
                     return null;
                 }
 
-                // Release our inheritable copies of the child ends so the pipes report EOF once the
-                // child exits.
-                outPipe.DisposeLocalCopyOfClientHandle();
-                errPipe.DisposeLocalCopyOfClientHandle();
-                inPipe.DisposeLocalCopyOfClientHandle();
-
-                using var stdoutReader = new StreamReader(outPipe, Encoding.UTF8);
-                using var stderrReader = new StreamReader(errPipe, Encoding.UTF8);
-                var stdoutTask = stdoutReader.ReadToEndAsync();
-                var stderrTask = stderrReader.ReadToEndAsync();
-
-                if (!string.IsNullOrEmpty(standardInput))
+                try
                 {
-                    using var stdinWriter = new StreamWriter(inPipe, new UTF8Encoding(false)) { AutoFlush = true };
-                    stdinWriter.Write(standardInput);
+                    // Release our inheritable copies of the child ends so the pipes can report EOF.
+                    outPipe.DisposeLocalCopyOfClientHandle();
+                    errPipe.DisposeLocalCopyOfClientHandle();
+                    inPipe.DisposeLocalCopyOfClientHandle();
+
+                    using var output = new StreamReader(outPipe, Encoding.UTF8);
+                    using var error = new StreamReader(errPipe, Encoding.UTF8);
+                    var input = new StreamWriter(inPipe, new UTF8Encoding(false));
+                    return ProcessPipeCapture.Collect(
+                        output,
+                        error,
+                        input,
+                        standardInput,
+                        timeoutMs,
+                        remaining => WaitForSingleObject(pi.HProcess, unchecked((uint)remaining)) == WAITOBJECT0,
+                        () => GetExitCodeProcess(pi.HProcess, out var code) ? code : throw new Win32Exception(),
+                        () => TerminateProcess(pi.HProcess, 124));
                 }
-
-                inPipe.Dispose();
-
-                var timedOut = false;
-                if (timeoutMs > 0)
+                finally
                 {
-                    if (WaitForSingleObject(pi.HProcess, (uint)timeoutMs) != WAITOBJECT0)
-                    {
-                        timedOut = true;
-                        TerminateProcess(pi.HProcess, 124);
-                    }
+                    CloseHandle(pi.HThread);
+                    CloseHandle(pi.HProcess);
                 }
-                else
-                {
-                    if (WaitForSingleObject(pi.HProcess, INFINITE) != WAITOBJECT0)
-                    {
-                        TerminateProcess(pi.HProcess, 124);
-                        timedOut = true;
-                    }
-                }
-
-                var stdout = stdoutTask.GetAwaiter().GetResult();
-                var stderr = stderrTask.GetAwaiter().GetResult();
-
-                int exitCode = 124;
-                if (!timedOut)
-                {
-                    GetExitCodeProcess(pi.HProcess, out exitCode);
-                }
-
-                CloseHandle(pi.HThread);
-                CloseHandle(pi.HProcess);
-
-                return new ProcessRunResult(exitCode, stdout, timedOut ? "Script timed out." : stderr);
             }
             finally
             {
@@ -191,13 +169,55 @@ internal static class ShellTokenProcessLauncher
 
         try
         {
-            return OpenProcessToken(shellProcess, TOKENDUPLICATE | TOKENQUERY | TOKENASSIGNPRIMARY | TOKENADJUSTDEFAULT | TOKENADJUSTSESSIONID, out var token)
+            return OpenProcessToken(shellProcess, TOKENDUPLICATE, out var token)
                 ? token
                 : IntPtr.Zero;
         }
         finally
         {
             CloseHandle(shellProcess);
+        }
+    }
+
+    private static bool IsExpectedShellToken(IntPtr token)
+    {
+        // Match the Workspaces handoff policy, checking the exact primary token passed to
+        // CreateProcessWithTokenW against the host process (not an impersonating thread).
+        var hostToken = new IntPtr(-4); // GetCurrentProcessToken() pseudo-handle from winbase.h.
+        if (!TryReadTokenDword(hostToken, TokenInformationClass.SessionId, out var hostSession) || hostSession == 0 ||
+            !TryReadTokenDword(token, TokenInformationClass.SessionId, out var shellSession) || shellSession != hostSession ||
+            !TryReadTokenDword(token, TokenInformationClass.Elevation, out var elevated) || elevated != 0)
+        {
+            return false;
+        }
+
+        var hostUser = ReadTokenSid(hostToken, TokenInformationClass.User);
+        return hostUser is not null && ReadTokenSid(token, TokenInformationClass.User) is { } shellUser && hostUser.Equals(shellUser) &&
+            ReadTokenSid(token, TokenInformationClass.IntegrityLevel)?.IsWellKnown(WellKnownSidType.WinMediumLabelSid) == true;
+    }
+
+    private static bool TryReadTokenDword(IntPtr token, TokenInformationClass information, out uint value) =>
+        GetTokenInformation(token, information, out value, sizeof(uint), out var length) && length == sizeof(uint);
+
+    private static SecurityIdentifier? ReadTokenSid(IntPtr token, TokenInformationClass information)
+    {
+        // Both TOKEN_USER and TOKEN_MANDATORY_LABEL begin with SID_AND_ATTRIBUTES.
+        if (GetTokenInformation(token, information, IntPtr.Zero, 0, out var length) ||
+            Marshal.GetLastWin32Error() != ErrorInsufficientBuffer || length < IntPtr.Size)
+        {
+            return null;
+        }
+
+        var buffer = Marshal.AllocHGlobal(length);
+        try
+        {
+            return GetTokenInformation(token, information, buffer, length, out var written) && written >= IntPtr.Size
+                ? new SecurityIdentifier(Marshal.ReadIntPtr(buffer))
+                : null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
         }
     }
 
@@ -264,20 +284,25 @@ internal static class ShellTokenProcessLauncher
         return builder.ToString();
     }
 
-    private const uint MAXIMUMALLOWED = 0x02000000;
+    private const int ErrorInsufficientBuffer = 122;
     private const uint TOKENDUPLICATE = 0x0002;
     private const uint TOKENQUERY = 0x0008;
     private const uint TOKENASSIGNPRIMARY = 0x0001;
-    private const uint TOKENADJUSTDEFAULT = 0x0080;
-    private const uint TOKENADJUSTSESSIONID = 0x0100;
     private const uint PROCESSQUERYINFORMATION = 0x0400;
     private const uint CREATEUNICODEENVIRONMENT = 0x00000400;
     private const uint CREATENOWINDOW = 0x08000000;
     private const int STARTFUSESTDHANDLES = 0x00000100;
     private const int STARTFUSESHOWWINDOW = 0x00000001;
     private const short SWHIDE = 0;
-    private const uint INFINITE = 0xFFFFFFFF;
     private const uint WAITOBJECT0 = 0x00000000;
+
+    private enum TokenInformationClass
+    {
+        User = 1,
+        SessionId = 12,
+        Elevation = 20,
+        IntegrityLevel = 25,
+    }
 
     private enum SECURITY_IMPERSONATION_LEVEL
     {
@@ -337,6 +362,14 @@ internal static class ShellTokenProcessLauncher
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetTokenInformation(IntPtr token, TokenInformationClass information, out uint value, int bufferLength, out int returnLength);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetTokenInformation(IntPtr token, TokenInformationClass information, IntPtr buffer, int bufferLength, out int returnLength);
 
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -93,8 +93,9 @@ public sealed class TrustStore
         {
             return Parse(_store.ReadBlob(_key));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
+            // Read as untrusted, but never replace an unreadable store during a subsequent write.
             return new(StringComparer.OrdinalIgnoreCase);
         }
     }
@@ -102,24 +103,14 @@ public sealed class TrustStore
     private static Dictionary<string, TrustRecord> Parse(string? text)
     {
         var result = new Dictionary<string, TrustRecord>(StringComparer.OrdinalIgnoreCase);
-        try
+        if (text is not null)
         {
-            if (!string.IsNullOrEmpty(text))
+            var records = JsonSerializer.Deserialize<List<TrustRecord>>(text, Options)
+                ?? throw new JsonException("The PowerScripts trust store must contain an array.");
+            foreach (var record in records.Where(r => !string.IsNullOrEmpty(r?.Id) && !string.IsNullOrEmpty(r.Hash)))
             {
-                var records = JsonSerializer.Deserialize<List<TrustRecord>>(text, Options);
-                if (records is not null)
-                {
-                    foreach (var record in records.Where(r => !string.IsNullOrEmpty(r?.Id) && !string.IsNullOrEmpty(r.Hash)))
-                    {
-                        result[record.Id] = record;
-                    }
-                }
+                result[record.Id] = record;
             }
-        }
-        catch (JsonException)
-        {
-            // A corrupt or unreadable trust store is treated as "nothing trusted" so the user is
-            // simply re-prompted, rather than crashing every surface that runs a script.
         }
 
         return result;

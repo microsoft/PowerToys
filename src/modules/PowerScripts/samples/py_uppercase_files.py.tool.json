@@ -1,7 +1,7 @@
 {
   "name": "py_uppercase_files",
   "title": "Uppercase File (Python)",
-  "description": "Write an UPPERCASED copy of the selected text file(s) next to the original. A Python file PowerScript for the Explorer right-click menu.",
+  "description": "Create temporary uppercase copies of selected text files and return them to File Explorer. The originals are unchanged.",
   "inputSchema": {
     "type": "object",
     "properties": {

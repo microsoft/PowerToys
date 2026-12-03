@@ -23,8 +23,18 @@ public sealed class MxcSettings
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
+    private bool _enabled = true;
+
     [JsonPropertyName("enabled")]
-    public bool Enabled { get; set; } = true;
+    public bool Enabled
+    {
+        get => _enabled;
+        set
+        {
+            _enabled = value;
+            UsesPlatformDefault = false;
+        }
+    }
 
     [JsonIgnore]
     public bool UsesPlatformDefault { get; private set; }
@@ -97,7 +107,7 @@ public sealed class MxcSettings
 
     /// <summary>Persists the <c>mxc</c> section while preserving all other module settings.</summary>
     public void Save(ISettingsStore? store = null) =>
-        PowerScriptsConfig.Update(config => config["mxc"] = SerializeForPersistence(), store, replaceInvalid: true);
+        PowerScriptsConfig.Update(config => config["mxc"] = SerializeForPersistence(), store);
 
     private static MxcSettings Normalize(MxcSettings? settings)
     {

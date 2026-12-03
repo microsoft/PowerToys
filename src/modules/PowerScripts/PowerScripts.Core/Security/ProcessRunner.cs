@@ -118,42 +118,7 @@ public static class ProcessRunner
         {
             using var process = new Process { StartInfo = startInfo };
             process.Start();
-
-            // Read both streams concurrently to avoid a pipe deadlock on large output.
-            var stdOutTask = process.StandardOutput.ReadToEndAsync();
-            var stdErrTask = process.StandardError.ReadToEndAsync();
-
-            if (standardInput is not null)
-            {
-                process.StandardInput.Write(standardInput);
-                process.StandardInput.Close();
-            }
-
-            if (timeoutMs > 0)
-            {
-                if (!process.WaitForExit(timeoutMs))
-                {
-                    try
-                    {
-                        process.Kill(entireProcessTree: true);
-                    }
-                    catch (Exception)
-                    {
-                        // Best effort.
-                    }
-
-                    return new ProcessRunResult(124, stdOutTask.GetAwaiter().GetResult(), "Script timed out.");
-                }
-            }
-            else
-            {
-                process.WaitForExit();
-            }
-
-            return new ProcessRunResult(
-                process.ExitCode,
-                stdOutTask.GetAwaiter().GetResult(),
-                stdErrTask.GetAwaiter().GetResult());
+            return ProcessPipeCapture.Collect(process, standardInput, timeoutMs);
         }
     }
 }

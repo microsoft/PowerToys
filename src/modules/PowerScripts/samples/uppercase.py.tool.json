@@ -1,7 +1,7 @@
 {
   "name": "uppercase",
   "title": "Uppercase Text",
-  "description": "Convert clipboard text to UPPERCASE. A Python PowerScript usable from Advanced Paste or a hotkey.",
+  "description": "Convert clipboard text to uppercase in Advanced Paste.",
   "inputSchema": {
     "type": "object",
     "properties": {

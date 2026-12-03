@@ -14,31 +14,21 @@ public static class PowerScriptsConfig
     public static JsonObject Read() => Parse(SettingsStore.Current.ReadBlob(PowerScriptsPaths.ConfigFileName));
 
     /// <summary>Apply a synchronous edit to the latest config while holding the store's writer lock.</summary>
-    public static void Update(Action<JsonObject> edit, ISettingsStore? store = null, bool replaceInvalid = false) =>
+    public static void Update(Action<JsonObject> edit, ISettingsStore? store = null) =>
         TryUpdate(
             config =>
             {
                 edit(config);
                 return true;
             },
-            store,
-            replaceInvalid);
+            store);
 
     /// <summary>Return false from the edit to leave the existing blob untouched.</summary>
-    public static bool TryUpdate(Func<JsonObject, bool> edit, ISettingsStore? store = null, bool replaceInvalid = false)
+    public static bool TryUpdate(Func<JsonObject, bool> edit, ISettingsStore? store = null)
     {
         return (store ?? SettingsStore.Current).UpdateBlob(PowerScriptsPaths.ConfigFileName, text =>
         {
-            JsonObject config;
-            try
-            {
-                config = Parse(text);
-            }
-            catch (Exception ex) when (replaceInvalid && ex is (JsonException or InvalidDataException))
-            {
-                config = new JsonObject();
-            }
-
+            var config = Parse(text);
             return edit(config) ? config.ToJsonString(Options) : null;
         });
     }

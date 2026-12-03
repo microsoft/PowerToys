@@ -22,11 +22,6 @@ if (-not $Files -or $Files.Count -eq 0) {
 foreach ($f in $Files) {
     $path = $f.Trim()
     if (-not $path) { continue }
-    if (-not (Test-Path -LiteralPath $path)) {
-        Write-Warning "Not found: $path"
-        continue
-    }
-
     $text = Get-Content -LiteralPath $path -Raw
     # Light Markdown stripping: headings, emphasis markers, inline code backticks.
     $text = $text -replace '(?m)^\s{0,3}#{1,6}\s*', ''
@@ -37,7 +32,9 @@ foreach ($f in $Files) {
         $outputDirectory = $env:POWERSCRIPTS_MXC_WORKSPACE
     }
 
-    $out = Join-Path $outputDirectory ([System.IO.Path]::GetFileNameWithoutExtension($path) + '.txt')
+    # Keep the original basename even when the selection contains two folders' README.md files.
+    $folder = New-Item -Path (Join-Path $outputDirectory ([Guid]::NewGuid().ToString('N'))) -ItemType Directory
+    $out = Join-Path $folder.FullName ([System.IO.Path]::GetFileNameWithoutExtension($path) + '.txt')
     Set-Content -LiteralPath $out -Value $text -Encoding UTF8 -ErrorAction Stop
     $outputs += $out
 }

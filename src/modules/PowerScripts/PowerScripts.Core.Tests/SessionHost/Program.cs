@@ -9,6 +9,18 @@ using PowerScripts.Client;
 using PowerScripts.Core;
 using PowerScripts.Core.Storage;
 
+if (args is ["echo-stdin"] or ["slow-echo-stdin"])
+{
+    if (args[0] == "slow-echo-stdin")
+    {
+        await Task.Delay(TimeSpan.FromSeconds(10));
+    }
+
+    Console.Write(await Console.In.ReadToEndAsync());
+    Console.Error.Write("done");
+    return 0;
+}
+
 if (args is ["save-scripts-root", var directory])
 {
     SettingsStore.Current = new FileSettingsStore(directory);

@@ -6,12 +6,8 @@ param(
     [string[]]$Files
 )
 
+$ErrorActionPreference = 'Stop'
 foreach ($file in $Files) {
-    if (-not (Test-Path -LiteralPath $file)) {
-        Write-Error "File not found: $file"
-        continue
-    }
-
     $text = Get-Content -LiteralPath $file -Raw
     $words = ($text -split '\s+' | Where-Object { $_ -ne '' }).Count
     Write-Output ("{0}: {1} words" -f (Split-Path -Leaf $file), $words)

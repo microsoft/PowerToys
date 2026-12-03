@@ -77,6 +77,11 @@ public static class ManifestValidator
             }
         }
 
+        if (manifest.Capabilities.Any(string.IsNullOrWhiteSpace))
+        {
+            errors.Add("Each 'capabilities' entry must be a non-empty name.");
+        }
+
         if (manifest.Execute is { } execute)
         {
             if (execute.Provider is not null)

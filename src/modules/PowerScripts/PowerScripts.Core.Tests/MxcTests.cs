@@ -126,6 +126,10 @@ public class MxcTests
         Assert.IsFalse(reloaded.Enabled);
         Assert.IsTrue(reloaded.UsesPlatformDefault);
         Assert.IsFalse(MxcPolicyResolver.Resolve(reloaded).Enabled);
+
+        reloaded.Enabled = true;
+        reloaded.Save(store);
+        Assert.IsTrue(MxcSettings.Load(store, _ => unsupported).Enabled);
     }
 
     [TestMethod]

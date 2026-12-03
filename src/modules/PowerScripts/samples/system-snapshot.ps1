@@ -1,6 +1,5 @@
 # System Snapshot — describe this PC. Metadata lives in the sibling system-snapshot.ps1.tool.json
-# descriptor (an MCP Tool). Its no-input contract makes it available to action consumers such as
-# Keyboard Manager, LightSwitch, and Command Palette.
+# descriptor (an MCP Tool). Command Palette can display the returned text.
 
 $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
 

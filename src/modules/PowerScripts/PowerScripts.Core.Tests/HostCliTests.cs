@@ -961,16 +961,8 @@ public class HostCliTests
         psi.Environment[ModuleState.IgnoreEnabledEnvironmentVariable] = "1";
 
         using var p = Process.Start(psi)!;
-        if (stdin is not null)
-        {
-            p.StandardInput.Write(stdin);
-            p.StandardInput.Close();
-        }
-
-        var stdout = p.StandardOutput.ReadToEnd();
-        var stderr = p.StandardError.ReadToEnd();
-        p.WaitForExit(15000);
-        return (p.ExitCode, stdout, stderr);
+        var result = ProcessPipeCapture.Collect(p, stdin, 15000);
+        return (result.ExitCode, result.StdOut, result.StdErr);
     }
 
     private string RunHostOk(params string[] args)

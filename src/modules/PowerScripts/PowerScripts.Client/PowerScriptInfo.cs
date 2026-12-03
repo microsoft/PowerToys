@@ -165,7 +165,7 @@ public sealed class PowerScriptInfo
     }
 
     private static string GetString(JsonElement element, string name, string fallback = "") =>
-        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString() ?? fallback
             : fallback;
 

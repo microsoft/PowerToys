@@ -322,7 +322,7 @@ public sealed class PythonRuntime
     {
         try
         {
-            var timeoutMs = Math.Max(1, _settings.TimeoutSeconds) * 1000;
+            var timeoutMs = checked(Math.Max(1, _settings.TimeoutSeconds) * 1000);
             var inputPaths = input.FilePaths ?? Enumerable.Empty<string>();
             var parameterValues = input.Params?.ToDictionary(
                 parameter => parameter.Key,

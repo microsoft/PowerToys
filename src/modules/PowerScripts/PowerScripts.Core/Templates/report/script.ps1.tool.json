@@ -1,7 +1,7 @@
 {
   "name": "report-template",
   "title": "Create a text file",
-  "description": "Create a timestamped report inside the isolated temporary workspace and return its path.",
+  "description": "Create a timestamped report in the temporary directory and return its path.",
   "inputSchema": {
     "type": "object",
     "properties": {},

@@ -53,9 +53,10 @@ public static class ScriptParameterResolver
                     return false;
                 }
 
-                if (hasSuppliedValue && (parameter.IsChoice || parameter.IsBool || parameter.IsInt))
+                if (hasSuppliedValue && (parameter.IsChoice || parameter.IsBool || parameter.IsInt) &&
+                    !IsValid(parameter, value ?? string.Empty, out error))
                 {
-                    return IsValid(parameter, value ?? string.Empty, out error);
+                    return false;
                 }
 
                 if (hasSuppliedValue || parameter.Default is not null)

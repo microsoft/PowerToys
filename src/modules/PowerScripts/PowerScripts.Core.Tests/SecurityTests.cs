@@ -118,6 +118,19 @@ public class SecurityTests
     }
 
     [TestMethod]
+    public void CorruptTrustStoreDeniesApprovalWithoutLosingExistingData()
+    {
+        var path = Path.Combine(_folder, "trust.json");
+        const string truncated = """[{"id":"previous","hash":"1234"}""";
+        File.WriteAllText(path, truncated);
+        var store = new TrustStore(path);
+
+        Assert.IsFalse(store.IsTrusted("previous", "1234"));
+        Assert.ThrowsException<System.Text.Json.JsonException>(() => store.Trust(new TrustRecord { Id = "new", Hash = "5678" }));
+        Assert.AreEqual(truncated, File.ReadAllText(path));
+    }
+
+    [TestMethod]
     public void AnotherWriterCannotResurrectARevokedApproval()
     {
         var path = Path.Combine(_folder, "trust.json");

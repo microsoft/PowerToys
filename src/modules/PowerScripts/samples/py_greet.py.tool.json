@@ -38,9 +38,6 @@
     "additionalProperties": false
   },
   "x-powerscript": {
-    "capabilities": [
-      "ui"
-    ],
     "publisher": "PowerToys samples",
     "version": "1.0.0"
   },

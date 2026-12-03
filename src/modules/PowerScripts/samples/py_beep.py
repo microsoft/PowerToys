@@ -11,4 +11,4 @@ if sys.platform == "win32":
 
     winsound.Beep(880, 200)
 else:
-    print("\a", end="", file=sys.stderr)
+    sys.exit("This sample requires Windows Python and a working sound device.")

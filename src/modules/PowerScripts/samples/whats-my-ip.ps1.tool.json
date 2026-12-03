@@ -1,7 +1,7 @@
 {
   "name": "whats-my-ip",
   "title": "What's my IP",
-  "description": "Look up this PC's public IP address and show it in a message box.",
+  "description": "Look up this PC's public IP address, show it in a message box, and return it as text.",
   "inputSchema": {
     "type": "object",
     "properties": {},
@@ -10,9 +10,9 @@
   },
   "x-powerscript": {
     "capabilities": [
-      "network"
-    ],
-    "icon": ""
+      "network",
+      "ui"
+    ]
   },
   "outputSchema": {
     "type": "object",

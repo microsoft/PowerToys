@@ -60,7 +60,10 @@ public sealed class PythonSettings
                     configuration["mode"] = "wsl";
                 }
 
-                return configuration.Deserialize<PythonSettings>(SerializerOptions) ?? new PythonSettings();
+                var settings = configuration.Deserialize<PythonSettings>(SerializerOptions) ?? new PythonSettings();
+                settings.Windows ??= new();
+                settings.Wsl ??= new();
+                return settings;
             }
         }
         catch (Exception)
@@ -76,5 +79,5 @@ public sealed class PythonSettings
     /// keys (e.g. <c>scriptsRoot</c>).
     /// </summary>
     public void Save() =>
-        PowerScriptsConfig.Update(config => config["python"] = JsonSerializer.SerializeToNode(this, SerializerOptions), replaceInvalid: true);
+        PowerScriptsConfig.Update(config => config["python"] = JsonSerializer.SerializeToNode(this, SerializerOptions));
 }

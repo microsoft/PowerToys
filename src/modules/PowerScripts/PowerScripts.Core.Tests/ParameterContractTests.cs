@@ -147,6 +147,28 @@ public class ParameterContractTests
     }
 
     [TestMethod]
+    public void Resolver_StoresAllowedEmptyChoiceAndContinuesValidatingParameters()
+    {
+        var manifest = new PowerScriptManifest
+        {
+            Parameters =
+            [
+                new ScriptParameter { Name = "mode", Type = "choice", Options = [string.Empty, "fast"] },
+                new ScriptParameter { Name = "name", IsRequired = true },
+            ],
+        };
+        var supplied = new Dictionary<string, string?> { ["mode"] = string.Empty };
+
+        Assert.IsFalse(ScriptParameterResolver.TryResolve(manifest, supplied, out _, out var error));
+        StringAssert.Contains(error, "name");
+
+        supplied["name"] = "demo";
+        Assert.IsTrue(ScriptParameterResolver.TryResolve(manifest, supplied, out var resolved, out _));
+        Assert.AreEqual(string.Empty, resolved["mode"]);
+        Assert.AreEqual("demo", resolved["name"]);
+    }
+
+    [TestMethod]
     public void Resolver_FileParameter_RequiresExistingFile()
     {
         var manifest = new PowerScriptManifest

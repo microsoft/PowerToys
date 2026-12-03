@@ -127,7 +127,7 @@ public static class PowerScriptsPaths
     public static void SaveConfiguredScriptsRoot(string? root)
     {
         var normalized = string.IsNullOrWhiteSpace(root) ? string.Empty : root.Trim();
-        PowerScriptsConfig.Update(config => config["scriptsRoot"] = normalized, replaceInvalid: true);
+        PowerScriptsConfig.Update(config => config["scriptsRoot"] = normalized);
     }
 
     /// <summary>
@@ -161,5 +161,5 @@ public static class PowerScriptsPaths
 
     /// <summary>Persists the module's enabled override to <see cref="ConfigFilePath"/>, preserving other keys.</summary>
     public static void SaveEnabled(bool enabled) =>
-        PowerScriptsConfig.Update(config => config["enabled"] = enabled, replaceInvalid: true);
+        PowerScriptsConfig.Update(config => config["enabled"] = enabled);
 }

@@ -67,8 +67,9 @@ and native splatting. This preserves booleans, empty strings, and path arrays in
 both Windows PowerShell and PowerShell 7.
 
 All runtimes use literal stdout for text, `{"files":[...]}` for files, and no
-result for none. Host `transform` wraps results as `{"text":"..."}`, `{"files":[...]}`,
-or `{}`. Diagnostic stdout from none-output scripts is forwarded to stderr.
+result for none. Host `transform` returns `{"text":"..."}`, `{"files":[...]}`,
+`{}`, or an `image` or `audio` envelope as defined in the [media contract](README.md#inline-image-and-audio).
+Diagnostic stdout from none-output scripts is forwarded to stderr.
 Invalid shapes/constraints fail; strings are never guessed to be paths.
 
 Optional `x-execute` describes an advanced command/argument/stdin recipe. Other

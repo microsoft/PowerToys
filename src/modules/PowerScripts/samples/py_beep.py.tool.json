@@ -1,7 +1,7 @@
 {
   "name": "py_beep",
   "title": "Beep (Python)",
-  "description": "Play a short beep. A Python system PowerScript you can bind to a hotkey from Keyboard Manager.",
+  "description": "Play a short beep using Windows Python. You can bind this script to a Keyboard Manager hotkey.",
   "inputSchema": {
     "type": "object",
     "properties": {},

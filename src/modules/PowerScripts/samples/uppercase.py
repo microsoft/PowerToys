@@ -6,4 +6,4 @@ import json
 import sys
 
 request = json.load(sys.stdin)
-print(request["text"].upper())
+sys.stdout.write(request["text"].upper())

@@ -27,6 +27,9 @@
   "x-execute": {
     "command": [
       "powershell",
+      "-NoProfile",
+      "-NonInteractive",
+      "-File",
       "word_count.ps1"
     ]
   },
