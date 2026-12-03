@@ -386,6 +386,7 @@ namespace Microsoft.PowerToys.Settings.UI
                     settingsWindow?.CloseHiddenWindow();
                 };
 
+                WindowHelper.CloakUntilContentRendered(scoobeWindow);
                 scoobeWindow.Activate();
             }
             else
@@ -408,6 +409,7 @@ namespace Microsoft.PowerToys.Settings.UI
                     settingsWindow?.CloseHiddenWindow();
                 };
 
+                WindowHelper.CloakUntilContentRendered(oobeWindow);
                 oobeWindow.Activate();
             }
             else
@@ -428,6 +430,7 @@ namespace Microsoft.PowerToys.Settings.UI
                     settingsWindow?.CloseHiddenWindow();
                 };
 
+                WindowHelper.CloakUntilContentRendered(shortcutConflictWindow);
                 shortcutConflictWindow.Activate();
             }
             else
@@ -448,6 +451,7 @@ namespace Microsoft.PowerToys.Settings.UI
                     settingsWindow?.CloseHiddenWindow();
                 };
 
+                WindowHelper.CloakUntilContentRendered(powerAccentReferenceGuideWindow);
                 powerAccentReferenceGuideWindow.Activate();
             }
             else
