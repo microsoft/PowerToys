@@ -23,12 +23,7 @@ namespace Microsoft.PowerToys.Settings.UI
 {
     public sealed partial class MainWindow : WindowEx
     {
-        private const bool WaitForInitialContentBeforeActivation = true;
-
-        private DispatcherQueueTimer _activationFallbackTimer;
-        private bool _bringToForegroundOnActivation;
-        private bool _activationPending;
-        private bool _closed;
+        private bool _placementPending = true;
 
         public MainWindow()
         {
@@ -45,11 +40,15 @@ namespace Microsoft.PowerToys.Settings.UI
             ShellPage.SetElevationStatus(App.IsElevated);
             ShellPage.SetIsUserAnAdmin(App.IsUserAnAdmin);
 
+            // Size and position the window while it is hidden, so the content is built before the
+            // window is shown. ShowWithSavedPlacement shows it with its saved show state.
             var hWnd = WindowNative.GetWindowHandle(this);
             var placement = WindowHelper.DeserializePlacementOrDefault(hWnd);
             placement.ShowCmd = NativeMethods.SW_HIDE;
-
             NativeMethods.SetWindowPlacement(hWnd, ref placement);
+
+            // Fallback in case the window gets activated without ShowWithSavedPlacement.
+            this.Activated += Window_Activated;
 
             var loader = ResourceLoaderInstance.ResourceLoader;
             Title = App.IsElevated ? loader.GetString("SettingsWindow_AdminTitle") : loader.GetString("SettingsWindow_Title");
@@ -109,6 +108,8 @@ namespace Microsoft.PowerToys.Settings.UI
             });
 
             this.InitializeComponent();
+
+            WindowHelper.SetTheme(this, App.ThemeService.Theme);
             SetTitleBar();
 
             // receive IPC Message
@@ -149,30 +150,19 @@ namespace Microsoft.PowerToys.Settings.UI
             ShellPage.Navigate(type);
         }
 
-        public void ActivateWhenReady(bool bringToForeground = false)
+        /// <summary>
+        /// Shows the window with its saved size, position and show state (normal or maximized)
+        /// the first time, then activates it.
+        /// </summary>
+        public void ShowWithSavedPlacement()
         {
-            _bringToForegroundOnActivation |= bringToForeground;
-
-            var hWnd = WindowNative.GetWindowHandle(this);
-            if (!WaitForInitialContentBeforeActivation || NativeMethods.IsWindowVisible(hWnd) || shellPage.IsInitialContentLoaded)
+            if (_placementPending)
             {
-                ActivatePreparedWindow();
-                return;
+                WindowHelper.CloakUntilContentRendered(this);
             }
 
-            shellPage.InitialContentLoaded -= ShellPage_InitialContentLoaded;
-            shellPage.InitialContentLoaded += ShellPage_InitialContentLoaded;
-            _activationPending = true;
-
-            _activationFallbackTimer ??= DispatcherQueue.CreateTimer();
-            if (!_activationFallbackTimer.IsRunning)
-            {
-                _activationFallbackTimer.Interval = TimeSpan.FromSeconds(2);
-                _activationFallbackTimer.IsRepeating = false;
-                _activationFallbackTimer.Tick -= ActivationFallbackTimer_Tick;
-                _activationFallbackTimer.Tick += ActivationFallbackTimer_Tick;
-                _activationFallbackTimer.Start();
-            }
+            RestorePlacement();
+            Activate();
         }
 
         public void BeginWindowSession()
@@ -183,7 +173,7 @@ namespace Microsoft.PowerToys.Settings.UI
         public void CloseHiddenWindow()
         {
             var hWnd = WindowNative.GetWindowHandle(this);
-            if (!NativeMethods.IsWindowVisible(hWnd) && !_activationPending)
+            if (!NativeMethods.IsWindowVisible(hWnd))
             {
                 Close();
             }
@@ -196,13 +186,8 @@ namespace Microsoft.PowerToys.Settings.UI
 
             if (!App.IsSecondaryWindowOpen())
             {
-                _closed = true;
-                _activationPending = false;
                 shellPage.Dispose();
                 App.ClearSettingsWindow();
-
-                shellPage.InitialContentLoaded -= ShellPage_InitialContentLoaded;
-                _activationFallbackTimer?.Stop();
                 App.ThemeService.ThemeChanged -= OnThemeChanged;
             }
             else
@@ -212,58 +197,36 @@ namespace Microsoft.PowerToys.Settings.UI
             }
         }
 
-        private void ShellPage_InitialContentLoaded(object sender, EventArgs e)
-        {
-            if (_closed)
-            {
-                return;
-            }
-
-            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, ActivatePreparedWindow);
-        }
-
-        private void ActivationFallbackTimer_Tick(DispatcherQueueTimer sender, object args)
-        {
-            if (_closed)
-            {
-                return;
-            }
-
-            ActivatePreparedWindow();
-        }
-
-        private void ActivatePreparedWindow()
-        {
-            if (_closed)
-            {
-                return;
-            }
-
-            shellPage.InitialContentLoaded -= ShellPage_InitialContentLoaded;
-            _activationFallbackTimer?.Stop();
-            _activationPending = false;
-
-            var hWnd = WindowNative.GetWindowHandle(this);
-            if (!NativeMethods.IsWindowVisible(hWnd))
-            {
-                var placement = WindowHelper.DeserializePlacementOrDefault(hWnd);
-                NativeMethods.SetWindowPlacement(hWnd, ref placement);
-            }
-
-            Activate();
-            if (_bringToForegroundOnActivation)
-            {
-                _bringToForegroundOnActivation = false;
-
-                // https://github.com/microsoft/microsoft-ui-xaml/issues/7595 - Activate doesn't bring window to the foreground
-                WindowHelpers.BringToForeground(hWnd);
-            }
-        }
-
         private void Window_Activated_SetIcon(object sender, WindowActivatedEventArgs args)
         {
             // Set window icon
             this.SetIcon("Assets\\Settings\\icon.ico");
+        }
+
+        private void Window_Activated(object sender, WindowActivatedEventArgs args)
+        {
+            if (args.WindowActivationState != WindowActivationState.Deactivated)
+            {
+                RestorePlacement();
+            }
+        }
+
+        private void RestorePlacement()
+        {
+            if (!_placementPending)
+            {
+                return;
+            }
+
+            _placementPending = false;
+            this.Activated -= Window_Activated;
+
+            var hWnd = WindowNative.GetWindowHandle(this);
+            var placement = WindowHelper.DeserializePlacementOrDefault(hWnd);
+
+            // Without a saved placement the current (hidden) placement is returned, so don't keep SW_HIDE.
+            placement.ShowCmd = placement.ShowCmd == NativeMethods.SW_SHOWMAXIMIZED ? NativeMethods.SW_SHOWMAXIMIZED : NativeMethods.SW_SHOWNORMAL;
+            NativeMethods.SetWindowPlacement(hWnd, ref placement);
         }
 
         private void OnThemeChanged(object sender, ElementTheme theme)

@@ -136,7 +136,12 @@ namespace Microsoft.PowerToys.Settings.UI
                 settingsWindow.EnsurePageIsSelected();
             }
 
-            settingsWindow.ActivateWhenReady(type != null);
+            settingsWindow.ShowWithSavedPlacement();
+
+            if (type != null)
+            {
+                WindowHelpers.BringToForeground(settingsWindow.GetWindowHandle());
+            }
         }
 
         internal static bool IsCurrentProcessElevated()
@@ -254,7 +259,11 @@ namespace Microsoft.PowerToys.Settings.UI
             {
                 settingsWindow = new MainWindow();
                 settingsWindow.NavigateToSection(StartupPage);
-                settingsWindow.ActivateWhenReady(true);
+                settingsWindow.ShowWithSavedPlacement();
+
+                // https://github.com/microsoft/microsoft-ui-xaml/issues/7595 - Activate doesn't bring window to the foreground
+                // Need to call SetForegroundWindow to actually gain focus.
+                WindowHelpers.BringToForeground(settingsWindow.GetWindowHandle());
             }
             else
             {
@@ -308,7 +317,7 @@ namespace Microsoft.PowerToys.Settings.UI
                 // Window is also needed to show MessageDialog
                 settingsWindow = new MainWindow();
                 settingsWindow.NavigateToSection(StartupPage);
-                settingsWindow.ActivateWhenReady();
+                settingsWindow.ShowWithSavedPlacement();
 
                 // In DEBUG mode, we might not have IPC set up, so provide a dummy implementation
                 GlobalHotkeyConflictManager.Initialize(message =>
