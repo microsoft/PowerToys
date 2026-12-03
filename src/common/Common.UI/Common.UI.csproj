@@ -9,6 +9,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- SettingsDeepLink moved to PowerToys.ManagedCommon.dll while keeping namespace Common.UI.
+         Forward the type (which also covers the nested SettingsWindow enum) to preserve binary ABI
+         compatibility for precompiled third-party PowerToys Run (Wox) plugins.
+         Safe to remove once PowerToys Run is removed. -->
     <AssemblyAttribute Include="System.Runtime.CompilerServices.TypeForwardedToAttribute">
       <_Parameter1>Common.UI.SettingsDeepLink</_Parameter1>
       <_Parameter1_TypeName>System.Type</_Parameter1_TypeName>
