@@ -257,15 +257,18 @@ namespace Peek.FilePreviewer.Controls
 
                 commandMenuItem.Click += async (_, _) =>
                 {
-                    session.CompleteDeferral(null);
-
-                    if (PreviewBrowser.IsLoaded)
+                    if (!session.TryCompleteDeferral(null))
                     {
-                        PreviewBrowser.Focus(FocusState.Programmatic);
+                        return;
                     }
 
                     try
                     {
+                        if (PreviewBrowser.IsLoaded)
+                        {
+                            PreviewBrowser.Focus(FocusState.Programmatic);
+                        }
+
                         await sender.ExecuteScriptAsync($"{commandName}()");
                     }
                     catch (Exception ex)
@@ -307,7 +310,7 @@ namespace Peek.FilePreviewer.Controls
                 int commandId = webViewMenuItem.CommandId;
                 menuItem.Click += (_, _) =>
                 {
-                    session.CompleteDeferral(commandId);
+                    _ = session.TryCompleteDeferral(commandId);
                 };
 
                 return menuItem;
@@ -586,11 +589,11 @@ namespace Peek.FilePreviewer.Controls
                 MenuFlyout.ShowAt(placementTarget, showOptions);
             }
 
-            public void CompleteDeferral(int? selectedCommandId)
+            public bool TryCompleteDeferral(int? selectedCommandId)
             {
                 if (_deferralCompleted)
                 {
-                    return;
+                    return false;
                 }
 
                 _deferralCompleted = true;
@@ -619,11 +622,13 @@ namespace Peek.FilePreviewer.Controls
 
                     NotifyIfFinished();
                 }
+
+                return true;
             }
 
             public void Close()
             {
-                CompleteDeferral(null);
+                _ = TryCompleteDeferral(null);
 
                 if (_isShown && !_isClosed)
                 {
@@ -655,9 +660,9 @@ namespace Peek.FilePreviewer.Controls
                 if (!_deferralCompleted)
                 {
                     if (_dispatcherQueue is null ||
-                        !_dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => CompleteDeferral(null)))
+                        !_dispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = TryCompleteDeferral(null)))
                     {
-                        CompleteDeferral(null);
+                        _ = TryCompleteDeferral(null);
                     }
                 }
                 else
