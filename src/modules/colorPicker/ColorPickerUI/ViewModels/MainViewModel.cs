@@ -18,7 +18,6 @@ using Microsoft.UI.Xaml.Media;
 using PowerToys.Interop;
 using Windows.UI;
 
-using NativeEventWaiter = ColorPicker.Helpers.NativeEventWaiter;
 using Point = Windows.Foundation.Point;
 
 namespace ColorPicker.ViewModels

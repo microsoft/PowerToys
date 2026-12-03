@@ -8,7 +8,7 @@ using PowerToysExtension.Commands;
 using PowerToysExtension.Helpers;
 using PowerToysExtension.Pages;
 using PowerToysExtension.Properties;
-using static ManagedCommon.SettingsDeepLink;
+using static Common.UI.SettingsDeepLink;
 
 namespace PowerToysExtension.Modules;
 

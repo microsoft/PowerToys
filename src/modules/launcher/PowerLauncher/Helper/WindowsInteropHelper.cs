@@ -220,7 +220,7 @@ namespace PowerLauncher.Helper
             }
         }
 
-        internal static Rectangle GetMonitorWorkingArea(ManagedCommon.StartupPosition position)
+        internal static bool TryGetMonitorWorkingArea(ManagedCommon.StartupPosition position, out Rectangle workingArea)
         {
             IntPtr hMonitor;
             switch (position)
@@ -242,13 +242,45 @@ namespace PowerLauncher.Helper
                     break;
             }
 
-            if (TryGetMonitorInfo(hMonitor, out MONITORINFO monitorInfo))
+            if (TryGetMonitorInfo(hMonitor, out MONITORINFO monitorInfo) &&
+                TryCreateWorkingArea(monitorInfo.RcWork, out workingArea))
             {
-                RECT rcWork = monitorInfo.RcWork;
-                return new Rectangle(rcWork.Left, rcWork.Top, rcWork.Right - rcWork.Left, rcWork.Bottom - rcWork.Top);
+                return true;
             }
 
-            return Rectangle.Empty;
+            if (position != ManagedCommon.StartupPosition.PrimaryMonitor)
+            {
+                IntPtr primaryMonitor = NativeMethods.MonitorFromPoint(default, NativeMethods.MonitorDefaultToPrimary);
+                if (primaryMonitor != hMonitor &&
+                    TryGetMonitorInfo(primaryMonitor, out monitorInfo) &&
+                    TryCreateWorkingArea(monitorInfo.RcWork, out workingArea))
+                {
+                    return true;
+                }
+            }
+
+            if (NativeMethods.SystemParametersInfo(NativeMethods.SpiGetWorkArea, 0, out RECT workArea, 0) &&
+                TryCreateWorkingArea(workArea, out workingArea))
+            {
+                return true;
+            }
+
+            workingArea = Rectangle.Empty;
+            return false;
+        }
+
+        private static bool TryCreateWorkingArea(RECT rcWork, out Rectangle workingArea)
+        {
+            int width = rcWork.Right - rcWork.Left;
+            int height = rcWork.Bottom - rcWork.Top;
+            if (width > 0 && height > 0)
+            {
+                workingArea = new Rectangle(rcWork.Left, rcWork.Top, width, height);
+                return true;
+            }
+
+            workingArea = Rectangle.Empty;
+            return false;
         }
 
         private static bool TryGetMonitorInfo(IntPtr hMonitor, out MONITORINFO monitorInfo)

@@ -5,8 +5,9 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using ManagedCommon;
 
-namespace ManagedCommon
+namespace Common.UI
 {
     public static class SettingsDeepLink
     {

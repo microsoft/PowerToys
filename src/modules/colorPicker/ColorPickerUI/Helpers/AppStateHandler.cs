@@ -6,7 +6,7 @@ using System;
 
 using ColorPicker.Settings;
 using ColorPicker.ViewModelContracts;
-using ManagedCommon;
+using Common.UI;
 using Microsoft.PowerToys.Settings.UI.Library.Enumerations;
 using Microsoft.UI.Xaml;
 using WinUIEx;

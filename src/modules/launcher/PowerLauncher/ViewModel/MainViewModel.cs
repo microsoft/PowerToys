@@ -17,8 +17,8 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 
+using Common.UI;
 using Mages.Core.Runtime.Converters;
-using ManagedCommon;
 using Microsoft.PowerLauncher.Telemetry;
 using Microsoft.PowerToys.Telemetry;
 using PowerLauncher.Helper;

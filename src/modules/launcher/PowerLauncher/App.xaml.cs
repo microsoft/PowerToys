@@ -98,7 +98,7 @@ namespace PowerLauncher
                 application.InitializeComponent();
 
                 var dispatcher = application.Dispatcher;
-                NativeEventWaiter.WaitForEventLoop(
+                Common.UI.NativeEventWaiter.WaitForEventLoop(
                     Constants.RunExitEvent(),
                     () =>
                     {

@@ -27,8 +27,6 @@ using Windows.UI.Popups;
 using WinRT.Interop;
 using WinUIEx;
 
-using NativeEventWaiter = Microsoft.PowerToys.Settings.UI.Helpers.NativeEventWaiter;
-
 namespace Microsoft.PowerToys.Settings.UI
 {
     public partial class App : Application
@@ -327,7 +325,7 @@ namespace Microsoft.PowerToys.Settings.UI
                 });
 #else
                 /* If we try to run Settings as a standalone app, it will start PowerToys.exe if not running and open Settings again through it in the Dashboard page. */
-                global::ManagedCommon.SettingsDeepLink.OpenSettings(global::ManagedCommon.SettingsDeepLink.SettingsWindow.Dashboard);
+                global::Common.UI.SettingsDeepLink.OpenSettings(global::Common.UI.SettingsDeepLink.SettingsWindow.Dashboard);
                 Exit();
 #endif
             }

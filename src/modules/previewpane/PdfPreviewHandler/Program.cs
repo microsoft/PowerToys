@@ -3,7 +3,7 @@
 // See the LICENSE file in the project root for more information.
 using System.Globalization;
 
-using ManagedCommon;
+using Common.UI;
 using Microsoft.PowerToys.Telemetry;
 using PowerToys.Interop;
 

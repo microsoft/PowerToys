@@ -4,8 +4,9 @@
 
 using System;
 using System.Threading;
+using ManagedCommon;
 
-namespace ManagedCommon
+namespace Common.UI
 {
     public static class NativeEventWaiter
     {
@@ -33,7 +34,14 @@ namespace ManagedCommon
                     var handles = new WaitHandle[] { cancel.WaitHandle, eventHandle };
                     while (WaitHandle.WaitAny(handles) == 1)
                     {
-                        dispatch(callback);
+                        try
+                        {
+                            dispatch(callback);
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.LogError($"[NativeEventWaiter] Dispatch failed for {eventName}", ex);
+                        }
                     }
                 }
                 catch (ObjectDisposedException)
@@ -42,7 +50,7 @@ namespace ManagedCommon
                 }
                 catch (Exception ex)
                 {
-                    Logger.LogError($"[NativeEventWaiter] Event loop failed for {eventName}: {ex.Message}");
+                    Logger.LogError($"[NativeEventWaiter] Event loop failed for {eventName}", ex);
                 }
             })
             {

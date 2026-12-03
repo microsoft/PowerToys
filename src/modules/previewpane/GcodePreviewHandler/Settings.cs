@@ -32,7 +32,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Gcode
         /// <returns>Theme that should be used.</returns>
         public static string GetTheme()
         {
-            return ManagedCommon.ThemeHelpers.GetWindowsBaseColor().ToLowerInvariant();
+            return Common.UI.ThemeManager.GetWindowsBaseColor().ToLowerInvariant();
         }
     }
 }

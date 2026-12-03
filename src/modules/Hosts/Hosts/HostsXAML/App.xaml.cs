@@ -21,7 +21,6 @@ using PowerToys.Interop;
 using static HostsUILib.Settings.IUserSettings;
 
 using Host = Hosts.Helpers.Host;
-using SettingsDeepLink = Hosts.Helpers.SettingsDeepLink;
 
 // To learn more about WinUI, the WinUI project structure,
 // and more about our project templates, see: http://aka.ms/winui-project-info.

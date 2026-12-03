@@ -6,7 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
-using static ManagedCommon.SettingsDeepLink;
+using static Common.UI.SettingsDeepLink;
 
 namespace PowerToysExtension.Helpers;
 

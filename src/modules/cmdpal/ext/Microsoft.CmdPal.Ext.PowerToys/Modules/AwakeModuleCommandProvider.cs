@@ -5,7 +5,7 @@
 using System;
 using System.Collections.Generic;
 using Awake.ModuleServices;
-using ManagedCommon;
+using Common.UI;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 using PowerToysExtension.Commands;
 using PowerToysExtension.Helpers;

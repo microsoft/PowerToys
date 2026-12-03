@@ -148,12 +148,15 @@ namespace Common.UI
 
         private void ResetTheme()
         {
-            ChangeTheme(_settingsTheme == Theme.System ? Theme.System : _currentTheme);
+            if (_settingsTheme == Theme.System)
+            {
+                ChangeTheme(Theme.System);
+            }
         }
 
         public static string GetWindowsBaseColor()
         {
-            return ThemeHelpers.GetWindowsBaseColor();
+            return ThemeHelpers.GetEffectiveAppTheme() == AppTheme.Dark ? "Dark" : "Light";
         }
 
         public void ChangeTheme(Theme theme, bool fromSettings = false)
@@ -171,18 +174,10 @@ namespace Common.UI
 
             var newThemeDictionary = new ResourceDictionary { Source = GetThemeUri(resolvedTheme) };
             var mergedDictionaries = _app.Resources.MergedDictionaries;
-            if (_currentThemeDictionary != null)
+            int existingIndex = _currentThemeDictionary != null ? mergedDictionaries.IndexOf(_currentThemeDictionary) : -1;
+            if (existingIndex >= 0)
             {
-                int existingIndex = mergedDictionaries.IndexOf(_currentThemeDictionary);
-                if (existingIndex >= 0)
-                {
-                    mergedDictionaries.Insert(existingIndex + 1, newThemeDictionary);
-                    mergedDictionaries.RemoveAt(existingIndex);
-                }
-                else
-                {
-                    mergedDictionaries.Add(newThemeDictionary);
-                }
+                mergedDictionaries[existingIndex] = newThemeDictionary;
             }
             else
             {

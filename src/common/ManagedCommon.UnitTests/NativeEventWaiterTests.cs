@@ -4,6 +4,7 @@
 
 using System;
 using System.Threading;
+using Common.UI;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace ManagedCommon.UnitTests;
@@ -48,10 +49,12 @@ public sealed class NativeEventWaiterTests
             cts.Token);
 
         Assert.IsNotNull(worker);
-        Assert.IsTrue(worker.IsBackground);
 
+        bool exited = false;
         try
         {
+            Assert.IsTrue(worker.IsBackground);
+
             for (int i = 1; i <= 3; i++)
             {
                 signalEvent.Set();
@@ -64,8 +67,10 @@ public sealed class NativeEventWaiterTests
         finally
         {
             cts.Cancel();
-            Assert.IsTrue(worker.Join(Deadline), "Worker thread did not exit cleanly after cancellation.");
+            exited = worker.Join(Deadline);
         }
+
+        Assert.IsTrue(exited, "Worker thread did not exit cleanly after cancellation.");
     }
 
     [TestMethod]
@@ -112,15 +117,109 @@ public sealed class NativeEventWaiterTests
 
         Assert.IsNotNull(worker);
 
-        signalEvent.Set();
-        Assert.IsTrue(callbackReceived.WaitOne(Deadline), "Initial callback was not invoked.");
-        Assert.AreEqual(1, Volatile.Read(ref callbackCount));
+        bool exited = false;
+        try
+        {
+            signalEvent.Set();
+            Assert.IsTrue(callbackReceived.WaitOne(Deadline), "Initial callback was not invoked.");
+            Assert.AreEqual(1, Volatile.Read(ref callbackCount));
+        }
+        finally
+        {
+            cts.Cancel();
+            exited = worker.Join(Deadline);
+        }
 
-        cts.Cancel();
-        Assert.IsTrue(worker.Join(Deadline), "Worker thread did not exit after cancellation.");
+        Assert.IsTrue(exited, "Worker thread did not exit after cancellation.");
 
         signalEvent.Set();
         Assert.IsFalse(callbackReceived.WaitOne(TimeSpan.FromMilliseconds(200)), "Callback should not fire after cancellation.");
         Assert.AreEqual(1, Volatile.Read(ref callbackCount));
+    }
+
+    [TestMethod]
+    public void WaitForEventLoopExitsCleanlyWhenCancellationTokenSourceIsDisposedBeforeStart()
+    {
+        string eventName = $"Local\\PowerToys_NativeEventWaiterTest_{Guid.NewGuid():N}";
+        CancellationToken disposedToken;
+        using (var cts = new CancellationTokenSource())
+        {
+            disposedToken = cts.Token;
+        }
+
+        int callbackCount = 0;
+        Thread worker = NativeEventWaiter.StartEventLoop(
+            eventName,
+            () => Interlocked.Increment(ref callbackCount),
+            action => action(),
+            disposedToken);
+
+        Assert.IsNotNull(worker);
+        Assert.IsTrue(worker.Join(Deadline), "Worker thread did not exit cleanly for a disposed CancellationTokenSource.");
+        Assert.AreEqual(0, Volatile.Read(ref callbackCount));
+    }
+
+    [TestMethod]
+    public void WaitForEventLoopContinuesAfterDispatchThrows()
+    {
+        string eventName = $"Local\\PowerToys_NativeEventWaiterTest_{Guid.NewGuid():N}";
+        using var cts = new CancellationTokenSource();
+        using var signalEvent = new EventWaitHandle(false, EventResetMode.AutoReset, eventName);
+        using var dispatchCompleted = new AutoResetEvent(false);
+        using var callbackReceived = new AutoResetEvent(false);
+
+        int dispatchCount = 0;
+        int callbackCount = 0;
+
+        Thread worker = NativeEventWaiter.StartEventLoop(
+            eventName,
+            () =>
+            {
+                Interlocked.Increment(ref callbackCount);
+                callbackReceived.Set();
+            },
+            action =>
+            {
+                int attempt = Interlocked.Increment(ref dispatchCount);
+                try
+                {
+                    ObjectDisposedException.ThrowIf(attempt == 1, "SimulatedDisposedTarget");
+
+                    if (attempt == 2)
+                    {
+                        throw new InvalidOperationException("Simulated dispatch failure.");
+                    }
+
+                    action();
+                }
+                finally
+                {
+                    dispatchCompleted.Set();
+                }
+            },
+            cts.Token);
+
+        Assert.IsNotNull(worker);
+
+        bool exited = false;
+        try
+        {
+            for (int i = 1; i <= 3; i++)
+            {
+                signalEvent.Set();
+                Assert.IsTrue(dispatchCompleted.WaitOne(Deadline), $"Dispatch attempt {i} did not run before timeout.");
+            }
+
+            Assert.IsTrue(callbackReceived.WaitOne(Deadline), "Callback was not invoked after prior dispatch failures.");
+            Assert.AreEqual(3, Volatile.Read(ref dispatchCount));
+            Assert.AreEqual(1, Volatile.Read(ref callbackCount));
+        }
+        finally
+        {
+            cts.Cancel();
+            exited = worker.Join(Deadline);
+        }
+
+        Assert.IsTrue(exited, "Worker thread did not exit cleanly after cancellation.");
     }
 }

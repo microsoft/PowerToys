@@ -14,6 +14,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 
+using Common.UI;
 using ManagedCommon;
 using Microsoft.PowerLauncher.Telemetry;
 using Microsoft.PowerToys.Telemetry;
@@ -440,10 +441,11 @@ namespace PowerLauncher
 
         private void InitializePosition()
         {
-            MoveToDesiredPosition();
-
-            _settings.WindowTop = Top;
-            _settings.WindowLeft = Left;
+            if (MoveToDesiredPosition())
+            {
+                _settings.WindowTop = Top;
+                _settings.WindowLeft = Left;
+            }
         }
 
         private void OnDeactivated(object sender, EventArgs e)
@@ -467,7 +469,7 @@ namespace PowerLauncher
             }
         }
 
-        private void MoveToDesiredPosition()
+        private bool MoveToDesiredPosition()
         {
             // Hack: After switching to PerMonitorV2, this operation seems to require a three-step operation
             // to ensure a stable position: First move to top-left of desired screen, then centralize twice.
@@ -477,7 +479,11 @@ namespace PowerLauncher
             // done in pure WPF without any native calls and without too much DPI-based fiddling.
             // In terms of the hack itself, removing any of these three steps seems to fail in certain scenarios only,
             // so be careful with testing!
-            var workingArea = WindowsInteropHelper.GetMonitorWorkingArea(_settings.StartupPosition);
+            if (!WindowsInteropHelper.TryGetMonitorWorkingArea(_settings.StartupPosition, out var workingArea))
+            {
+                return false;
+            }
+
             Point ToDIP(double unitX, double unitY) => WindowsInteropHelper.TransformPixelsToDIP(this, unitX, unitY);
 
             // Move to top-left of desired screen.
@@ -493,6 +499,7 @@ namespace PowerLauncher
 
             MoveToScreenTopCenter();
             MoveToScreenTopCenter();
+            return true;
         }
 
         private void OnLocationChanged(object sender, EventArgs e)
