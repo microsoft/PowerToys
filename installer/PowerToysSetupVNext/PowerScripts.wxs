@@ -1,17 +1,28 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <?include $(sys.CURRENTDIR)\Common.wxi?>
+  <?define PowerScripts=?>
+  <?define PowerScriptsPath=$(var.BinDir)PowerScripts?>
+  <?define PowerScriptsIcons=?>
+  <?define PowerScriptsIconsPath=$(var.BinDir)WinUI3Apps\Assets\PowerScripts\Icons?>
+
   <Fragment>
     <DirectoryRef Id="INSTALLFOLDER">
-      <Directory Id="PowerScriptsInstallFolder" Name="PowerScripts" />
+      <Directory Id="PowerScriptsInstallFolder" Name="PowerScripts">
+        <!--PowerScripts_Component_Def-->
+      </Directory>
     </DirectoryRef>
-    <ComponentGroup Id="PowerScriptsComponentGroup" Directory="PowerScriptsInstallFolder">
-      <!-- WiX extracts harvested files under extensionless IDs. Keep this SDK visible to the MSI signature check. -->
-      <Component>
-        <File Id="PowerScripts_File_wslcsdk.dll" Source="$(var.BinDir)PowerScripts\wslcsdk.dll" />
+    <DirectoryRef Id="WinUI3AppsAssetsFolder">
+      <Directory Id="PowerScriptsAssetsFolder" Name="PowerScripts">
+        <Directory Id="PowerScriptsIconsFolder" Name="Icons">
+          <!--PowerScriptsIcons_Component_Def-->
+        </Directory>
+      </Directory>
+    </DirectoryRef>
+    <ComponentGroup Id="PowerScriptsComponentGroup">
+      <Component Id="RemovePowerScriptsAssets" Directory="PowerScriptsAssetsFolder" Guid="7C21174F-BA95-4CB8-889E-86BC7CE01D45">
+        <RegistryValue Root="$(var.RegistryScope)" Key="Software\Classes\powertoys\components" Name="RemovePowerScriptsAssets" Type="string" Value="" KeyPath="yes" />
+        <RemoveFolder Id="RemovePowerScriptsAssetsFolder" On="uninstall" />
       </Component>
-      <Files Include="$(var.BinDir)PowerScripts\**">
-        <Exclude Files="$(var.BinDir)PowerScripts\wslcsdk.dll" />
-      </Files>
     </ComponentGroup>
   </Fragment>
 </Wix>
