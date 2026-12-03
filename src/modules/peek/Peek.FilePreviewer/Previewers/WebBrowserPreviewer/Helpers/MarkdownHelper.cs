@@ -5,6 +5,8 @@
 using System;
 using System.IO;
 
+using ManagedCommon;
+
 namespace Peek.FilePreviewer.Previewers
 {
     public class MarkdownHelper
@@ -14,14 +16,14 @@ namespace Peek.FilePreviewer.Previewers
         /// </summary>
         public static string PreviewTempFile(string fileText, string filePath, string tempFolder)
         {
-            return PreviewTempFile(fileText, filePath, tempFolder, WebBrowserThemeHelper.GetWebBrowserThemeName);
+            return PreviewTempFile(fileText, filePath, tempFolder, ThemeHelpers.GetEffectiveAppTheme);
         }
 
-        internal static string PreviewTempFile(string fileText, string filePath, string tempFolder, Func<string> getThemeName)
+        internal static string PreviewTempFile(string fileText, string filePath, string tempFolder, Func<AppTheme> getAppTheme)
         {
-            ArgumentNullException.ThrowIfNull(getThemeName);
+            ArgumentNullException.ThrowIfNull(getAppTheme);
 
-            string theme = getThemeName();
+            string theme = getAppTheme() == AppTheme.Dark ? "dark" : "light";
             string markdownHTML = Microsoft.PowerToys.FilePreviewCommon.MarkdownHelper.MarkdownHtml(fileText, theme, filePath, ImageBlockedCallback);
 
             string filename = tempFolder + "\\" + Guid.NewGuid().ToString() + ".html";

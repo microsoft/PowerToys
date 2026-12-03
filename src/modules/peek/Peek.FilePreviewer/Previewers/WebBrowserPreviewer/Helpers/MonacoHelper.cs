@@ -49,18 +49,18 @@ namespace Peek.FilePreviewer.Previewers
         /// </summary>
         public static string PreviewTempFile(string fileText, string extension, string tempFolder, bool tryFormat, bool wrapText, bool stickyScroll, int fontSize, bool minimap)
         {
-            return PreviewTempFile(fileText, extension, tempFolder, tryFormat, wrapText, stickyScroll, fontSize, minimap, WebBrowserThemeHelper.GetWebBrowserThemeName);
+            return PreviewTempFile(fileText, extension, tempFolder, tryFormat, wrapText, stickyScroll, fontSize, minimap, ThemeHelpers.GetEffectiveAppTheme);
         }
 
-        internal static string PreviewTempFile(string fileText, string extension, string tempFolder, bool tryFormat, bool wrapText, bool stickyScroll, int fontSize, bool minimap, Func<string> getThemeName)
+        internal static string PreviewTempFile(string fileText, string extension, string tempFolder, bool tryFormat, bool wrapText, bool stickyScroll, int fontSize, bool minimap, Func<AppTheme> getAppTheme)
         {
-            ArgumentNullException.ThrowIfNull(getThemeName);
+            ArgumentNullException.ThrowIfNull(getAppTheme);
 
             // TODO: check if file is too big, add MaxFileSize to settings
-            return InitializeIndexFileAndSelectedFile(fileText, extension, tempFolder, tryFormat, wrapText, stickyScroll, fontSize, minimap, getThemeName);
+            return InitializeIndexFileAndSelectedFile(fileText, extension, tempFolder, tryFormat, wrapText, stickyScroll, fontSize, minimap, getAppTheme);
         }
 
-        private static string InitializeIndexFileAndSelectedFile(string fileContent, string extension, string tempFolder, bool tryFormat, bool wrapText, bool stickyScroll, int fontSize, bool minimap, Func<string> getThemeName)
+        private static string InitializeIndexFileAndSelectedFile(string fileContent, string extension, string tempFolder, bool tryFormat, bool wrapText, bool stickyScroll, int fontSize, bool minimap, Func<AppTheme> getAppTheme)
         {
             string vsCodeLangSet = Microsoft.PowerToys.FilePreviewCommon.MonacoHelper.GetLanguage(extension);
 
@@ -81,7 +81,7 @@ namespace Peek.FilePreviewer.Previewers
             }
 
             string base64FileCode = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(fileContent));
-            string theme = getThemeName();
+            string theme = getAppTheme() == AppTheme.Dark ? "dark" : "light";
 
             // prepping index html to load in
             string html = Microsoft.PowerToys.FilePreviewCommon.MonacoHelper.ReadIndexHtml();
