@@ -22,12 +22,6 @@
 
   <ItemGroup>
     <PackageReference Include="MSTest" />
-    <PackageReference Include="System.CodeDom">
-      <ExcludeAssets>runtime</ExcludeAssets>
-    </PackageReference>
-    <PackageReference Include="System.Diagnostics.EventLog">
-      <ExcludeAssets>runtime</ExcludeAssets>
-    </PackageReference>
   </ItemGroup>
 
   <ItemGroup>

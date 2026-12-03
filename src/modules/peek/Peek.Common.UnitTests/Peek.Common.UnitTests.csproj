@@ -10,11 +10,6 @@
     <RootNamespace>Peek.Common.UnitTests</RootNamespace>
     <AssemblyName>PowerToys.Peek.Common.UnitTests</AssemblyName>
     <OutputType>Exe</OutputType>
-    <!-- Pull in the WindowsDesktop shared framework so that runtime DLLs (System.CodeDom,
-         Microsoft.VisualBasic, WindowsBase, etc.) resolve to the same version as all other
-         projects in the solution. Without this, transitive NuGet packages provide older
-         versions that fail the verifyDepsJsonLibraryVersions CI check. -->
-    <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
 
   <ItemGroup>
