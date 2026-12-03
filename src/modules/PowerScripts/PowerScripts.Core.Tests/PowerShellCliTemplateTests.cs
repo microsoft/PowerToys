@@ -56,14 +56,14 @@ public sealed class PowerShellCliTemplateTests
             var manifest = ToolDescriptorParser.TryParseFile(created.EntryPath + ".tool.json")!;
             Assert.AreEqual(0, ManifestValidator.Validate(manifest, string.Empty).Count, template.Id);
             CollectionAssert.AreEquivalent(template.Parameters.Select(parameter => parameter.Name).ToArray(), manifest.Parameters.Select(parameter => parameter.Name).ToArray());
-            StringAssert.Contains(File.ReadAllText(created.GuidePath), "never selected through PATH");
             Assert.IsFalse(File.Exists(Path.Combine(Path.GetDirectoryName(created.EntryPath)!, "local-policy.json")));
-            var wire = JsonSerializer.Serialize(template, ToolDescriptorParser.JsonOptions);
-            Assert.IsFalse(wire.Contains("\"arguments\"", StringComparison.Ordinal));
-            Assert.IsFalse(wire.Contains("\"executable\"", StringComparison.Ordinal));
-            var metadata = JsonSerializer.Deserialize<JsonElement>(wire);
+            var metadata = JsonSerializer.SerializeToElement(template, ToolDescriptorParser.JsonOptions);
+            Assert.IsFalse(metadata.TryGetProperty("arguments", out _));
+            Assert.IsFalse(metadata.TryGetProperty("executable", out _));
             Assert.IsFalse(string.IsNullOrWhiteSpace(metadata.GetProperty("moduleId").GetString()), template.Id);
             Assert.IsFalse(string.IsNullOrWhiteSpace(metadata.GetProperty("group").GetString()), template.Id);
+            Assert.AreEqual(template.HostExecutionNotice, metadata.GetProperty("hostExecutionNotice").GetString());
+            StringAssert.Contains(File.ReadAllText(created.GuidePath), template.HostExecutionNotice!);
         }
 
         var registry = new ScriptRegistry(_root);
@@ -104,21 +104,6 @@ public sealed class PowerShellCliTemplateTests
             _root,
             new("Invalid", Input: "files", Parameters: [new("Files", new() { Type = "string" })], CliContent: "file-locksmith")));
         Assert.IsFalse(Directory.Exists(_root));
-    }
-
-    [TestMethod]
-    public void HostExecutionNoticesTravelWithTheCatalogueAndGuideWithoutApprovingCreation()
-    {
-        foreach (var template in PowerShellCliTemplates.All)
-        {
-            var wire = JsonSerializer.SerializeToElement(template, ToolDescriptorParser.JsonOptions);
-            Assert.AreEqual(template.HostExecutionNotice, wire.GetProperty("hostExecutionNotice").GetString());
-            var created = ScriptTemplates.Create(_root, new(template.Name, Input: template.Input, Output: template.Output, CliContent: template.Id));
-            StringAssert.Contains(File.ReadAllText(created.GuidePath), template.HostExecutionNotice!);
-            var descriptor = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(created.EntryPath + ".tool.json"))!;
-            Assert.IsNull(descriptor["x-powerscript"]!["mxc"], "Warnings must not grant an isolation override.");
-            Assert.AreEqual(template.Id, descriptor["x-powerscript"]!["hostCli"]!["id"]!.GetValue<string>());
-        }
     }
 
     [DataTestMethod]

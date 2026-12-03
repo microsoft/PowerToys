@@ -118,6 +118,19 @@ public class PowerScriptMetadataTests
     }
 
     [TestMethod]
+    public void BuiltInOperationDisplaysNeitherAnInterpreterNorACustomCommand()
+    {
+        var descriptor = JsonNode.Parse("""{"x-execute":{"provider":"powertoys-cli"}}""")!.AsObject();
+        var rows = PowerScriptMetadataDetails.Create(descriptor, key => key, ".json")
+            .SelectMany(section => section.Rows).ToDictionary(row => row.Key);
+
+        Assert.AreEqual("PowerScripts_DetailsPowerToysOperation", rows["Runtime"].Value);
+        Assert.AreEqual("PowerScripts_DetailsPowerToysOperationMode", rows["ExecutionMode"].Value);
+        Assert.IsFalse(rows.ContainsKey("Command"));
+        Assert.IsFalse(rows.ContainsKey("StandardInput"));
+    }
+
+    [TestMethod]
     public void AdvancedExecutionAndHintsRemainReadableWithoutDroppingArgumentBoundaries()
     {
         var descriptor = JsonNode.Parse("""
@@ -131,6 +144,7 @@ public class PowerScriptMetadataTests
             """)!.AsObject();
         var rows = PowerScriptMetadataDetails.Create(descriptor, key => key, ".py").SelectMany(section => section.Rows).ToDictionary(row => row.Key);
         Assert.AreEqual("Python", rows["Runtime"].Value);
+        Assert.AreEqual("PowerScripts_DetailsCustom", rows["ExecutionMode"].Value);
         Assert.AreEqual("PowerScripts_DetailsNetwork", rows["Capabilities"].Value);
         Assert.IsFalse(rows.ContainsKey("Consumers"));
         Assert.IsFalse(rows.ContainsKey("Function"));

@@ -56,6 +56,13 @@ public sealed class HostCliBrokerTests
     }
 
     [TestMethod]
+    public void ReadOnlyQueryRequestsNeitherWriteNorNetworkAccess()
+    {
+        var manifest = CreateManifest("fancyzones-query");
+        CollectionAssert.AreEquivalent(new[] { "fileRead", HostCliBroker.Capability }, manifest.Capabilities);
+    }
+
+    [TestMethod]
     public void MissingCapabilitiesUnknownRecipesAndCustomLaunchersCannotGrantHostAccess()
     {
         var manifest = CreateManifest("fancyzones");

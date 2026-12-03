@@ -29,15 +29,8 @@
                       Private="false" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="CliCatalogueCompatibility.json" />
     <EmbeddedResource Include="..\CLI-TEMPLATE-SCENARIOS.md" LogicalName="CliTemplateScenarioMatrix.md" />
     <Compile Remove="SessionHost\**\*.cs" />
-    <Compile Include="..\PowerScripts.Editor\UI\ViewModels\PowerScriptMetadataDetails.cs"
-             Link="EditorMetadata\PowerScriptMetadataDetails.cs" />
-    <Compile Include="..\PowerScripts.Editor\UI\ViewModels\PowerScriptMetadataRow.cs"
-             Link="EditorMetadata\PowerScriptMetadataRow.cs" />
-    <Compile Include="..\PowerScripts.Editor\UI\ViewModels\PowerScriptMetadataSection.cs"
-             Link="EditorMetadata\PowerScriptMetadataSection.cs" />
     <Compile Include="..\..\keyboardmanager\KeyboardManagerEditorUI\Helpers\PowerScriptInvocation.cs"
              Link="KbmHelpers\PowerScriptInvocation.cs" />
     <None Include="..\PowerScripts.FuzzTests\Seeds\**\*"

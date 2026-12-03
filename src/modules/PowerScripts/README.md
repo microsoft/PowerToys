@@ -72,7 +72,7 @@ including environment-specific APIs, dependencies and paths. Keyboard Manager in
 optional hotkey handoff guidance, not a separate skill or a prerequisite for other consumers.
 No KBM configuration API or direct JSON editing is introduced. It cannot promise host VPN changes
 work under sandboxing. Integration contributors must update the
-[consumer profiles](AgentSkills/powertoys-powerscripts/references/consumers.md) and bundle version
+[consumer profiles](AgentSkills/powertoys-powerscripts/references/consumers.md)
 when adding/changing adapters.
 
 The main skill is a short workflow with task-specific references. Agents load only relevant
@@ -84,8 +84,10 @@ Discovery does not guarantee selection; explicitly request the skill when needed
 "Use the powertoys-powerscripts skill to create a script for this task."
 Existing conversations may retain old instructions.
 
-When changing the shipped skill, update `AgentSkills\powertoys-powerscripts\bundle.json`'s version
-in the same change. The Host build/publish includes the bundle under `AgentSkill`, covered by the
+Keep `AgentSkills\powertoys-powerscripts\bundle.json` at `0.1.0` throughout review of the
+initial feature. Do not bump it for edits before the feature is merged. For subsequent
+updates to a shipped bundle, change the version with the content. The Host build/publish
+includes the bundle under `AgentSkill`, covered by the
 existing recursive PowerScripts installer payload. Settings builds also copy it locally for
 development. No consumer discovery/execution JSON contracts or script/trust/binding formats change.
 

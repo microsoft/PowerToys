@@ -389,8 +389,8 @@ do not reference the Settings executable from a runtime module or add UI depende
    integration change. Record the module's purpose/ID, exact accepted I/O and result presentation,
    file/media limits, parameter UX, setup/bindings, timeout/cancellation/error behavior, and build
    availability. Check against the adapter, not just Host support; `consumers list` is not a
-   capability schema. Update related handoff guidance and bump `bundle.json` so agents can identify
-   the updated bundle when the setup instructions are copied again. Keep unavailable/separate-branch
+   capability schema. Update related handoff guidance. Follow the [bundle version policy](README.md)
+   rather than bumping the version during initial review. Keep unavailable/separate-branch
    integrations explicitly conditional.
 
 ### Register a new consumer
@@ -408,7 +408,7 @@ custom, older or partial builds.
 | `PowerScripts.Editor\Views\ConsumerModulesPage.xaml` and `.xaml.cs` | Add the localized integration card and ID-to-item toggle handling, preserving managed/disabled states and actionable failures. |
 | `src\gpo\assets\PowerToys.admx` and `en-US\PowerToys.adml` (repository-relative) | Add the integration policy under `PowerScripts\Consumers`; use the same ID and the existing 0/1 registry contract. |
 | Adapter project, `PowerToys.slnx`, installer and `.pipelines\ESRPSigning_core.json` (repository-relative) | Reference the headless client, register build/deployment and sign any new product payload. Do not ship a UI switch without its adapter. |
-| `AgentSkills\powertoys-powerscripts\references\consumers.md` and `bundle.json` | Record actual I/O, parameter UI, setup, result ownership, timeout/cancellation and availability; bump the bundle version in the same change. |
+| `AgentSkills\powertoys-powerscripts\references\consumers.md` | Record actual I/O, parameter UI, setup, result ownership, timeout/cancellation and availability. |
 
 Use `ConsumerSettingsTests` for module/parent-policy precedence, defaults and preference retention,
 and `ConsumerGuidanceTests` for creation compatibility. Add adapter tests for input filtering,

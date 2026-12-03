@@ -115,8 +115,7 @@ presentation switches warrant a separate script recipe.
 5. Add focused module tests; the shared suite automatically checks discovered
    recipes, schemas, generated PowerShell and documentation. Preserve existing
    recipe IDs/bindings/contracts; use new IDs for incompatible changes. The frozen
-   legacy definitions and compatibility fingerprints are not a place to add
-   new recipes or silently update old behavior.
+   legacy definitions are for existing packages, not new recipes.
 6. Build Core tests/Host, run `.\Update-CliTemplateMatrix.ps1`, rebuild tests
    (the matrix is embedded for the drift check), then run the template/broker
    tests and check the new module in the Editor. `-HostPath` selects another

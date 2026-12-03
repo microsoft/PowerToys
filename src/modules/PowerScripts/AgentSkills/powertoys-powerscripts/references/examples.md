@@ -44,6 +44,6 @@ with tempfile.NamedTemporaryFile(
 json.dump({"files": [report.name]}, sys.stdout)
 ```
 
-Close the file before returning it; `tempfile` uses the Host's Linux environment.
+Close the file before returning it; `tempfile` uses the active runtime's temporary directory.
 No original-file writes or hardcoded WSL paths. Operational failures stay nonzero;
 see [errors](error-handling.md) when adding task-specific diagnostics.

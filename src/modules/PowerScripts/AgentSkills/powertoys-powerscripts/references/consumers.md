@@ -3,7 +3,9 @@
 Read the relevant section only. Matching scripts can appear in multiple consumers;
 there is no per-script module assignment, `surface`, or `kind`.
 
-`consumers list` reports enablement/policy, not UI installation/capabilities.
+`consumers list` reports the registered integrations' enablement/policy, not UI
+installation or clipboard capabilities. Check File Explorer in the PowerScripts
+app rather than assuming it is absent if the command doesn't list it.
 Attributed discovery applies that gate, not actual clipboard/selection matching.
 Verify the installed adapter; unknown/newer contracts must remain unknown.
 Module enablement lives in PowerToys Settings; integration switches live in
@@ -72,9 +74,8 @@ An auxiliary file-path option does not change primary input to `files`.
 
 ## File Explorer
 
-The adapter is included in this branch under `src\modules\previewpane`.
-Check installation/registration in older or partial builds rather than assuming a Host command
-proves that the shell adapter is available.
+Check that the PowerScripts context menu is installed and registered; Host
+discovery alone does not prove that the menu is available.
 
 Primary `files` accepts 1-1024 local regular files matching extensions/count.
 Primary `image`/`audio` accepts one locally available PNG/JPEG/WebP/WAV/MP3/FLAC,
@@ -97,9 +98,3 @@ Enable in **PowerScripts app > Consumer modules > File Explorer**.
 File Explorer Add-ons owns parameter prompting and status delay (0-600 seconds,
 default 2). Errors appear immediately; closing a running window hides, not cancels.
 Scripts report stderr/nonzero failures, not their own status UI.
-
-## Maintainers
-
-Verify actual adapter I/O, presentation, file/media bounds, parameters/defaults,
-discovery/bindings, enablement/trust, timeout/errors, and build availability.
-Update affected references and `bundle.json` with integration contract changes.

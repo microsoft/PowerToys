@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Diagnostics;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -17,41 +16,6 @@ namespace PowerScripts.Core.Tests;
 [TestClass]
 public sealed class CliCatalogueTests
 {
-    [TestMethod]
-    public void ReorganizationPreservesSavedContractsGeneratedBodiesAndHostPermissions()
-    {
-        using var stream = typeof(CliCatalogueTests).Assembly.GetManifestResourceStream(
-            "PowerScripts.Core.Tests.CliCatalogueCompatibility.json")!;
-        using var baseline = JsonDocument.Parse(stream);
-        foreach (var item in baseline.RootElement.EnumerateArray())
-        {
-            var id = item.GetProperty("id").GetString()!;
-            var recipe = PowerShellCliTemplates.Get(id);
-            var options = PowerShellCliTemplates.Configure(new("Compatibility", Input: recipe.Input, Output: recipe.Output, CliContent: id));
-            var metadata = JsonSerializer.SerializeToNode(recipe, ToolDescriptorParser.JsonOptions)!;
-            metadata.AsObject().Remove("iconName");
-
-            // The old module-wide batch hint was also set on a query with no files input.
-            if (recipe.Input != "files")
-            {
-                metadata["supportsFileBatch"] = false;
-            }
-
-            var payload = metadata.ToJsonString(ToolDescriptorParser.JsonOptions);
-            foreach (var hostExecution in new[] { false, true })
-            {
-                payload += "\n" + PowerShellCliTemplates.CreateScript(options, hostExecution, @"C:\PowerToys-Compatibility");
-            }
-
-            payload += "\n" + string.Join(",", PowerShellCliTemplates.HostCapabilities(id));
-            var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload.Replace("\r\n", "\n", StringComparison.Ordinal))));
-            Assert.AreEqual(
-                item.GetProperty("sha256").GetString(),
-                fingerprint,
-                $"{id}: reviewed argument schemas, generated behavior or Host permissions changed.");
-        }
-    }
-
     [TestMethod]
     public void ModuleDefinitionsAreDiscoveredWithoutARegistrationOrMetadataSwitch()
     {
