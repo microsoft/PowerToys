@@ -43,6 +43,9 @@ internal static class Program
     private static KeyboardHook? _hook;
     private static Thread? _worker;
     private static HostLink? _hostLink;
+
+    // The message window once it's up, which a request to stop is posted to.
+    private static IntPtr _messageWindow;
     private static HostSettings? _hostSettings;
     private static int _clipboardLossReported;
 
@@ -88,6 +91,10 @@ internal static class Program
                 return 0;
             }
 
+            // Followed from here on, so no error below shows while the runner goes unwatched. The deadline ends an engine
+            // that is held up for longer than the ordinary shutdown takes, as by that library.
+            _hostLink?.Start(RequestShutdown, ExitDeadlineMs, static () => _ = Native.TerminateProcess(Native.GetCurrentProcess(), 1));
+
             hwnd = CreateMessageWindow();
             if (hwnd == IntPtr.Zero)
             {
@@ -95,14 +102,8 @@ internal static class Program
                 return 1;
             }
 
+            Volatile.Write(ref _messageWindow, hwnd);
             Clipboard.OwnerWindow = hwnd;
-
-            // A request to stop that comes while the engine is still starting waits for the message loop, or closes the error
-            // below. The deadline ends an engine that is held up for longer, as by that library.
-            _hostLink?.Start(
-                () => Native.PostMessageW(hwnd, RequestShutdownMessage, IntPtr.Zero, IntPtr.Zero),
-                ExitDeadlineMs,
-                static () => _ = Native.TerminateProcess(Native.GetCurrentProcess(), 1));
 
             if (!InputTarget.ApplyIntegrityCeiling())
             {
@@ -177,8 +178,22 @@ internal static class Program
             Clipboard.OwnerWindow = IntPtr.Zero;
             if (hwnd != IntPtr.Zero)
             {
+                Volatile.Write(ref _messageWindow, IntPtr.Zero);
                 _ = Native.DestroyWindow(hwnd);
             }
+        }
+    }
+
+    /// <summary>
+    /// Asks the engine to stop. Once the message window is up, through the message loop: the ordinary shutdown, which puts
+    /// back a clipboard a paste borrowed. Before that, nothing has started that needs undoing, so the engine just ends.
+    /// </summary>
+    private static void RequestShutdown()
+    {
+        IntPtr window = Volatile.Read(ref _messageWindow);
+        if (window == IntPtr.Zero || !Native.PostMessageW(window, RequestShutdownMessage, IntPtr.Zero, IntPtr.Zero))
+        {
+            _ = Native.TerminateProcess(Native.GetCurrentProcess(), 0);
         }
     }
 

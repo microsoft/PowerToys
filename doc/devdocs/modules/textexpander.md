@@ -51,9 +51,11 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
   with deterministic `try/finally` cleanup in `Program.Main`. Shutdown cancels unanswered prompts and
   choices, then waits up to 10 s for the worker to finish any clipboard restoration.
 - The engine opens the runner's process before anything that can be slow, such as reading the
-  library, so a runner that closes while the engine starts is still seen to go. A runner already gone
-  when the engine looks, or whose id a newer process now has, ends the engine at once. An engine
-  asked to stop that is still running 15 s later ends itself.
+  library, and follows it from then on, before its message window and any error it shows. A runner
+  that closes while the engine starts is still seen to go: before the message window exists, the
+  engine just ends, since nothing has started that needs undoing. A runner already gone when the
+  engine looks, or whose id a newer process now has, ends the engine at once. An engine asked to stop
+  that is still running 15 s later ends itself.
 
 ## How an expansion works
 
@@ -481,6 +483,8 @@ Privacy:
 ## Tests
 
 - `TextExpander.UnitTests`: the engine's rules, from matching to the clipboard, and `EngineText`.
+  `EngineLifecycleTests` start `PowerToys.TextExpander.exe` itself for a runner that closes, before
+  the engine starts or while it reads its settings, and fail if the engine outlives it.
 - `TextExpander.Editor.UnitTests`: the editor's view model, storage, shared rules and page markup.
 - `Settings.UI.UnitTests` (`TextExpanderSettingsTests`): the Settings page.
 - `TextExpander.FuzzTests`: OneFuzz targets `FuzzSnippetFile`, `FuzzExpandSnippet` and
