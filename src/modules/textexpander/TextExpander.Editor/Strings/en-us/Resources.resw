@@ -73,51 +73,31 @@
     <value>On each PC, select {0} and pick this database.</value>
     <comment>Follows "Use these snippets on your other PCs". {0} is the name of the "Sync from another PC…" button, shown bold. "This database" is the snippets database in use, in OneDrive. "Snippets database" (or "database") means the user's JSON file of snippets.</comment>
   </data>
-  <data name="TextExpander_SnippetFile_SummaryDefault" xml:space="preserve">
-    <value>Saved on this PC · {0} snippets</value>
-    <comment>{0} is the number of snippets, two or more, or zero.</comment>
-  </data>
-  <data name="TextExpander_SnippetFile_SummaryDefault_One" xml:space="preserve">
-    <value>Saved on this PC · {0} snippet</value>
-    <comment>{0} is the number 1.</comment>
-  </data>
   <data name="TextExpander_SnippetFile_SummaryDefaultCountUnavailable" xml:space="preserve">
     <value>Saved on this PC</value>
-    <comment>Shown when the snippets database can't be read, so there is no count. "Snippets database" means the user's JSON file of snippets.</comment>
-  </data>
-  <data name="TextExpander_SnippetFile_SummaryCustom" xml:space="preserve">
-    <value>Saved in {1} · {0} snippets</value>
-    <comment>{0} is the number of snippets, two or more, or zero. {1} is the name of the folder the snippets database is in, such as Documents. "Snippets database" means the user's JSON file of snippets.</comment>
-  </data>
-  <data name="TextExpander_SnippetFile_SummaryCustom_One" xml:space="preserve">
-    <value>Saved in {1} · {0} snippet</value>
-    <comment>{0} is the number 1. {1} is the name of the folder the snippets database is in, such as Documents. "Snippets database" means the user's JSON file of snippets.</comment>
+    <comment>Shown on the button that opens the snippets database menu when the snippets database is in the default folder on this PC. "Snippets database" means the user's JSON file of snippets.</comment>
   </data>
   <data name="TextExpander_SnippetFile_SummaryCustomCountUnavailable" xml:space="preserve">
     <value>Saved in {0}</value>
-    <comment>{0} is the name of the folder the snippets database is in, such as Documents. On the button that opens the snippets database menu, and shown when the database can't be read, so there is no count. "Snippets database" (or "database") means the user's JSON file of snippets.</comment>
-  </data>
-  <data name="TextExpander_SnippetFile_SummaryOneDrive" xml:space="preserve">
-    <value>Saved in OneDrive · {0} snippets</value>
-    <comment>The snippets database is inside OneDrive. OneDrive is a product name. {0} is the number of snippets, two or more, or zero. "Snippets database" means the user's JSON file of snippets.</comment>
-  </data>
-  <data name="TextExpander_SnippetFile_SummaryOneDrive_One" xml:space="preserve">
-    <value>Saved in OneDrive · {0} snippet</value>
-    <comment>The snippets database is inside OneDrive. OneDrive is a product name. {0} is the number 1. "Snippets database" means the user's JSON file of snippets.</comment>
+    <comment>{0} is the name of the folder the snippets database is in, such as Documents. On the button that opens the snippets database menu. "Snippets database" (or "database") means the user's JSON file of snippets.</comment>
   </data>
   <data name="TextExpander_SnippetFile_SummaryOneDriveCountUnavailable" xml:space="preserve">
     <value>Saved in OneDrive</value>
-    <comment>The snippets database is inside OneDrive. OneDrive is a product name. On the button that opens the snippets database menu, and shown when the database can't be read, so there is no count. "Snippets database" (or "database") means the user's JSON file of snippets.</comment>
+    <comment>The snippets database is inside OneDrive. OneDrive is a product name. On the button that opens the snippets database menu. "Snippets database" (or "database") means the user's JSON file of snippets.</comment>
   </data>
   <data name="TextExpander_SnippetFile_SummaryElevated" xml:space="preserve">
     <value>Not available while PowerToys runs as administrator</value>
   </data>
+  <data name="TextExpander_SnippetFolder_Unavailable" xml:space="preserve">
+    <value>Snippets location unavailable</value>
+    <comment>Shown on the snippets database menu button when Text Expander couldn't read its settings, so the snippets database location isn't known yet. "Snippets database" means the user's JSON file of snippets.</comment>
+  </data>
   <data name="TextExpander_SnippetFile_Move.Content" xml:space="preserve">
-    <value>Move snippets database..</value>
+    <value>Move snippets database…</value>
     <comment>Button: opens the Windows Save dialog to choose a new place for the snippets database, such as a folder OneDrive syncs. Text Expander writes the snippets there and uses that database; the previous one stays where it was. "Snippets database" means the user's JSON file of snippets.</comment>
   </data>
   <data name="TextExpander_SnippetFile_Use.Content" xml:space="preserve">
-    <value>Sync from another PC..</value>
+    <value>Sync from another PC…</value>
     <comment>Button: opens the Windows Open dialog to choose an existing snippets database, such as the one another PC saved in OneDrive. Text Expander uses that database from then on and writes nothing. "Snippets database" means the user's JSON file of snippets.</comment>
   </data>
   <data name="TextExpander_SnippetFile_OpenButton.Content" xml:space="preserve">
@@ -241,12 +221,20 @@
     <comment>Shown when switching to another snippets database fails because the PowerToys setting that stores its location couldn't be saved. Nothing changed. "Snippets database" (or "database") means the user's JSON file of snippets.</comment>
   </data>
   <data name="TextExpander_SnippetFolder_SettingsCommittedAfterError" xml:space="preserve">
-    <value>PowerToys saved the new snippets database setting, but couldn't finish the settings update cleanly. The new database is in use. Check the settings file at {0}, and keep these recovery files until you have verified it: {1}.</value>
-    <comment>{0} is the full path to settings.json. {1} is a semicolon-separated list of settings recovery files, or the settings path when no separate recovery file exists. "Snippets database" (or "database") means the user's JSON file of snippets. The settings file and recovery files are PowerToys settings files.</comment>
+    <value>PowerToys saved the new snippets database setting, but couldn't finish the settings update cleanly. The new database is in use. Check the settings file at {0}.</value>
+    <comment>{0} is the full path to settings.json. "Snippets database" (or "database") means the user's JSON file of snippets.</comment>
   </data>
   <data name="TextExpander_SnippetFolder_SettingsStateUncertain" xml:space="preserve">
-    <value>PowerToys couldn't verify which snippets database setting is stored. No snippets databases were removed. Restart PowerToys, check the settings file at {0}, and keep these recovery files until the snippets database in use is confirmed: {1}.</value>
-    <comment>{0} is the full path to settings.json. {1} is a semicolon-separated list of settings recovery files. "Snippets database" means the user's JSON file of snippets. The settings file and recovery files are PowerToys settings files.</comment>
+    <value>PowerToys couldn't verify which snippets database setting is stored. No snippets databases were removed. Restart PowerToys and check the settings file at {0}.</value>
+    <comment>{0} is the full path to settings.json. "Snippets database" means the user's JSON file of snippets.</comment>
+  </data>
+  <data name="TextExpander_SnippetFile_MovedButSettingsFailed" xml:space="preserve">
+    <value>Your snippets were written to {0}. {1}</value>
+    <comment>Shown when Move snippets database… wrote the new database file but updating the PowerToys setting failed. {0} is the full path written; {1} is the settings error message.</comment>
+  </data>
+  <data name="TextExpander_SnippetFile_MovedBackedUpButSettingsFailed" xml:space="preserve">
+    <value>Your snippets were written to {0} and the previous database was backed up to {1}. {2}</value>
+    <comment>Shown when Move snippets database… replaced an existing file (creating a backup) but updating the PowerToys setting failed. {0} is the full path written; {1} is the backup file path; {2} is the settings error message.</comment>
   </data>
   <data name="TextExpander_Dialog_Cancel" xml:space="preserve">
     <value>Cancel</value>
@@ -800,8 +788,8 @@
     <comment>Privacy warning under the Replacement box in the snippet dialog: snippets are saved as plain text. The short form of TextExpander_PrivacyNotice_SensitiveInfo; if that one names your market's national ID number instead of Social Security numbers, keep the two consistent</comment>
   </data>
   <data name="TextExpander_Dialog_ReplacementBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.HelpText" xml:space="preserve">
-    <value>To change a question, click it or press F2.</value>
-    <comment>Screen reader help for the Replacement box. A question is a {{prompt:…}} variable in the text; F2 is the key</comment>
+    <value>To change a question or clipboard variable, click it or press F2.</value>
+    <comment>Screen reader help for the Replacement box. A question is a {{prompt:…}} variable and a clipboard variable is a {{clipboard…}} variable in the text; F2 is the key</comment>
   </data>
   <data name="TextExpander_Search.PlaceholderText" xml:space="preserve">
     <value>Search snippets</value>
@@ -812,22 +800,6 @@
   </data>
   <data name="TextExpander_ClearSearch.Content" xml:space="preserve">
     <value>Clear search</value>
-  </data>
-  <data name="TextExpander_SnippetCount" xml:space="preserve">
-    <value>Showing {0} of {1} snippets</value>
-    <comment>The count in the snippet list's heading during a search. {0} is the number of snippets the search shows; {1} is the total, two or more, or zero.</comment>
-  </data>
-  <data name="TextExpander_SnippetCount_One" xml:space="preserve">
-    <value>Showing {0} of {1} snippet</value>
-    <comment>The count in the snippet list's heading during a search. {0} is the number the search shows, 0 or 1; {1} is the total, 1.</comment>
-  </data>
-  <data name="TextExpander_SnippetTotal" xml:space="preserve">
-    <value>{0} snippets</value>
-    <comment>The count in the snippet list's heading when there is no search. {0} is the number of snippets, two or more, or zero.</comment>
-  </data>
-  <data name="TextExpander_SnippetTotal_One" xml:space="preserve">
-    <value>{0} snippet</value>
-    <comment>The count in the snippet list's heading when there is no search. {0} is the number 1.</comment>
   </data>
   <data name="TextExpander_SnippetsHeading.Text" xml:space="preserve">
     <value>Snippets</value>
@@ -1009,9 +981,6 @@ Your name</value>
   <data name="TextExpander_RetrySnippets.Content" xml:space="preserve">
     <value>Retry</value>
   </data>
-  <data name="TextExpander_SnippetCountUnavailable" xml:space="preserve">
-    <value>Snippet count unavailable</value>
-  </data>
   <data name="TextExpander_SearchStillActive" xml:space="preserve">
     <value>Search is still active. Clear search to see all snippets.</value>
   </data>
@@ -1048,7 +1017,7 @@ Your name</value>
     <comment>Shown instead of saving a change when the snippets database holds text that can't be written back, such as half of an emoji left by another app in a part Text Expander doesn't use. Its snippets still work, and nothing was changed. "Snippets database" means the user's JSON file of snippets.</comment>
   </data>
   <data name="TextExpander_EditorTitle" xml:space="preserve">
-    <value>Text expander</value>
+    <value>Text Expander</value>
     <comment>Title of the snippet editor window.</comment>
   </data>
   <data name="TextExpander_MoreOptions.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">

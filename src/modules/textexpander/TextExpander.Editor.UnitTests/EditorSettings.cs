@@ -5,7 +5,6 @@
 using System;
 using System.IO.Abstractions;
 using Microsoft.PowerToys.Settings.UI.Library;
-using Microsoft.PowerToys.TextExpander.Storage;
 using Moq;
 
 namespace Microsoft.PowerToys.TextExpander.Editor.UnitTests;
@@ -16,7 +15,7 @@ internal static class EditorSettings
     public static TextExpanderSettings For(string snippetsPath)
     {
         var settings = new TextExpanderSettings();
-        settings.Properties.SnippetsPath.Value = snippetsPath;
+        settings.Properties.SnippetsPath = snippetsPath;
         return settings;
     }
 

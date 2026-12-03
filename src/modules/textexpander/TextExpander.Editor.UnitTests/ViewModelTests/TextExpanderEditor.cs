@@ -231,7 +231,6 @@ namespace ViewModelTests
         [DataRow("$|$")]
         [DataRow("Existing $|$ snippet")]
         [DataRow("Pasted $|$ and $|$")]
-        [DataRow("{{prompt:Label $|$}}")]
         public void CursorAvailabilityReadsTheCurrentReplacement(string replacement)
         {
             Assert.IsFalse(TextExpanderTokenText.CanInsertVariable(replacement, "$|$"));
@@ -242,6 +241,15 @@ namespace ViewModelTests
                 Assert.IsTrue(TextExpanderTokenText.CanInsertVariable(replacement, variable));
                 Assert.IsNotNull(TextExpanderTokenText.PlanInsert(replacement, 0, 0, variable, selectEditablePart: true));
             }
+        }
+
+        [TestMethod]
+        [DataRow("{{prompt:Label $|$}}")]
+        [DataRow("{{date:'$|$'}}")]
+        public void CursorMarkerInsideAnotherVariableDoesNotDisableCursorInsertion(string replacement)
+        {
+            Assert.IsTrue(TextExpanderTokenText.CanInsertVariable(replacement, "$|$"));
+            Assert.IsNotNull(TextExpanderTokenText.PlanInsert(replacement, 0, 0, "$|$", selectEditablePart: true));
         }
 
         [TestMethod]
@@ -289,81 +297,88 @@ namespace ViewModelTests
         public void NewPromptStartsAtTheCaretOrReplacesTheSelection()
         {
             TextExpanderPromptEditSession atCaret = TextExpanderPromptEditSession.BeginNew("Hello ", 6, 6);
+            Assert.AreEqual("Hello ", atCaret.OriginalText);
             Assert.AreEqual((6, 6), (atCaret.ReplaceStart, atCaret.ReplaceEnd));
+            Assert.IsNull(atCaret.OriginalToken);
             Assert.AreEqual(string.Empty, atCaret.Question);
             Assert.IsTrue(atCaret.RequireAnswer);
             Assert.IsTrue(atCaret.IsNew);
-            Assert.AreEqual("Hello {{prompt:Ticket number}}", atCaret.Resolve(TextExpanderPromptEditCloseReason.Enter, "Ticket number", requireAnswer: true).Text);
+            Assert.AreEqual("Hello {{prompt:Ticket number}}", Apply(atCaret, atCaret.Resolve("Ticket number", requireAnswer: true)));
 
             TextExpanderPromptEditSession overSelection = TextExpanderPromptEditSession.BeginNew("Hello name!", 6, 10);
             Assert.AreEqual((6, 10), (overSelection.ReplaceStart, overSelection.ReplaceEnd));
-            Assert.AreEqual("Hello {{prompt:Ticket number}}!", overSelection.Resolve(TextExpanderPromptEditCloseReason.Enter, "Ticket number", requireAnswer: true).Text);
+            Assert.AreEqual("Hello {{prompt:Ticket number}}!", Apply(overSelection, overSelection.Resolve("Ticket number", requireAnswer: true)));
 
             // A selection inside another variable is preserved and the new prompt goes after it.
             const string existing = "Hi {{clipboard}} there";
             (int Start, int End) clipboard = Range(existing, "{{clipboard}}");
             TextExpanderPromptEditSession afterVariable = TextExpanderPromptEditSession.BeginNew(existing, clipboard.Start + 2, clipboard.End - 2);
             Assert.AreEqual((clipboard.End, clipboard.End), (afterVariable.ReplaceStart, afterVariable.ReplaceEnd));
-            Assert.AreEqual("Hi {{clipboard}}{{prompt:Ticket number}} there", afterVariable.Resolve(TextExpanderPromptEditCloseReason.Enter, "Ticket number", requireAnswer: true).Text);
+            Assert.AreEqual("Hi {{clipboard}}{{prompt:Ticket number}} there", Apply(afterVariable, afterVariable.Resolve("Ticket number", requireAnswer: true)));
         }
 
         [TestMethod]
-        public void EnterAndValidLightDismissCommitWithoutASecondAction()
+        public void ValidPromptResolvesToCommitWithBuiltToken()
         {
-            TextExpanderPromptEditSession enter = TextExpanderPromptEditSession.BeginNew("Hi !", 3, 3);
-            TextExpanderPromptEditDecision enterDecision = enter.Resolve(TextExpanderPromptEditCloseReason.Enter, "Name", requireAnswer: true);
-            Assert.AreEqual(TextExpanderPromptEditDecisionKind.Commit, enterDecision.Kind);
-            Assert.AreEqual("{{prompt:Name}}", enterDecision.Token);
-            Assert.AreEqual("Hi {{prompt:Name}}!", enterDecision.Text);
-            Assert.AreEqual((18, 18), (enterDecision.SelectionStart, enterDecision.SelectionEnd));
+            TextExpanderPromptEditSession required = TextExpanderPromptEditSession.BeginNew("Hi !", 3, 3);
+            TextExpanderPromptEditDecision requiredDecision = required.Resolve("Name", requireAnswer: true);
+            Assert.AreEqual(TextExpanderPromptEditDecisionKind.Commit, requiredDecision.Kind);
+            Assert.AreEqual(TextExpanderPromptValidationError.None, requiredDecision.Error);
+            Assert.AreEqual("{{prompt:Name}}", requiredDecision.Token);
+            Assert.AreEqual("Hi {{prompt:Name}}!", Apply(required, requiredDecision));
 
-            TextExpanderPromptEditSession outside = TextExpanderPromptEditSession.BeginNew("Note: ", 6, 6);
-            TextExpanderPromptEditDecision outsideDecision = outside.Resolve(TextExpanderPromptEditCloseReason.LightDismiss, "Details", requireAnswer: false);
-            Assert.AreEqual(TextExpanderPromptEditDecisionKind.Commit, outsideDecision.Kind);
-            Assert.AreEqual("{{prompt?:Details}}", outsideDecision.Token);
-            Assert.AreEqual("Note: {{prompt?:Details}}", outsideDecision.Text);
+            TextExpanderPromptEditSession optional = TextExpanderPromptEditSession.BeginNew("Note: ", 6, 6);
+            TextExpanderPromptEditDecision optionalDecision = optional.Resolve("Details", requireAnswer: false);
+            Assert.AreEqual(TextExpanderPromptEditDecisionKind.Commit, optionalDecision.Kind);
+            Assert.AreEqual(TextExpanderPromptValidationError.None, optionalDecision.Error);
+            Assert.AreEqual("{{prompt?:Details}}", optionalDecision.Token);
+            Assert.AreEqual("Note: {{prompt?:Details}}", Apply(optional, optionalDecision));
         }
 
         [TestMethod]
-        public void InvalidLightDismissKeepsThePromptOpen()
+        public void InvalidPromptKeepsTheFlyoutOpen()
         {
             TextExpanderPromptEditSession session = TextExpanderPromptEditSession.BeginNew("Hi ", 3, 3);
 
-            TextExpanderPromptEditDecision empty = session.Resolve(TextExpanderPromptEditCloseReason.LightDismiss, string.Empty, requireAnswer: true);
+            TextExpanderPromptEditDecision empty = session.Resolve(string.Empty, requireAnswer: true);
             Assert.AreEqual(TextExpanderPromptEditDecisionKind.KeepOpen, empty.Kind);
             Assert.AreEqual(TextExpanderPromptValidationError.QuestionRequired, empty.Error);
-            Assert.AreEqual("Hi ", empty.Text);
+            Assert.IsNull(empty.Token);
 
-            TextExpanderPromptEditDecision malformed = session.Resolve(TextExpanderPromptEditCloseReason.LightDismiss, "Bad } question", requireAnswer: true);
+            TextExpanderPromptEditDecision malformed = session.Resolve("Bad } question", requireAnswer: true);
             Assert.AreEqual(TextExpanderPromptEditDecisionKind.KeepOpen, malformed.Kind);
             Assert.AreEqual(TextExpanderPromptValidationError.InvalidQuestion, malformed.Error);
+            Assert.IsNull(malformed.Token);
         }
 
         [TestMethod]
-        public void EscapeRemovesANewPromptAndRestoresTheOriginalSelection()
+        public void NewPromptNormalizesBackwardSelectionAndCapturesOriginalText()
         {
-            TextExpanderPromptEditSession session = TextExpanderPromptEditSession.BeginNew("Replace this text", 8, 12);
-            TextExpanderPromptEditDecision decision = session.Resolve(TextExpanderPromptEditCloseReason.Cancel, "Ignored", requireAnswer: true);
+            TextExpanderPromptEditSession session = TextExpanderPromptEditSession.BeginNew("Replace this text", 12, 8);
 
-            Assert.AreEqual(TextExpanderPromptEditDecisionKind.Cancel, decision.Kind);
-            Assert.AreEqual("Replace this text", decision.Text);
-            Assert.AreEqual((8, 12), (decision.SelectionStart, decision.SelectionEnd));
+            Assert.AreEqual("Replace this text", session.OriginalText);
+            Assert.AreEqual((8, 12), (session.ReplaceStart, session.ReplaceEnd));
+            Assert.IsTrue(session.IsNew);
         }
 
         [TestMethod]
-        public void ExistingPromptReopensAndEscapeReselectsTheUnchangedToken()
+        public void ExistingPromptReopensFromCaretOrSelectionAndCapturesOriginalToken()
         {
             const string text = "Hi {{prompt?:First name}}!";
             (int Start, int End) prompt = Range(text, "{{prompt?:First name}}");
 
             Assert.IsTrue(TextExpanderPromptEditSession.TryBeginExisting(text, prompt.Start + 4, prompt.Start + 4, out TextExpanderPromptEditSession fromCaret));
+            Assert.AreEqual(text, fromCaret.OriginalText);
+            Assert.AreEqual(prompt, (fromCaret.ReplaceStart, fromCaret.ReplaceEnd));
+            Assert.AreEqual("{{prompt?:First name}}", fromCaret.OriginalToken);
             Assert.AreEqual("First name", fromCaret.Question);
             Assert.IsFalse(fromCaret.RequireAnswer);
+            Assert.IsFalse(fromCaret.IsNew);
 
             Assert.IsTrue(TextExpanderPromptEditSession.TryBeginExisting(text, prompt.Start, prompt.End, out TextExpanderPromptEditSession fromSelection));
-            TextExpanderPromptEditDecision decision = fromSelection.Resolve(TextExpanderPromptEditCloseReason.Cancel, "Changed", requireAnswer: true);
-            Assert.AreEqual(text, decision.Text);
-            Assert.AreEqual(prompt, (decision.SelectionStart, decision.SelectionEnd));
+            Assert.AreEqual(text, fromSelection.OriginalText);
+            Assert.AreEqual(prompt, (fromSelection.ReplaceStart, fromSelection.ReplaceEnd));
+            Assert.AreEqual("{{prompt?:First name}}", fromSelection.OriginalToken);
 
             Assert.IsFalse(TextExpanderPromptEditSession.TryBeginExisting("{{date}}", 2, 2, out _));
         }
@@ -376,14 +391,15 @@ namespace ViewModelTests
             Assert.IsFalse(optional.RequireAnswer);
             Assert.AreEqual(
                 "{{prompt?:Updated}}",
-                optional.Resolve(TextExpanderPromptEditCloseReason.Enter, "Updated", optional.RequireAnswer).Text);
+                Apply(optional, optional.Resolve("Updated", optional.RequireAnswer)));
 
-            TextExpanderPromptEditDecision madeRequired = optional.Resolve(TextExpanderPromptEditCloseReason.Enter, "Updated", requireAnswer: true);
-            Assert.AreEqual("{{prompt:Updated}}", madeRequired.Text);
+            TextExpanderPromptEditDecision madeRequired = optional.Resolve("Updated", requireAnswer: true);
+            Assert.AreEqual("{{prompt:Updated}}", madeRequired.Token);
+            Assert.AreEqual("{{prompt:Updated}}", Apply(optional, madeRequired));
 
             const string spaced = "{{prompt:  Keep these spaces  }}";
             Assert.IsTrue(TextExpanderPromptEditSession.TryBeginExisting(spaced, 2, 2, out TextExpanderPromptEditSession unchanged));
-            Assert.AreEqual(spaced, unchanged.Resolve(TextExpanderPromptEditCloseReason.LightDismiss, unchanged.Question, unchanged.RequireAnswer).Text);
+            Assert.AreEqual(spaced, unchanged.Resolve(unchanged.Question, unchanged.RequireAnswer).Token);
         }
 
         [TestMethod]
@@ -391,14 +407,58 @@ namespace ViewModelTests
         {
             const string original = "Hi ";
             TextExpanderPromptEditSession session = TextExpanderPromptEditSession.BeginNew(original, original.Length, original.Length);
-            TextExpanderPromptEditDecision decision = session.Resolve(TextExpanderPromptEditCloseReason.Enter, "Name", requireAnswer: true);
+            TextExpanderPromptEditDecision decision = session.Resolve("Name", requireAnswer: true);
             var history = new TextExpanderEditHistory(original);
 
-            history.Record(decision.Text);
+            history.Record(Apply(session, decision));
 
             Assert.IsTrue(history.TryUndo(out string undone, out _, out _));
             Assert.AreEqual(original, undone);
             Assert.IsFalse(history.CanUndo);
+        }
+
+        [TestMethod]
+        public void TryFindVariableAtSelectionFindsExactSelectionOrInnerCaret()
+        {
+            const string text = "Hi {{clipboard}} and {{prompt:Name}}!";
+            (int Start, int End) clipboard = Range(text, "{{clipboard}}");
+            (int Start, int End) prompt = Range(text, "{{prompt:Name}}");
+
+            Assert.IsTrue(TextExpanderTokenText.TryFindVariableAtSelection(text, clipboard.Start, clipboard.End, out int start, out int end));
+            Assert.AreEqual(clipboard, (start, end));
+
+            Assert.IsTrue(TextExpanderTokenText.TryFindVariableAtSelection(text, prompt.End, prompt.Start, out start, out end), "Backward exact selection.");
+            Assert.AreEqual(prompt, (start, end));
+
+            Assert.IsTrue(TextExpanderTokenText.TryFindVariableAtSelection(text, prompt.Start + 1, prompt.Start + 1, out start, out end), "Caret inside.");
+            Assert.AreEqual(prompt, (start, end));
+
+            Assert.IsFalse(TextExpanderTokenText.TryFindVariableAtSelection(text, clipboard.Start, clipboard.Start, out _, out _), "Caret on start edge.");
+            Assert.IsFalse(TextExpanderTokenText.TryFindVariableAtSelection(text, clipboard.End, clipboard.End, out _, out _), "Caret on end edge.");
+            Assert.IsFalse(TextExpanderTokenText.TryFindVariableAtSelection(text, clipboard.Start + 1, clipboard.End - 1, out _, out _), "Partial selection.");
+        }
+
+        [TestMethod]
+        public void DiffPreservesUtf16SurrogatePairs()
+        {
+            // Grinning face (U+1F600 = D83D DE00) and beaming face (U+1F601 = D83D DE01) share a high surrogate.
+            const string Grinning = "\U0001F600";
+            const string Beaming = "\U0001F601";
+            Assert.AreEqual((3, 2, Beaming), TextExpanderTokenText.Diff("Hi " + Grinning + "!", "Hi " + Beaming + "!"));
+
+            // Treble clef (U+1D11E = D834 DD1E) and mathematical bold fraktur (U+1D51E = D835 DD1E) share a low surrogate.
+            const string Clef = "\U0001D11E";
+            const string Fraktur = "\U0001D51E";
+            Assert.AreEqual((1, 2, Fraktur), TextExpanderTokenText.Diff("a" + Clef + "b", "a" + Fraktur + "b"));
+
+            Assert.AreEqual((5, 0, Beaming), TextExpanderTokenText.Diff("Hi " + Grinning, "Hi " + Grinning + Beaming));
+            Assert.AreEqual((5, 2, string.Empty), TextExpanderTokenText.Diff("Hi " + Grinning + Beaming, "Hi " + Grinning));
+
+            var history = new TextExpanderEditHistory("Hi " + Grinning + "!");
+            history.Record("Hi " + Beaming + "!");
+            Assert.IsTrue(history.TryUndo(out string undone, out int start, out int end));
+            Assert.AreEqual("Hi " + Grinning + "!", undone);
+            Assert.AreEqual((3, 5), (start, end), "Undo selects the whole surrogate pair.");
         }
 
         [TestMethod]
@@ -534,6 +594,9 @@ namespace ViewModelTests
         }
 
         private static Color Rgb(byte r, byte g, byte b, byte alpha = 255) => new() { A = alpha, R = r, G = g, B = b };
+
+        private static string Apply(TextExpanderPromptEditSession session, TextExpanderPromptEditDecision decision)
+            => session.OriginalText[..session.ReplaceStart] + decision.Token + session.OriginalText[session.ReplaceEnd..];
 
         private static (int Start, int End) Range(string text, string part)
         {

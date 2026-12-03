@@ -12,31 +12,25 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
     /// </summary>
     internal sealed class TextExpanderPromptEditSession
     {
-        private readonly string _originalText;
-        private readonly int _originalSelectionStart;
-        private readonly int _originalSelectionEnd;
-
         private TextExpanderPromptEditSession(
             string originalText,
             int replaceStart,
             int replaceEnd,
-            int originalSelectionStart,
-            int originalSelectionEnd,
             string originalToken,
             string question,
             bool requireAnswer,
             bool isNew)
         {
-            _originalText = originalText;
+            OriginalText = originalText;
             ReplaceStart = replaceStart;
             ReplaceEnd = replaceEnd;
-            _originalSelectionStart = originalSelectionStart;
-            _originalSelectionEnd = originalSelectionEnd;
             OriginalToken = originalToken;
             Question = question;
             RequireAnswer = requireAnswer;
             IsNew = isNew;
         }
+
+        public string OriginalText { get; }
 
         public int ReplaceStart { get; }
 
@@ -61,8 +55,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 text,
                 start,
                 end,
-                normalizedStart,
-                normalizedEnd,
                 originalToken: null,
                 string.Empty,
                 requireAnswer: true,
@@ -83,8 +75,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 text,
                 start,
                 end,
-                start,
-                end,
                 text[start..end],
                 question,
                 requireAnswer,
@@ -92,35 +82,15 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             return true;
         }
 
-        public TextExpanderPromptEditDecision Resolve(TextExpanderPromptEditCloseReason reason, string question, bool requireAnswer)
+        public TextExpanderPromptEditDecision Resolve(string question, bool requireAnswer)
         {
-            if (reason == TextExpanderPromptEditCloseReason.Cancel)
-            {
-                int cancelSelectionStart = IsNew ? _originalSelectionStart : ReplaceStart;
-                int cancelSelectionEnd = IsNew ? _originalSelectionEnd : ReplaceEnd;
-                return new TextExpanderPromptEditDecision(
-                    TextExpanderPromptEditDecisionKind.Cancel,
-                    TextExpanderPromptValidationError.None,
-                    _originalText,
-                    OriginalToken,
-                    cancelSelectionStart,
-                    cancelSelectionEnd,
-                    ReplaceStart,
-                    ReplaceEnd);
-            }
-
             TextExpanderPromptValidationError error = TextExpanderPromptToken.Validate(question);
             if (error != TextExpanderPromptValidationError.None)
             {
                 return new TextExpanderPromptEditDecision(
                     TextExpanderPromptEditDecisionKind.KeepOpen,
                     error,
-                    _originalText,
-                    OriginalToken,
-                    ReplaceStart,
-                    ReplaceEnd,
-                    ReplaceStart,
-                    ReplaceEnd);
+                    OriginalToken);
             }
 
             if (!IsNew
@@ -130,30 +100,14 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 return new TextExpanderPromptEditDecision(
                     TextExpanderPromptEditDecisionKind.Commit,
                     TextExpanderPromptValidationError.None,
-                    _originalText,
-                    OriginalToken,
-                    ReplaceStart,
-                    ReplaceEnd,
-                    ReplaceStart,
-                    ReplaceEnd);
+                    OriginalToken);
             }
 
             string token = TextExpanderPromptToken.Build(question, requireAnswer);
-            string text = Replace(_originalText, ReplaceStart, ReplaceEnd, token);
-            int selectionStart = IsNew ? ReplaceStart + token.Length : ReplaceStart;
-            int selectionEnd = IsNew ? selectionStart : ReplaceStart + token.Length;
             return new TextExpanderPromptEditDecision(
                 TextExpanderPromptEditDecisionKind.Commit,
                 TextExpanderPromptValidationError.None,
-                text,
-                token,
-                selectionStart,
-                selectionEnd,
-                ReplaceStart,
-                ReplaceStart + token.Length);
+                token);
         }
-
-        private static string Replace(string text, int start, int end, string replacement)
-            => text[..start] + replacement + text[end..];
     }
 }

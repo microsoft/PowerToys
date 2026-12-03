@@ -10,6 +10,7 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
@@ -27,6 +28,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
     /// </summary>
     internal sealed class TextExpanderReplacementEditor
     {
+        private const double ClickDragThreshold = 6.0;
+
         private readonly RichEditBox _box;
         private readonly Func<(Color Text, Color Background)?> _variableColors;
         private readonly Func<object> _currentEdit;
@@ -36,6 +39,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         private bool _composing;
         private bool _recolorQueued;
         private (int Start, int End)? _variableSelectedByClick;
+        private (uint PointerId, Point Position)? _pointerPress;
         private (int Start, int End) _pasteSelection;
         private long _pasteRevision;
 
@@ -73,6 +77,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             box.TextCompositionEnded += (_, _) => EndComposition();
             box.LostFocus += (_, _) =>
             {
+                _pointerPress = null;
                 EndComposition();
                 _history.EndRun();
                 QueueRecolor();
@@ -80,7 +85,9 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             box.Paste += Box_Paste;
             box.PreviewKeyDown += Box_PreviewKeyDown;
             box.SelectionChanged += Box_SelectionChanged;
+            box.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(Box_PointerPressed), handledEventsToo: true);
             box.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(Box_PointerReleased), handledEventsToo: true);
+            box.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler(Box_PointerCanceled), handledEventsToo: true);
 
             // The text color is set explicitly (see Recolor), so it is taken again from the box
             // whenever the box's own text color can change: once it is shown and themed, on a theme
@@ -172,6 +179,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             _pasteRevision++;
             _composing = false;
             _variableSelectedByClick = null;
+            _pointerPress = null;
             Update(() => _box.Document.SetText(TextSetOptions.None, TextExpanderTokenText.ToEditor(text)));
             _text = ReadText();
             _history.Reset(_text);
@@ -639,21 +647,87 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             }
         }
 
-        private void Box_PointerReleased(object sender, PointerRoutedEventArgs e)
+        private bool IsFromScrollChrome(object originalSource)
         {
-            if (_composing || _updating)
+            for (DependencyObject current = originalSource as DependencyObject;
+                current != null && !ReferenceEquals(current, _box);
+                current = VisualTreeHelper.GetParent(current))
+            {
+                if (current is ScrollBar or Thumb or RepeatButton)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void Box_PointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            _pointerPress = null;
+            if (_composing || _updating || IsFromScrollChrome(e.OriginalSource))
             {
                 return;
             }
 
+            PointerPoint point = e.GetCurrentPoint(_box);
             if (e.Pointer.PointerDeviceType == PointerDeviceType.Mouse
-                && e.GetCurrentPoint(_box).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonReleased)
+                && point.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
             {
                 return;
             }
+
+            _pointerPress = (e.Pointer.PointerId, point.Position);
+        }
+
+        private void Box_PointerCanceled(object sender, PointerRoutedEventArgs e)
+        {
+            if (_pointerPress is { } press && press.PointerId == e.Pointer.PointerId)
+            {
+                _pointerPress = null;
+            }
+        }
+
+        private void Box_PointerReleased(object sender, PointerRoutedEventArgs e)
+        {
+            (uint PointerId, Point Position)? press = _pointerPress;
+            _pointerPress = null;
+
+            if (_composing || _updating || IsFromScrollChrome(e.OriginalSource))
+            {
+                return;
+            }
+
+            PointerPoint point = e.GetCurrentPoint(_box);
+            if (e.Pointer.PointerDeviceType == PointerDeviceType.Mouse
+                && point.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonReleased)
+            {
+                return;
+            }
+
+            if (press is not { } startPress || startPress.PointerId != e.Pointer.PointerId)
+            {
+                return;
+            }
+
+            double dx = point.Position.X - startPress.Position.X;
+            double dy = point.Position.Y - startPress.Position.Y;
+            bool withinClickThreshold = (dx * dx) + (dy * dy) <= ClickDragThreshold * ClickDragThreshold;
 
             OnContentChanged();
             (int start, int end) = GetSelection();
+
+            // Ignore drag-selections and non-collapsed selections so scrolling or dragging across a variable to copy never pops up its flyout.
+            if (!withinClickThreshold || start != end)
+            {
+                if (start != end)
+                {
+                    _variableSelectedByClick = null;
+                }
+
+                return;
+            }
+
             if (TextExpanderPromptToken.TryFindAtSelection(_text, start, end, out int promptStart, out int promptEnd))
             {
                 _variableSelectedByClick = null;
@@ -670,7 +744,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 return;
             }
 
-            (int Start, int End)? variable = start == end ? TextExpanderTokenText.VariableAround(_text, start) : null;
+            (int Start, int End)? variable = TextExpanderTokenText.VariableAround(_text, start);
             if (variable == null)
             {
                 _variableSelectedByClick = null;

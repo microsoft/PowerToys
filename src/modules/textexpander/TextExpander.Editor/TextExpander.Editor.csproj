@@ -35,8 +35,8 @@
     <PackageReference Include="WinUIEx" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\InputEngine\PowerToys.InputEngine.csproj" />
     <ProjectReference Include="..\TextExpander.Core\TextExpander.Core.csproj" />
-    <ProjectReference Include="..\TextExpander.Storage\TextExpander.Storage.csproj" />
     <ProjectReference Include="..\..\..\common\GPOWrapper\GPOWrapper.vcxproj" />
     <ProjectReference Include="..\..\..\common\ManagedCommon\ManagedCommon.csproj" />
     <ProjectReference Include="..\..\..\settings-ui\Settings.UI.Library\Settings.UI.Library.csproj" />

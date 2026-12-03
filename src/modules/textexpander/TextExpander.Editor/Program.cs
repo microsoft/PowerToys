@@ -15,16 +15,20 @@ namespace Microsoft.PowerToys.TextExpander.Editor;
 
 public static partial class Program
 {
+    private const uint RedirectWaitTimeoutMs = 15_000;
+
+    private static volatile App _app;
+
     [LibraryImport("ole32.dll")]
     private static partial int CoWaitForMultipleObjects(uint flags, uint timeout, int count, nint[] handles, out uint index);
 
     [STAThread]
     public static void Main()
     {
-        Logger.InitializeLogger("\\TextExpander\\Editor\\Logs");
         WinRT.ComWrappersSupport.InitializeComWrappers();
         if (GPOWrapper.GetConfiguredTextExpanderEnabledValue() == GpoRuleConfigured.Disabled)
         {
+            Logger.InitializeLogger("\\TextExpander\\Editor\\Logs");
             Logger.LogWarning("Text Expander editor launch blocked by group policy.");
             return;
         }
@@ -37,42 +41,85 @@ public static partial class Program
             return;
         }
 
-        App app = null;
-        instance.Activated += (_, _) => app?.ActivateEditor();
+        Logger.InitializeLogger("\\TextExpander\\Editor\\Logs");
+        instance.Activated += (_, _) => _app?.ActivateEditor();
         Microsoft.UI.Xaml.Application.Start(_ =>
         {
             SynchronizationContext.SetSynchronizationContext(
                 new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
-            app = new App();
+            _app = new App();
         });
+        _app = null;
     }
 
     private static void RedirectActivation(AppInstance instance, AppActivationArguments activation)
     {
-        using var completed = new ManualResetEvent(false);
-        Task redirect = Task.Run(async () =>
+        var gate = new object();
+        bool disposed = false;
+        var completed = new ManualResetEvent(false);
+        Exception redirectError = null;
+
+        try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            _ = Task.Run(async () =>
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                try
+                {
+                    await instance.RedirectActivationToAsync(activation).AsTask(timeout.Token);
+                }
+                catch (Exception ex)
+                {
+                    Volatile.Write(ref redirectError, ex);
+                }
+                finally
+                {
+                    lock (gate)
+                    {
+                        if (!disposed)
+                        {
+                            completed.Set();
+                        }
+                    }
+                }
+            });
+
+            // Pump COM while the original instance completes the activation handshake.
+            bool addedRef = false;
+            int hr;
             try
             {
-                await instance.RedirectActivationToAsync(activation).AsTask(timeout.Token);
+                completed.SafeWaitHandle.DangerousAddRef(ref addedRef);
+                nint[] handles = { completed.SafeWaitHandle.DangerousGetHandle() };
+                hr = CoWaitForMultipleObjects(0, RedirectWaitTimeoutMs, 1, handles, out _);
             }
             finally
             {
-                completed.Set();
+                if (addedRef)
+                {
+                    completed.SafeWaitHandle.DangerousRelease();
+                }
             }
-        });
 
-        // Pump COM while the original instance completes the activation handshake.
-        nint[] handles = { completed.SafeWaitHandle.DangerousGetHandle() };
-        Marshal.ThrowExceptionForHR(CoWaitForMultipleObjects(0, uint.MaxValue, 1, handles, out _));
-        try
-        {
-            redirect.GetAwaiter().GetResult();
+            Exception error = hr < 0 ? Marshal.GetExceptionForHR(hr) : Volatile.Read(ref redirectError);
+            if (error != null)
+            {
+                Logger.InitializeLogger("\\TextExpander\\Editor\\Logs");
+                Logger.LogError("Could not activate the existing Text Expander editor.", error);
+            }
         }
-        catch (Exception ex) when (ex is OperationCanceledException or COMException)
+        catch (Exception ex)
         {
+            Logger.InitializeLogger("\\TextExpander\\Editor\\Logs");
             Logger.LogError("Could not activate the existing Text Expander editor.", ex);
+        }
+        finally
+        {
+            lock (gate)
+            {
+                disposed = true;
+                completed.Dispose();
+            }
         }
     }
 }

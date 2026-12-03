@@ -55,11 +55,9 @@ namespace ViewModelTests
             File.WriteAllText(_path, SnippetJson.Of("#sig=Regards,\nYour Name", "#iso={{isodate}}", "#email=you@example.com"));
             TextExpanderViewModel model = CreateViewModel();
             Assert.AreEqual(3, model.FilteredSnippets.Count);
-            Assert.AreEqual("3 snippets", model.SnippetCountText);
 
             model.SearchText = "  NAME ";
             Assert.AreEqual("#sig", model.FilteredSnippets.Single().Trigger);
-            Assert.AreEqual("1 of 3", model.SnippetCountText);
             Assert.IsTrue(model.HasSearchText);
             Assert.IsFalse(model.HasNoSnippets);
 
@@ -75,7 +73,6 @@ namespace ViewModelTests
             CollectionAssert.AreEqual(ExpectedTriggers, model.FilteredSnippets.Select(s => s.Trigger).ToArray());
             Assert.IsFalse(model.HasSearchText);
             Assert.IsFalse(model.HasNoMatchingSnippets);
-            Assert.AreEqual("3 snippets", model.SnippetCountText);
         }
 
         [TestMethod]
@@ -186,7 +183,7 @@ namespace ViewModelTests
             model.LoadSnippets();
 
             Assert.IsTrue(model.HasSnippetError);
-            Assert.AreEqual("TextExpander_SnippetCountUnavailable", model.SnippetCountText);
+            Assert.IsFalse(model.CanAddSnippets);
             Assert.IsFalse(model.HasNoSnippets);
             Assert.IsFalse(model.HasNoMatchingSnippets);
         }
@@ -585,7 +582,7 @@ namespace ViewModelTests
             Assert.IsFalse(model.HasSnippetError);
             Assert.IsFalse(model.HasNoSnippets);
             Assert.IsFalse(model.HasNoMatchingSnippets);
-            Assert.AreEqual("TextExpander_SnippetCountUnavailable", model.SnippetCountText);
+            Assert.AreEqual("TextExpander_SnippetFile_SummaryElevated", model.SnippetFolderLabel);
             Assert.AreEqual(0, model.Snippets.Count);
 
             model.LoadSnippets();
@@ -600,9 +597,11 @@ namespace ViewModelTests
             Assert.AreEqual(blockedMessage, model.OpenSnippetsFile());
             Assert.IsNull(model.SuggestDuplicateTrigger(0));
 
-            model.SnippetsPath = otherFolder;
             Assert.AreEqual(blockedMessage, model.MoveSnippetsTo(Path.Combine(otherFolder, "moved.json"), TextExpanderFileConflictChoice.ReplaceFile, out _));
             Assert.AreEqual(blockedMessage, model.UseSnippetsFile(_path, out _));
+            UseSnippetsResult useResult = model.UseSnippetsFile(_path);
+            Assert.AreEqual(UseSnippetsOutcome.Failed, useResult.Outcome);
+            Assert.AreEqual(blockedMessage, useResult.Error);
             Assert.AreEqual(_path, model.SnippetsPath);
             Assert.IsFalse(Directory.Exists(otherFolder));
             Assert.AreEqual(expectedContents, File.ReadAllText(_path));
@@ -617,22 +616,6 @@ namespace ViewModelTests
             Assert.IsTrue(model.CanEditSnippets);
             Assert.AreEqual(_path, model.SnippetsFilePath);
             Assert.AreEqual("hello", model.Snippets.Single().Trigger);
-        }
-
-        [TestMethod]
-        public void TheCountSaysSnippetForALibraryOfOne()
-        {
-            // QA-14: "Showing 1 of 1 snippets".
-            File.WriteAllText(_path, SnippetJson.Of("#sig=Your name"));
-            TextExpanderViewModel model = CreateViewModel();
-            Assert.AreEqual("1 snippet", model.SnippetCountText);
-
-            model.SearchText = "missing";
-            Assert.AreEqual("0 of 1 snippet", model.SnippetCountText);
-
-            Assert.IsNull(model.SaveSnippet(null, "#iso", "{{isodate}}"));
-            model.SearchText = string.Empty;
-            Assert.AreEqual("2 snippets", model.SnippetCountText);
         }
 
         [TestMethod]
@@ -725,11 +708,11 @@ namespace ViewModelTests
             }
 
             settings ??= new TextExpanderSettings();
-            settings.Properties.SnippetsPath.Value = _path;
+            settings.Properties.SnippetsPath = _path;
             if (latest != null)
             {
                 // What the editor reads back after Settings changes an option.
-                latest.Properties.SnippetsPath.Value = _path;
+                latest.Properties.SnippetsPath = _path;
             }
 
             return new TextExpanderViewModel(
@@ -737,10 +720,6 @@ namespace ViewModelTests
                 isElevated,
                 key => key switch
                 {
-                    "TextExpander_SnippetCount" => "{0} of {1}",
-                    "TextExpander_SnippetCount_One" => "{0} of {1} snippet",
-                    "TextExpander_SnippetTotal" => "{0} snippets",
-                    "TextExpander_SnippetTotal_One" => "{0} snippet",
                     "TextExpander_DuplicateTrigger" => "Duplicate: {0}",
                     "TextExpander_VariableWithSample" => "{0} = {1}",
                     _ => key,

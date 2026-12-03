@@ -302,7 +302,13 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                     space = false;
                     if (text.Length > SpokenLimit)
                     {
-                        return text.ToString(0, SpokenLimit - 1) + "\u2026";
+                        int length = SpokenLimit - 1;
+                        if (length > 0 && char.IsHighSurrogate(text[length - 1]))
+                        {
+                            length--;
+                        }
+
+                        return text.ToString(0, length) + "\u2026";
                     }
                 }
             }

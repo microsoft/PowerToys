@@ -186,7 +186,7 @@ namespace ViewModelTests
             Assert.AreEqual("{x:Bind HasVariableWarning, Mode=OneWay}", (string)rowNote.Attribute("Visibility"));
             Assert.IsTrue(rowNote.Descendants().Any(element => (string)element.Attribute("Text") == "{x:Bind VariableWarning, Mode=OneWay}"));
 
-            string code = RepositoryFiles.Text(RepositoryFiles.EditorPage + ".cs");
+            string code = RepositoryFiles.EditorPageSources();
             StringAssert.Matches(code, new Regex(@"ShowPreview\(replacement\);\s+ShowNearMiss\(replacement\);"), "It follows the typing.");
             StringAssert.Contains(code, "_replacementEditor.ReplaceVariable(miss.Start, miss.End, miss.Written, suggestion)", "Use is one undo step, and only on the text it was for.");
 

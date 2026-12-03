@@ -4,9 +4,11 @@
 
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using ManagedCommon;
 using Microsoft.PowerToys.TextExpander.Editor.Helpers;
 using Microsoft.PowerToys.TextExpander.Editor.Views;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using WinUIEx;
@@ -15,7 +17,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor;
 
 public partial class App : Application
 {
-    private WindowEx _window;
+    private volatile WindowEx _window;
+    private volatile DispatcherQueue _dispatcherQueue;
 
     public App()
     {
@@ -50,6 +53,7 @@ public partial class App : Application
         }
 
         EditorWindow = _window;
+        _dispatcherQueue = _window.DispatcherQueue;
         var page = new TextExpanderPage();
         _window.Content = page;
 
@@ -78,33 +82,49 @@ public partial class App : Application
         {
             EditorWindow = null;
             _window = null;
+            _dispatcherQueue = null;
         };
         ActivateEditor();
     }
 
     internal void ActivateEditor()
     {
-        WindowEx window = _window;
-        if (window is null)
+        DispatcherQueue dispatcherQueue = _dispatcherQueue;
+        if (dispatcherQueue is null)
         {
             return;
         }
 
-        window.DispatcherQueue.TryEnqueue(() =>
+        try
         {
-            if (_window is null)
+            dispatcherQueue.TryEnqueue(() =>
             {
-                return;
-            }
+                WindowEx window = _window;
+                if (window is null)
+                {
+                    return;
+                }
 
-            if (_window.AppWindow.Presenter is OverlappedPresenter presenter
-                && presenter.State == OverlappedPresenterState.Minimized)
-            {
-                presenter.Restore();
-            }
+                try
+                {
+                    if (window.AppWindow?.Presenter is OverlappedPresenter presenter
+                        && presenter.State == OverlappedPresenterState.Minimized)
+                    {
+                        presenter.Restore();
+                    }
 
-            _window.Activate();
-            _window.BringToFront();
-        });
+                    window.Activate();
+                    window.BringToFront();
+                }
+                catch (COMException ex)
+                {
+                    Logger.LogWarning($"Could not activate the Text Expander editor window while closing: {ex.Message}");
+                }
+            });
+        }
+        catch (COMException ex)
+        {
+            Logger.LogWarning($"Could not queue Text Expander editor activation: {ex.Message}");
+        }
     }
 }

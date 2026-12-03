@@ -74,7 +74,6 @@ namespace ViewModelTests
             TextExpanderViewModel model = CreateViewModel(file);
 
             Assert.AreEqual("Saved in OneDrive", model.SnippetFolderLabel);
-            Assert.AreEqual("Saved in OneDrive · 2 snippets", model.SnippetFileSummary);
             Assert.IsTrue(model.IsSnippetsFileInOneDrive);
             Assert.AreEqual(file, model.SnippetsFilePath, "The tooltip and copying get the full path.");
             Assert.IsTrue(model.SnippetsFileDisplayPath.Length <= 69, model.SnippetsFileDisplayPath);
@@ -91,13 +90,11 @@ namespace ViewModelTests
 
             TextExpanderViewModel model = CreateViewModel(work);
             Assert.AreEqual("Saved in Snippets", model.SnippetFolderLabel);
-            Assert.AreEqual("Saved in Snippets · 1 snippet", model.SnippetFileSummary);
             Assert.IsFalse(model.IsSnippetsFileInOneDrive);
             Assert.AreEqual("Saved in OneDrive - Contoso (old)", CreateViewModel(beside).SnippetFolderLabel, "A folder whose name only starts like OneDrive's isn't in it.");
 
             TextExpanderViewModel local = CreateViewModel(null);
             Assert.AreEqual("Saved on this PC", local.SnippetFolderLabel);
-            Assert.AreEqual("Saved on this PC · 6 snippets", local.SnippetFileSummary);
             Assert.IsNull(local.SnippetsPickerFolder, "The pickers open in Documents rather than this PC's hidden folder.");
         }
 
@@ -112,8 +109,8 @@ namespace ViewModelTests
             CollectionAssert.AreEqual(
                 new[]
                 {
-                    new TextExpanderSyncStep("Select ", "Move snippets database..", " and save it in OneDrive or another synced folder."),
-                    new TextExpanderSyncStep("On each of your other PCs, select ", "Sync from another PC..", " and pick that database."),
+                    new TextExpanderSyncStep("Select ", "Move snippets database…", " and save it in OneDrive or another synced folder."),
+                    new TextExpanderSyncStep("On each of your other PCs, select ", "Sync from another PC…", " and pick that database."),
                 },
                 local.SyncSteps.ToArray());
 
@@ -122,8 +119,8 @@ namespace ViewModelTests
             Assert.IsTrue(inOneDrive.IsSnippetsFileInOneDrive);
             Assert.AreEqual("Use these snippets on your other PCs", inOneDrive.SyncHeading);
             TextExpanderSyncStep note = inOneDrive.SyncSteps.Single();
-            Assert.AreEqual("Sync from another PC..", note.Button, "The button's name is shown bold.");
-            Assert.AreEqual("On each PC, select Sync from another PC.. and pick this database.", note.Before + note.Button + note.After);
+            Assert.AreEqual("Sync from another PC…", note.Button, "The button's name is shown bold.");
+            Assert.AreEqual("On each PC, select Sync from another PC… and pick this database.", note.Before + note.Button + note.After);
         }
 
         [TestMethod]
@@ -306,7 +303,7 @@ namespace ViewModelTests
             CollectionAssert.AreEqual(new[] { target }, Directory.GetFiles(folder), "No temporary file is left.");
             Assert.AreEqual(target, model.SnippetsPath, "The setting names the file.");
             Assert.AreEqual(target, model.SnippetsFilePath);
-            Assert.AreEqual("Saved in OneDrive · 2 snippets", model.SnippetFileSummary);
+            Assert.AreEqual("Saved in OneDrive", model.SnippetFolderLabel);
         }
 
         [TestMethod]
@@ -418,7 +415,7 @@ namespace ViewModelTests
 
             Assert.IsNull(move ? model.MoveSnippetsTo(picked, Choice.ReplaceFile, out _) : model.UseSnippetsFile(picked, out _));
 
-            string configured = store.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName).Properties.SnippetsPath.Value;
+            string configured = store.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName).Properties.SnippetsPath;
             Assert.AreEqual($"literal:\"{picked}\"", configured);
             Assert.AreEqual(picked, model.SnippetsFilePath);
             Assert.AreEqual(2, model.Snippets.Count);
@@ -501,8 +498,8 @@ namespace ViewModelTests
             string work = Write(Path.Combine(Synced, "work.json"), TwoSnippets);
             Mock<TextExpanderSettingsUtils> store = EditorSettings.Store(EditorSettings.For(string.Empty));
             store.Setup(s => s.UpdateSnippetsPath(It.IsAny<string>()))
-                .Throws(new AtomicSettingsPublicationException(AtomicSettingsPublicationOutcome.PreviousSettingsVerified, "settings.json", recoveryPaths: null, new IOException("Injected settings write failure.")));
-            TextExpanderViewModel model = new(store.Object, isElevated: false, Resource, _environment);
+                .Throws(new IOException("Injected settings write failure."));
+            using TextExpanderViewModel model = new(store.Object, isElevated: false, Resource, _environment);
 
             Assert.AreEqual(Resource("TextExpander_SnippetFolder_SettingsSaveFailed"), model.UseSnippetsFile(work, out string status));
 
@@ -512,11 +509,86 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        public void UseSnippetsFileReturnsTypedOutcomeForSuccessNotSnippetsAndFailure()
+        {
+            Write(Path.Combine(Local, Current), SnippetJson.Of("!mine=Mine"));
+            string valid = Write(Path.Combine(Synced, "work.json"), TwoSnippets);
+            string notSnippets = Write(Path.Combine(Synced, "notes.json"), "Just plain text");
+            string missing = Path.Combine(Synced, "missing.json");
+
+            using TextExpanderViewModel model = CreateViewModel(null);
+
+            UseSnippetsResult notSnippetsResult = model.UseSnippetsFile(notSnippets);
+            Assert.AreEqual(UseSnippetsOutcome.NotSnippetsFile, notSnippetsResult.Outcome);
+            Assert.IsNull(notSnippetsResult.Status);
+            Assert.AreEqual("notes.json doesn't look like a snippets database", notSnippetsResult.Error);
+
+            UseSnippetsResult missingResult = model.UseSnippetsFile(missing);
+            Assert.AreEqual(UseSnippetsOutcome.Failed, missingResult.Outcome);
+            Assert.IsNull(missingResult.Status);
+            Assert.IsNotNull(missingResult.Error);
+
+            UseSnippetsResult successResult = model.UseSnippetsFile(valid);
+            Assert.AreEqual(UseSnippetsOutcome.Success, successResult.Outcome);
+            Assert.AreEqual("Now using the 2 snippets in Snippets.", successResult.Status);
+            Assert.IsNull(successResult.Error);
+        }
+
+        [TestMethod]
+        public void MovingWhenSettingsSaveFailsReportsWrittenFileAndBackupPaths()
+        {
+            Write(Path.Combine(Local, Current), TwoSnippets);
+            Directory.CreateDirectory(Synced);
+            string freshTarget = Path.Combine(Synced, "fresh.json");
+            string existingTarget = Write(Path.Combine(Synced, "existing.json"), SnippetJson.Of("!old=Old"));
+
+            Mock<TextExpanderSettingsUtils> store = EditorSettings.Store(EditorSettings.For(string.Empty));
+            store.Setup(s => s.UpdateSnippetsPath(It.IsAny<string>()))
+                .Throws(new IOException("Injected settings write failure."));
+            using var model = new TextExpanderViewModel(store.Object, isElevated: false, Resource, _environment);
+
+            string freshError = model.MoveSnippetsTo(freshTarget, Choice.ReplaceFile, out string freshStatus);
+            Assert.IsNull(freshStatus);
+            Assert.AreEqual(TwoSnippets, File.ReadAllText(freshTarget));
+            Assert.AreEqual(
+                Resource("TextExpander_SnippetFile_MovedButSettingsFailed")
+                    .Replace("{0}", freshTarget, StringComparison.Ordinal)
+                    .Replace("{1}", Resource("TextExpander_SnippetFolder_SettingsSaveFailed"), StringComparison.Ordinal),
+                freshError);
+
+            string replacedError = model.MoveSnippetsTo(existingTarget, Choice.ReplaceFile, out string replacedStatus);
+            Assert.IsNull(replacedStatus);
+            Assert.AreEqual(TwoSnippets, File.ReadAllText(existingTarget));
+            string backup = Directory.GetFiles(Synced, "existing.json.backup-*").Single();
+            Assert.AreEqual(
+                Resource("TextExpander_SnippetFile_MovedBackedUpButSettingsFailed")
+                    .Replace("{0}", existingTarget, StringComparison.Ordinal)
+                    .Replace("{1}", backup, StringComparison.Ordinal)
+                    .Replace("{2}", Resource("TextExpander_SnippetFolder_SettingsSaveFailed"), StringComparison.Ordinal),
+                replacedError);
+        }
+
+        [TestMethod]
+        public void SnippetFolderLabelShowsUnavailableBeforeSettingsAreRead()
+        {
+            var store = new MockSettingsStore();
+            store.WriteExistingSettings("{");
+            using var model = new TextExpanderViewModel(store, isElevated: false, Resource, _environment);
+
+            Assert.IsTrue(model.HasSnippetError);
+            Assert.AreEqual("Snippets location unavailable", model.SnippetFolderLabel);
+        }
+
+        [TestMethod]
         public void AChosenFileIsWatchedByItsOwnName()
         {
             string file = Write(Path.Combine(Synced, "work.json"), SnippetJson.Of("!a=A"));
             using TextExpanderViewModel model = CreateViewModel(file);
-            model.Dispatch = action => action();
+            model.Dispatch = action =>
+            {
+                action();
+                return true;
+            };
 
             Assert.AreEqual(Synced, _environment.WatchedFolder);
             CollectionAssert.AreEqual(WorkFile, _environment.WatchedNames.ToArray());
@@ -536,13 +608,23 @@ namespace ViewModelTests
         {
             foreach (string place in new[] { "Default", "OneDrive", "Custom" })
             {
-                foreach (string prefix in new[] { "TextExpander_SnippetFile_Summary", "TextExpander_SnippetFile_Saved", "TextExpander_SnippetFile_Using" })
+                foreach (string prefix in new[] { "TextExpander_SnippetFile_Saved", "TextExpander_SnippetFile_Using" })
                 {
                     Assert.IsTrue(English.Value.ContainsKey(prefix + place), prefix + place);
                     Assert.IsTrue(English.Value.ContainsKey(prefix + place + "_One"), prefix + place + "_One");
                 }
 
                 Assert.IsTrue(English.Value.ContainsKey("TextExpander_SnippetFile_Summary" + place + "CountUnavailable"), place);
+            }
+
+            foreach (string key in new[]
+            {
+                "TextExpander_SnippetFolder_Unavailable",
+                "TextExpander_SnippetFile_MovedButSettingsFailed",
+                "TextExpander_SnippetFile_MovedBackedUpButSettingsFailed",
+            })
+            {
+                Assert.IsTrue(English.Value.ContainsKey(key), key);
             }
 
             foreach (string key in new[] { "TextExpander_SnippetError_CantFind", "TextExpander_SnippetError_CantReachOneDrive", "TextExpander_SnippetError_CantReachCustom" })
@@ -603,6 +685,12 @@ namespace ViewModelTests
             }
 
             public bool FileExists(string path) => _files.FileExists(path);
+
+            public bool DirectoryExists(string path) => _files.DirectoryExists(path);
+
+            public long GetFileLength(string path) => _files.GetFileLength(path);
+
+            public byte[] ReadAllBytes(string path) => _files.ReadAllBytes(path);
 
             public void CreateDirectory(string path) => _files.CreateDirectory(path);
 

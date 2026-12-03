@@ -109,6 +109,33 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        public void ATextLineTriesItsBubblesAgainWhenAllowedMoreLines()
+        {
+            var fallback = new TextExpanderTrimFallback();
+            Assert.IsFalse(fallback.OnMaxLinesChanged(4), "Not trimmed yet.");
+
+            // Trimmed with no line cap (0): raising MaxLines cannot give it more room than unlimited.
+            Assert.IsTrue(fallback.OnTrimmed(isTrimmed: true, hasElements: true, width: 400, maxLines: 0));
+            Assert.IsFalse(fallback.OnMaxLinesChanged(8));
+            Assert.IsTrue(fallback.ShowsText);
+
+            // Trimmed at 3 lines: fewer or equal lines keep plain text, more lines retry bubbles.
+            fallback.Reset();
+            Assert.IsTrue(fallback.OnTrimmed(isTrimmed: true, hasElements: true, width: 400, maxLines: 3));
+            Assert.IsFalse(fallback.OnMaxLinesChanged(2));
+            Assert.IsFalse(fallback.OnMaxLinesChanged(3));
+            Assert.IsTrue(fallback.ShowsText);
+
+            Assert.IsTrue(fallback.OnMaxLinesChanged(4));
+            Assert.IsFalse(fallback.ShowsText);
+
+            // Switching from a capped line count to unlimited (0) also retries bubbles.
+            Assert.IsTrue(fallback.OnTrimmed(isTrimmed: true, hasElements: true, width: 400, maxLines: 3));
+            Assert.IsTrue(fallback.OnMaxLinesChanged(0));
+            Assert.IsFalse(fallback.ShowsText);
+        }
+
+        [TestMethod]
         public void EveryTrimmedLineKeepsElementsAwayFromTheEllipsis()
         {
             // The chip shows three lines at most, each trimmed at the row's end.

@@ -80,23 +80,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         /// <summary>Gets whether <paramref name="text"/> has a variable that picks a copy from clipboard history when it runs.</summary>
         public static bool PicksFromHistory(string text)
-        {
-            text ??= string.Empty;
-            if (!text.Contains("{{clipboard:pick", StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            foreach ((int start, int end) in TextExpanderTokenText.FindVariables(text))
-            {
-                if (ClipboardVariable.TryParse(text[start..end], out ClipboardVariable variable) && variable.PickCopy)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
+            => Variables.PicksFromHistory(text);
 
         /// <summary>
         /// Finds the clipboard variable that the selection is, or that the caret is inside, as clicking or F2 on it does, to
@@ -104,22 +88,14 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         /// </summary>
         public static bool TryFindAtSelection(string text, int selectionStart, int selectionEnd, out int tokenStart, out int tokenEnd, out ClipboardVariable variable)
         {
-            text ??= string.Empty;
-            int start = Math.Min(selectionStart, selectionEnd);
-            int end = Math.Max(selectionStart, selectionEnd);
-            foreach ((int variableStart, int variableEnd) in TextExpanderTokenText.FindVariables(text))
+            if (TextExpanderTokenText.TryFindVariableAtSelection(text, selectionStart, selectionEnd, out tokenStart, out tokenEnd)
+                && ClipboardVariable.TryParse(text[tokenStart..tokenEnd], out variable))
             {
-                bool selected = start == variableStart && end == variableEnd;
-                bool caretInside = start == end && variableStart < start && start < variableEnd;
-                if ((selected || caretInside) && ClipboardVariable.TryParse(text[variableStart..variableEnd], out variable))
-                {
-                    tokenStart = variableStart;
-                    tokenEnd = variableEnd;
-                    return true;
-                }
+                return true;
             }
 
-            tokenStart = tokenEnd = 0;
+            tokenStart = 0;
+            tokenEnd = 0;
             variable = default;
             return false;
         }

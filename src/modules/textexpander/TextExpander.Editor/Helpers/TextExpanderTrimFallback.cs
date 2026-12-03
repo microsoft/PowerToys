@@ -16,6 +16,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         internal const double RetryWidthStep = 32;
 
         private double _trimmedWidth;
+        private int _trimmedMaxLines;
 
         /// <summary>Gets a value indicating whether the line shows as text.</summary>
         public bool ShowsText { get; private set; }
@@ -24,13 +25,15 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         public void Reset()
         {
             ShowsText = false;
+            _trimmedWidth = 0;
+            _trimmedMaxLines = 0;
         }
 
         /// <summary>
         /// Gets a value indicating whether the line has to be drawn again as text: it's trimmed
         /// and has something that isn't text.
         /// </summary>
-        public bool OnTrimmed(bool isTrimmed, bool hasElements, double width)
+        public bool OnTrimmed(bool isTrimmed, bool hasElements, double width, int maxLines = 0)
         {
             if (ShowsText || !isTrimmed || !hasElements)
             {
@@ -39,6 +42,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
             ShowsText = true;
             _trimmedWidth = width;
+            _trimmedMaxLines = maxLines;
             return true;
         }
 
@@ -50,6 +54,21 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         public bool OnWidthChanged(double width)
         {
             if (!ShowsText || width < _trimmedWidth + RetryWidthStep)
+            {
+                return false;
+            }
+
+            ShowsText = false;
+            return true;
+        }
+
+        /// <summary>
+        /// Gets a value indicating whether the line has to be drawn again with its bubbles, now that
+        /// it is allowed more lines (or unlimited lines when <paramref name="maxLines"/> is 0) than when it was trimmed.
+        /// </summary>
+        public bool OnMaxLinesChanged(int maxLines)
+        {
+            if (!ShowsText || _trimmedMaxLines == 0 || (maxLines != 0 && maxLines <= _trimmedMaxLines))
             {
                 return false;
             }

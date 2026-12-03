@@ -16,6 +16,12 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         bool FileExists(string path);
 
+        bool DirectoryExists(string path);
+
+        long GetFileLength(string path);
+
+        byte[] ReadAllBytes(string path);
+
         void CreateDirectory(string path);
 
         void WriteNewFile(string path, byte[] bytes);

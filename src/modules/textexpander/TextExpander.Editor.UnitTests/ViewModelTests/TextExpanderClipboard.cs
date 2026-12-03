@@ -127,7 +127,7 @@ namespace ViewModelTests
             Assert.AreEqual("TextExpander_ClipboardFlyout_NoMatch", (string)RepositoryFiles.WithName(flyout, "ClipboardNoMatch").Attribute(XName.Get("Uid", "http://schemas.microsoft.com/winfx/2006/xaml")));
             StringAssert.StartsWith(Resource("TextExpander_ClipboardFlyout_NoMatch.Text"), "If there's more than one, it asks which one when the snippet runs.");
 
-            string code = RepositoryFiles.Text(RepositoryFiles.EditorPage + ".cs");
+            string code = RepositoryFiles.EditorPageSources();
             StringAssert.Contains(code, "_replacementEditor.ClipboardEditRequested += ReplacementEditor_ClipboardEditRequested;");
             StringAssert.Contains(code, "\"TextExpander_Variable_ClipboardNow\"");
             StringAssert.Contains(code, "Style = (Style)Resources[\"MenuHeadingItemStyle\"]");
@@ -176,7 +176,7 @@ namespace ViewModelTests
         [TestMethod]
         public void TheMenuShowsEachKindsHintAndThePanelShowsWhatCounts()
         {
-            string code = RepositoryFiles.Text(RepositoryFiles.EditorPage + ".cs");
+            string code = RepositoryFiles.EditorPageSources();
             StringAssert.Contains(code, "string hint = TextExpanderClipboardText.Hint(kind, CultureInfo.CurrentCulture, resource);");
             StringAssert.Contains(code, "AutomationProperties.SetHelpText(item, hint);", "Screen readers hear the hint too.");
             StringAssert.Contains(code, "ToolTipService.SetToolTip(item, hint);");
@@ -227,7 +227,7 @@ namespace ViewModelTests
         [TestMethod]
         public void PickingACopyIsOfferedInTheMenuAndThePanelWithANoteWhenHistoryIsOff()
         {
-            string code = RepositoryFiles.Text(RepositoryFiles.EditorPage + ".cs");
+            string code = RepositoryFiles.EditorPageSources();
             StringAssert.Contains(code, "\"TextExpander_Variable_ClipboardHistory\"");
             StringAssert.Contains(code, "Tag = new ClipboardVariable(PickCopy: true).ToToken()", "Pick a copy when it runs inserts {{clipboard:pick}}.");
             StringAssert.Contains(code, "Content = resource(\"TextExpander_ClipboardFlyout_CopyPick\"), Tag = true", "The panel always offers a copy from history.");

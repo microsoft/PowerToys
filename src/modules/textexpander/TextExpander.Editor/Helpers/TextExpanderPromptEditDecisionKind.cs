@@ -7,7 +7,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
     internal enum TextExpanderPromptEditDecisionKind
     {
         Commit,
-        Cancel,
         KeepOpen,
     }
 }

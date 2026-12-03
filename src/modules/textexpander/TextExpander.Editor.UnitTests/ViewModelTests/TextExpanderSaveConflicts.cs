@@ -40,7 +40,11 @@ namespace ViewModelTests
             File.WriteAllBytes(current, loaded);
             using TextExpanderViewModel model = CreateViewModel(environment);
             var queued = new List<Action>();
-            model.Dispatch = queued.Add;
+            model.Dispatch = action =>
+            {
+                queued.Add(action);
+                return true;
+            };
 
             byte[] external = Encoding.UTF8.GetBytes("// Changed elsewhere\n" + SnippetJson.Of("!external=External") + "\n");
             environment.BeforeReplace = (target, _) => WriteExternal(target, external, externalReplace);
@@ -59,7 +63,7 @@ namespace ViewModelTests
             Assert.IsTrue(model.HasSnippetMessage);
             Assert.IsFalse(model.HasSnippetError, "Recovery advice must not make a readable database unavailable.");
             Assert.IsTrue(model.CanAddSnippets);
-            Assert.AreEqual(string.Format(CultureInfo.CurrentCulture, English.Value["TextExpander_SnippetTotal"], 2), model.SnippetCountText);
+            Assert.AreEqual(2, model.Snippets.Count);
 
             int revision = model.SnippetRevision;
             queued.Single()();
@@ -104,7 +108,11 @@ namespace ViewModelTests
             string current = Path.Combine(folder.Path, Current);
             File.WriteAllBytes(current, Canonical("!loaded=Loaded"));
             using TextExpanderViewModel model = CreateViewModel(environment);
-            model.Dispatch = action => action();
+            model.Dispatch = action =>
+            {
+                action();
+                return true;
+            };
             byte[] external = Canonical("!external=External");
             environment.BeforeReplace = (target, _) => WriteExternal(target, external, replace: true);
 
@@ -125,12 +133,10 @@ namespace ViewModelTests
             if (invalidExternalFile)
             {
                 StringAssert.Contains(model.SnippetError, string.Format(CultureInfo.CurrentCulture, English.Value["TextExpander_SnippetError_NotJson"], 1));
-                Assert.AreEqual(English.Value["TextExpander_SnippetCountUnavailable"], model.SnippetCountText);
             }
             else
             {
                 Assert.AreEqual("!later", model.Snippets.Single().Trigger);
-                Assert.AreEqual(string.Format(CultureInfo.CurrentCulture, English.Value["TextExpander_SnippetTotal_One"], 1), model.SnippetCountText);
             }
 
             model.LoadSnippets();
@@ -268,7 +274,11 @@ namespace ViewModelTests
             string current = Path.Combine(folder.Path, Current);
             File.WriteAllBytes(current, Canonical("!loaded=Loaded"));
             using TextExpanderViewModel model = CreateViewModel(environment);
-            model.Dispatch = action => action();
+            model.Dispatch = action =>
+            {
+                action();
+                return true;
+            };
 
             Assert.IsNull(model.SaveSnippet(null, "!one", "One"));
             Assert.IsNull(model.SaveSnippet(null, "!two", "Two"));
@@ -282,6 +292,34 @@ namespace ViewModelTests
             Assert.IsNull(model.SaveSnippet(null, "!three", "Three"));
             CollectionAssert.AreEqual(Canonical("!loaded=Loaded", "!one=One", "!two=Two", "!three=Three"), File.ReadAllBytes(current));
             CollectionAssert.AreEquivalent(new[] { current }, Directory.GetFiles(folder.Path), "Normal canonical saves must not accumulate backups or recovery files.");
+        }
+
+        [TestMethod]
+        public void CompensatingMoveAfterReplaceFailureStillChecksBackupForConflicts()
+        {
+            using var folder = new TempFolder();
+            var environment = new SaveEnvironment(folder.Path);
+            string current = Path.Combine(folder.Path, Current);
+            File.WriteAllBytes(current, Canonical("!loaded=Loaded"));
+            using TextExpanderViewModel model = CreateViewModel(environment);
+            byte[] external = Canonical("!external=External");
+            environment.FailReplace = (target, backup) =>
+            {
+                // Simulate ReplaceFile moving a concurrently modified destination into backup, then failing before
+                // moving the temp file into place (leaving target absent).
+                File.WriteAllBytes(backup, external);
+                File.Delete(target);
+            };
+
+            string error = model.SaveSnippet(null, "!local", "Local", out int savedId);
+
+            Assert.AreEqual(-1, savedId);
+            StringAssert.Contains(error, "changed somewhere else while it was being saved");
+            byte[] edited = Canonical("!loaded=Loaded", "!local=Local");
+            CollectionAssert.AreEqual(edited, File.ReadAllBytes(current));
+            AssertRecoveryCopies(folder.Path, external, edited, error);
+            Assert.AreEqual("Review your saved snippets", model.SnippetErrorTitle);
+            Assert.AreEqual(error, model.SnippetError);
         }
 
         private static TextExpanderViewModel CreateViewModel(SaveEnvironment environment)
@@ -331,6 +369,8 @@ namespace ViewModelTests
 
             public Action<string, string> AfterReplace { get; set; }
 
+            public Action<string, string> FailReplace { get; set; }
+
             public Action<string, string> BeforeMove { get; set; }
 
             public Action<string> AfterWrite { get; set; }
@@ -344,6 +384,12 @@ namespace ViewModelTests
             public string ExpandEnvironmentVariables(string value) => value;
 
             public bool FileExists(string path) => _files.FileExists(Guard(path));
+
+            public bool DirectoryExists(string path) => _files.DirectoryExists(Guard(path));
+
+            public long GetFileLength(string path) => _files.GetFileLength(Guard(path));
+
+            public byte[] ReadAllBytes(string path) => _files.ReadAllBytes(Guard(path));
 
             public void CreateDirectory(string path) => _files.CreateDirectory(Guard(path));
 
@@ -378,6 +424,12 @@ namespace ViewModelTests
                 }
 
                 ReplaceCount++;
+                if (FailReplace != null)
+                {
+                    FailReplace(destination, backup);
+                    throw new IOException("Unable to move the replacement file to the file to be replaced.", unchecked((int)0x80070498));
+                }
+
                 BeforeReplace?.Invoke(destination, backup);
                 _files.ReplaceFile(source, destination, backup);
                 AfterReplace?.Invoke(destination, backup);

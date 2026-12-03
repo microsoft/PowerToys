@@ -14,6 +14,10 @@ namespace Microsoft.PowerToys.TextExpander.Editor.UnitTests;
 internal static class RepositoryFiles
 {
     public const string EditorPage = @"src\modules\textexpander\TextExpander.Editor\TextExpanderEditorXAML\Views\TextExpanderPage.xaml";
+    public const string EditorPageCode = @"src\modules\textexpander\TextExpander.Editor\TextExpanderEditorXAML\Views\TextExpanderPage.xaml.cs";
+    public const string EditorPageDialog = @"src\modules\textexpander\TextExpander.Editor\TextExpanderEditorXAML\Views\TextExpanderPage.Dialog.cs";
+    public const string EditorPageFlyouts = @"src\modules\textexpander\TextExpander.Editor\TextExpanderEditorXAML\Views\TextExpanderPage.Flyouts.cs";
+    public const string EditorPageStorage = @"src\modules\textexpander\TextExpander.Editor\TextExpanderEditorXAML\Views\TextExpanderPage.Storage.cs";
     public const string EditorProject = @"src\modules\textexpander\TextExpander.Editor\TextExpander.Editor.csproj";
     public const string EditorResources = @"src\modules\textexpander\TextExpander.Editor\Strings\en-us\Resources.resw";
     public const string SettingsPage = @"src\settings-ui\Settings.UI\SettingsXAML\Views\TextExpanderPage.xaml";
@@ -26,6 +30,15 @@ internal static class RepositoryFiles
     public static XDocument Xml(string relativePath) => XDocument.Load(Find(relativePath));
 
     public static string Text(string relativePath) => File.ReadAllText(Find(relativePath));
+
+    /// <summary>Gets all partial code-behind files of the editor page concatenated together.</summary>
+    public static string EditorPageSources()
+        => string.Join(
+            Environment.NewLine,
+            Text(EditorPageCode),
+            Text(EditorPageDialog),
+            Text(EditorPageFlyouts),
+            Text(EditorPageStorage));
 
     public static string FullPath(string relativePath) => Find(relativePath);
 

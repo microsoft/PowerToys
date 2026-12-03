@@ -5,7 +5,6 @@
 using System.IO;
 using System.IO.Abstractions.TestingHelpers;
 using Microsoft.PowerToys.Settings.UI.Library;
-using Microsoft.PowerToys.TextExpander.Storage;
 
 namespace Microsoft.PowerToys.TextExpander.Editor.UnitTests;
 

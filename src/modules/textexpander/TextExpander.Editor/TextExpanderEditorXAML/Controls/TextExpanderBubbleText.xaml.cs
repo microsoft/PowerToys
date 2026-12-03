@@ -30,6 +30,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
 
         private readonly TextExpanderTrimFallback _trimFallback = new();
 
+        private bool _onAccent;
+
         private bool _textOnlyWhenTrimmed;
 
         private bool _hasElements;
@@ -55,7 +57,18 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
         }
 
         /// <summary>Gets or sets a value indicating whether the bubbles sit on the list's accent chip, in its colors.</summary>
-        public bool OnAccent { get; set; }
+        public bool OnAccent
+        {
+            get => _onAccent;
+            set
+            {
+                if (_onAccent != value)
+                {
+                    _onAccent = value;
+                    Render();
+                }
+            }
+        }
 
         /// <summary>
         /// Gets or sets a value indicating whether the text shows bubbles until WinUI trims it, and then shows as text
@@ -76,7 +89,19 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
         public int MaxLines
         {
             get => Block.MaxLines;
-            set => Block.MaxLines = value;
+            set
+            {
+                if (Block.MaxLines == value)
+                {
+                    return;
+                }
+
+                Block.MaxLines = value;
+                if (_textOnlyWhenTrimmed && _trimFallback.OnMaxLinesChanged(value))
+                {
+                    Render();
+                }
+            }
         }
 
         public TextTrimming TextTrimming
@@ -121,7 +146,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
 
         private void CheckTrimmed()
         {
-            if (_textOnlyWhenTrimmed && _trimFallback.OnTrimmed(Block.IsTextTrimmed, _hasElements, ActualWidth))
+            if (_textOnlyWhenTrimmed && _trimFallback.OnTrimmed(Block.IsTextTrimmed, _hasElements, ActualWidth, Block.MaxLines))
             {
                 Render();
             }

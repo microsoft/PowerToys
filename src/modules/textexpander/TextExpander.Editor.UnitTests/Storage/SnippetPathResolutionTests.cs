@@ -100,7 +100,7 @@ public sealed class SnippetPathResolutionTests
     public void TheDefaultLocationIsTheSnippetsFileInTheFolder()
     {
         string folder = Path.Combine(_root, "default");
-        Assert.AreEqual(new SnippetPathResolution(Path.Combine(folder, "PowerToysTextExpanderSnippets.json"), IsDefault: true), SnippetPathResolution.Default(folder));
+        Assert.AreEqual(new SnippetPathResolution(Path.Combine(folder, "snippets.json"), IsDefault: true), SnippetPathResolution.Default(folder));
         Assert.IsFalse(Directory.Exists(folder), "The caller creates it.");
     }
 
@@ -171,7 +171,7 @@ public sealed class SnippetPathResolutionTests
     private static TextExpanderViewModel CreateEditor(string snippetsPath, string defaultFolder, Func<string, string> expandEnvironmentVariables = null)
     {
         var settings = new TextExpanderSettings();
-        settings.Properties.SnippetsPath.Value = snippetsPath;
+        settings.Properties.SnippetsPath = snippetsPath;
         var utils = new Mock<TextExpanderSettingsUtils>(new FileSystem(), null);
         utils.Setup(u => u.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName, SettingsUtils.DefaultFileName)).Returns(settings);
 
@@ -180,6 +180,9 @@ public sealed class SnippetPathResolutionTests
         environment.SetupGet(e => e.DefaultSnippetsFolder).Returns(defaultFolder);
         environment.Setup(e => e.ExpandEnvironmentVariables(It.IsAny<string>())).Returns<string>(expandEnvironmentVariables ?? adapters.ExpandEnvironmentVariables);
         environment.Setup(e => e.FileExists(It.IsAny<string>())).Returns<string>(adapters.FileExists);
+        environment.Setup(e => e.DirectoryExists(It.IsAny<string>())).Returns<string>(adapters.DirectoryExists);
+        environment.Setup(e => e.GetFileLength(It.IsAny<string>())).Returns<string>(adapters.GetFileLength);
+        environment.Setup(e => e.ReadAllBytes(It.IsAny<string>())).Returns<string>(adapters.ReadAllBytes);
         environment.Setup(e => e.CreateDirectory(It.IsAny<string>())).Callback<string>(adapters.CreateDirectory);
         return new TextExpanderViewModel(utils.Object, isElevated: false, key => key, environment.Object);
     }

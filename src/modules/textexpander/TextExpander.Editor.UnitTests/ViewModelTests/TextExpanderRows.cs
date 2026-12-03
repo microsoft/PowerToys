@@ -275,13 +275,11 @@ namespace ViewModelTests
             Assert.AreEqual(meeting.AutomationName, meeting.ToString());
             StringAssert.StartsWith(meeting.AutomationName, ";mtg: Project:");
             Assert.IsTrue(model.CanAddSnippets);
-            Assert.IsTrue(model.ShowsSnippetCount);
 
-            // An empty library shows its empty state instead of the heading and count (E35).
+            // An empty library shows its empty state.
             File.WriteAllText(Path.Combine(folder.Path, "snippets.json"), SnippetJson.Of());
             model.LoadSnippets();
             Assert.IsTrue(model.HasNoSnippets);
-            Assert.IsFalse(model.ShowsSnippetCount);
             Assert.IsTrue(model.CanAddSnippets);
 
             // A file that can't be read can't be added to.
@@ -292,8 +290,44 @@ namespace ViewModelTests
 
             Assert.IsTrue(model.HasSnippetError);
             Assert.IsFalse(model.CanAddSnippets);
-            Assert.IsTrue(model.ShowsSnippetCount, "The heading stays, with the count unavailable.");
             Assert.IsFalse(new TextExpanderViewModel(EditorSettings.Store(EditorSettings.For(Path.Combine(folder.Path, "snippets.json"))).Object, true, Resource).CanAddSnippets, "Nor can one opened as administrator.");
+        }
+
+        [TestMethod]
+        public void SpokenTruncationNeverSplitsASurrogatePair()
+        {
+            const string GrinningFace = "\U0001F600";
+
+            // Surrogate pair starts at index 168 (straddling SpokenLimit - 1 = 169): must drop the whole pair before ellipsis.
+            TextExpanderRowDescription straddling = Describe(";emoji", new string('a', 168) + GrinningFace + "tail");
+            Assert.AreEqual(";emoji: " + new string('a', 168) + "…", straddling.AutomationName);
+            AssertNoLoneSurrogates(straddling.AutomationName);
+
+            // Repeated emojis: 84 complete pairs (168 UTF-16 code units) plus ellipsis.
+            TextExpanderRowDescription allEmoji = Describe(";emojis", string.Concat(Enumerable.Repeat(GrinningFace, 100)));
+            Assert.AreEqual(";emojis: " + string.Concat(Enumerable.Repeat(GrinningFace, 84)) + "…", allEmoji.AutomationName);
+            AssertNoLoneSurrogates(allEmoji.AutomationName);
+
+            // Complete pair ends at index 168 (167..168): stays intact before ellipsis.
+            TextExpanderRowDescription fitting = Describe(";fit", new string('a', 167) + GrinningFace + "tail");
+            Assert.AreEqual(";fit: " + new string('a', 167) + GrinningFace + "…", fitting.AutomationName);
+            AssertNoLoneSurrogates(fitting.AutomationName);
+        }
+
+        private static void AssertNoLoneSurrogates(string text)
+        {
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (char.IsHighSurrogate(text[i]))
+                {
+                    Assert.IsTrue(i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]), $"Unpaired high surrogate at index {i}.");
+                    i++;
+                }
+                else
+                {
+                    Assert.IsFalse(char.IsLowSurrogate(text[i]), $"Unpaired low surrogate at index {i}.");
+                }
+            }
         }
 
         private static TextExpanderPreviewSegment Text(string value) => new(Kind.Text, value);

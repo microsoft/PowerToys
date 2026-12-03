@@ -23,13 +23,13 @@ public sealed class SettingsOwnershipTests
         var store = new MockSettingsStore();
         store.SaveSettings(EditorSettings.For(@"C:\Snippets").ToJsonString(), TextExpanderSettings.ModuleName);
         TextExpanderSettings updated = store.UpdateOptions(properties => properties.CaseSensitive = false);
-        Assert.AreEqual(@"C:\Snippets", updated.Properties.SnippetsPath.Value);
+        Assert.AreEqual(@"C:\Snippets", updated.Properties.SnippetsPath);
         Assert.IsFalse(updated.Properties.CaseSensitive);
         Assert.IsFalse(store.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName).Properties.CaseSensitive);
     }
 
     [TestMethod]
-    public void ReadingAndUpdatingCompatibleSettingsPreservesOtherOptions()
+    public void ReadingAndUpdatingFlatSettingsPreservesOtherOptions()
     {
         const string json = """
             {
@@ -37,11 +37,11 @@ public sealed class SettingsOwnershipTests
                 "properties": {
                     "snippets_path": "C:\\Snippets",
                     "injection_backend": "type",
-                    "clipboard_threshold_chars": {"value": "18"},
-                    "case_sensitive": {"value": false},
-                    "require_word_boundary": {"value": true},
-                    "treat_remaps_as_typing": {"value": false},
-                    "word_boundary_keeps_space": {"value": false},
+                    "clipboard_threshold_chars": 18,
+                    "case_sensitive": false,
+                    "require_word_boundary": true,
+                    "treat_remaps_as_typing": false,
+                    "word_boundary_keeps_space": false,
                     "custom_option": [1, 2]
                 }
             }
@@ -54,17 +54,18 @@ public sealed class SettingsOwnershipTests
         Assert.AreEqual(json, store.FileSystem.File.ReadAllText(path));
 
         TextExpanderSettings updated = store.UpdateOptions(properties => properties.RequireWordBoundary = false);
-        Assert.AreEqual(@"C:\Snippets", updated.Properties.SnippetsPath.Value);
-        Assert.AreEqual("type", updated.Properties.InjectionBackend.Value);
-        Assert.AreEqual(18, updated.Properties.ClipboardThresholdChars.Value);
+        Assert.AreEqual(@"C:\Snippets", updated.Properties.SnippetsPath);
+        Assert.AreEqual("type", updated.Properties.InjectionBackend);
+        Assert.AreEqual(18, updated.Properties.ClipboardThresholdChars);
         Assert.IsFalse(updated.Properties.CaseSensitive);
         Assert.IsFalse(updated.Properties.TreatRemapsAsTyping);
         Assert.IsFalse(updated.Properties.WordBoundaryKeepsSpace);
 
         using JsonDocument document = JsonDocument.Parse(store.FileSystem.File.ReadAllText(path));
         JsonElement properties = document.RootElement.GetProperty("properties");
-        Assert.AreEqual(@"C:\Snippets", properties.GetProperty("snippets_path").GetProperty("value").GetString());
-        Assert.AreEqual(18, properties.GetProperty("clipboard_threshold_chars").GetProperty("value").GetInt32());
+        Assert.AreEqual(@"C:\Snippets", properties.GetProperty("snippets_path").GetString());
+        Assert.AreEqual("type", properties.GetProperty("injection_backend").GetString());
+        Assert.AreEqual(18, properties.GetProperty("clipboard_threshold_chars").GetInt32());
         Assert.IsFalse(properties.GetProperty("require_word_boundary").GetBoolean());
         Assert.AreEqual(2, properties.GetProperty("custom_option").GetArrayLength());
         Assert.AreEqual(2, document.RootElement.GetProperty("custom_metadata").GetProperty("revision").GetInt32());
@@ -74,9 +75,13 @@ public sealed class SettingsOwnershipTests
     [DataRow("null")]
     [DataRow("""{"properties":null}""")]
     [DataRow("""{"properties":{"snippets_path":null}}""")]
-    [DataRow("""{"properties":{"injection_backend":{"value":null}}}""")]
-    [DataRow("""{"properties":{"clipboard_threshold_chars":{}}}""")]
-    [DataRow("""{"properties":{"case_sensitive":{"value":"false"}}}""")]
+    [DataRow("""{"properties":{"injection_backend":null}}""")]
+    [DataRow("""{"properties":{"snippets_path":{"value":"C:\\Snippets"}}}""")]
+    [DataRow("""{"properties":{"injection_backend":{"value":"type"}}}""")]
+    [DataRow("""{"properties":{"clipboard_threshold_chars":{"value":18}}}""")]
+    [DataRow("""{"properties":{"clipboard_threshold_chars":"18"}}""")]
+    [DataRow("""{"properties":{"case_sensitive":{"value":false}}}""")]
+    [DataRow("""{"properties":{"require_word_boundary":{"value":true}}}""")]
     [DataRow("""{"properties":{"snippets_path":"\ud800"}}""")]
     public void UpdatingOptionsRejectsInvalidSettingsWithoutOverwritingThem(string json)
     {
@@ -97,7 +102,7 @@ public sealed class SettingsOwnershipTests
         store.SaveSettings(latestSettings.ToJsonString(), TextExpanderSettings.ModuleName);
         TextExpanderSettings updated = store.UpdateSnippetsPath(@"C:\NewSnippetFolder");
         TextExpanderSettings actual = store.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName);
-        Assert.AreEqual(@"C:\NewSnippetFolder", actual.Properties.SnippetsPath.Value);
+        Assert.AreEqual(@"C:\NewSnippetFolder", actual.Properties.SnippetsPath);
         Assert.IsFalse(actual.Properties.CaseSensitive);
         Assert.AreEqual(updated.ToJsonString(), actual.ToJsonString());
     }
@@ -109,7 +114,7 @@ public sealed class SettingsOwnershipTests
         store.SaveSettings(EditorSettings.For(@"C:\Snippets").ToJsonString(), TextExpanderSettings.ModuleName);
         TextExpanderSettings saved = EditorSettings.For(@"C:\NewSnippetFolder");
         saved.Properties.CaseSensitive = false;
-        saved.Properties.InjectionBackend.Value = "type";
+        saved.Properties.InjectionBackend = "type";
 
         store.SaveSettingsOrThrow(saved.ToJsonString(), TextExpanderSettings.ModuleName);
 
@@ -131,7 +136,7 @@ public sealed class SettingsOwnershipTests
 
         Assert.IsTrue(writer.Wait(TimeSpan.FromSeconds(5)));
         TextExpanderSettings actual = store.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName);
-        Assert.AreEqual(@"C:\Later", actual.Properties.SnippetsPath.Value);
+        Assert.AreEqual(@"C:\Later", actual.Properties.SnippetsPath);
         Assert.IsTrue(actual.Properties.CaseSensitive);
     }
 
@@ -182,7 +187,7 @@ public sealed class SettingsOwnershipTests
         });
 
         TextExpanderSettings actual = reader.GetAwaiter().GetResult();
-        Assert.AreEqual(@"C:\Snippets", actual.Properties.SnippetsPath.Value);
+        Assert.AreEqual(@"C:\Snippets", actual.Properties.SnippetsPath);
         Assert.IsFalse(actual.Properties.CaseSensitive);
     }
 
@@ -210,6 +215,6 @@ public sealed class SettingsOwnershipTests
         Assert.IsFalse(actual.Properties.WordBoundaryKeepsSpace);
         Assert.IsFalse(actual.Properties.CaseSensitive);
         Assert.IsFalse(editor.CaseSensitive);
-        Assert.AreEqual(snippetsFile, actual.Properties.SnippetsPath.Value);
+        Assert.AreEqual(snippetsFile, actual.Properties.SnippetsPath);
     }
 }

@@ -178,14 +178,15 @@ namespace ViewModelTests
             Assert.IsNull(model.SaveSnippet(null, "!b", "two"));
 
             // ERROR_UNABLE_TO_MOVE_REPLACEMENT (1176) with no backup: the file is gone and the saved snippets keep their
-            // temporary name, so they're moved into place.
+            // temporary name, so the compensating move puts them into place and the save succeeds without a false error.
             _environment.FailReplace = target => File.Delete(target);
-            Assert.IsNotNull(model.SaveSnippet(null, "!c", "three"));
+            Assert.IsNull(model.SaveSnippet(null, "!c", "three"));
+            Assert.IsFalse(model.HasSnippetError);
+            Assert.AreEqual(3, model.Snippets.Count);
             Assert.AreEqual("!a=one | !b=two | !c=three", SnippetJson.Listed(current));
             Assert.AreEqual(0, Directory.GetFiles(_local, "*.tmp-*").Length);
 
-            // When that move fails too, they stay where they are.
-            model.LoadSnippets();
+            // When that compensating move fails too, the error is reported and the temporary file is preserved.
             _environment.FailReplace = target =>
             {
                 File.Delete(target);
@@ -201,7 +202,11 @@ namespace ViewModelTests
             Write(_local, Current, SnippetJson.Of("!a=one"));
             TextExpanderViewModel model = CreateViewModel();
             var queued = new List<Action>();
-            model.Dispatch = queued.Add;
+            model.Dispatch = action =>
+            {
+                queued.Add(action);
+                return true;
+            };
 
             _environment.NotifyFilesChanged();
             _environment.NotifyFilesChanged();
@@ -210,6 +215,32 @@ namespace ViewModelTests
             queued[0]();
             _environment.NotifyFilesChanged();
             Assert.AreEqual(2, queued.Count, "A change after the check starts is checked again.");
+        }
+
+        [TestMethod]
+        public void FailedDispatchDoesNotWedgeSubsequentFileChecks()
+        {
+            Write(_local, Current, SnippetJson.Of("!a=one"));
+            using TextExpanderViewModel model = CreateViewModel();
+            bool accept = false;
+            var queued = new List<Action>();
+            model.Dispatch = action =>
+            {
+                if (!accept)
+                {
+                    return false;
+                }
+
+                queued.Add(action);
+                return true;
+            };
+
+            _environment.NotifyFilesChanged();
+            Assert.AreEqual(0, queued.Count);
+
+            accept = true;
+            _environment.NotifyFilesChanged();
+            Assert.AreEqual(1, queued.Count, "A failed enqueue must clear the pending gate so later changes still queue.");
         }
 
         [TestMethod]
@@ -376,7 +407,11 @@ namespace ViewModelTests
                     revisionNotifications++;
                 }
             };
-            model.Dispatch = action => action();
+            model.Dispatch = action =>
+            {
+                action();
+                return true;
+            };
 
             int firstRevision = model.SnippetRevision;
             File.WriteAllText(current, SnippetJson.Of("!changed=Changed"));
@@ -397,7 +432,11 @@ namespace ViewModelTests
             const string Duplicate = "TextExpander_DuplicateTrigger";
             string path = Write(_local, Current, SnippetJson.Of(initiallyDuplicate ? "!draft=Existing" : "!other=Other"));
             using TextExpanderViewModel model = CreateViewModel();
-            model.Dispatch = action => action();
+            model.Dispatch = action =>
+            {
+                action();
+                return true;
+            };
             Assert.AreEqual(initiallyDuplicate ? Duplicate : null, model.ValidateSnippet(null, Trigger));
             var validationResults = new List<string>();
             model.PropertyChanged += (_, e) =>
@@ -427,7 +466,11 @@ namespace ViewModelTests
                     revisionNotifications++;
                 }
             };
-            model.Dispatch = action => action();
+            model.Dispatch = action =>
+            {
+                action();
+                return true;
+            };
             int revision = model.SnippetRevision;
 
             // An editor that saves by writing a copy, deleting the file and renaming the copy into place. The watcher
@@ -457,7 +500,11 @@ namespace ViewModelTests
         {
             string current = Write(_local, Current, SnippetJson.Of("!mine=Mine"));
             TextExpanderViewModel model = CreateViewModel();
-            model.Dispatch = action => action();
+            model.Dispatch = action =>
+            {
+                action();
+                return true;
+            };
 
             File.Delete(current);
             _environment.NotifyFilesChanged();
@@ -481,7 +528,11 @@ namespace ViewModelTests
         {
             string current = Write(_local, Current, SnippetJson.Of("!one=1"));
             TextExpanderViewModel model = CreateViewModel();
-            model.Dispatch = action => action();
+            model.Dispatch = action =>
+            {
+                action();
+                return true;
+            };
 
             Assert.IsNull(model.SaveSnippet(null, "!two", "2"));
             int savedRevision = model.SnippetRevision;
@@ -507,7 +558,11 @@ namespace ViewModelTests
         {
             string current = Write(_local, Current, SnippetJson.Of("!a=A", "!b=B"));
             TextExpanderViewModel model = CreateViewModel();
-            model.Dispatch = action => action();
+            model.Dispatch = action =>
+            {
+                action();
+                return true;
+            };
 
             // What the page holds while it asks to confirm deleting !b.
             TextExpanderSnippetViewModel confirming = model.Snippets.Single(row => row.Trigger == "!b");
@@ -555,7 +610,11 @@ namespace ViewModelTests
             Mock<TextExpanderSettingsUtils> store = EditorSettings.Store(EditorSettings.For(string.Empty), () => latest);
             _environment.SettingsWatchFolder = Path.GetDirectoryName(store.Object.GetSettingsFilePath(TextExpanderSettings.ModuleName));
             using var model = new TextExpanderViewModel(store.Object, false, key => key, _environment);
-            model.Dispatch = action => action();
+            model.Dispatch = action =>
+            {
+                action();
+                return true;
+            };
             Assert.IsTrue(model.CaseSensitive);
             Assert.IsNull(model.ValidateSnippet(null, "!HELLO"));
 
@@ -571,13 +630,13 @@ namespace ViewModelTests
         }
 
         [TestMethod]
-        public void OpeningTheEditorPreservesEngineCompatibleWrappedOptions()
+        public void OpeningTheEditorReadsFlatSettingsWithoutRewritingThem()
         {
             Write(_local, Current, SnippetJson.Of("!old=Old"));
             const string SettingsJson = """
                 {
                     "properties": {
-                        "case_sensitive": { "value": false },
+                        "case_sensitive": false,
                         "require_word_boundary": false
                     }
                 }
@@ -595,6 +654,30 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        public void OpeningTheEditorRejectsWrappedSettingsWithoutOverwritingThem()
+        {
+            Write(_local, Current, SnippetJson.Of("!old=Old"));
+            const string SettingsJson = """
+                {
+                    "properties": {
+                        "case_sensitive": { "value": false },
+                        "require_word_boundary": false
+                    }
+                }
+                """;
+            var store = new MockSettingsStore();
+            store.WriteExistingSettings(SettingsJson);
+            string settingsPath = store.GetSettingsFilePath(TextExpanderSettings.ModuleName);
+
+            using var model = new TextExpanderViewModel(store, false, key => key, _environment);
+
+            Assert.IsTrue(model.HasSnippetError);
+            Assert.IsFalse(model.CanAddSnippets);
+            Assert.AreEqual("TextExpander_SnippetFolder_Unavailable", model.SnippetFolderLabel);
+            Assert.AreEqual(SettingsJson, store.FileSystem.File.ReadAllText(settingsPath));
+        }
+
+        [TestMethod]
         public void UnreadableStartupSettingsArePreservedAndRetryLoadsTheConfiguredLibrary()
         {
             Write(_local, Current, SnippetJson.Of("!default=Default"));
@@ -608,6 +691,7 @@ namespace ViewModelTests
             Assert.IsFalse(model.CanAddSnippets);
             Assert.IsEmpty(model.Snippets);
             Assert.AreEqual(string.Empty, model.SnippetsFilePath);
+            Assert.AreEqual("TextExpander_SnippetFolder_Unavailable", model.SnippetFolderLabel);
             Assert.AreEqual("{", store.FileSystem.File.ReadAllText(settingsPath));
 
             store.WriteExistingSettings(EditorSettings.For(chosen).ToJsonString());
@@ -630,7 +714,11 @@ namespace ViewModelTests
                 : settings);
             _environment.SettingsWatchFolder = Path.GetDirectoryName(store.Object.GetSettingsFilePath(TextExpanderSettings.ModuleName));
             using var model = new TextExpanderViewModel(store.Object, false, key => key, _environment);
-            model.Dispatch = action => action();
+            model.Dispatch = action =>
+            {
+                action();
+                return true;
+            };
             model.WatchSettings();
             int revision = model.SnippetRevision;
 
@@ -653,7 +741,7 @@ namespace ViewModelTests
         {
             Write(_local, Current, SnippetJson.Of("!old=Old"));
             TextExpanderSettings latest = EditorSettings.For(string.Empty);
-            latest.Properties.InjectionBackend.Value = "type";
+            latest.Properties.InjectionBackend = "type";
             using TextExpanderViewModel model = CreateViewModel(latest: () => latest);
             int revision = model.SnippetRevision;
             TextExpanderSnippetViewModel row = model.Snippets.Single();
@@ -662,6 +750,51 @@ namespace ViewModelTests
 
             Assert.AreEqual(revision, model.SnippetRevision);
             Assert.AreSame(row, model.Snippets.Single());
+        }
+
+        [TestMethod]
+        public void RefreshSettingsComparesOnlyEditorFieldsAndRaisesTargetedNotifications()
+        {
+            Write(_local, Current, SnippetJson.Of("!old=Old"));
+            string other = Write(Path.Combine(_root, "other"), "work.json", SnippetJson.Of("!other=Other"));
+            TextExpanderSettings latest = EditorSettings.For(string.Empty);
+            using TextExpanderViewModel model = CreateViewModel(latest: () => latest);
+            var notifications = new List<string>();
+            model.PropertyChanged += (_, e) => notifications.Add(e.PropertyName);
+
+            // Changing non-editor engine options produces zero property notifications.
+            latest = EditorSettings.For(string.Empty);
+            latest.Properties.InjectionBackend = "clipboard";
+            latest.Properties.ClipboardThresholdChars = 42;
+            latest.Properties.TreatRemapsAsTyping = false;
+            latest.Properties.WordBoundaryKeepsSpace = false;
+            model.RefreshSettings();
+            Assert.AreEqual(0, notifications.Count);
+
+            // Changing CaseSensitive raises targeted notifications without PropertyChanged(string.Empty).
+            latest = EditorSettings.For(string.Empty);
+            latest.Properties.CaseSensitive = false;
+            model.RefreshSettings();
+            CollectionAssert.Contains(notifications, nameof(model.CaseSensitive));
+            Assert.IsFalse(notifications.Any(string.IsNullOrEmpty), "RefreshSettings must never raise a blanket empty PropertyChanged notification.");
+
+            // Changing RequireWordBoundary raises targeted notifications without PropertyChanged(string.Empty).
+            notifications.Clear();
+            latest = EditorSettings.For(string.Empty);
+            latest.Properties.CaseSensitive = false;
+            latest.Properties.RequireWordBoundary = false;
+            model.RefreshSettings();
+            CollectionAssert.Contains(notifications, nameof(model.RequireWordBoundary));
+            Assert.IsFalse(notifications.Any(string.IsNullOrEmpty));
+
+            // Changing SnippetsPath raises SnippetsPath without PropertyChanged(string.Empty).
+            notifications.Clear();
+            latest = EditorSettings.For(other);
+            latest.Properties.CaseSensitive = false;
+            latest.Properties.RequireWordBoundary = false;
+            model.RefreshSettings();
+            CollectionAssert.Contains(notifications, nameof(model.SnippetsPath));
+            Assert.IsFalse(notifications.Any(string.IsNullOrEmpty));
         }
 
         [TestMethod]
@@ -699,7 +832,11 @@ namespace ViewModelTests
             var settings = EditorSettings.Store(EditorSettings.For(path));
             using var model = new TextExpanderViewModel(settings.Object, false, key => key, _environment);
             var queued = new ConcurrentQueue<Action>();
-            model.Dispatch = queued.Enqueue;
+            model.Dispatch = action =>
+            {
+                queued.Enqueue(action);
+                return true;
+            };
             Write(folder, Current, SnippetJson.Of("!old=Old"));
             Assert.IsTrue(SpinWait.SpinUntil(() => !queued.IsEmpty, TimeSpan.FromSeconds(5)));
             RunQueuedReads(queued);
@@ -821,7 +958,11 @@ namespace ViewModelTests
             var settings = EditorSettings.Store(EditorSettings.For(path));
             using var model = new TextExpanderViewModel(settings.Object, false, key => key, _environment);
             var queued = new ConcurrentQueue<Action>();
-            model.Dispatch = queued.Enqueue;
+            model.Dispatch = action =>
+            {
+                queued.Enqueue(action);
+                return true;
+            };
 
             Assert.IsTrue(model.HasSnippetError);
             Assert.IsTrue(model.IsSnippetsFileUnavailable);
@@ -856,7 +997,11 @@ namespace ViewModelTests
             _environment.SettingsWatchFolder = Path.GetDirectoryName(store.Object.GetSettingsFilePath(TextExpanderSettings.ModuleName));
             using var model = new TextExpanderViewModel(store.Object, false, key => key, _environment);
             var queued = new List<Action>();
-            model.Dispatch = queued.Add;
+            model.Dispatch = action =>
+            {
+                queued.Add(action);
+                return true;
+            };
             model.WatchSettings();
             Assert.AreEqual(1, reads);
 
@@ -894,6 +1039,7 @@ namespace ViewModelTests
 
         private sealed class TestStorageEnvironment : ITextExpanderStorageEnvironment
         {
+            private readonly TextExpanderStorageEnvironment _files = new();
             private readonly string _root;
             private Action _filesChanged;
             private Func<bool> _needsRetry;
@@ -912,7 +1058,13 @@ namespace ViewModelTests
 
             public string ExpandEnvironmentVariables(string value) => value;
 
-            public bool FileExists(string path) => File.Exists(Guard(path));
+            public bool FileExists(string path) => _files.FileExists(Guard(path));
+
+            public bool DirectoryExists(string path) => _files.DirectoryExists(Guard(path));
+
+            public long GetFileLength(string path) => _files.GetFileLength(Guard(path));
+
+            public byte[] ReadAllBytes(string path) => _files.ReadAllBytes(Guard(path));
 
             public void CreateDirectory(string path) => Directory.CreateDirectory(Guard(path));
 

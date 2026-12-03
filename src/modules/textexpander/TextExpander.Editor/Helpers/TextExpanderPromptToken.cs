@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 
 namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 {
@@ -40,54 +41,32 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         public static bool TryParse(string token, out string question, out bool requireAnswer)
         {
-            token ??= string.Empty;
-            string prefix;
-            if (token.StartsWith(OptionalPrefix, StringComparison.Ordinal))
+            if (!string.IsNullOrEmpty(token))
             {
-                prefix = OptionalPrefix;
-                requireAnswer = false;
-            }
-            else if (token.StartsWith(RequiredPrefix, StringComparison.Ordinal))
-            {
-                prefix = RequiredPrefix;
-                requireAnswer = true;
-            }
-            else
-            {
-                question = string.Empty;
-                requireAnswer = true;
-                return false;
-            }
-
-            if (!token.EndsWith(Closing, StringComparison.Ordinal) || token.Length < prefix.Length + Closing.Length)
-            {
-                question = string.Empty;
-                return false;
-            }
-
-            question = token.Substring(prefix.Length, token.Length - prefix.Length - Closing.Length);
-            return !question.Contains('}');
-        }
-
-        public static bool TryFindAtSelection(string text, int selectionStart, int selectionEnd, out int tokenStart, out int tokenEnd)
-        {
-            text ??= string.Empty;
-            int start = Math.Min(selectionStart, selectionEnd);
-            int end = Math.Max(selectionStart, selectionEnd);
-            foreach ((int variableStart, int variableEnd) in TextExpanderTokenText.FindVariables(text))
-            {
-                bool selected = start == variableStart && end == variableEnd;
-                bool caretInside = start == end && variableStart < start && start < variableEnd;
-                if ((selected || caretInside)
-                    && TryParse(text[variableStart..variableEnd], out _, out _))
+                IReadOnlyList<SnippetToken> tokens = SnippetTemplate.Parse(token);
+                if (tokens.Count == 1 && tokens[0].Kind == SnippetTokenKind.Prompt)
                 {
-                    tokenStart = variableStart;
-                    tokenEnd = variableEnd;
+                    question = tokens[0].Value;
+                    requireAnswer = tokens[0].Required;
                     return true;
                 }
             }
 
-            tokenStart = tokenEnd = 0;
+            question = string.Empty;
+            requireAnswer = true;
+            return false;
+        }
+
+        public static bool TryFindAtSelection(string text, int selectionStart, int selectionEnd, out int tokenStart, out int tokenEnd)
+        {
+            if (TextExpanderTokenText.TryFindVariableAtSelection(text, selectionStart, selectionEnd, out tokenStart, out tokenEnd)
+                && TryParse(text[tokenStart..tokenEnd], out _, out _))
+            {
+                return true;
+            }
+
+            tokenStart = 0;
+            tokenEnd = 0;
             return false;
         }
     }

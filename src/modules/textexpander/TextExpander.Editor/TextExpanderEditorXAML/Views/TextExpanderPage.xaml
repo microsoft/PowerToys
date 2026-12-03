@@ -622,6 +622,7 @@
                                     The same menu is the row's context menu (SnippetList_ContextRequested).
                                 -->
                                 <Button
+                                    x:Name="MoreOptionsButton"
                                     x:Uid="TextExpander_MoreOptions"
                                     Grid.Column="3"
                                     VerticalAlignment="Center"
@@ -631,7 +632,7 @@
                                     Style="{StaticResource SubtleButtonStyle}"
                                     Tag="{x:Bind}">
                                     <Button.Flyout>
-                                        <MenuFlyout Opening="RowMenu_Opening">
+                                        <MenuFlyout Closed="RowMenu_Closed" Opening="RowMenu_Opening">
                                             <MenuFlyoutItem
                                                 x:Uid="TextExpander_EditSnippet"
                                                 AutomationProperties.AutomationId="MenuItem_TextExpander_EditSnippet"

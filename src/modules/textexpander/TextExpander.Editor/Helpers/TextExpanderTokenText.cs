@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 {
@@ -25,7 +26,44 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         /// <summary>Whether the menu can insert a variable without adding a second cursor marker.</summary>
         public static bool CanInsertVariable(string text, string variable)
-            => variable != Variables.CursorMarker || !(text?.Contains(Variables.CursorMarker, StringComparison.Ordinal) ?? false);
+        {
+            if (variable != Variables.CursorMarker)
+            {
+                return true;
+            }
+
+            if (string.IsNullOrEmpty(text) || !text.Contains(Variables.CursorMarker, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            return !SnippetTemplate.Parse(text).Any(token => token.Kind == SnippetTokenKind.Cursor);
+        }
+
+        /// <summary>
+        /// Finds the variable that the selection covers exactly or that a collapsed caret falls strictly inside.
+        /// </summary>
+        public static bool TryFindVariableAtSelection(string text, int selectionStart, int selectionEnd, out int tokenStart, out int tokenEnd)
+        {
+            text ??= string.Empty;
+            int start = Math.Min(selectionStart, selectionEnd);
+            int end = Math.Max(selectionStart, selectionEnd);
+            foreach ((int variableStart, int variableEnd) in FindVariables(text))
+            {
+                bool selected = start == variableStart && end == variableEnd;
+                bool caretInside = start == end && variableStart < start && start < variableEnd;
+                if (selected || caretInside)
+                {
+                    tokenStart = variableStart;
+                    tokenEnd = variableEnd;
+                    return true;
+                }
+            }
+
+            tokenStart = 0;
+            tokenEnd = 0;
+            return false;
+        }
 
         /// <summary>Gets the variable that <paramref name="position"/> falls strictly inside, if any.</summary>
         public static (int Start, int End)? VariableAround(string text, int position)
@@ -128,14 +166,12 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         /// <summary>Converts a replacement's line breaks, in any form, to the box's paragraph marks.</summary>
         public static string ToEditor(string text)
-            => (text ?? string.Empty)
-                .Replace("\r\n", "\n", StringComparison.Ordinal)
-                .Replace('\r', '\n')
-                .Replace('\n', '\r');
+            => SnippetFile.NormaliseNewlines(text ?? string.Empty).Replace('\n', '\r');
 
         /// <summary>
         /// Finds the one stretch that differs between two texts: where it starts, how many
         /// characters of <paramref name="before"/> it removed and what it put in their place.
+        /// Keeps UTF-16 surrogate pairs whole so emojis and supplementary characters are never split.
         /// </summary>
         public static (int Start, int RemovedLength, string Inserted) Diff(string before, string after)
         {
@@ -149,10 +185,20 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 start++;
             }
 
+            if (start > 0 && char.IsHighSurrogate(before[start - 1]))
+            {
+                start--;
+            }
+
             int end = 0;
             while (end < shorter - start && before[before.Length - 1 - end] == after[after.Length - 1 - end])
             {
                 end++;
+            }
+
+            if (end > 0 && char.IsLowSurrogate(before[before.Length - end]))
+            {
+                end--;
             }
 
             return (start, before.Length - start - end, after.Substring(start, after.Length - start - end));
