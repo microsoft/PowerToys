@@ -14,7 +14,6 @@ using System.Threading.Tasks;
 using Windows.Graphics.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Common.UI;
 using ManagedCommon;
 using ImageResizer.Helpers;
 using ImageResizer.Models;

@@ -23,6 +23,8 @@ using Microsoft.PowerToys.Settings.UI.Library.ViewModels.Commands;
 using PowerDisplay.Models;
 using PowerToys.Interop;
 
+using NativeEventWaiter = Microsoft.PowerToys.Settings.UI.Helpers.NativeEventWaiter;
+
 namespace Microsoft.PowerToys.Settings.UI.ViewModels
 {
     public partial class PowerDisplayViewModel : PageViewModelBase

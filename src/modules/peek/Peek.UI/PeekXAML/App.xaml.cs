@@ -23,6 +23,7 @@ using Peek.UI.Views;
 using PowerToys.Interop;
 
 using ClassificationMode = Peek.Common.Helpers.LaunchArgumentsClassifier.ClassificationMode;
+using NativeEventWaiter = Peek.UI.Native.NativeEventWaiter;
 
 namespace Peek.UI
 {

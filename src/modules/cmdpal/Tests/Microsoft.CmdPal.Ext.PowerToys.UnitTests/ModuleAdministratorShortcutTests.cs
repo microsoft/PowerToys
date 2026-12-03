@@ -7,7 +7,7 @@ using Microsoft.CommandPalette.Extensions.Toolkit;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PowerToysExtension.Modules;
 using Windows.System;
-using static Common.UI.SettingsDeepLink;
+using static ManagedCommon.SettingsDeepLink;
 
 namespace Microsoft.CmdPal.Ext.PowerToys.UnitTests;
 

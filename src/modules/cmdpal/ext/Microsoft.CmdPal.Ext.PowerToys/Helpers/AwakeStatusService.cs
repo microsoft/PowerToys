@@ -4,7 +4,7 @@
 
 using System;
 using Awake.ModuleServices;
-using Common.UI;
+using ManagedCommon;
 
 namespace PowerToysExtension.Helpers;
 

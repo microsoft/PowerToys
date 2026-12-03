@@ -4,7 +4,7 @@
 
 using System.Globalization;
 
-using Common.UI;
+using ManagedCommon;
 using Microsoft.PowerToys.Telemetry;
 using PowerToys.Interop;
 

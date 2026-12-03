@@ -4,9 +4,8 @@
 
 using System;
 using System.Threading;
-using ManagedCommon;
 
-namespace Common.UI
+namespace ManagedCommon
 {
     public static class NativeEventWaiter
     {

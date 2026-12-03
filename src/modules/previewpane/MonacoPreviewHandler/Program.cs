@@ -4,7 +4,6 @@
 
 using System.Globalization;
 
-using Common.UI;
 using ManagedCommon;
 using PowerToys.Interop;
 

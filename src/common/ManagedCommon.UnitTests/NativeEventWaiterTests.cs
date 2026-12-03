@@ -4,7 +4,6 @@
 
 using System;
 using System.Threading;
-using Common.UI;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace ManagedCommon.UnitTests;
