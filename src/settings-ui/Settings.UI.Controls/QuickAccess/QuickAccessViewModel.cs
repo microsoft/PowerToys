@@ -113,12 +113,13 @@ namespace Microsoft.PowerToys.Settings.UI.Controls
                 return;
             }
 
+            bool visible = GetItemVisibility(moduleType);
             Items.Add(new QuickAccessItem
             {
                 Title = GetModuleItemTitle(moduleType),
                 Tag = moduleType,
-                Visible = GetItemVisibility(moduleType),
-                Description = GetModuleToolTip(moduleType),
+                Visible = visible,
+                Description = visible ? GetModuleToolTip(moduleType) : string.Empty,
                 Icon = Microsoft.PowerToys.Settings.UI.Library.Helpers
                     .ModuleHelper.GetModuleTypeFluentIconName(moduleType),
                 Command = new RelayCommand(() => _launcher.Launch(moduleType)),
@@ -152,6 +153,7 @@ namespace Microsoft.PowerToys.Settings.UI.Controls
                     bool visible = GetItemVisibility(moduleType);
 
                     item.Visible = visible;
+                    item.Description = visible ? GetModuleToolTip(moduleType) : string.Empty;
                 }
             }
         }
