@@ -40,6 +40,15 @@
     </ItemGroup>
 
     <ItemGroup>
+        <Compile Update="MouseJumpXAML\UI\PreviewPane.*.cs">
+            <DependentUpon>PreviewPane.xaml</DependentUpon>
+        </Compile>
+        <Compile Update="MouseJumpXAML\UI\PreviewWindow.*.cs">
+            <DependentUpon>PreviewWindow.xaml</DependentUpon>
+        </Compile>
+    </ItemGroup>
+
+    <ItemGroup>
         <!-- Align runtime assemblies with other apps in the shared WinUI3Apps output directory. -->
         <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
     </ItemGroup>

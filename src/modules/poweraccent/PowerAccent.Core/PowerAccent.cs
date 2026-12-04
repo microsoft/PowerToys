@@ -140,21 +140,43 @@ public partial class PowerAccent : IDisposable
     private string[] GetCharacters(LetterKey letterKey)
     {
         var characters = CharacterMappings.GetCharacters(letterKey, _settingService.SelectedLang);
-        if (_settingService.SortByUsageFrequency)
-        {
-            characters = _usageInfo.SortByUsage(characters);
-        }
-        else
+        bool sortByUsage = _settingService.SortByUsageFrequency;
+        if (!sortByUsage)
         {
             _usageInfo.Clear();
         }
 
-        if (WindowsFunctions.IsCapsLockState() || WindowsFunctions.IsShiftState())
+        return RankCharacters(
+            characters,
+            WindowsFunctions.IsCapsLockState() || WindowsFunctions.IsShiftState(),
+            sortByUsage,
+            _usageInfo.SortByUsage);
+    }
+
+    internal static string[] RankCharacters(string[] characters, bool uppercase, bool sortByUsage, Func<string, uint> frequency, Func<string, long> lastUsed)
+    {
+        return RankCharacters(
+            characters,
+            uppercase,
+            sortByUsage,
+            candidates => candidates.OrderByDescending(frequency).ThenByDescending(lastUsed).ToArray());
+    }
+
+    internal static string[] RankCharacters(string[] characters, bool uppercase, bool sortByUsage, Func<string[], string[]> sort)
+    {
+        if (uppercase)
         {
-            return ToUpper(characters);
+            characters = ToUpper(characters);
+
+            if (sortByUsage)
+            {
+                // Some lowercase letters share an uppercase form (σ and ς both become Σ).
+                // Keep the first in mapping order so the usage sort does not stack duplicates.
+                characters = characters.Distinct().ToArray();
+            }
         }
 
-        return characters;
+        return sortByUsage ? sort(characters) : characters;
     }
 
     private static string GetCharacterDescription(string character)
