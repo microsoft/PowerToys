@@ -43,6 +43,8 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         public ObservableCollection<DashboardListItem> ShortcutModules { get; } = new ObservableCollection<DashboardListItem>();
 
+        public bool IsNoShortcutsMessageVisible => !_isLoadingShortcutModules && ShortcutModules.Count == 0;
+
         public ObservableCollection<QuickAccessItem> QuickAccessItems => _quickAccessViewModel.Items;
 
         private readonly QuickAccessViewModel _quickAccessViewModel;
@@ -56,6 +58,9 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         // Flag to prevent toggle operations during sorting to avoid race conditions.
         private bool _isSorting;
         private bool _isDisposed;
+
+        // True while module settings for the Shortcuts card are read in the background at startup.
+        private bool _isLoadingShortcutModules;
 
         private AllHotkeyConflictsData _allHotkeyConflictsData = new AllHotkeyConflictsData();
 
@@ -129,7 +134,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
             BuildModuleList();
             SortModuleList();
-            RefreshShortcutModules();
+            LoadShortcutModulesInBackground();
         }
 
         private void OnSettingsChanged(GeneralSettings newSettings)
@@ -412,6 +417,42 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         }
 
         /// <summary>
+        /// Reads the settings of enabled modules on a background thread so the first Dashboard
+        /// frame doesn't wait on them, then builds the Shortcuts card on the UI thread.
+        /// </summary>
+        private void LoadShortcutModulesInBackground()
+        {
+            _isLoadingShortcutModules = true;
+            var enabledModules = _moduleItems.Where(x => x.IsEnabled).Select(x => x.Tag).ToList();
+
+            Task.Run(() =>
+            {
+                foreach (var moduleType in enabledModules)
+                {
+                    try
+                    {
+                        LoadModuleSettings(moduleType);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogError($"Failed to load {moduleType} settings for the Dashboard.", ex);
+                    }
+                }
+
+                dispatcher.TryEnqueue(() =>
+                {
+                    if (_isDisposed)
+                    {
+                        return;
+                    }
+
+                    _isLoadingShortcutModules = false;
+                    RefreshShortcutModules();
+                });
+            });
+        }
+
+        /// <summary>
         /// Rebuilds ShortcutModules by filtering AllModules to only include enabled modules
         /// and their respective shortcut items.
         /// </summary>
@@ -425,6 +466,12 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             if (!dispatcher.HasThreadAccess)
             {
                 _ = dispatcher.TryEnqueue(DispatcherQueuePriority.Normal, RefreshShortcutModules);
+                return;
+            }
+
+            // The startup background load refreshes with the latest state when it completes.
+            if (_isLoadingShortcutModules)
+            {
                 return;
             }
 
@@ -455,6 +502,8 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                     newItem.EnabledChangedCallback = x.EnabledChangedCallback;
                 }
             }
+
+            OnPropertyChanged(nameof(IsNoShortcutsMessageVisible));
         }
 
         private void EnsureModuleItemsLoaded(DashboardListItem item)
@@ -504,6 +553,39 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 ModuleType.ShortcutGuide => GetModuleItemsShortcutGuide(),
                 ModuleType.PowerOCR => GetModuleItemsPowerOCR(),
                 _ => new ObservableCollection<DashboardModuleItem>(), // never called, all values listed above
+            };
+        }
+
+        /// <summary>
+        /// Reads and caches the settings that GetModuleItems uses for a module. Safe to call off the UI thread.
+        /// Modules whose items don't depend on settings return null.
+        /// </summary>
+        private static ISettingsConfig LoadModuleSettings(ModuleType moduleType)
+        {
+            var settingsUtils = SettingsUtils.Default;
+            return moduleType switch
+            {
+                ModuleType.AdvancedPaste => SettingsRepository<AdvancedPasteSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.AlwaysOnTop => SettingsRepository<AlwaysOnTopSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.ColorPicker => SettingsRepository<ColorPickerSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.CropAndLock => SettingsRepository<CropAndLockSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.FancyZones => SettingsRepository<FancyZonesSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.FindMyMouse => SettingsRepository<FindMyMouseSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.AltWindowCycle => SettingsRepository<AltWindowCycleSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.KeyboardManager => SettingsRepository<KeyboardManagerSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.LightSwitch => SettingsRepository<LightSwitchSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.MouseHighlighter => SettingsRepository<MouseHighlighterSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.MouseJump => SettingsRepository<MouseJumpSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.MousePointerCrosshairs => SettingsRepository<MousePointerCrosshairsSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.Peek => SettingsRepository<PeekSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.PowerDisplay => SettingsRepository<PowerDisplaySettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.PowerLauncher => SettingsRepository<PowerLauncherSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.PowerAccent => SettingsRepository<PowerAccentSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.Workspaces => SettingsRepository<WorkspacesSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.MeasureTool => SettingsRepository<MeasureToolSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.ShortcutGuide => SettingsRepository<ShortcutGuideSettings>.GetInstance(settingsUtils).SettingsConfig,
+                ModuleType.PowerOCR => SettingsRepository<PowerOcrSettings>.GetInstance(settingsUtils).SettingsConfig,
+                _ => null,
             };
         }
 
@@ -744,8 +826,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         private ObservableCollection<DashboardModuleItem> GetModuleItemsPowerAccent()
         {
-            var settingsUtils = SettingsUtils.Default;
-            PowerAccentSettings moduleSettings = settingsUtils.GetSettingsOrDefault<PowerAccentSettings>(PowerAccentSettings.ModuleName);
+            PowerAccentSettings moduleSettings = SettingsRepository<PowerAccentSettings>.GetInstance(SettingsUtils.Default).SettingsConfig;
             var activationMethod = moduleSettings.Properties.ActivationKey;
             string activation = string.Empty;
             switch (activationMethod)

@@ -4,6 +4,8 @@
 
 using System;
 using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading.Tasks;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Helpers;
@@ -25,9 +27,13 @@ namespace Microsoft.PowerToys.Settings.UI.Controls
         private readonly Func<ModuleType, bool> _isModuleGpoDisabled;
         private readonly Func<ModuleType, bool> _isModuleGpoEnabled;
         private readonly ResourceLoader _resourceLoader;
-        private readonly DispatcherQueue _dispatcherQueue;
+        private readonly DispatcherQueue? _dispatcherQueue;
         private GeneralSettings _generalSettings;
         private bool _disposed;
+
+        // Module settings (shortcuts, KBM editor choice) are read in the background at startup.
+        // Until they are loaded, tooltips stay empty and the KBM item stays hidden.
+        private bool _moduleSettingsLoaded;
 
         public ObservableCollection<QuickAccessItem> Items { get; } = new();
 
@@ -52,7 +58,15 @@ namespace Microsoft.PowerToys.Settings.UI.Controls
             _kbmSettingsRepository = SettingsRepository<KeyboardManagerSettings>.GetInstance(SettingsUtils.Default);
             _kbmSettingsRepository.SettingsChanged += OnKbmSettingsChanged;
 
+            // Without a dispatcher there is no way to apply results later, so load synchronously.
+            _moduleSettingsLoaded = _dispatcherQueue == null;
+
             InitializeItems();
+
+            if (!_moduleSettingsLoaded)
+            {
+                LoadModuleSettingsInBackground();
+            }
         }
 
         public void Dispose()
@@ -119,10 +133,45 @@ namespace Microsoft.PowerToys.Settings.UI.Controls
                 Title = GetModuleItemTitle(moduleType),
                 Tag = moduleType,
                 Visible = visible,
-                Description = visible ? GetModuleToolTip(moduleType) : string.Empty,
+                Description = visible && _moduleSettingsLoaded ? GetModuleToolTip(moduleType) : string.Empty,
                 Icon = Microsoft.PowerToys.Settings.UI.Library.Helpers
                     .ModuleHelper.GetModuleTypeFluentIconName(moduleType),
                 Command = new RelayCommand(() => _launcher.Launch(moduleType)),
+            });
+        }
+
+        private void LoadModuleSettingsInBackground()
+        {
+            var moduleTypes = Items
+                .Select(item => item.Tag)
+                .OfType<ModuleType>()
+                .Where(IsModuleOn)
+                .ToList();
+
+            Task.Run(() =>
+            {
+                foreach (var moduleType in moduleTypes)
+                {
+                    try
+                    {
+                        GetModuleShortcut(moduleType);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogError($"Failed to load {moduleType} settings for Quick Access.", ex);
+                    }
+                }
+
+                _dispatcherQueue?.TryEnqueue(() =>
+                {
+                    if (_disposed)
+                    {
+                        return;
+                    }
+
+                    _moduleSettingsLoaded = true;
+                    RefreshItemsVisibility();
+                });
             });
         }
 
@@ -153,7 +202,7 @@ namespace Microsoft.PowerToys.Settings.UI.Controls
                     bool visible = GetItemVisibility(moduleType);
 
                     item.Visible = visible;
-                    item.Description = visible ? GetModuleToolTip(moduleType) : string.Empty;
+                    item.Description = visible && _moduleSettingsLoaded ? GetModuleToolTip(moduleType) : string.Empty;
                 }
             }
         }
@@ -171,16 +220,21 @@ namespace Microsoft.PowerToys.Settings.UI.Controls
 
         private bool GetItemVisibility(ModuleType moduleType)
         {
-            // Generally, if gpo is enabled or if module enabled, then quick access item is visible.
-            bool visible = _isModuleGpoEnabled(moduleType) || Microsoft.PowerToys.Settings.UI.Library.Helpers.ModuleHelper.GetIsModuleEnabled(_generalSettings, moduleType);
+            bool visible = IsModuleOn(moduleType);
 
             // For KeyboardManager Quick Access item is only shown when using the new editor
             if (moduleType == ModuleType.KeyboardManager)
             {
-                visible = visible && _kbmSettingsRepository.SettingsConfig.Properties.UseNewEditor;
+                visible = visible && _moduleSettingsLoaded && _kbmSettingsRepository.SettingsConfig.Properties.UseNewEditor;
             }
 
             return visible;
+        }
+
+        // Generally, if gpo is enabled or if module enabled, then quick access item is visible.
+        private bool IsModuleOn(ModuleType moduleType)
+        {
+            return _isModuleGpoEnabled(moduleType) || Microsoft.PowerToys.Settings.UI.Library.Helpers.ModuleHelper.GetIsModuleEnabled(_generalSettings, moduleType);
         }
 
         private string GetModuleItemTitle(ModuleType moduleType)
@@ -195,23 +249,29 @@ namespace Microsoft.PowerToys.Settings.UI.Controls
             };
         }
 
-        private string GetModuleToolTip(ModuleType moduleType)
+        // Key names depend on the calling thread's keyboard layout, so formatting stays on the UI thread.
+        private static string GetModuleToolTip(ModuleType moduleType)
+        {
+            return GetModuleShortcut(moduleType)?.ToString() ?? string.Empty;
+        }
+
+        private static HotkeySettings? GetModuleShortcut(ModuleType moduleType)
         {
             return moduleType switch
             {
-                ModuleType.ColorPicker => SettingsRepository<ColorPickerSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.ActivationShortcut.ToString(),
-                ModuleType.FancyZones => SettingsRepository<FancyZonesSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.FancyzonesEditorHotkey.Value.ToString(),
-                ModuleType.PowerDisplay => SettingsRepository<PowerDisplaySettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.ActivationShortcut.ToString(),
-                ModuleType.KeyboardManager => SettingsRepository<KeyboardManagerSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.DefaultEditorShortcut.ToString(),
-                ModuleType.LightSwitch => SettingsRepository<LightSwitchSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.ToggleThemeHotkey.Value.ToString(),
-                ModuleType.PowerLauncher => SettingsRepository<PowerLauncherSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.OpenPowerLauncher.ToString(),
-                ModuleType.PowerOCR => SettingsRepository<PowerOcrSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.ActivationShortcut.ToString(),
-                ModuleType.Workspaces => SettingsRepository<WorkspacesSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.Hotkey.Value.ToString(),
-                ModuleType.MeasureTool => SettingsRepository<MeasureToolSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.ActivationShortcut.ToString(),
-                ModuleType.ShortcutGuide => SettingsRepository<ShortcutGuideSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.OpenShortcutGuide.ToString(),
-                ModuleType.MouseWithoutBorders => SettingsRepository<MouseWithoutBordersSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.ReconnectShortcut.ToString(),
-                ModuleType.MousePointerCrosshairs => SettingsRepository<MousePointerCrosshairsSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.ActivationShortcut.ToString(),
-                _ => string.Empty,
+                ModuleType.ColorPicker => SettingsRepository<ColorPickerSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.ActivationShortcut,
+                ModuleType.FancyZones => SettingsRepository<FancyZonesSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.FancyzonesEditorHotkey.Value,
+                ModuleType.PowerDisplay => SettingsRepository<PowerDisplaySettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.ActivationShortcut,
+                ModuleType.KeyboardManager => SettingsRepository<KeyboardManagerSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.DefaultEditorShortcut,
+                ModuleType.LightSwitch => SettingsRepository<LightSwitchSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.ToggleThemeHotkey.Value,
+                ModuleType.PowerLauncher => SettingsRepository<PowerLauncherSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.OpenPowerLauncher,
+                ModuleType.PowerOCR => SettingsRepository<PowerOcrSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.ActivationShortcut,
+                ModuleType.Workspaces => SettingsRepository<WorkspacesSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.Hotkey.Value,
+                ModuleType.MeasureTool => SettingsRepository<MeasureToolSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.ActivationShortcut,
+                ModuleType.ShortcutGuide => SettingsRepository<ShortcutGuideSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.OpenShortcutGuide,
+                ModuleType.MouseWithoutBorders => SettingsRepository<MouseWithoutBordersSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.ReconnectShortcut,
+                ModuleType.MousePointerCrosshairs => SettingsRepository<MousePointerCrosshairsSettings>.GetInstance(SettingsUtils.Default).SettingsConfig.Properties.ActivationShortcut,
+                _ => null,
             };
         }
     }

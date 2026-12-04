@@ -218,7 +218,7 @@
                                     Margin="12"
                                     HorizontalAlignment="Left"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Visibility="{x:Bind ViewModel.ShortcutModules.Count, Mode=OneWay, Converter={StaticResource DoubleToInvertedVisibilityConverter}}" />
+                                    Visibility="{x:Bind ViewModel.IsNoShortcutsMessageVisible, Mode=OneWay}" />
                             </Grid>
                         </controls:Card>
                     </StackPanel>

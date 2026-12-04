@@ -21,7 +21,11 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         private static SettingsRepository<T> settingsRepository;
 
-        private T settingsConfig;
+        // Settings can be loaded from a background thread (e.g. Dashboard warm-up) while the UI thread
+        // or the file watcher reads or reloads them, so loads and reloads are serialized on this lock.
+        private readonly Lock _settingsConfigLock = new Lock();
+
+        private volatile T settingsConfig;
 
         private FileSystemWatcher _watcher;
 
@@ -96,9 +100,11 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             try
             {
                 T settingsItem = new T();
-                settingsConfig = _settingsUtils.GetSettings<T>(settingsItem.GetModuleName());
 
-                SettingsConfig = settingsConfig;
+                lock (_settingsConfigLock)
+                {
+                    settingsConfig = _settingsUtils.GetSettings<T>(settingsItem.GetModuleName());
+                }
 
                 return true;
             }
@@ -113,20 +119,32 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         {
             get
             {
-                if (settingsConfig == null)
+                T current = settingsConfig;
+                if (current != null)
                 {
-                    T settingsItem = new T();
-                    settingsConfig = _settingsUtils.GetSettingsOrDefault<T>(settingsItem.GetModuleName());
+                    return current;
                 }
 
-                return settingsConfig;
+                lock (_settingsConfigLock)
+                {
+                    if (settingsConfig == null)
+                    {
+                        T settingsItem = new T();
+                        settingsConfig = _settingsUtils.GetSettingsOrDefault<T>(settingsItem.GetModuleName());
+                    }
+
+                    return settingsConfig;
+                }
             }
 
             set
             {
                 if (value != null)
                 {
-                    settingsConfig = value;
+                    lock (_settingsConfigLock)
+                    {
+                        settingsConfig = value;
+                    }
                 }
             }
         }
