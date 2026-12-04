@@ -22,6 +22,7 @@
 #include "InstallationFolder.h"
 #include "ReportGPOValues.h"
 #include "ReportSanitizer.h"
+#include "TextExpanderPrivacy.h"
 
 using namespace std;
 using namespace std::filesystem;
@@ -330,28 +331,38 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
         printf("Failed to delete temp folder\n");
     }
 
+    const path settingsRoot(settingsRootPath);
+    std::vector<path> resolvedSnippetFiles;
+    std::vector<TextExpanderPrivacy::FileIdentity> excludedSnippetFileIds;
     try
     {
-        create_directory(reportDir, settingsRootPath);
-        for (const auto& entry : directory_iterator(settingsRootPath))
+        // Resolve live Text Expander snippet locations and pre-collect their Win32 file
+        // identities before copying so hardlinks and file symlinks are skipped in-flight
+        // without walking live settingsRoot again later.
+        if (!TextExpanderPrivacy::ResolveSnippetFiles(settingsRoot, resolvedSnippetFiles) ||
+            !TextExpanderPrivacy::CollectSnippetFileIdentities(settingsRoot, resolvedSnippetFiles, excludedSnippetFileIds))
         {
-            const auto filename = entry.path().filename();
-            // Runner holds this synchronization file exclusively for its entire lifetime.
-            if (_wcsicmp(filename.c_str(), L"settings.json.cli-lock") == 0)
-            {
-                continue;
-            }
-
-            copy(entry.path(), reportDir / filename, copy_options::recursive);
+            printf("Failed to exclude the Text Expander snippet file from the bug report\n");
+            DeleteFolder(reportDir);
+            return 1;
         }
 
-        // Remove updates folder contents
+        // Directory links aren't followed, so a link can't bring snippets into the report.
+        if (!TextExpanderPrivacy::CopyWithoutDirectoryLinks(settingsRoot, reportDir, &excludedSnippetFileIds))
+        {
+            printf("Failed to copy PowerToys folder\n");
+            DeleteFolder(reportDir);
+            return 1;
+        }
+
+        // Remove updates folder contents so the final snippet check doesn't read the installers there
         DeleteFolder(reportDir / "Updates");
     }
-	
+
     catch (...)
     {
         printf("Failed to copy PowerToys folder\n");
+        DeleteFolder(reportDir);
         return 1;
     }
 
@@ -406,11 +417,25 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
     std::vector<path> removedPaths;
     try
     {
+        // Check all staged files for snippets before the sanitizer can change their contents.
+        if (!TextExpanderPrivacy::ExcludeConfiguredSnippetFile(settingsRoot, reportDir, &excludedSnippetFileIds))
+        {
+            printf("Failed to exclude the Text Expander snippet file from the bug report\n");
+            DeleteFolder(reportDir);
+            return 1;
+        }
+
         removedPaths = ReportSanitizer::Sanitize(reportDir);
     }
     catch (const std::exception& error)
     {
         printf("Failed to redact report data: %s\n", error.what());
+        DeleteFolder(reportDir);
+        return 1;
+    }
+    catch (...)
+    {
+        printf("Failed to redact report data\n");
         DeleteFolder(reportDir);
         return 1;
     }

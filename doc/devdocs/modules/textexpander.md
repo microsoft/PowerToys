@@ -461,7 +461,13 @@ Privacy:
 - Keys, snippets, prompt answers and clipboard text are never logged.
 - The buffer, held keys and clipboard copies are zeroed when dropped. Password boxes clear the buffer
   and the undo.
-- `diagnostics.txt` shows `snippets_location=default` or `custom`, never a path.
+- `diagnostics.txt` shows `snippets_location=default` or `custom`, never a path. Bug reports leave out
+  snippet files and mask `snippets_path` via a single `settingsRoot` scan whose pre-collected file
+  identities are shared across link-filtered copying and configured-path exclusion; offline UNC or
+  disconnected-drive paths outside `settingsRoot` are safely treated as non-existent while in-root
+  errors or malformed `settings.json` fail closed, and content sniffing requires JSON property key
+  syntax (`"snippets":` plus `"trigger":` or `"replacement":`, decoding `\uXXXX` escapes) to avoid
+  false deletions of prose logs.
 
 ## Limitations
 
@@ -492,5 +498,6 @@ Privacy:
   the engine starts or while it reads its settings, and fail if the engine outlives it.
 - `TextExpander.Editor.UnitTests`: the editor's view model, storage, shared rules and page markup.
 - `Settings.UI.UnitTests` (`TextExpanderSettingsTests`): the Settings page.
+- `BugReportTool.UnitTests` (`TextExpanderPrivacyTests`): no snippets in bug reports.
 - `TextExpander.FuzzTests`: OneFuzz targets `FuzzSnippetFile`, `FuzzExpandSnippet` and
   `FuzzClipboardParts`.
