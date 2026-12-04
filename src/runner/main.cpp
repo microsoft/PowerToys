@@ -92,7 +92,7 @@ namespace
         { L"NewPlus", L"WinUI3Apps\\PowerToys.NewPlus.ShellExtension.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredNewPlusEnabledValue },
         { L"Hosts", L"WinUI3Apps\\PowerToys.HostsModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredHostsFileEditorEnabledValue },
         { L"Peek", L"WinUI3Apps\\PowerToys.Peek.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredPeekEnabledValue },
-        { L"EnvironmentVariables", L"WinUI3Apps\\PowerToys.EnvironmentVariablesModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredEnvironmentVariablesEnabledValue },
+        { L"EnvironmentVariables", L"WinUI3Apps\\PowerToys.EnvironmentVariablesModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredEnvironmentVariablesEnabledValue, L"Microsoft.PowerToys.EnvironmentVariables", L"SparsePackages\\EnvironmentVariables.msix" },
         { L"MouseWithoutBorders", L"PowerToys.MouseWithoutBordersModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredMouseWithoutBordersEnabledValue },
         { L"CropAndLock", L"PowerToys.CropAndLockModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredCropAndLockEnabledValue },
         { L"CmdNotFound", L"PowerToys.CmdNotFoundModuleInterface.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredCmdNotFoundEnabledValue },
