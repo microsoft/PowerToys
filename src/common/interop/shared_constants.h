@@ -182,6 +182,9 @@ namespace CommonSharedConstants
     // Path to events used by Keyboard Manager
     const wchar_t OPEN_NEW_KEYBOARD_MANAGER_EVENT[] = L"Local\\PowerToysOpenNewKeyboardManagerEvent-9c1d2e3f-4b5a-6c7d-8e9f-0a1b2c3d4e5f";
     const wchar_t KEYBOARD_MANAGER_ENGINE_INSTANCE_MUTEX[] = L"Local\\PowerToys_KBMEngine_InstanceMutex";
+    const wchar_t KEYBOARD_MANAGER_EDITOR_UI_ACTIVATE_EVENT[] = L"Local\\PowerToys_KBMEditorUI_ActivateEvent";
+    const wchar_t KEYBOARD_MANAGER_EDITOR_UI_SHUTDOWN_EVENT[] = L"Local\\PowerToys_KBMEditorUI_ShutdownEvent";
+    const wchar_t KEYBOARD_MANAGER_EDITOR_UI_CLOSING_EVENT_PREFIX[] = L"Local\\PowerToys_KBMEditorUI_Closing_";
 
     // used from quick access window
     const wchar_t CMDPAL_SHOW_EVENT[] = L"Local\\PowerToysCmdPal-ShowEvent-62336fcd-8611-4023-9b30-091a6af4cc5a";

@@ -118,6 +118,7 @@
                         Margin="0,0,8,0"
                         VerticalAlignment="Center"
                         Click="NewRemappingBtn_Click"
+                        IsEnabled="{x:Bind IsMappingServiceAvailable, Mode=OneWay}"
                         Style="{StaticResource AccentButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon FontSize="14" Glyph="&#xE710;" />
@@ -814,6 +815,36 @@
                                     Margin="0,8,0,0"
                                     HorizontalAlignment="Center"
                                     Click="ClearFilters_Click" />
+                            </StackPanel>
+                        </tkcontrols:Case>
+                        <tkcontrols:Case Value="Error">
+                            <StackPanel
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Spacing="8">
+                                <FontIcon
+                                    HorizontalAlignment="Center"
+                                    FontSize="24"
+                                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                    Glyph="&#xE783;" />
+                                <TextBlock
+                                    x:Uid="ErrorStateTitle"
+                                    HorizontalAlignment="Center"
+                                    TextAlignment="Center" />
+                                <TextBlock
+                                    x:Uid="ErrorStateDescription"
+                                    MaxWidth="420"
+                                    HorizontalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    TextAlignment="Center"
+                                    TextWrapping="Wrap" />
+                                <Button
+                                    x:Name="RetryLoadBtn"
+                                    x:Uid="ErrorStateRetryBtn"
+                                    Margin="0,8,0,0"
+                                    HorizontalAlignment="Center"
+                                    Click="RetryLoadBtn_Click" />
                             </StackPanel>
                         </tkcontrols:Case>
                     </tkcontrols:SwitchPresenter>

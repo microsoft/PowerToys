@@ -159,14 +159,11 @@ namespace KeyboardManagerEditorUI.Controls
             {
                 try
                 {
-                    using (var service = new KeyboardMappingService())
-                    {
-                        var list = service.GetKeyboardKeysList(isShortcut);
+                    var list = KeyboardMappingService.GetKeyboardKeysList(isShortcut);
 
-                        // Filter out the synthetic "None" entry (keycode 0) that the native layer
-                        // injects for shortcut lists; selecting it would store an invalid key code.
-                        cached = list.Where(e => e.KeyCode != 0).ToList();
-                    }
+                    // Filter out the synthetic "None" entry (keycode 0) that the native layer
+                    // injects for shortcut lists; selecting it would store an invalid key code.
+                    cached = list.Where(e => e.KeyCode != 0).ToList();
                 }
                 catch
                 {

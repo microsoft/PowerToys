@@ -13,6 +13,7 @@ using KeyboardManagerEditorUI.Helpers;
 using ManagedCommon;
 using Microsoft.PowerToys.Common.UI.Controls.Window;
 using Microsoft.UI;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -47,12 +48,24 @@ namespace KeyboardManagerEditorUI
             WindowHelpers.ForceTopBorder1PixelInsetOnWindows10(this.GetWindowHandle());
         }
 
+        internal void RestoreAndBringToFront()
+        {
+            if (this.AppWindow?.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+            {
+                presenter.Restore();
+            }
+
+            this.Activate();
+            WindowHelpers.BringToForeground(this.GetWindowHandle());
+        }
+
         private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated)
             {
                 // Release the keyboard hook when the window is deactivated
                 KeyboardHookHelper.Instance.CleanupHook();
+                MainPageContent.FlushPendingRemapCountTelemetry();
             }
             else
             {
@@ -62,9 +75,25 @@ namespace KeyboardManagerEditorUI
 
         private void MainWindow_Closed(object sender, WindowEventArgs args)
         {
-            KeyboardHookHelper.Instance.Dispose();
+            Program.BeginProcessClosing();
             this.Activated -= MainWindow_Activated;
             this.Closed -= MainWindow_Closed;
+
+            try
+            {
+                KeyboardHookHelper.Instance.Dispose();
+            }
+            finally
+            {
+                try
+                {
+                    MainPageContent.Dispose();
+                }
+                finally
+                {
+                    (Application.Current as App)?.OnMainWindowClosed();
+                }
+            }
         }
 
         private void SearchBox_FindInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)

@@ -80,6 +80,9 @@ namespace PowerToys
             static String MWBReconnectEvent();
             static String OpenNewKeyboardManagerEvent();
             static String KeyboardManagerEngineInstanceMutex();
+            static String KeyboardManagerEditorUIActivateEvent();
+            static String KeyboardManagerEditorUIShutdownEvent();
+            static String KeyboardManagerEditorUIClosingEventPrefix();
         }
     }
 }
