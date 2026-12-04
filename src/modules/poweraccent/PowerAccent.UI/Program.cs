@@ -96,6 +96,10 @@ internal static class Program
         {
             _tokenSource.Cancel();
             App.Window?.Dispose();   // MainWindow.SaveUsageInfo + Core.PowerAccent.Dispose on the UI thread
+
+            // Close the overlay before Application.Exit can close its hidden owner and destroy
+            // the owned HWND before XAML has torn down the overlay.
+            App.Window?.Close();
             app.Dispose();   // disposes ETWTrace (idempotent via _disposed guard)
             app.Exit();
         }))
