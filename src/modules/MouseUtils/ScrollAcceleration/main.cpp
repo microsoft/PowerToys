@@ -54,6 +54,8 @@ namespace
 
     // Shared between the hook thread (OnTick/Cancel) and the injector thread (Step), guarded by g_momentumMutex.
     std::mutex g_momentumMutex;
+    bool g_injectorIgnoreWithCtrl = true;
+    HWND g_glideForeground = nullptr; // foreground window when the last tick was queued
     ScrollAcceleration::MomentumCalculator g_verticalMomentum;
     ScrollAcceleration::MomentumCalculator g_horizontalMomentum;
     ScrollAcceleration::SmoothingCalculator g_verticalSmoothing;
@@ -61,6 +63,15 @@ namespace
 
     std::mutex g_pendingMutex;
     SettingsSnapshot g_pendingSettings;
+
+    // Drops the queued glide and inertia of both axes. The caller must hold g_momentumMutex.
+    void CancelScrollLocked()
+    {
+        g_verticalMomentum.Cancel();
+        g_horizontalMomentum.Cancel();
+        g_verticalSmoothing.Reset();
+        g_horizontalSmoothing.Reset();
+    }
 
     std::vector<std::wstring> ParseExcludedApps(const std::wstring& text)
     {
@@ -231,6 +242,7 @@ namespace
         g_horizontal.SetSettings(settings.acceleration);
 
         std::scoped_lock lock(g_momentumMutex);
+        g_injectorIgnoreWithCtrl = settings.ignoreWithCtrl;
         g_verticalMomentum.SetSettings(settings.momentum);
         g_horizontalMomentum.SetSettings(settings.momentum);
         g_verticalSmoothing.SetSettings(settings.smoothing);
@@ -330,6 +342,12 @@ namespace
                 ScrollAcceleration::SmoothingCalculator::StepResult horizontalSmooth;
                 {
                     std::scoped_lock lock(g_momentumMutex);
+                    // Queued scrolling must not turn into Ctrl+wheel, or land in another (maybe excluded) app.
+                    const bool ctrlBypass = g_injectorIgnoreWithCtrl && (GetAsyncKeyState(VK_CONTROL) & 0x8000);
+                    if (ctrlBypass || GetForegroundWindow() != g_glideForeground)
+                    {
+                        CancelScrollLocked();
+                    }
                     vertical = g_verticalMomentum.Step(now);
                     horizontal = g_horizontalMomentum.Step(now);
                     verticalSmooth = g_verticalSmoothing.Step(now);
@@ -423,10 +441,7 @@ namespace
                     if (g_settings.momentum.enabled)
                     {
                         std::scoped_lock lock(g_momentumMutex);
-                        g_verticalMomentum.Cancel();
-                        g_horizontalMomentum.Cancel();
-                        g_verticalSmoothing.Reset();
-                        g_horizontalSmoothing.Reset();
+                        CancelScrollLocked();
                     }
                 }
                 else
@@ -440,6 +455,7 @@ namespace
                     {
                         {
                             std::scoped_lock lock(g_momentumMutex);
+                            g_glideForeground = GetForegroundWindow();
                             (vertical ? g_verticalMomentum : g_horizontalMomentum).OnTick(scaled, info->time);
                         }
                         // Smooth scroll: hand the tick to the glide queue instead of delivering it in one jump.
@@ -489,10 +505,7 @@ namespace
             {
                 // Stop any momentum already in flight.
                 std::scoped_lock lock(g_momentumMutex);
-                g_verticalMomentum.Cancel();
-                g_horizontalMomentum.Cancel();
-                g_verticalSmoothing.Reset();
-                g_horizontalSmoothing.Reset();
+                CancelScrollLocked();
             }
             return 0;
         }
@@ -537,6 +550,11 @@ namespace
 
             g_settings.excludedApps = std::move(list);
             g_cachedForeground = nullptr;
+            if (nowExcluded)
+            {
+                std::scoped_lock lock(g_momentumMutex);
+                CancelScrollLocked();
+            }
             MessageBeep(nowExcluded ? MB_ICONEXCLAMATION : MB_OK);
             return 0;
         }
