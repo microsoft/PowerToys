@@ -39,6 +39,7 @@ namespace KeyboardManagerEditorUI.Pages
         private KeyboardMappingService? _mappingService;
         private bool _disposed;
         private bool _isEditMode;
+        private bool _isRemappingDialogOpen;
         private EditingItem? _editingItem;
         private string _mappingState = "Empty";
         private bool _isServiceRunning = true;
@@ -119,6 +120,8 @@ namespace KeyboardManagerEditorUI.Pages
         // Cached composite formats for the (localized) bulk-delete strings, parsed lazily on first use.
         private CompositeFormat? _deleteSelectedFormat;
         private CompositeFormat? _bulkDeleteConfirmationFormat;
+        private CompositeFormat? _orphanedKeysWarningFormat;
+        private CompositeFormat? _orphanedKeysWarningPluralFormat;
 
         // Options shown in the app-filter combo box: [All apps], [Global only], then each distinct app name.
         public ObservableCollection<string> AppFilterOptions { get; } = new();
@@ -446,43 +449,57 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async System.Threading.Tasks.Task ShowRemappingDialog()
         {
+            _isRemappingDialogOpen = true;
             RemappingDialog.PrimaryButtonClick += RemappingDialog_PrimaryButtonClick;
             UnifiedMappingControl.ValidationStateChanged += UnifiedMappingControl_ValidationStateChanged;
-            RemappingDialog.IsPrimaryButtonEnabled = UnifiedMappingControl.IsInputComplete();
+            UnifiedMappingControl_ValidationStateChanged(UnifiedMappingControl, EventArgs.Empty);
 
-            await RemappingDialog.ShowAsync();
-
-            RemappingDialog.PrimaryButtonClick -= RemappingDialog_PrimaryButtonClick;
-            UnifiedMappingControl.ValidationStateChanged -= UnifiedMappingControl_ValidationStateChanged;
-            _isEditMode = false;
-            _editingItem = null;
-            KeyboardHookHelper.Instance.CleanupHook();
+            try
+            {
+                await RemappingDialog.ShowAsync();
+            }
+            finally
+            {
+                _isRemappingDialogOpen = false;
+                RemappingDialog.PrimaryButtonClick -= RemappingDialog_PrimaryButtonClick;
+                UnifiedMappingControl.ValidationStateChanged -= UnifiedMappingControl_ValidationStateChanged;
+                _isEditMode = false;
+                _editingItem = null;
+                KeyboardHookHelper.Instance.CleanupHook();
+            }
         }
 
         private void UnifiedMappingControl_ValidationStateChanged(object? sender, EventArgs e)
         {
             if (!UnifiedMappingControl.IsInputComplete())
             {
+                UnifiedMappingControl.SetAdvisoryWarning(null);
                 RemappingDialog.IsPrimaryButtonEnabled = false;
                 return;
             }
 
-            if (_mappingService != null)
+            List<string> triggerKeys = UnifiedMappingControl.GetTriggerKeys();
+            if (_mappingService != null && triggerKeys?.Count > 0)
             {
-                List<string> triggerKeys = UnifiedMappingControl.GetTriggerKeys();
-                if (triggerKeys?.Count > 0)
+                ValidationErrorType error = ValidateMapping(UnifiedMappingControl.CurrentActionType, triggerKeys);
+                if (error == ValidationErrorType.EmptyAppName)
                 {
-                    ValidationErrorType error = ValidateMapping(UnifiedMappingControl.CurrentActionType, triggerKeys);
-                    if (error != ValidationErrorType.NoError)
-                    {
-                        UnifiedMappingControl.ShowValidationErrorFromType(error);
-                        RemappingDialog.IsPrimaryButtonEnabled = false;
-                        return;
-                    }
+                    // Keep Save enabled so submitting without an app name is intercepted on click
+                    // instead of blocking as soon as the user checks App-specific.
+                    UnifiedMappingControl.SetAdvisoryWarning(null, clearError: true);
+                    RemappingDialog.IsPrimaryButtonEnabled = true;
+                    return;
+                }
+
+                if (error != ValidationErrorType.NoError)
+                {
+                    UnifiedMappingControl.ShowValidationErrorFromType(error);
+                    RemappingDialog.IsPrimaryButtonEnabled = false;
+                    return;
                 }
             }
 
-            UnifiedMappingControl.HideValidationMessage();
+            UnifiedMappingControl.SetAdvisoryWarning(triggerKeys?.Count > 0 ? GetOrphanedKeysWarning(triggerKeys) : null, clearError: true);
             RemappingDialog.IsPrimaryButtonEnabled = true;
         }
 
@@ -571,6 +588,61 @@ namespace KeyboardManagerEditorUI.Pages
             };
         }
 
+        private string? GetOrphanedKeysWarning(List<string> triggerKeys)
+        {
+            // Skip MouseClick because CreateShortcutKeyMapping throws NotImplementedException for it;
+            // allow OpenUrl/OpenApp through so editing an active single-key mapping away from a single-key
+            // action still checks whether deleting the replaced mapping newly orphans a key.
+            if (UnifiedMappingControl.CurrentActionType == UnifiedMappingControl.ActionType.MouseClick ||
+                _mappingService == null ||
+                !TryGetEditingContext(out string? replacingId, out bool exactMatch, out ShortcutSettings? existingSettings) ||
+                CreateShortcutKeyMapping(_mappingService, triggerKeys, exactMatch) is not ShortcutKeyMapping replacementMapping)
+            {
+                return null;
+            }
+
+            var otherMappings = SettingsManager.EditorSettings.ShortcutSettingsDictionary
+                .Where(entry => entry.Value.IsActive && !entry.Key.Equals(replacingId, StringComparison.OrdinalIgnoreCase))
+                .Select(entry => entry.Value.Shortcut)
+                .ToList();
+            ShortcutKeyMapping? replacedMapping = existingSettings?.IsActive == true ? existingSettings.Shortcut : null;
+
+            IReadOnlyList<int> orphanedKeys = ValidationHelper.GetOrphanedKeysCausedBy(otherMappings, replacedMapping, replacementMapping);
+            if (orphanedKeys.Count == 0)
+            {
+                return null;
+            }
+
+            string orphanedKeyNames = string.Join(", ", orphanedKeys.Select(key => _mappingService.GetKeyDisplayName(key)));
+            CompositeFormat format = orphanedKeys.Count == 1
+                ? _orphanedKeysWarningFormat ??= CompositeFormat.Parse(ResourceHelper.GetString("OrphanedKeysWarning_Message"))
+                : _orphanedKeysWarningPluralFormat ??= CompositeFormat.Parse(ResourceHelper.GetString("OrphanedKeysWarning_Message_Plural"));
+            return string.Format(CultureInfo.CurrentCulture, format, orphanedKeyNames);
+        }
+
+        private bool TryGetEditingContext(out string? replacingId, out bool exactMatch, out ShortcutSettings? existingSettings)
+        {
+            replacingId = null;
+            exactMatch = false;
+            existingSettings = null;
+
+            if (!_isEditMode)
+            {
+                return true;
+            }
+
+            if (_editingItem?.Item is not IToggleableShortcut existingMapping ||
+                string.IsNullOrEmpty(existingMapping.Id) ||
+                !SettingsManager.EditorSettings.ShortcutSettingsDictionary.TryGetValue(existingMapping.Id, out existingSettings))
+            {
+                return false;
+            }
+
+            replacingId = existingMapping.Id;
+            exactMatch = existingSettings.Shortcut.ExactMatch;
+            return true;
+        }
+
         private bool SaveMappingTransaction(List<string> triggerKeys)
         {
             if (_mappingService == null)
@@ -599,22 +671,16 @@ namespace KeyboardManagerEditorUI.Pages
 
                 string? replacingId = null;
                 bool exactMatch = false;
+                ShortcutSettings? existingSettings = null;
 
-                if (_isEditMode)
+                if (!TryGetEditingContext(out replacingId, out exactMatch, out existingSettings))
                 {
-                    if (_editingItem?.Item is not IToggleableShortcut existingMapping ||
-                        string.IsNullOrEmpty(existingMapping.Id) ||
-                        !SettingsManager.EditorSettings.ShortcutSettingsDictionary.TryGetValue(existingMapping.Id, out ShortcutSettings? existingSettings))
-                    {
-                        return false;
-                    }
+                    return false;
+                }
 
-                    replacingId = existingMapping.Id;
-                    exactMatch = existingSettings.Shortcut.ExactMatch;
-                    if (existingSettings.IsActive && !DeleteMapping(candidateService, existingSettings.Shortcut))
-                    {
-                        return false;
-                    }
+                if (existingSettings?.IsActive == true && !DeleteMapping(candidateService, existingSettings.Shortcut))
+                {
+                    return false;
                 }
 
                 ShortcutKeyMapping? replacementMapping = CreateShortcutKeyMapping(candidateService, triggerKeys, exactMatch);
@@ -1090,6 +1156,11 @@ namespace KeyboardManagerEditorUI.Pages
                 previousService.Dispose();
                 LoadAllMappings();
                 _isReloadPending = false;
+
+                if (_isRemappingDialogOpen && !_isEditMode)
+                {
+                    UnifiedMappingControl_ValidationStateChanged(UnifiedMappingControl, EventArgs.Empty);
+                }
             }
             catch (Exception ex)
             {

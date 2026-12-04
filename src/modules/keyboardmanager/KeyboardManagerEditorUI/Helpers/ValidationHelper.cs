@@ -14,6 +14,10 @@ namespace KeyboardManagerEditorUI.Helpers
 {
     public static class ValidationHelper
     {
+        private const int VkLWin = 0x5B;
+        private const int VkDisabled = 0x100;
+        private const int VkWinBoth = 0x104;
+
         public static readonly Dictionary<ValidationErrorType, (string Title, string Message)> ValidationMessages = new()
         {
             { ValidationErrorType.EmptyOriginalKeys, (ResourceHelper.GetString("Validation_EmptyOriginalKeys_Title"), ResourceHelper.GetString("Validation_EmptyOriginalKeys_Message")) },
@@ -249,26 +253,136 @@ namespace KeyboardManagerEditorUI.Helpers
 
         public static bool IsKeyOrphaned(int originalKey, KeyboardMappingService mappingService)
         {
-            // Check single key mappings
-            foreach (var mapping in mappingService.GetSingleKeyMappings())
+            if (mappingService == null)
             {
-                if (!mapping.IsShortcut && int.TryParse(mapping.TargetKey, out int targetKey) && targetKey == originalKey)
+                return false;
+            }
+
+            var mappings = mappingService.GetSingleKeyMappings()
+                .Select(mapping => new ShortcutKeyMapping
                 {
-                    return false;
+                    OperationType = ShortcutOperationType.RemapShortcut,
+                    OriginalKeys = mapping.OriginalKey.ToString(CultureInfo.InvariantCulture),
+                    TargetKeys = mapping.TargetKey,
+                    Condition = mapping.IsAlone ? SingleKeyRemapCondition.Alone : SingleKeyRemapCondition.Always,
+                })
+                .Concat(mappingService.GetKeyToTextMappings()
+                    .Select(mapping => new ShortcutKeyMapping
+                    {
+                        OperationType = ShortcutOperationType.RemapText,
+                        OriginalKeys = mapping.OriginalKey.ToString(CultureInfo.InvariantCulture),
+                        TargetText = mapping.TargetText,
+                    }));
+
+            return GetOrphanedKeys(mappings).Contains(originalKey);
+        }
+
+        public static IReadOnlyList<int> GetOrphanedKeys(IEnumerable<ShortcutKeyMapping> mappings)
+        {
+            if (mappings == null)
+            {
+                return Array.Empty<int>();
+            }
+
+            var validMappings = new List<(int OriginalKey, ShortcutKeyMapping Mapping, bool IsAlone)>();
+            var aloneSourceKeys = new HashSet<int>();
+
+            foreach (ShortcutKeyMapping mapping in mappings)
+            {
+                // Single-key remaps always route through the global single-key engine tables,
+                // even if TargetApp still holds metadata from an earlier shortcut edit.
+                if (mapping == null ||
+                    !TryGetSingleKey(mapping.OriginalKeys, out int originalKey) || originalKey == 0 ||
+                    !HasValidSingleKeyTarget(mapping))
+                {
+                    continue;
+                }
+
+                bool isAlone = mapping.OperationType == ShortcutOperationType.RemapShortcut &&
+                               mapping.Condition == SingleKeyRemapCondition.Alone;
+                validMappings.Add((originalKey, mapping, isAlone));
+
+                if (isAlone)
+                {
+                    aloneSourceKeys.Add(originalKey);
                 }
             }
 
-            // Check shortcut mappings
-            foreach (var mapping in mappingService.GetShortcutMappings())
+            var originalKeys = new HashSet<int>();
+            var targetKeys = new HashSet<int>();
+
+            foreach ((int originalKey, ShortcutKeyMapping mapping, bool isAlone) in validMappings)
             {
-                string[] targetKeys = mapping.TargetKeys.Split(';');
-                if (targetKeys.Length == 1 && int.TryParse(targetKeys[0], out int shortcutTargetKey) && shortcutTargetKey == originalKey)
+                // HandleSingleKeyAloneRemapEvent runs first and replays the source key with KBM's
+                // injected flag during combinations, so an Alone mapping shadows any Always or text
+                // mapping on the same source key.
+                if (!isAlone && aloneSourceKeys.Contains(originalKey))
                 {
-                    return false;
+                    continue;
+                }
+
+                // An "alone" remap only replaces a lone tap; the key still works when held or
+                // combined with other keys, so it remains reachable.
+                if (!isAlone)
+                {
+                    originalKeys.Add(originalKey);
+                }
+
+                if (mapping.OperationType == ShortcutOperationType.RemapShortcut &&
+                    TryGetSingleKey(mapping.TargetKeys, out int targetKey) &&
+                    targetKey != 0 &&
+                    targetKey != VkDisabled)
+                {
+                    targetKeys.Add(NormalizeTargetKey(targetKey));
                 }
             }
 
-            return true;
+            originalKeys.ExceptWith(targetKeys);
+            return originalKeys.OrderBy(key => key).ToList();
+        }
+
+        /// <summary>
+        /// Returns the keys that would have no assignment because of <paramref name="replacement"/>:
+        /// keys that become orphaned by the edit, plus the replacement's own source key if it is orphaned.
+        /// Keys that were already orphaned by other, unrelated mappings are not reported.
+        /// </summary>
+        public static IReadOnlyList<int> GetOrphanedKeysCausedBy(
+            IReadOnlyCollection<ShortcutKeyMapping> otherMappings,
+            ShortcutKeyMapping? replacedMapping,
+            ShortcutKeyMapping replacement)
+        {
+            if (otherMappings == null || replacement == null)
+            {
+                return Array.Empty<int>();
+            }
+
+            bool replacementIsCandidate = IsOrphanedKeyWarningCandidate(replacement);
+            bool replacedIsCandidate = replacedMapping != null && IsOrphanedKeyWarningCandidate(replacedMapping);
+            if (!replacementIsCandidate && !replacedIsCandidate)
+            {
+                return Array.Empty<int>();
+            }
+
+            IEnumerable<ShortcutKeyMapping> before = replacedMapping == null ? otherMappings : otherMappings.Append(replacedMapping);
+            var previouslyOrphaned = new HashSet<int>(GetOrphanedKeys(before));
+            int replacementKey = 0;
+            bool hasReplacementKey = replacementIsCandidate && TryGetSingleKey(replacement.OriginalKeys, out replacementKey);
+
+            return GetOrphanedKeys(otherMappings.Append(replacement))
+                .Where(key => (hasReplacementKey && key == replacementKey) || !previouslyOrphaned.Contains(key))
+                .ToList();
+        }
+
+        public static bool IsOrphanedKeyWarningCandidate(ShortcutKeyMapping mapping)
+        {
+            if (mapping == null)
+            {
+                return false;
+            }
+
+            return TryGetSingleKey(mapping.OriginalKeys, out int originalKey) &&
+                   originalKey != 0 &&
+                   HasValidSingleKeyTarget(mapping);
         }
 
         private static ValidationErrorType ValidateProgramOrUrlMapping(
@@ -378,6 +492,59 @@ namespace KeyboardManagerEditorUI.Helpers
             const int VK_MENU = 0x12;    // Alt
             const int VK_WIN_BOTH = 0x104; // CommonSharedConstants::VK_WIN_BOTH
             return keyCode == VK_SHIFT || keyCode == VK_CONTROL || keyCode == VK_MENU || keyCode == VK_WIN_BOTH;
+        }
+
+        /// <summary>
+        /// Normalizes artificial target key codes to match the engine's injected virtual key
+        /// (<c>Helpers::FilterArtificialKeys</c>), keeping source keys untouched.
+        /// </summary>
+        private static int NormalizeTargetKey(int keyCode) =>
+            keyCode == VkWinBoth ? VkLWin : keyCode;
+
+        private static bool HasValidSingleKeyTarget(ShortcutKeyMapping mapping)
+        {
+            if (mapping.OperationType == ShortcutOperationType.RemapText)
+            {
+                return !string.IsNullOrEmpty(mapping.TargetText);
+            }
+
+            if (mapping.OperationType != ShortcutOperationType.RemapShortcut || string.IsNullOrWhiteSpace(mapping.TargetKeys))
+            {
+                return false;
+            }
+
+            string[] targetKeys = mapping.TargetKeys.Split(';', StringSplitOptions.RemoveEmptyEntries);
+            return targetKeys.Length > 0 && targetKeys.All(key => TryParseKeyCode(key, out int keyCode) && keyCode != 0);
+        }
+
+        private static bool TryGetSingleKey(string keyCodes, out int keyCode)
+        {
+            keyCode = 0;
+            if (string.IsNullOrWhiteSpace(keyCodes))
+            {
+                return false;
+            }
+
+            string[] keys = keyCodes.Split(';', StringSplitOptions.RemoveEmptyEntries);
+            return keys.Length == 1 && TryParseKeyCode(keys[0], out keyCode);
+        }
+
+        private static bool TryParseKeyCode(string keyCodeText, out int keyCode)
+        {
+            string trimmed = keyCodeText.Trim();
+            if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out keyCode))
+            {
+                return true;
+            }
+
+            if (uint.TryParse(trimmed, NumberStyles.None, CultureInfo.InvariantCulture, out uint unsignedKeyCode))
+            {
+                keyCode = unchecked((int)unsignedKeyCode);
+                return true;
+            }
+
+            keyCode = 0;
+            return false;
         }
 
         private static string BuildKeyCodeString(List<string> keys, KeyboardMappingService mappingService)
