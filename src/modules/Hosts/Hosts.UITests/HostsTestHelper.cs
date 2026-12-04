@@ -36,7 +36,7 @@ namespace Hosts.UITests
             }
             """;
 
-        public static IDisposable PreserveSettingsAndDisableBackups()
+        public static IDisposable PreserveSettingsAndDisableBackups(bool? launchAdministrator = null)
         {
             var snapshot = SettingsConfigHelper.PreserveModuleSettings("Hosts");
             try
@@ -53,6 +53,10 @@ namespace Hosts.UITests
                         }
 
                         properties["BackupHosts"] = new JsonObject { ["value"] = false };
+                        if (launchAdministrator is bool value)
+                        {
+                            properties["LaunchAdministrator"] = new JsonObject { ["value"] = value };
+                        }
                     });
                 return snapshot;
             }
