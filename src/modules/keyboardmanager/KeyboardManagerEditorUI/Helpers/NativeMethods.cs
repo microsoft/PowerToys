@@ -2,26 +2,22 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
 using System.Runtime.InteropServices;
 
 namespace KeyboardManagerEditorUI.Helpers
 {
-    internal static class NativeMethods
+    internal static partial class NativeMethods
     {
-        internal const int SwRestore = 9;
         internal const int AsfwAny = -1;
 
-        [DllImport("user32.dll")]
+        [LibraryImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool IsIconic(IntPtr hWnd);
+        internal static partial bool AllowSetForegroundWindow(int dwProcessId);
 
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        [LibraryImport("user32.dll")]
+        internal static partial nint GetForegroundWindow();
 
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool AllowSetForegroundWindow(int dwProcessId);
+        [LibraryImport("user32.dll")]
+        internal static partial uint GetWindowThreadProcessId(nint hWnd, out uint processId);
     }
 }

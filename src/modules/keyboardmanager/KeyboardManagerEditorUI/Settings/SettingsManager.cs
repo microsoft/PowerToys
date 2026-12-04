@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -29,129 +30,130 @@ namespace KeyboardManagerEditorUI.Settings
 
         private static readonly JsonSerializerOptions _jsonOptions = new JsonSerializerOptions { WriteIndented = true };
 
-        private static readonly object _serviceLock = new();
+        private static volatile string? _activeConfigurationName;
 
-        private static KeyboardMappingService? _mappingService;
+        public static EditorSettings EditorSettings { get; set; } = new();
 
         /// <summary>
-        /// Gets a value indicating whether the native C++ wrapper DLL is available.
-        /// When false the editor runs in read-only / XAML-preview mode using JSON settings only.
+        /// Loads the native Keyboard Manager configuration once and reconciles editor metadata
+        /// atomically under the transaction lock, transferring ownership of the loaded service to the caller.
         /// </summary>
-        internal static bool IsNativeServiceAvailable
+        /// <param name="service">The loaded native mapping service on success; otherwise <c>null</c>.</param>
+        /// <param name="error">The exception that caused loading to fail, if any.</param>
+        /// <param name="regenerateUnreadableSettings">
+        /// Whether to rebuild unreadable metadata from the active native mappings. Pass false when the file
+        /// may be mid-write (e.g. during a Settings restore) so a failed read does not drop disabled rows.
+        /// </param>
+        /// <returns>Whether loading and reconciliation succeeded.</returns>
+        internal static bool TryLoadAndCorrelate(
+            [NotNullWhen(true)] out KeyboardMappingService? service,
+            out Exception? error,
+            bool regenerateUnreadableSettings = true)
         {
-            get
-            {
-                lock (_serviceLock)
-                {
-                    return _mappingService is not null;
-                }
-            }
-        }
+            service = null;
+            error = null;
 
-        internal static bool TryReconnectAndCorrelate()
-        {
             if (AppContext.TryGetSwitch(DisableInitializationSwitch, out bool disableInitialization) && disableInitialization)
             {
                 return false;
             }
 
-            KeyboardMappingService newService;
+            KeyboardMappingService? loadedService = null;
             try
             {
-                newService = new KeyboardMappingService();
-            }
-            catch (Exception ex) when (ex is DllNotFoundException or InvalidOperationException)
-            {
-                ManagedCommon.Logger.LogWarning($"Native KBM library unavailable on reconnect: {ex.Message}");
-                return false;
-            }
+                using FileStream? transactionLock = TryAcquireMappingTransactionLock();
+                if (transactionLock == null)
+                {
+                    ManagedCommon.Logger.LogError("Could not acquire the Keyboard Manager editor transaction lock during reconciliation.");
+                    return false;
+                }
 
-            KeyboardMappingService? previousService;
-            lock (_serviceLock)
-            {
-                previousService = _mappingService;
-                _mappingService = newService;
-            }
+                loadedService = new KeyboardMappingService();
+                if (!TryReadSettingsFromDisk(out EditorSettings? diskSettings))
+                {
+                    if (!regenerateUnreadableSettings)
+                    {
+                        return false;
+                    }
 
-            previousService?.Dispose();
+                    EditorSettings createdSettings = CreateSettingsFromKeyboardManagerService(loadedService);
+                    NormalizeSettings(createdSettings);
+                    if (!WriteSettings(createdSettings))
+                    {
+                        return false;
+                    }
 
-            if (CorrelateServiceAndEditorMappings())
-            {
+                    EditorSettings = createdSettings;
+                    _activeConfigurationName = loadedService.ConfigurationName;
+                    service = loadedService;
+                    loadedService = null;
+                    return true;
+                }
+
+                List<ShortcutKeyMapping> activeMappings = BuildActiveMappings(loadedService);
+                if (ReconcileMappings(diskSettings, activeMappings, loadedService.ConfigurationName) &&
+                    !WriteSettings(diskSettings))
+                {
+                    return false;
+                }
+
+                EditorSettings = diskSettings;
+                _activeConfigurationName = loadedService.ConfigurationName;
+                service = loadedService;
+                loadedService = null;
                 return true;
             }
-
-            KeyboardMappingService? failedService = null;
-            lock (_serviceLock)
+            catch (Exception exception)
             {
-                if (ReferenceEquals(_mappingService, newService))
-                {
-                    failedService = _mappingService;
-                    _mappingService = null;
-                }
+                error = exception;
+                ManagedCommon.Logger.LogError("Failed to load and correlate Keyboard Manager editor settings: " + exception.Message);
+                return false;
             }
-
-            failedService?.Dispose();
-            return false;
+            finally
+            {
+                loadedService?.Dispose();
+            }
         }
 
-        public static EditorSettings EditorSettings { get; set; }
-
-        static SettingsManager()
+        private static bool TryReadSettingsFromDisk([NotNullWhen(true)] out EditorSettings? settings)
         {
-            if (AppContext.TryGetSwitch(DisableInitializationSwitch, out bool disableInitialization) && disableInitialization)
-            {
-                _mappingService = null;
-                EditorSettings = new EditorSettings();
-                return;
-            }
-
-            using FileStream? transactionLock = TryAcquireMappingTransactionLock();
-            if (transactionLock == null)
-            {
-                ManagedCommon.Logger.LogError("Could not acquire the Keyboard Manager editor transaction lock during startup.");
-                _mappingService = null;
-                EditorSettings = new EditorSettings();
-                return;
-            }
-
-            try
-            {
-                _mappingService = new KeyboardMappingService();
-            }
-            catch (Exception ex) when (ex is DllNotFoundException or InvalidOperationException)
-            {
-                ManagedCommon.Logger.LogWarning($"Native KBM library unavailable, running in standalone mode: {ex.Message}");
-                _mappingService = null;
-            }
-
-            EditorSettings = LoadSettings();
-        }
-
-        private static EditorSettings LoadSettings()
-        {
+            settings = null;
             try
             {
                 if (!File.Exists(_settingsFilePath))
                 {
-                    if (_mappingService is not null)
-                    {
-                        EditorSettings createdSettings = CreateSettingsFromKeyboardManagerService(_mappingService);
-                        WriteSettings(createdSettings);
-                        return createdSettings;
-                    }
-
-                    return new EditorSettings();
+                    return false;
                 }
 
                 string json = File.ReadAllText(_settingsFilePath);
-                EditorSettings settings = JsonSerializer.Deserialize<EditorSettings>(json, _jsonOptions) ?? new EditorSettings();
+                settings = JsonSerializer.Deserialize<EditorSettings>(json, _jsonOptions) ?? new EditorSettings();
                 NormalizeSettings(settings);
-                return settings;
+                return true;
             }
             catch (Exception)
             {
-                return new EditorSettings();
+                settings = null;
+                return false;
             }
+        }
+
+        private static List<ShortcutKeyMapping> BuildActiveMappings(KeyboardMappingService service)
+        {
+            var activeMappings = service.GetShortcutMappings();
+            activeMappings.AddRange(service.GetSingleKeyMappings().Select(mapping => new ShortcutKeyMapping
+            {
+                OperationType = ShortcutOperationType.RemapShortcut,
+                OriginalKeys = mapping.OriginalKey.ToString(CultureInfo.InvariantCulture),
+                TargetKeys = mapping.TargetKey,
+                Condition = mapping.IsAlone ? SingleKeyRemapCondition.Alone : SingleKeyRemapCondition.Always,
+            }));
+            activeMappings.AddRange(service.GetKeyToTextMappings().Select(mapping => new ShortcutKeyMapping
+            {
+                OperationType = ShortcutOperationType.RemapText,
+                OriginalKeys = mapping.OriginalKey.ToString(CultureInfo.InvariantCulture),
+                TargetText = mapping.TargetText,
+            }));
+            return activeMappings;
         }
 
         public static bool WriteSettings(EditorSettings editorSettings)
@@ -211,23 +213,13 @@ namespace KeyboardManagerEditorUI.Settings
 
         internal static bool TryReloadSettings()
         {
-            try
-            {
-                if (!File.Exists(_settingsFilePath))
-                {
-                    return false;
-                }
-
-                string json = File.ReadAllText(_settingsFilePath);
-                EditorSettings settings = JsonSerializer.Deserialize<EditorSettings>(json, _jsonOptions) ?? new EditorSettings();
-                NormalizeSettings(settings);
-                EditorSettings = settings;
-                return true;
-            }
-            catch (Exception)
+            if (!TryReadSettingsFromDisk(out EditorSettings? settings))
             {
                 return false;
             }
+
+            EditorSettings = settings;
+            return true;
         }
 
         internal static bool HasSettingsChangedOnDisk() =>
@@ -291,84 +283,6 @@ namespace KeyboardManagerEditorUI.Settings
             }
 
             return settings;
-        }
-
-        /// <summary>
-        /// Reconciles the editor metadata with the native mappings.
-        /// </summary>
-        /// <param name="regenerateUnreadableSettings">
-        /// Whether to rebuild unreadable metadata from the active native mappings. Pass false when the file
-        /// may be mid-write (e.g. during a Settings restore) so a failed read does not drop disabled rows.
-        /// </param>
-        /// <returns>Whether the loaded metadata is now current.</returns>
-        public static bool CorrelateServiceAndEditorMappings(bool regenerateUnreadableSettings = true)
-        {
-            if (!IsNativeServiceAvailable)
-            {
-                return false;
-            }
-
-            using FileStream? transactionLock = TryAcquireMappingTransactionLock();
-            if (transactionLock == null)
-            {
-                ManagedCommon.Logger.LogError("Could not acquire the Keyboard Manager editor transaction lock during reconciliation.");
-                return false;
-            }
-
-            try
-            {
-                using var service = new KeyboardMappingService();
-                if (!TryReloadSettings())
-                {
-                    if (!regenerateUnreadableSettings)
-                    {
-                        return false;
-                    }
-
-                    EditorSettings createdSettings = CreateSettingsFromKeyboardManagerService(service);
-                    if (!WriteSettings(createdSettings))
-                    {
-                        return false;
-                    }
-
-                    EditorSettings = createdSettings;
-                    return true;
-                }
-
-                var activeMappings = service.GetShortcutMappings();
-                activeMappings.AddRange(service.GetSingleKeyMappings().Select(mapping => new ShortcutKeyMapping
-                {
-                    OperationType = ShortcutOperationType.RemapShortcut,
-                    OriginalKeys = mapping.OriginalKey.ToString(CultureInfo.InvariantCulture),
-                    TargetKeys = mapping.TargetKey,
-                    Condition = mapping.IsAlone ? SingleKeyRemapCondition.Alone : SingleKeyRemapCondition.Always,
-                }));
-                activeMappings.AddRange(service.GetKeyToTextMappings().Select(mapping => new ShortcutKeyMapping
-                {
-                    OperationType = ShortcutOperationType.RemapText,
-                    OriginalKeys = mapping.OriginalKey.ToString(CultureInfo.InvariantCulture),
-                    TargetText = mapping.TargetText,
-                }));
-
-                EditorSettings updatedSettings = CloneSettings(EditorSettings);
-                if (!ReconcileMappings(updatedSettings, activeMappings, service.ConfigurationName))
-                {
-                    return true;
-                }
-
-                if (!WriteSettings(updatedSettings))
-                {
-                    return false;
-                }
-
-                EditorSettings = updatedSettings;
-                return true;
-            }
-            catch (Exception exception)
-            {
-                ManagedCommon.Logger.LogError("Failed to reconcile Keyboard Manager editor settings: " + exception.Message);
-                return false;
-            }
         }
 
         internal static bool ReconcileMappings(
@@ -471,21 +385,13 @@ namespace KeyboardManagerEditorUI.Settings
             return shortcutSettingsChanged;
         }
 
-        private static string? GetActiveConfigurationName()
-        {
-            lock (_serviceLock)
-            {
-                return _mappingService?.ConfigurationName;
-            }
-        }
-
         public static bool TryCommitShortcutKeyMapping(ShortcutKeyMapping shortcutKeyMapping, string? replacingId)
         {
             try
             {
                 EditorSettings updatedSettings = CloneSettings();
 
-                if (!TryApplyShortcutKeyMapping(updatedSettings, shortcutKeyMapping, replacingId, GetActiveConfigurationName()))
+                if (!TryApplyShortcutKeyMapping(updatedSettings, shortcutKeyMapping, replacingId, _activeConfigurationName))
                 {
                     return false;
                 }
@@ -575,7 +481,7 @@ namespace KeyboardManagerEditorUI.Settings
             try
             {
                 EditorSettings updatedSettings = CloneSettings();
-                if (!TryApplyShortcutKeyMappingRemoval(updatedSettings, guid, GetActiveConfigurationName()) ||
+                if (!TryApplyShortcutKeyMappingRemoval(updatedSettings, guid, _activeConfigurationName) ||
                     !WriteSettings(updatedSettings))
                 {
                     return false;
@@ -635,7 +541,7 @@ namespace KeyboardManagerEditorUI.Settings
                         updatedSettings,
                         guid,
                         isActive,
-                        GetActiveConfigurationName()) ||
+                        _activeConfigurationName) ||
                     !WriteSettings(updatedSettings))
                 {
                     return false;
@@ -680,7 +586,7 @@ namespace KeyboardManagerEditorUI.Settings
 
         internal static bool IsMappingInActiveProfile(ShortcutSettings shortcutSettings)
         {
-            string? profileName = GetActiveConfigurationName();
+            string? profileName = _activeConfigurationName;
             if (string.IsNullOrWhiteSpace(profileName))
             {
                 profileName = EditorSettings.ActiveProfile;

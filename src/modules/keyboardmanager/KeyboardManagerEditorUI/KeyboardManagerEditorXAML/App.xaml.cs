@@ -1,12 +1,10 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
-using KeyboardManagerEditorUI.Helpers;
-using KeyboardManagerEditorUI.Settings;
 using KeyboardManagerEditorUI.Telemetry;
 using ManagedCommon;
 using Microsoft.UI.Dispatching;
@@ -19,13 +17,12 @@ namespace KeyboardManagerEditorUI
     /// </summary>
     public partial class App : Application, IDisposable
     {
-        private EventWaitHandle? _activationEvent;
         private RegisteredWaitHandle? _activationWaitHandle;
         private RegisteredWaitHandle? _shutdownWaitHandle;
-        private DispatcherQueue? _dispatcherQueue;
-        private int _shutdownRequested;
-        private int _shutdownExecuted;
-        private int _disposed;
+        private EventWaitHandle? _shutdownEvent;
+        private volatile bool _shutdownRequested;
+        private bool _shuttingDown;
+        private bool _isDisposed;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="App"/> class.
@@ -52,8 +49,7 @@ namespace KeyboardManagerEditorUI
             EventWaitHandle? shutdownEvent,
             DispatcherQueue dispatcherQueue)
         {
-            _dispatcherQueue = dispatcherQueue;
-            _activationEvent = activationEvent;
+            _shutdownEvent = shutdownEvent;
 
             if (shutdownEvent is not null)
             {
@@ -64,6 +60,16 @@ namespace KeyboardManagerEditorUI
                     Timeout.Infinite,
                     executeOnlyOnce: true);
             }
+
+            if (activationEvent is not null)
+            {
+                _activationWaitHandle = ThreadPool.RegisterWaitForSingleObject(
+                    activationEvent,
+                    (_, _) => dispatcherQueue.TryEnqueue(ActivateWindowOnUiThread),
+                    null,
+                    Timeout.Infinite,
+                    executeOnlyOnce: false);
+            }
         }
 
         /// <summary>
@@ -72,126 +78,67 @@ namespace KeyboardManagerEditorUI
         /// <param name="args">Details about the launch request and process.</param>
         protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
         {
-            if (Volatile.Read(ref _shutdownRequested) != 0)
+            if (_shutdownRequested || _shuttingDown || _shutdownEvent?.WaitOne(0) == true)
             {
-                ShutdownOnUiThread();
+                Shutdown();
                 return;
             }
-
-            _dispatcherQueue ??= DispatcherQueue.GetForCurrentThread();
-
-            SettingsManager.CorrelateServiceAndEditorMappings();
 
             Logger.LogInfo("keyboard-manager WinUI3 editor is creating its main window");
 
             MainWindow = new MainWindow();
 
-            if (_activationEvent is not null &&
-                Volatile.Read(ref _shutdownRequested) == 0 &&
-                Volatile.Read(ref _disposed) == 0)
+            if (_shutdownRequested || _shuttingDown || _shutdownEvent?.WaitOne(0) == true)
             {
-                _activationWaitHandle = ThreadPool.RegisterWaitForSingleObject(
-                    _activationEvent,
-                    OnActivationSignaled,
-                    null,
-                    Timeout.Infinite,
-                    executeOnlyOnce: false);
+                Shutdown();
+                return;
             }
 
-            MainWindow.DispatcherQueue.TryEnqueue(() =>
+            try
             {
-                MainWindow? window = MainWindow;
-                if (Volatile.Read(ref _shutdownRequested) != 0 || window is null)
-                {
-                    return;
-                }
+                MainWindow.RestoreAndBringToFront();
+            }
+            catch (COMException ex)
+            {
+                Logger.LogWarning($"Failed to activate Keyboard Manager editor window on launch: {ex.Message}");
+            }
 
-                try
-                {
-                    window.RestoreAndBringToFront();
-                }
-                catch (COMException)
-                {
-                }
-
+            MainWindow? window = MainWindow;
+            if (!_shuttingDown && window is not null)
+            {
                 window.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
                 {
-                    MainWindow? currentWindow = MainWindow;
-                    if (Volatile.Read(ref _shutdownRequested) == 0 && currentWindow is not null)
+                    if (!_shuttingDown && MainWindow is not null)
                     {
-                        (currentWindow.Content as FrameworkElement)?.UpdateLayout();
+                        (MainWindow.Content as FrameworkElement)?.UpdateLayout();
                     }
                 });
-            });
+            }
 
             Logger.LogInfo("keyboard-manager WinUI3 editor window is launched");
         }
 
-        internal void RequestShutdown(DispatcherQueue? dispatcherQueue)
+        internal void RequestShutdown(DispatcherQueue dispatcherQueue)
         {
-            if (Volatile.Read(ref _disposed) != 0 || Interlocked.Exchange(ref _shutdownRequested, 1) != 0)
-            {
-                return;
-            }
-
-            DispatcherQueue? queue = dispatcherQueue ?? _dispatcherQueue;
-            queue?.TryEnqueue(ShutdownOnUiThread);
+            _shutdownRequested = true;
+            dispatcherQueue.TryEnqueue(Shutdown);
         }
 
         internal void OnMainWindowClosed()
         {
-            Interlocked.Exchange(ref _shutdownRequested, 1);
             MainWindow = null!;
-            Dispose();
+            Shutdown();
         }
 
-        public void Dispose()
+        internal void Shutdown()
         {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            if (_shuttingDown)
             {
                 return;
             }
 
-            RegisteredWaitHandle? activationWaitHandle = Interlocked.Exchange(ref _activationWaitHandle, null);
-            activationWaitHandle?.Unregister(null);
-
-            RegisteredWaitHandle? shutdownWaitHandle = Interlocked.Exchange(ref _shutdownWaitHandle, null);
-            shutdownWaitHandle?.Unregister(null);
-
-            GC.SuppressFinalize(this);
-        }
-
-        private void OnActivationSignaled(object? state, bool timedOut)
-        {
-            if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _shutdownRequested) != 0)
-            {
-                return;
-            }
-
-            _dispatcherQueue?.TryEnqueue(() =>
-            {
-                if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _shutdownRequested) != 0 || MainWindow is null)
-                {
-                    return;
-                }
-
-                try
-                {
-                    MainWindow.RestoreAndBringToFront();
-                }
-                catch (COMException)
-                {
-                }
-            });
-        }
-
-        private void ShutdownOnUiThread()
-        {
-            if (Interlocked.Exchange(ref _shutdownExecuted, 1) != 0)
-            {
-                return;
-            }
-
+            _shuttingDown = true;
+            _shutdownRequested = true;
             MainWindow? window = MainWindow;
             MainWindow = null!;
 
@@ -199,8 +146,9 @@ namespace KeyboardManagerEditorUI
             {
                 window?.Close();
             }
-            catch (COMException)
+            catch (COMException ex)
             {
+                Logger.LogWarning($"Failed to close Keyboard Manager editor window during shutdown: {ex.Message}");
             }
             finally
             {
@@ -215,13 +163,49 @@ namespace KeyboardManagerEditorUI
             }
         }
 
+        public void Dispose()
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            _isDisposed = true;
+            _shutdownEvent = null;
+
+            _activationWaitHandle?.Unregister(null);
+            _activationWaitHandle = null;
+
+            _shutdownWaitHandle?.Unregister(null);
+            _shutdownWaitHandle = null;
+
+            GC.SuppressFinalize(this);
+        }
+
+        private void ActivateWindowOnUiThread()
+        {
+            if (_shuttingDown || _isDisposed || MainWindow is null)
+            {
+                return;
+            }
+
+            try
+            {
+                MainWindow.RestoreAndBringToFront();
+            }
+            catch (COMException ex)
+            {
+                Logger.LogWarning($"Failed to foreground Keyboard Manager editor window: {ex.Message}");
+            }
+        }
+
         /// <summary>
         /// Log the unhandled exception for the editor.
         /// </summary>
         private void App_UnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
         {
             Logger.LogError("Unhandled exception", e.Exception);
-            KeyboardManagerTelemetryHelper.LogError("App.UnhandledException", e.Exception);
+            KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent("App.UnhandledException", e.Exception));
         }
     }
 }

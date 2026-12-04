@@ -18,46 +18,29 @@ namespace KeyboardManagerEditorUI.UnitTests
     public class KeyboardManagerTelemetryTests
     {
         [TestMethod]
-        public void CreateKeyRemapCountEvent_ShouldSetEventNamePrivacyTagAndTotals()
+        public void CreateRemapCountEvents_ShouldClassifySingleKeysShortcutsAndIgnoreInvalidEntries()
         {
-            var singleKeyMappings = new List<KeyMapping>
+            var activeMappings = new List<ShortcutKeyMapping>
             {
-                new() { OriginalKey = 0x41, TargetKey = "66", IsShortcut = false, IsAlone = false },
-                new() { OriginalKey = 0x14, TargetKey = "27", IsShortcut = false, IsAlone = true },
-                new() { OriginalKey = 0x43, TargetKey = "17;86", IsShortcut = true, IsAlone = false },
-                new() { OriginalKey = 0x44, TargetKey = "17;67", IsShortcut = true, IsAlone = true },
-            };
-            var keyToTextMappings = new List<KeyToTextMapping>
-            {
-                new() { OriginalKey = 0x45, TargetText = "hello" },
-            };
+                // Single-key -> key (regular, dual-key "Alone", and disabled VK_DISABLED "256")
+                new() { OriginalKeys = "65", TargetKeys = "66", OperationType = ShortcutOperationType.RemapShortcut, Condition = SingleKeyRemapCondition.Always },
+                new() { OriginalKeys = "20", TargetKeys = "27", OperationType = ShortcutOperationType.RemapShortcut, Condition = SingleKeyRemapCondition.Alone },
+                new() { OriginalKeys = "45", TargetKeys = "256", OperationType = ShortcutOperationType.RemapShortcut, Condition = SingleKeyRemapCondition.Always },
 
-            KeyRemapCountEvent telemetryEvent = KeyboardManagerTelemetryHelper.CreateKeyRemapCountEvent(
-                singleKeyMappings,
-                keyToTextMappings);
+                // Single-key -> shortcut (regular and "Alone")
+                new() { OriginalKeys = "67", TargetKeys = "17;86", OperationType = ShortcutOperationType.RemapShortcut, Condition = SingleKeyRemapCondition.Always },
+                new() { OriginalKeys = "68", TargetKeys = "17;67", OperationType = ShortcutOperationType.RemapShortcut, Condition = SingleKeyRemapCondition.Alone },
 
-            // Verify EventBase.EventName directly (it is non-virtual and read via EventBase by PowerToysTelemetry).
-            EventBase baseEvent = telemetryEvent;
-            Assert.AreEqual("KeyboardManager_KeyRemapCount", baseEvent.EventName);
-            Assert.AreEqual(PartA_PrivTags.ProductAndServicePerformance, telemetryEvent.PartA_PrivTags);
-            Assert.AreEqual(2u, telemetryEvent.KeyToKeyRemapCount);
-            Assert.AreEqual(2u, telemetryEvent.KeyToShortcutRemapCount);
-            Assert.AreEqual(1u, telemetryEvent.KeyToTextRemapCount);
-            Assert.AreEqual(4u, telemetryEvent.KeyRemapCount);
-        }
+                // Single-key -> text
+                new() { OriginalKeys = "69", TargetText = "hello", OperationType = ShortcutOperationType.RemapText },
 
-        [TestMethod]
-        public void CreateShortcutRemapCountEvents_ShouldPartitionOsLevelAndAppSpecificAndClassifyTargets()
-        {
-            var shortcuts = new List<ShortcutKeyMapping>
-            {
                 // OS-level: shortcut -> single key
                 new() { OriginalKeys = "17;65", TargetKeys = "66", TargetApp = string.Empty, OperationType = ShortcutOperationType.RemapShortcut },
 
                 // OS-level: shortcut -> multi-key shortcut
                 new() { OriginalKeys = "17;67", TargetKeys = "17;86", TargetApp = string.Empty, OperationType = ShortcutOperationType.RemapShortcut },
 
-                // OS-level: shortcut -> text / program / URI (counted in ShortcutToShortcut matching Classic trace.cpp)
+                // OS-level: shortcut -> text / program / URI (counted in ShortcutToShortcut matching Classic LoadingAndSavingRemappingHelper.cpp)
                 new() { OriginalKeys = "17;68", TargetText = "text", TargetApp = string.Empty, OperationType = ShortcutOperationType.RemapText },
                 new() { OriginalKeys = "17;69", ProgramPath = "notepad.exe", TargetApp = string.Empty, OperationType = ShortcutOperationType.RunProgram },
                 new() { OriginalKeys = "17;70", UriToOpen = "https://example.com", TargetApp = string.Empty, OperationType = ShortcutOperationType.OpenUri },
@@ -67,9 +50,22 @@ namespace KeyboardManagerEditorUI.UnitTests
 
                 // App-specific: shortcut -> multi-key shortcut
                 new() { OriginalKeys = "17;73", TargetKeys = "18;115", TargetApp = "msedge", OperationType = ShortcutOperationType.RemapShortcut },
+
+                // Invalid empty OriginalKeys must be ignored safely
+                new() { OriginalKeys = string.Empty, TargetKeys = "66", OperationType = ShortcutOperationType.RemapShortcut },
+                new() { OriginalKeys = ";;;", TargetKeys = "66", OperationType = ShortcutOperationType.RemapShortcut },
             };
 
-            var (osLevelEvent, appSpecificEvent) = KeyboardManagerTelemetryHelper.CreateShortcutRemapCountEvents(shortcuts);
+            var (keyRemapEvent, osLevelEvent, appSpecificEvent) = KeyboardManagerTelemetryHelper.CreateRemapCountEvents(activeMappings);
+
+            // Verify EventBase.EventName directly (it is non-virtual and read via EventBase by PowerToysTelemetry).
+            EventBase keyBase = keyRemapEvent;
+            Assert.AreEqual("KeyboardManager_KeyRemapCount", keyBase.EventName);
+            Assert.AreEqual(PartA_PrivTags.ProductAndServicePerformance, keyRemapEvent.PartA_PrivTags);
+            Assert.AreEqual(3u, keyRemapEvent.KeyToKeyRemapCount);
+            Assert.AreEqual(2u, keyRemapEvent.KeyToShortcutRemapCount);
+            Assert.AreEqual(1u, keyRemapEvent.KeyToTextRemapCount);
+            Assert.AreEqual(5u, keyRemapEvent.KeyRemapCount);
 
             EventBase osBase = osLevelEvent;
             Assert.AreEqual("KeyboardManager_OSLevelShortcutRemapCount", osBase.EventName);
@@ -89,6 +85,15 @@ namespace KeyboardManagerEditorUI.UnitTests
         [TestMethod]
         public void IsSingleKeyMapping_ShouldClassifyByOperationTypeAndTriggerCount()
         {
+            Assert.IsFalse(KeyboardManagerTelemetryHelper.IsSingleKeyMapping(null));
+
+            Assert.IsFalse(KeyboardManagerTelemetryHelper.IsSingleKeyMapping(new ShortcutKeyMapping
+            {
+                OriginalKeys = string.Empty,
+                TargetKeys = "66",
+                OperationType = ShortcutOperationType.RemapShortcut,
+            }));
+
             Assert.IsTrue(KeyboardManagerTelemetryHelper.IsSingleKeyMapping(new ShortcutKeyMapping
             {
                 OriginalKeys = "65",
@@ -126,14 +131,11 @@ namespace KeyboardManagerEditorUI.UnitTests
         }
 
         [TestMethod]
-        public void CreateErrorEvent_ShouldEmitNonPiiExceptionTypeAndHResult()
+        public void KeyboardManagerErrorEvent_ShouldEmitNonPiiReasonOrExceptionTypeAndHResult()
         {
             var exception = new InvalidOperationException(@"C:\Users\alice\secret\file.json failed");
 
-            KeyboardManagerErrorEvent errorEvent = KeyboardManagerTelemetryHelper.CreateErrorEvent(
-                "MainPage.TryInitializeMappingService",
-                exception);
-
+            var errorEvent = new KeyboardManagerErrorEvent("MainPage.TryInitializeMappingService", exception);
             EventBase baseEvent = errorEvent;
             Assert.AreEqual("KeyboardManager_Error", baseEvent.EventName);
             Assert.AreEqual(PartA_PrivTags.ProductAndServicePerformance, errorEvent.PartA_PrivTags);
@@ -142,11 +144,15 @@ namespace KeyboardManagerEditorUI.UnitTests
             Assert.AreEqual(nameof(InvalidOperationException), errorEvent.ErrorMessage);
             Assert.IsFalse(errorEvent.ErrorMessage.Contains("alice", StringComparison.OrdinalIgnoreCase));
 
-            KeyboardManagerErrorEvent nullExEvent = KeyboardManagerTelemetryHelper.CreateErrorEvent(
-                "App.UnhandledException",
-                null);
+            var nullExEvent = new KeyboardManagerErrorEvent("App.UnhandledException", null);
             Assert.AreEqual(0u, nullExEvent.ErrorCode);
             Assert.AreEqual("UnknownException", nullExEvent.ErrorMessage);
+
+            var reasonEvent = new KeyboardManagerErrorEvent("MainPage.TryInitializeMappingService", 0u, "CorrelationFailed");
+            EventBase reasonBase = reasonEvent;
+            Assert.AreEqual("KeyboardManager_Error", reasonBase.EventName);
+            Assert.AreEqual(0u, reasonEvent.ErrorCode);
+            Assert.AreEqual("CorrelationFailed", reasonEvent.ErrorMessage);
         }
     }
 }

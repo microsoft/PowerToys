@@ -4,68 +4,77 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using KeyboardManagerEditorUI.Interop;
+using KeyboardManagerEditorUI.Settings;
 using ManagedCommon;
 using Microsoft.PowerToys.Telemetry;
+using Microsoft.PowerToys.Telemetry.Events;
 
 namespace KeyboardManagerEditorUI.Telemetry
 {
     internal static class KeyboardManagerTelemetryHelper
     {
-        internal static bool IsSingleKeyMapping(ShortcutKeyMapping mapping)
+        internal static bool IsSingleKeyMapping(ShortcutKeyMapping? mapping)
         {
-            ArgumentNullException.ThrowIfNull(mapping);
-
-            return mapping.OperationType is ShortcutOperationType.RemapShortcut or ShortcutOperationType.RemapText &&
+            return mapping is not null &&
+                   mapping.OperationType is ShortcutOperationType.RemapShortcut or ShortcutOperationType.RemapText &&
+                   !string.IsNullOrWhiteSpace(mapping.OriginalKeys) &&
                    mapping.OriginalKeys.Split(';', StringSplitOptions.RemoveEmptyEntries).Length == 1;
         }
 
-        internal static KeyRemapCountEvent CreateKeyRemapCountEvent(
-            IEnumerable<KeyMapping> singleKeyMappings,
-            IEnumerable<KeyToTextMapping> keyToTextMappings)
+        internal static (
+            KeyRemapCountEvent KeyRemap,
+            OSLevelShortcutRemapCountEvent OsLevel,
+            AppSpecificShortcutRemapCountEvent AppSpecific) CreateRemapCountEvents(
+            IEnumerable<ShortcutKeyMapping> activeMappings)
         {
-            ArgumentNullException.ThrowIfNull(singleKeyMappings);
-            ArgumentNullException.ThrowIfNull(keyToTextMappings);
+            ArgumentNullException.ThrowIfNull(activeMappings);
 
             uint keyToKeyCount = 0;
             uint keyToShortcutCount = 0;
-
-            foreach (KeyMapping mapping in singleKeyMappings)
-            {
-                if (mapping.IsShortcut)
-                {
-                    keyToShortcutCount++;
-                }
-                else
-                {
-                    keyToKeyCount++;
-                }
-            }
-
-            uint keyToTextCount = checked((uint)keyToTextMappings.Count());
-
-            return new KeyRemapCountEvent
-            {
-                KeyRemapCount = keyToKeyCount + keyToShortcutCount,
-                KeyToKeyRemapCount = keyToKeyCount,
-                KeyToShortcutRemapCount = keyToShortcutCount,
-                KeyToTextRemapCount = keyToTextCount,
-            };
-        }
-
-        internal static (OSLevelShortcutRemapCountEvent OsLevel, AppSpecificShortcutRemapCountEvent AppSpecific) CreateShortcutRemapCountEvents(
-            IEnumerable<ShortcutKeyMapping> shortcutMappings)
-        {
-            ArgumentNullException.ThrowIfNull(shortcutMappings);
-
+            uint keyToTextCount = 0;
             uint osLevelShortcutToShortcutCount = 0;
             uint osLevelShortcutToKeyCount = 0;
             uint appSpecificShortcutToShortcutCount = 0;
             uint appSpecificShortcutToKeyCount = 0;
 
-            foreach (ShortcutKeyMapping mapping in shortcutMappings)
+            foreach (ShortcutKeyMapping? mapping in activeMappings)
             {
+                if (mapping is null || string.IsNullOrWhiteSpace(mapping.OriginalKeys))
+                {
+                    continue;
+                }
+
+                string[] originalKeys = mapping.OriginalKeys.Split(';', StringSplitOptions.RemoveEmptyEntries);
+                if (originalKeys.Length == 0)
+                {
+                    continue;
+                }
+
+                if (mapping.OperationType is ShortcutOperationType.RemapShortcut or ShortcutOperationType.RemapText &&
+                    originalKeys.Length == 1)
+                {
+                    if (mapping.OperationType == ShortcutOperationType.RemapText)
+                    {
+                        keyToTextCount++;
+                    }
+                    else if (!string.IsNullOrEmpty(mapping.TargetKeys) && mapping.TargetKeys.Contains(';'))
+                    {
+                        keyToShortcutCount++;
+                    }
+                    else
+                    {
+                        // Includes regular single-key, dual-key ("Alone"), and disabled ("256") remaps.
+                        keyToKeyCount++;
+                    }
+
+                    continue;
+                }
+
+                // Match Classic LoadingAndSavingRemappingHelper.cpp: single-key RemapShortcut targets
+                // count as ShortcutToKey; multi-key shortcuts, text, RunProgram, and OpenUri count as ShortcutToShortcut.
                 bool isShortcutToKey = mapping.OperationType == ShortcutOperationType.RemapShortcut &&
                                        !string.IsNullOrEmpty(mapping.TargetKeys) &&
                                        !mapping.TargetKeys.Contains(';');
@@ -94,6 +103,15 @@ namespace KeyboardManagerEditorUI.Telemetry
                 }
             }
 
+            // Preserve Classic KeyboardManagerEditorLibrary/trace.cpp Kusto schema: KeyRemapCount = KeyToKey + KeyToShortcut.
+            var keyRemapEvent = new KeyRemapCountEvent
+            {
+                KeyRemapCount = keyToKeyCount + keyToShortcutCount,
+                KeyToKeyRemapCount = keyToKeyCount,
+                KeyToShortcutRemapCount = keyToShortcutCount,
+                KeyToTextRemapCount = keyToTextCount,
+            };
+
             var osLevelEvent = new OSLevelShortcutRemapCountEvent
             {
                 OSLevelShortcutRemapCount = osLevelShortcutToShortcutCount + osLevelShortcutToKeyCount,
@@ -108,59 +126,45 @@ namespace KeyboardManagerEditorUI.Telemetry
                 AppSpecificShortcutToKeyRemapCount = appSpecificShortcutToKeyCount,
             };
 
-            return (osLevelEvent, appSpecificEvent);
+            return (keyRemapEvent, osLevelEvent, appSpecificEvent);
         }
 
-        internal static KeyboardManagerErrorEvent CreateErrorEvent(string methodName, Exception? ex)
+        internal static void LogRemapCounts(bool logKeyCounts, bool logShortcutCounts)
         {
-            return new KeyboardManagerErrorEvent
-            {
-                MethodName = methodName ?? string.Empty,
-                ErrorCode = ex is null ? 0u : unchecked((uint)ex.HResult),
-                ErrorMessage = ex?.GetType().Name ?? "UnknownException",
-            };
-        }
-
-        internal static void LogRemapCounts(KeyboardMappingService? mappingService, bool logKeyCounts, bool logShortcutCounts)
-        {
-            if (mappingService is null || (!logKeyCounts && !logShortcutCounts))
+            if ((!logKeyCounts && !logShortcutCounts) || !DataDiagnosticsSettings.GetEnabledValue())
             {
                 return;
             }
 
-            try
-            {
-                if (logKeyCounts)
-                {
-                    KeyRemapCountEvent keyEvent = CreateKeyRemapCountEvent(
-                        mappingService.GetSingleKeyMappings(),
-                        mappingService.GetKeyToTextMappings());
-                    PowerToysTelemetry.Log.WriteEvent(keyEvent);
-                }
+            IEnumerable<ShortcutKeyMapping> activeMappings = SettingsManager.EditorSettings.ShortcutSettingsDictionary.Values
+                .Where(entry => entry is { IsActive: true, Shortcut: not null } && SettingsManager.IsMappingInActiveProfile(entry))
+                .Select(entry => entry.Shortcut);
 
-                if (logShortcutCounts)
-                {
-                    var (osLevelEvent, appSpecificEvent) = CreateShortcutRemapCountEvents(
-                        mappingService.GetShortcutMappings());
-                    PowerToysTelemetry.Log.WriteEvent(osLevelEvent);
-                    PowerToysTelemetry.Log.WriteEvent(appSpecificEvent);
-                }
-            }
-            catch (Exception ex)
+            var (keyRemapEvent, osLevelEvent, appSpecificEvent) = CreateRemapCountEvents(activeMappings);
+
+            if (logKeyCounts)
             {
-                Logger.LogWarning($"Failed to log Keyboard Manager remap count telemetry: {ex.Message}");
+                TryWriteEvent(keyRemapEvent);
+            }
+
+            if (logShortcutCounts)
+            {
+                // Emit OS-level and app-specific counts together to keep Kusto denominators consistent with Classic.
+                TryWriteEvent(osLevelEvent);
+                TryWriteEvent(appSpecificEvent);
             }
         }
 
-        internal static void LogError(string methodName, Exception? ex)
+        internal static void TryWriteEvent<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties)] T>(T telemetryEvent)
+            where T : EventBase, IEvent
         {
             try
             {
-                PowerToysTelemetry.Log.WriteEvent(CreateErrorEvent(methodName, ex));
+                PowerToysTelemetry.Log.WriteEvent(telemetryEvent);
             }
-            catch (Exception telemetryEx)
+            catch (Exception ex)
             {
-                Logger.LogWarning($"Failed to log Keyboard Manager error telemetry: {telemetryEx.Message}");
+                Logger.LogWarning($"Failed to log Keyboard Manager telemetry event '{telemetryEvent.EventName}': {ex.Message}");
             }
         }
     }

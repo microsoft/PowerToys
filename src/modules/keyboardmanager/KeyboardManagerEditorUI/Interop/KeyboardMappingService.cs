@@ -168,14 +168,14 @@ namespace KeyboardManagerEditorUI.Interop
             return result;
         }
 
-        public string GetKeyDisplayName(int keyCode)
+        public static string GetKeyDisplayName(int keyCode)
         {
             var keyName = new StringBuilder(64);
             KeyboardManagerInterop.GetKeyDisplayName(keyCode, keyName, keyName.Capacity);
             return keyName.ToString();
         }
 
-        public int GetKeyCodeFromName(string keyName)
+        public static int GetKeyCodeFromName(string keyName)
         {
             if (string.IsNullOrEmpty(keyName))
             {
@@ -187,7 +187,7 @@ namespace KeyboardManagerEditorUI.Interop
             return keyCode;
         }
 
-        public List<KeyNameEntry> GetKeyboardKeysList(bool isShortcut)
+        public static List<KeyNameEntry> GetKeyboardKeysList(bool isShortcut)
         {
             const int maxKeys = 512;
             var buffer = new KeyNamePair[maxKeys];

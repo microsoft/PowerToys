@@ -10,7 +10,7 @@ namespace KeyboardManagerEditorUI.Interop
 {
     public static class KeyboardManagerInterop
     {
-        private const string DllName = "Powertoys.KeyboardManagerEditorLibraryWrapper.dll";
+        private const string DllName = "PowerToys.KeyboardManagerEditorLibraryWrapper.dll";
         private const CallingConvention Convention = CallingConvention.Cdecl;
 
         // Configuration Management

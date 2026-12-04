@@ -382,7 +382,8 @@ namespace KeyboardManagerEditorUI.Helpers
 
         private static string BuildKeyCodeString(List<string> keys, KeyboardMappingService mappingService)
         {
-            return string.Join(";", keys.Select(k => mappingService.GetKeyCodeFromName(k).ToString(CultureInfo.InvariantCulture)));
+            _ = mappingService;
+            return string.Join(";", keys.Select(k => KeyboardMappingService.GetKeyCodeFromName(k).ToString(CultureInfo.InvariantCulture)));
         }
     }
 }

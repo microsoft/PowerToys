@@ -3,6 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.IO;
 using System.Threading;
 using global::PowerToys.GPOWrapper;
 using KeyboardManagerEditorUI.Helpers;
@@ -20,31 +23,34 @@ namespace KeyboardManagerEditorUI
         {
             WinRT.ComWrappersSupport.InitializeComWrappers();
 
-            if (EditorLifecycleHelper.IsDisabledByGpo(() => GPOWrapper.GetConfiguredKeyboardManagerEnabledValue()))
+            if (GPOWrapper.GetConfiguredKeyboardManagerEnabledValue() == GpoRuleConfigured.Disabled)
             {
                 Logger.InitializeLogger("\\Keyboard Manager\\WinUI3Editor\\Logs");
                 Logger.LogWarning("Tried to start with a GPO policy setting the utility to always be disabled. Please contact your systems administrator.");
                 return 0;
             }
 
-            if (!SingleInstanceGuard.TryAcquire(
-                    EditorConstants.InstanceMutexName,
-                    EditorConstants.ActivateEventName,
-                    out SingleInstanceGuard? instanceGuard))
+            if (!TryAcquireSingleInstance(EditorConstants.ActivateEventName, out EventWaitHandle? activationEvent))
             {
                 return 0;
             }
 
-            using (instanceGuard)
+            using (activationEvent)
             {
                 // Initialize the logger synchronously, before anything else can log. Doing this on a
                 // background task races window creation, so a failure during startup leaves no trace
                 // at all - which is exactly what happened in #49399.
                 Logger.InitializeLogger("\\Keyboard Manager\\WinUI3Editor\\Logs");
 
-                bool hasParentRunner = EditorLifecycleHelper.TryParseLaunchArguments(args, out int parentPid, out string? shutdownEventName);
+                int parentPid = args.Length > 0 &&
+                                int.TryParse(args[0], NumberStyles.None, CultureInfo.InvariantCulture, out int parsedPid) &&
+                                parsedPid > 0
+                    ? parsedPid
+                    : -1;
 
-                using EventWaitHandle? shutdownEvent = EditorLifecycleHelper.TryOpenShutdownEvent(shutdownEventName);
+                using EventWaitHandle? shutdownEvent = parentPid > 0
+                    ? TryOpenShutdownEvent(EditorConstants.ShutdownEventName)
+                    : null;
                 if (shutdownEvent is not null && shutdownEvent.WaitOne(0))
                 {
                     Logger.LogInfo("Shutdown event was already signaled before UI startup; exiting.");
@@ -64,9 +70,9 @@ namespace KeyboardManagerEditorUI
 
                         var createdApp = new App();
                         app = createdApp;
-                        createdApp.RegisterLifecycleEvents(instanceGuard.ActivationEvent, shutdownEvent, dispatcherQueue);
+                        createdApp.RegisterLifecycleEvents(activationEvent, shutdownEvent, dispatcherQueue);
 
-                        if (hasParentRunner)
+                        if (parentPid > 0)
                         {
                             Logger.LogInfo($"KeyboardManagerEditorUI started from PowerToys Runner (pid={parentPid}).");
                             if (!RunnerHelper.TryWaitForProcessExit(parentPid, () =>
@@ -88,6 +94,51 @@ namespace KeyboardManagerEditorUI
             }
 
             return 0;
+        }
+
+        internal static bool TryAcquireSingleInstance(
+            string activateEventName,
+            [NotNullWhen(true)] out EventWaitHandle? activationEvent)
+        {
+            activationEvent = null;
+            EventWaitHandle? candidate = null;
+            try
+            {
+                candidate = new EventWaitHandle(false, EventResetMode.AutoReset, activateEventName, out bool createdNew);
+                if (!createdNew)
+                {
+                    NativeMethods.AllowSetForegroundWindow(NativeMethods.AsfwAny);
+                    candidate.Set();
+                    return false;
+                }
+
+                activationEvent = candidate;
+                candidate = null;
+                return true;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or WaitHandleCannotBeOpenedException)
+            {
+                return false;
+            }
+            finally
+            {
+                candidate?.Dispose();
+            }
+        }
+
+        private static EventWaitHandle? TryOpenShutdownEvent(string shutdownEventName)
+        {
+            try
+            {
+                return EventWaitHandle.TryOpenExisting(shutdownEventName, out EventWaitHandle? handle)
+                    ? handle
+                    : null;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or WaitHandleCannotBeOpenedException)
+            {
+                Logger.LogWarning($"Unable to open Keyboard Manager editor shutdown event: {ex.Message}");
+                return null;
+            }
         }
 
         private static ETWTrace? TryStartLocalRecording()

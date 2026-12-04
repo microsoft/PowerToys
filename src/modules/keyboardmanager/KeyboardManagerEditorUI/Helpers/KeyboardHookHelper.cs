@@ -7,7 +7,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using KeyboardManagerEditorUI.Interop;
-using KeyboardManagerEditorUI.Telemetry;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Windows.System;
@@ -19,8 +18,6 @@ namespace KeyboardManagerEditorUI.Helpers
         private static KeyboardHookHelper? _instance;
 
         public static KeyboardHookHelper Instance => _instance ??= new KeyboardHookHelper();
-
-        private KeyboardMappingService? _mappingService;
 
         private HotkeySettingsControlHook? _keyboardHook;
 
@@ -38,40 +35,14 @@ namespace KeyboardManagerEditorUI.Helpers
 
         private Microsoft.UI.Dispatching.DispatcherQueue? _dispatcherQueue;
 
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetForegroundWindow();
-
-        [DllImport("user32.dll")]
-        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
-
         // Singleton to make sure only one instance of the hook is active
         private KeyboardHookHelper()
         {
-            try
-            {
-                _mappingService = new KeyboardMappingService();
-            }
-            catch (Exception ex)
-            {
-                Logger.LogWarning($"Native KBM library unavailable for keyboard hook: {ex.Message}");
-            }
         }
 
         public void ActivateHook(IKeyboardHookTarget target)
         {
             CleanupHook(notifyTarget: false);
-
-            if (_mappingService is null)
-            {
-                try
-                {
-                    _mappingService = new KeyboardMappingService();
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogWarning($"Native KBM library unavailable for keyboard hook: {ex.Message}");
-                }
-            }
 
             _activeTarget = target;
             _dispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
@@ -91,7 +62,6 @@ namespace KeyboardManagerEditorUI.Helpers
             catch (Exception ex)
             {
                 Logger.LogWarning($"Keyboard hook unavailable: {ex.Message}");
-                KeyboardManagerTelemetryHelper.LogError("KeyboardHookHelper.ActivateHook", ex);
             }
         }
 
@@ -124,13 +94,13 @@ namespace KeyboardManagerEditorUI.Helpers
 
         private static bool IsEditorForeground()
         {
-            IntPtr foregroundWindow = GetForegroundWindow();
-            if (foregroundWindow == IntPtr.Zero)
+            nint foregroundWindow = NativeMethods.GetForegroundWindow();
+            if (foregroundWindow == 0)
             {
                 return false;
             }
 
-            _ = GetWindowThreadProcessId(foregroundWindow, out uint foregroundProcessId);
+            _ = NativeMethods.GetWindowThreadProcessId(foregroundWindow, out uint foregroundProcessId);
             return foregroundProcessId == (uint)Environment.ProcessId;
         }
 
@@ -288,11 +258,6 @@ namespace KeyboardManagerEditorUI.Helpers
                 return new List<string>();
             }
 
-            if (_mappingService is null)
-            {
-                return new List<string>();
-            }
-
             List<string> keyList = new List<string>();
             List<VirtualKey> modifierKeys = new List<VirtualKey>();
             VirtualKey? actionKey = null;
@@ -335,30 +300,37 @@ namespace KeyboardManagerEditorUI.Helpers
 
             foreach (var key in modifierKeys)
             {
-                keyList.Add(_mappingService.GetKeyDisplayName((int)key));
+                keyList.Add(GetKeyDisplayNameSafe(key));
             }
 
             if (actionKey.HasValue)
             {
-                keyList.Add(_mappingService.GetKeyDisplayName((int)actionKey.Value));
+                keyList.Add(GetKeyDisplayNameSafe(actionKey.Value));
             }
 
             if (actionKeyChord.HasValue && _activeTarget.AllowChords)
             {
-                keyList.Add(_mappingService.GetKeyDisplayName((int)actionKeyChord.Value));
+                keyList.Add(GetKeyDisplayNameSafe(actionKeyChord.Value));
             }
 
             return keyList;
         }
 
+        private static string GetKeyDisplayNameSafe(VirtualKey key)
+        {
+            try
+            {
+                return KeyboardMappingService.GetKeyDisplayName((int)key);
+            }
+            catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or ExternalException)
+            {
+                return $"VK {(int)key}";
+            }
+        }
+
         private void RemoveExistingModifierVariant(VirtualKey key)
         {
-            if (_mappingService is null)
-            {
-                return;
-            }
-
-            KeyType keyType = (KeyType)KeyboardManagerInterop.GetKeyType((int)key);
+            KeyType keyType = (KeyType)RemappingHelper.GetModifierSortOrder(key);
 
             // No need to remove if the key is an action key
             if (keyType == KeyType.Action)
@@ -370,7 +342,7 @@ namespace KeyboardManagerEditorUI.Helpers
             {
                 if (existingKey != key)
                 {
-                    KeyType existingKeyType = (KeyType)KeyboardManagerInterop.GetKeyType((int)existingKey);
+                    KeyType existingKeyType = (KeyType)RemappingHelper.GetModifierSortOrder(existingKey);
 
                     // Remove the existing key if it is a modifier key and has the same type as the new key
                     if (existingKeyType == keyType)
@@ -395,8 +367,6 @@ namespace KeyboardManagerEditorUI.Helpers
                 if (disposing)
                 {
                     CleanupHook();
-                    _mappingService?.Dispose();
-                    _mappingService = null;
                 }
 
                 _disposed = true;

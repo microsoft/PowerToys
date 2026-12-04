@@ -13,6 +13,7 @@ using KeyboardManagerEditorUI.Helpers;
 using ManagedCommon;
 using Microsoft.PowerToys.Common.UI.Controls.Window;
 using Microsoft.UI;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -49,14 +50,13 @@ namespace KeyboardManagerEditorUI
 
         internal void RestoreAndBringToFront()
         {
-            IntPtr hwnd = this.GetWindowHandle();
-            if (NativeMethods.IsIconic(hwnd))
+            if (this.AppWindow?.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
             {
-                NativeMethods.ShowWindow(hwnd, NativeMethods.SwRestore);
+                presenter.Restore();
             }
 
             this.Activate();
-            WindowHelpers.BringToForeground(hwnd);
+            WindowHelpers.BringToForeground(this.GetWindowHandle());
         }
 
         private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
@@ -65,6 +65,7 @@ namespace KeyboardManagerEditorUI
             {
                 // Release the keyboard hook when the window is deactivated
                 KeyboardHookHelper.Instance.CleanupHook();
+                MainPageContent.FlushPendingRemapCountTelemetry();
             }
             else
             {
@@ -74,11 +75,24 @@ namespace KeyboardManagerEditorUI
 
         private void MainWindow_Closed(object sender, WindowEventArgs args)
         {
-            KeyboardHookHelper.Instance.Dispose();
-            MainPageContent.Dispose();
             this.Activated -= MainWindow_Activated;
             this.Closed -= MainWindow_Closed;
-            (Application.Current as App)?.OnMainWindowClosed();
+
+            try
+            {
+                KeyboardHookHelper.Instance.Dispose();
+            }
+            finally
+            {
+                try
+                {
+                    MainPageContent.Dispose();
+                }
+                finally
+                {
+                    (Application.Current as App)?.OnMainWindowClosed();
+                }
+            }
         }
 
         private void SearchBox_FindInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)

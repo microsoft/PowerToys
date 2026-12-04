@@ -89,9 +89,11 @@ namespace KeyboardManagerEditorUI.UnitTests
         }
 
         [TestMethod]
-        public void SettingsManager_TryReconnectAndCorrelate_ShouldRespectDisableInitializationSwitch()
+        public void SettingsManager_TryLoadAndCorrelate_ShouldRespectDisableInitializationSwitch()
         {
-            Assert.IsFalse(SettingsManager.TryReconnectAndCorrelate());
+            Assert.IsFalse(SettingsManager.TryLoadAndCorrelate(out KeyboardMappingService? service, out Exception? error));
+            Assert.IsNull(service);
+            Assert.IsNull(error);
         }
     }
 }
