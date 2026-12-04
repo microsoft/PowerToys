@@ -70,7 +70,7 @@ namespace KeyboardManagerEditorUI
 
                         var createdApp = new App();
                         app = createdApp;
-                        createdApp.RegisterLifecycleEvents(activationEvent, shutdownEvent, dispatcherQueue);
+                        createdApp.RegisterLifecycleEvents(activationEvent, shutdownEvent, etwTrace, dispatcherQueue);
 
                         if (parentPid > 0)
                         {

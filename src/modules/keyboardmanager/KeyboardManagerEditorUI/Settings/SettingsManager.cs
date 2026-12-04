@@ -78,7 +78,7 @@ namespace KeyboardManagerEditorUI.Settings
 
                     EditorSettings createdSettings = CreateSettingsFromKeyboardManagerService(loadedService);
                     NormalizeSettings(createdSettings);
-                    if (!WriteSettings(createdSettings))
+                    if (!TryWriteSettings(createdSettings, out error))
                     {
                         return false;
                     }
@@ -92,7 +92,7 @@ namespace KeyboardManagerEditorUI.Settings
 
                 List<ShortcutKeyMapping> activeMappings = BuildActiveMappings(loadedService);
                 if (ReconcileMappings(diskSettings, activeMappings, loadedService.ConfigurationName) &&
-                    !WriteSettings(diskSettings))
+                    !TryWriteSettings(diskSettings, out error))
                 {
                     return false;
                 }
@@ -156,8 +156,12 @@ namespace KeyboardManagerEditorUI.Settings
             return activeMappings;
         }
 
-        public static bool WriteSettings(EditorSettings editorSettings)
+        public static bool WriteSettings(EditorSettings editorSettings) =>
+            TryWriteSettings(editorSettings, out _);
+
+        private static bool TryWriteSettings(EditorSettings editorSettings, out Exception? error)
         {
+            error = null;
             string? temporaryPath = null;
             try
             {
@@ -168,8 +172,10 @@ namespace KeyboardManagerEditorUI.Settings
                 File.Move(temporaryPath, _settingsFilePath, overwrite: true);
                 return true;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                error = ex;
+                ManagedCommon.Logger.LogError("Failed to write Keyboard Manager editor settings.", ex);
                 return false;
             }
             finally
@@ -584,17 +590,24 @@ namespace KeyboardManagerEditorUI.Settings
             return true;
         }
 
-        internal static bool IsMappingInActiveProfile(ShortcutSettings shortcutSettings)
-        {
-            string? profileName = _activeConfigurationName;
-            if (string.IsNullOrWhiteSpace(profileName))
-            {
-                profileName = EditorSettings.ActiveProfile;
-            }
+        internal static (EditorSettings Settings, string? ActiveProfile) CaptureTelemetrySnapshot() =>
+            (EditorSettings, _activeConfigurationName);
 
-            return string.IsNullOrWhiteSpace(profileName) ||
+        internal static bool IsMappingInActiveProfile(ShortcutSettings shortcutSettings) =>
+            IsMappingInProfile(shortcutSettings, _activeConfigurationName, EditorSettings.ActiveProfile);
+
+        internal static bool IsMappingInProfile(
+            ShortcutSettings shortcutSettings,
+            string? profileName,
+            string? fallbackActiveProfile)
+        {
+            string? resolvedProfile = string.IsNullOrWhiteSpace(profileName)
+                ? fallbackActiveProfile
+                : profileName;
+
+            return string.IsNullOrWhiteSpace(resolvedProfile) ||
                    GetProfiles(shortcutSettings).Count == 0 ||
-                   BelongsToProfile(shortcutSettings, profileName);
+                   BelongsToProfile(shortcutSettings, resolvedProfile);
         }
 
         internal static bool NormalizeSettings(EditorSettings settings)

@@ -129,15 +129,20 @@ namespace KeyboardManagerEditorUI.Telemetry
             return (keyRemapEvent, osLevelEvent, appSpecificEvent);
         }
 
-        internal static void LogRemapCounts(bool logKeyCounts, bool logShortcutCounts)
+        internal static void LogRemapCounts(
+            EditorSettings? settingsSnapshot,
+            string? activeProfile,
+            bool logKeyCounts,
+            bool logShortcutCounts)
         {
-            if ((!logKeyCounts && !logShortcutCounts) || !DataDiagnosticsSettings.GetEnabledValue())
+            if (settingsSnapshot is null || (!logKeyCounts && !logShortcutCounts) || !DataDiagnosticsSettings.GetEnabledValue())
             {
                 return;
             }
 
-            IEnumerable<ShortcutKeyMapping> activeMappings = SettingsManager.EditorSettings.ShortcutSettingsDictionary.Values
-                .Where(entry => entry is { IsActive: true, Shortcut: not null } && SettingsManager.IsMappingInActiveProfile(entry))
+            IEnumerable<ShortcutKeyMapping> activeMappings = settingsSnapshot.ShortcutSettingsDictionary.Values
+                .Where(entry => entry is { IsActive: true, Shortcut: not null } &&
+                                SettingsManager.IsMappingInProfile(entry, activeProfile, settingsSnapshot.ActiveProfile))
                 .Select(entry => entry.Shortcut);
 
             var (keyRemapEvent, osLevelEvent, appSpecificEvent) = CreateRemapCountEvents(activeMappings);

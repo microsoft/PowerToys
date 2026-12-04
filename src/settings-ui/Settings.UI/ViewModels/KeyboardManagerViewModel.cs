@@ -13,7 +13,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using global::PowerToys.GPOWrapper;
-using global::PowerToys.Interop;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Helpers;
@@ -359,10 +358,8 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 // Allow the Runner-spawned (or already running) editor window to come to the foreground.
                 NativeMethods.AllowSetForegroundWindow(-1);
 
-                using (var eventHandle = new EventWaitHandle(false, EventResetMode.AutoReset, Constants.OpenNewKeyboardManagerEvent()))
-                {
-                    eventHandle.Set();
-                }
+                // Route through Runner's ordered IPC pipe so an immediately preceding Enable toggle finishes first.
+                SendConfigMSG("{\"action\":{\"Keyboard Manager\":{\"action_name\":\"LaunchEditor\",\"value\":\"\"}}}");
 
                 PowerToysTelemetry.Log.WriteEvent(new ModuleLaunchedFromSettingsEvent("KeyboardManagerWinUI"));
             }

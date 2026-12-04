@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using KeyboardManagerEditorUI.Interop;
+using KeyboardManagerEditorUI.Settings;
 using KeyboardManagerEditorUI.Telemetry;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.PowerToys.Telemetry.Events;
@@ -153,6 +154,33 @@ namespace KeyboardManagerEditorUI.UnitTests
             Assert.AreEqual("KeyboardManager_Error", reasonBase.EventName);
             Assert.AreEqual(0u, reasonEvent.ErrorCode);
             Assert.AreEqual("CorrelationFailed", reasonEvent.ErrorMessage);
+        }
+
+        [TestMethod]
+        public void IsMappingInProfile_ShouldPreferCapturedProfileAndMatchCaseInsensitively()
+        {
+            var defaultProfileEntry = new ShortcutSettings
+            {
+                Id = "1",
+                Profiles = new List<string> { "default" },
+                Shortcut = new ShortcutKeyMapping { OriginalKeys = "65", TargetKeys = "66" },
+            };
+            var workProfileEntry = new ShortcutSettings
+            {
+                Id = "2",
+                Profiles = new List<string> { "work" },
+                Shortcut = new ShortcutKeyMapping { OriginalKeys = "67", TargetKeys = "68" },
+            };
+            var legacyEntryWithoutProfiles = new ShortcutSettings
+            {
+                Id = "3",
+                Shortcut = new ShortcutKeyMapping { OriginalKeys = "69", TargetKeys = "70" },
+            };
+
+            Assert.IsTrue(SettingsManager.IsMappingInProfile(defaultProfileEntry, "DEFAULT", "work"));
+            Assert.IsFalse(SettingsManager.IsMappingInProfile(workProfileEntry, "default", "work"));
+            Assert.IsTrue(SettingsManager.IsMappingInProfile(workProfileEntry, null, "WORK"));
+            Assert.IsTrue(SettingsManager.IsMappingInProfile(legacyEntryWithoutProfiles, "work", "default"));
         }
     }
 }

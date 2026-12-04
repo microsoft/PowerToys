@@ -50,6 +50,8 @@ namespace KeyboardManagerEditorUI.Pages
 
         private bool _dirtyKeyRemaps;
         private bool _dirtyShortcutRemaps;
+        private EditorSettings? _pendingTelemetrySettings;
+        private string? _pendingTelemetryProfile;
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -324,10 +326,15 @@ namespace KeyboardManagerEditorUI.Pages
         {
             bool logKeyCounts = _dirtyKeyRemaps;
             bool logShortcutCounts = _dirtyShortcutRemaps;
+            EditorSettings? settingsSnapshot = _pendingTelemetrySettings;
+            string? profileSnapshot = _pendingTelemetryProfile;
+
             _dirtyKeyRemaps = false;
             _dirtyShortcutRemaps = false;
+            _pendingTelemetrySettings = null;
+            _pendingTelemetryProfile = null;
 
-            KeyboardManagerTelemetryHelper.LogRemapCounts(logKeyCounts, logShortcutCounts);
+            KeyboardManagerTelemetryHelper.LogRemapCounts(settingsSnapshot, profileSnapshot, logKeyCounts, logShortcutCounts);
         }
 
         private void MarkRemapCountTelemetryDirty(ShortcutKeyMapping mapping)
@@ -335,6 +342,7 @@ namespace KeyboardManagerEditorUI.Pages
             bool isSingleKey = KeyboardManagerTelemetryHelper.IsSingleKeyMapping(mapping);
             _dirtyKeyRemaps |= isSingleKey;
             _dirtyShortcutRemaps |= !isSingleKey;
+            (_pendingTelemetrySettings, _pendingTelemetryProfile) = SettingsManager.CaptureTelemetrySnapshot();
         }
 
         private void All_Unloaded(object sender, RoutedEventArgs e) => Dispose();

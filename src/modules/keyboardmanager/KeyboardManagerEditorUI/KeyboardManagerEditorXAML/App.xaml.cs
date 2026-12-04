@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using KeyboardManagerEditorUI.Telemetry;
 using ManagedCommon;
+using Microsoft.PowerToys.Telemetry;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -17,9 +18,11 @@ namespace KeyboardManagerEditorUI
     /// </summary>
     public partial class App : Application, IDisposable
     {
+        private EventWaitHandle? _activationEvent;
         private RegisteredWaitHandle? _activationWaitHandle;
         private RegisteredWaitHandle? _shutdownWaitHandle;
         private EventWaitHandle? _shutdownEvent;
+        private ETWTrace? _etwTrace;
         private volatile bool _shutdownRequested;
         private bool _shuttingDown;
         private bool _isDisposed;
@@ -47,9 +50,12 @@ namespace KeyboardManagerEditorUI
         internal void RegisterLifecycleEvents(
             EventWaitHandle? activationEvent,
             EventWaitHandle? shutdownEvent,
+            ETWTrace? etwTrace,
             DispatcherQueue dispatcherQueue)
         {
+            _activationEvent = activationEvent;
             _shutdownEvent = shutdownEvent;
+            _etwTrace = etwTrace;
 
             if (shutdownEvent is not null)
             {
@@ -171,15 +177,33 @@ namespace KeyboardManagerEditorUI
             }
 
             _isDisposed = true;
+
+            // Synchronously release the threadpool wait registration and immediately close the named
+            // activation event so a quick relaunch during WinUI/ETW teardown does not signal a dying process.
+            UnregisterWaitHandle(ref _activationWaitHandle);
+            _activationEvent?.Dispose();
+            _activationEvent = null;
+
+            UnregisterWaitHandle(ref _shutdownWaitHandle);
             _shutdownEvent = null;
 
-            _activationWaitHandle?.Unregister(null);
-            _activationWaitHandle = null;
-
-            _shutdownWaitHandle?.Unregister(null);
-            _shutdownWaitHandle = null;
-
             GC.SuppressFinalize(this);
+        }
+
+        private static void UnregisterWaitHandle(ref RegisteredWaitHandle? waitHandle)
+        {
+            RegisteredWaitHandle? handle = waitHandle;
+            waitHandle = null;
+            if (handle is null)
+            {
+                return;
+            }
+
+            using var unregistered = new ManualResetEvent(false);
+            if (handle.Unregister(unregistered))
+            {
+                unregistered.WaitOne(TimeSpan.FromMilliseconds(500));
+            }
         }
 
         private void ActivateWindowOnUiThread()
@@ -206,6 +230,15 @@ namespace KeyboardManagerEditorUI
         {
             Logger.LogError("Unhandled exception", e.Exception);
             KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent("App.UnhandledException", e.Exception));
+
+            try
+            {
+                _etwTrace?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning($"Failed to flush local telemetry trace on unhandled exception: {ex.Message}");
+            }
         }
     }
 }
