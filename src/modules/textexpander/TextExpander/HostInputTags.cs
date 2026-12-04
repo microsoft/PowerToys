@@ -11,8 +11,8 @@ internal enum HostInputKind
     Typing,
 
     /// <summary>
-    /// Input that reaches the app and can move the caret, but isn't matched: a cancelled trigger's returned key,
-    /// or a remap while remaps don't count as typing.
+    /// Input that reaches the app and can move the caret, but isn't matched: Command Palette's extension putting a snippet
+    /// in, a cancelled trigger's returned key, and a remap while remaps don't count as typing.
     /// </summary>
     Unmatched,
 
@@ -89,6 +89,14 @@ internal static class HostInputTags
         if (tag == KeyboardManagerSuppressed)
         {
             return HostInputKind.Ignored;
+        }
+
+        // Command Palette's Text Expander extension pasting or typing a snippet. It has Keyboard Manager's bit, so that
+        // remaps leave it alone, but it isn't the user typing: it never sets off a trigger. It does change the app's text,
+        // though, so what was typed before it can't complete one, and an expansion waiting on a question there is off.
+        if (tag == InputTags.CommandPalette)
+        {
+            return HostInputKind.Unmatched;
         }
 
         // A bit, not a value, as Keyboard Manager tests it.
