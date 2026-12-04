@@ -28,12 +28,17 @@ namespace PowerDisplay.Common.Drivers.DDC
         /// <param name="newHandleMap">The newly discovered monitor-to-handle map.</param>
         /// <param name="beforeDestroyHandles">
         /// Optional callback invoked with handles that are about to be destroyed, allowing the
-        /// caller to cancel and drain any in-flight operations before <c>DestroyPhysicalMonitor</c>
-        /// invalidates them.
+        /// caller to tombstone, cancel, and drain any in-flight operations before
+        /// <c>DestroyPhysicalMonitor</c> invalidates them.
+        /// </param>
+        /// <param name="afterDestroyHandles">
+        /// Optional callback invoked after <c>DestroyPhysicalMonitor</c> has finished for the
+        /// removed handles, allowing the caller to clean up tombstones.
         /// </param>
         public void UpdateHandleMap(
             Dictionary<string, IntPtr> newHandleMap,
-            Action<IReadOnlyList<IntPtr>>? beforeDestroyHandles = null)
+            Action<IReadOnlyList<IntPtr>>? beforeDestroyHandles = null,
+            Action<IReadOnlyList<IntPtr>>? afterDestroyHandles = null)
         {
             List<IntPtr> handlesToDestroy;
 
@@ -54,7 +59,14 @@ namespace PowerDisplay.Common.Drivers.DDC
             if (handlesToDestroy.Count > 0)
             {
                 beforeDestroyHandles?.Invoke(handlesToDestroy);
-                DestroyHandles(handlesToDestroy);
+                try
+                {
+                    DestroyHandles(handlesToDestroy);
+                }
+                finally
+                {
+                    afterDestroyHandles?.Invoke(handlesToDestroy);
+                }
             }
         }
 

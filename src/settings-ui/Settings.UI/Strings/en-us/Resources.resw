@@ -6259,7 +6259,7 @@ The break timer font matches the text font.</value>
     <value>Maximum compatibility mode</value>
   </data>
   <data name="PowerDisplay_MaxCompatibilityMode.Description" xml:space="preserve">
-    <value>Some monitors do not return a standard capabilities string. Enable this to force Power Display to probe each supported feature directly. This increases discovery time for monitors that already work, so leave it off unless a monitor is missing from Power Display.</value>
+    <value>Some monitors do not return a standard capabilities string or drop DDC/CI adjustment commands. Enable this to probe supported features directly during discovery and verify and retry brightness, contrast, and volume changes. This adds extra DDC/CI traffic for monitors that already work, so leave it off unless a monitor is missing or responds unreliably in Power Display.</value>
   </data>
   <data name="PowerDisplay_Profiles_GroupSettings.Header" xml:space="preserve">
     <value>Profiles</value>
@@ -6407,7 +6407,7 @@ The break timer font matches the text font.</value>
     <comment>Title shown in the Warning InfoBar at the top of the maximum compatibility mode confirmation dialog.</comment>
   </data>
   <data name="PowerDisplay_Warning_MaxCompatibility_Body" xml:space="preserve">
-    <value>Maximum compatibility mode ignores your monitor's capabilities string and probes every supported VCP feature directly. Only enable this if a monitor is missing from Power Display.
+    <value>Maximum compatibility mode probes supported VCP features directly when capabilities cannot be read, and verifies and retries brightness, contrast, and volume writes. Only enable this if a monitor is missing from Power Display or does not apply changes reliably.
 
 • The screen may briefly go black or lose signal during discovery.
 • The monitor may respond unpredictably — including unwanted changes to brightness, contrast, or input source.

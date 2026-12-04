@@ -104,14 +104,14 @@ public sealed class DdcCiControllerVerifiedWriteTests
     [TestMethod]
     public async Task SetBrightness_MaxCompat_RefutedByLiveReadbackAfterAllRetries_FailsAndUpdatesCacheWithObserved()
     {
-        // If all retry rounds exhaust and live readback returned a disagreeing value (e.g. monitor
-        // stayed at 80 or clamped to 75), do not report Success and do not corrupt the known-good
-        // cache with the unapplied target (60).
-        var store = new RecordingKnownGoodStore(Cached(0x10, current: 80, maximum: 100));
+        // If all retry rounds exhaust and live readback never converges toward target (e.g.
+        // monitor ignores all 3 writes and stays at 80), do not report Success and do not corrupt
+        // the known-good cache with the unapplied target (60) — update cache with observed 80.
+        var store = new RecordingKnownGoodStore(Cached(0x10, current: 50, maximum: 100));
         var reader = new RecordingVcpReader(
             VcpReadAttempt.Success(80, 100),
             VcpReadAttempt.Success(80, 100),
-            VcpReadAttempt.Success(75, 100));
+            VcpReadAttempt.Success(80, 100));
         var writer = new RecordingVcpWriter(
             VcpWriteAttempt.Success(),
             VcpWriteAttempt.Success(),
@@ -127,7 +127,7 @@ public sealed class DdcCiControllerVerifiedWriteTests
         Assert.IsFalse(result.IsSuccess);
         Assert.IsFalse(result.IsSuperseded);
         Assert.AreEqual(3, writer.CallCount);
-        Assert.AreEqual(75, store.GetKnownGoodFeatures(MonitorId)[0x10].Current);
+        Assert.AreEqual(80, store.GetKnownGoodFeatures(MonitorId)[0x10].Current);
     }
 
     [TestMethod]
@@ -426,6 +426,197 @@ public sealed class DdcCiControllerVerifiedWriteTests
         Assert.IsFalse(result.IsSuccess);
         Assert.IsFalse(result.IsSuperseded);
         Assert.AreEqual(80, store.GetKnownGoodFeatures(MonitorId)[0x10].Current);
+
+        // Tombstone remains active until ReleaseDestroyedHandleTombstones, blocking concurrent
+        // calls from recreating a live HandleWriteState while DestroyPhysicalMonitor runs.
+        var whileTombstoned = await controller.SetBrightnessAsync(CreateMonitor(), 40);
+        Assert.IsFalse(whileTombstoned.IsSuccess);
+        Assert.IsFalse(whileTombstoned.IsSuperseded);
+
+        controller.ReleaseDestroyedHandleTombstones(new[] { ValidHandle });
+    }
+
+    [TestMethod]
+    public async Task SetBrightness_MaxCompat_QuantizedOrClampedMonitor_ConfirmsOnSecondAttemptWithoutBurningThird()
+    {
+        // Monitor started at 80, user requests 61, monitor quantizes to 60 (stabilizes at 60 across
+        // two attempts and is strictly closer to 61 than 80). Confirms on attempt 2 without burning
+        // attempt 3, and caches observed 60.
+        var store = new RecordingKnownGoodStore(Cached(0x10, current: 80, maximum: 100));
+        var reader = new RecordingVcpReader(
+            VcpReadAttempt.Success(60, 100),
+            VcpReadAttempt.Success(60, 100));
+        var writer = new RecordingVcpWriter(
+            VcpWriteAttempt.Success(),
+            VcpWriteAttempt.Success());
+
+        using var controller = new DdcCiController(store, reader, NoDelay, writer)
+        {
+            MaxCompatibilityMode = true,
+        };
+
+        var monitor = CreateMonitor();
+        monitor.CurrentBrightness = 80;
+        monitor.ReadValues |= MonitorReadFlags.Brightness;
+
+        var result = await controller.SetBrightnessAsync(monitor, 61);
+
+        Assert.IsTrue(result.IsSuccess);
+        Assert.AreEqual(2, writer.CallCount);
+        Assert.AreEqual(2, reader.CallCount);
+        Assert.AreEqual(60, store.GetKnownGoodFeatures(MonitorId)[0x10].Current);
+    }
+
+    [TestMethod]
+    public async Task SetBrightness_MaxCompat_SlowFadingMonitor_ConfirmsWhenActivelyConverging()
+    {
+        // Monitor fades slower than 350ms (80 -> 55 -> 30 toward 20). On attempt 2, observed 30 is
+        // strictly closer to 20 than attempt 1's 55, so we accept without burning attempt 3.
+        var store = new RecordingKnownGoodStore(Cached(0x10, current: 80, maximum: 100));
+        var reader = new RecordingVcpReader(
+            VcpReadAttempt.Success(55, 100),
+            VcpReadAttempt.Success(30, 100));
+        var writer = new RecordingVcpWriter(
+            VcpWriteAttempt.Success(),
+            VcpWriteAttempt.Success());
+
+        using var controller = new DdcCiController(store, reader, NoDelay, writer)
+        {
+            MaxCompatibilityMode = true,
+        };
+
+        var monitor = CreateMonitor();
+        monitor.CurrentBrightness = 80;
+        monitor.ReadValues |= MonitorReadFlags.Brightness;
+
+        var result = await controller.SetBrightnessAsync(monitor, 20);
+
+        Assert.IsTrue(result.IsSuccess);
+        Assert.AreEqual(2, writer.CallCount);
+        Assert.AreEqual(2, reader.CallCount);
+    }
+
+    [TestMethod]
+    public async Task SetBrightness_MaxCompat_DroppedWriteAfterSupersededMove_RetriesAndAppliesTarget()
+    {
+        // Simulates 80 -> 60 (applied on hardware, then superseded so monitor.CurrentBrightness
+        // stays 80) -> 40 (dropped on attempt 1 so readback returns 60, then applied on attempt 2).
+        // Attempt 1 must NOT falsely accept 60 just because 60 is closer to 40 than stale 80.
+        var store = new RecordingKnownGoodStore(Cached(0x10, current: 80, maximum: 100));
+        var reader = new RecordingVcpReader(
+            VcpReadAttempt.Success(60, 100),
+            VcpReadAttempt.Success(40, 100));
+        var writer = new RecordingVcpWriter(
+            VcpWriteAttempt.Success(),
+            VcpWriteAttempt.Success());
+
+        using var controller = new DdcCiController(store, reader, NoDelay, writer)
+        {
+            MaxCompatibilityMode = true,
+        };
+
+        var monitor = CreateMonitor();
+        monitor.CurrentBrightness = 80;
+        monitor.ReadValues |= MonitorReadFlags.Brightness;
+
+        var result = await controller.SetBrightnessAsync(monitor, 40);
+
+        Assert.IsTrue(result.IsSuccess);
+        Assert.AreEqual(2, writer.CallCount);
+        Assert.AreEqual(2, reader.CallCount);
+        Assert.AreEqual(40, store.GetKnownGoodFeatures(MonitorId)[0x10].Current);
+    }
+
+    [TestMethod]
+    public async Task SetBrightness_AlreadyCancelledToken_DoesNotSupersedeHealthyInFlightWrite()
+    {
+        var store = new RecordingKnownGoodStore(Cached(0x10, current: 80, maximum: 100));
+        var delayEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseDelay = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var reader = new RecordingVcpReader(VcpReadAttempt.Success(60, 100));
+        var writer = new RecordingVcpWriter(VcpWriteAttempt.Success());
+
+        using var controller = new DdcCiController(
+            store,
+            reader,
+            async (_, ct) =>
+            {
+                delayEntered.TrySetResult(true);
+                await releaseDelay.Task.WaitAsync(ct);
+            },
+            writer)
+        {
+            MaxCompatibilityMode = true,
+        };
+
+        var monitor = CreateMonitor();
+        var healthyTask = controller.SetBrightnessAsync(monitor, 60);
+        await delayEntered.Task;
+
+        using var cancelledCts = new CancellationTokenSource();
+        cancelledCts.Cancel();
+
+        var threwCancelled = false;
+        try
+        {
+            await controller.SetBrightnessAsync(monitor, 40, cancelledCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            threwCancelled = true;
+        }
+
+        Assert.IsTrue(threwCancelled);
+
+        releaseDelay.TrySetResult(true);
+        var healthyResult = await healthyTask;
+
+        Assert.IsTrue(healthyResult.IsSuccess);
+        Assert.IsFalse(healthyResult.IsSuperseded);
+        Assert.AreEqual(1, writer.CallCount);
+        Assert.AreEqual(60, store.GetKnownGoodFeatures(MonitorId)[0x10].Current);
+    }
+
+    [TestMethod]
+    public async Task CancelAndDrainHandles_UnblocksQueuedGetBrightnessWithNoneToken()
+    {
+        var store = new RecordingKnownGoodStore();
+        var writeEntered = new ManualResetEventSlim(false);
+        var releaseWrite = new ManualResetEventSlim(false);
+
+        var writer = new BlockingWriter(() =>
+        {
+            writeEntered.Set();
+            releaseWrite.Wait(TimeSpan.FromSeconds(5));
+            return VcpWriteAttempt.Success();
+        });
+
+        using var controller = new DdcCiController(store, new RecordingVcpReader(), NoDelay, writer)
+        {
+            MaxCompatibilityMode = false,
+        };
+
+        var monitor = CreateMonitor();
+        var writeTask = controller.SetBrightnessAsync(monitor, 50);
+        Assert.IsTrue(writeEntered.Wait(TimeSpan.FromSeconds(5)));
+
+        // Queue two reads with CancellationToken.None behind the blocked write.
+        var read1 = controller.GetBrightnessAsync(monitor, CancellationToken.None);
+        var read2 = controller.GetBrightnessAsync(monitor, CancellationToken.None);
+
+        var drainTask = Task.Run(() => controller.CancelAndDrainHandles(new[] { ValidHandle }));
+
+        // Let TearDownAndDrain mark the handle torn down and cancel _teardownCts before releasing
+        // the blocked native write, so the queued reads are cancelled out of _busLock.WaitAsync.
+        Assert.IsFalse(drainTask.Wait(TimeSpan.FromMilliseconds(50)));
+        releaseWrite.Set();
+
+        // Both queued reads and the drain must complete promptly (no permanent hang).
+        await Task.WhenAll(writeTask, read1, read2, drainTask).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(drainTask.IsCompletedSuccessfully);
+        Assert.IsFalse((await read1).IsValid);
+        Assert.IsFalse((await read2).IsValid);
     }
 
     private static Task NoDelay(TimeSpan delay, CancellationToken ct)
