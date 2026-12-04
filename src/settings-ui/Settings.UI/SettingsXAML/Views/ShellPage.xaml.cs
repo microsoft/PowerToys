@@ -116,6 +116,8 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             SetWindowTitle();
             var settingsUtils = SettingsUtils.Default;
             var generalSettingsRepository = SettingsRepository<GeneralSettings>.GetInstance(settingsUtils);
+            generalSettingsRepository.SetReloadDispatcher(action => DispatcherQueue.TryEnqueue(() => action()));
+            generalSettingsRepository.SettingsChanged += OnGeneralSettingsChanged;
             ViewModel = new ShellViewModel(generalSettingsRepository);
             UpdateViewModel = new UpdateViewModel(generalSettingsRepository, SendCheckForUpdatesIPCMessage);
             DataContext = ViewModel;
@@ -252,6 +254,14 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             }
         }
 
+        private void OnGeneralSettingsChanged(GeneralSettings settings)
+        {
+            if (!_disposed)
+            {
+                SignalGeneralDataUpdate();
+            }
+        }
+
         private bool navigationViewInitialStateProcessed; // avoid announcing initial state of the navigation pane.
 
         private void NavigationView_PaneOpened(NavigationView sender, object args)
@@ -340,16 +350,15 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             {
                 if (json.TryGetValue("cli_general", out var general) && general.ValueType == JsonValueType.Object)
                 {
-                    var settings = System.Text.Json.JsonSerializer.Deserialize<GeneralSettings>(
-                        general.Stringify(), SettingsSerializationContext.Default.GeneralSettings);
-                    if (settings != null)
+                    DispatcherQueue.TryEnqueue(() =>
                     {
-                        DispatcherQueue.TryEnqueue(() =>
+                        // Treat the Runner snapshot as an invalidation. A newer edit
+                        // may already be saved by the time this callback runs.
+                        if (SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default).ReloadSettings())
                         {
-                            SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default).SettingsConfig = settings;
                             SignalGeneralDataUpdate();
-                        });
-                    }
+                        }
+                    });
                 }
 
                 IJsonValue whatToShowJson;
@@ -669,6 +678,7 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                 return;
             }
 
+            SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default).SettingsChanged -= OnGeneralSettingsChanged;
             UpdateViewModel.Dispose();
             _searchDebounceCts?.Cancel();
             _searchDebounceCts?.Dispose();

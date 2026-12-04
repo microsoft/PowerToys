@@ -29,7 +29,10 @@ sessions are ignored during discovery. The CLI sends a single-module request to 
 PID-scoped, local named pipe. The Runner authenticates the CLI's installation,
 version and Microsoft signature (unsigned local Debug builds are supported),
 checks Group Policy, applies the toggle on its main thread, and persists only
-the affected enabled setting before acknowledging success. The CLI authenticates
+the affected enabled setting before acknowledging success. CLI saves stage a
+checked, flushed UTF-8 file next to settings.json with matching security, then
+atomically replace it; write/replacement failures retain the previous file.
+The CLI authenticates
 the Runner's user, session, executable, installation, version and signing policy.
 The pipe allows medium-integrity clients to contact an elevated Runner without
 granting impersonation or permission to create additional pipe instances.
@@ -37,7 +40,11 @@ granting impersonation or permission to create additional pipe instances.
 Success means the loaded module was applied and persisted. Stopped PowerToys
 or an unloaded module returns an error without writing settings; the CLI no
 longer supports configuration-only toggles. An open Settings UI receives an
-updated snapshot and watches the saved file. Startup, shutdown, incompatible
+refresh notification and watches the saved file, including atomic replacements.
+Reloads run on the UI dispatcher and read the latest saved data there instead
+of applying stale queued snapshots; runtime-only fields and callbacks are retained.
+UI notification failure does not change a successful apply/save acknowledgement.
+Startup, shutdown, incompatible
 instances, persistence failures and missing acknowledgements are also errors.
 If the CLI endpoint cannot start or stops unexpectedly, PowerToys continues
 running and logs the failure; restart it before retrying CLI module toggles.

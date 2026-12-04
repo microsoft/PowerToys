@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "general_settings.h"
 #include "general_settings_reader.h"
+#include "general_settings_writer.h"
 #include "auto_start_helper.h"
 #include "tray_icon.h"
 #include "quick_access_host.h"
@@ -360,20 +361,13 @@ void apply_module_status_update(const json::JsonObject& module_config, bool save
 
             if (strict)
             {
-                // json::to_file does not surface stream errors. A CLI acknowledgement must
-                // follow a checked write, not just an attempted save.
                 try
                 {
-                    std::ofstream file;
-                    file.exceptions(std::ios::failbit | std::ios::badbit);
-                    file.open(PTSettingsHelper::get_powertoys_general_save_file_location().c_str(), std::ios::binary);
-                    file << winrt::to_string(current_settings.Stringify());
-                    file.flush();
-                    file.close();
+                    general_settings::save_to_file_atomic(PTSettingsHelper::get_powertoys_general_save_file_location(), winrt::to_string(current_settings.Stringify()));
                 }
                 catch (...)
                 {
-                    throw std::runtime_error("Failed to persist settings.json. The runtime state may have changed.");
+                    throw std::runtime_error("Failed to persist settings.json; the previous file was retained. The runtime state may have changed. Check status before retrying.");
                 }
             }
             else

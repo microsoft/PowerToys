@@ -30,6 +30,7 @@
 #include <common/themes/windows_colors.h>
 #include "settings_window.h"
 #include "settings_window_startup.h"
+#include "settings_cli_request.h"
 #include "bug_report.h"
 
 #define BUFSIZE 1024
@@ -46,14 +47,7 @@ namespace
     json::JsonObject get_cli_settings_snapshot();
     SettingsWindowStartup settings_window_startup;
 
-    struct CliRequest
-    {
-        std::wstring message;
-        std::wstring response;
-        wil::unique_event completed{ CreateEventW(nullptr, TRUE, FALSE, nullptr) };
-        std::atomic_bool cancelled{ false };
-        ULONGLONG deadline = GetTickCount64() + 10000;
-    };
+    using CliRequest = settings_cli::Request;
 
     wil::unique_event cli_stop_event;
     wil::unique_hfile cli_pipe;
@@ -67,16 +61,14 @@ namespace
         {
             return;
         }
-        try
-        {
+        settings_cli::complete_request(*request, [&] {
             const auto config = json::JsonObject::Parse(request->message);
             if (config.Size() != 1 || config.First().Current().Value().ValueType() != json::JsonValueType::Boolean)
             {
                 throw std::runtime_error("Expected exactly one module name and a Boolean state.");
             }
             apply_module_status_update(config, true, true);
-            request->response = L"applied";
-
+        }, [] {
             // The Settings UI also watches settings.json. Refresh its runtime snapshot
             // immediately when it already has a connection to the Runner.
             std::unique_lock lock{ ipc_mutex };
@@ -84,16 +76,7 @@ namespace
             {
                 current_settings_ipc->send(get_cli_settings_snapshot().Stringify().c_str());
             }
-        }
-        catch (const std::exception& error)
-        {
-            request->response = L"error: " + std::wstring(winrt::to_hstring(error.what()).c_str());
-        }
-        catch (...)
-        {
-            request->response = L"error: Failed to apply or persist module state.";
-        }
-        SetEvent(request->completed.get());
+        });
     }
 
     bool wait_cli_io(HANDLE pipe, OVERLAPPED& operation, BOOL immediate, DWORD& transferred, DWORD timeout)

@@ -149,11 +149,16 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             };
         }
 
-        internal void UpdateFrom(GeneralSettings settings)
+        internal void UpdateFrom(GeneralSettings settings, bool preserveRuntimeState = false)
         {
             // Use the existing schema so future settings also refresh shared viewmodel state.
             foreach (var property in SettingsSerializationContext.Default.GeneralSettings.Properties)
             {
+                if (preserveRuntimeState && property.Name is "is_elevated" or "is_admin" or "system_theme" or "powertoys_version" or "action_name")
+                {
+                    continue;
+                }
+
                 if (property.Get != null && property.Set != null)
                 {
                     property.Set(this, property.Get(settings));
