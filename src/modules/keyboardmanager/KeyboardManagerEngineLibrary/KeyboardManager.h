@@ -9,6 +9,9 @@ class KeyboardManager
 public:
     static const inline DWORD StartHookMessageID = WM_APP + 1;
 
+    // Posted to the hook thread when the settings have no remapping left (see StopLowlevelKeyboardHookWhenIdle).
+    static const inline DWORD StopHookMessageID = WM_APP + 2;
+
     // Constructor
     KeyboardManager();
 
@@ -23,6 +26,12 @@ public:
     void StartLowlevelKeyboardHook();
     void StopLowlevelKeyboardHook();
 
+    // Removes the hook because the settings have no remapping left, unless the remappings are back
+    // or a press that a key sequence replaced is still held: the rest of that press must still be
+    // suppressed, so the hook stays until its key-up and is removed then. The companion mouse hook
+    // does not wait for that. Hook thread only.
+    void StopLowlevelKeyboardHookWhenIdle();
+
     bool HasRegisteredRemappings() const;
 
 private:
@@ -32,7 +41,8 @@ private:
     // Companion low-level mouse hook, installed alongside the keyboard hook only while "Alone"
     // (dual-key) remaps exist. It promotes a held alone key to a real modifier when a click/scroll
     // arrives, so combinations like Ctrl+Click / Ctrl+Wheel work (the keyboard hook handles the
-    // key-combination case). Idle otherwise.
+    // key-combination case). Idle otherwise. Installed and removed by the hook thread only, like
+    // the keyboard hook: the hook handles are not synchronized.
     void StartLowlevelMouseHook();
     void StopLowlevelMouseHook();
     void HandleMouseHookEvent() noexcept;
@@ -64,6 +74,14 @@ private:
     EventWaiter settingsEventWaiter;
 
     std::atomic_bool loadingSettings = false;
+
+    // Set by the thread that loads the settings: true when the settings loaded last have no remapping.
+    // Set by LoadSettings itself, so on a reload it changes while loadingSettings is still set.
+    std::atomic_bool noRemappingsLoaded = false;
+
+    // True while the hook waits for the held presses that key sequences replaced to end before it
+    // is removed (see StopLowlevelKeyboardHookWhenIdle). Hook thread only.
+    bool hookStopPending = false;
 
     HANDLE editorIsRunningEvent = nullptr;
 

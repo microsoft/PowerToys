@@ -132,7 +132,11 @@ resources:
 
 Alternatively, remappings can still be configured interactively through the
 Keyboard Manager editor in PowerToys Settings. Note that applying the
-`profile` resource replaces all existing remappings with the declared state.
+`profile` resource replaces all existing key and shortcut remappings with the
+declared state. Key sequences written by hand in
+`remapKeys.inProcessSequence` of the profile file are not part of the
+resource: `set` keeps them as they are, and `get`, `export` and `test`
+neither show nor compare them, so an empty profile does not remove them.
 
 ## Use cases
 

@@ -34,11 +34,19 @@ profile:
 The only supported module is `KeyboardManager`. The DSC resource type is
 `Microsoft.PowerToys/KeyboardManagerProfile`.
 
-> **Important — replace semantics:** Applying the resource replaces the
-> **whole** remapping profile with the declared state. Remappings created in
-> the Keyboard Manager editor that are not part of the configuration are
-> removed. Use `export` to capture the current remappings before switching a
-> machine to declarative management.
+> **Important — replace semantics:** Applying the resource replaces **all**
+> key and shortcut remappings of the profile with the declared state.
+> Remappings created in the Keyboard Manager editor that are not part of the
+> configuration are removed. Use `export` to capture the current key and
+> shortcut remappings before switching a machine to declarative management.
+
+> **Note — key sequences:** Key sequences written by hand in
+> `remapKeys.inProcessSequence` of the profile file are not part of this
+> resource. `set` keeps them as they are. `get`, `export` and `test` neither
+> show nor compare them, so `export` does not capture them and `test` can
+> report the desired state while the profile holds key sequences. When the
+> profile holds any, each of the four operations writes one warning with
+> their number.
 
 When the profile is applied while PowerToys is running, the Keyboard Manager
 engine reloads it immediately; otherwise the profile takes effect the next
@@ -48,7 +56,8 @@ Keyboard Manager utility is enabled (see the [KeyboardManager module][02]).
 ## Profile schema
 
 The `profile` object is required and has two entry lists. An empty profile
-(`profile: {}`) removes every remapping:
+(`profile: {}`) removes every key and shortcut remapping; it does not remove
+key sequences (see the note above):
 
 ### `keys[]` — single-key remappings
 
