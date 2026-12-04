@@ -76,6 +76,9 @@ namespace
             return now;
         };
         dependencies.updateSunTimes = UpdateSunTimes;
+        dependencies.discardStaleColorPrevalence = []() {
+            DiscardStaleColorPrevalence();
+        };
         return dependencies;
     }
 
@@ -215,6 +218,8 @@ ThemeCommandResult LightSwitchStateManager::OnSettingsChanged()
 void LightSwitchStateManager::OnTick()
 {
     std::lock_guard<std::mutex> lock(_stateMutex);
+    if (_dependencies.discardStaleColorPrevalence)
+        _dependencies.discardStaleColorPrevalence();
     const bool hadSettingsSnapshot = _hasSettingsSnapshot;
     const auto previousConfig = _settingsSnapshot;
     std::wstring error;

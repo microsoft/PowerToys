@@ -30,6 +30,7 @@ namespace LightSwitchServiceUnitTests
             int writes = 0;
             int settingsReads = 0;
             int sunCalculations = 0;
+            int colorPrevalenceDiscards = 0;
             std::vector<bool> notifications;
             std::function<void(bool)> afterWrite;
 
@@ -81,6 +82,7 @@ namespace LightSwitchServiceUnitTests
                     ++sunCalculations;
                     return std::pair{ config.lightTime, config.darkTime };
                 };
+                dependencies.discardStaleColorPrevalence = [this]() { ++colorPrevalenceDiscards; };
                 return dependencies;
             }
         };
@@ -109,6 +111,23 @@ namespace LightSwitchServiceUnitTests
             manager.OnTick();
             Assert::IsFalse(manager.GetState().isManualOverride);
             Assert::IsFalse(*environment.system);
+        }
+
+        TEST_METHOD (EveryTickChecksForAStaleAccentColor)
+        {
+            Environment environment;
+            environment.readableSettings = false;
+            LightSwitchStateManager manager(environment.Dependencies());
+            manager.OnTick();
+            Assert::AreEqual(1, environment.colorPrevalenceDiscards);
+
+            // Overrides and the Off schedule skip theme reads, but not this check.
+            environment.readableSettings = true;
+            Assert::IsTrue(manager.SetTheme(false).success);
+            ++environment.now.wMinute;
+            manager.OnTick();
+            Assert::IsTrue(manager.GetState().isManualOverride);
+            Assert::AreEqual(2, environment.colorPrevalenceDiscards);
         }
 
         TEST_METHOD (IdempotentSetNotifiesAnUnobservedExternalChoiceOnce)
