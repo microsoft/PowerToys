@@ -4,9 +4,11 @@
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Input;
 using Common.Search;
 using Common.Search.FuzzSearch;
 using ManagedCommon;
@@ -118,6 +120,12 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             var generalSettingsRepository = SettingsRepository<GeneralSettings>.GetInstance(settingsUtils);
             ViewModel = new ShellViewModel(generalSettingsRepository);
             UpdateViewModel = new UpdateViewModel(generalSettingsRepository, SendCheckForUpdatesIPCMessage);
+            UpdateViewModel.PropertyChanged += UpdateViewModel_PropertyChanged;
+            if (UpdateViewModel.IsActivityVisible)
+            {
+                EnsureUpdateActivityLoaded();
+            }
+
             DataContext = ViewModel;
             ShellHandler = this;
             ViewModel.Initialize(shellFrame, navigationView, KeyboardAccelerators);
@@ -232,12 +240,30 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 
         public void OpenUpdateActivity()
         {
-            UpdateActivity.Open();
+            EnsureUpdateActivityLoaded();
+            UpdateViewModel.RequestActivity();
         }
 
         public void BeginWindowSession()
         {
             UpdateViewModel.BeginWindowSession();
+        }
+
+        private void UpdateViewModel_PropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(UpdateViewModel.IsActivityVisible) && UpdateViewModel.IsActivityVisible)
+            {
+                EnsureUpdateActivityLoaded();
+            }
+        }
+
+        // UpdateActivity is x:Load="False" so its animations and acrylic surface aren't built at startup.
+        private void EnsureUpdateActivityLoaded()
+        {
+            if (UpdateActivity is null)
+            {
+                FindName(nameof(UpdateActivity));
+            }
         }
 
         // Tell the current page view model to update
@@ -363,6 +389,8 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 
         private void ShellPage_Loaded(object sender, RoutedEventArgs e)
         {
+            ExecuteCommand(ViewModel.LoadedCommand, null);
+
             Task.Run(() =>
             {
                 SearchIndexService.BuildIndex();
@@ -387,8 +415,26 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             navigationView.IsPaneOpen = !navigationView.IsPaneOpen;
         }
 
+        private void NavigationView_ItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+        {
+            ExecuteCommand(ViewModel.ItemInvokedCommand, args);
+        }
+
+        private static void ExecuteCommand(ICommand command, object parameter)
+        {
+            if (command?.CanExecute(parameter) == true)
+            {
+                command.Execute(parameter);
+            }
+        }
+
         private async void Close_Tapped(object sender, TappedRoutedEventArgs e)
         {
+            if (CloseDialog is null)
+            {
+                FindName(nameof(CloseDialog));
+            }
+
             await CloseDialog.ShowAsync();
         }
 
@@ -653,6 +699,7 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                 return;
             }
 
+            UpdateViewModel.PropertyChanged -= UpdateViewModel_PropertyChanged;
             UpdateViewModel.Dispose();
             _searchDebounceCts?.Cancel();
             _searchDebounceCts?.Dispose();
