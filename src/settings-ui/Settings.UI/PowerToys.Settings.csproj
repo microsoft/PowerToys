@@ -171,14 +171,23 @@
 		<ProjectReference Include="..\..\modules\powerdisplay\PowerDisplay.Models\PowerDisplay.Models.csproj" />
 		<ProjectReference Include="..\Settings.UI.Library\Settings.UI.Library.csproj" />
 		<ProjectReference Include="..\Settings.UI.Controls\Settings.UI.Controls.csproj" />
+		<ProjectReference Include="..\..\modules\PowerScripts\PowerScripts.Editor\UI\PowerScripts.UI.csproj" />
+		<ProjectReference Include="..\..\modules\PowerScripts\PowerScripts.Core\PowerScripts.Core.csproj" />
 		<Compile Include="..\..\modules\MouseWithoutBorders\App\Class\IPairingKeyCodec.cs" Link="MouseWithoutBorders\IPairingKeyCodec.cs" />
 		<Compile Include="..\..\modules\MouseWithoutBorders\App\Class\PairingKeyCodec.cs" Link="MouseWithoutBorders\PairingKeyCodec.cs" />
+	</ItemGroup>
+	<ItemGroup>
+		<Content Include="..\..\modules\PowerScripts\AgentSkills\powertoys-powerscripts\**\*">
+			<Link>PowerScriptsAgentSkill\%(RecursiveDir)%(Filename)%(Extension)</Link>
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+			<CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+		</Content>
 	</ItemGroup>
 
 	<!-- XamlIndexBuilder now outputs directly to Assets\Settings -->
 	<PropertyGroup>
 		<GeneratedJsonFile>$(MSBuildProjectDirectory)\Assets\Settings\search.index.json</GeneratedJsonFile>
-		<!-- Generate Settings search index in Release and Custom builds. Debug builds skip index generation for faster builds. 
+		<!-- Generate Settings search index in Release and Custom builds. Debug builds skip index generation for faster builds.
 		     To enable index generation in Debug, uncomment the line below: -->
 		<!-- <GenerateSettingsSearchIndex>true</GenerateSettingsSearchIndex> -->
 		<GenerateSettingsSearchIndex Condition="'$(GenerateSettingsSearchIndex)' == '' and '$(Configuration)' != 'Debug'">true</GenerateSettingsSearchIndex>

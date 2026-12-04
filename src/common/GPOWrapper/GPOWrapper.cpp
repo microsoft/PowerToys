@@ -172,6 +172,10 @@ namespace winrt::PowerToys::GPOWrapper::implementation
     {
         return static_cast<GpoRuleConfigured>(powertoys_gpo::getConfiguredAdvancedPasteEnabledValue());
     }
+    GpoRuleConfigured GPOWrapper::GetConfiguredPowerScriptsEnabledValue()
+    {
+        return static_cast<GpoRuleConfigured>(powertoys_gpo::getConfiguredPowerScriptsEnabledValue());
+    }
     GpoRuleConfigured GPOWrapper::GetConfiguredZoomItEnabledValue()
     {
         return static_cast<GpoRuleConfigured>(powertoys_gpo::getConfiguredZoomItEnabledValue());

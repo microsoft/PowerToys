@@ -1,0 +1,58 @@
+// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
+
+using System.Diagnostics;
+using System.IO.Pipes;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using PowerScripts.Core.Security;
+
+namespace PowerScripts.Core.Tests;
+
+[TestClass]
+public sealed class ProcessDeadlineTests
+{
+    [TestMethod]
+    public void TimeoutIncludesWritingInputToAnOrdinarySlowReader()
+    {
+        var start = EchoHelper("slow-echo-stdin");
+        var elapsed = Stopwatch.StartNew();
+        var result = ProcessRunner.SecureLauncher.Run(start, new string('a', 256 * 1024), 500);
+        Assert.AreEqual(124, result.ExitCode, result.StdErr);
+        Assert.IsTrue(elapsed.Elapsed < TimeSpan.FromSeconds(8), $"Waited {elapsed.Elapsed} for a 500 ms deadline.");
+    }
+
+    [DataTestMethod]
+    [DataRow(0)]
+    [DataRow(10000)]
+    public void CapturesBothStreamsAndDeliversInputEof(int timeoutMs)
+    {
+        var text = new string('b', 32 * 1024);
+        var result = ProcessRunner.SecureLauncher.Run(EchoHelper("echo-stdin"), text, timeoutMs);
+        Assert.AreEqual(0, result.ExitCode, result.StdErr);
+        Assert.AreEqual(text, result.StdOut);
+        Assert.AreEqual("done", result.StdErr);
+    }
+
+    [TestMethod]
+    public void TimeoutIncludesOutputEofEvenWhenExitAlreadySucceeded()
+    {
+        using var pipe = new AnonymousPipeServerStream(PipeDirection.In);
+        using var output = new StreamReader(pipe);
+        using var error = new StreamReader(Stream.Null);
+        using var fallback = new Timer(_ => pipe.DisposeLocalCopyOfClientHandle(), null, TimeSpan.FromSeconds(8), Timeout.InfiniteTimeSpan);
+
+        var result = ProcessPipeCapture.Collect(output, error, null, null, 250, _ => true, () => 0, () => { });
+        Assert.AreEqual(124, result.ExitCode);
+    }
+
+    private static ProcessStartInfo EchoHelper(string mode)
+    {
+        if (ProcessElevation.IsElevated)
+        {
+            Assert.Inconclusive("Ordinary process deadline tests require a non-elevated test host.");
+        }
+
+        return new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "session-host", "SessionHost.exe")) { ArgumentList = { mode } };
+    }
+}

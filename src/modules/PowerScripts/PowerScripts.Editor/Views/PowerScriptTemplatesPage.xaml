@@ -1,0 +1,1052 @@
+﻿<Page
+    x:Class="PowerScripts.Editor.Views.PowerScriptTemplatesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:helpers="using:PowerScripts.Editor.Helpers"
+    xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
+    xmlns:ui="using:CommunityToolkit.WinUI"
+    xmlns:viewModels="using:PowerScripts.UI.ViewModels"
+    xmlns:views="using:PowerScripts.Editor.Views"
+    AutomationProperties.AutomationId="PowerScriptsTemplatesPage"
+    AutomationProperties.LandmarkType="Main">
+    <Page.KeyboardAccelerators>
+        <KeyboardAccelerator
+            Key="Left"
+            Invoked="BackKeyboardAccelerator_Invoked"
+            Modifiers="Menu" />
+    </Page.KeyboardAccelerators>
+    <Page.Resources>
+        <Style
+            x:Key="ErrorTextStyle"
+            BasedOn="{StaticResource CaptionTextBlockStyle}"
+            TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style BasedOn="{StaticResource DefaultGridViewItemStyle}" TargetType="GridViewItem">
+            <Setter Property="Margin" Value="0,0,4,4" />
+            <Setter Property="Padding" Value="4" />
+            <Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <ItemsPanelTemplate x:Key="PickerPanel">
+            <ItemsWrapGrid
+                ItemHeight="72"
+                ItemWidth="90"
+                Orientation="Horizontal" />
+        </ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="RowsPanel">
+            <StackPanel />
+        </ItemsPanelTemplate>
+
+        <DataTemplate x:Key="PreviewRowTemplate" x:DataType="viewModels:PowerScriptPreviewRow">
+            <Grid
+                MinHeight="52"
+                Padding="16,8"
+                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                BorderThickness="{x:Bind views:PowerScriptTemplatesPage.DividerThickness(HasDivider)}"
+                ColumnSpacing="12"
+                Opacity="{x:Bind views:PowerScriptTemplatesPage.OffOpacity(IsOff)}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="28" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Image
+                    Width="20"
+                    Height="20"
+                    VerticalAlignment="Center"
+                    Source="{x:Bind Icon}"
+                    Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(HasIcon)}" />
+                <ContentPresenter
+                    Width="28"
+                    Height="28"
+                    VerticalAlignment="Center"
+                    helpers:ScriptTileTint.Kind="{x:Bind TileKind}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Visibility="{x:Bind views:PowerScriptTemplatesPage.InvertBoolToVisibility(HasIcon)}">
+                    <FontIcon FontSize="14" Glyph="{x:Bind Glyph}" />
+                </ContentPresenter>
+                <StackPanel
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Spacing="1">
+                    <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" />
+                    <TextBlock
+                        Style="{StaticResource EditorHintTextStyle}"
+                        Text="{x:Bind Detail}"
+                        Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(HasDetail)}" />
+                </StackPanel>
+                <Border
+                    Grid.Column="2"
+                    Padding="8,1,8,2"
+                    VerticalAlignment="Center"
+                    Background="{ThemeResource ControlAltFillColorSecondaryBrush}"
+                    BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(IsOff)}">
+                    <TextBlock x:Uid="PowerScripts_NewScript_OffPill" Style="{StaticResource CaptionTextBlockStyle}" />
+                </Border>
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ParameterTemplate" x:DataType="viewModels:PowerScriptTemplateParameter">
+            <Expander
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch"
+                AutomationProperties.AutomationId="{x:Bind AutomationId}"
+                AutomationProperties.Name="{x:Bind DisplayName, Mode=OneWay}"
+                IsExpanded="True">
+                <Expander.Header>
+                    <Grid Padding="0,10" ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ContentPresenter
+                            Width="28"
+                            Height="28"
+                            VerticalAlignment="Center"
+                            helpers:ScriptTileTint.Kind="{x:Bind TypeKind, Mode=OneWay}"
+                            BorderThickness="1"
+                            CornerRadius="6">
+                            <FontIcon FontSize="14" Glyph="{x:Bind TypeGlyph, Mode=OneWay}" />
+                        </ContentPresenter>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock
+                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                Text="{x:Bind DisplayName, Mode=OneWay}"
+                                TextTrimming="CharacterEllipsis"
+                                TextWrapping="NoWrap" />
+                            <TextBlock
+                                Style="{StaticResource EditorHintTextStyle}"
+                                Text="{x:Bind Meta, Mode=OneWay}"
+                                TextTrimming="CharacterEllipsis"
+                                TextWrapping="NoWrap" />
+                        </StackPanel>
+                        <FontIcon
+                            Grid.Column="2"
+                            FontSize="16"
+                            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                            Glyph="&#xE783;"
+                            Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(HasError), Mode=OneWay}" />
+                    </Grid>
+                </Expander.Header>
+                <StackPanel Spacing="16">
+                    <StackPanel Spacing="6">
+                        <tkcontrols:Segmented
+                            x:Uid="PowerScripts_NewScript_ParamType"
+                            AutomationProperties.AutomationId="{x:Bind ControlId('Type')}"
+                            SelectedIndex="{x:Bind TypeIndex, Mode=TwoWay}">
+                            <tkcontrols:SegmentedItem x:Uid="PowerScripts_NewScript_TypeSegText" Icon="{ui:FontIcon Glyph=&#xE8D2;}" />
+                            <tkcontrols:SegmentedItem x:Uid="PowerScripts_NewScript_TypeSegNumber" Icon="{ui:FontIcon Glyph=&#xE8EF;}" />
+                            <tkcontrols:SegmentedItem x:Uid="PowerScripts_NewScript_TypeSegBoolean" Icon="{ui:FontIcon Glyph=&#xE73A;}" />
+                            <tkcontrols:SegmentedItem x:Uid="PowerScripts_NewScript_TypeSegFile" Icon="{ui:FontIcon Glyph=&#xE8A5;}" />
+                        </tkcontrols:Segmented>
+                        <TextBlock Style="{StaticResource EditorHintTextStyle}" Text="{x:Bind TypeHelp, Mode=OneWay}" />
+                    </StackPanel>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox
+                            x:Name="ParameterNameBox"
+                            x:Uid="PowerScripts_NewScript_ParamName"
+                            AutomationProperties.AutomationId="{x:Bind ControlId('Name')}"
+                            MaxLength="64"
+                            Text="{x:Bind Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBox
+                            x:Uid="PowerScripts_NewScript_ParamTitle"
+                            Grid.Column="1"
+                            AutomationProperties.AutomationId="{x:Bind ControlId('Title')}"
+                            Text="{x:Bind Title, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    </Grid>
+                    <TextBox
+                        x:Uid="PowerScripts_NewScript_ParamDescription"
+                        AutomationProperties.AutomationId="{x:Bind ControlId('Description')}"
+                        Text="{x:Bind Description, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <StackPanel>
+                        <CheckBox
+                            x:Uid="PowerScripts_NewScript_ParamRequired"
+                            AutomationProperties.AutomationId="{x:Bind ControlId('Required')}"
+                            IsChecked="{x:Bind Required, Mode=TwoWay}" />
+                        <TextBlock
+                            x:Uid="PowerScripts_NewScript_ParamRequiredHint"
+                            Margin="28,-4,0,0"
+                            Style="{StaticResource EditorHintTextStyle}" />
+                    </StackPanel>
+                    <TextBox
+                        x:Uid="PowerScripts_NewScript_ParamChoices"
+                        MinHeight="72"
+                        AcceptsReturn="True"
+                        AutomationProperties.AutomationId="{x:Bind ControlId('Choices')}"
+                        Text="{x:Bind EnumText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        TextWrapping="Wrap"
+                        Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(IsString), Mode=OneWay}" />
+                    <StackPanel Spacing="4" Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(IsInteger), Mode=OneWay}">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox
+                                x:Uid="PowerScripts_NewScript_ParamMinimum"
+                                AutomationProperties.AutomationId="{x:Bind ControlId('Minimum')}"
+                                InputScope="Number"
+                                Text="{x:Bind MinimumText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBox
+                                x:Uid="PowerScripts_NewScript_ParamMaximum"
+                                Grid.Column="1"
+                                AutomationProperties.AutomationId="{x:Bind ControlId('Maximum')}"
+                                InputScope="Number"
+                                Text="{x:Bind MaximumText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </Grid>
+                        <TextBlock x:Uid="PowerScripts_NewScript_ParamLimitsHint" Style="{StaticResource EditorHintTextStyle}" />
+                    </StackPanel>
+                    <TextBox
+                        x:Uid="PowerScripts_NewScript_ParamFileTypes"
+                        AutomationProperties.AutomationId="{x:Bind ControlId('FileTypes')}"
+                        Text="{x:Bind FileExtensions, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(IsFile), Mode=OneWay}">
+                        <TextBox.Description>
+                            <TextBlock x:Uid="PowerScripts_NewScript_FileTypesHint" Style="{StaticResource EditorHintTextStyle}" />
+                        </TextBox.Description>
+                    </TextBox>
+                    <StackPanel Spacing="8" Visibility="{x:Bind views:PowerScriptTemplatesPage.HasTypeVisibility(TypeIndex), Mode=OneWay}">
+                        <StackPanel>
+                            <CheckBox
+                                x:Uid="PowerScripts_NewScript_ParamSetDefault"
+                                AutomationProperties.AutomationId="{x:Bind ControlId('HasDefault')}"
+                                IsChecked="{x:Bind HasDefault, Mode=TwoWay}" />
+                            <TextBlock
+                                x:Uid="PowerScripts_NewScript_ParamSetDefaultHint"
+                                Margin="28,-4,0,0"
+                                Style="{StaticResource EditorHintTextStyle}" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Uid="PowerScripts_OperationsBoolean"
+                            AutomationProperties.AutomationId="{x:Bind ControlId('DefaultBoolean')}"
+                            IsOn="{x:Bind DefaultBoolean, Mode=TwoWay}"
+                            Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(ShowBooleanDefault), Mode=OneWay}" />
+                        <TextBox
+                            x:Uid="PowerScripts_NewScript_ParamDefault"
+                            AutomationProperties.AutomationId="{x:Bind ControlId('Default')}"
+                            Text="{x:Bind DefaultText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(ShowTextDefault), Mode=OneWay}" />
+                    </StackPanel>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            AutomationProperties.LiveSetting="Polite"
+                            Style="{StaticResource ErrorTextStyle}"
+                            Text="{x:Bind Error, Mode=OneWay}"
+                            Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(HasError), Mode=OneWay}" />
+                        <Button
+                            Grid.Column="1"
+                            AutomationProperties.AutomationId="{x:Bind ControlId('Remove')}"
+                            Click="RemoveParameter_Click"
+                            Tag="{x:Bind}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon FontSize="14" Glyph="&#xE74D;" />
+                                <TextBlock x:Uid="PowerScripts_NewScript_ParamRemove" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </StackPanel>
+            </Expander>
+        </DataTemplate>
+
+        <DataTemplate x:Key="CliArgumentTemplate" x:DataType="viewModels:PowerScriptCliArgument">
+            <Grid
+                Padding="0,14"
+                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                BorderThickness="0,1,0,0"
+                ColumnSpacing="12"
+                RowSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <ContentPresenter
+                    Width="28"
+                    Height="28"
+                    VerticalAlignment="Top"
+                    helpers:ScriptTileTint.Kind="{x:Bind TypeKind}"
+                    BorderThickness="1"
+                    CornerRadius="6">
+                    <FontIcon FontSize="14" Glyph="{x:Bind TypeGlyph}" />
+                </ContentPresenter>
+                <StackPanel
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Spacing="1">
+                    <TextBlock
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{x:Bind DisplayLabel, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        Style="{StaticResource EditorHintTextStyle}"
+                        Text="{x:Bind Value.Description}"
+                        Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(Value.HasDescription)}" />
+                </StackPanel>
+                <ToggleSwitch
+                    x:Uid="PowerScripts_CliAskMode"
+                    Grid.Column="2"
+                    MinWidth="0"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    AutomationProperties.AutomationId="{x:Bind ControlId('Source')}"
+                    AutomationProperties.Name="{x:Bind Value.Label}"
+                    IsOn="{x:Bind AskWhenRun, Mode=TwoWay}"
+                    Visibility="{x:Bind views:PowerScriptTemplatesPage.InvertBoolToVisibility(IsInput), Mode=OneWay}" />
+                <Grid
+                    Grid.Row="1"
+                    Grid.Column="1"
+                    Grid.ColumnSpan="2">
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Spacing="8"
+                        Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(IsInput), Mode=OneWay}">
+                        <FontIcon
+                            FontSize="14"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Glyph="{x:Bind InputGlyph}" />
+                        <TextBlock Style="{StaticResource EditorHintTextStyle}" Text="{x:Bind InputNote}" />
+                    </StackPanel>
+                    <StackPanel Spacing="8" Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(IsAsk), Mode=OneWay}">
+                        <CheckBox
+                            x:Uid="PowerScripts_CliUseDefault"
+                            AutomationProperties.AutomationId="{x:Bind ControlId('UseDefault')}"
+                            AutomationProperties.Name="{x:Bind DefaultLabel}"
+                            IsChecked="{x:Bind UseDefaultValue, Mode=TwoWay}" />
+                        <TextBlock
+                            x:Uid="PowerScripts_CliNoDefault"
+                            Style="{StaticResource EditorHintTextStyle}"
+                            Visibility="{x:Bind views:PowerScriptTemplatesPage.InvertBoolToVisibility(UseDefaultValue), Mode=OneWay}" />
+                        <Grid Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(UseDefaultValue), Mode=OneWay}">
+                            <TextBox
+                                x:Uid="PowerScripts_CliDefaultValue"
+                                AutomationProperties.AutomationId="{x:Bind ControlId('DefaultText')}"
+                                AutomationProperties.Name="{x:Bind DefaultLabel}"
+                                Text="{x:Bind DefaultValue.TextValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(DefaultValue.IsText)}" />
+                            <TextBox
+                                x:Uid="PowerScripts_CliDefaultValue"
+                                AutomationProperties.AutomationId="{x:Bind ControlId('DefaultInteger')}"
+                                AutomationProperties.Name="{x:Bind DefaultLabel}"
+                                InputScope="Number"
+                                Text="{x:Bind DefaultValue.TextValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(DefaultValue.IsInteger)}" />
+                            <ToggleSwitch
+                                AutomationProperties.AutomationId="{x:Bind ControlId('DefaultBoolean')}"
+                                AutomationProperties.Name="{x:Bind DefaultLabel}"
+                                IsOn="{x:Bind DefaultValue.BooleanValue, Mode=TwoWay}"
+                                Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(DefaultValue.IsBoolean)}" />
+                            <ComboBox
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="{x:Bind ControlId('DefaultChoice')}"
+                                AutomationProperties.Name="{x:Bind DefaultLabel}"
+                                ItemsSource="{x:Bind DefaultValue.Choices}"
+                                SelectedItem="{x:Bind SelectedDefaultChoice, Mode=TwoWay}"
+                                Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(DefaultValue.IsChoice)}" />
+                            <Grid ColumnSpacing="8" Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(DefaultValue.IsFile)}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox
+                                    x:Uid="PowerScripts_CliDefaultValue"
+                                    AutomationProperties.AutomationId="{x:Bind ControlId('DefaultFile')}"
+                                    AutomationProperties.Name="{x:Bind DefaultLabel}"
+                                    Text="{x:Bind DefaultValue.TextValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <Button
+                                    x:Uid="PowerScripts_RunBrowse"
+                                    Grid.Column="1"
+                                    AutomationProperties.AutomationId="{x:Bind ControlId('DefaultBrowse')}"
+                                    AutomationProperties.Name="{x:Bind DefaultLabel}"
+                                    Click="CliBrowseFile_Click"
+                                    CommandParameter="default"
+                                    Tag="{x:Bind}" />
+                            </Grid>
+                        </Grid>
+                    </StackPanel>
+                    <Grid Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(IsFixed), Mode=OneWay}">
+                        <TextBox
+                            x:Uid="PowerScripts_NewScript_OptionValue"
+                            AutomationProperties.AutomationId="{x:Bind ControlId('Text')}"
+                            AutomationProperties.Name="{x:Bind Value.Label}"
+                            Text="{x:Bind Value.TextValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(Value.IsText)}" />
+                        <TextBox
+                            x:Uid="PowerScripts_NewScript_OptionValue"
+                            AutomationProperties.AutomationId="{x:Bind ControlId('Integer')}"
+                            AutomationProperties.Name="{x:Bind Value.Label}"
+                            InputScope="Number"
+                            Text="{x:Bind Value.TextValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(Value.IsInteger)}" />
+                        <ToggleSwitch
+                            x:Uid="PowerScripts_OperationsBoolean"
+                            AutomationProperties.AutomationId="{x:Bind ControlId('Boolean')}"
+                            AutomationProperties.Name="{x:Bind Value.Label}"
+                            IsOn="{x:Bind Value.BooleanValue, Mode=TwoWay}"
+                            Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(Value.IsBoolean)}" />
+                        <ComboBox
+                            HorizontalAlignment="Stretch"
+                            AutomationProperties.AutomationId="{x:Bind ControlId('Choice')}"
+                            AutomationProperties.Name="{x:Bind Value.Label}"
+                            ItemsSource="{x:Bind Value.Choices}"
+                            SelectedItem="{x:Bind SelectedChoice, Mode=TwoWay}"
+                            Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(Value.IsChoice)}" />
+                        <Grid ColumnSpacing="8" Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(Value.IsFile)}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox
+                                x:Uid="PowerScripts_NewScript_OptionValue"
+                                AutomationProperties.AutomationId="{x:Bind ControlId('File')}"
+                                AutomationProperties.Name="{x:Bind Value.Label}"
+                                Text="{x:Bind Value.TextValue, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <Button
+                                x:Uid="PowerScripts_RunBrowse"
+                                Grid.Column="1"
+                                AutomationProperties.AutomationId="{x:Bind ControlId('Browse')}"
+                                AutomationProperties.Name="{x:Bind Value.BrowseLabel}"
+                                Click="CliBrowseFile_Click"
+                                Tag="{x:Bind}" />
+                        </Grid>
+                    </Grid>
+                </Grid>
+                <TextBlock
+                    x:Uid="PowerScripts_CliEmptyFixed"
+                    Grid.Row="2"
+                    Grid.Column="1"
+                    Grid.ColumnSpan="2"
+                    Style="{StaticResource EditorHintTextStyle}"
+                    Visibility="{x:Bind views:PowerScriptTemplatesPage.BoolToVisibility(ShowsEmptyValueHint), Mode=OneWay}" />
+            </Grid>
+        </DataTemplate>
+    </Page.Resources>
+
+    <ScrollViewer>
+        <Grid MaxWidth="1144" Padding="32,28,32,32">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid Margin="0,0,0,20" ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    x:Uid="PowerScripts_NewScript_Title"
+                    VerticalAlignment="Center"
+                    AutomationProperties.HeadingLevel="Level1"
+                    Style="{StaticResource TitleTextBlockStyle}" />
+                <Button
+                    x:Name="CreateButton"
+                    x:Uid="PowerScripts_NewScript_Create"
+                    Grid.Column="1"
+                    MinWidth="96"
+                    AutomationProperties.AutomationId="PowerScriptsTemplateCreate"
+                    Click="CreateButton_Click"
+                    IsEnabled="False"
+                    Style="{StaticResource AccentButtonStyle}" />
+            </Grid>
+            <InfoBar
+                x:Name="TemplateStatus"
+                Grid.Row="1"
+                Margin="0,0,0,16"
+                AutomationProperties.AutomationId="PowerScriptsTemplateStatus"
+                IsOpen="False" />
+            <ContentControl
+                x:Name="CreationForm"
+                Grid.Row="2"
+                HorizontalContentAlignment="Stretch"
+                IsTabStop="False">
+                <StackPanel Spacing="24">
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid
+                            Width="64"
+                            Height="64"
+                            VerticalAlignment="Top">
+                            <Button
+                                x:Name="IconButton"
+                                x:Uid="PowerScripts_NewScript_IconButton"
+                                Width="64"
+                                Height="64"
+                                Padding="0"
+                                helpers:ScriptTileTint.Kind="blue"
+                                AutomationProperties.AutomationId="PowerScriptsTemplateIcon"
+                                BorderThickness="1"
+                                CornerRadius="12">
+                                <Grid>
+                                    <FontIcon
+                                        x:Name="TileGlyph"
+                                        FontSize="30"
+                                        Glyph="&#xE756;" />
+                                    <Image
+                                        x:Name="TileImage"
+                                        Width="36"
+                                        Height="36"
+                                        Visibility="Collapsed" />
+                                </Grid>
+                                <Button.Flyout>
+                                    <MenuFlyout x:Name="IconMenu" Placement="BottomEdgeAlignedLeft" />
+                                </Button.Flyout>
+                            </Button>
+                            <Border
+                                Width="24"
+                                Height="24"
+                                Margin="0,0,-6,-6"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Bottom"
+                                Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}"
+                                BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="12"
+                                IsHitTestVisible="False">
+                                <FontIcon FontSize="11" Glyph="&#xE70F;" />
+                            </Border>
+                        </Grid>
+                        <StackPanel Grid.Column="1" Spacing="6">
+                            <TextBox
+                                x:Name="ProjectNameTextBox"
+                                x:Uid="PowerScripts_NewScript_NameBox"
+                                AutomationProperties.AutomationId="PowerScriptsTemplateProjectName"
+                                FontSize="28"
+                                FontWeight="SemiBold"
+                                MaxLength="80"
+                                TextChanged="Field_TextChanged" />
+                            <TextBlock
+                                x:Name="NameError"
+                                AutomationProperties.LiveSetting="Polite"
+                                Style="{StaticResource ErrorTextStyle}"
+                                Visibility="Collapsed" />
+                            <TextBox
+                                x:Name="DescriptionTextBox"
+                                x:Uid="PowerScripts_NewScript_DescriptionBox"
+                                AutomationProperties.AutomationId="PowerScriptsTemplateDescription"
+                                MaxLength="500" />
+                            <StackPanel
+                                x:Name="CustomIconPanel"
+                                Orientation="Horizontal"
+                                Spacing="6"
+                                Visibility="Collapsed">
+                                <FontIcon
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Glyph="&#xE91B;" />
+                                <TextBlock
+                                    x:Name="CustomIconName"
+                                    AutomationProperties.AutomationId="PowerScriptsTemplateCustomIconName"
+                                    Style="{StaticResource EditorHintTextStyle}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid
+                        x:Name="BodyGrid"
+                        ColumnSpacing="24"
+                        RowSpacing="16"
+                        SizeChanged="BodyGrid_SizeChanged">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition x:Name="SideColumn" Width="340" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Spacing="16">
+                            <Border Style="{StaticResource EditorSurfaceStyle}">
+                                <StackPanel Spacing="20">
+                                    <TextBlock
+                                        x:Uid="PowerScripts_NewScript_IOHeading"
+                                        AutomationProperties.HeadingLevel="Level2"
+                                        Style="{StaticResource BodyStrongTextBlockStyle}" />
+
+                                    <Grid ColumnSpacing="16">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="32" />
+                                            <ColumnDefinition Width="136" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border
+                                            Width="32"
+                                            Height="32"
+                                            VerticalAlignment="Top"
+                                            helpers:ScriptTileTint.Kind="teal"
+                                            BorderThickness="1"
+                                            CornerRadius="16">
+                                            <FontIcon
+                                                x:Name="TakesGlyph"
+                                                helpers:ScriptTileTint.Kind="teal"
+                                                FontSize="15"
+                                                Glyph="&#xE768;" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Spacing="2">
+                                            <TextBlock x:Uid="PowerScripts_NewScript_Takes" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                            <TextBlock x:Uid="PowerScripts_NewScript_TakesHint" Style="{StaticResource EditorHintTextStyle}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Spacing="6">
+                                            <GridView
+                                                x:Name="InputPicker"
+                                                x:Uid="PowerScripts_NewScript_InputPicker"
+                                                Padding="0"
+                                                AutomationProperties.AutomationId="PowerScriptsTemplateInputPicker"
+                                                IsItemClickEnabled="False"
+                                                ItemsPanel="{StaticResource PickerPanel}"
+                                                ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                                ScrollViewer.VerticalScrollMode="Disabled"
+                                                SelectionChanged="InputPicker_SelectionChanged"
+                                                SelectionMode="Single" />
+                                            <ComboBox
+                                                x:Name="CliInputComboBox"
+                                                x:Uid="PowerScripts_CliInput"
+                                                HorizontalAlignment="Stretch"
+                                                AutomationProperties.AutomationId="PowerScriptsCliInput"
+                                                SelectionChanged="CliInput_SelectionChanged"
+                                                Visibility="Collapsed" />
+                                            <TextBlock
+                                                x:Name="InputDescription"
+                                                AutomationProperties.LiveSetting="Polite"
+                                                Style="{StaticResource EditorHintTextStyle}" />
+                                            <StackPanel
+                                                x:Name="FilesOptions"
+                                                Margin="0,10,0,0"
+                                                Spacing="6"
+                                                Visibility="Collapsed">
+                                                <TextBox
+                                                    x:Name="FileExtensionsTextBox"
+                                                    x:Uid="PowerScripts_NewScript_FileTypes"
+                                                    AutomationProperties.AutomationId="PowerScriptsTemplateFileExtensions"
+                                                    TextChanged="Field_TextChanged">
+                                                    <TextBox.Description>
+                                                        <TextBlock x:Uid="PowerScripts_NewScript_FileTypesHint" Style="{StaticResource EditorHintTextStyle}" />
+                                                    </TextBox.Description>
+                                                </TextBox>
+                                                <ComboBox
+                                                    x:Name="FileCountPresetComboBox"
+                                                    x:Uid="PowerScripts_NewScript_FileCountPreset"
+                                                    HorizontalAlignment="Stretch"
+                                                    AutomationProperties.AutomationId="PowerScriptsTemplateFileCountPreset"
+                                                    SelectedIndex="1"
+                                                    SelectionChanged="FileCountPreset_SelectionChanged">
+                                                    <ComboBoxItem x:Uid="PowerScripts_NewScript_SingleFile" AutomationProperties.AutomationId="PowerScriptsTemplateFileCount_single" />
+                                                    <ComboBoxItem x:Uid="PowerScripts_NewScript_MultipleFiles" AutomationProperties.AutomationId="PowerScriptsTemplateFileCount_multiple" />
+                                                    <ComboBoxItem x:Uid="PowerScripts_NewScript_CustomFileCount" AutomationProperties.AutomationId="PowerScriptsTemplateFileCount_custom" />
+                                                </ComboBox>
+                                                <Grid
+                                                    x:Name="CustomFileCounts"
+                                                    ColumnSpacing="12"
+                                                    Visibility="Collapsed">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <NumberBox
+                                                        x:Name="MinimumFilesNumberBox"
+                                                        x:Uid="PowerScripts_NewScript_MinFiles"
+                                                        AutomationProperties.AutomationId="PowerScriptsTemplateMinimumFiles"
+                                                        Minimum="1"
+                                                        SpinButtonPlacementMode="Compact"
+                                                        ValueChanged="FileCount_ValueChanged"
+                                                        Value="1" />
+                                                    <NumberBox
+                                                        x:Name="MaximumFilesNumberBox"
+                                                        x:Uid="PowerScripts_NewScript_MaxFiles"
+                                                        Grid.Column="1"
+                                                        AutomationProperties.AutomationId="PowerScriptsTemplateMaximumFiles"
+                                                        Minimum="0"
+                                                        SpinButtonPlacementMode="Compact"
+                                                        ValueChanged="FileCount_ValueChanged"
+                                                        Value="0" />
+                                                </Grid>
+                                                <TextBlock
+                                                    x:Name="FilesError"
+                                                    AutomationProperties.LiveSetting="Polite"
+                                                    Style="{StaticResource ErrorTextStyle}"
+                                                    Visibility="Collapsed" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                                    <Grid ColumnSpacing="16">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="32" />
+                                            <ColumnDefinition Width="136" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border
+                                            Width="32"
+                                            Height="32"
+                                            VerticalAlignment="Top"
+                                            helpers:ScriptTileTint.Kind="blue"
+                                            BorderThickness="1"
+                                            CornerRadius="8">
+                                            <Grid>
+                                                <FontIcon
+                                                    x:Name="RunsGlyph"
+                                                    helpers:ScriptTileTint.Kind="blue"
+                                                    FontSize="15"
+                                                    Glyph="&#xE756;" />
+                                                <Image
+                                                    x:Name="RunsImage"
+                                                    Width="18"
+                                                    Height="18"
+                                                    Visibility="Collapsed" />
+                                            </Grid>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Spacing="2">
+                                            <TextBlock x:Uid="PowerScripts_NewScript_Runs" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                            <TextBlock x:Uid="PowerScripts_NewScript_RunsHint" Style="{StaticResource EditorHintTextStyle}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Spacing="10">
+                                            <GridView
+                                                x:Name="RuntimePicker"
+                                                x:Uid="PowerScripts_NewScript_RuntimePicker"
+                                                Padding="0"
+                                                AutomationProperties.AutomationId="PowerScriptsTemplateRuntimePicker"
+                                                IsItemClickEnabled="False"
+                                                ItemsPanel="{StaticResource PickerPanel}"
+                                                ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                                ScrollViewer.VerticalScrollMode="Disabled"
+                                                SelectionChanged="RuntimePicker_SelectionChanged"
+                                                SelectionMode="Single" />
+                                            <InfoBar
+                                                x:Name="PythonOffNote"
+                                                x:Uid="PowerScripts_NewScript_PythonOff"
+                                                AutomationProperties.AutomationId="PowerScriptsTemplatePythonOff"
+                                                IsClosable="False"
+                                                IsOpen="False"
+                                                Severity="Warning">
+                                                <InfoBar.ActionButton>
+                                                    <HyperlinkButton x:Uid="PowerScripts_NewScript_OpenSettings" Click="OpenSettings_Click" />
+                                                </InfoBar.ActionButton>
+                                            </InfoBar>
+                                            <StackPanel
+                                                x:Name="CliPanel"
+                                                Spacing="10"
+                                                Visibility="Collapsed">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <ComboBox
+                                                        x:Name="CliModuleComboBox"
+                                                        x:Uid="PowerScripts_NewScript_Module"
+                                                        HorizontalAlignment="Stretch"
+                                                        AutomationProperties.AutomationId="PowerScriptsTemplateCliModule"
+                                                        MaxDropDownHeight="320"
+                                                        SelectionChanged="CliModule_SelectionChanged" />
+                                                    <ComboBox
+                                                        x:Name="CliContentComboBox"
+                                                        x:Uid="PowerScripts_NewScript_Action"
+                                                        Grid.Column="1"
+                                                        HorizontalAlignment="Stretch"
+                                                        AutomationProperties.AutomationId="PowerScriptsTemplateCliAction"
+                                                        MaxDropDownHeight="320"
+                                                        SelectionChanged="CliContent_SelectionChanged" />
+                                                </Grid>
+                                                <InfoBar
+                                                    x:Name="CliCatalogueStatus"
+                                                    AutomationProperties.AutomationId="PowerScriptsCliCatalogueStatus"
+                                                    IsClosable="False"
+                                                    IsOpen="False"
+                                                    Severity="Informational">
+                                                    <InfoBar.ActionButton>
+                                                        <Button
+                                                            x:Name="CliCatalogueRetry"
+                                                            x:Uid="PowerScripts_OperationTemplateRetry"
+                                                            AutomationProperties.AutomationId="PowerScriptsCliCatalogueRetry"
+                                                            Click="CliCatalogueRetry_Click"
+                                                            Visibility="Collapsed" />
+                                                    </InfoBar.ActionButton>
+                                                </InfoBar>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <FontIcon
+                                                        FontSize="14"
+                                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                        Glyph="&#xEA18;" />
+                                                    <TextBlock x:Uid="PowerScripts_NewScript_Unsandboxed" Style="{StaticResource EditorHintTextStyle}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                                    <Grid ColumnSpacing="16">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="32" />
+                                            <ColumnDefinition Width="136" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border
+                                            Width="32"
+                                            Height="32"
+                                            VerticalAlignment="Top"
+                                            helpers:ScriptTileTint.Kind="purple"
+                                            BorderThickness="1"
+                                            CornerRadius="16">
+                                            <FontIcon
+                                                x:Name="GivesGlyph"
+                                                helpers:ScriptTileTint.Kind="purple"
+                                                FontSize="15"
+                                                Glyph="&#xE8D2;" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Spacing="2">
+                                            <TextBlock x:Uid="PowerScripts_NewScript_Gives" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                            <TextBlock x:Uid="PowerScripts_NewScript_GivesHint" Style="{StaticResource EditorHintTextStyle}" />
+                                        </StackPanel>
+                                        <GridView
+                                            x:Name="OutputPicker"
+                                            x:Uid="PowerScripts_NewScript_OutputPicker"
+                                            Grid.Column="2"
+                                            Padding="0"
+                                            AutomationProperties.AutomationId="PowerScriptsTemplateOutputPicker"
+                                            IsItemClickEnabled="False"
+                                            ItemsPanel="{StaticResource PickerPanel}"
+                                            ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                            ScrollViewer.VerticalScrollMode="Disabled"
+                                            SelectionChanged="OutputPicker_SelectionChanged"
+                                            SelectionMode="Single" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border x:Name="ParametersCard" Style="{StaticResource EditorSurfaceStyle}">
+                                <StackPanel Spacing="16">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock
+                                            x:Uid="PowerScripts_NewScript_ParametersHeading"
+                                            AutomationProperties.HeadingLevel="Level2"
+                                            Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                        <TextBlock x:Uid="PowerScripts_NewScript_ParametersHint" Style="{StaticResource EditorHintTextStyle}" />
+                                    </StackPanel>
+                                    <ItemsControl
+                                        x:Name="ParametersList"
+                                        IsTabStop="False"
+                                        ItemTemplate="{StaticResource ParameterTemplate}"
+                                        ItemsSource="{x:Bind Parameters}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Spacing="8" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                    </ItemsControl>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock
+                                            x:Uid="PowerScripts_NewScript_Add"
+                                            Margin="0,0,4,0"
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource EditorHintTextStyle}" />
+                                        <Button
+                                            x:Uid="PowerScripts_NewScript_AddText"
+                                            AutomationProperties.AutomationId="PowerScriptsTemplateAddParameter_string"
+                                            Click="AddParameter_Click"
+                                            Tag="0">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <FontIcon
+                                                    helpers:ScriptTileTint.Kind="blue"
+                                                    FontSize="14"
+                                                    Glyph="&#xE8D2;" />
+                                                <TextBlock x:Uid="PowerScripts_NewScript_AddTextLabel" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button
+                                            x:Uid="PowerScripts_NewScript_AddNumber"
+                                            AutomationProperties.AutomationId="PowerScriptsTemplateAddParameter_int"
+                                            Click="AddParameter_Click"
+                                            Tag="1">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <FontIcon
+                                                    helpers:ScriptTileTint.Kind="orange"
+                                                    FontSize="14"
+                                                    Glyph="&#xE8EF;" />
+                                                <TextBlock x:Uid="PowerScripts_NewScript_AddNumberLabel" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button
+                                            x:Uid="PowerScripts_NewScript_AddBoolean"
+                                            AutomationProperties.AutomationId="PowerScriptsTemplateAddParameter_bool"
+                                            Click="AddParameter_Click"
+                                            Tag="2">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <FontIcon
+                                                    helpers:ScriptTileTint.Kind="green"
+                                                    FontSize="14"
+                                                    Glyph="&#xE73A;" />
+                                                <TextBlock x:Uid="PowerScripts_NewScript_AddBooleanLabel" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button
+                                            x:Uid="PowerScripts_NewScript_AddFile"
+                                            AutomationProperties.AutomationId="PowerScriptsTemplateAddParameter_file"
+                                            Click="AddParameter_Click"
+                                            Tag="3">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <FontIcon
+                                                    helpers:ScriptTileTint.Kind="purple"
+                                                    FontSize="14"
+                                                    Glyph="&#xE8A5;" />
+                                                <TextBlock x:Uid="PowerScripts_NewScript_AddFileLabel" />
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border
+                                x:Name="OptionsCard"
+                                Style="{StaticResource EditorSurfaceStyle}"
+                                Visibility="Collapsed">
+                                <StackPanel Spacing="12">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock
+                                            x:Uid="PowerScripts_NewScript_OptionsHeading"
+                                            AutomationProperties.HeadingLevel="Level2"
+                                            Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                        <TextBlock x:Uid="PowerScripts_NewScript_OptionsHint" Style="{StaticResource EditorHintTextStyle}" />
+                                    </StackPanel>
+                                    <ItemsControl
+                                        IsTabStop="False"
+                                        ItemTemplate="{StaticResource CliArgumentTemplate}"
+                                        ItemsPanel="{StaticResource RowsPanel}"
+                                        ItemsSource="{x:Bind CliArguments}" />
+                                    <TextBlock
+                                        x:Name="CliBindingValidation"
+                                        AutomationProperties.AutomationId="PowerScriptsCliBindingValidation"
+                                        AutomationProperties.LiveSetting="Polite"
+                                        Style="{StaticResource ErrorTextStyle}"
+                                        Visibility="Collapsed" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel
+                            x:Name="SidePanel"
+                            Grid.Column="1"
+                            Spacing="16">
+                            <Border Style="{StaticResource EditorSideCardStyle}">
+                                <StackPanel>
+                                    <TextBlock
+                                        x:Uid="PowerScripts_NewScript_PlacesHeading"
+                                        Margin="16,14,16,6"
+                                        AutomationProperties.HeadingLevel="Level2"
+                                        Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <ItemsControl
+                                        AutomationProperties.AutomationId="PowerScriptsTemplatePlaces"
+                                        IsTabStop="False"
+                                        ItemTemplate="{StaticResource PreviewRowTemplate}"
+                                        ItemsPanel="{StaticResource RowsPanel}"
+                                        ItemsSource="{x:Bind Places}" />
+                                    <StackPanel
+                                        x:Name="PlacesEmpty"
+                                        Padding="16,8,16,14"
+                                        Orientation="Horizontal"
+                                        Spacing="12"
+                                        Visibility="Collapsed">
+                                        <FontIcon
+                                            FontSize="16"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Glyph="&#xE946;" />
+                                        <TextBlock x:Uid="PowerScripts_NewScript_PlacesEmpty" Style="{StaticResource EditorHintTextStyle}" />
+                                    </StackPanel>
+                                    <Expander
+                                        x:Name="UnavailableExpander"
+                                        x:Uid="PowerScripts_NewScript_Unavailable"
+                                        Margin="8,4,8,8"
+                                        Padding="0,4"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch"
+                                        AutomationProperties.AutomationId="PowerScriptsTemplateUnavailable">
+                                        <ItemsControl
+                                            IsTabStop="False"
+                                            ItemTemplate="{StaticResource PreviewRowTemplate}"
+                                            ItemsPanel="{StaticResource RowsPanel}"
+                                            ItemsSource="{x:Bind UnavailablePlaces}" />
+                                    </Expander>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource EditorSideCardStyle}">
+                                <StackPanel Padding="0,0,0,6">
+                                    <TextBlock
+                                        x:Uid="PowerScripts_NewScript_AskHeading"
+                                        Margin="16,14,16,6"
+                                        AutomationProperties.HeadingLevel="Level2"
+                                        Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <ItemsControl
+                                        AutomationProperties.AutomationId="PowerScriptsTemplateAsks"
+                                        IsTabStop="False"
+                                        ItemTemplate="{StaticResource PreviewRowTemplate}"
+                                        ItemsPanel="{StaticResource RowsPanel}"
+                                        ItemsSource="{x:Bind AskRows}" />
+                                    <StackPanel
+                                        x:Name="AskEmpty"
+                                        Padding="16,8,16,8"
+                                        Orientation="Horizontal"
+                                        Spacing="12">
+                                        <FontIcon
+                                            FontSize="16"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Glyph="&#xE768;" />
+                                        <TextBlock x:Uid="PowerScripts_NewScript_AskEmpty" Style="{StaticResource EditorHintTextStyle}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource EditorSideCardStyle}">
+                                <StackPanel Padding="16,14,16,16" Spacing="8">
+                                    <TextBlock
+                                        x:Uid="PowerScripts_NewScript_CreatesHeading"
+                                        AutomationProperties.HeadingLevel="Level2"
+                                        Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <TextBlock
+                                        x:Name="CreatesPath"
+                                        AutomationProperties.AutomationId="PowerScriptsTemplateCreatesPath"
+                                        IsTextSelectionEnabled="True"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        x:Name="CreatesFiles"
+                                        AutomationProperties.AutomationId="PowerScriptsTemplateCreatesFiles"
+                                        Style="{StaticResource EditorHintTextStyle}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </ContentControl>
+        </Grid>
+    </ScrollViewer>
+</Page>

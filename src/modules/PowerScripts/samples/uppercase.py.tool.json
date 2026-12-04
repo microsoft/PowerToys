@@ -1,0 +1,33 @@
+{
+  "name": "uppercase",
+  "title": "Uppercase Text",
+  "description": "Convert clipboard text to uppercase in Advanced Paste.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  },
+  "x-powerscript": {
+    "publisher": "PowerToys samples",
+    "version": "1.0.0"
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  }
+}

@@ -1,0 +1,412 @@
+﻿<local:NavigablePage
+    x:Class="Microsoft.PowerToys.Settings.UI.Views.PowerScriptsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Microsoft.PowerToys.Settings.UI.Controls"
+    xmlns:local="using:Microsoft.PowerToys.Settings.UI.Helpers"
+    xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
+    xmlns:ui="using:CommunityToolkit.WinUI"
+    xmlns:views="using:Microsoft.PowerToys.Settings.UI.Views"
+    AutomationProperties.LandmarkType="Main">
+    <controls:SettingsPageControl x:Uid="PowerScripts_SettingsOverview">
+        <controls:SettingsPageControl.ModuleContent>
+            <StackPanel Spacing="8">
+                <tkcontrols:SettingsCard x:Uid="PowerScripts_EnableCard">
+                    <ToggleSwitch
+                        x:Uid="PowerScripts_EnableSwitch"
+                        AutomationProperties.AutomationId="PowerScriptsEnabledToggle"
+                        IsEnabled="{x:Bind ViewModel.CanChangePowerScriptsEnabled, Mode=OneWay}"
+                        IsOn="{x:Bind ViewModel.IsEnabled, Mode=OneWay}"
+                        Toggled="PowerScriptsEnabledToggle_Toggled" />
+                </tkcontrols:SettingsCard>
+                <InfoBar
+                    x:Uid="PowerScripts_ManagedPolicy"
+                    IsClosable="False"
+                    IsOpen="{x:Bind ViewModel.IsPowerScriptsPolicyControlled, Mode=OneWay}"
+                    Severity="Informational" />
+                <tkcontrols:SettingsCard
+                    x:Uid="PowerScripts_OpenEditorCard"
+                    ActionIcon="{ui:FontIcon Glyph=&#xE8A7;}"
+                    AutomationProperties.AutomationId="PowerScriptsOpenEditor"
+                    Click="OpenEditor_Click"
+                    HeaderIcon="{ui:FontIcon Glyph=&#xE943;}"
+                    IsClickEnabled="True" />
+                <InfoBar
+                    x:Name="EditorError"
+                    AutomationProperties.AutomationId="PowerScriptsEditorError"
+                    IsClosable="False"
+                    Severity="Error" />
+                <StackPanel
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsSettingsSaving), Mode=OneWay}">
+                    <ProgressRing
+                        Width="20"
+                        Height="20"
+                        AutomationProperties.AutomationId="PowerScriptsSettingsSaveProgress"
+                        AutomationProperties.LabeledBy="{x:Bind SettingsSaveStatus}"
+                        IsActive="{x:Bind ViewModel.IsSettingsSaving, Mode=OneWay}" />
+                    <TextBlock
+                        x:Name="SettingsSaveStatus"
+                        x:Uid="PowerScripts_SettingsSaveStatus"
+                        VerticalAlignment="Center"
+                        AutomationProperties.AutomationId="PowerScriptsSettingsSaveStatus"
+                        Style="{StaticResource CaptionTextBlockStyle}" />
+                </StackPanel>
+                <tkcontrols:SettingsCard
+                    Name="PowerScriptsFolderSettingsCard"
+                    x:Uid="PowerScripts_ScriptsFolder"
+                    Description="{x:Bind ViewModel.ScriptsFolder, Mode=OneWay}"
+                    HeaderIcon="{ui:FontIcon Glyph=&#xE8B7;}"
+                    IsEnabled="{x:Bind views:PowerScriptsPage.CanEditSettings(ViewModel.IsEnabled, ViewModel.IsSettingsSaving), Mode=OneWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Name="OpenScriptsFolderButton"
+                            x:Uid="PowerScripts_OpenScriptsFolder"
+                            AutomationProperties.AutomationId="PowerScriptsOpenFolderButton"
+                            Click="OpenScriptsFolderButton_Click">
+                            <FontIcon FontSize="16" Glyph="&#xE838;" />
+                        </Button>
+                        <Button
+                            x:Name="BrowseScriptsFolderButton"
+                            x:Uid="PowerScripts_Browse"
+                            AutomationProperties.AutomationId="PowerScriptsBrowseFolderButton"
+                            Click="BrowseScriptsFolderButton_Click" />
+                        <Button
+                            x:Name="ResetScriptsFolderButton"
+                            x:Uid="PowerScripts_ResetFolder"
+                            AutomationProperties.AutomationId="PowerScriptsResetFolderButton"
+                            Click="ResetScriptsFolderButton_Click"
+                            IsEnabled="{x:Bind ViewModel.IsCustomFolder, Mode=OneWay}" />
+                    </StackPanel>
+                </tkcontrols:SettingsCard>
+
+                <controls:SettingsGroup x:Name="SandboxSettings" IsEnabled="{x:Bind views:PowerScriptsPage.CanEditSettings(ViewModel.IsEnabled, ViewModel.IsSettingsSaving), Mode=OneWay}">
+                    <tkcontrols:SettingsExpander
+                        x:Uid="PowerScripts_MxcEnabled"
+                        AutomationProperties.AutomationId="PowerScriptsSandboxExpander"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE72E;}"
+                        IsExpanded="{x:Bind ViewModel.IsMxcEnabled, Mode=OneWay}">
+                        <tkcontrols:SettingsExpander.Content>
+                            <ToggleSwitch
+                                x:Uid="PowerScripts_MxcEnabledToggle"
+                                AutomationProperties.AutomationId="PowerScriptsMxcEnabledToggle"
+                                IsEnabled="{x:Bind ViewModel.CanChangeMxcEnabled, Mode=OneWay}"
+                                IsOn="{x:Bind ViewModel.IsMxcEnabled, Mode=OneWay}"
+                                Toggled="MxcEnabledToggle_Toggled"
+                                ToolTipService.ToolTip="{x:Bind ViewModel.MxcSupportMessage, Mode=OneWay}" />
+                        </tkcontrols:SettingsExpander.Content>
+                        <tkcontrols:SettingsExpander.Items>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcFilesystem" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <Button
+                                        x:Uid="PowerScripts_AccessConfigure"
+                                        AutomationProperties.AutomationId="PowerScriptsConfigureFileAccess"
+                                        Click="ConfigureAccess_Click"
+                                        Tag="filesystem" />
+                                    <ToggleSwitch
+                                        x:Uid="PowerScripts_MxcFilesystemToggle"
+                                        Width="132"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.AutomationId="PowerScriptsMxcFilesystemToggle"
+                                        IsOn="{x:Bind ViewModel.IsMxcFilesystemRestrictionEnabled, Mode=OneWay}"
+                                        Tag="filesystem"
+                                        Toggled="GlobalMxcPolicyToggle_Toggled" />
+                                </StackPanel>
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcNetwork" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <ToggleSwitch
+                                    x:Uid="PowerScripts_MxcNetworkToggle"
+                                    Width="132"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="PowerScriptsMxcNetworkToggle"
+                                    IsOn="{x:Bind ViewModel.IsMxcNetworkRestrictionEnabled, Mode=OneWay}"
+                                    Tag="network"
+                                    Toggled="GlobalMxcPolicyToggle_Toggled" />
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcUi" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <ToggleSwitch
+                                    x:Uid="PowerScripts_MxcUiToggle"
+                                    Width="132"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="PowerScriptsMxcUiToggle"
+                                    IsOn="{x:Bind ViewModel.IsMxcUiRestrictionEnabled, Mode=OneWay}"
+                                    Tag="ui"
+                                    Toggled="GlobalMxcPolicyToggle_Toggled" />
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcSystemSettings" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <ToggleSwitch
+                                    x:Uid="PowerScripts_MxcSystemSettingsToggle"
+                                    Width="132"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="PowerScriptsMxcSystemSettingsToggle"
+                                    IsOn="{x:Bind ViewModel.IsMxcSystemSettingsRestrictionEnabled, Mode=OneWay}"
+                                    Tag="systemSettings"
+                                    Toggled="GlobalMxcPolicyToggle_Toggled" />
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcLeastPrivilege" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <ToggleSwitch
+                                    x:Uid="PowerScripts_MxcLeastPrivilegeToggle"
+                                    Width="132"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="PowerScriptsMxcLeastPrivilegeToggle"
+                                    IsOn="{x:Bind ViewModel.IsMxcLeastPrivilegeRestrictionEnabled, Mode=OneWay}"
+                                    Tag="leastPrivilege"
+                                    Toggled="GlobalMxcPolicyToggle_Toggled" />
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcWindows" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <ToggleSwitch
+                                    x:Uid="PowerScripts_MxcWindowsToggle"
+                                    Width="132"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="PowerScriptsMxcWindowsToggle"
+                                    IsOn="{x:Bind ViewModel.IsWindowInteractionRestrictionEnabled, Mode=OneWay}"
+                                    Tag="windows"
+                                    Toggled="DesktopRestrictionToggle_Toggled" />
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcInput" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <ToggleSwitch
+                                    x:Uid="PowerScripts_MxcInputToggle"
+                                    Width="132"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="PowerScriptsMxcInputToggle"
+                                    IsOn="{x:Bind ViewModel.IsInputSimulationRestrictionEnabled, Mode=OneWay}"
+                                    Tag="input"
+                                    Toggled="DesktopRestrictionToggle_Toggled" />
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcNotifications" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <ToggleSwitch
+                                    x:Uid="PowerScripts_MxcNotificationsToggle"
+                                    Width="132"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="PowerScriptsMxcNotificationsToggle"
+                                    IsOn="{x:Bind ViewModel.IsNotificationRestrictionEnabled, Mode=OneWay}"
+                                    Tag="notifications"
+                                    Toggled="DesktopRestrictionToggle_Toggled" />
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcDialogs" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <ToggleSwitch
+                                    x:Uid="PowerScripts_MxcDialogsToggle"
+                                    Width="132"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="PowerScriptsMxcDialogsToggle"
+                                    IsOn="{x:Bind ViewModel.IsDialogRestrictionEnabled, Mode=OneWay}"
+                                    Tag="dialogs"
+                                    Toggled="DesktopRestrictionToggle_Toggled" />
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcApplications" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <Button
+                                        x:Uid="PowerScripts_AccessConfigure"
+                                        AutomationProperties.AutomationId="PowerScriptsConfigureApplications"
+                                        Click="ConfigureAccess_Click"
+                                        Tag="applications" />
+                                    <ToggleSwitch
+                                        x:Uid="PowerScripts_MxcApplicationsToggle"
+                                        Width="132"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.AutomationId="PowerScriptsMxcApplicationsToggle"
+                                        IsOn="{x:Bind ViewModel.IsApplicationLaunchRestrictionEnabled, Mode=OneWay}"
+                                        Tag="applications"
+                                        Toggled="DesktopRestrictionToggle_Toggled" />
+                                </StackPanel>
+                            </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="PowerScripts_MxcRegistry" Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsMxcEnabled), Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <Button
+                                        x:Uid="PowerScripts_AccessConfigure"
+                                        AutomationProperties.AutomationId="PowerScriptsConfigureRegistry"
+                                        Click="ConfigureAccess_Click"
+                                        Tag="registry" />
+                                    <ToggleSwitch
+                                        x:Uid="PowerScripts_MxcRegistryToggle"
+                                        Width="132"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.AutomationId="PowerScriptsMxcRegistryToggle"
+                                        IsOn="{x:Bind ViewModel.IsRegistryAccessRestrictionEnabled, Mode=OneWay}"
+                                        Tag="registry"
+                                        Toggled="DesktopRestrictionToggle_Toggled" />
+                                </StackPanel>
+                            </tkcontrols:SettingsCard>
+                        </tkcontrols:SettingsExpander.Items>
+                    </tkcontrols:SettingsExpander>
+                    <InfoBar
+                        x:Uid="PowerScripts_MxcUnavailable"
+                        IsClosable="False"
+                        IsOpen="{x:Bind ViewModel.IsMxcUnsupported, Mode=OneWay}"
+                        Message="{x:Bind ViewModel.MxcSupportMessage, Mode=OneWay}"
+                        Severity="Warning" />
+                </controls:SettingsGroup>
+
+                <controls:SettingsGroup x:Uid="PowerScripts_PythonEnvironmentGroup" IsEnabled="{x:Bind views:PowerScriptsPage.CanEditSettings(ViewModel.IsEnabled, ViewModel.IsSettingsSaving), Mode=OneWay}">
+                    <tkcontrols:SettingsCard
+                        x:Uid="PowerScripts_PythonEnvironment"
+                        HorizontalContentAlignment="Stretch"
+                        ContentAlignment="Vertical"
+                        Description="{x:Bind ViewModel.PythonEnvironmentDescription, Mode=OneWay}"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE943;}">
+                        <ComboBox
+                            MinWidth="160"
+                            HorizontalAlignment="Stretch"
+                            AutomationProperties.AutomationId="PowerScriptsPythonModeComboBox"
+                            SelectedIndex="{x:Bind ViewModel.PythonModeIndex, Mode=OneWay}"
+                            SelectionChanged="PythonEnvironment_SelectionChanged">
+                            <ComboBoxItem x:Uid="PowerScripts_EnvironmentDisabled" />
+                            <ComboBoxItem x:Uid="PowerScripts_EnvironmentWindows" />
+                            <ComboBoxItem x:Uid="PowerScripts_EnvironmentWsl" />
+                        </ComboBox>
+                    </tkcontrols:SettingsCard>
+
+                    <tkcontrols:SettingsCard
+                        x:Uid="PowerScripts_InterpreterCard"
+                        HorizontalContentAlignment="Stretch"
+                        ContentAlignment="Vertical"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE756;}"
+                        Visibility="{x:Bind ViewModel.IsWindowsMode, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox
+                                x:Name="PythonInterpreterPathTextBox"
+                                x:Uid="PowerScripts_InterpreterInput"
+                                MinWidth="160"
+                                AutomationProperties.AutomationId="PowerScriptsPythonInterpreterPathTextBox"
+                                LostFocus="PythonInterpreterPath_LostFocus"
+                                Text="{x:Bind ViewModel.PythonInterpreterPath, Mode=OneWay}" />
+                            <Button
+                                x:Name="BrowsePythonInterpreterButton"
+                                x:Uid="PowerScripts_Browse"
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                AutomationProperties.AutomationId="PowerScriptsBrowsePythonInterpreterButton"
+                                Click="BrowsePythonInterpreterButton_Click" />
+                        </Grid>
+                    </tkcontrols:SettingsCard>
+
+                    <tkcontrols:SettingsCard
+                        x:Uid="PowerScripts_DistributionCard"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xEC7A;}"
+                        Visibility="{x:Bind ViewModel.IsWslMode, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <ComboBox
+                            x:Name="WslDistributionComboBox"
+                            x:Uid="PowerScripts_DistributionInput"
+                            MinWidth="200"
+                            AutomationProperties.AutomationId="PowerScriptsWslDistributionComboBox"
+                            DropDownOpened="WslDistribution_DropDownOpened"
+                            IsEditable="True"
+                            ItemsSource="{x:Bind ViewModel.WslDistributions, Mode=OneWay}"
+                            LostFocus="WslDistribution_LostFocus"
+                            SelectionChanged="WslDistribution_SelectionChanged"
+                            Text="{x:Bind ViewModel.WslDistribution, Mode=OneWay}"
+                            TextSubmitted="WslDistribution_TextSubmitted" />
+                    </tkcontrols:SettingsCard>
+                    <tkcontrols:SettingsCard
+                        x:Uid="PowerScripts_LinuxImage"
+                        HorizontalContentAlignment="Stretch"
+                        AutomationProperties.AutomationId="PowerScriptsLinuxImageCard"
+                        ContentAlignment="Vertical"
+                        Visibility="{x:Bind ViewModel.IsManagedLinuxMode, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <StackPanel Spacing="8">
+                            <TextBox
+                                x:Name="LinuxContainerImageTextBox"
+                                x:Uid="PowerScripts_LinuxImageInput"
+                                MinWidth="200"
+                                AutomationProperties.AutomationId="PowerScriptsLinuxImage"
+                                IsEnabled="{x:Bind ViewModel.CanEditLinuxContainerImage, Mode=OneWay}"
+                                LostFocus="LinuxContainerImage_LostFocus"
+                                Text="{x:Bind ViewModel.LinuxContainerImage, Mode=OneWay}" />
+                            <InfoBar
+                                Title="{x:Bind ViewModel.LinuxContainerStatusTitle, Mode=OneWay}"
+                                AutomationProperties.AutomationId="PowerScriptsLinuxStatusBanner"
+                                IsClosable="False"
+                                IsOpen="True"
+                                Severity="{x:Bind ViewModel.LinuxContainerStatusSeverity, Mode=OneWay}">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <ProgressRing
+                                        x:Uid="PowerScripts_LinuxImageProgress"
+                                        Width="20"
+                                        Height="20"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.AutomationId="PowerScriptsLinuxProgress"
+                                        IsActive="{x:Bind ViewModel.IsLinuxContainerBusy, Mode=OneWay}"
+                                        Visibility="{x:Bind views:PowerScriptsPage.BoolToVisibility(ViewModel.IsLinuxContainerBusy), Mode=OneWay}" />
+                                    <TextBlock
+                                        Grid.Column="1"
+                                        AutomationProperties.AutomationId="PowerScriptsLinuxStatus"
+                                        IsTextSelectionEnabled="True"
+                                        Text="{x:Bind ViewModel.LinuxContainerStatus, Mode=OneWay}"
+                                        TextWrapping="Wrap" />
+                                </Grid>
+                            </InfoBar>
+                            <Grid ColumnSpacing="12" RowSpacing="8">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    x:Name="LinuxDownloadDescription"
+                                    x:Uid="PowerScripts_LinuxDownloadDescription"
+                                    VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextWrapping="Wrap" />
+                                <Button
+                                    x:Uid="PowerScripts_LinuxSetup"
+                                    Grid.Column="1"
+                                    AutomationProperties.AutomationId="PowerScriptsLinuxSetup"
+                                    AutomationProperties.HelpText="{x:Bind LinuxDownloadDescription.Text, Mode=OneWay}"
+                                    Click="SetupLinuxContainer_Click"
+                                    IsEnabled="{x:Bind ViewModel.CanPrepareLinuxContainer, Mode=OneWay}" />
+                                <TextBlock
+                                    x:Name="LinuxCheckDescription"
+                                    x:Uid="PowerScripts_LinuxCheckDescription"
+                                    Grid.Row="1"
+                                    VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextWrapping="Wrap" />
+                                <Button
+                                    x:Uid="PowerScripts_LinuxCheck"
+                                    Grid.Row="1"
+                                    Grid.Column="1"
+                                    AutomationProperties.AutomationId="PowerScriptsLinuxCheck"
+                                    AutomationProperties.HelpText="{x:Bind LinuxCheckDescription.Text, Mode=OneWay}"
+                                    Click="CheckLinuxContainer_Click"
+                                    IsEnabled="{x:Bind ViewModel.CanPrepareLinuxContainer, Mode=OneWay}" />
+                                <TextBlock
+                                    x:Name="LinuxRecoverDescription"
+                                    x:Uid="PowerScripts_LinuxRecoverDescription"
+                                    Grid.Row="2"
+                                    VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    TextWrapping="Wrap" />
+                                <Button
+                                    x:Uid="PowerScripts_LinuxRecover"
+                                    Grid.Row="2"
+                                    Grid.Column="1"
+                                    AutomationProperties.AutomationId="PowerScriptsLinuxRecover"
+                                    AutomationProperties.HelpText="{x:Bind LinuxRecoverDescription.Text, Mode=OneWay}"
+                                    Click="RecoverLinuxContainer_Click"
+                                    IsEnabled="{x:Bind ViewModel.CanRecoverLinuxContainer, Mode=OneWay}" />
+                            </Grid>
+                            <TextBlock
+                                x:Uid="PowerScripts_LinuxImagePreparation"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </tkcontrols:SettingsCard>
+                </controls:SettingsGroup>
+
+            </StackPanel>
+        </controls:SettingsPageControl.ModuleContent>
+    </controls:SettingsPageControl>
+</local:NavigablePage>
