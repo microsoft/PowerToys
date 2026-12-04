@@ -296,7 +296,8 @@
             "PowerToys.DSC.exe",
 
             "PowerToysSparse.msix",
-            "SparsePackages\\EnvironmentVariables.msix"
+            "SparsePackages\\EnvironmentVariables.msix",
+            "SparsePackages\\Hosts.msix"
           ],
             "SigningInfo": {
                 "Operations": [
