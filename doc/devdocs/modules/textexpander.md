@@ -17,14 +17,14 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
 | --- | --- |
 | `src/modules/textexpander/TextExpanderModuleInterface` | `PowerToys.TextExpanderModuleInterface.dll`, the runner's module, which starts and stops the engine. |
 | `src/modules/textexpander/TextExpander` | The engine, `WinUI3Apps\PowerToys.TextExpander.exe`. |
-| `src/modules/textexpander/TextExpander.Core` | Shared rules: `SnippetFile`, `SnippetTemplate`, `Variables`, `TriggerIndex`, `WordBoundaryRules`, `TextExpanderTriggerReach`, `SnippetPathResolution`, `TextExpanderStarter`, the clipboard rules `ClipboardFormats`, `ClipboardPrivacy`, `ClipboardLoan`, `ClipboardEntry` and `ClipboardHandBack`, and `InjectionPolicy`, which decides between pasting and typing. |
+| `src/modules/textexpander/TextExpander.Core` | Shared rules: `SnippetFile`, `SnippetTemplate`, `Variables`, `TriggerIndex`, `WordBoundaryRules`, `TextExpanderTriggerReach`, `SnippetPathResolution`, `TextExpanderStarter`, the clipboard rules `ClipboardFormats`, `ClipboardPrivacy`, `ClipboardLoan` and `ClipboardEntry`, and `InjectionPolicy`, which decides between pasting and typing. |
 | `src/modules/textexpander/TextExpander.Editor` | The editor, `WinUI3Apps\PowerToys.TextExpander.Editor.exe`. |
 | `src/settings-ui/Settings.UI/SettingsXAML/Views/TextExpanderPage.xaml`, `src/settings-ui/Settings.UI/ViewModels/TextExpanderViewModel.cs` | The Settings page. |
 | `src/settings-ui/Settings.UI.Library/TextExpanderSettings.cs`, `TextExpanderProperties.cs`, `TextExpanderSettingsUtils.cs` | The `settings.json` schema and guarded `settings.json` access. |
 | `src/modules/textexpander/TextExpander.UnitTests`, `.Editor.UnitTests`, `.FuzzTests` | [Tests](#tests). |
 
 - The engine references only Core and `GPOWrapper`. Core references neither Settings nor WinUI.
-- The engine's own words (the prompt, its notices and the diagnostics report) come from
+- The engine's own words (the prompt, its notices and its error dialogs) come from
   `TextExpander\Strings\en-us\Resources.resw`, built into `PowerToys.TextExpander.pri` and read
   through `EngineText`. `PowerToysLanguage` reads `%LOCALAPPDATA%\Microsoft\PowerToys\language.json`
   to apply PowerToys' language override once (without mutating `CultureInfo.CurrentCulture`) and
@@ -34,20 +34,16 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
   `<runner pid> --instance:powertoys --settings:"<settings.json>"`, created
   `CREATE_SUSPENDED`, attached to an anonymous Job Object
   (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`) so runner crashes
-  leave no orphan engine, and then resumed. An elevated runner makes the shell process the engine's
-  parent, so no elevated token passes on; when started at logon before Explorer
-  (`GetShellWindow() == nullptr`), `enable()` runs a bounded cancellable retry loop (10 attempts,
-  1 s apart), and calling `enable()` after an unexpected engine exit relaunches it.
-- On load, `enable()` and `disable()`, the module stops stray engines. It posts
-  `PowerToys.TextExpander.RequestShutdown` to their `PowerToys.TextExpander.MessageWindow.powertoys`
-  windows.
-- `disable()` then signals `TEXT_EXPANDER_EXIT_EVENT` (and posts `RequestShutdown` directly as a
-  non-blocking backup), waits up to 5 s when signaled (1.5 s if unsignaled) for graceful exit before
-  terminating (plus up to 0.5 s terminate wait), and closes handles and the Job Object. `destroy()`
-  cancels any pending shell retry immediately without calling `disable()` or emitting
-  `Trace::EnableTextExpander(false)`, waiting within a short shutdown budget (1.5 s graceful plus
-  0.5 s terminate wait) before closing handles and the Job Object. The event is auto-reset, so it
-  wakes only one engine.
+  leave no orphan engine, and then resumed. An elevated runner (or one whose token cannot be read,
+  failing closed) launches the engine via `run_non_elevated` with the shell process as parent so no
+  elevated token passes on; when started at logon before Explorer (`GetShellWindow() == nullptr`),
+  `enable()` runs a bounded cancellable retry loop (10 attempts, 1 s apart), and calling `enable()`
+  after an unexpected engine exit relaunches it.
+- `disable()` and `destroy()` share one shutdown path that cancels any pending shell retry, signals
+  the auto-reset `TEXT_EXPANDER_EXIT_EVENT`, waits up to 5 s on `disable()` or 1.5 s on `destroy()`
+  when signaled (terminating immediately if signaling fails), then terminates with a 0.5 s wait if
+  the engine has not exited, and closes the process and Job Object handles only after the wait
+  completes. `destroy()` does not emit `Trace::EnableTextExpander(false)`.
 - The mutex `Local\PowerToys.TextExpander.SingleInstance` plus `.<instance>` allows one engine per
   session. The engine exits with the runner, on the exit event, or on `WM_ENDSESSION` (`wParam != 0`),
   with deterministic `try/finally` cleanup in `Program.Main`. Shutdown cancels unanswered prompts and
@@ -144,7 +140,7 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
   width grows with Windows' text size, up to its screen's. A long option wraps to a second line before
   it's cut short, and its tooltip has all of it.
 - For history, the engine reads up to 25 text copies on another thread while any questions are asked,
-  waiting at most 3 s. One read runs at a time: while one that timed out still hangs, history counts
+  waiting at most 2 s. One read runs at a time: while one that timed out still hangs, history counts
   as unreadable. `{{clipboard:pick:<part>}}` offers the different matches across the copies,
   newest first. What's read is used for that expansion only.
 - None leaves the spot empty, and the rest goes in. `ExpandedSnippet.Gaps` says why: not found,
@@ -222,27 +218,25 @@ keys out of an insertion.
 
 ### Clipboard borrow and restore
 
-- The order is: guard decision, snapshot, write, erase, Ctrl+V, settle, restore, end marker. A Ctrl+V
-  the user presses meanwhile is held, so it pastes their own copy.
-- The snapshot copies every format. It refuses above 32 MB or for formats it can't reproduce, and the
-  snippet is typed.
+- The order is: guard decision, single-lock snapshot + write, erase, Ctrl+V, settle, restore, end
+  marker. A Ctrl+V the user presses meanwhile is held, so it pastes their own copy.
+- The borrow opens the clipboard once as our message window, snapshots every format (refusing above
+  32 MB or for formats it can't reproduce, in which case the snippet is typed), and writes the
+  snippet under that same lock.
 - The snippet carries `ExcludeClipboardContentFromMonitorProcessing`,
   `CanIncludeInClipboardHistory` = 0 and `CanUploadToCloudClipboard` = 0. So does the restored
   clipboard, unless it had one already.
 - On the clipboard, each line break is CR LF (`ClipboardFormats.WithClipboardLineBreaks`), as text
   there has it: the console ran two lines pasted with a lone LF between them as one.
-- The restore comes at least 150 ms after the V, once the target reads. Otherwise it comes at 350 ms,
+- The restore comes at least 150 ms after the V, once the target reads. Otherwise, it comes at 350 ms,
   if the target answers `WM_NULL` within 50 ms. A busy target gets up to 5 s. Then the snippet stays,
   and the user is told once per run.
 - The restore needs the clipboard sequence number from just after our write, so a newer copy wins. The
   number is read after the clipboard is closed, since closing adds the formats Windows makes from the
-  text. It counts only if our window still owns the clipboard after that (`ClipboardLoan.TakeAfterWrite`),
-  so a copy made in between isn't taken for ours. The restore checks before opening the clipboard, and
-  again once it's open, before emptying it: the open may have waited for an app that was copying. A
-  refusal counts as skipped, not lost.
-- It tries 3 times, 40 ms apart, in Core's `ClipboardHandBack`. Only an
-  attempt that emptied the clipboard takes the new sequence number. One that couldn't open it changed
-  nothing, so it adopts nothing.
+  text. It counts only if our window still owns the clipboard after that (`ClipboardLoan.TryCaptureSequence`),
+  so a copy made in between isn't taken for ours. `Clipboard` performs a single-layer restore loop,
+  comparing `Clipboard.SequenceNumber` against the captured sequence number before opening and again
+  once open before emptying, so a newer copy always wins and counts as skipped, not lost.
 
 ### Cursor marker and given-back key
 
@@ -304,12 +298,12 @@ values in `properties`.
   rewriting `settings.json` on startup.
 - `DefaultClipboardThresholdChars` must match in `TextExpanderSettings` and `InjectionPolicy`. The
   on/off switch is `enabled.TextExpander` in the general settings, which Settings sends over IPC.
-- Settings and the editor use `TextExpanderSettingsUtils` with a single outer lock per operation
-  (`Local\PowerToys.Settings.AtomicFile.<hash>` named mutex with 10 s timeout for the real file
-  system; an in-memory per-instance lock for `MockFileSystem`). A write re-reads the file, changes
-  only its keys, writes a flushed `.tmp` staging file, and publishes via backup-free
-  `File.Replace(..., destinationBackupFileName: null, ignoreMetadataErrors: true)` or create-only
-  `File.Move` with up to 5 transient retries, removing `.tmp` best-effort on failure.
+- Settings and the editor use `TextExpanderSettingsUtils`, where writes serialize through an exclusive
+  `settings.json.lock` file beside `settings.json` with a bounded retry timeout via `IFileSystem`,
+  while reads retry transient `IOException`s lock-free against atomic file replacement. A write re-reads
+  the file, changes only its keys, writes a flushed `.tmp` staging file, and publishes atomically via
+  `File.Move(..., overwrite: true)` with transient retries, removing `.tmp` best-effort on failure.
+  `TextExpanderSettings` and `TextExpanderProperties` serialize only the defined schema properties.
 - Settings and the editor read options without writing defaults. If an existing file cannot be
   read, the editor preserves it and retries a transient read failure. The **Retry** action rereads
   the settings after a parse error. Both read and write the flat settings shape. Settings UI uses
@@ -333,17 +327,17 @@ The file looks like `{"version": 1, "snippets": [{"trigger": "!mysig", "replacem
   unreadable, a new backup keeps the last valid archived copy when available. Restore can replace
   a damaged local library with a valid archived copy.
 - Reading allows a BOM, comments and trailing commas. A file that isn't JSON, or has no `snippets`
-  list, throws `SnippetFileFormatException` (an `IOException`) and is never written over.
+  list, throws `SnippetFileFormatException` (an `IOException`) and is never written over. Write
+  failures propagate standard `IOException` / `UnauthorizedAccessException`.
 - A `version` above 1 reads, but the editor won't save it.
 
 ### Where the file lives
 
 - The default is `snippets.json` in the settings folder. The bug report tool excludes
   `TextExpander\snippets.json` and masks `properties/snippets_path` in `TextExpander\settings.json`.
-- `snippets_path` holds a full file path, with any name. `SnippetPathResolution` trims quotes and
-  expands environment variables in hand-written paths. A blank or relative value means the default.
-  The editor stores a selected file containing a percent token as a literal path so the chosen file
-  stays selected even when it is temporarily unavailable.
+- `snippets_path` holds a standard Windows full file path, with any name. `SnippetPathResolution`
+  trims outer whitespace and expands environment variables only when the trimmed path is not already
+  fully qualified. A blank or relative value means the default.
 - A chosen file is never created. While it's missing, there are no snippets.
 - Text Expander doesn't sync. **Move snippets database…** copies the file somewhere, such as OneDrive,
   and uses it. **Sync from another PC…** uses an existing file. Both save `snippets_path` first, so
@@ -356,16 +350,15 @@ The file looks like `{"version": 1, "snippets": [{"trigger": "!mysig", "replacem
   writer wins, and cleans up the temporary file best-effort only when creation fails.
 - A default file that disappears later isn't recreated; that would break editors that save by delete
   and rename.
-- The engine's `SnippetStore` is a single-track desired-state reconciler with one lock-free
-  `volatile Snapshot` for hook reads, one short lock never held across I/O, watcher changes, or
-  callbacks, watch-before-read handoff, a single-read startup path (`StartWatching`), a
-  SHA-256 unchanged fast path, and one timer that coalesces changes (250 ms), retries failed loads
-  up to 4 times, degrades to 30 s recovery while not converged, and stops completely once loaded and
-  watched.
+- The engine's `SnippetStore` publishes an immutable `volatile Snapshot` for lock-free hook reads,
+  serializes reloads under `_reloadLock` while using a short `_stateLock` (never held across I/O or
+  callbacks) to coordinate state and its `FileSystemWatcher`, and uses a timer to coalesce changes
+  (250 ms), retry failed loads up to 4 times, and poll every 30 s while the library or watcher is
+  unavailable.
 - The editor watches the file and settings and polls every 2 s with coalesced UI dispatches. It
   retries on an unchanged file stamp only for transient sharing/lock/truncation read failures — a
-  missing or unreachable custom file stays idle until `FileArrivalWatcher` observes it arrive. Both
-  keep their snippets if the bytes match.
+  missing or unreachable custom file stays idle until `TextExpanderFileWatcher` observes it arrive. The
+  editor keeps its snippets if the file bytes match.
 - Only the editor writes the file, apart from the starter. If the file no longer matches the bytes it
   loaded, it reloads and refuses the save. It never merges.
 - It writes `<file>.tmp-<GUID>`, then uses `File.Replace` or a create-only move, removing `.tmp-*`
@@ -384,15 +377,15 @@ from a newer PowerToys closes with that one too.
 
 Rules a change must keep:
 
-- A trigger can't be empty, contain a line break, start with an invisible byte order mark
-  (`\uFEFF`), have outer spaces or repeat another. Save stays off while a problem shows.
+- A trigger can't be empty, contain a line break or control character, have outer spaces, or repeat
+  another. Save stays off while a problem shows.
 - **Never expands** marks a row whose trigger a later row repeats, or that another trigger fires
   first. `TextExpanderTriggerReach` uses the engine's matcher and word rules.
 - **Ask a question…** opens `PromptFlyout` (aligned with `ClipboardFlyout`, using standard WinUI
   `ShouldConstrainToRootBounds="True"` placement and direct commit on Add/Update/Enter/valid
   light-dismiss without transient drafts or a window preview mockup). It inserts `{{prompt:…}}`;
   turning Required off writes `{{prompt?:…}}`. A question can't be empty or contain `}`.
-- All `ContentDialog` and file picker flows share a UI-thread re-entrancy guard
+- All `ContentDialog` and file picker flows share a UI-thread reentrancy guard
   (`RunExclusiveDialogAsync`) so competing dialogs cannot crash `XamlRoot`, and Ctrl+F, Delete and
   Ctrl+D shortcuts stay disabled while any dialog or picker is open.
 - **Insert variable** offers only what `Variables` implements. The date guide and the preview use
@@ -481,8 +474,9 @@ Privacy:
 - Build `PowerToys.slnx`, start the runner and attach to `PowerToys.TextExpander.exe`.
 - A second engine runs with `--settings:"<path>" --instance:<name>`, with its snippets beside
   that settings file. Both engines expand.
-- `--diagnostics` shows the engine's counters, and `--diagnostics-file` writes `diagnostics.txt`. The
-  engine has no log file; its `Trace` output shows in DebugView. The editor logs to
+- Posting the registered window message `PowerToys.TextExpander.ShowDiagnostics` with `wParam = 1`
+  to the engine's message window exports machine-readable counters to `diagnostics.txt` (used by UI
+  tests). The engine has no log file; its `Trace` output shows in DebugView. The editor logs to
   `TextExpander\Editor\Logs`.
 
 ## Tests

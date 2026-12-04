@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Linq;
+using System.Xml.Linq;
 using Microsoft.PowerToys.TextExpander.Editor.Helpers;
+using Microsoft.PowerToys.TextExpander.Editor.UnitTests;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace ViewModelTests
@@ -33,49 +35,24 @@ namespace ViewModelTests
 
         private static readonly string[] Glyphs = { "\uE70F", "\uE70F", "\uE77F", "\uE787", "\uE823" };
 
-        private static readonly TextExpanderInlineKind[] BubbleKinds =
-        {
-            TextExpanderInlineKind.Text,
-            TextExpanderInlineKind.Bubble,
-            TextExpanderInlineKind.Bubble,
-            TextExpanderInlineKind.Text,
-            TextExpanderInlineKind.Bubble,
-            TextExpanderInlineKind.LineBreak,
-            TextExpanderInlineKind.Bubble,
-            TextExpanderInlineKind.Text,
-            TextExpanderInlineKind.Bubble,
-            TextExpanderInlineKind.CursorBar,
-        };
-
         [TestMethod]
-        public void TextOnlyLinesHaveNoElementsAndKeepTheBubblesLabels()
+        public void EveryBubbleKindProvidesItsGlyphAndLabel()
         {
-            var plan = TextExpanderInlines.Plan(EveryKind, textOnly: true, Resource);
-
-            Assert.IsFalse(plan.Any(piece => piece.IsElement), string.Join(", ", plan.Where(piece => piece.IsElement).Select(piece => piece.Kind)));
-
-            // Each value is its bubble's icon and label, in order, without the box; thin spaces stand in for its margins.
-            CollectionAssert.AreEqual(Glyphs, plan.Where(piece => piece.Kind == TextExpanderInlineKind.ValueIcon).Select(piece => piece.Text.TrimStart('\u2009')).ToArray());
-            CollectionAssert.AreEqual(Labels, plan.Where(piece => piece.Kind == TextExpanderInlineKind.ValueLabel).Select(piece => piece.Text.Trim('\u00A0', '\u2009')).ToArray());
-            Assert.IsTrue(plan.Where(piece => piece.Kind == TextExpanderInlineKind.ValueIcon).All(piece => piece.Text.StartsWith('\u2009')));
-            Assert.IsTrue(plan.Where(piece => piece.Kind == TextExpanderInlineKind.ValueLabel).All(piece => piece.Text.EndsWith('\u2009')));
-            var bubbles = TextExpanderInlines.Plan(EveryKind, textOnly: false, Resource);
-            CollectionAssert.AreEqual(Labels, bubbles.Where(piece => piece.Kind == TextExpanderInlineKind.Bubble).Select(piece => piece.Text).ToArray());
-
-            // The snippet's own text, line break and tab are unchanged, and the cursor is a character.
-            string text = string.Concat(plan.Where(piece => piece.Kind == TextExpanderInlineKind.Text).Select(piece => piece.Text));
-            Assert.AreEqual("Hi , see \t", text);
-            Assert.AreEqual(1, plan.Count(piece => piece.Kind == TextExpanderInlineKind.LineBreak));
-            Assert.AreEqual("|", plan.Single(piece => piece.Kind == TextExpanderInlineKind.CursorText).Text);
+            TextExpanderPreviewSegment[] bubbles = EveryKind.Where(segment => segment.IsBubble).ToArray();
+            CollectionAssert.AreEqual(Glyphs, bubbles.Select(segment => TextExpanderInlines.ValueGlyph(segment.Kind)).ToArray());
+            CollectionAssert.AreEqual(Labels, bubbles.Select(segment => TextExpanderInlines.ValueLabel(segment, Resource)).ToArray());
         }
 
         [TestMethod]
-        public void BubbleLinesAreUnchanged()
+        public void BubbleElementsAreMarkedRawSoScreenReadersReadOnlyTheBlockName()
         {
-            // Real line breaks and tabs, as the chip and the preview show them.
-            var plan = TextExpanderInlines.Plan(EveryKind, textOnly: false, Resource);
-            CollectionAssert.AreEqual(BubbleKinds, plan.Select(piece => piece.Kind).ToArray());
-            Assert.AreEqual("\t", plan[7].Text);
+            XDocument control = RepositoryFiles.Xml(@"src\modules\textexpander\TextExpander.Editor\TextExpanderEditorXAML\Controls\TextExpanderBubbleText.xaml");
+            foreach (string styleKey in new[] { "BubbleStyle", "CursorStyle" })
+            {
+                XElement style = control.Descendants().Single(element => (string)element.Attribute(XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml")) == styleKey);
+                XElement setter = style.Elements().Single(element => (string)element.Attribute("Property") == "AutomationProperties.AccessibilityView");
+                Assert.AreEqual("Raw", (string)setter.Attribute("Value"), styleKey);
+            }
         }
 
         private static string Resource(string key) => key switch

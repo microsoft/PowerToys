@@ -27,7 +27,7 @@ internal static class EditorSettings
     {
         var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
         bool initialRead = true;
-        store.Setup(s => s.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName, SettingsUtils.DefaultFileName)).Returns(() =>
+        store.Setup(s => s.GetSettingsOrDefaultReadOnly()).Returns(() =>
         {
             if (initialRead)
             {

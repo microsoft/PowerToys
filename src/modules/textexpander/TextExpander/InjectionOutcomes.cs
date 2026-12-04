@@ -4,7 +4,7 @@
 
 namespace Microsoft.PowerToys.TextExpander;
 
-/// <summary>How the clipboard was opened, which decides what may be done with it.</summary>
+/// <summary>How the clipboard was opened for a paste or restore.</summary>
 internal enum ClipboardOpen
 {
     /// <summary>Not opened at all.</summary>
@@ -12,25 +12,6 @@ internal enum ClipboardOpen
 
     /// <summary>Opened against our own window, so it may be written to.</summary>
     Owned,
-
-    /// <summary>
-    /// Opened without an owner: readable, but never written, because EmptyClipboard on an unowned handle
-    /// leaves the clipboard ownerless and every following SetClipboardData fails.
-    /// </summary>
-    Unowned,
-}
-
-/// <summary>The outcome of writing to the clipboard, which decides whether a restore is owed.</summary>
-internal enum ClipboardWrite
-{
-    /// <summary>Nothing was written and nothing was touched. The clipboard is exactly as it was.</summary>
-    Refused,
-
-    /// <summary>The clipboard was emptied but the write did not complete. A restore is owed.</summary>
-    Failed,
-
-    /// <summary>The clipboard now holds what was asked for.</summary>
-    Written,
 }
 
 /// <summary>What became of an attempted paste, and what the caller still owes.</summary>
@@ -53,9 +34,4 @@ internal enum PasteOutcome
     /// compound a partial paste or a stuck key.
     /// </summary>
     FailedAfterErase,
-
-    /// <summary>
-    /// No paste was attempted (short text or the typing backend). Recorded only by the diagnostics.
-    /// </summary>
-    NotAttempted,
 }

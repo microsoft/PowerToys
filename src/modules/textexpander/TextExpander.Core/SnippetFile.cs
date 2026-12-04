@@ -59,6 +59,23 @@ namespace Microsoft.PowerToys.TextExpander
             internal Dictionary<string, JsonElement>? Extra { get; init; }
         }
 
+        /// <summary>The outcome of <see cref="TryUpsert"/>.</summary>
+        /// <param name="Succeeded">Whether the snippet was added or updated.</param>
+        /// <param name="SavedId">The added or updated snippet's ID on success, or -1 otherwise.</param>
+        /// <param name="Problem">Why the trigger was rejected, or <see cref="SnippetProblem.None"/>.</param>
+        /// <param name="Duplicate">The existing entry that already uses the trigger, when a duplicate prevented saving.</param>
+        /// <param name="NotFound">Whether the requested snippet ID was not found in this file.</param>
+        public readonly record struct UpsertResult(
+            bool Succeeded,
+            int SavedId = -1,
+            SnippetProblem Problem = SnippetProblem.None,
+            Entry? Duplicate = null,
+            bool NotFound = false)
+        {
+            /// <summary>Gets the added or updated entry when <see cref="Succeeded"/> is <see langword="true"/>.</summary>
+            public Entry? Entry { get; init; }
+        }
+
         /// <summary>
         /// Gets the file's "version": <see cref="FormatVersion"/> for a new file or one without it. A later one is from a newer
         /// PowerToys, which may keep what this version can't, so the editor doesn't save over it.
@@ -71,12 +88,27 @@ namespace Microsoft.PowerToys.TextExpander
         /// </summary>
         public IReadOnlyList<Entry> Snippets => _snippets ??= _entries.AsReadOnly();
 
+        /// <summary>Reads a snippets file with permissive sharing so concurrent readers or writers do not block each other.</summary>
+        public static byte[] ReadAllBytesShared(string path)
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (stream.Length > Array.MaxLength)
+            {
+                throw new IOException($"The snippets file '{path}' is too large to read.");
+            }
+
+            // A file still being written can end before its length said, which throws EndOfStreamException, an IOException.
+            byte[] bytes = new byte[stream.Length];
+            stream.ReadExactly(bytes);
+            return bytes;
+        }
+
         /// <summary>
         /// Reads a snippets file. A UTF-8 byte order mark, comments and trailing commas are allowed. The version and the
         /// properties this version doesn't know are kept for <see cref="ToBytes"/>, and a snippet without a trigger or a
         /// replacement gets an empty one. The version must be a whole number: "1" or 1.0 is a mistake, like any other.
         /// </summary>
-        /// <exception cref="SnippetFileFormatException">The bytes aren't JSON, or have no "snippets" list.</exception>
+        /// <exception cref="SnippetFileFormatException">The bytes aren't valid JSON, contain invalid UTF-16 surrogates, or have no "snippets" list.</exception>
         public static SnippetFile Read(ReadOnlySpan<byte> utf8Json)
         {
             // Notepad and other editors may save one.
@@ -89,10 +121,21 @@ namespace Microsoft.PowerToys.TextExpander
             try
             {
                 json = JsonSerializer.Deserialize(utf8Json, Json.FileJson);
+                if (json?.Snippets is not null)
+                {
+                    ValidateExtensionData(json.Extra);
+                    foreach (EntryJson? entry in json.Snippets)
+                    {
+                        if (entry is not null)
+                        {
+                            ValidateExtensionData(entry.Extra);
+                        }
+                    }
+                }
             }
-            catch (JsonException ex)
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
             {
-                throw new SnippetFileFormatException(ex.LineNumber + 1, ex);
+                throw new SnippetFileFormatException(ex is JsonException jsonEx ? jsonEx.LineNumber + 1 : null, ex);
             }
 
             if (json?.Snippets is null)
@@ -116,9 +159,6 @@ namespace Microsoft.PowerToys.TextExpander
         /// Gets the file's bytes: indented JSON in UTF-8, without a byte order mark. What this version doesn't know is
         /// written back as it was read, after what it knows; comments and the file's own layout aren't kept.
         /// </summary>
-        /// <exception cref="SnippetFileWriteException">
-        /// What this version kept without reading can't be written back, such as half of an emoji.
-        /// </exception>
         public byte[] ToBytes()
         {
             var snippets = new List<EntryJson?>(_entries.Count);
@@ -128,14 +168,7 @@ namespace Microsoft.PowerToys.TextExpander
             }
 
             var json = new FileJson { Version = Math.Max(Version, FormatVersion), Snippets = snippets, Extra = _extra };
-            try
-            {
-                return JsonSerializer.SerializeToUtf8Bytes(json, Json.FileJson);
-            }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
-            {
-                throw new SnippetFileWriteException(ex);
-            }
+            return JsonSerializer.SerializeToUtf8Bytes(json, Json.FileJson);
         }
 
         public SnippetFile Clone()
@@ -150,40 +183,73 @@ namespace Microsoft.PowerToys.TextExpander
         }
 
         /// <summary>
-        /// Adds a snippet, or updates the entry with <paramref name="id"/> (null adds). An id that is no longer
-        /// present throws: the caller holds a stale row, and appending would create a second snippet.
+        /// Adds a snippet, or updates the entry with <paramref name="id"/> (null adds), returning a structured outcome
+        /// instead of throwing on invalid triggers, stale IDs or duplicate triggers.
         /// </summary>
-        public Entry Upsert(int? id, string trigger, string replacement, bool caseSensitive = true)
+        public UpsertResult TryUpsert(int? id, string trigger, string replacement, bool caseSensitive = true)
         {
             ArgumentNullException.ThrowIfNull(replacement);
 
             if (!IsValidTrigger(trigger, out SnippetProblem problem))
             {
-                throw new ArgumentException(problem.ToString(), nameof(trigger));
+                return new UpsertResult(Succeeded: false, Problem: problem);
             }
 
             Entry? existing = null;
             if (id is not null)
             {
-                existing = _entries.Find(entry => entry.Id == id.Value)
-                    ?? throw new InvalidOperationException($"Snippet {id.Value} is no longer in this file.");
+                existing = _entries.Find(entry => entry.Id == id.Value);
+                if (existing is null)
+                {
+                    return new UpsertResult(Succeeded: false, NotFound: true);
+                }
             }
 
-            if (FindDuplicate(trigger, id, caseSensitive) is not null)
+            if (FindDuplicate(trigger, id, caseSensitive) is { } duplicate)
             {
-                throw new InvalidOperationException($"Another snippet already uses '{trigger}'.");
+                return new UpsertResult(Succeeded: false, Duplicate: duplicate);
             }
 
             // Kept with \n line breaks, the ones the editor reports.
             replacement = NormaliseNewlines(replacement);
+            Entry saved;
             if (existing is null)
             {
-                return Add(trigger, replacement);
+                saved = Add(trigger, replacement);
+            }
+            else
+            {
+                existing.Trigger = trigger;
+                existing.Replacement = replacement;
+                saved = existing;
             }
 
-            existing.Trigger = trigger;
-            existing.Replacement = replacement;
-            return existing;
+            return new UpsertResult(Succeeded: true, SavedId: saved.Id) { Entry = saved };
+        }
+
+        /// <summary>
+        /// Adds a snippet, or updates the entry with <paramref name="id"/> (null adds). An id that is no longer
+        /// present throws: the caller holds a stale row, and appending would create a second snippet.
+        /// </summary>
+        public Entry Upsert(int? id, string trigger, string replacement, bool caseSensitive = true)
+        {
+            UpsertResult result = TryUpsert(id, trigger, replacement, caseSensitive);
+            if (result.Succeeded)
+            {
+                return result.Entry!;
+            }
+
+            if (result.Problem != SnippetProblem.None)
+            {
+                throw new ArgumentException(result.Problem.ToString(), nameof(trigger));
+            }
+
+            if (result.NotFound)
+            {
+                throw new InvalidOperationException($"Snippet {id!.Value} is no longer in this file.");
+            }
+
+            throw new InvalidOperationException($"Another snippet already uses '{trigger}'.");
         }
 
         /// <summary>Removes the entry with <paramref name="id"/>. Returns true when one went.</summary>
@@ -200,8 +266,8 @@ namespace Microsoft.PowerToys.TextExpander
         }
 
         /// <summary>
-        /// Gets a value indicating whether <paramref name="trigger"/> can be typed: it isn't empty, and has no control character,
-        /// no hidden first character and no space at either end.
+        /// Gets a value indicating whether <paramref name="trigger"/> can be typed: it isn't empty, and has no control character
+        /// and no space at either end.
         /// </summary>
         public static bool IsValidTrigger(string trigger, out SnippetProblem problem)
         {
@@ -214,13 +280,6 @@ namespace Microsoft.PowerToys.TextExpander
             if (trigger.AsSpan().ContainsAny('\r', '\n'))
             {
                 problem = SnippetProblem.TriggerHasLineBreak;
-                return false;
-            }
-
-            // A U+FEFF doesn't show, so the trigger looks like one that can be typed. Usually arrives by pasting from another editor.
-            if (trigger[0] == '\uFEFF')
-            {
-                problem = SnippetProblem.TriggerStartsWithHiddenCharacter;
                 return false;
             }
 
@@ -243,6 +302,44 @@ namespace Microsoft.PowerToys.TextExpander
         /// <summary>Collapses CRLF and lone CR to <c>\n</c>.</summary>
         internal static string NormaliseNewlines(string text)
             => text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+
+        private static void ValidateExtensionData(Dictionary<string, JsonElement>? extra)
+        {
+            if (extra is null)
+            {
+                return;
+            }
+
+            foreach (JsonElement value in extra.Values)
+            {
+                ValidateJsonElement(value);
+            }
+        }
+
+        private static void ValidateJsonElement(JsonElement element)
+        {
+            switch (element.ValueKind)
+            {
+                case JsonValueKind.String:
+                    _ = element.GetString();
+                    break;
+                case JsonValueKind.Array:
+                    foreach (JsonElement item in element.EnumerateArray())
+                    {
+                        ValidateJsonElement(item);
+                    }
+
+                    break;
+                case JsonValueKind.Object:
+                    foreach (JsonProperty property in element.EnumerateObject())
+                    {
+                        _ = property.Name;
+                        ValidateJsonElement(property.Value);
+                    }
+
+                    break;
+            }
+        }
 
         private Entry Add(string trigger, string replacement, Dictionary<string, JsonElement>? extra = null)
         {

@@ -38,7 +38,11 @@ internal static class PromptScreen
             return new Choice(Basis.Pointer, sources.Pointer());
         }
 
-        if (sources.Frame(target) is { } frame && sources.Screen(target) is { } screen && Crosses(frame, screen) && sources.Caret(target) is { } caret)
+        if ((sources.MonitorCount?.Invoke() ?? 2) > 1
+            && sources.Frame(target) is { } frame
+            && sources.Screen(target) is { } screen
+            && Crosses(frame, screen)
+            && sources.Caret(target) is { } caret)
         {
             return new Choice(Basis.Caret, new Native.POINT { X = caret.Left, Y = caret.Top + ((caret.Bottom - caret.Top) / 2) });
         }
@@ -50,25 +54,12 @@ internal static class PromptScreen
     internal static bool Crosses(Native.RECT frame, Native.RECT screen)
         => frame.Left < screen.Left || frame.Top < screen.Top || frame.Right > screen.Right || frame.Bottom > screen.Bottom;
 
-    // The visible frame, without the invisible resize border, which reaches past the screen of a maximized window.
-    private static Native.RECT? VisibleFrame(IntPtr window)
-    {
-        if (Native.DwmGetWindowAttribute(window, Native.DWMWA_EXTENDED_FRAME_BOUNDS, out Native.RECT frame, Marshal.SizeOf<Native.RECT>()) >= 0 && frame.Right > frame.Left && frame.Bottom > frame.Top)
-        {
-            return frame;
-        }
-
-        return Native.GetWindowRect(window, out Native.RECT bounds) ? bounds : null;
-    }
-
     // The whole screen most of the window is on, the taskbar's part included.
     private static Native.RECT? WindowScreen(IntPtr window)
     {
         var info = new Native.MONITORINFO { CbSize = (uint)Marshal.SizeOf<Native.MONITORINFO>() };
         return Native.GetMonitorInfoW(Native.MonitorFromWindow(window, Native.MONITOR_DEFAULTTONEAREST), ref info) ? info.RcMonitor : null;
     }
-
-    private static Native.POINT PointerPosition() => Native.GetCursorPos(out Native.POINT pointer) ? pointer : default;
 
     /// <summary>A screen picked by <see cref="Basis"/>, with the point that picks it for the caret and the pointer.</summary>
     internal readonly record struct Choice(Basis Basis, Native.POINT Point);
@@ -79,13 +70,15 @@ internal static class PromptScreen
         Func<IntPtr, Native.RECT?> Frame,
         Func<IntPtr, Native.RECT?> Screen,
         Func<IntPtr, Native.RECT?> Caret,
-        Func<Native.POINT> Pointer)
+        Func<Native.POINT> Pointer,
+        Func<int>? MonitorCount = null)
     {
         public static Sources System { get; } = new(
             Native.IsWindow,
-            VisibleFrame,
+            CaretLocator.WindowFrame,
             WindowScreen,
             CaretLocator.Find,
-            PointerPosition);
+            static () => CaretLocator.PointerPosition() ?? default,
+            static () => Native.GetSystemMetrics(Native.SM_CMONITORS));
     }
 }

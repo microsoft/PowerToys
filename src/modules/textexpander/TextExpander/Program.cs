@@ -2,7 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using PowerToys.GPOWrapper;
@@ -11,8 +10,6 @@ namespace Microsoft.PowerToys.TextExpander;
 
 internal static class Program
 {
-    private const string DiagnosticsSwitch = "--diagnostics";
-    private const string DiagnosticsFileSwitch = "--diagnostics-file";
     private const string WindowClassName = "PowerToys.TextExpander.MessageWindow";
     private const uint WmEndSession = 0x0016;
 
@@ -57,16 +54,6 @@ internal static class Program
     {
         string instanceSuffix = HostLink.ParseInstanceSuffix(args);
         _windowClassName = WindowClassName + instanceSuffix;
-
-        if (args.Contains(DiagnosticsFileSwitch, StringComparer.OrdinalIgnoreCase))
-        {
-            return RequestDiagnostics(toFile: true);
-        }
-
-        if (args.Contains(DiagnosticsSwitch, StringComparer.OrdinalIgnoreCase))
-        {
-            return RequestDiagnostics(toFile: false);
-        }
 
         // The runner doesn't start a utility that group policy turns off; starting the engine directly mustn't either.
         if (!PolicyAllowsStart(GPOWrapper.GetConfiguredTextExpanderEnabledValue()))
@@ -124,11 +111,7 @@ internal static class Program
 
             // Start watching before reading so startup performs a single disk read without missing changes. A snippets
             // file that can't be loaded yet (e.g., OneDrive before sign-in) leaves Text Expander running and retrying quietly.
-            SnippetStore.TransitionResult initialLoad = _store.StartWatching();
-            if (!initialLoad.Succeeded)
-            {
-                ReportSnippetTransitionFailure("load the initial snippet library", initialLoad);
-            }
+            _ = _store.StartWatching();
 
             // The runner may have closed while the library loaded: then nothing is hooked, and the exit is the ordinary one.
             if (_hostLink is { StopRequested: true })
@@ -208,7 +191,7 @@ internal static class Program
         if (settings is { } values)
         {
             // CaseSensitive was already passed to SnippetStore's constructor, so avoid a redundant reload on startup.
-            ApplyHostSettings(values, store: null);
+            ApplyHostSettings(values);
         }
 
         Injector.ClipboardRestoreFailed = message =>
@@ -220,7 +203,7 @@ internal static class Program
         };
     }
 
-    private static void ApplyHostSettings(HostSettings.Values values, SnippetStore? store)
+    private static void ApplyHostSettings(HostSettings.Values values)
     {
         if (values.InjectionBackend is string backend)
         {
@@ -246,15 +229,6 @@ internal static class Program
         {
             WordBoundary.KeepTerminator = keepsSpace;
         }
-
-        if (values.CaseSensitive is bool caseSensitive)
-        {
-            SnippetStore.TransitionResult? result = store?.SetCaseSensitive(caseSensitive);
-            if (result.HasValue && !result.Value.Succeeded)
-            {
-                ReportSnippetTransitionFailure("apply the case-sensitive setting", result.Value);
-            }
-        }
     }
 
     private static bool OnHostSettingsChanged()
@@ -273,36 +247,15 @@ internal static class Program
             return false;
         }
 
-        ApplyHostSettings(values, store);
-        RepointSnippetStore(values.SnippetsPath, store, HostSettings.DataFolder(settings.FilePath));
+        ApplyHostSettings(values);
+        if (store is not null)
+        {
+            SnippetPathResolution resolution = SnippetStore.ResolveConfiguredPathInfo(values.SnippetsPath, HostSettings.DataFolder(settings.FilePath));
+            _ = store.Configure(resolution.FilePath, resolution.IsDefault, values.CaseSensitive);
+        }
+
         return true;
     }
-
-    private static void RepointSnippetStore(string? snippetsPath, SnippetStore? store, string? hostDataFolder)
-    {
-        if (store is null)
-        {
-            return;
-        }
-
-        try
-        {
-            SnippetPathResolution resolution = SnippetStore.ResolveConfiguredPathInfo(snippetsPath, hostDataFolder);
-            SnippetStore.TransitionResult result = store.Repoint(resolution.FilePath, resolution.IsDefault);
-            if (!result.Succeeded)
-            {
-                ReportSnippetTransitionFailure("switch the snippet library", result);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            Trace.TraceWarning($"Text Expander could not resolve the requested snippet library: {ex.Message}");
-        }
-    }
-
-    private static void ReportSnippetTransitionFailure(string action, SnippetStore.TransitionResult result)
-        => Trace.TraceWarning(
-            $"Text Expander could not {action}. Status: {result.Status}; path: '{result.AttemptedPath}'; error: {result.Error?.Message}");
 
     private static IntPtr CreateMessageWindow()
     {
@@ -334,24 +287,20 @@ internal static class Program
 
         if (msg == ShowDiagnosticsMessage)
         {
-            bool toFile = wParam != IntPtr.Zero;
-            ThreadPool.QueueUserWorkItem(_ =>
+            if (wParam != IntPtr.Zero)
             {
-                try
+                ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    if (toFile)
+                    try
                     {
                         WriteDiagnosticsFile();
                     }
-                    else
+                    catch
                     {
-                        ShowDiagnostics();
                     }
-                }
-                catch
-                {
-                }
-            });
+                });
+            }
+
             return IntPtr.Zero;
         }
 
@@ -426,12 +375,6 @@ internal static class Program
                 {
                 }
             }
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-        catch (InvalidOperationException)
-        {
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -549,19 +492,34 @@ internal static class Program
             return false;
         }
 
+        IReadOnlyList<SnippetToken> tokens = SnippetTemplate.Parse(work.Replacement);
+        int promptCount = 0;
+        bool mayChoose = false;
+        foreach (SnippetToken token in tokens)
+        {
+            if (token.Kind == SnippetTokenKind.Prompt)
+            {
+                promptCount++;
+            }
+            else if (token.Kind == SnippetTokenKind.Clipboard && token.Clipboard.MayAsk)
+            {
+                mayChoose = true;
+            }
+        }
+
         // Clipboard history is read now, while any questions are asked, so a choice doesn't wait for it: when no window
         // turns out to be needed, keys typed during the wait would reach the app before anything holds them, and cancel the
         // insertion.
-        if (readHistory is null && ClipboardChoiceDialog.PicksCopy(work.Replacement))
+        if (readHistory is null && ClipboardChoiceDialog.PicksCopy(tokens))
         {
-            Task<ClipboardHistory> history = Task.Run(ClipboardHistoryReader.Read);
-            readHistory = () => ClipboardChoiceDialog.Await(history);
+            Task<ClipboardHistory> history = ClipboardHistoryReader.StartRead();
+            readHistory = () => ClipboardHistoryReader.WaitForResult(history);
         }
 
         bool giveBack = false;
-        ExpandedSnippet? expanded = Variables.MayAsk(work.Replacement)
-            ? ExpandWithPrompts(hook, work.Replacement, work.TargetWindow, work.InputGeneration, ask, choose, readClipboard, readHistory, isKeyDown, out giveBack, cancellationToken)
-            : Variables.ExpandWithPromptRequests(work.Replacement, static _ => string.Empty, readClipboard, history: readHistory);
+        ExpandedSnippet? expanded = promptCount > 0 || mayChoose
+            ? ExpandWithPrompts(hook, tokens, promptCount, mayChoose, work.TargetWindow, work.InputGeneration, ask, choose, readClipboard, readHistory, isKeyDown, out giveBack, cancellationToken)
+            : Variables.ExpandWithPromptRequests(tokens, static _ => string.Empty, readClipboard, history: readHistory);
         cancellationToken.ThrowIfCancellationRequested();
         if (expanded is null)
         {
@@ -667,15 +625,14 @@ internal static class Program
     /// Keys typed on after the trigger, which are held since its match (input generation <paramref name="generation"/>),
     /// cancel it before a window opens: the window would take them. They go back as typed, after that keystroke.
     /// </summary>
-    private static ExpandedSnippet? ExpandWithPrompts(KeyboardHook hook, string replacement, IntPtr target, long generation, Func<PromptRequest, IntPtr, Action?, string?>? ask, Func<ClipboardChoice, IntPtr, Action?, string?>? choose, Func<string?> readClipboard, Func<ClipboardHistory>? readHistory, Func<int, bool>? isKeyDown, out bool giveBack, CancellationToken cancellationToken)
+    private static ExpandedSnippet? ExpandWithPrompts(KeyboardHook hook, IReadOnlyList<SnippetToken> tokens, int promptCount, bool mayChoose, IntPtr target, long generation, Func<PromptRequest, IntPtr, Action?, string?>? ask, Func<ClipboardChoice, IntPtr, Action?, string?>? choose, Func<string?> readClipboard, Func<ClipboardHistory>? readHistory, Func<int, bool>? isKeyDown, out bool giveBack, CancellationToken cancellationToken)
     {
         ask ??= (request, window, accepted) => PromptDialog.Show(request, window, accepted, cancellationToken);
         choose ??= (choice, window, accepted) => ClipboardChoiceDialog.Show(choice, window, accepted, cancellationToken);
 
         // Once the last window is answered, keys typed right away are held for the expansion, so they land after it. A
         // clipboard choice may follow the questions, so then the last question doesn't hold; the choice says if it's last.
-        int prompts = SnippetTemplate.Parse(replacement).Count(token => token.Kind == SnippetTokenKind.Prompt);
-        bool mayChoose = Variables.MayChoose(replacement);
+        int prompts = promptCount;
         bool cancelled = false;
         bool released = false;
         bool shown = false;
@@ -684,7 +641,7 @@ internal static class Program
         ExpandedSnippet expanded;
         try
         {
-            expanded = Variables.ExpandWithPromptRequests(replacement, Answer, () => cancelled ? null : readClipboard(), Choose, () => cancelled || readHistory is null ? ClipboardHistory.NotRead : readHistory());
+            expanded = Variables.ExpandWithPromptRequests(tokens, Answer, () => cancelled ? null : readClipboard(), Choose, () => cancelled || readHistory is null ? ClipboardHistory.NotRead : readHistory());
 
             // A window was answered, but the choice expected after it didn't need one, as with a single match: hold from
             // now, before keys reaching the app again can cancel the insertion.
@@ -798,10 +755,6 @@ internal static class Program
         }
     }
 
-    private static void ShowDiagnostics()
-        => Info(EngineText.Get("Diagnostics_Title", "Text Expander diagnostics") + "\n\n"
-            + InjectionDiagnostics.BuildReport(Injector.Backend, Injector.ClipboardThresholdChars));
-
     /// <summary>
     /// Writes the diagnostics file, which bug reports copy as it is: so where the snippets file is shows only as the
     /// default location or a custom one, never as a path. <paramref name="store"/> and <paramref name="path"/> are for tests.
@@ -827,74 +780,8 @@ internal static class Program
         }
     }
 
-    private static IntPtr FindEngineWindow()
-    {
-        IntPtr exact = Native.FindWindowW(_windowClassName, null);
-        if (exact != IntPtr.Zero)
-        {
-            return exact;
-        }
-
-        if (!string.Equals(_windowClassName, WindowClassName, StringComparison.Ordinal))
-        {
-            return IntPtr.Zero;
-        }
-
-        IntPtr found = IntPtr.Zero;
-        var buffer = new char[256];
-        Native.EnumWindows(
-            (hwnd, _) =>
-        {
-            int written = Native.GetClassNameW(hwnd, buffer, buffer.Length);
-            if (written > 0)
-            {
-                var name = new string(buffer, 0, written);
-                if (name.StartsWith(WindowClassName, StringComparison.Ordinal))
-                {
-                    found = hwnd;
-                    return false;
-                }
-            }
-
-            return true;
-        },
-            IntPtr.Zero);
-
-        return found;
-    }
-
-    private static int RequestDiagnostics(bool toFile)
-    {
-        IntPtr hwnd = FindEngineWindow();
-        if (hwnd == IntPtr.Zero)
-        {
-            if (!toFile)
-            {
-                Error(EngineText.Get("Diagnostics_NotRunning", "Text Expander isn't running, so there's nothing to report."));
-            }
-
-            return 1;
-        }
-
-        IntPtr mode = toFile ? new IntPtr(1) : IntPtr.Zero;
-        if (!Native.PostMessageW(hwnd, ShowDiagnosticsMessage, mode, IntPtr.Zero))
-        {
-            if (!toFile)
-            {
-                Error(EngineText.Get("Diagnostics_NoAnswer", "Text Expander is running but didn't answer."));
-            }
-
-            return 1;
-        }
-
-        return 0;
-    }
-
     // The same name as the prompt window's title.
     private static string MessageTitle => EngineText.Get("Message_Title", "PowerToys Text Expander");
-
-    private static void Info(string message)
-        => _ = Native.MessageBoxW(IntPtr.Zero, message, MessageTitle, Native.MB_OK | Native.MB_ICONINFORMATION | Native.MB_SETFOREGROUND);
 
     private static void Error(string message)
         => _ = Native.MessageBoxW(IntPtr.Zero, message, MessageTitle, Native.MB_OK | Native.MB_ICONERROR | Native.MB_SETFOREGROUND);

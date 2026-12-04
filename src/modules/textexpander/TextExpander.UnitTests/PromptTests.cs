@@ -16,30 +16,6 @@ public sealed class PromptTests
     private static readonly string[] AcceptedThenClosed = ["accepted", "closed"];
 
     [TestMethod]
-    public void OkReturnsWhatWasTypedAndCancelReturnsNull()
-    {
-        Assert.AreEqual("Ada", PromptText.Result(accepted: true, "Ada"));
-        Assert.AreEqual(@"C:\temp", PromptText.Result(accepted: true, @"C:\temp"), "Returned as typed; Variables inserts it literally.");
-        Assert.AreEqual(string.Empty, PromptText.Result(accepted: true, string.Empty), "OK with nothing typed inserts nothing.");
-        Assert.AreEqual(string.Empty, PromptText.Result(accepted: true, null));
-        Assert.IsNull(PromptText.Result(accepted: false, "typed, then cancelled"), "Cancel, Esc and the close button return null.");
-    }
-
-    [TestMethod]
-    public void TheBoxIsEmptiedOnceTheAnswerIsReadEvenIfReadingFails()
-    {
-        string box = "private answer";
-        Assert.AreEqual("private answer", PromptText.Take(() => box, () => box = string.Empty));
-        Assert.AreEqual(string.Empty, box);
-
-        box = "private answer";
-        Assert.ThrowsException<InvalidOperationException>(() => PromptText.Take(() => throw new InvalidOperationException(), () => box = string.Empty));
-        Assert.AreEqual(string.Empty, box, "Cleared even when reading failed.");
-
-        Assert.AreEqual(string.Empty, PromptText.Take(() => null, () => { }));
-    }
-
-    [TestMethod]
     public void TheQuestionLabelsTheBox()
     {
         Assert.AreEqual("First name", PromptText.Label("First name"));
@@ -78,23 +54,12 @@ public sealed class PromptTests
     }
 
     [TestMethod]
-    public void FewerThanTwoOptionsNeedNoWindow()
-    {
-        // Core asks only with two or more, but the dialog stands on its own: one goes in and none inserts nothing, and keys
-        // typed from then on still wait for the snippet.
-        int accepted = 0;
-        Assert.AreEqual(string.Empty, ClipboardChoiceDialog.Show(new ClipboardChoice(ClipboardPart.All, FromHistory: true, [], IsLast: true), IntPtr.Zero, () => accepted++));
-        Assert.AreEqual("Call back on Friday", ClipboardChoiceDialog.Show(new ClipboardChoice(ClipboardPart.All, FromHistory: true, ["Call back on Friday"], IsLast: true), IntPtr.Zero, () => accepted++));
-        Assert.AreEqual(2, accepted);
-    }
-
-    [TestMethod]
     public void ShutdownPreventsOpeningAPromptOrAcceptingAChoice()
     {
         using var shutdown = new CancellationTokenSource();
         shutdown.Cancel();
         var request = new PromptRequest("Name", Required: true);
-        var choice = new ClipboardChoice(ClipboardPart.All, FromHistory: true, ["one"], IsLast: true);
+        var choice = new ClipboardChoice(ClipboardPart.All, FromHistory: true, ["one", "two"], IsLast: true);
         int accepted = 0;
 
         Assert.ThrowsException<OperationCanceledException>(() => PromptDialog.Show(request, IntPtr.Zero, () => accepted++, shutdown.Token));
@@ -303,6 +268,37 @@ public sealed class PromptTests
     }
 
     [TestMethod]
+    public void TryShowOnDispatcherFailsClosedWhenEnqueueFailsOrOpenThrows()
+    {
+        int accepted = 0;
+        bool queued = PromptHost.TryShowOnDispatcher(
+            static _ => false,
+            static (_, _) => throw new AssertFailedException("Open must not run when enqueue fails."),
+            () => accepted++,
+            out string? enqueueAnswer,
+            CancellationToken.None);
+
+        Assert.IsFalse(queued);
+        Assert.IsNull(enqueueAnswer);
+        Assert.AreEqual(0, accepted);
+
+        bool opened = PromptHost.TryShowOnDispatcher(
+            static action =>
+            {
+                action();
+                return true;
+            },
+            static (_, _) => throw new InvalidOperationException("Simulated XAML failure."),
+            () => accepted++,
+            out string? openAnswer,
+            CancellationToken.None);
+
+        Assert.IsFalse(opened);
+        Assert.IsNull(openAnswer);
+        Assert.AreEqual(0, accepted);
+    }
+
+    [TestMethod]
     [DataRow(null)]
     [DataRow("Ada")]
     public void ShutdownDuringAPromptSkipsFurtherQuestionsClipboardReadsAndInsertion(string? answer)
@@ -379,24 +375,27 @@ public sealed class PromptTests
     }
 
     [TestMethod]
+    [DoNotParallelize]
     public void ClipboardHistoryIsReadAheadOnlyForASnippetThatPicksFromItAndWaitedForAtMostAWhile()
     {
-        Assert.IsTrue(ClipboardChoiceDialog.PicksCopy("{{clipboard:pick}}"));
-        Assert.IsTrue(ClipboardChoiceDialog.PicksCopy("Hi {{prompt:Name}}, see {{clipboard:pick:link}}"));
-        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy("{{clipboard:link}}"), "That takes from what's on the clipboard now.");
-        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy("{{clipboard:link:pick}}"), "Not a variable: it stays as typed.");
-        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy("{{Clipboard:pick}}"), "Typed as written.");
-        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy("{{date:'{{clipboard:pick}}'}}"), "Part of a date format.");
+        Assert.IsTrue(ClipboardChoiceDialog.PicksCopy(SnippetTemplate.Parse("{{clipboard:pick}}")));
+        Assert.IsTrue(ClipboardChoiceDialog.PicksCopy(SnippetTemplate.Parse("Hi {{prompt:Name}}, see {{clipboard:pick:link}}")));
+        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy(SnippetTemplate.Parse("{{clipboard:link}}")), "That takes from what's on the clipboard now.");
+        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy(SnippetTemplate.Parse("{{clipboard:link:pick}}")), "Not a variable: it stays as typed.");
+        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy(SnippetTemplate.Parse("{{Clipboard:pick}}")), "Typed as written.");
+        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy(SnippetTemplate.Parse("{{date:'{{clipboard:pick}}'}}")), "Part of a date format.");
 
         var read = new ClipboardHistory(ClipboardHistoryState.Read, ["you@example.com"]);
-        Assert.AreSame(read, ClipboardChoiceDialog.Await(Task.FromResult(read)));
-        Assert.AreSame(ClipboardHistory.TurnedOff, ClipboardChoiceDialog.Await(Task.FromResult(ClipboardHistory.TurnedOff)));
+        Assert.AreSame(read, ClipboardHistoryReader.WaitForResult(Task.FromResult(read)));
+        Assert.AreSame(ClipboardHistory.TurnedOff, ClipboardHistoryReader.WaitForResult(Task.FromResult(ClipboardHistory.TurnedOff)));
         var never = new TaskCompletionSource<ClipboardHistory>();
-        Assert.AreEqual(ClipboardHistoryState.Unreadable, ClipboardChoiceDialog.Await(never.Task, TimeSpan.FromMilliseconds(50)).State, "Not read in time.");
-        Assert.AreEqual(ClipboardHistoryState.Unreadable, ClipboardChoiceDialog.Await(Task.FromException<ClipboardHistory>(new InvalidOperationException())).State);
+        Assert.AreEqual(ClipboardHistoryState.Unreadable, ClipboardHistoryReader.WaitForResult(never.Task, TimeSpan.FromMilliseconds(50)).State, "Not read in time.");
+        Task<ClipboardHistory> failed = ClipboardHistoryReader.StartRead(static () => true, static () => Task.FromException<ClipboardHistory>(new InvalidOperationException()));
+        Assert.AreEqual(ClipboardHistoryState.Unreadable, ClipboardHistoryReader.WaitForResult(failed, TimeSpan.FromSeconds(5)).State);
     }
 
     [TestMethod]
+    [DoNotParallelize]
     public void AHistoryReadThatTimedOutIsNotStartedAgainBesideIt()
     {
         // Each snippet that picks from history would otherwise start another read next to one hung in the clipboard service.
@@ -410,9 +409,9 @@ public sealed class PromptTests
 
         try
         {
-            Assert.AreEqual(ClipboardHistoryState.Unreadable, ClipboardHistoryReader.Read(static () => true, Hung, TimeSpan.FromMilliseconds(50)).State);
-            Assert.AreEqual(ClipboardHistoryState.Unreadable, ClipboardHistoryReader.Read(static () => true, Hung, TimeSpan.FromMilliseconds(50)).State);
-            Assert.AreSame(ClipboardHistory.TurnedOff, ClipboardHistoryReader.Read(static () => false, Hung, TimeSpan.FromMilliseconds(50)));
+            Assert.AreEqual(ClipboardHistoryState.Unreadable, ClipboardHistoryReader.WaitForResult(ClipboardHistoryReader.StartRead(static () => true, Hung), TimeSpan.FromMilliseconds(50)).State);
+            Assert.AreEqual(ClipboardHistoryState.Unreadable, ClipboardHistoryReader.WaitForResult(ClipboardHistoryReader.StartRead(static () => true, Hung), TimeSpan.FromMilliseconds(50)).State);
+            Assert.AreSame(ClipboardHistory.TurnedOff, ClipboardHistoryReader.WaitForResult(ClipboardHistoryReader.StartRead(static () => false, Hung), TimeSpan.FromMilliseconds(50)));
             Assert.AreEqual(1, Volatile.Read(ref started));
         }
         finally
@@ -423,7 +422,7 @@ public sealed class PromptTests
         // Once it ends, the next read starts afresh rather than taking what it read.
         var fresh = new ClipboardHistory(ClipboardHistoryState.Read, ["you@example.com"]);
         ClipboardHistory? read = null;
-        Assert.IsTrue(SpinWait.SpinUntil(() => (read = ClipboardHistoryReader.Read(static () => true, () => Task.FromResult(fresh), TimeSpan.FromSeconds(5))).State == ClipboardHistoryState.Read, TimeSpan.FromSeconds(10)));
+        Assert.IsTrue(SpinWait.SpinUntil(() => (read = ClipboardHistoryReader.WaitForResult(ClipboardHistoryReader.StartRead(static () => true, () => Task.FromResult(fresh)), TimeSpan.FromSeconds(5))).State == ClipboardHistoryState.Read, TimeSpan.FromSeconds(10)));
         Assert.AreSame(fresh, read);
         Assert.AreEqual(1, Volatile.Read(ref started));
     }
@@ -450,7 +449,7 @@ public sealed class PromptTests
             request =>
             {
                 asked.Add(request.Label);
-                return PromptText.Result(accepted: true, request.Label == "Team" ? "Docs" : "Ada");
+                return request.Label == "Team" ? "Docs" : "Ada";
             }).Text;
 
         CollectionAssert.AreEqual(AskedInOrder, asked);

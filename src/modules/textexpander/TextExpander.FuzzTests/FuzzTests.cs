@@ -37,8 +37,7 @@ public static class FuzzTests
     /// Reads the input as the snippets file, as the engine and the editor do. A file that isn't one is refused with
     /// <see cref="SnippetFileFormatException"/> and nothing else. One that is must save and read back the same snippets,
     /// unedited and after re-saving each snippet the editor would accept and adding the input as one, and the engine's
-    /// trigger matcher must agree with a linear scan. Text kept without being read that can't be written back, such as
-    /// half of an emoji, is refused with <see cref="SnippetFileWriteException"/>, which the editor reports instead of saving.
+    /// trigger matcher must agree with a linear scan.
     /// </summary>
     public static void FuzzSnippetFile(ReadOnlySpan<byte> input)
     {
@@ -55,16 +54,7 @@ public static class FuzzTests
         string text = Encoding.UTF8.GetString(input);
         CheckMatching(file.Snippets.Select(entry => entry.Trigger).ToHashSet(StringComparer.Ordinal), text);
 
-        byte[] saved;
-        try
-        {
-            saved = file.ToBytes();
-        }
-        catch (SnippetFileWriteException)
-        {
-            return;
-        }
-
+        byte[] saved = file.ToBytes();
         CheckSameSnippets(file, SnippetFile.Read(saved), "An unedited file read back different snippets.");
 
         SnippetFile edited = file.Clone();

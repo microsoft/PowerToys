@@ -9,10 +9,8 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using Microsoft.PowerToys.TextExpander;
-using Microsoft.PowerToys.TextExpander.Editor.Helpers;
 using Microsoft.PowerToys.TextExpander.Editor.UnitTests;
 using Microsoft.PowerToys.TextExpander.Editor.ViewModels;
-using Microsoft.PowerToys.TextExpander.Storage;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace ViewModelTests
@@ -20,7 +18,7 @@ namespace ViewModelTests
     [TestClass]
     public sealed class TextExpanderSaveConflicts
     {
-        private const string Current = TextExpanderSnippetFileNames.Current;
+        private const string Current = SnippetPathResolution.DefaultFileName;
 
         private static readonly Lazy<Dictionary<string, string>> English = new(() => RepositoryFiles.Xml(RepositoryFiles.EditorResources)
             .Descendants("data")
@@ -282,7 +280,16 @@ namespace ViewModelTests
         }
 
         private static TextExpanderViewModel CreateViewModel(SaveEnvironment environment)
-            => new(EditorSettings.Store(EditorSettings.For(string.Empty)).Object, isElevated: false, key => English.Value[key], environment);
+            => new(
+                EditorSettings.Store(EditorSettings.For(string.Empty)).Object,
+                isElevated: false,
+                getResourceString: key => English.Value[key],
+                defaultSnippetsFolder: environment.DefaultSnippetsFolder,
+                expandEnvironmentVariables: value => value,
+                watchFile: environment.WatchFile,
+                writeNewFile: environment.WriteNewFile,
+                moveFile: environment.MoveFile,
+                replaceFile: environment.ReplaceFile);
 
         private static byte[] Canonical(params string[] snippets) => SnippetFile.Read(SnippetJson.Bytes(snippets)).ToBytes();
 
@@ -312,9 +319,8 @@ namespace ViewModelTests
             Assert.AreEqual(0, Directory.GetFiles(folder, Current + ".tmp-*").Length);
         }
 
-        private sealed class SaveEnvironment : ITextExpanderStorageEnvironment
+        private sealed class SaveEnvironment
         {
-            private readonly TextExpanderStorageEnvironment _files = new();
             private Action _filesChanged;
 
             public SaveEnvironment(string folder)
@@ -338,12 +344,6 @@ namespace ViewModelTests
 
             public int ReplaceCount { get; private set; }
 
-            public string ExpandEnvironmentVariables(string value) => value;
-
-            public bool FileExists(string path) => _files.FileExists(Guard(path));
-
-            public void CreateDirectory(string path) => _files.CreateDirectory(Guard(path));
-
             public void WriteNewFile(string path, byte[] bytes)
             {
                 Guard(path);
@@ -353,7 +353,12 @@ namespace ViewModelTests
                     throw new IOException("The recovery copy could not be written.");
                 }
 
-                _files.WriteNewFile(path, bytes);
+                using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush(flushToDisk: true);
+                }
+
                 AfterWrite?.Invoke(path);
             }
 
@@ -362,7 +367,7 @@ namespace ViewModelTests
                 Guard(source);
                 Guard(destination);
                 BeforeMove?.Invoke(source, destination);
-                _files.MoveFile(source, destination);
+                File.Move(source, destination, overwrite: false);
             }
 
             public void ReplaceFile(string source, string destination, string backup)
@@ -376,13 +381,11 @@ namespace ViewModelTests
 
                 ReplaceCount++;
                 BeforeReplace?.Invoke(destination, backup);
-                _files.ReplaceFile(source, destination, backup);
+                File.Replace(source, destination, backup, ignoreMetadataErrors: true);
                 AfterReplace?.Invoke(destination, backup);
             }
 
-            public void DeleteFile(string path) => _files.DeleteFile(Guard(path));
-
-            public IDisposable WatchForFiles(string folder, IReadOnlyList<string> fileNames, Action changed, Func<bool> needsRetry = null)
+            public IDisposable WatchFile(string folder, string fileName, Action changed, Func<bool> needsRetry)
             {
                 Guard(folder);
                 _filesChanged = changed;

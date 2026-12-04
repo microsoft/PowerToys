@@ -32,7 +32,13 @@ public static class Variables
     /// in an answer, the clipboard or a formatted date stays literal.
     /// </returns>
     public static ExpandedSnippet ExpandWithPromptRequests(string text, Func<PromptRequest, string?> prompt, Func<string?>? clipboard = null, Func<ClipboardChoice, string?>? choose = null, Func<ClipboardHistory>? history = null)
-        => ExpandWithPromptRequests(text, prompt, clipboard, DateTime.Now, CultureInfo.CurrentCulture, choose, history);
+        => ExpandWithPromptRequests(SnippetTemplate.Parse(text), prompt, clipboard, DateTime.Now, CultureInfo.CurrentCulture, choose, history);
+
+    /// <summary>
+    /// Expands pre-parsed <paramref name="tokens"/> using the current local time and culture.
+    /// </summary>
+    internal static ExpandedSnippet ExpandWithPromptRequests(IReadOnlyList<SnippetToken> tokens, Func<PromptRequest, string?> prompt, Func<string?>? clipboard = null, Func<ClipboardChoice, string?>? choose = null, Func<ClipboardHistory>? history = null)
+        => ExpandWithPromptRequests(tokens, prompt, clipboard, DateTime.Now, CultureInfo.CurrentCulture, choose, history);
 
     /// <summary>
     /// Expands a snippet at <paramref name="now"/>, writing dates and times and reading numbers for <paramref name="culture"/>.
@@ -40,10 +46,19 @@ public static class Variables
     /// a caller expanding the same copy many times, as for a preview of each match, can keep what it found.
     /// </summary>
     internal static ExpandedSnippet ExpandWithPromptRequests(string text, Func<PromptRequest, string?> prompt, Func<string?>? clipboard, DateTime now, CultureInfo culture, Func<ClipboardChoice, string?>? choose = null, Func<ClipboardHistory>? history = null, Func<string?, ClipboardPart, CultureInfo, IReadOnlyList<string>>? findParts = null)
+        => ExpandWithPromptRequests(SnippetTemplate.Parse(text), prompt, clipboard, now, culture, choose, history, findParts);
+
+    /// <summary>
+    /// Expands pre-parsed <paramref name="tokens"/> at <paramref name="now"/>, writing dates and times and reading numbers
+    /// for <paramref name="culture"/>. <paramref name="findParts"/>, when given, stands in for
+    /// <see cref="ClipboardParts.Find"/> on the clipboard's text, so a caller expanding the same copy many times, as for a
+    /// preview of each match, can keep what it found.
+    /// </summary>
+    internal static ExpandedSnippet ExpandWithPromptRequests(IReadOnlyList<SnippetToken> tokens, Func<PromptRequest, string?> prompt, Func<string?>? clipboard, DateTime now, CultureInfo culture, Func<ClipboardChoice, string?>? choose = null, Func<ClipboardHistory>? history = null, Func<string?, ClipboardPart, CultureInfo, IReadOnlyList<string>>? findParts = null)
     {
+        ArgumentNullException.ThrowIfNull(tokens);
         ArgumentNullException.ThrowIfNull(prompt);
 
-        IReadOnlyList<SnippetToken> tokens = SnippetTemplate.Parse(text);
         var values = new string?[tokens.Count];
         for (int index = 0; index < tokens.Count; index++)
         {
@@ -60,7 +75,7 @@ public static class Variables
 
         IReadOnlyList<ClipboardGap> gaps = ResolveClipboard(tokens, values, clipboard, choose, history, culture, findParts ?? ClipboardParts.Find);
 
-        var result = new StringBuilder(text.Length);
+        var result = new StringBuilder();
         int cursor = -1;
         bool fromClipboard = false;
         for (int index = 0; index < tokens.Count; index++)

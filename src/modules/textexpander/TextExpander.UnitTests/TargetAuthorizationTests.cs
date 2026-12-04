@@ -257,6 +257,34 @@ public sealed class TargetAuthorizationTests
     }
 
     [TestMethod]
+    public void DuplicateForegroundChangedForAlreadyRefusedWindowPreservesRefusedState()
+    {
+        using ScratchDirectory scratch = ScratchDirectory.Create();
+        using var store = new SnippetStore(Path.Combine(scratch.Path, "snippets.json"));
+        IntPtr window = new(56);
+        int authorizationChecks = 0;
+
+        using var hook = new KeyboardHook(store)
+        {
+            GetForeground = () => window,
+            ProcessIdFor = _ => 201,
+            CanDriveWindow = (_, _) =>
+            {
+                Interlocked.Increment(ref authorizationChecks);
+                return false;
+            },
+        };
+
+        hook.RefreshTargetAuthorization(window, asynchronous: false);
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Refused, hook.CaptureForWindow(window, 201));
+        Assert.AreEqual(1, Volatile.Read(ref authorizationChecks));
+
+        hook.ForegroundChanged(IntPtr.Zero, Native.EVENT_SYSTEM_FOREGROUND, window, 0, 0, 0, 0);
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Refused, hook.CaptureForWindow(window, 201));
+        Assert.AreEqual(1, Volatile.Read(ref authorizationChecks));
+    }
+
+    [TestMethod]
     public void ModifierKeyDuringWindowCaptureDoesNotAdvanceInputGeneration()
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();

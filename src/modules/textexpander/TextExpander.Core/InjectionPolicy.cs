@@ -70,7 +70,7 @@ internal static class InjectionPolicy
     }
 
     /// <summary>Reads a backend name, falling back to <paramref name="fallback"/> on a typo rather than refusing to start.</summary>
-    public static InjectionBackend ParseBackend(string? value, InjectionBackend fallback)
+    public static InjectionBackend ParseBackend(string? value, InjectionBackend fallback = InjectionBackend.Auto)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -80,8 +80,8 @@ internal static class InjectionPolicy
         return value.Trim().ToLowerInvariant() switch
         {
             "auto" => InjectionBackend.Auto,
-            "clipboard" or "paste" => InjectionBackend.Clipboard,
-            "type" or "typing" or "inject" or "keyboard" => InjectionBackend.Typing,
+            "clipboard" => InjectionBackend.Clipboard,
+            "type" => InjectionBackend.Typing,
             _ => fallback,
         };
     }

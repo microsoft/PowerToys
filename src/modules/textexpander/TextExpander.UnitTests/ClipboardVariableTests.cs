@@ -32,6 +32,8 @@ public sealed class ClipboardVariableTests
         var expected = new ClipboardVariable(pickCopy, part);
         Assert.IsTrue(ClipboardVariable.TryParse(token, out ClipboardVariable variable), token);
         Assert.AreEqual(expected, variable);
+        Assert.IsTrue(ClipboardVariable.TryParse(("[" + token + "]").AsSpan(1, token.Length), out ClipboardVariable spanVariable), token);
+        Assert.AreEqual(expected, spanVariable);
         Assert.AreEqual(token, variable.ToToken());
         CollectionAssert.AreEqual(new[] { (0, token.Length) }, SnippetTemplate.FindVariables(token).ToArray(), "The editor treats it as one variable.");
         Assert.AreEqual(pickCopy || part != ClipboardPart.All, variable.MayAsk, "A part may have two or more matches, and history two or more copies.");
@@ -66,7 +68,6 @@ public sealed class ClipboardVariableTests
     {
         Assert.AreEqual("{{clipboard}}", new ClipboardVariable(Part: (ClipboardPart)42).ToToken());
         Assert.AreEqual("{{clipboard:pick}}", new ClipboardVariable(PickCopy: true, Part: (ClipboardPart)42).ToToken());
-        Assert.IsFalse(new ClipboardVariable(Part: (ClipboardPart)42).Normalized().MayAsk);
     }
 
     [TestMethod]

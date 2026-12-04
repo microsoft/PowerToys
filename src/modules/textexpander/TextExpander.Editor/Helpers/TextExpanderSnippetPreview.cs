@@ -20,7 +20,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 return Array.Empty<TextExpanderPreviewSegment>();
             }
 
-            string text = replacement.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+            string text = SnippetFile.NormaliseNewlines(replacement);
             var segments = new List<TextExpanderPreviewSegment>();
             foreach (SnippetToken token in SnippetTemplate.Parse(text))
             {

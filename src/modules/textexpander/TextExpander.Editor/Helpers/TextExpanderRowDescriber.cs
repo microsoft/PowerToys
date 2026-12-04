@@ -34,7 +34,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             string trigger,
             string replacement,
             bool hasLaterDuplicate,
-            TextExpanderTriggerSet triggers,
+            TriggerIndex triggers,
             bool wordMode,
             DateTime now,
             Func<string, string> resource)
@@ -65,7 +65,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                         dates = true;
                         break;
                     case TextExpanderPreviewSegmentKind.Prompt:
-                        string label = TextExpanderInlines.ValueText(segment, resource).Label;
+                        string label = TextExpanderInlines.ValueLabel(segment, resource);
                         if (!questions.Contains(label, StringComparer.Ordinal))
                         {
                             questions.Add(label);
@@ -82,7 +82,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 : onlyDates ? (onlyTimes ? TextExpanderPreviewSegmentKind.Time : TextExpanderPreviewSegmentKind.Date)
                 : clipboard ? TextExpanderPreviewSegmentKind.Clipboard
                 : (TextExpanderPreviewSegmentKind?)null;
-            string glyph = kind is { } valueKind ? TextExpanderInlines.ValueText(new(valueKind), resource).Glyph : TextGlyph;
+            string glyph = kind is { } valueKind ? TextExpanderInlines.ValueGlyph(valueKind) : TextGlyph;
 
             string warning = WarningFor(trigger, hasLaterDuplicate, triggers, wordMode, resource);
             string variableWarning = NearMissWarning(replacement, resource);
@@ -170,7 +170,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 }
 
                 TextExpanderPreviewSegment shown = valuesAsText && segment.IsBubble
-                    ? new TextExpanderPreviewSegment(TextExpanderPreviewSegmentKind.Text, TextExpanderInlines.ValueText(segment, resource).Label)
+                    ? new TextExpanderPreviewSegment(TextExpanderPreviewSegmentKind.Text, TextExpanderInlines.ValueLabel(segment, resource))
                     : segment;
                 if (lines.Count > ChipLineLimit)
                 {
@@ -210,7 +210,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             return chip;
         }
 
-        private static string WarningFor(string trigger, bool hasLaterDuplicate, TextExpanderTriggerSet triggers, bool wordMode, Func<string, string> resource)
+        private static string WarningFor(string trigger, bool hasLaterDuplicate, TriggerIndex triggers, bool wordMode, Func<string, string> resource)
         {
             if (hasLaterDuplicate)
             {

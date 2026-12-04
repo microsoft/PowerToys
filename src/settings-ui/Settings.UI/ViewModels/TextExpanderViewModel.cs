@@ -31,7 +31,6 @@ public sealed class TextExpanderViewModel : Observable
     private GpoRuleConfigured _policy;
     private TextExpanderSettings _settings;
     private bool _isEnabled;
-    private bool _isRefreshing;
     private bool _hasEditorLaunchError;
     private bool _hasSettingsSaveError;
     private bool _hasSettingsReadError;
@@ -51,6 +50,7 @@ public sealed class TextExpanderViewModel : Observable
         _isElevated = isElevated;
         _launchEditor = launchEditor ?? (() => LaunchEditorProcess(runnerProcessId));
         _getPolicy = getPolicy ?? GPOWrapper.GetConfiguredTextExpanderEnabledValue;
+        LoadSettings();
         RefreshEnabledState();
     }
 
@@ -100,7 +100,7 @@ public sealed class TextExpanderViewModel : Observable
         get => _isEnabled;
         set
         {
-            if (_isRefreshing || IsEnabledGpoConfigured || _isEnabled == value)
+            if (IsEnabledGpoConfigured || _isEnabled == value)
             {
                 return;
             }
@@ -116,17 +116,12 @@ public sealed class TextExpanderViewModel : Observable
     {
         get => (_settings.Properties.InjectionBackend ?? string.Empty).Trim().ToLowerInvariant() switch
         {
-            "clipboard" or "paste" => 1,
-            "type" or "typing" or "inject" or "keyboard" => 2,
+            "clipboard" => 1,
+            "type" => 2,
             _ => 0,
         };
         set
         {
-            if (_isRefreshing)
-            {
-                return;
-            }
-
             if (value is < 0 or > 2)
             {
                 OnPropertyChanged(nameof(InjectionBackendIndex));
@@ -151,11 +146,6 @@ public sealed class TextExpanderViewModel : Observable
         get => Math.Clamp(_settings.Properties.ClipboardThresholdChars, MinClipboardThresholdChars, MaxClipboardThresholdChars);
         set
         {
-            if (_isRefreshing)
-            {
-                return;
-            }
-
             if (double.IsNaN(value) || double.IsInfinity(value))
             {
                 OnPropertyChanged();
@@ -184,7 +174,7 @@ public sealed class TextExpanderViewModel : Observable
         get => _settings.Properties.CaseSensitive;
         set
         {
-            if (_isRefreshing || value == CaseSensitive)
+            if (value == CaseSensitive)
             {
                 return;
             }
@@ -198,7 +188,7 @@ public sealed class TextExpanderViewModel : Observable
         get => _settings.Properties.RequireWordBoundary;
         set
         {
-            if (_isRefreshing || value == RequireWordBoundary)
+            if (value == RequireWordBoundary)
             {
                 return;
             }
@@ -212,7 +202,7 @@ public sealed class TextExpanderViewModel : Observable
         get => _settings.Properties.TreatRemapsAsTyping;
         set
         {
-            if (_isRefreshing || value == TreatRemapsAsTyping)
+            if (value == TreatRemapsAsTyping)
             {
                 return;
             }
@@ -242,30 +232,11 @@ public sealed class TextExpanderViewModel : Observable
 
     public void RefreshEnabledState()
     {
-        _isRefreshing = true;
-        try
-        {
-            _policy = _getPolicy();
-            _isEnabled = IsEnabledGpoConfigured ? _policy == GpoRuleConfigured.Enabled : _repository.SettingsConfig.Enabled.TextExpander;
-            try
-            {
-                // Read-only: replacing an unreadable file with defaults would reset every option and the snippet folder.
-                _settings = _settingsUtils.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName);
-                HasSettingsReadError = false;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
-            {
-                Logger.LogError("Could not read Text Expander options.", ex);
-                _settings = new TextExpanderSettings();
-                HasSettingsReadError = true;
-            }
-
-            OnPropertyChanged(string.Empty);
-        }
-        finally
-        {
-            _isRefreshing = false;
-        }
+        _policy = _getPolicy();
+        _isEnabled = IsEnabledGpoConfigured ? _policy == GpoRuleConfigured.Enabled : _repository.SettingsConfig.Enabled.TextExpander;
+        OnPropertyChanged(nameof(IsEnabled));
+        OnPropertyChanged(nameof(IsEnabledGpoConfigured));
+        OnPropertyChanged(nameof(CanLaunchEditor));
     }
 
     // Given the PowerToys runner, the editor closes with it, as Settings and the other PowerToys windows do.
@@ -280,6 +251,22 @@ public sealed class TextExpanderViewModel : Observable
 
         using Process process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("The Text Expander editor process could not be started.");
+    }
+
+    private void LoadSettings()
+    {
+        try
+        {
+            // Read-only: replacing an unreadable file with defaults would reset every option and the snippet folder.
+            _settings = _settingsUtils.GetSettingsOrDefaultReadOnly();
+            HasSettingsReadError = false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        {
+            Logger.LogError("Could not read Text Expander options.", ex);
+            _settings = new TextExpanderSettings();
+            HasSettingsReadError = true;
+        }
     }
 
     private void UpdateOptions(Action<TextExpanderProperties> update, [CallerMemberName] string propertyName = null)
@@ -300,17 +287,8 @@ public sealed class TextExpanderViewModel : Observable
 
         if (hadReadError)
         {
-            _isRefreshing = true;
-            try
-            {
-                HasSettingsReadError = false;
-                OnPropertyChanged(string.Empty);
-            }
-            finally
-            {
-                _isRefreshing = false;
-            }
-
+            HasSettingsReadError = false;
+            OnPropertyChanged(string.Empty);
             return;
         }
 

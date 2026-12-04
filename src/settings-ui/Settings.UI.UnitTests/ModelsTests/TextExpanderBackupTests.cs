@@ -77,7 +77,6 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         [DataRow("{\"snippets\":[{\"trigger\":\"!a\",\"Trigger\":\"!b\",\"replacement\":\"x\"}]}")]
         [DataRow("{\"snippets\":[{\"trigger\":\"!a\",\"replacement\":\"x\",\"Replacement\":\"y\"}]}")]
         [DataRow("{\"extra\":1,\"extra\":2,\"snippets\":[]}")]
-        [DataRow("{\"snippets\":[{\"trigger\":\"!a\",\"replacement\":\"x\",\"meta\":{\"k\":1,\"k\":2}}]}")]
         public void InvalidSnippetSchemaOrDuplicateKeysAreNotExported(string invalidLibrary)
         {
             WithFile(invalidLibrary, path =>
@@ -93,6 +92,18 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                 string exported = SettingsBackupAndRestoreUtils.GetExportVersion(new JsonObject(), SnippetsKey, path);
                 using JsonDocument document = JsonDocument.Parse(exported);
                 Assert.AreEqual(4, document.RootElement.GetProperty("snippets").GetArrayLength());
+            });
+        }
+
+        [TestMethod]
+        public void ExportAcceptsDuplicateKeysInsideUnknownExtensionObjects()
+        {
+            const string library = "{\"version\":1,\"extra\":{\"k\":1,\"k\":2},\"snippets\":[{\"trigger\":\"!a\",\"replacement\":\"b\",\"meta\":{\"k\":1,\"k\":2}}]}";
+            WithFile(library, path =>
+            {
+                string exported = SettingsBackupAndRestoreUtils.GetExportVersion(new JsonObject(), SnippetsKey, path);
+                using JsonDocument document = JsonDocument.Parse(exported);
+                Assert.AreEqual(1, document.RootElement.GetProperty("snippets").GetArrayLength());
             });
         }
 

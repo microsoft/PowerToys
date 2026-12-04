@@ -121,7 +121,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         /// Gets the replacement with \n line breaks, for the search. Cached on first access, because the
         /// search reads it for every row on every keystroke.
         /// </summary>
-        public string Summary => _summary ??= NormaliseNewlines(Replacement);
+        public string Summary => _summary ??= SnippetFile.NormaliseNewlines(Replacement ?? string.Empty);
 
         /// <summary>Gets <see cref="AutomationName"/>, which the list reads as the row's name.</summary>
         public override string ToString() => AutomationName;
@@ -129,11 +129,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         public bool HasChanges(string trigger, string replacement)
             => !string.Equals(Trigger, trigger, StringComparison.Ordinal)
                 || !string.Equals(
-                    NormaliseNewlines(Replacement),
-                    NormaliseNewlines(replacement),
+                    Summary,
+                    SnippetFile.NormaliseNewlines(replacement ?? string.Empty),
                     StringComparison.Ordinal);
-
-        private static string NormaliseNewlines(string text)
-            => (text ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
     }
 }

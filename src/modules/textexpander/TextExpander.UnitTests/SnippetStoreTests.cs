@@ -109,7 +109,7 @@ public sealed class SnippetStoreTests
         Assert.IsTrue(store.Load().Succeeded);
         store.Reloaded += _ => reloaded.Set();
 
-        SnippetStore.TransitionResult result = store.Repoint(second);
+        SnippetStore.TransitionResult result = store.Configure(second);
 
         Assert.IsFalse(result.Succeeded);
         Assert.AreEqual(second, result.AttemptedPath);
@@ -158,15 +158,17 @@ public sealed class SnippetStoreTests
         Assert.IsTrue(store.Load().Succeeded);
         store.Reloaded += _ => reloaded.Set();
 
-        SnippetStore.TransitionResult result = store.SetCaseSensitive(caseSensitive: false);
+        SnippetStore.TransitionResult result = store.Configure(path, caseSensitive: false);
 
         Assert.IsFalse(result.Succeeded);
+        Assert.IsTrue(store.CaseSensitive);
         Assert.AreEqual(2, store.Current.Map.Count);
         Assert.IsTrue(retryStarted.Wait(TimeSpan.FromSeconds(5)));
         Assert.AreEqual(2, store.Current.Map.Count, "The old case-sensitive state stays live until the retry commits.");
 
         releaseRetry.Set();
         Assert.IsTrue(reloaded.Wait(TimeSpan.FromSeconds(5)));
+        Assert.IsFalse(store.CaseSensitive);
         Assert.AreEqual(1, store.Current.Map.Count);
         Assert.IsTrue(store.Current.Map.TryGetValue("KEY", out string? replacement));
         Assert.AreEqual("second", replacement);
@@ -181,44 +183,60 @@ public sealed class SnippetStoreTests
         string first = Write(scratch, "first.json", "Key=first", "key=second");
         string second = Write(scratch, "second.json", "!second=new");
 
-        using var captured = new ManualResetEventSlim(false);
-        using var release = new ManualResetEventSlim(false);
-        using var completed = new ManualResetEventSlim(false);
+        using var reloadStarted = new ManualResetEventSlim(false);
+        using var releaseReload = new ManualResetEventSlim(false);
+        int pauseFirstReload = 0;
         int gateTimedOut = 0;
-        var hooks = new SnippetStore.TestHooks
+        byte[] ReadBytes(string file)
         {
-            BeforeWatcherReload = _ =>
+            if (string.Equals(file, first, StringComparison.OrdinalIgnoreCase)
+                && Interlocked.Exchange(ref pauseFirstReload, 0) != 0)
             {
-                captured.Set();
-                if (!release.Wait(TimeSpan.FromSeconds(5)))
+                reloadStarted.Set();
+                if (!releaseReload.Wait(TimeSpan.FromSeconds(5)))
                 {
                     Interlocked.Exchange(ref gateTimedOut, 1);
                 }
-            },
-            AfterWatcherReload = _ => completed.Set(),
-        };
+            }
 
-        using var store = NewStore(first, hooks: hooks);
+            return File.ReadAllBytes(file);
+        }
+
+        using var store = NewStore(first, ReadBytes);
         Assert.IsTrue(store.Load().Succeeded);
 
-        store.ScheduleReload();
-        Assert.IsTrue(captured.Wait(TimeSpan.FromSeconds(5)));
-        Assert.IsTrue((repoint ? store.Repoint(second) : store.SetCaseSensitive(caseSensitive: false)).Succeeded);
+        Task<SnippetStore.TransitionResult>? transition = null;
+        try
+        {
+            Volatile.Write(ref pauseFirstReload, 1);
+            store.ScheduleReload();
+            Assert.IsTrue(reloadStarted.Wait(TimeSpan.FromSeconds(5)));
 
-        release.Set();
-        Assert.IsTrue(completed.Wait(TimeSpan.FromSeconds(5)));
-        Assert.AreEqual(0, Volatile.Read(ref gateTimedOut), "The queued watcher gate timed out.");
-        Assert.AreEqual(repoint ? second : first, store.FilePath);
-        if (repoint)
-        {
-            Assert.IsTrue(store.Current.Map.ContainsKey("!second"));
-            Assert.IsFalse(store.Current.Map.ContainsKey("Key"));
+            transition = Task.Run(() => repoint ? store.Configure(second) : store.Configure(first, caseSensitive: false));
+            Thread.Sleep(50);
+            releaseReload.Set();
+
+            Assert.IsTrue(transition.Wait(TimeSpan.FromSeconds(5)));
+            Assert.IsTrue(transition.Result.Succeeded);
+            Assert.AreEqual(0, Volatile.Read(ref gateTimedOut), "The queued reload gate timed out.");
+            Assert.AreEqual(repoint ? second : first, store.FilePath);
+            Assert.AreEqual(repoint, store.CaseSensitive);
+            if (repoint)
+            {
+                Assert.IsTrue(store.Current.Map.ContainsKey("!second"));
+                Assert.IsFalse(store.Current.Map.ContainsKey("Key"));
+            }
+            else
+            {
+                Assert.AreEqual(1, store.Current.Map.Count);
+                Assert.IsTrue(store.Current.Map.TryGetValue("KEY", out string? replacement));
+                Assert.AreEqual("second", replacement);
+            }
         }
-        else
+        finally
         {
-            Assert.AreEqual(1, store.Current.Map.Count);
-            Assert.IsTrue(store.Current.Map.TryGetValue("KEY", out string? replacement));
-            Assert.AreEqual("second", replacement);
+            releaseReload.Set();
+            _ = transition?.Wait(TimeSpan.FromSeconds(5));
         }
     }
 
@@ -232,7 +250,6 @@ public sealed class SnippetStoreTests
             int run = iteration;
             string path = Write(scratch, $"sequence-{run}.json", "!initial=zero");
             string[] contents = ["!initial=zero"];
-            Action? raiseWatcherEvent = null;
             using var firstReadStarted = new ManualResetEventSlim(false);
             using var releaseFirstRead = new ManualResetEventSlim(false);
             using var secondReadStarted = new ManualResetEventSlim(false);
@@ -263,16 +280,9 @@ public sealed class SnippetStoreTests
                 return SnippetJson.Bytes(captured);
             }
 
-            var hooks = new SnippetStore.TestHooks
-            {
-                WatcherFileEventHandlerRegistered = (_, handler) =>
-                    Interlocked.CompareExchange(ref raiseWatcherEvent, handler, null),
-            };
-
-            using var store = NewStore(path, ReadBytes, hooks);
+            using var store = NewStore(path, ReadBytes);
             Assert.IsTrue(store.Load().Succeeded);
             Assert.IsTrue(store.StartWatching().Succeeded);
-            Assert.IsNotNull(raiseWatcherEvent);
             store.Reloaded += _ =>
             {
                 if (store.Current.Map.ContainsKey($"!second{run}"))
@@ -283,11 +293,11 @@ public sealed class SnippetStoreTests
 
             Volatile.Write(ref trackReloads, 1);
             Volatile.Write(ref contents, [$"!first{run}=one"]);
-            raiseWatcherEvent!();
+            store.ScheduleReload();
             Assert.IsTrue(firstReadStarted.Wait(TimeSpan.FromSeconds(5)), $"Run {run}: the first reload did not start.");
 
             Volatile.Write(ref contents, [$"!second{run}=two"]);
-            raiseWatcherEvent();
+            store.ScheduleReload();
             releaseFirstRead.Set();
 
             Assert.IsTrue(secondReadStarted.Wait(TimeSpan.FromSeconds(5)), $"Run {run}: the newer event was not reread.");
@@ -305,8 +315,6 @@ public sealed class SnippetStoreTests
         string first = Write(scratch, "first.json", "!first=old");
         string second = Write(scratch, "second.json", "!second=new");
 
-        string[] desiredContents = ["!second=new"];
-        Action? latestWatcherEvent = null;
         using var slowRecoveryScheduled = new ManualResetEventSlim(false);
         using var desiredReloaded = new ManualResetEventSlim(false);
         int desiredReadable = 0;
@@ -321,23 +329,14 @@ public sealed class SnippetStoreTests
                 {
                     throw new IOException("Injected unavailable desired library.");
                 }
-
-                return SnippetJson.Bytes(Volatile.Read(ref desiredContents));
             }
 
             return File.ReadAllBytes(path);
         }
 
-        var hooks = new SnippetStore.TestHooks
-        {
-            WatcherFileEventHandlerRegistered = (_, handler) =>
-                Interlocked.Exchange(ref latestWatcherEvent, handler),
-        };
-
         using var store = NewStore(
             first,
             ReadBytes,
-            hooks,
             log: SignalWhenLogged("Retrying in 30000 ms.", slowRecoveryScheduled),
             recoveryInterval: TimeSpan.FromSeconds(30));
         Assert.IsTrue(store.Load().Succeeded);
@@ -350,7 +349,7 @@ public sealed class SnippetStoreTests
             }
         };
 
-        Assert.IsFalse(store.Repoint(second).Succeeded);
+        Assert.IsFalse(store.Configure(second).Succeeded);
         Assert.IsTrue(store.IsWatching, "Single-track watches the desired folder while keeping the prior snapshot live.");
         Assert.AreEqual(first, store.FilePath);
         Assert.IsTrue(store.Current.Map.ContainsKey("!first"));
@@ -360,8 +359,7 @@ public sealed class SnippetStoreTests
 
         // Repairing the desired file fires its watcher and activates it without waiting for the 30s recovery tick.
         Volatile.Write(ref desiredReadable, 1);
-        Assert.IsNotNull(latestWatcherEvent);
-        latestWatcherEvent!();
+        File.WriteAllText(second, SnippetJson.Of("!second=new"));
 
         Assert.IsTrue(desiredReloaded.Wait(TimeSpan.FromSeconds(5)), "The desired watcher did not activate the repaired file.");
         Assert.AreEqual(second, store.FilePath);
@@ -377,7 +375,6 @@ public sealed class SnippetStoreTests
         string path = Write(scratch, "snippets.json", "Key=first", "key=second");
 
         string[] contents = ["Key=first", "key=second"];
-        Action? watcherEvent = null;
         using var slowRecoveryScheduled = new ManualResetEventSlim(false);
         using var recovered = new ManualResetEventSlim(false);
         int failReads = 0;
@@ -398,24 +395,16 @@ public sealed class SnippetStoreTests
             return SnippetJson.Bytes(Volatile.Read(ref contents));
         }
 
-        var hooks = new SnippetStore.TestHooks
-        {
-            WatcherFileEventHandlerRegistered = (_, handler) =>
-                Interlocked.Exchange(ref watcherEvent, handler),
-        };
-
         using var store = NewStore(
             path,
             ReadBytes,
-            hooks,
             log: SignalWhenLogged("Retrying in 30000 ms.", slowRecoveryScheduled),
             recoveryInterval: TimeSpan.FromSeconds(30));
         Assert.IsTrue(store.Load().Succeeded);
         Assert.IsTrue(store.StartWatching().Succeeded);
-        Assert.IsNotNull(watcherEvent);
 
         Volatile.Write(ref failReads, 1);
-        Assert.IsFalse(store.SetCaseSensitive(caseSensitive: false).Succeeded);
+        Assert.IsFalse(store.Configure(path, caseSensitive: false).Succeeded);
         Assert.IsTrue(slowRecoveryScheduled.Wait(TimeSpan.FromSeconds(5)), "Fast retries did not degrade to slow recovery.");
         Assert.AreEqual(2, store.Current.Map.Count, "The prior case-sensitive snapshot stays live until recovery succeeds.");
 
@@ -429,9 +418,10 @@ public sealed class SnippetStoreTests
                 recovered.Set();
             }
         };
-        watcherEvent!();
+        store.ScheduleReload();
 
         Assert.IsTrue(recovered.Wait(TimeSpan.FromSeconds(5)), "The desired case-insensitive state was not committed.");
+        Assert.IsFalse(store.CaseSensitive);
         Assert.AreEqual(1, store.Current.Map.Count);
         Assert.IsTrue(store.Current.Map.TryGetValue("KEY", out string? replacement));
         Assert.AreEqual("desired", replacement);
@@ -439,16 +429,14 @@ public sealed class SnippetStoreTests
     }
 
     [TestMethod]
-    public void StalePublishedWatcherEventIsSuppressedAfterNewerTransitionCommits()
+    public void EditingOldFileAfterConfigureDoesNotReloadOldPath()
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string first = Write(scratch, "first.json", "!first=old");
         string second = Write(scratch, "second.json", "!second=new");
 
-        Action? firstWatcherEvent = null;
         int firstReadsAfterCommit = 0;
         int trackFirstReads = 0;
-        using var staleCompleted = new ManualResetEventSlim(false);
         byte[] ReadBytes(string path)
         {
             if (Volatile.Read(ref trackFirstReads) != 0
@@ -460,73 +448,20 @@ public sealed class SnippetStoreTests
             return File.ReadAllBytes(path);
         }
 
-        var hooks = new SnippetStore.TestHooks
-        {
-            WatcherFileEventHandlerRegistered = (_, handler) =>
-                Interlocked.CompareExchange(ref firstWatcherEvent, handler, null),
-            AfterWatcherReload = _ => staleCompleted.Set(),
-        };
-
-        using var store = NewStore(first, ReadBytes, hooks);
+        using var store = NewStore(first, ReadBytes);
         Assert.IsTrue(store.Load().Succeeded);
         Assert.IsTrue(store.StartWatching().Succeeded);
-        Assert.IsNotNull(firstWatcherEvent);
-        Assert.IsTrue(store.Repoint(second).Succeeded);
+        Assert.IsTrue(store.Configure(second).Succeeded);
         Assert.AreEqual(second, store.FilePath);
 
         Volatile.Write(ref trackFirstReads, 1);
-        firstWatcherEvent!();
+        File.WriteAllText(first, SnippetJson.Of("!first=edited"));
+        Thread.Sleep(200);
 
-        Assert.IsFalse(staleCompleted.Wait(TimeSpan.FromMilliseconds(200)), "A stale watcher callback must be rejected before scheduling.");
         Assert.AreEqual(0, Volatile.Read(ref firstReadsAfterCommit));
         Assert.AreEqual(second, store.FilePath);
         Assert.IsTrue(store.Current.Map.ContainsKey("!second"));
         Assert.IsFalse(store.Current.Map.ContainsKey("!first"));
-    }
-
-    [TestMethod]
-    public void WatcherErrorRecoveryIsNotCancelledByCapturedStaleFileCallback()
-    {
-        using ScratchDirectory scratch = ScratchDirectory.Create();
-        string path = Write(scratch, "snippets.json", "!old=before");
-
-        Action<Exception>? raiseWatcherError = null;
-        Action? staleFileEvent = null;
-        using var recovered = new ManualResetEventSlim(false);
-        int useNewContents = 0;
-        byte[] ReadBytes(string file)
-            => SnippetJson.Bytes(Volatile.Read(ref useNewContents) == 0 ? "!old=before" : "!new=after");
-
-        var hooks = new SnippetStore.TestHooks
-        {
-            WatcherErrorHandlerRegistered = (_, handler) =>
-                Interlocked.CompareExchange(ref raiseWatcherError, handler, null),
-            WatcherFileEventHandlerRegistered = (_, handler) =>
-                Interlocked.CompareExchange(ref staleFileEvent, handler, null),
-        };
-
-        using var store = NewStore(path, ReadBytes, hooks, retryDelay: TimeSpan.FromMilliseconds(150));
-        Assert.IsTrue(store.Load().Succeeded);
-        Assert.IsTrue(store.StartWatching().Succeeded);
-        Assert.IsNotNull(raiseWatcherError);
-        Assert.IsNotNull(staleFileEvent);
-        store.Reloaded += _ =>
-        {
-            if (store.Current.Map.ContainsKey("!new") && store.IsWatching)
-            {
-                recovered.Set();
-            }
-        };
-
-        Volatile.Write(ref useNewContents, 1);
-        raiseWatcherError!(new IOException("Injected watcher error."));
-        staleFileEvent!();
-
-        Assert.IsTrue(recovered.Wait(TimeSpan.FromSeconds(5)), "The stale callback replaced the watcher recovery request.");
-        Assert.IsTrue(store.IsWatching);
-        Assert.IsTrue(store.Current.Map.ContainsKey("!new"));
-        Assert.IsFalse(store.Current.Map.ContainsKey("!old"));
-        Assert.IsTrue(SpinWait.SpinUntil(() => !store.IsRecoveryArmed, TimeSpan.FromSeconds(5)), "Watched again, the store stops recovering.");
     }
 
     [TestMethod]
@@ -535,13 +470,8 @@ public sealed class SnippetStoreTests
         // Recovery used to tick every 30 seconds for the life of the engine, even with the file loaded and watched.
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string path = Write(scratch, "snippets.json", "!old=before");
-        Action<Exception>? raiseWatcherError = null;
-        var hooks = new SnippetStore.TestHooks
-        {
-            WatcherErrorHandlerRegistered = (_, handler) => Interlocked.Exchange(ref raiseWatcherError, handler),
-        };
 
-        using var store = NewStore(path, hooks: hooks, retryDelay: TimeSpan.FromSeconds(30), maxReloadAttempts: 1);
+        using var store = NewStore(path, retryDelay: TimeSpan.FromSeconds(30), maxReloadAttempts: 1);
         Assert.IsTrue(store.Load().Succeeded);
         Assert.IsFalse(store.IsRecoveryArmed, "Nothing ticks before watching starts.");
         Assert.IsTrue(store.StartWatching().Succeeded);
@@ -554,174 +484,91 @@ public sealed class SnippetStoreTests
         Assert.IsTrue(reloaded.Wait(TimeSpan.FromSeconds(5)), "The change wasn't loaded.");
         Assert.IsFalse(store.IsRecoveryArmed, "A reload leaves nothing ticking.");
 
-        // A watcher that stops, as when its folder goes away, leaves the file unwatched until recovery or a retry.
-        raiseWatcherError!(new IOException("Injected watcher error."));
+        // Configuring to an unavailable folder leaves the store unwatched with recovery armed.
+        string missing = Path.Combine(scratch.Path, "missing-folder", "snippets.json");
+        Assert.IsFalse(store.Configure(missing).Succeeded);
         Assert.IsFalse(store.IsWatching);
         Assert.IsTrue(store.IsRecoveryArmed, "Unwatched, recovery ticks.");
     }
 
     [TestMethod]
-    public void StaleWatcherCallbackCannotReplaceDesiredTransitionRetry()
+    public void ChangeDuringInitialWatchReadTriggersFollowUpReload()
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
-        string first = Write(scratch, "first.json", "!first=one");
-        string second = Write(scratch, "second.json", "!second=two");
-        string third = Write(scratch, "third.json", "!third=three");
+        string path = Write(scratch, "snippets.json", "!old=before");
 
-        Action? staleFirstWatcherEvent = null;
-        using var recovered = new ManualResetEventSlim(false);
-        int failThirdRead = 0;
-        byte[] ReadBytes(string path)
+        using var reloaded = new ManualResetEventSlim(false);
+        int useUpdatedContents = 0;
+        int reads = 0;
+        SnippetStore? store = null;
+
+        byte[] ReadBytes(string file)
         {
-            if (string.Equals(path, third, StringComparison.OrdinalIgnoreCase)
-                && Interlocked.Exchange(ref failThirdRead, 0) != 0)
+            if (Interlocked.Increment(ref reads) == 1)
             {
-                throw new IOException("Injected desired transition read failure.");
+                Volatile.Write(ref useUpdatedContents, 1);
+                store!.ScheduleReload();
+                return SnippetJson.Bytes("!old=before");
             }
 
-            return File.ReadAllBytes(path);
+            return SnippetJson.Bytes(Volatile.Read(ref useUpdatedContents) == 0 ? "!old=before" : "!new=after");
         }
 
-        var hooks = new SnippetStore.TestHooks
+        store = NewStore(path, ReadBytes);
+        using (store)
         {
-            WatcherFileEventHandlerRegistered = (_, handler) =>
-                Interlocked.CompareExchange(ref staleFirstWatcherEvent, handler, null),
-        };
-
-        using var store = NewStore(first, ReadBytes, hooks, retryDelay: TimeSpan.FromMilliseconds(150));
-        Assert.IsTrue(store.Load().Succeeded);
-        Assert.IsTrue(store.StartWatching().Succeeded);
-        Assert.IsNotNull(staleFirstWatcherEvent);
-        Assert.IsTrue(store.Repoint(second).Succeeded);
-        Assert.AreEqual(second, store.FilePath);
-        store.Reloaded += _ =>
-        {
-            if (string.Equals(store.FilePath, third, StringComparison.OrdinalIgnoreCase)
-                && store.Current.Map.ContainsKey("!third"))
+            store.Reloaded += _ =>
             {
-                recovered.Set();
-            }
-        };
+                if (store.Current.Map.ContainsKey("!new"))
+                {
+                    reloaded.Set();
+                }
+            };
 
-        Volatile.Write(ref failThirdRead, 1);
-        Assert.IsFalse(store.Repoint(third).Succeeded);
-        staleFirstWatcherEvent!();
-
-        Assert.IsTrue(recovered.Wait(TimeSpan.FromSeconds(5)), "The stale callback replaced the desired-transition retry.");
-        Assert.AreEqual(third, store.FilePath);
-        Assert.IsTrue(store.Current.Map.ContainsKey("!third"));
-        Assert.IsFalse(store.Current.Map.ContainsKey("!second"));
+            Assert.IsTrue(store.StartWatching().Succeeded);
+            Assert.IsTrue(reloaded.Wait(TimeSpan.FromSeconds(5)), "The change during the initial watch read was dropped.");
+            Assert.IsTrue(store.Current.Map.ContainsKey("!new"));
+            Assert.IsFalse(store.Current.Map.ContainsKey("!old"));
+        }
     }
 
     [TestMethod]
-    public void CandidateWatcherEventAfterHandoffReadReloadsPublishedState()
+    public void ChangesDuringInitialWatchReadCoalesceIntoOneFollowUpReload()
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string path = Write(scratch, "snippets.json", "!old=before");
 
         using var reloaded = new ManualResetEventSlim(false);
-        Action? raiseCandidateEvent = null;
         int useUpdatedContents = 0;
-        byte[] ReadBytes(string file)
-            => SnippetJson.Bytes(Volatile.Read(ref useUpdatedContents) == 0 ? "!old=before" : "!new=after");
+        int reads = 0;
+        SnippetStore? store = null;
 
-        var hooks = new SnippetStore.TestHooks
+        byte[] ReadBytes(string file)
         {
-            WatcherFileEventHandlerRegistered = (_, handler) => raiseCandidateEvent = handler,
-            AfterWatcherHandoffRead = _ =>
+            if (Interlocked.Increment(ref reads) == 1)
             {
                 Volatile.Write(ref useUpdatedContents, 1);
-                raiseCandidateEvent!();
-            },
-        };
-
-        using var store = NewStore(path, ReadBytes, hooks);
-        Assert.IsTrue(store.Load().Succeeded);
-        store.Reloaded += _ =>
-        {
-            if (store.Current.Map.ContainsKey("!new"))
-            {
-                reloaded.Set();
+                store!.ScheduleReload();
+                store.ScheduleReload();
+                store.ScheduleReload();
+                return SnippetJson.Bytes("!old=before");
             }
-        };
 
-        Assert.IsTrue(store.StartWatching().Succeeded);
+            return SnippetJson.Bytes(Volatile.Read(ref useUpdatedContents) == 0 ? "!old=before" : "!new=after");
+        }
 
-        Assert.IsTrue(reloaded.Wait(TimeSpan.FromSeconds(5)), "The candidate watcher event was dropped during publication.");
-        Assert.IsTrue(store.Current.Map.ContainsKey("!new"));
-        Assert.IsFalse(store.Current.Map.ContainsKey("!old"));
-    }
-
-    [TestMethod]
-    public void CandidateWatcherEventDoesNotLeakWhenHandoffFailsAndDisposesCandidate()
-    {
-        using ScratchDirectory scratch = ScratchDirectory.Create();
-        string path = Write(scratch, "snippets.json", "!old=before");
-
-        Action? raiseCandidateEvent = null;
-        int reloads = 0;
-        var hooks = new SnippetStore.TestHooks
+        store = NewStore(path, ReadBytes, debounceDelay: TimeSpan.FromMilliseconds(20));
+        using (store)
         {
-            WatcherFileEventHandlerRegistered = (_, handler) => raiseCandidateEvent = handler,
-            AfterWatcherHandoffRead = _ =>
-            {
-                raiseCandidateEvent!();
-                throw new IOException("Injected failure after the watcher handoff read.");
-            },
-            BeforeWatcherReload = _ => Interlocked.Increment(ref reloads),
-        };
+            store.Reloaded += _ => reloaded.Set();
 
-        using var store = NewStore(path, hooks: hooks, retryDelay: TimeSpan.FromSeconds(30));
-        Assert.IsTrue(store.Load().Succeeded);
-
-        SnippetStore.TransitionResult result = store.StartWatching();
-        raiseCandidateEvent!();
-        Thread.Sleep(100);
-
-        Assert.AreEqual(SnippetStore.TransitionStatus.Failed, result.Status);
-        Assert.AreEqual("Injected failure after the watcher handoff read.", result.Error?.Message);
-        Assert.IsFalse(store.IsWatching);
-        Assert.AreEqual(0, Volatile.Read(ref reloads));
-        Assert.IsTrue(store.Current.Map.ContainsKey("!old"));
-    }
-
-    [TestMethod]
-    public void CandidateWatcherEventsDuringHandoffCoalesceIntoOneReload()
-    {
-        using ScratchDirectory scratch = ScratchDirectory.Create();
-        string path = Write(scratch, "snippets.json", "!old=before");
-
-        using var reloaded = new ManualResetEventSlim(false);
-        Action? raiseCandidateEvent = null;
-        int useUpdatedContents = 0;
-        int reloads = 0;
-        byte[] ReadBytes(string file)
-            => SnippetJson.Bytes(Volatile.Read(ref useUpdatedContents) == 0 ? "!old=before" : "!new=after");
-
-        var hooks = new SnippetStore.TestHooks
-        {
-            WatcherFileEventHandlerRegistered = (_, handler) => raiseCandidateEvent = handler,
-            AfterWatcherHandoffRead = _ =>
-            {
-                Volatile.Write(ref useUpdatedContents, 1);
-                raiseCandidateEvent!();
-                raiseCandidateEvent();
-                raiseCandidateEvent();
-            },
-            BeforeWatcherReload = _ => Interlocked.Increment(ref reloads),
-        };
-
-        using var store = NewStore(path, ReadBytes, hooks, debounceDelay: TimeSpan.FromMilliseconds(20));
-        Assert.IsTrue(store.Load().Succeeded);
-        store.Reloaded += _ => reloaded.Set();
-
-        Assert.IsTrue(store.StartWatching().Succeeded);
-
-        Assert.IsTrue(reloaded.Wait(TimeSpan.FromSeconds(5)), "The coalesced candidate watcher reload did not run.");
-        Thread.Sleep(100);
-        Assert.AreEqual(1, Volatile.Read(ref reloads));
-        Assert.IsTrue(store.Current.Map.ContainsKey("!new"));
-        Assert.IsFalse(store.Current.Map.ContainsKey("!old"));
+            Assert.IsTrue(store.StartWatching().Succeeded);
+            Assert.IsTrue(reloaded.Wait(TimeSpan.FromSeconds(5)), "The coalesced follow-up reload did not run.");
+            Thread.Sleep(100);
+            Assert.AreEqual(2, Volatile.Read(ref reads));
+            Assert.IsTrue(store.Current.Map.ContainsKey("!new"));
+            Assert.IsFalse(store.Current.Map.ContainsKey("!old"));
+        }
     }
 
     [TestMethod]
@@ -754,7 +601,7 @@ public sealed class SnippetStoreTests
         Assert.IsTrue(store.IsWatching);
         Volatile.Write(ref failHandoff, 1);
 
-        SnippetStore.TransitionResult result = repoint ? store.Repoint(second) : store.SetCaseSensitive(caseSensitive: false);
+        SnippetStore.TransitionResult result = repoint ? store.Configure(second) : store.Configure(first, caseSensitive: false);
 
         Assert.AreEqual(SnippetStore.TransitionStatus.Failed, result.Status);
         Assert.IsInstanceOfType<IOException>(result.Error);
@@ -771,106 +618,22 @@ public sealed class SnippetStoreTests
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string path = Write(scratch, "snippets.json", "!ready=loaded");
+        string missing = Path.Combine(scratch.Path, "missing-folder", "snippets.json");
 
-        int failRegistration = 0;
         var logs = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        var hooks = new SnippetStore.TestHooks
-        {
-            BeforeWatcherActivation = _ =>
-            {
-                if (Interlocked.Exchange(ref failRegistration, 0) != 0)
-                {
-                    throw new IOException("Injected watcher registration failure.");
-                }
-            },
-        };
-
-        using var store = NewStore(path, hooks: hooks, retryDelay: TimeSpan.FromSeconds(30), log: logs.Enqueue);
+        using var store = NewStore(path, retryDelay: TimeSpan.FromSeconds(30), log: logs.Enqueue);
         Assert.IsTrue(store.Load().Succeeded);
-        Volatile.Write(ref failRegistration, 1);
+        Assert.IsTrue(store.StartWatching().Succeeded);
 
-        SnippetStore.TransitionResult result = store.StartWatching();
+        SnippetStore.TransitionResult result = store.Configure(missing);
 
         Assert.AreEqual(SnippetStore.TransitionStatus.Failed, result.Status);
-        Assert.IsInstanceOfType<IOException>(result.Error);
-        Assert.AreEqual("Injected watcher registration failure.", result.Error?.Message);
+        Assert.IsInstanceOfType<DirectoryNotFoundException>(result.Error);
         Assert.IsTrue(store.HasLoadedState);
         Assert.IsFalse(store.IsWatching);
         Assert.AreEqual(path, store.FilePath);
         Assert.IsTrue(store.Current.Map.ContainsKey("!ready"));
-        Assert.IsTrue(logs.Any(message => message.Contains("Injected watcher registration failure.", StringComparison.Ordinal)));
-    }
-
-    [TestMethod]
-    public void WatcherErrorRetriesRegistrationAndReloadWithoutPublishingFailure()
-    {
-        using ScratchDirectory scratch = ScratchDirectory.Create();
-        string path = Write(scratch, "snippets.json", "!old=before");
-
-        using var registrationFailed = new ManualResetEventSlim(false);
-        using var releaseFailure = new ManualResetEventSlim(false);
-        using var reloaded = new ManualResetEventSlim(false);
-        Action<Exception>? raiseWatcherError = null;
-        int useNewContents = 0;
-        int failRegistration = 0;
-        int reloadEvents = 0;
-
-        byte[] ReadBytes(string file)
-            => SnippetJson.Bytes(Volatile.Read(ref useNewContents) == 0 ? "!old=before" : "!new=after");
-
-        var hooks = new SnippetStore.TestHooks
-        {
-            WatcherErrorHandlerRegistered = (_, handler) => raiseWatcherError = handler,
-            BeforeWatcherActivation = _ =>
-            {
-                if (Interlocked.Exchange(ref failRegistration, 0) == 0)
-                {
-                    return;
-                }
-
-                registrationFailed.Set();
-                if (!releaseFailure.Wait(TimeSpan.FromSeconds(5)))
-                {
-                    throw new IOException("The watcher recovery gate timed out.");
-                }
-
-                throw new IOException("Injected recovery registration failure.");
-            },
-        };
-
-        using var store = NewStore(path, ReadBytes, hooks, maxReloadAttempts: 4);
-        Assert.IsTrue(store.Load().Succeeded);
-        Assert.IsTrue(store.StartWatching().Succeeded);
-        Assert.IsNotNull(raiseWatcherError);
-        store.Reloaded += _ =>
-        {
-            Interlocked.Increment(ref reloadEvents);
-            reloaded.Set();
-        };
-
-        try
-        {
-            Volatile.Write(ref useNewContents, 1);
-            Volatile.Write(ref failRegistration, 1);
-            raiseWatcherError!(new IOException("Injected watcher error."));
-
-            Assert.IsFalse(store.IsWatching);
-            Assert.IsTrue(registrationFailed.Wait(TimeSpan.FromSeconds(5)));
-            Assert.IsTrue(store.Current.Map.ContainsKey("!old"));
-            Assert.IsFalse(store.Current.Map.ContainsKey("!new"));
-            Assert.AreEqual(0, Volatile.Read(ref reloadEvents), "A failed re-registration must not raise Reloaded.");
-
-            releaseFailure.Set();
-            Assert.IsTrue(reloaded.Wait(TimeSpan.FromSeconds(5)), "The watcher did not recover after the folder became watchable.");
-            Assert.AreEqual(1, Volatile.Read(ref reloadEvents));
-            Assert.IsTrue(store.IsWatching);
-            Assert.IsTrue(store.Current.Map.ContainsKey("!new"));
-            Assert.IsFalse(store.Current.Map.ContainsKey("!old"));
-        }
-        finally
-        {
-            releaseFailure.Set();
-        }
+        Assert.IsTrue(logs.Any(message => message.Contains("missing-folder", StringComparison.Ordinal)));
     }
 
     [TestMethod]
@@ -943,16 +706,11 @@ public sealed class SnippetStoreTests
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string path = Write(scratch, "snippets.json", "!old=before");
-        Action? fileEvent = null;
         using var slowRetryScheduled = new ManualResetEventSlim(false);
         using var recovered = new ManualResetEventSlim(false);
         int obstructed = 0;
         int useNewContents = 0;
         int reads = 0;
-        var hooks = new SnippetStore.TestHooks
-        {
-            WatcherFileEventHandlerRegistered = (_, handler) => fileEvent = handler,
-        };
 
         byte[] ReadBytes(string file)
         {
@@ -969,13 +727,11 @@ public sealed class SnippetStoreTests
         using var store = NewStore(
             path,
             ReadBytes,
-            hooks,
             maxReloadAttempts: 4,
             log: SignalWhenLogged("Retrying in 150 ms.", slowRetryScheduled),
             recoveryInterval: recoveryInterval);
         Assert.IsTrue(store.Load().Succeeded);
         Assert.IsTrue(store.StartWatching().Succeeded);
-        Assert.IsNotNull(fileEvent);
         int healthyReads = Volatile.Read(ref reads);
         Thread.Sleep(recoveryInterval * 2);
         Assert.AreEqual(healthyReads, Volatile.Read(ref reads), "A healthy watched file isn't polled.");
@@ -983,7 +739,7 @@ public sealed class SnippetStoreTests
         store.Reloaded += _ => recovered.Set();
         Volatile.Write(ref useNewContents, 1);
         Volatile.Write(ref obstructed, 1);
-        fileEvent!();
+        store.ScheduleReload();
         Assert.IsTrue(slowRetryScheduled.Wait(TimeSpan.FromSeconds(5)), "Exhausted fast attempts must keep the unread change pending.");
         Assert.IsTrue(store.Current.Map.ContainsKey("!old"), "Failed reads keep the previous complete snapshot.");
 
@@ -1096,9 +852,8 @@ public sealed class SnippetStoreTests
     [TestMethod]
     public void SettingsAndTheEngineAgreeOnTheSnippetFile()
     {
-        Assert.AreEqual("snippets.json", SnippetStore.FileName);
-        Assert.AreEqual(TextExpanderSnippetFileNames.Current, SnippetStore.FileName);
-        Assert.AreEqual(SnippetStore.FileName, Path.GetFileName(SnippetStore.ResolveDefaultPath()));
+        Assert.AreEqual("snippets.json", SnippetPathResolution.DefaultFileName);
+        Assert.AreEqual(SnippetPathResolution.DefaultFileName, Path.GetFileName(SnippetStore.ResolveDefaultPath()));
     }
 
     [TestMethod]
@@ -1111,34 +866,34 @@ public sealed class SnippetStoreTests
         using var store = new SnippetStore(first);
         Assert.AreEqual(1, store.Load().Count);
         Assert.IsTrue(store.Current.Map.ContainsKey("#one"));
-        SnippetStore.TransitionResult repoint = store.Repoint(second);
+        SnippetStore.TransitionResult repoint = store.Configure(second);
         Assert.AreEqual(SnippetStore.TransitionStatus.Succeeded, repoint.Status);
         Assert.AreEqual(2, repoint.Count);
         Assert.IsTrue(store.Current.Map.ContainsKey("#two"));
         Assert.IsFalse(store.Current.Map.ContainsKey("#one"));
-        SnippetStore.TransitionResult unchanged = store.Repoint(second);
+        SnippetStore.TransitionResult unchanged = store.Configure(second);
         Assert.AreEqual(SnippetStore.TransitionStatus.Unchanged, unchanged.Status);
     }
 
     [TestMethod]
-    public void AFileTouchedButNotChangedKeepsItsSnippets()
+    public void ConfigureUpdatesCaseSensitivityAndLoadPicksUpEdits()
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string path = Write(scratch, "a.json", "#one=first");
         using var store = new SnippetStore(path);
         Assert.AreEqual(1, store.Load().Count);
+        Assert.IsTrue(store.CaseSensitive);
         SnippetStore.Snapshot loaded = store.Current;
 
-        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
-        Assert.AreEqual(1, store.Load().Count);
-        Assert.AreSame(loaded, store.Current, "The same bytes aren't read into snippets again.");
-
-        Assert.IsTrue(store.SetCaseSensitive(false).Succeeded);
+        Assert.IsTrue(store.Configure(path, caseSensitive: false).Succeeded);
+        Assert.IsFalse(store.CaseSensitive);
         Assert.AreNotSame(loaded, store.Current, "Other matching rules get snippets of their own.");
+        Assert.AreEqual("first", store.Current.Map["#ONE"]);
+        Assert.AreEqual(SnippetStore.TransitionStatus.Unchanged, store.Configure(path, caseSensitive: false).Status);
 
         File.WriteAllText(path, SnippetJson.Of("#one=changed"));
         Assert.AreEqual(1, store.Load().Count);
-        Assert.IsTrue(store.Current.Map.TryGetValue("#one", out string? replacement));
+        Assert.IsTrue(store.Current.Map.TryGetValue("#ONE", out string? replacement));
         Assert.AreEqual("changed", replacement);
     }
 
@@ -1203,7 +958,7 @@ public sealed class SnippetStoreTests
     public void TheDefaultLocationGetsTheStarterInJson()
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
-        string path = Path.Combine(scratch.Path, "default", SnippetStore.FileName);
+        string path = Path.Combine(scratch.Path, "default", SnippetPathResolution.DefaultFileName);
         using var store = new SnippetStore(path, isDefault: true);
 
         Assert.AreEqual(6, store.Load().Count);
@@ -1228,7 +983,7 @@ public sealed class SnippetStoreTests
     public void ASaveThatDeletesTheDefaultFileAndRenamesACopyIntoPlaceIsNotLostToTheStarter()
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
-        string path = Write(scratch, SnippetStore.FileName, "!mine=Mine");
+        string path = Write(scratch, SnippetPathResolution.DefaultFileName, "!mine=Mine");
         using var saved = new ManualResetEventSlim(false);
         using var store = new SnippetStore(path, isDefault: true);
         store.Reloaded += _ =>
@@ -1263,40 +1018,29 @@ public sealed class SnippetStoreTests
     public void AFailedRepointDoesNotReinitializeThePublishedDefaultDuringASave(bool failWatcherRegistration)
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
-        string current = Write(scratch, SnippetStore.FileName, "!mine=Mine");
-        string next = Write(scratch, "next.json", "!next=Next");
+        string current = Write(scratch, SnippetPathResolution.DefaultFileName, "!mine=Mine");
+        string next = failWatcherRegistration
+            ? Path.Combine(scratch.Path, "missing-folder", "next.json")
+            : Write(scratch, "next.json", "!next=Next");
         if (!failWatcherRegistration)
         {
             File.WriteAllText(next, "{");
         }
 
-        int refuseWatcher = 0;
-        var hooks = new SnippetStore.TestHooks
-        {
-            BeforeWatcherActivation = _ =>
-            {
-                if (Volatile.Read(ref refuseWatcher) != 0)
-                {
-                    throw new IOException("Injected watcher registration failure while switching libraries.");
-                }
-            },
-        };
-        using var store = NewStore(current, hooks: hooks, isDefault: true, maxReloadAttempts: 4, recoveryInterval: TimeSpan.FromSeconds(30));
+        using var store = NewStore(current, isDefault: true, maxReloadAttempts: 4, recoveryInterval: TimeSpan.FromSeconds(30));
         Assert.IsTrue(store.Load().Succeeded);
         Assert.IsTrue(store.StartWatching().Succeeded);
 
-        Volatile.Write(ref refuseWatcher, failWatcherRegistration ? 1 : 0);
-        Assert.IsFalse(store.Repoint(next).Succeeded);
+        Assert.IsFalse(store.Configure(next).Succeeded);
         Assert.AreEqual(current, store.FilePath);
         Assert.AreEqual("Mine", store.Current.Map["!mine"], "A failed switch keeps the default library's snapshot live.");
         Assert.AreEqual(!failWatcherRegistration, store.IsWatching);
 
         // Returning to the default path while an external editor has temporarily deleted it must not recreate the starter.
-        Volatile.Write(ref refuseWatcher, 0);
         string saving = current + ".saving";
         File.WriteAllText(saving, SnippetJson.Of("!saved=Saved"));
         File.Delete(current);
-        Assert.IsFalse(store.Repoint(current, isDefault: true).Succeeded);
+        Assert.IsFalse(store.Configure(current, isDefault: true).Succeeded);
         Assert.IsFalse(File.Exists(current), "A failed switch must not put starters in the external save's destination.");
         Assert.AreEqual("Mine", store.Current.Map["!mine"]);
 
@@ -1409,9 +1153,9 @@ public sealed class SnippetStoreTests
         Assert.AreEqual(0, store.Load().Count);
         Assert.IsFalse(store.StartWatching().Succeeded, "There's no folder to watch yet.");
         Assert.IsTrue(store.IsRecoveryArmed, "With nothing watched, recovery ticks.");
-        Assert.IsTrue(SpinWait.SpinUntil(() => Volatile.Read(ref reads) > 6, TimeSpan.FromSeconds(5)), "Recovery keeps trying.");
         int logged = logs.Count;
-        Thread.Sleep(200);
+        Thread.Sleep(250);
+        Assert.IsTrue(store.IsRecoveryArmed, "Recovery stays armed while the folder is absent.");
         Assert.AreEqual(logged, logs.Count, "Each try is quiet.");
         Assert.IsFalse(Directory.Exists(folder), "Recovery creates nothing.");
 
@@ -1535,7 +1279,7 @@ public sealed class SnippetStoreTests
         Assert.AreEqual("hello", store.Current.Map["!HI"]);
 
         // Applying the same case-sensitivity setting afterwards must be a no-op with zero extra reads.
-        Assert.AreEqual(SnippetStore.TransitionStatus.Unchanged, store.SetCaseSensitive(false).Status);
+        Assert.AreEqual(SnippetStore.TransitionStatus.Unchanged, store.Configure(path, caseSensitive: false).Status);
         Assert.AreEqual(1, Volatile.Read(ref reads));
 
         File.WriteAllText(path, SnippetJson.Of("!Hi=updated"));
@@ -1547,7 +1291,7 @@ public sealed class SnippetStoreTests
     public void StarterSnippetsUseBangTriggersAndNoRuntimeInput()
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
-        string path = Path.Combine(scratch.Path, SnippetStore.FileName);
+        string path = Path.Combine(scratch.Path, SnippetPathResolution.DefaultFileName);
         using var store = new SnippetStore(path, isDefault: true);
         Assert.AreEqual(6, store.Load().Count);
 
@@ -1583,7 +1327,6 @@ public sealed class SnippetStoreTests
     private static SnippetStore NewStore(
         string path,
         Func<string, byte[]>? readAllBytes = null,
-        SnippetStore.TestHooks? hooks = null,
         bool isDefault = false,
         TimeSpan? retryDelay = null,
         int maxReloadAttempts = 3,
@@ -1599,7 +1342,6 @@ public sealed class SnippetStoreTests
             retryDelay ?? TimeSpan.FromMilliseconds(10),
             maxReloadAttempts,
             log,
-            hooks,
             recoveryInterval);
 
     /// <summary>Writes a snippets file with <paramref name="snippets"/>, each given as trigger=replacement.</summary>

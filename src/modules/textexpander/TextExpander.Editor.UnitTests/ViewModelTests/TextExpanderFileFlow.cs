@@ -28,10 +28,8 @@ namespace ViewModelTests
     [TestClass]
     public class TextExpanderFileFlow
     {
-        private const string Current = TextExpanderSnippetFileNames.Current;
+        private const string Current = SnippetPathResolution.DefaultFileName;
         private static readonly string TwoSnippets = SnippetJson.Of("!sig=Regards", "!email=alex@contoso.com");
-
-        private static readonly string[] WorkFile = { "work.json" };
 
         private static readonly Lazy<Dictionary<string, string>> English = new(() => RepositoryFiles.Xml(RepositoryFiles.EditorResources)
             .Descendants("data")
@@ -407,16 +405,17 @@ namespace ViewModelTests
         public void PickingAFilenameWithPercentTokensKeepsItsLiteralPath(bool move)
         {
             _environment.Variables["SNIPPET_NAME"] = "other";
+            _environment.Variables["SNIPPET_ROOT"] = Synced;
             string other = Write(Path.Combine(Synced, "other.json"), SnippetJson.Of("!other=Other file"));
             string picked = Path.Combine(Synced, "%SNIPPET_NAME%.json");
             Write(move ? Path.Combine(Local, Current) : picked, TwoSnippets);
             var store = new MockSettingsStore();
-            using var model = new TextExpanderViewModel(store, isElevated: false, Resource, _environment);
+            using var model = CreateViewModelWithStore(store);
 
             Assert.IsNull(move ? model.MoveSnippetsTo(picked, Choice.ReplaceFile, out _) : model.UseSnippetsFile(picked, out _));
 
-            string configured = store.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName).Properties.SnippetsPath;
-            Assert.AreEqual($"literal:\"{picked}\"", configured);
+            string configured = store.GetSettingsOrDefaultReadOnly().Properties.SnippetsPath;
+            Assert.AreEqual(picked, configured);
             Assert.AreEqual(picked, model.SnippetsFilePath);
             Assert.AreEqual(2, model.Snippets.Count);
 
@@ -425,21 +424,22 @@ namespace ViewModelTests
             Assert.AreEqual(picked, model.SnippetsFilePath);
             Assert.IsTrue(model.IsSnippetsFileMissing);
 
-            using TextExpanderViewModel manual = CreateViewModel($"  \"{picked}\"  ");
-            Assert.AreEqual(other, manual.SnippetsFilePath, "A manually configured template still expands.");
+            using TextExpanderViewModel manual = CreateViewModel("  %SNIPPET_ROOT%\\other.json  ");
+            Assert.AreEqual(other, manual.SnippetsFilePath, "A manually configured relative template still expands.");
             Assert.AreEqual("!other", manual.Snippets.Single().Trigger);
         }
 
         [TestMethod]
         public void PickingTheCurrentFilePinsItEvenWhenItWasConfiguredAsATemplate()
         {
-            string picked = Write(Path.Combine(Synced, "%SNIPPET_NAME%.json"), TwoSnippets);
-            using TextExpanderViewModel model = CreateViewModel(picked);
+            _environment.Variables["SNIPPET_ROOT"] = Synced;
+            string picked = Write(Path.Combine(Synced, "work.json"), TwoSnippets);
+            using TextExpanderViewModel model = CreateViewModel("%SNIPPET_ROOT%\\work.json");
             Assert.AreEqual(picked, model.SnippetsFilePath);
 
             Assert.IsNull(model.UseSnippetsFile(picked, out _));
-            Assert.AreEqual($"literal:\"{picked}\"", model.SnippetsPath);
-            _environment.Variables["SNIPPET_NAME"] = "other";
+            Assert.AreEqual(picked, model.SnippetsPath);
+            _environment.Variables["SNIPPET_ROOT"] = Path.Combine(_root, "other");
             model.LoadSnippets();
             Assert.AreEqual(picked, model.SnippetsFilePath);
         }
@@ -499,7 +499,7 @@ namespace ViewModelTests
             Mock<TextExpanderSettingsUtils> store = EditorSettings.Store(EditorSettings.For(string.Empty));
             store.Setup(s => s.UpdateSnippetsPath(It.IsAny<string>()))
                 .Throws(new IOException("settings write failed"));
-            TextExpanderViewModel model = new(store.Object, isElevated: false, Resource, _environment);
+            TextExpanderViewModel model = CreateViewModelWithStore(store.Object);
 
             Assert.AreEqual(Resource("TextExpander_SnippetFolder_SettingsSaveFailed"), model.UseSnippetsFile(work, out string status));
 
@@ -516,7 +516,7 @@ namespace ViewModelTests
             model.Dispatch = action => action();
 
             Assert.AreEqual(Synced, _environment.WatchedFolder);
-            CollectionAssert.AreEqual(WorkFile, _environment.WatchedNames.ToArray());
+            Assert.AreEqual("work.json", _environment.WatchedName);
 
             File.WriteAllText(file, SnippetJson.Of("!a=A", "!b=B"));
             _environment.NotifyFilesChanged();
@@ -565,15 +565,22 @@ namespace ViewModelTests
         private static string Resource(string key) => English.Value.TryGetValue(key.Replace('/', '.'), out string value) ? value : key;
 
         private TextExpanderViewModel CreateViewModel(string snippetsPath)
-            => new(EditorSettings.Store(EditorSettings.For(snippetsPath ?? string.Empty)).Object, isElevated: false, Resource, _environment);
+            => CreateViewModelWithStore(EditorSettings.Store(EditorSettings.For(snippetsPath ?? string.Empty)).Object);
+
+        private TextExpanderViewModel CreateViewModelWithStore(TextExpanderSettingsUtils store)
+            => new(
+                store,
+                isElevated: false,
+                getResourceString: Resource,
+                defaultSnippetsFolder: _environment.DefaultSnippetsFolder,
+                expandEnvironmentVariables: _environment.ExpandEnvironmentVariables,
+                watchFile: _environment.WatchFile);
 
         /// <summary>
-        /// This PC's file operations, with a scratch default folder, only the environment variables a test sets, and a
-        /// watcher the test triggers.
+        /// A scratch default folder, only the environment variables a test sets, and a watcher the test triggers.
         /// </summary>
-        private sealed class FlowEnvironment : ITextExpanderStorageEnvironment
+        private sealed class FlowEnvironment
         {
-            private readonly TextExpanderStorageEnvironment _files = new();
             private Action _changed;
 
             public FlowEnvironment(string defaultSnippetsFolder)
@@ -587,7 +594,7 @@ namespace ViewModelTests
 
             public string WatchedFolder { get; private set; }
 
-            public IReadOnlyList<string> WatchedNames { get; private set; }
+            public string WatchedName { get; private set; }
 
             public string ExpandEnvironmentVariables(string value)
             {
@@ -599,22 +606,10 @@ namespace ViewModelTests
                 return value;
             }
 
-            public bool FileExists(string path) => _files.FileExists(path);
-
-            public void CreateDirectory(string path) => _files.CreateDirectory(path);
-
-            public void WriteNewFile(string path, byte[] bytes) => _files.WriteNewFile(path, bytes);
-
-            public void MoveFile(string source, string destination) => _files.MoveFile(source, destination);
-
-            public void ReplaceFile(string source, string destination, string backup) => _files.ReplaceFile(source, destination, backup);
-
-            public void DeleteFile(string path) => _files.DeleteFile(path);
-
-            public IDisposable WatchForFiles(string folder, IReadOnlyList<string> fileNames, Action changed, Func<bool> needsRetry = null)
+            public IDisposable WatchFile(string folder, string fileName, Action changed, Func<bool> needsRetry)
             {
                 WatchedFolder = folder;
-                WatchedNames = fileNames;
+                WatchedName = fileName;
                 _changed = changed;
                 return new CallbackDisposable(() => _changed = ReferenceEquals(_changed, changed) ? null : _changed);
             }

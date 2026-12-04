@@ -212,7 +212,7 @@ internal sealed class HostSettings : IDisposable
             _watcher = null;
         }
 
-        if (readAgain)
+        if (readAgain && File.Exists(_path))
         {
             _ = ScheduleReload(retry: false);
         }
@@ -260,7 +260,7 @@ internal sealed class HostSettings : IDisposable
                 return;
             }
 
-            if (!read)
+            if (!read && File.Exists(_path))
             {
                 // The engine keeps no log file; a debugger or DebugView shows this.
                 Trace.TraceWarning($"Text Expander couldn't read its settings file '{_path}', so it kept the settings it had. "

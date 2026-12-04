@@ -42,21 +42,20 @@ public sealed class TriggerCasingTests
         Assert.AreEqual(Lower, file.FindDuplicate(Upper, second, caseSensitive: false)?.Trigger);
         Assert.IsNull(file.FindDuplicate(Upper, second, caseSensitive: true));
 
-        var triggers = new TextExpanderTriggerSet(file.Snippets.Select(entry => entry.Trigger), caseSensitive: false);
-        string kept = triggers.Triggers.Single();
-        Assert.AreEqual(kept, triggers.Index.MatchLongestSuffix(Lower));
-        Assert.AreEqual(kept, triggers.Index.MatchLongestSuffix(Upper));
+        TriggerIndex triggers = TriggerIndex.Build(file.Snippets.Select(entry => entry.Trigger), caseSensitive: false);
+        Assert.AreEqual(Upper, triggers.MatchLongestSuffix(Lower));
+        Assert.AreEqual(Upper, triggers.MatchLongestSuffix(Upper));
     }
 
     [TestMethod]
     public void ReachabilityReportsTheOtherFormFiringFirst()
     {
         string longer = Upper + ".x";
-        var triggers = new TextExpanderTriggerSet([Lower, longer], caseSensitive: false);
+        TriggerIndex triggers = TriggerIndex.Build([Lower, longer], caseSensitive: false);
         (string Trigger, char Next)? expected = (Upper, '.');
         Assert.AreEqual(expected, TextExpanderTriggerReach.FindBlocker(longer, triggers, wordMode: true));
         Assert.AreEqual(expected, TextExpanderTriggerReach.FindBlocker(longer, triggers, wordMode: false));
 
-        Assert.IsNull(TextExpanderTriggerReach.FindBlocker(longer, new TextExpanderTriggerSet([Lower, longer]), wordMode: false));
+        Assert.IsNull(TextExpanderTriggerReach.FindBlocker(longer, TriggerIndex.Build([Lower, longer]), wordMode: false));
     }
 }

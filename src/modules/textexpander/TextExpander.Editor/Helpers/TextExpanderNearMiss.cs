@@ -4,7 +4,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 
 namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 {
@@ -35,9 +34,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         ];
 
         private static readonly string[] ClipboardWords = ["pick", "email", "link", "phone", "number"];
-
-        // Words, besides numbers, that once chose among a part's matches. Two or more matches now ask which, so they're dropped.
-        private static readonly string[] MatchWords = ["first", "last", "all"];
+        private static readonly string[] ClipboardPartWords = ["email", "link", "phone", "number"];
 
         /// <summary>Finds the near misses in <paramref name="replacement"/>, in order, outside its real variables.</summary>
         public static IReadOnlyList<TextExpanderNearMiss> Find(string replacement)
@@ -130,14 +127,17 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 end++;
             }
 
+            (string name, string after) = SplitName(inner);
+            bool singleBrace = braces == 1 || end - close == 1;
+
             // One brace each side is a near miss only for a variable's name itself, such as {date}, not for any word in braces.
-            string suggestion = Suggest(inner, strictName: braces == 1 || end - close == 1);
+            string suggestion = Suggest(name, after, strictName: singleBrace);
             if (cursorTaken && suggestion == Variables.CursorMarker)
             {
                 suggestion = null;
             }
 
-            if (suggestion == null && (braces == 1 || end - close == 1 || !NamesAVariable(inner)))
+            if (suggestion == null && (singleBrace || Array.IndexOf(Names, name) < 0))
             {
                 return null;
             }
@@ -145,21 +145,13 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             return new TextExpanderNearMiss(open, end, text[open..end], suggestion);
         }
 
-        /// <summary>Gets whether <paramref name="inner"/> starts with a variable's name, as {{clipboard:xyz}} does.</summary>
-        private static bool NamesAVariable(string inner)
-        {
-            (string name, _) = SplitName(inner);
-            return Array.IndexOf(Names, name) >= 0;
-        }
-
         /// <summary>
-        /// Gets the variable <paramref name="inner"/>, the text between the braces, most likely means: its name in lowercase,
-        /// without spaces, or with one letter wrong, missing, extra or swapped, then what follows the name as the variable
-        /// needs it. With <paramref name="strictName"/>, as for {date}, only an exact name in any case counts.
+        /// Gets the variable <paramref name="name"/> and <paramref name="after"/> most likely mean: the name in
+        /// lowercase, without spaces, or with one letter wrong, missing, extra or swapped, then what follows the name as
+        /// the variable needs it. With <paramref name="strictName"/>, as for {date}, only an exact name in any case counts.
         /// </summary>
-        private static string Suggest(string inner, bool strictName)
+        private static string Suggest(string name, string after, bool strictName)
         {
-            (string name, string after) = SplitName(inner);
             if (after == null && !strictName)
             {
                 // Only in double braces, as one brace around a word is common in code.
@@ -178,7 +170,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 return null;
             }
 
-            string suggestion = known switch
+            return known switch
             {
                 // Without a label, there's no telling what to ask.
                 "prompt" or "prompt?" => string.IsNullOrWhiteSpace(after) ? null : "{{" + known + ":" + after.Trim() + "}}",
@@ -188,13 +180,10 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 "clipboard" => ClipboardSuggestion(after),
                 _ => "{{" + known + "}}",
             };
-
-            return suggestion != null && IsOneVariable(suggestion) ? suggestion : null;
         }
 
         /// <summary>
-        /// Gets a clipboard variable for what follows its name, each word in lowercase or one letter off, or null. A choice
-        /// among a part's matches, such as :2, :last or :pick after the part, is dropped: two or more matches ask which.
+        /// Gets a clipboard variable for what follows its name, each word in lowercase or one letter off, or null.
         /// </summary>
         private static string ClipboardSuggestion(string after)
         {
@@ -203,42 +192,56 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 return "{{clipboard}}";
             }
 
-            bool pickCopy = false;
-            ClipboardPart part = ClipboardPart.All;
             string[] words = after.Replace(" ", string.Empty, StringComparison.Ordinal).ToLowerInvariant().Split(':');
-            for (int index = 0; index < words.Length; index++)
+            if (words.Length > 2)
             {
-                string word = words[index];
-                if (word.Length == 0 || int.TryParse(word, NumberStyles.None, CultureInfo.InvariantCulture, out _) || Array.IndexOf(MatchWords, word) >= 0)
+                return null;
+            }
+
+            string first = MatchWord(words[0], ClipboardWords);
+            if (first == null)
+            {
+                return null;
+            }
+
+            bool pickCopy = false;
+            string partWord;
+            if (first == "pick")
+            {
+                pickCopy = true;
+                if (words.Length == 1)
                 {
-                    continue;
+                    return new ClipboardVariable(PickCopy: true).ToToken();
                 }
 
-                string known = Array.IndexOf(ClipboardWords, word) >= 0 ? word : Closest(word, ClipboardWords);
-                if (known == null)
+                partWord = MatchWord(words[1], ClipboardPartWords);
+                if (partWord == null)
                 {
                     return null;
                 }
-
-                if (known == "pick")
-                {
-                    // Only before the part does it pick from clipboard history.
-                    pickCopy |= index == 0;
-                }
-                else if (part == ClipboardPart.All)
-                {
-                    part = known switch
-                    {
-                        "email" => ClipboardPart.Email,
-                        "link" => ClipboardPart.Link,
-                        "phone" => ClipboardPart.Phone,
-                        _ => ClipboardPart.Number,
-                    };
-                }
             }
+            else if (words.Length > 1)
+            {
+                return null;
+            }
+            else
+            {
+                partWord = first;
+            }
+
+            ClipboardPart part = partWord switch
+            {
+                "email" => ClipboardPart.Email,
+                "link" => ClipboardPart.Link,
+                "phone" => ClipboardPart.Phone,
+                _ => ClipboardPart.Number,
+            };
 
             return new ClipboardVariable(pickCopy, part).ToToken();
         }
+
+        private static string MatchWord(string word, string[] words)
+            => Array.IndexOf(words, word) >= 0 ? word : Closest(word, words);
 
         /// <summary>Splits off the name, in lowercase and without spaces, before the first colon; what's after is null without one.</summary>
         private static (string Name, string After) SplitName(string inner)
@@ -246,12 +249,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             int colon = inner.IndexOf(':', StringComparison.Ordinal);
             string name = (colon < 0 ? inner : inner[..colon]).Replace(" ", string.Empty, StringComparison.Ordinal).ToLowerInvariant();
             return (name, colon < 0 ? null : inner[(colon + 1)..]);
-        }
-
-        private static bool IsOneVariable(string text)
-        {
-            IReadOnlyList<(int Start, int End)> variables = TextExpanderTokenText.FindVariables(text);
-            return variables.Count == 1 && variables[0] == (0, text.Length);
         }
 
         /// <summary>Gets the one word of <paramref name="words"/> that <paramref name="word"/> is a letter away from, or null.</summary>

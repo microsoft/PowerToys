@@ -2,6 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+#nullable enable
+
 namespace Microsoft.PowerToys.TextExpander
 {
     /// <summary>
@@ -15,17 +17,20 @@ namespace Microsoft.PowerToys.TextExpander
         /// the character whose typing fires it, or null when <paramref name="trigger"/> can be
         /// reached.
         /// </summary>
-        public static (string Trigger, char Next)? FindBlocker(string trigger, TextExpanderTriggerSet triggers, bool wordMode)
+        public static (string Trigger, char Next)? FindBlocker(string trigger, TriggerIndex triggers, bool wordMode)
             => FindBlocker(trigger, triggers, wordMode, out _);
 
         /// <summary>
         /// Finds the trigger that fires first while <paramref name="trigger"/> is being typed, as
-        /// <see cref="FindBlocker(string, TextExpanderTriggerSet, bool)"/> does, and where in
+        /// <see cref="FindBlocker(string, TriggerIndex, bool)"/> does, and where in
         /// <paramref name="trigger"/> it starts, or -1. The triggers in <paramref name="added"/>, if any, count as
         /// <paramref name="triggers"/> too. Allocates nothing unless it finds one.
         /// </summary>
-        public static (string Trigger, char Next)? FindBlocker(string trigger, TextExpanderTriggerSet triggers, bool wordMode, out int start, TriggerIndex added = null)
+        public static (string Trigger, char Next)? FindBlocker(string trigger, TriggerIndex triggers, bool wordMode, out int start, TriggerIndex? added = null)
         {
+            ArgumentNullException.ThrowIfNull(trigger);
+            ArgumentNullException.ThrowIfNull(triggers);
+
             for (int typed = 1; typed < trigger.Length; typed++)
             {
                 // With the word wait, only a space, punctuation other than '_', or a symbol lets anything fire.
@@ -34,7 +39,7 @@ namespace Microsoft.PowerToys.TextExpander
                     continue;
                 }
 
-                string fired = triggers.Index.MatchLongestSuffix(trigger.AsSpan(0, typed), wordMode);
+                string? fired = triggers.MatchLongestSuffix(trigger.AsSpan(0, typed), wordMode);
                 if (added?.MatchLongestSuffix(trigger.AsSpan(0, typed), wordMode) is { } longer && longer.Length > (fired?.Length ?? 0))
                 {
                     fired = longer;

@@ -8,14 +8,17 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 {
     internal sealed class TextExpanderPromptEditRequestedEventArgs : EventArgs
     {
-        public TextExpanderPromptEditRequestedEventArgs(int start, int end)
+        public TextExpanderPromptEditRequestedEventArgs(int start, int end, string token)
         {
             Start = start;
             End = end;
+            Token = token;
         }
 
         public int Start { get; }
 
         public int End { get; }
+
+        public string Token { get; }
     }
 }

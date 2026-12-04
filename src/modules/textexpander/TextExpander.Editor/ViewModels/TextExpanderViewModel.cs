@@ -12,6 +12,7 @@ using System.Threading;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Helpers;
+using Microsoft.PowerToys.Settings.UI.Library.Utilities;
 using Microsoft.PowerToys.TextExpander.Editor.Helpers;
 using Microsoft.PowerToys.TextExpander.Storage;
 
@@ -34,8 +35,14 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         private readonly TextExpanderSettingsUtils _settingsUtils;
         private readonly bool _isElevated;
         private readonly Func<string, string> _getResourceString;
-        private readonly ITextExpanderStorageEnvironment _storageEnvironment;
+        private readonly string _defaultSnippetsFolder;
+        private readonly Func<string, string> _expandEnvironmentVariables;
         private readonly Action<string> _openFile;
+        private readonly Action<string, byte[]> _writeNewFile;
+        private readonly Action<string, string> _moveFile;
+        private readonly Action<string, string, string> _replaceFile;
+        private readonly CoalescedFileWatch _snippetFileWatch;
+        private readonly CoalescedFileWatch _settingsWatch;
 
         private TextExpanderSettings _settings = new();
         private TextExpanderVariable[] _variables;
@@ -53,36 +60,44 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         private bool? _loadedSavesAsIs;
         private string _searchText = string.Empty;
         private Action<Action> _dispatch;
-        private IDisposable _snippetFileWatch;
-        private string _snippetFileWatchPath;
-        private long _snippetFileWatchGeneration;
-        private int _snippetFileCheckQueued;
         private volatile bool _snippetReadPending;
-        private IDisposable _settingsWatch;
-        private long _settingsWatchGeneration;
-        private int _settingsCheckQueued;
         private bool _hasReadSettings;
         private volatile bool _settingsReadPending;
 
-        private enum PersistedFolderSettingStatus
+        public TextExpanderViewModel(TextExpanderSettingsUtils settingsUtils, bool isElevated)
+            : this(settingsUtils, isElevated, getResourceString: null)
         {
-            Previous,
-            New,
-            Other,
-            Unreadable,
         }
 
-        private readonly record struct PersistedFolderSetting(
-            PersistedFolderSettingStatus Status,
-            string SnippetsPath);
-
-        public TextExpanderViewModel(TextExpanderSettingsUtils settingsUtils, bool isElevated, Func<string, string> getResourceString = null, ITextExpanderStorageEnvironment storageEnvironment = null, Action<string> openFile = null)
+        internal TextExpanderViewModel(
+            TextExpanderSettingsUtils settingsUtils,
+            bool isElevated,
+            Func<string, string> getResourceString,
+            string defaultSnippetsFolder = null,
+            Func<string, string> expandEnvironmentVariables = null,
+            Func<string, string, Action, Func<bool>, IDisposable> watchFile = null,
+            Action<string> openFile = null,
+            Action<string, byte[]> writeNewFile = null,
+            Action<string, string> moveFile = null,
+            Action<string, string, string> replaceFile = null)
         {
             _settingsUtils = settingsUtils ?? throw new ArgumentNullException(nameof(settingsUtils));
             _isElevated = isElevated;
             _getResourceString = getResourceString ?? (key => ResourceLoaderInstance.ResourceLoader.GetString(key));
-            _storageEnvironment = storageEnvironment ?? new TextExpanderStorageEnvironment();
+            _defaultSnippetsFolder = defaultSnippetsFolder ?? Path.Combine(
+                Helper.LocalApplicationDataFolder(),
+                "Microsoft",
+                "PowerToys",
+                TextExpanderSettings.ModuleName);
+            _expandEnvironmentVariables = expandEnvironmentVariables ?? Environment.ExpandEnvironmentVariables;
+            Func<string, string, Action, Func<bool>, IDisposable> watch = watchFile
+                ?? ((folder, fileName, changed, needsRetry) => new TextExpanderFileWatcher(folder, fileName, changed, needsRetry));
             _openFile = openFile ?? OpenFileWithDefaultApplication;
+            _writeNewFile = writeNewFile ?? WriteNewFile;
+            _moveFile = moveFile ?? ((source, destination) => File.Move(source, destination, overwrite: false));
+            _replaceFile = replaceFile ?? ((source, destination, backup) => File.Replace(source, destination, backup, ignoreMetadataErrors: true));
+            _snippetFileWatch = new CoalescedFileWatch(watch, () => _dispatch, SnippetFilesMayHaveChanged, () => _snippetReadPending);
+            _settingsWatch = new CoalescedFileWatch(watch, () => _dispatch, RefreshSettings, () => _settingsReadPending);
 
             RefreshSettings();
         }
@@ -178,7 +193,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         {
             try
             {
-                return !IsLoadedFile(path) && SnippetFile.Read(ReadAllBytesShared(Path.GetFullPath(path))).Snippets.Count > 0;
+                return !IsLoadedFile(path) && SnippetFile.Read(SnippetFile.ReadAllBytesShared(Path.GetFullPath(path))).Snippets.Count > 0;
             }
             catch (Exception ex) when (IsFileError(ex))
             {
@@ -222,15 +237,16 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             {
                 // What moves is what the list shows, so a change that arrived since it was read is loaded instead.
                 byte[] bytes = _loadedBytes;
-                if (!ReadAllBytesShared(_loadedPath).AsSpan().SequenceEqual(bytes))
+                byte[] current = SnippetFile.ReadAllBytesShared(_loadedPath);
+                if (!current.AsSpan().SequenceEqual(bytes))
                 {
-                    LoadSnippets();
+                    LoadSnippets(clearSaveReview: true, preloadedPath: _loadedPath, preloadedBytes: current);
                     return _getResourceString("TextExpander_FileChangedBeforeSave");
                 }
 
                 string target = Path.GetFullPath(path);
                 backedUp = PublishSnippetsFile(target, bytes) != null;
-                string error = UseSnippetsPath(target);
+                string error = UseSnippetsPath(target, preloadedBytes: bytes, preloadedFile: _file);
                 if (error != null)
                 {
                     return error;
@@ -253,7 +269,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
 
         /// <summary>
         /// Uses the snippets file at <paramref name="path"/>, chosen in the Open dialog, from now on, and writes nothing.
-        /// A file that isn't a snippets file (<see cref="LooksLikeSnippets"/>) is refused.
+        /// A file that isn't a valid snippets JSON file is refused.
         /// </summary>
         /// <returns>null, with <paramref name="status"/> to show, when the file is in use; otherwise why it isn't.</returns>
         public string UseSnippetsFile(string path, out string status)
@@ -272,12 +288,18 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             try
             {
                 string target = Path.GetFullPath(path);
-                if (!LooksLikeSnippets(ReadAllBytesShared(target)))
+                byte[] bytes = SnippetFile.ReadAllBytesShared(target);
+                SnippetFile file;
+                try
+                {
+                    file = SnippetFile.Read(bytes);
+                }
+                catch (SnippetFileFormatException)
                 {
                     return string.Format(CultureInfo.CurrentCulture, _getResourceString("TextExpander_SnippetFile_NotSnippets"), Path.GetFileName(target));
                 }
 
-                string error = UseSnippetsPath(target);
+                string error = UseSnippetsPath(target, preloadedBytes: bytes, preloadedFile: file);
                 if (error != null)
                 {
                     return error;
@@ -291,23 +313,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
 
             status = HasSnippetError ? null : DescribeSnippetsFile("TextExpander_SnippetFile_Using");
             return null;
-        }
-
-        /// <summary>
-        /// Gets a value indicating whether <paramref name="bytes"/> are a snippets file: JSON with a "snippets" list, which
-        /// may be empty. Anything else, such as notes, isn't.
-        /// </summary>
-        internal static bool LooksLikeSnippets(byte[] bytes)
-        {
-            try
-            {
-                SnippetFile.Read(bytes);
-                return true;
-            }
-            catch (SnippetFileFormatException)
-            {
-                return false;
-            }
         }
 
         /// <summary>Gets the snippets shown in the page, in file order.</summary>
@@ -432,7 +437,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             string path = SnippetsFilePath;
             try
             {
-                if (!_storageEnvironment.FileExists(path))
+                if (!File.Exists(path))
                 {
                     return _getResourceString("TextExpander_SnippetFile_OpenMissing");
                 }
@@ -491,21 +496,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                 return new SnippetPathResolution(string.Empty, IsDefault: false);
             }
 
-            try
-            {
-                if (SnippetPathResolution.FromConfiguredPath(_settings.Properties.SnippetsPath, _storageEnvironment.ExpandEnvironmentVariables) is { } configured)
-                {
-                    return configured;
-                }
-            }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException
-                                          or PathTooLongException or IOException
-                                          or UnauthorizedAccessException or System.Security.SecurityException)
-            {
-                // Fall through to the default; a typo in a path must not leave the page blank.
-            }
-
-            return SnippetPathResolution.Default(_storageEnvironment.DefaultSnippetsFolder);
+            return SnippetPathResolution.FromConfiguredPath(_settings.Properties.SnippetsPath, _expandEnvironmentVariables)
+                ?? SnippetPathResolution.Default(_defaultSnippetsFolder);
         }
 
         /// <summary>Reads the snippet file into <see cref="Snippets"/>.</summary>
@@ -524,15 +516,29 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             }
         }
 
-        private void LoadSnippets(bool clearSaveReview)
+        private void LoadSnippets(bool clearSaveReview, string preloadedPath = null, byte[] preloadedBytes = null, SnippetFile preloadedFile = null)
         {
             if (!_hasReadSettings)
             {
                 return;
             }
 
+            if (!CanEditSnippets)
+            {
+                _snippetReadPending = false;
+                IsWaitingForSnippetsFile = false;
+                _loadedSavesAsIs = null;
+                _snippetSaveReview = null;
+                _file = null;
+                _loadedPath = null;
+                _loadedBytes = null;
+                _snippetError = null;
+                PublishLoadedRows(Array.Empty<TextExpanderSnippetViewModel>());
+                return;
+            }
+
             _snippetReadPending = false;
-            IsWaitingForSnippetsFile = IsReadDefaultFileMissing();
+            IsWaitingForSnippetsFile = preloadedBytes == null && IsReadDefaultFileMissing();
             if (IsWaitingForSnippetsFile)
             {
                 // The rows, the snippets they came from and the bytes read stay, so the watcher reads the file again when
@@ -544,16 +550,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             if (clearSaveReview)
             {
                 _snippetSaveReview = null;
-            }
-
-            if (!CanEditSnippets)
-            {
-                _file = null;
-                _loadedPath = null;
-                _loadedBytes = null;
-                _snippetError = null;
-                PublishLoadedRows(Array.Empty<TextExpanderSnippetViewModel>());
-                return;
             }
 
             _snippetError = null;
@@ -573,13 +569,15 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                 // Until it loads, the file being tried is the one the label, path and any error describe.
                 _loadedPath = path;
 
+                bool usePreloaded = preloadedBytes != null && string.Equals(preloadedPath, path, StringComparison.OrdinalIgnoreCase);
+
                 // A chosen file is read where it is and never created there: one that's gone is reported, rather than
                 // coming back holding the starter for a sync service to copy to the user's other PCs. Only the default
                 // location is created, with the starter, and only when the page starts on it; read again, a missing file
                 // leaves the list as it is (see IsReadDefaultFileMissing).
-                if (resolution.IsDefault)
+                if (!usePreloaded && resolution.IsDefault)
                 {
-                    _storageEnvironment.CreateDirectory(Path.GetDirectoryName(path));
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
                     if (starting)
                     {
                         TextExpanderStarter.TryCreateFile(path);
@@ -587,8 +585,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                 }
 
                 // The bytes are kept to detect changes before and during a save.
-                _loadedBytes = ReadCurrentSnippetBytes(path);
-                _file = SnippetFile.Read(_loadedBytes);
+                _loadedBytes = usePreloaded ? preloadedBytes : ReadCurrentSnippetBytes(path);
+                _file = usePreloaded && preloadedFile != null ? preloadedFile : SnippetFile.Read(_loadedBytes);
                 _unavailableFolder = null;
                 _snippetsFileMissing = false;
 
@@ -633,22 +631,15 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         /// </summary>
         private bool IsReadDefaultFileMissing()
         {
-            if (!CanEditSnippets || _loadedPath == null)
+            if (_loadedPath == null)
             {
                 return false;
             }
 
-            try
-            {
-                SnippetPathResolution resolution = ResolveSnippetsFileInfo();
-                return resolution.IsDefault
-                    && string.Equals(resolution.FilePath, _loadedPath, StringComparison.OrdinalIgnoreCase)
-                    && !_storageEnvironment.FileExists(resolution.FilePath);
-            }
-            catch (Exception ex) when (IsFileError(ex))
-            {
-                return false;
-            }
+            SnippetPathResolution resolution = ResolveSnippetsFileInfo();
+            return resolution.IsDefault
+                && string.Equals(resolution.FilePath, _loadedPath, StringComparison.OrdinalIgnoreCase)
+                && !File.Exists(resolution.FilePath);
         }
 
         /// <summary>
@@ -683,110 +674,63 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         /// <summary>Watches the snippets file while the page is shown.</summary>
         private void WatchSnippetFolder()
         {
-            string file = null;
-            if (_dispatch != null && CanEditSnippets && _hasReadSettings)
-            {
-                try
-                {
-                    file = ResolveSnippetsFileInfo().FilePath;
-                }
-                catch (Exception ex) when (IsFileError(ex))
-                {
-                    file = null;
-                }
-            }
-
-            if (file != null && _snippetFileWatch != null && string.Equals(file, _snippetFileWatchPath, StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
-
-            _snippetFileWatch?.Dispose();
-            _snippetFileWatch = null;
-            _snippetFileWatchPath = file;
-            long generation = ++_snippetFileWatchGeneration;
-            Volatile.Write(ref _snippetFileCheckQueued, 0);
-            string folder = string.IsNullOrEmpty(file) ? null : Path.GetDirectoryName(file);
-            if (!string.IsNullOrEmpty(folder))
-            {
-                IDisposable watch = _storageEnvironment.WatchForFiles(
-                    folder,
-                    new[] { Path.GetFileName(file) },
-                    () =>
-                    {
-                        // One check on the UI thread covers every change reported before it runs, since it reads
-                        // the file then.
-                        if (_dispatch is { } dispatch && Interlocked.Exchange(ref _snippetFileCheckQueued, 1) == 0)
-                        {
-                            dispatch(() =>
-                            {
-                                try
-                                {
-                                    SnippetFilesMayHaveChanged(generation);
-                                }
-                                finally
-                                {
-                                    if (generation == _snippetFileWatchGeneration)
-                                    {
-                                        Volatile.Write(ref _snippetFileCheckQueued, 0);
-                                    }
-                                }
-                            });
-                        }
-                    },
-                    needsRetry: () => _snippetReadPending);
-                _snippetFileWatch = watch;
-            }
+            string file = _dispatch != null && CanEditSnippets && _hasReadSettings
+                ? ResolveSnippetsFileInfo().FilePath
+                : null;
+            _snippetFileWatch.Watch(file);
         }
 
-        private void SnippetFilesMayHaveChanged(long generation)
+        private void SnippetFilesMayHaveChanged()
         {
-            if (_snippetFileWatch == null || generation != _snippetFileWatchGeneration)
+            // Automatic reloads keep a save's recovery advice. Explicit reloads, database changes and successful
+            // saves clear it; a sync service writing again immediately after a conflict must not hide the warning.
+            SnippetPathResolution resolution = ResolveSnippetsFileInfo();
+            string preferred = resolution.FilePath;
+            if (!File.Exists(preferred))
             {
+                if (_loadedBytes != null
+                    || !string.Equals(preferred, _loadedPath, StringComparison.OrdinalIgnoreCase)
+                    || !HasSnippetError
+                    || _snippetReadPending)
+                {
+                    LoadSnippets(clearSaveReview: false);
+                }
+
                 return;
             }
 
+            if (!string.Equals(preferred, _loadedPath, StringComparison.OrdinalIgnoreCase)
+                || _loadedBytes == null)
+            {
+                LoadSnippets(clearSaveReview: false);
+                return;
+            }
+
+            byte[] current;
             try
             {
-                // Automatic reloads keep a save's recovery advice. Explicit reloads, database changes and successful
-                // saves clear it; a sync service writing again immediately after a conflict must not hide the warning.
-                SnippetPathResolution resolution = ResolveSnippetsFileInfo();
-                string preferred = resolution.FilePath;
-                if (!_storageEnvironment.FileExists(preferred))
-                {
-                    if (_loadedBytes != null
-                        || !string.Equals(preferred, _loadedPath, StringComparison.OrdinalIgnoreCase)
-                        || !HasSnippetError
-                        || _snippetReadPending)
-                    {
-                        LoadSnippets(clearSaveReview: false);
-                    }
-
-                    return;
-                }
-
-                if (!string.Equals(preferred, _loadedPath, StringComparison.OrdinalIgnoreCase)
-                    || _loadedBytes == null)
-                {
-                    LoadSnippets(clearSaveReview: false);
-                    return;
-                }
-
-                byte[] current = ReadCurrentSnippetBytes(preferred);
-                if (!current.AsSpan().SequenceEqual(_loadedBytes))
-                {
-                    LoadSnippets(clearSaveReview: false);
-                }
-                else
-                {
-                    // Back as it was, as after a save that deleted the file and renamed the same text into place.
-                    IsWaitingForSnippetsFile = false;
-                }
+                current = ReadCurrentSnippetBytes(preferred);
             }
-            catch (Exception ex) when (IsFileError(ex))
+            catch (Exception ex) when (IsTransientFileReadError(ex))
             {
                 // An editor may still hold the file during a non-atomic save. The existing poller retries the pending
                 // byte read even if closing that writer doesn't change the file's size or write time again.
+                return;
+            }
+            catch (Exception ex) when (IsFileError(ex))
+            {
+                LoadSnippets(clearSaveReview: false);
+                return;
+            }
+
+            if (!current.AsSpan().SequenceEqual(_loadedBytes))
+            {
+                LoadSnippets(clearSaveReview: false, preloadedPath: preferred, preloadedBytes: current);
+            }
+            else
+            {
+                // Back as it was, as after a save that deleted the file and renamed the same text into place.
+                IsWaitingForSnippetsFile = false;
             }
         }
 
@@ -808,72 +752,85 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                 return ElevatedSnippetAccessDeniedMessage();
             }
 
-            trigger = trigger ?? string.Empty;
-            replacement = replacement ?? string.Empty;
+            trigger ??= string.Empty;
+            replacement ??= string.Empty;
 
-            string problem = ValidateSnippet(id, trigger);
-            if (problem != null)
+            if (_file == null)
             {
-                return problem;
+                return SnippetFile.IsValidTrigger(trigger, out SnippetProblem problem)
+                    ? SnippetError
+                    : DescribeProblem(problem);
             }
 
             SnippetFile previousFile = _file;
-            _file = previousFile.Clone();
-            SnippetFile.Entry saved;
-            try
+            SnippetFile candidate = previousFile.Clone();
+            SnippetFile.UpsertResult result = candidate.TryUpsert(id, trigger, replacement, CaseSensitive);
+            if (!result.Succeeded)
             {
-                saved = _file.Upsert(id, trigger, replacement, CaseSensitive);
-            }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-            {
-                // Checked above, so what's left is a snippet that's no longer in the file.
-                _file = previousFile;
-                return _getResourceString("TextExpander_EditorFileChanged");
+                if (result.Problem != SnippetProblem.None)
+                {
+                    return DescribeProblem(result.Problem);
+                }
+
+                if (result.NotFound)
+                {
+                    return _getResourceString("TextExpander_EditorFileChanged");
+                }
+
+                return string.Format(
+                    CultureInfo.CurrentCulture,
+                    _getResourceString("TextExpander_DuplicateTrigger"),
+                    result.Duplicate.Trigger);
             }
 
+            _file = candidate;
             string error = WriteEditedFile(previousFile);
             if (error == null)
             {
-                savedId = saved.Id;
+                savedId = result.SavedId;
             }
 
             return error;
         }
 
         public string ValidateSnippet(int? id, string trigger)
+            => ValidateSnippetDetail(id, trigger).Message;
+
+        internal (string Message, bool IsTriggerProblem) ValidateSnippetDetail(int? id, string trigger)
         {
             if (!CanEditSnippets)
             {
-                return ElevatedSnippetAccessDeniedMessage();
+                return (ElevatedSnippetAccessDeniedMessage(), false);
             }
 
             if (!SnippetFile.IsValidTrigger(trigger, out SnippetProblem problem))
             {
-                return DescribeProblem(problem);
+                return (DescribeProblem(problem), true);
             }
 
             if (_file == null)
             {
-                return SnippetError;
+                return (SnippetError, false);
             }
 
             SnippetFile.Entry clash = _file.FindDuplicate(trigger, ignoringId: id, CaseSensitive);
             if (clash != null)
             {
-                return string.Format(
-                    CultureInfo.CurrentCulture,
-                    _getResourceString("TextExpander_DuplicateTrigger"),
-                    clash.Trigger);
+                return (
+                    string.Format(
+                        CultureInfo.CurrentCulture,
+                        _getResourceString("TextExpander_DuplicateTrigger"),
+                        clash.Trigger),
+                    true);
             }
 
-            return null;
+            return (null, false);
         }
 
         private string DescribeProblem(SnippetProblem problem) => _getResourceString(problem switch
         {
             SnippetProblem.EmptyTrigger => "TextExpander_Problem_EmptyTrigger",
             SnippetProblem.TriggerHasLineBreak => "TextExpander_Problem_TriggerHasLineBreak",
-            SnippetProblem.TriggerStartsWithHiddenCharacter => "TextExpander_Problem_TriggerStartsWithHiddenCharacter",
             SnippetProblem.TriggerHasOuterSpace => "TextExpander_Problem_TriggerHasOuterSpace",
             SnippetProblem.TriggerHasControlCharacter => "TextExpander_Problem_TriggerHasControlCharacter",
             _ => throw new ArgumentOutOfRangeException(nameof(problem)),
@@ -963,8 +920,9 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         /// </summary>
         internal static string SuggestCopyTrigger(string trigger, IEnumerable<string> triggers, bool wordMode, bool caseSensitive = true)
         {
-            var taken = new TextExpanderTriggerSet(triggers, caseSensitive);
             StringComparison comparison = caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            var takenSet = new HashSet<string>(triggers, caseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+            TriggerIndex takenIndex = TriggerIndex.Build(takenSet, caseSensitive);
 
             int insertAt = 0;
             while (insertAt < trigger.Length && !char.IsLetterOrDigit(trigger[insertAt]))
@@ -999,19 +957,19 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             string rest = trigger[(insertAt + digits)..];
 
             // Every copy contains the part after the number, so only these can contain a copy.
-            List<string> containingRest = taken.Triggers.Where(other => other.Contains(rest, comparison)).ToList();
+            List<string> containingRest = takenSet.Where(other => other.Contains(rest, comparison)).ToList();
 
             // From the next number to 999, then from 2.
             for (int i = 0; i < 998; i++)
             {
                 string number = (2 + ((first - 2 + i) % 998)).ToString(CultureInfo.InvariantCulture);
                 string candidate = prefix + number + rest;
-                if (taken.Contains(candidate))
+                if (takenSet.Contains(candidate))
                 {
                     continue;
                 }
 
-                if (TextExpanderTriggerReach.FindBlocker(candidate, taken, wordMode, out int blockedAt) is not null)
+                if (TextExpanderTriggerReach.FindBlocker(candidate, takenIndex, wordMode, out int blockedAt) is not null)
                 {
                     if (blockedAt >= prefix.Length + number.Length)
                     {
@@ -1022,7 +980,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                     continue;
                 }
 
-                if (!BlocksAnother(candidate, containingRest, taken, wordMode, comparison))
+                if (!BlocksAnother(candidate, containingRest, takenIndex, wordMode, comparison))
                 {
                     return candidate;
                 }
@@ -1035,7 +993,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         /// Gets a value indicating whether adding <paramref name="candidate"/> to <paramref name="taken"/> would make it
         /// fire while one of <paramref name="longer"/> is being typed.
         /// </summary>
-        private static bool BlocksAnother(string candidate, List<string> longer, TextExpanderTriggerSet taken, bool wordMode, StringComparison comparison)
+        private static bool BlocksAnother(string candidate, List<string> longer, TriggerIndex taken, bool wordMode, StringComparison comparison)
         {
             // An index of the candidate alone, matched alongside the taken ones, so theirs isn't rebuilt for each candidate.
             TriggerIndex added = TriggerIndex.Build(new[] { candidate }, comparison == StringComparison.Ordinal);
@@ -1069,11 +1027,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
 
         private string WriteFile()
         {
-            if (!CanEditSnippets)
-            {
-                return ElevatedSnippetAccessDeniedMessage();
-            }
-
             SnippetPathResolution resolution = default;
             try
             {
@@ -1095,17 +1048,17 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
 
                 if (resolution.IsDefault)
                 {
-                    _storageEnvironment.CreateDirectory(Path.GetDirectoryName(path));
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
                 }
 
                 // Someone else changed the file since it was loaded. Rewriting our snapshot would
                 // silently throw their edit away, so stop and reload instead.
                 if (File.Exists(path))
                 {
-                    byte[] current = ReadAllBytesShared(path);
+                    byte[] current = SnippetFile.ReadAllBytesShared(path);
                     if (!current.AsSpan().SequenceEqual(_loadedBytes))
                     {
-                        LoadSnippets();
+                        LoadSnippets(clearSaveReview: true, preloadedPath: path, preloadedBytes: current);
                         return _getResourceString("TextExpander_FileChangedBeforeSave");
                     }
                 }
@@ -1127,7 +1080,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                     bool matchesLoaded;
                     try
                     {
-                        matchesLoaded = ReadAllBytesShared(backup).AsSpan().SequenceEqual(_loadedBytes);
+                        matchesLoaded = SnippetFile.ReadAllBytesShared(backup).AsSpan().SequenceEqual(_loadedBytes);
                     }
                     catch (Exception ex) when (IsFileError(ex))
                     {
@@ -1157,12 +1110,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                 SyncRows();
                 return null;
             }
-            catch (SnippetFileWriteException ex)
-            {
-                // Its snippets still load and expand, and nothing was written; the text has to be fixed by hand.
-                Logger.LogError("Text Expander can't save the snippets file as it is.", ex);
-                return _getResourceString("TextExpander_SnippetFile_CantSaveText");
-            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
                                           or System.Security.SecurityException or ArgumentException
                                           or NotSupportedException or PathTooLongException)
@@ -1182,7 +1129,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             string recoveryError = null;
             try
             {
-                _storageEnvironment.WriteNewFile(recovery, payload);
+                _writeNewFile(recovery, payload);
                 recoveryPaths += "; " + recovery;
             }
             catch (Exception ex) when (IsFileError(ex))
@@ -1213,14 +1160,14 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         {
             try
             {
-                byte[] bytes = ReadAllBytesShared(path);
+                byte[] bytes = SnippetFile.ReadAllBytesShared(path);
                 _snippetReadPending = false;
                 return bytes;
             }
             catch (Exception ex) when (IsFileError(ex))
             {
                 // Only transient sharing/lock/truncation failures need blind retries on an unchanged stamp.
-                // Missing or unreachable files are detected by FileArrivalWatcher when they arrive.
+                // Missing or unreachable files are detected by TextExpanderFileWatcher when they arrive.
                 _snippetReadPending = IsTransientFileReadError(ex);
                 throw;
             }
@@ -1241,25 +1188,9 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             return (ex.HResult & 0xFFFF) is ErrorSharingViolation or ErrorLockViolation;
         }
 
-        /// <summary>Reads with permissive sharing so the engine's watcher does not block the page.</summary>
-        private static byte[] ReadAllBytesShared(string path)
-        {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            if (stream.Length > Array.MaxLength)
-            {
-                throw new IOException($"The snippets file '{path}' is too large to read.");
-            }
-
-            // A file still being written can end before its length said, which throws EndOfStreamException, an IOException.
-            byte[] bytes = new byte[stream.Length];
-            stream.ReadExactly(bytes);
-            return bytes;
-        }
-
         /// <summary>
         /// Gets a value indicating whether saving <paramref name="bytes"/> unchanged writes them back exactly, so they have no
-        /// comments or layout of their own for a save to lose. A file with text that can't be written back, left in a snippet
-        /// the save removes, has.
+        /// comments or layout of their own for a save to lose.
         /// </summary>
         private static bool SavesAsIs(byte[] bytes)
         {
@@ -1267,7 +1198,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             {
                 return SnippetFile.Read(bytes).ToBytes().AsSpan().SequenceEqual(bytes);
             }
-            catch (Exception ex) when (ex is SnippetFileFormatException or SnippetFileWriteException)
+            catch (SnippetFileFormatException)
             {
                 return false;
             }
@@ -1288,58 +1219,11 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
 
         private string ElevatedSnippetAccessDeniedMessage() => _getResourceString("TextExpander_ElevatedSnippetAccessDenied");
 
-        private PersistedFolderSetting InspectPersistedFolderSetting(
-            string previousSnippetsPath,
-            string newSnippetsPath)
+        private static void WriteNewFile(string path, byte[] bytes)
         {
-            try
-            {
-                TextExpanderSettings persisted = _settingsUtils.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(
-                    TextExpanderSettings.ModuleName);
-                string persistedPath = persisted?.Properties?.SnippetsPath ?? string.Empty;
-                if (string.Equals(persistedPath, newSnippetsPath, StringComparison.OrdinalIgnoreCase))
-                {
-                    return new PersistedFolderSetting(
-                        PersistedFolderSettingStatus.New,
-                        persistedPath);
-                }
-
-                if (string.Equals(persistedPath, previousSnippetsPath, StringComparison.OrdinalIgnoreCase))
-                {
-                    return new PersistedFolderSetting(
-                        PersistedFolderSettingStatus.Previous,
-                        persistedPath);
-                }
-
-                return new PersistedFolderSetting(
-                    PersistedFolderSettingStatus.Other,
-                    persistedPath);
-            }
-            catch (Exception ex) when (IsFileError(ex) || ex is InvalidOperationException or System.Text.Json.JsonException)
-            {
-                Logger.LogWarning($"Could not verify the persisted Text Expander snippet folder after a settings save failure: {ex.Message}");
-                return new PersistedFolderSetting(
-                    PersistedFolderSettingStatus.Unreadable,
-                    SnippetsPath: string.Empty);
-            }
-        }
-
-        private string FormatSettingsPublicationRecovery(string resourceKey)
-        {
-            string settingsPath = _settingsUtils.GetSettingsFilePath(TextExpanderSettings.ModuleName);
-            return string.Format(
-                CultureInfo.CurrentCulture,
-                _getResourceString(resourceKey),
-                settingsPath,
-                settingsPath);
-        }
-
-        private void AdoptPersistedFolderSetting(string snippetsPath)
-        {
-            _settings.Properties.SnippetsPath = snippetsPath ?? string.Empty;
-            OnPropertyChanged(nameof(SnippetsPath));
-            OnPropertyChanged(nameof(SnippetsFolderPath));
-            LoadSnippets();
+            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            stream.Write(bytes, 0, bytes.Length);
+            stream.Flush(flushToDisk: true);
         }
 
         private static string BackupPath(string path)
@@ -1386,7 +1270,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         private bool IsDefaultFolder(string folder)
             => string.Equals(
                 Path.TrimEndingDirectorySeparator(folder ?? string.Empty),
-                Path.TrimEndingDirectorySeparator(_storageEnvironment.DefaultSnippetsFolder),
+                Path.TrimEndingDirectorySeparator(_defaultSnippetsFolder),
                 StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
@@ -1394,7 +1278,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         /// compared with the folders OneDrive's environment variables name; no account is looked at.
         /// </summary>
         private bool IsInOneDrive(string folder)
-            => !IsDefaultFolder(folder) && TextExpanderFolderText.IsInOneDrive(folder, _storageEnvironment.ExpandEnvironmentVariables);
+            => !IsDefaultFolder(folder) && TextExpanderFolderText.IsInOneDrive(folder, _expandEnvironmentVariables);
 
         /// <summary>Gets the part of a resource name that says where <paramref name="folder"/> is: Default (this PC), OneDrive or Custom.</summary>
         private string PlaceKey(string folder)
@@ -1450,22 +1334,22 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         private string PublishSnippetsFile(string target, byte[] bytes)
         {
             string temp = target + ".tmp-" + Guid.NewGuid().ToString("N");
-            _storageEnvironment.WriteNewFile(temp, bytes);
+            _writeNewFile(temp, bytes);
             try
             {
-                if (_storageEnvironment.FileExists(target))
+                if (File.Exists(target))
                 {
                     string backup = BackupPath(target);
-                    _storageEnvironment.ReplaceFile(temp, target, backup);
+                    _replaceFile(temp, target, backup);
                     return backup;
                 }
 
-                _storageEnvironment.MoveFile(temp, target);
+                _moveFile(temp, target);
                 return null;
             }
             catch
             {
-                if (_storageEnvironment.FileExists(target))
+                if (File.Exists(target))
                 {
                     // Only remove the GUID temporary file when the target file still exists.
                     TryDeleteArtifact(temp, "Could not delete the Text Expander temporary file");
@@ -1476,7 +1360,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                     // only copy of the edited snippets: it goes into place, or stays where it is.
                     try
                     {
-                        _storageEnvironment.MoveFile(temp, target);
+                        _moveFile(temp, target);
                     }
                     catch (Exception ex) when (IsFileError(ex))
                     {
@@ -1493,47 +1377,29 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         /// follows it, so the editor never shows a file the engine isn't using.
         /// </summary>
         /// <returns>null when the setting was saved; otherwise what happened to it.</returns>
-        private string UseSnippetsPath(string path)
+        private string UseSnippetsPath(string path, byte[] preloadedBytes = null, SnippetFile preloadedFile = null)
         {
-            string previous = _settings.Properties.SnippetsPath;
-            string configuredPath = SnippetPathResolution.EncodePickedPath(path);
             if (string.Equals(path, _loadedPath, StringComparison.OrdinalIgnoreCase)
-                && (configuredPath == path || string.Equals(configuredPath, previous, StringComparison.OrdinalIgnoreCase)))
+                && string.Equals(path, _settings.Properties.SnippetsPath, StringComparison.OrdinalIgnoreCase))
             {
-                LoadSnippets();
+                LoadSnippets(clearSaveReview: true, preloadedPath: path, preloadedBytes: preloadedBytes, preloadedFile: preloadedFile);
                 return null;
             }
 
-            // A picker selection can name the file already in use through a manual path template. Save the literal
-            // selection even then, so a change to an environment variable won't change what the picker chose.
             try
             {
-                _settingsUtils.UpdateSnippetsPath(configuredPath);
+                _settingsUtils.UpdateSnippetsPath(path);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
             {
                 Logger.LogError("Error saving the Text Expander snippets file setting.", ex);
-                PersistedFolderSetting persisted = InspectPersistedFolderSetting(previous, configuredPath);
-                if (persisted.Status == PersistedFolderSettingStatus.New)
-                {
-                    AdoptPersistedFolderSetting(configuredPath);
-                    return FormatSettingsPublicationRecovery("TextExpander_SnippetFolder_SettingsCommittedAfterError");
-                }
-
-                if (persisted.Status == PersistedFolderSettingStatus.Previous)
-                {
-                    return _getResourceString("TextExpander_SnippetFolder_SettingsSaveFailed");
-                }
-
-                if (persisted.Status == PersistedFolderSettingStatus.Other)
-                {
-                    AdoptPersistedFolderSetting(persisted.SnippetsPath);
-                }
-
-                return FormatSettingsPublicationRecovery("TextExpander_SnippetFolder_SettingsStateUncertain");
+                return _getResourceString("TextExpander_SnippetFolder_SettingsSaveFailed");
             }
 
-            AdoptPersistedFolderSetting(configuredPath);
+            _settings.Properties.SnippetsPath = path ?? string.Empty;
+            OnPropertyChanged(nameof(SnippetsPath));
+            OnPropertyChanged(nameof(SnippetsFolderPath));
+            LoadSnippets(clearSaveReview: true, preloadedPath: path, preloadedBytes: preloadedBytes, preloadedFile: preloadedFile);
             return null;
         }
 
@@ -1544,14 +1410,13 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         /// </summary>
         private void DescribeSnippets()
         {
-            var triggers = new TextExpanderTriggerSet(caseSensitive: CaseSensitive);
             var lastRow = new Dictionary<string, int>(CaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
             for (int row = 0; row < Snippets.Count; row++)
             {
-                triggers.Add(Snippets[row].Trigger);
                 lastRow[Snippets[row].Trigger] = row;
             }
 
+            TriggerIndex triggers = TriggerIndex.Build(lastRow.Keys, CaseSensitive);
             DateTime now = DateTime.Now;
             bool wordMode = RequireWordBoundary;
             for (int row = 0; row < Snippets.Count; row++)
@@ -1602,13 +1467,13 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             OnPropertyChanged(nameof(SnippetFolderLabel));
         }
 
-        private void TryDeleteArtifact(string path, string failurePrefix)
+        private static void TryDeleteArtifact(string path, string failurePrefix)
         {
             try
             {
-                if (_storageEnvironment.FileExists(path))
+                if (File.Exists(path))
                 {
-                    _storageEnvironment.DeleteFile(path);
+                    File.Delete(path);
                 }
             }
             catch (Exception ex) when (IsFileError(ex))
@@ -1619,37 +1484,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
 
         public void WatchSettings()
         {
-            string path = _settingsUtils.GetSettingsFilePath(TextExpanderSettings.ModuleName);
-            _settingsWatch?.Dispose();
-            long generation = ++_settingsWatchGeneration;
-            Volatile.Write(ref _settingsCheckQueued, 0);
-            _settingsWatch = _storageEnvironment.WatchForFiles(
-                Path.GetDirectoryName(path),
-                new[] { Path.GetFileName(path) },
-                () =>
-                {
-                    if (_dispatch is { } dispatch && Interlocked.Exchange(ref _settingsCheckQueued, 1) == 0)
-                    {
-                        dispatch(() =>
-                        {
-                            try
-                            {
-                                if (_settingsWatch != null && generation == _settingsWatchGeneration)
-                                {
-                                    RefreshSettings();
-                                }
-                            }
-                            finally
-                            {
-                                if (generation == _settingsWatchGeneration)
-                                {
-                                    Volatile.Write(ref _settingsCheckQueued, 0);
-                                }
-                            }
-                        });
-                    }
-                },
-                needsRetry: () => _settingsReadPending);
+            _settingsWatch.Watch(_settingsUtils.GetSettingsFilePath(TextExpanderSettings.ModuleName), restartIfSamePath: true);
 
             // Settings may have changed since construction, before the watcher could observe them.
             RefreshSettings();
@@ -1663,13 +1498,13 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             try
             {
                 // A failed read must never replace a file with defaults.
-                latest = _settingsUtils.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName);
+                latest = _settingsUtils.GetSettingsOrDefaultReadOnly();
             }
             catch (Exception ex) when (IsSettingsReadError(ex))
             {
                 // Releasing a sharing lock does not necessarily change the file stamp. A file that was read but
                 // could not be parsed waits for a new file event or an explicit retry.
-                _settingsReadPending = ex is IOException or InvalidOperationException { InnerException: IOException };
+                _settingsReadPending = ex is IOException;
                 bool errorChanged = !string.Equals(_settingsReadError, ex.Message, StringComparison.Ordinal);
                 if (errorChanged)
                 {
@@ -1694,8 +1529,13 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             _settingsReadError = null;
             _settingsReadPending = false;
 
-            if (!firstRead && !reloadSnippets && latest.ToJsonString() == _settings.ToJsonString())
+            bool folderChanged = !string.Equals(latest.Properties.SnippetsPath, _settings.Properties.SnippetsPath, StringComparison.Ordinal);
+            bool caseSensitivityChanged = latest.Properties.CaseSensitive != _settings.Properties.CaseSensitive;
+            bool wordBoundaryChanged = latest.Properties.RequireWordBoundary != _settings.Properties.RequireWordBoundary;
+
+            if (!firstRead && !reloadSnippets && !folderChanged && !caseSensitivityChanged && !wordBoundaryChanged)
             {
+                _settings = latest;
                 if (recoveredSettingsRead)
                 {
                     RaiseSnippetListChanged();
@@ -1704,9 +1544,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                 return;
             }
 
-            bool folderChanged = latest.Properties.SnippetsPath != _settings.Properties.SnippetsPath;
-            bool caseSensitivityChanged = latest.Properties.CaseSensitive != _settings.Properties.CaseSensitive;
-            bool wordBoundaryChanged = latest.Properties.RequireWordBoundary != _settings.Properties.RequireWordBoundary;
             _settings = latest;
             _hasReadSettings = true;
             if (firstRead || folderChanged || reloadSnippets)
@@ -1736,11 +1573,93 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
 
         public void Dispose()
         {
-            Dispatch = null;
-            _settingsWatch?.Dispose();
-            _settingsWatch = null;
-            _settingsWatchGeneration++;
-            GC.SuppressFinalize(this);
+            _dispatch = null;
+            _snippetFileWatch.Dispose();
+            _settingsWatch.Dispose();
+        }
+
+        private sealed class CoalescedFileWatch : IDisposable
+        {
+            private readonly Func<string, string, Action, Func<bool>, IDisposable> _watchFile;
+            private readonly Func<Action<Action>> _getDispatch;
+            private readonly Action _onChanged;
+            private readonly Func<bool> _needsRetry;
+            private IDisposable _watch;
+            private string _path;
+            private long _generation;
+            private int _checkQueued;
+
+            public CoalescedFileWatch(
+                Func<string, string, Action, Func<bool>, IDisposable> watchFile,
+                Func<Action<Action>> getDispatch,
+                Action onChanged,
+                Func<bool> needsRetry)
+            {
+                _watchFile = watchFile;
+                _getDispatch = getDispatch;
+                _onChanged = onChanged;
+                _needsRetry = needsRetry;
+            }
+
+            public void Watch(string filePath, bool restartIfSamePath = false)
+            {
+                if (!restartIfSamePath
+                    && filePath != null
+                    && _watch != null
+                    && string.Equals(filePath, _path, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                Stop();
+                _path = filePath;
+                string folder = string.IsNullOrEmpty(filePath) ? null : Path.GetDirectoryName(filePath);
+                if (string.IsNullOrEmpty(folder))
+                {
+                    return;
+                }
+
+                long generation = _generation;
+                _watch = _watchFile(
+                    folder,
+                    Path.GetFileName(filePath),
+                    () =>
+                    {
+                        // One check on the UI thread covers every change reported before it runs, since it reads the file then.
+                        if (_getDispatch() is { } dispatch && Interlocked.Exchange(ref _checkQueued, 1) == 0)
+                        {
+                            dispatch(() =>
+                            {
+                                try
+                                {
+                                    if (_watch != null && generation == Volatile.Read(ref _generation))
+                                    {
+                                        _onChanged();
+                                    }
+                                }
+                                finally
+                                {
+                                    if (generation == Volatile.Read(ref _generation))
+                                    {
+                                        Volatile.Write(ref _checkQueued, 0);
+                                    }
+                                }
+                            });
+                        }
+                    },
+                    _needsRetry);
+            }
+
+            public void Stop()
+            {
+                _watch?.Dispose();
+                _watch = null;
+                _path = null;
+                Interlocked.Increment(ref _generation);
+                Volatile.Write(ref _checkQueued, 0);
+            }
+
+            public void Dispose() => Stop();
         }
     }
 }

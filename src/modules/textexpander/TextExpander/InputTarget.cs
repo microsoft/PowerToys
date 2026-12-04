@@ -43,6 +43,42 @@ internal static class InputTarget
         }
 
         _ = Native.GetWindowThreadProcessId(window, out uint processId);
+        return InspectProcess(processId, rejectPowerToysSettings: false);
+    }
+
+    /// <summary>
+    /// True when input we synthesize can reach <paramref name="processId"/> and it is neither PowerToys Settings
+    /// nor the snippet editor, inspected with a single <c>OpenProcess</c> handle.
+    /// </summary>
+    public static bool CanExpandInProcess(uint processId)
+        => InspectProcess(processId, rejectPowerToysSettings: true);
+
+    /// <summary>
+    /// True when <paramref name="processId"/> is PowerToys Settings or the snippet editor, where Text Expander must not
+    /// expand: a trigger typed into the snippet editor would replace the very text being written.
+    /// Asked once per foreground change, never per key. False when the process can't be inspected;
+    /// <see cref="CanDrive"/> already refuses those.
+    /// </summary>
+    public static bool IsPowerToysSettings(uint processId)
+    {
+        IntPtr process = Native.OpenProcess(Native.PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
+        if (process == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        try
+        {
+            return IsPowerToysSettingsHandle(process);
+        }
+        finally
+        {
+            Native.CloseHandle(process);
+        }
+    }
+
+    private static bool InspectProcess(uint processId, bool rejectPowerToysSettings)
+    {
         if (processId == 0)
         {
             return false;
@@ -71,7 +107,12 @@ internal static class InputTarget
             // UIPI blocks input travelling up; equal levels are fine. User-controlled configuration must
             // never authorize high-integrity input.
             uint ceiling = Math.Min(ours.Value, TrustCeiling);
-            return theirs.Value <= ceiling;
+            if (theirs.Value > ceiling)
+            {
+                return false;
+            }
+
+            return !rejectPowerToysSettings || !IsPowerToysSettingsHandle(process);
         }
         finally
         {
@@ -79,31 +120,12 @@ internal static class InputTarget
         }
     }
 
-    /// <summary>
-    /// True when <paramref name="processId"/> is PowerToys Settings or the snippet editor, where Text Expander must not
-    /// expand: a trigger typed into the snippet editor would replace the very text being written.
-    /// Asked once per foreground change, never per key. False when the process can't be inspected;
-    /// <see cref="CanDrive"/> already refuses those.
-    /// </summary>
-    public static bool IsPowerToysSettings(uint processId)
+    private static bool IsPowerToysSettingsHandle(IntPtr process)
     {
-        IntPtr process = Native.OpenProcess(Native.PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
-        if (process == IntPtr.Zero)
-        {
-            return false;
-        }
-
-        try
-        {
-            char[] path = new char[1024];
-            uint length = (uint)path.Length;
-            return Native.QueryFullProcessImageNameW(process, 0, path, ref length)
-                && IsPowerToysSettingsImage(new string(path, 0, (int)length));
-        }
-        finally
-        {
-            Native.CloseHandle(process);
-        }
+        char[] path = new char[1024];
+        uint length = (uint)path.Length;
+        return Native.QueryFullProcessImageNameW(process, 0, path, ref length)
+            && IsPowerToysSettingsImage(new string(path, 0, (int)length));
     }
 
     /// <summary>True when <paramref name="imagePath"/> belongs to Settings or the snippet editor.</summary>
@@ -120,7 +142,6 @@ internal static class InputTarget
 
     internal static bool IsFocusedWindow(IntPtr foreground, IntPtr focus)
         => foreground != IntPtr.Zero
-            && Native.GetForegroundWindow() == foreground
             && FocusedWindow(Native.GetWindowThreadProcessId(foreground, out _)) == focus
             && Native.GetForegroundWindow() == foreground;
 

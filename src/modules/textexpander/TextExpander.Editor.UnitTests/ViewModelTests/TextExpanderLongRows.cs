@@ -37,30 +37,23 @@ namespace ViewModelTests
         };
 
         [TestMethod]
-        public void ALongChipWithTheCursorCanShowAsText()
+        public void ALongChipWithTheCursorKeepsTheCursorSegmentAndText()
         {
             TextExpanderRowDescription row = Describe("!zlong", LongCursorLine);
 
-            // With bubbles, the cursor is its bar: an element, which a trimmed line draws over its start.
-            var bubbles = TextExpanderInlines.Plan(row.Chip, textOnly: false, Resource);
-            Assert.AreEqual(1, bubbles.Count(piece => piece.Kind == TextExpanderInlineKind.CursorBar));
-
-            // As text, nothing is an element, and the text and the cursor stay where they are.
-            var text = TextExpanderInlines.Plan(row.Chip, textOnly: true, Resource);
-            Assert.IsFalse(text.Any(piece => piece.IsElement));
-            Assert.AreEqual(LongCursorLine.Replace("$|$", "|", StringComparison.Ordinal), string.Concat(text.Select(piece => piece.Text)));
+            Assert.AreEqual(1, row.Chip.Count(segment => segment.Kind == TextExpanderPreviewSegmentKind.Cursor));
+            Assert.AreEqual(
+                LongCursorLine.Replace("$|$", "|", StringComparison.Ordinal),
+                string.Concat(row.Chip.Select(segment => segment.Kind == TextExpanderPreviewSegmentKind.Cursor ? "|" : segment.Value)));
         }
 
         [TestMethod]
-        public void ALongChipWithQuestionsCanShowAsTextWithTheSameLabels()
+        public void ALongChipWithQuestionsKeepsEachQuestionLabelAndSpokenName()
         {
             TextExpanderRowDescription row = Describe("!zasks", LongQuestions);
-            var bubbles = TextExpanderInlines.Plan(row.Chip, textOnly: false, Resource);
-            CollectionAssert.AreEqual(Questions, bubbles.Where(piece => piece.Kind == TextExpanderInlineKind.Bubble).Select(piece => piece.Text).ToArray());
-
-            var text = TextExpanderInlines.Plan(row.Chip, textOnly: true, Resource);
-            Assert.IsFalse(text.Any(piece => piece.IsElement));
-            CollectionAssert.AreEqual(Questions, text.Where(piece => piece.Kind == TextExpanderInlineKind.ValueLabel).Select(piece => piece.Text.Trim('\u00A0', '\u2009')).ToArray());
+            CollectionAssert.AreEqual(
+                Questions,
+                row.Chip.Where(segment => segment.IsBubble).Select(segment => TextExpanderInlines.ValueLabel(segment, Resource)).ToArray());
 
             // The row's name reads every question, however the chip is drawn.
             foreach (string question in Questions)
@@ -128,7 +121,7 @@ namespace ViewModelTests
         }
 
         private static TextExpanderRowDescription Describe(string trigger, string replacement)
-            => TextExpanderRowDescriber.Describe(trigger, replacement, false, new TextExpanderTriggerSet(new[] { trigger }), false, Now, Resource);
+            => TextExpanderRowDescriber.Describe(trigger, replacement, false, TriggerIndex.Build(new[] { trigger }), false, Now, Resource);
 
         private static string Resource(string key) => Templates.TryGetValue(key, out string value) ? value : key;
     }

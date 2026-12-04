@@ -2,8 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using Microsoft.PowerToys.TextExpander.Storage;
-
 #nullable enable
 
 namespace Microsoft.PowerToys.TextExpander;
@@ -15,41 +13,41 @@ namespace Microsoft.PowerToys.TextExpander;
 /// </summary>
 internal readonly record struct SnippetPathResolution(string FilePath, bool IsDefault)
 {
-    private const string LiteralPathPrefix = "literal:\"";
-
-    /// <summary>Encodes an absolute file picker path when a pair of percent signs could be expanded on read.</summary>
-    public static string EncodePickedPath(string filePath)
-    {
-        int openingPercent = filePath.IndexOf('%');
-        return openingPercent >= 0 && filePath.IndexOf('%', openingPercent + 1) >= 0
-            ? $"{LiteralPathPrefix}{filePath}\""
-            : filePath;
-    }
+    /// <summary>The snippets file's name in the default location, and the name Move snippets to… suggests.</summary>
+    public const string DefaultFileName = "snippets.json";
 
     /// <summary>
-    /// Selects the snippets file for the configured snippets path. Decode literal selections as written. Otherwise, trim
-    /// spaces and quotes and expand environment variables. Returns null for a blank or not fully qualified value, so the
-    /// caller uses the default location. Exceptions propagate; each caller keeps its own side effects.
+    /// Selects the snippets file for <paramref name="configuredPath"/>. Trims outer whitespace and expands environment
+    /// variables only when the trimmed value is not already a fully qualified path. Returns null for blank, relative or
+    /// invalid values so the caller uses the default location.
     /// </summary>
-    public static SnippetPathResolution? FromConfiguredPath(string? configured, Func<string, string> expandEnvironmentVariables)
+    public static SnippetPathResolution? FromConfiguredPath(string? configuredPath, Func<string, string>? expandEnvironmentVariables = null)
     {
-        if (string.IsNullOrWhiteSpace(configured))
+        if (string.IsNullOrWhiteSpace(configuredPath))
         {
             return null;
         }
 
-        string value = configured.Trim();
-        string filePath = value.StartsWith(LiteralPathPrefix, StringComparison.Ordinal)
-            && value.Length > LiteralPathPrefix.Length
-            && value[^1] == '"'
-            ? value[LiteralPathPrefix.Length..^1]
-            : expandEnvironmentVariables(value.Trim('"'));
-        return Path.IsPathFullyQualified(filePath)
-            ? new SnippetPathResolution(Path.GetFullPath(filePath), IsDefault: false)
-            : null;
+        string trimmed = configuredPath.Trim();
+        string expanded = Path.IsPathFullyQualified(trimmed)
+            ? trimmed
+            : (expandEnvironmentVariables ?? Environment.ExpandEnvironmentVariables)(trimmed);
+        if (string.IsNullOrEmpty(expanded) || !Path.IsPathFullyQualified(expanded))
+        {
+            return null;
+        }
+
+        try
+        {
+            return new SnippetPathResolution(Path.GetFullPath(expanded), IsDefault: false);
+        }
+        catch (Exception ex) when (ex is ArgumentException or PathTooLongException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Gets the snippets file in <paramref name="folder"/>, the default location.</summary>
     public static SnippetPathResolution Default(string folder)
-        => new(Path.Combine(folder, TextExpanderSnippetFileNames.Current), IsDefault: true);
+        => new(Path.Combine(folder, DefaultFileName), IsDefault: true);
 }

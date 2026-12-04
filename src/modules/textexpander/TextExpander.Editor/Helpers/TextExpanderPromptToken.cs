@@ -26,16 +26,26 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 : TextExpanderPromptValidationError.None;
         }
 
-        public static string Build(string question, bool requireAnswer)
+        public static bool TryBuild(string question, bool requireAnswer, out string token, out TextExpanderPromptValidationError error)
         {
-            question = question?.Trim() ?? string.Empty;
-            TextExpanderPromptValidationError error = Validate(question);
-            if (error != TextExpanderPromptValidationError.None)
+            string trimmed = question?.Trim() ?? string.Empty;
+            if (trimmed.Length == 0)
             {
-                throw new ArgumentException("A prompt question must be non-empty and cannot contain a closing brace.", nameof(question));
+                token = null;
+                error = TextExpanderPromptValidationError.QuestionRequired;
+                return false;
             }
 
-            return (requireAnswer ? RequiredPrefix : OptionalPrefix) + question + Closing;
+            if (trimmed.Contains('}'))
+            {
+                token = null;
+                error = TextExpanderPromptValidationError.InvalidQuestion;
+                return false;
+            }
+
+            token = (requireAnswer ? RequiredPrefix : OptionalPrefix) + trimmed + Closing;
+            error = TextExpanderPromptValidationError.None;
+            return true;
         }
 
         public static bool TryParse(string token, out string question, out bool requireAnswer)
@@ -67,28 +77,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
             question = token.Substring(prefix.Length, token.Length - prefix.Length - Closing.Length);
             return !question.Contains('}');
-        }
-
-        public static bool TryFindAtSelection(string text, int selectionStart, int selectionEnd, out int tokenStart, out int tokenEnd)
-        {
-            text ??= string.Empty;
-            int start = Math.Min(selectionStart, selectionEnd);
-            int end = Math.Max(selectionStart, selectionEnd);
-            foreach ((int variableStart, int variableEnd) in TextExpanderTokenText.FindVariables(text))
-            {
-                bool selected = start == variableStart && end == variableEnd;
-                bool caretInside = start == end && variableStart < start && start < variableEnd;
-                if ((selected || caretInside)
-                    && TryParse(text[variableStart..variableEnd], out _, out _))
-                {
-                    tokenStart = variableStart;
-                    tokenEnd = variableEnd;
-                    return true;
-                }
-            }
-
-            tokenStart = tokenEnd = 0;
-            return false;
         }
     }
 }

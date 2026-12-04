@@ -26,7 +26,7 @@ namespace ViewModelTests
     [TestClass]
     public class TextExpanderStorage
     {
-        private const string Current = TextExpanderSnippetFileNames.Current;
+        private const string Current = SnippetPathResolution.DefaultFileName;
         private string _root;
         private string _local;
         private TestStorageEnvironment _environment;
@@ -109,26 +109,20 @@ namespace ViewModelTests
         }
 
         [TestMethod]
-        public void TextThatCantBeSavedIsReportedAndTheFileIsLeftAsItIs()
+        public void UnpairedSurrogateInExtensionDataIsReportedOnReadAndLeftAsItIs()
         {
             // Half of an emoji in a property Text Expander doesn't use, as a script that cuts text short may leave it.
             string content = "{ \"version\": 1, \"snippets\": [ { \"trigger\": \"!a\", \"replacement\": \"x\", \"note\": \"\\ud83d\" }, { \"trigger\": \"!b\", \"replacement\": \"y\" } ] }";
             string current = Write(_local, Current, content);
             TextExpanderViewModel model = CreateViewModel();
 
-            Assert.IsFalse(model.HasSnippetError, "It loads.");
-            Assert.AreEqual("TextExpander_SnippetFile_CantSaveText", model.SaveSnippet(null, "!c", "z"));
-            Assert.AreEqual("TextExpander_SnippetFile_CantSaveText", model.SaveSnippet(model.Snippets[0].Id, "!a", "edited"));
-            Assert.AreEqual("TextExpander_SnippetFile_CantSaveText", model.DeleteSnippet(model.Snippets[1]));
+            Assert.IsTrue(model.HasSnippetError, "Invalid UTF-16 surrogates in extension data fail on read.");
+            Assert.IsFalse(model.CanAddSnippets);
+            Assert.AreEqual(0, model.Snippets.Count);
+            Assert.IsNotNull(model.SaveSnippet(null, "!c", "z"));
 
             CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(content), File.ReadAllBytes(current));
             Assert.AreEqual(1, Directory.GetFiles(_local).Length, "Nothing is written beside it either.");
-            Assert.AreEqual("!a=x | !b=y", string.Join(" | ", model.Snippets.Select(row => row.Trigger + "=" + row.Replacement)), "The list stays as the file is.");
-
-            // Deleting the snippet that holds it leaves nothing that can't be saved, and the file is kept as a backup.
-            Assert.IsNull(model.DeleteSnippet(model.Snippets[0]));
-            Assert.AreEqual("!b=y", SnippetJson.Listed(current));
-            CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(content), File.ReadAllBytes(Directory.GetFiles(_local, Current + ".backup-*").Single()));
         }
 
         [TestMethod]
@@ -554,7 +548,7 @@ namespace ViewModelTests
             TextExpanderSettings latest = EditorSettings.For(string.Empty);
             Mock<TextExpanderSettingsUtils> store = EditorSettings.Store(EditorSettings.For(string.Empty), () => latest);
             _environment.SettingsWatchFolder = Path.GetDirectoryName(store.Object.GetSettingsFilePath(TextExpanderSettings.ModuleName));
-            using var model = new TextExpanderViewModel(store.Object, false, key => key, _environment);
+            using var model = CreateViewModel(store.Object);
             model.Dispatch = action => action();
             Assert.IsTrue(model.CaseSensitive);
             Assert.IsNull(model.ValidateSnippet(null, "!HELLO"));
@@ -586,7 +580,7 @@ namespace ViewModelTests
             store.WriteExistingSettings(SettingsJson);
             string settingsPath = store.GetSettingsFilePath(TextExpanderSettings.ModuleName);
 
-            using var model = new TextExpanderViewModel(store, false, key => key, _environment);
+            using var model = CreateViewModel(store);
 
             Assert.IsFalse(model.HasSnippetError);
             Assert.IsFalse(model.CaseSensitive);
@@ -603,7 +597,7 @@ namespace ViewModelTests
             store.WriteExistingSettings("{");
             string settingsPath = store.GetSettingsFilePath(TextExpanderSettings.ModuleName);
 
-            using var model = new TextExpanderViewModel(store, false, key => key, _environment);
+            using var model = CreateViewModel(store);
             Assert.IsTrue(model.HasSnippetError);
             Assert.IsFalse(model.CanAddSnippets);
             Assert.IsEmpty(model.Snippets);
@@ -626,10 +620,10 @@ namespace ViewModelTests
             bool temporarilyLocked = false;
             TextExpanderSettings settings = EditorSettings.For(string.Empty);
             var store = EditorSettings.Store(settings, () => temporarilyLocked
-                ? throw new InvalidOperationException("Settings read failed.", new IOException("Sharing violation."))
+                ? throw new IOException("Sharing violation.")
                 : settings);
             _environment.SettingsWatchFolder = Path.GetDirectoryName(store.Object.GetSettingsFilePath(TextExpanderSettings.ModuleName));
-            using var model = new TextExpanderViewModel(store.Object, false, key => key, _environment);
+            using var model = CreateViewModel(store.Object);
             model.Dispatch = action => action();
             model.WatchSettings();
             int revision = model.SnippetRevision;
@@ -697,7 +691,7 @@ namespace ViewModelTests
             string path = Path.Combine(folder, Current);
             _environment.PollFiles = true;
             var settings = EditorSettings.Store(EditorSettings.For(path));
-            using var model = new TextExpanderViewModel(settings.Object, false, key => key, _environment);
+            using var model = CreateViewModel(settings.Object);
             var queued = new ConcurrentQueue<Action>();
             model.Dispatch = queued.Enqueue;
             Write(folder, Current, SnippetJson.Of("!old=Old"));
@@ -819,7 +813,7 @@ namespace ViewModelTests
             string path = Path.Combine(folder, Current);
             _environment.PollFiles = true;
             var settings = EditorSettings.Store(EditorSettings.For(path));
-            using var model = new TextExpanderViewModel(settings.Object, false, key => key, _environment);
+            using var model = CreateViewModel(settings.Object);
             var queued = new ConcurrentQueue<Action>();
             model.Dispatch = queued.Enqueue;
 
@@ -834,7 +828,7 @@ namespace ViewModelTests
             Assert.AreEqual(initialRevision, model.SnippetRevision);
 
             Write(folder, Current, SnippetJson.Of("!arrived=Arrived"));
-            Assert.IsTrue(SpinWait.SpinUntil(() => !queued.IsEmpty, TimeSpan.FromSeconds(5)), "FileArrivalWatcher must detect when the file appears.");
+            Assert.IsTrue(SpinWait.SpinUntil(() => !queued.IsEmpty, TimeSpan.FromSeconds(5)), "TextExpanderFileWatcher must detect when the file appears.");
             RunQueuedReads(queued);
 
             Assert.IsFalse(model.HasSnippetError);
@@ -854,7 +848,7 @@ namespace ViewModelTests
                 return latest;
             });
             _environment.SettingsWatchFolder = Path.GetDirectoryName(store.Object.GetSettingsFilePath(TextExpanderSettings.ModuleName));
-            using var model = new TextExpanderViewModel(store.Object, false, key => key, _environment);
+            using var model = CreateViewModel(store.Object);
             var queued = new List<Action>();
             model.Dispatch = queued.Add;
             model.WatchSettings();
@@ -881,8 +875,22 @@ namespace ViewModelTests
             Func<string, string> getResourceString = null)
         {
             Mock<TextExpanderSettingsUtils> store = EditorSettings.Store(EditorSettings.For(string.Empty), latest);
-            return new(store.Object, isElevated: false, getResourceString ?? (key => key), _environment, openFile);
+            return CreateViewModel(store.Object, openFile, getResourceString);
         }
+
+        private TextExpanderViewModel CreateViewModel(
+            TextExpanderSettingsUtils store,
+            Action<string> openFile = null,
+            Func<string, string> getResourceString = null)
+            => new(
+                store,
+                isElevated: false,
+                getResourceString: getResourceString ?? (key => key),
+                defaultSnippetsFolder: _environment.DefaultSnippetsFolder,
+                expandEnvironmentVariables: value => value,
+                watchFile: _environment.WatchFile,
+                openFile: openFile,
+                replaceFile: _environment.ReplaceFile);
 
         private static string Write(string folder, string name, string content)
         {
@@ -892,7 +900,7 @@ namespace ViewModelTests
             return path;
         }
 
-        private sealed class TestStorageEnvironment : ITextExpanderStorageEnvironment
+        private sealed class TestStorageEnvironment
         {
             private readonly string _root;
             private Action _filesChanged;
@@ -910,20 +918,6 @@ namespace ViewModelTests
 
             public string SettingsWatchFolder { get; set; }
 
-            public string ExpandEnvironmentVariables(string value) => value;
-
-            public bool FileExists(string path) => File.Exists(Guard(path));
-
-            public void CreateDirectory(string path) => Directory.CreateDirectory(Guard(path));
-
-            public void WriteNewFile(string path, byte[] bytes)
-            {
-                using var stream = new FileStream(Guard(path), FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                stream.Write(bytes, 0, bytes.Length);
-            }
-
-            public void MoveFile(string source, string destination) => File.Move(Guard(source), Guard(destination), overwrite: false);
-
             /// <summary>Gets or sets what a replace does instead, given its target, before it fails.</summary>
             public Action<string> FailReplace { get; set; }
 
@@ -938,13 +932,11 @@ namespace ViewModelTests
                 File.Replace(Guard(source), Guard(destination), backup == null ? null : Guard(backup), ignoreMetadataErrors: true);
             }
 
-            public void DeleteFile(string path) => File.Delete(Guard(path));
-
-            public IDisposable WatchForFiles(string folder, IReadOnlyList<string> fileNames, Action changed, Func<bool> needsRetry = null)
+            public IDisposable WatchFile(string folder, string fileName, Action changed, Func<bool> needsRetry)
             {
                 if (PollFiles)
                 {
-                    return new TextExpanderStorageEnvironment(TimeSpan.FromMilliseconds(20)).WatchForFiles(Guard(folder), fileNames, changed, needsRetry);
+                    return new TextExpanderFileWatcher(Guard(folder), fileName, changed, needsRetry, TimeSpan.FromMilliseconds(20));
                 }
 
                 // This watch only keeps a callback; a settings watch must not access the user's actual folder.

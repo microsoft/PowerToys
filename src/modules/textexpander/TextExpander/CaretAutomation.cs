@@ -41,8 +41,6 @@ internal static unsafe class CaretAutomation
     private const int MoveEndpointByRangeSlot = 15;
 
     private static readonly Guid CUIAutomation8 = new("e22ad333-b25f-460c-83d0-0581107395c9");
-    private static readonly Guid CUIAutomation = new("ff48dba4-60ef-4201-aa87-54103eef594e");
-    private static readonly Guid IUIAutomation = new("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee");
     private static readonly Guid IUIAutomation2 = new("34723aff-0c9d-49d0-9896-7ab52df8cd8a");
     private static readonly Guid IUIAutomationTextPattern = new("32eba289-3583-42c9-9c59-3b6d9a1e9b6a");
     private static readonly Guid IUIAutomationTextPattern2 = new("506a921a-fcc9-409f-b23b-37eb74106872");
@@ -106,19 +104,14 @@ internal static unsafe class CaretAutomation
             return _automation;
         }
 
-        if (Native.CoCreateInstance(CUIAutomation8, IntPtr.Zero, Native.CLSCTX_INPROC_SERVER, IUIAutomation, out IntPtr automation) < 0
-            && Native.CoCreateInstance(CUIAutomation, IntPtr.Zero, Native.CLSCTX_INPROC_SERVER, IUIAutomation, out automation) < 0)
+        if (Native.CoCreateInstance(CUIAutomation8, IntPtr.Zero, Native.CLSCTX_INPROC_SERVER, IUIAutomation2, out IntPtr automation) < 0)
         {
             return IntPtr.Zero;
         }
 
         // An app that's hung or busy is given up on quickly, rather than after UI Automation's default 20 seconds.
-        if (Marshal.QueryInterface(automation, in IUIAutomation2, out IntPtr automation2) >= 0)
-        {
-            _ = ((delegate* unmanaged[Stdcall]<IntPtr, uint, int>)Slot(automation2, PutConnectionTimeoutSlot))(automation2, TimeoutMs);
-            _ = ((delegate* unmanaged[Stdcall]<IntPtr, uint, int>)Slot(automation2, PutTransactionTimeoutSlot))(automation2, TimeoutMs);
-            Release(automation2);
-        }
+        _ = ((delegate* unmanaged[Stdcall]<IntPtr, uint, int>)Slot(automation, PutConnectionTimeoutSlot))(automation, TimeoutMs);
+        _ = ((delegate* unmanaged[Stdcall]<IntPtr, uint, int>)Slot(automation, PutTransactionTimeoutSlot))(automation, TimeoutMs);
 
         _automation = automation;
         return automation;

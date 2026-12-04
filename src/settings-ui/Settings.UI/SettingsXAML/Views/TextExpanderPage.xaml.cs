@@ -16,7 +16,6 @@ namespace Microsoft.PowerToys.Settings.UI.Views;
 public sealed partial class TextExpanderPage : NavigablePage, IRefreshablePage
 {
     private readonly string _settingsFile;
-    private bool _hasCompletedInitialLoad;
 
     public TextExpanderPage()
     {
@@ -29,23 +28,11 @@ public sealed partial class TextExpanderPage : NavigablePage, IRefreshablePage
             App.IsElevated,
             runnerProcessId: App.PowerToysPID);
         InitializeComponent();
-        Loaded += OnLoaded;
     }
 
     public TextExpanderViewModel ViewModel { get; }
 
     public void RefreshEnabledState() => ViewModel.RefreshEnabledState();
-
-    private void OnLoaded(object sender, RoutedEventArgs e)
-    {
-        if (!_hasCompletedInitialLoad)
-        {
-            _hasCompletedInitialLoad = true;
-            return;
-        }
-
-        ViewModel.RefreshEnabledState();
-    }
 
     private void ManageSnippets_Click(object sender, RoutedEventArgs e) => ViewModel.LaunchEditor();
 

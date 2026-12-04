@@ -66,7 +66,6 @@ public class SetSettingCommandTests
 
     [TestMethod]
     [DataRow("TextExpander.SnippetsPath", @"C:\Snippets\snippets.json")]
-    [DataRow("TextExpander.AdditionalSettings", "{}")]
     public void SetIgnoredSettingThrows(string settingName, string settingValue)
     {
         Assert.Throws<ArgumentException>(() => Execute(settingName, settingValue, settingsUtils));

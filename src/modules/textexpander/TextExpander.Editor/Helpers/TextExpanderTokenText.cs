@@ -40,6 +40,26 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         }
 
         /// <summary>
+        /// Gets the variable that the selection covers exactly, or that a collapsed caret falls strictly inside, if any.
+        /// </summary>
+        public static (int Start, int End)? VariableAtSelection(string text, int selectionStart, int selectionEnd)
+        {
+            int start = Math.Min(selectionStart, selectionEnd);
+            int end = Math.Max(selectionStart, selectionEnd);
+            foreach ((int Start, int End) variable in FindVariables(text))
+            {
+                bool selected = start == variable.Start && end == variable.End;
+                bool caretInside = start == end && variable.Start < start && start < variable.End;
+                if (selected || caretInside)
+                {
+                    return variable;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
         /// Gets the variable that Backspace (just before the caret) or Delete (just after it)
         /// removes whole, so a variable is never left half deleted. Null when the key acts as usual.
         /// </summary>
@@ -62,11 +82,26 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         /// </summary>
         public static (int Start, int End) InsertionRange(string text, int selectionStart, int selectionEnd)
         {
-            (int Start, int End)? first = VariableAround(text, selectionStart);
-            (int Start, int End)? last = VariableAround(text, selectionEnd);
+            int normalizedStart = Math.Min(selectionStart, selectionEnd);
+            int normalizedEnd = Math.Max(selectionStart, selectionEnd);
+            (int Start, int End)? first = null;
+            (int Start, int End)? last = null;
+            foreach ((int Start, int End) variable in FindVariables(text))
+            {
+                if (variable.Start < normalizedStart && normalizedStart < variable.End)
+                {
+                    first = variable;
+                }
+
+                if (variable.Start < normalizedEnd && normalizedEnd < variable.End)
+                {
+                    last = variable;
+                }
+            }
+
             if (first == null && last == null)
             {
-                return (selectionStart, selectionEnd);
+                return (normalizedStart, normalizedEnd);
             }
 
             int after = Math.Max(first?.End ?? 0, last?.End ?? 0);
@@ -123,10 +158,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         /// <summary>Converts a replacement's line breaks, in any form, to the box's paragraph marks.</summary>
         public static string ToEditor(string text)
-            => (text ?? string.Empty)
-                .Replace("\r\n", "\n", StringComparison.Ordinal)
-                .Replace('\r', '\n')
-                .Replace('\n', '\r');
+            => SnippetFile.NormaliseNewlines(text ?? string.Empty).Replace('\n', '\r');
 
         /// <summary>
         /// Finds the one stretch that differs between two texts: where it starts, how many

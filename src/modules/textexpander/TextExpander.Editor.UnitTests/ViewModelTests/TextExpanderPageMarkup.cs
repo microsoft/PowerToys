@@ -82,10 +82,7 @@ namespace ViewModelTests
             "TextExpander_SnippetError_NotJson",
             "TextExpander_SnippetError_NoList",
             "TextExpander_SnippetFile_NewerVersion",
-            "TextExpander_SnippetFile_CantSaveText",
             "TextExpander_StarterSignature_Text",
-            "TextExpander_SnippetFolder_SettingsCommittedAfterError",
-            "TextExpander_SnippetFolder_SettingsStateUncertain",
             "TextExpander_Variable_Prompt",
             "TextExpander_Variable_Prompt_Help",
             "TextExpander_Variable_Cursor_OnlyOne.Text",
@@ -303,10 +300,10 @@ namespace ViewModelTests
         public void PromptWindowSaysUpdateForAnExistingQuestion()
         {
             string begin = Member(Text(EditorPage + ".cs"), "private void BeginPromptEdit(");
-            StringAssert.Contains(begin, "session.IsNew ? \"TextExpander_PromptFlyout_Add\" : \"TextExpander_PromptFlyout_Update\"");
+            StringAssert.Contains(begin, "edit.IsNew ? \"TextExpander_PromptFlyout_Add\" : \"TextExpander_PromptFlyout_Update\"");
 
             string configure = Member(Text(EditorPage + ".cs"), "private void ConfigurePromptVariable_Click(");
-            StringAssert.Contains(configure, "TextExpanderPromptEditSession.BeginNew(_replacementEditor.Text, start, end)");
+            StringAssert.Contains(configure, "TextExpanderTokenText.InsertionRange(_replacementEditor.Text, selectionStart, selectionEnd)");
         }
 
         [TestMethod]
@@ -335,9 +332,11 @@ namespace ViewModelTests
             // Uses standard WinUI Flyout placement constrained to the root bounds (just like ClipboardFlyout),
             // without reflecting private ContentDialog template parts.
             string code = Text(EditorPage + ".cs");
-            string show = Member(code, "private void ShowPromptFlyout(");
-            StringAssert.Contains(show, "_replacementEditor.BoundsForRange(session.ReplaceStart, session.ReplaceEnd)");
+            string show = Member(code, "private void ShowFlyoutAtRange(");
+            StringAssert.Contains(show, "_replacementEditor.BoundsForRange(start, end)");
             StringAssert.Contains(show, "FlyoutPlacementMode.BottomEdgeAlignedLeft");
+            StringAssert.Contains(Member(code, "private void BeginPromptEdit("), "ShowFlyoutAtRange(PromptFlyout, edit.Start, edit.End)");
+            StringAssert.Contains(Member(code, "private void ReplacementEditor_ClipboardEditRequested("), "ShowFlyoutAtRange(ClipboardFlyout, e.Start, e.End)");
             Assert.IsFalse(code.Contains("TextExpanderPromptPlacement", StringComparison.Ordinal));
             Assert.IsFalse(code.Contains("DialogSpace", StringComparison.Ordinal));
             StringAssert.Contains(Member(Text(ReplacementEditor), "public Rect? BoundsForRange("), "view.Padding.Top - view.VerticalOffset");
@@ -431,7 +430,7 @@ namespace ViewModelTests
             StringAssert.Contains(update, "item.IsEnabled = available;");
             StringAssert.Contains(update, "AutomationProperties.SetName(item, variable.Name);");
             StringAssert.Contains(update, "AutomationProperties.SetHelpText(item,");
-            StringAssert.Contains(Member(code, "private void Validate("), "UpdateCursorVariableMenu(replacement);");
+            StringAssert.Contains(Member(code, "private void UpdateReplacementUI("), "UpdateCursorVariableMenu(replacement);");
             StringAssert.Contains(Member(code, "private void RefreshVariableMenu("), "UpdateCursorVariableMenu(");
 
             string insert = Member(Text(ReplacementEditor), "public void InsertVariableAt(");
@@ -444,13 +443,6 @@ namespace ViewModelTests
         {
             Dictionary<string, string> editor = AssertResources(EditorPage, EditorResources, EditorKeys);
             AssertResources(SettingsPage, SettingsResources, SettingsKeys);
-
-            // The code formats these with the paths to recover from, so they must keep their slots.
-            foreach (string key in new[] { "TextExpander_SnippetFolder_SettingsCommittedAfterError", "TextExpander_SnippetFolder_SettingsStateUncertain" })
-            {
-                StringAssert.Contains(editor[key], "{0}", key);
-                StringAssert.Contains(editor[key], "{1}", key);
-            }
 
             StringAssert.Contains(editor["TextExpander_SnippetError_NotJson"], "{0}", "The line with the mistake.");
 
@@ -496,7 +488,7 @@ namespace ViewModelTests
 
             StringAssert.Contains(branch, "_editingRevision != ViewModel.SnippetRevision");
             StringAssert.Contains(branch, "CancelPromptEdit();");
-            StringAssert.Contains(branch, "Validate();");
+            StringAssert.Contains(branch, "ValidateTrigger();");
 
             // Only an existing snippet's ID can name another entry after a reload. A new snippet (New snippet,
             // Duplicate or a starter) is checked against the reloaded file, so a sync, or a save's own conflict
@@ -554,7 +546,7 @@ namespace ViewModelTests
             StringAssert.Contains(focus, "SnippetList.ContainerFromItem(snippet) is ListViewItem row");
             StringAssert.Contains(focus, "row.Focus(FocusState.Keyboard);");
             StringAssert.Contains(focus, "AddSnippetButton.Focus(FocusState.Keyboard);");
-            StringAssert.Contains(Member(code, "private async System.Threading.Tasks.Task ShowSnippetDialogAsync("), "if (row.Id == saved)");
+            StringAssert.Contains(Member(code, "private async Task ShowSnippetDialogCoreAsync("), "if (row.Id == saved)");
             StringAssert.Contains(Member(code, "private async Task DeleteSnippetAsync("), "rows[Math.Clamp(place, 0, rows.Count - 1)]");
             Assert.AreEqual("AddSnippetButton", (string)Xml(EditorPage).Descendants().Single(element => (string)element.Attribute("AutomationProperties.AutomationId") == "Button_TextExpander_AddSnippet").Attribute(Name));
         }
@@ -637,12 +629,15 @@ namespace ViewModelTests
             string code = Text(EditorPage + ".cs");
             string gate = Member(code, "private async Task RunExclusiveDialogAsync(");
             StringAssert.Contains(gate, "_isDialogOrPickerOpen");
+            StringAssert.Contains(gate, "ViewModel.CanEditSnippets");
             StringAssert.Contains(gate, "_isDialogOrPickerOpen = true;");
             StringAssert.Contains(gate, "_isDialogOrPickerOpen = false;");
 
             foreach (string gatedFlow in new[]
             {
-                "private async System.Threading.Tasks.Task ShowSnippetDialogAsync(",
+                "private async Task ShowSnippetDialogAsync(",
+                "private async Task EditSnippetAsync(",
+                "private async Task DuplicateSnippetAsync(",
                 "private async Task DeleteSnippetAsync(",
                 "private async void MoveSnippets_Click(",
                 "private async void UseSnippetsFile_Click(",
@@ -654,11 +649,10 @@ namespace ViewModelTests
 
             foreach (string guardedEntry in new[]
             {
-                "private async void AddSnippet_Click(",
-                "private async void SnippetList_ItemClick(",
                 "private async void DeleteShortcut_Invoked(",
                 "private async void DuplicateShortcut_Invoked(",
                 "private void SearchShortcut_Invoked(",
+                "private void SnippetList_ContextRequested(",
             })
             {
                 StringAssert.Contains(Member(code, guardedEntry), "_isDialogOrPickerOpen", guardedEntry);

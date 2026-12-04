@@ -10,160 +10,255 @@ namespace Microsoft.PowerToys.TextExpander.UnitTests;
 [TestClass]
 public sealed class ClipboardBorrowTests
 {
-    private static readonly string[] CaptureCalls = ["read 13", "read 1", "sequence"];
-    private static readonly string[] WriteCalls = ["open", "sequence", "write", "close"];
+    private static readonly string[] CaptureCalls = ["read 13", "read 1"];
+    private static readonly string[] BorrowCalls = ["open", "capture", "empty", "write", "close"];
+    private static readonly string[] RollbackCalls = ["open", "capture", "empty", "write", "rollback", "close"];
 
     [TestMethod]
-    public void Capture_RecordsTheVersionAfterDelayedFormatsHaveRendered()
+    public void Capture_ReadsEveryPlannedFormatInOrder()
     {
-        uint sequence = 10;
         var calls = new List<string>();
-        using var snapshot = Clipboard.Capture(
+        using ClipboardSnapshot? snapshot = Clipboard.Capture(
             [ClipboardFormats.CF_UNICODETEXT, ClipboardFormats.CF_TEXT],
             (format, _) =>
             {
                 calls.Add($"read {format}");
-                sequence++;
                 return [1, 0];
-            },
-            () =>
-            {
-                calls.Add("sequence");
-                return sequence;
             });
 
         Assert.IsNotNull(snapshot);
-        Assert.AreEqual(12u, snapshot.SequenceNumber);
+        Assert.AreEqual(2, snapshot.Entries.Count);
         CollectionAssert.AreEqual(CaptureCalls, calls);
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void SetText_NewCopyBeforeTheWrite_LeavesItUntouched(bool copyWhileOpening)
+    public void BorrowForTextCore_CapturesEmptiesWritesAndClosesInSingleOpen()
     {
-        var text = "Original copy";
-        uint sequence = 10;
-        using var snapshot = Clipboard.Capture(
-            [ClipboardFormats.CF_UNICODETEXT],
-            (_, _) => Encoding.Unicode.GetBytes(text + '\0'),
-            () => sequence);
-        Assert.IsNotNull(snapshot);
+        var calls = new List<string>();
+        bool heldOpen = false;
+        byte[] original = Encoding.Unicode.GetBytes("Original copy\0");
 
-        void Copy()
-        {
-            text = "Newer copy";
-            sequence++;
-        }
-
-        if (!copyWhileOpening)
-        {
-            // Snapshot has returned and closed the clipboard; a newer copy must not inherit its saved version.
-            Copy();
-        }
-
-        var heldOpen = false;
-        var writes = 0;
-        var closes = 0;
-        var result = Clipboard.SetText(
-            snapshot,
+        bool borrowed = Clipboard.BorrowForTextCore(
+            "Snippet",
             () =>
             {
-                if (copyWhileOpening)
-                {
-                    // The native open can wait for an app that is in the middle of copying.
-                    Copy();
-                }
-
+                calls.Add("open");
                 heldOpen = true;
-                return ClipboardOpen.Owned;
+                return true;
             },
             () =>
             {
-                Assert.IsTrue(heldOpen, "The version must be checked after opening.");
-                return sequence;
+                Assert.IsTrue(heldOpen, "Capture must run while the clipboard is open.");
+                calls.Add("capture");
+                return new ClipboardSnapshot([new ClipboardEntry(ClipboardFormats.CF_UNICODETEXT, original)]);
             },
+            () =>
+            {
+                Assert.IsTrue(heldOpen, "Empty must run in the same open critical section.");
+                calls.Add("empty");
+                return true;
+            },
+            () =>
+            {
+                Assert.IsTrue(heldOpen, "Write must run in the same open critical section.");
+                calls.Add("write");
+                return true;
+            },
+            _ => Assert.Fail("Rollback must not run when publication succeeds."),
             () =>
             {
                 Assert.IsTrue(heldOpen);
-                writes++;
-                text = "Snippet";
-                return ClipboardWrite.Written;
+                heldOpen = false;
+                calls.Add("close");
             },
+            out ClipboardSnapshot? snapshot);
+
+        using (snapshot)
+        {
+            Assert.IsTrue(borrowed);
+            Assert.IsNotNull(snapshot);
+            Assert.AreEqual(1, snapshot.Entries.Count);
+            Assert.IsFalse(heldOpen);
+            CollectionAssert.AreEqual(BorrowCalls, calls);
+        }
+    }
+
+    [TestMethod]
+    public void BorrowForTextCore_EmbeddedNull_RefusesBeforeOpening()
+    {
+        int opens = 0;
+        int closes = 0;
+
+        bool borrowed = Clipboard.BorrowForTextCore(
+            "before\0after",
+            () =>
+            {
+                opens++;
+                return true;
+            },
+            () => throw new AssertFailedException("Capture must not run."),
+            () => throw new AssertFailedException("Empty must not run."),
+            () => throw new AssertFailedException("Write must not run."),
+            _ => throw new AssertFailedException("Rollback must not run."),
+            () => closes++,
+            out ClipboardSnapshot? snapshot);
+
+        Assert.IsFalse(borrowed);
+        Assert.IsNull(snapshot);
+        Assert.AreEqual(0, opens);
+        Assert.AreEqual(0, closes);
+    }
+
+    [TestMethod]
+    public void BorrowForTextCore_CannotOpen_RefusesWithoutClosing()
+    {
+        int captures = 0;
+        int closes = 0;
+
+        bool borrowed = Clipboard.BorrowForTextCore(
+            "Snippet",
+            () => false,
+            () =>
+            {
+                captures++;
+                return new ClipboardSnapshot([]);
+            },
+            () => throw new AssertFailedException("Empty must not run."),
+            () => throw new AssertFailedException("Write must not run."),
+            _ => throw new AssertFailedException("Rollback must not run."),
+            () => closes++,
+            out ClipboardSnapshot? snapshot);
+
+        Assert.IsFalse(borrowed);
+        Assert.IsNull(snapshot);
+        Assert.AreEqual(0, captures);
+        Assert.AreEqual(0, closes);
+    }
+
+    [TestMethod]
+    public void BorrowForTextCore_CaptureReturnsNull_ClosesWithoutEmptying()
+    {
+        bool heldOpen = false;
+        int empties = 0;
+        int writes = 0;
+        int rollbacks = 0;
+        int closes = 0;
+
+        bool borrowed = Clipboard.BorrowForTextCore(
+            "Snippet",
+            () =>
+            {
+                heldOpen = true;
+                return true;
+            },
+            () => null,
+            () =>
+            {
+                empties++;
+                return true;
+            },
+            () =>
+            {
+                writes++;
+                return true;
+            },
+            _ => rollbacks++,
             () =>
             {
                 heldOpen = false;
                 closes++;
-            });
+            },
+            out ClipboardSnapshot? snapshot);
 
-        Assert.AreEqual(ClipboardWrite.Refused, result);
-        Assert.AreEqual(10u, snapshot.SequenceNumber);
-        Assert.AreEqual("Newer copy", text);
-        Assert.AreEqual(0, writes, "Neither EmptyClipboard nor publication may run over the newer copy.");
+        Assert.IsFalse(borrowed);
+        Assert.IsNull(snapshot);
+        Assert.AreEqual(0, empties);
+        Assert.AreEqual(0, writes);
+        Assert.AreEqual(0, rollbacks);
         Assert.AreEqual(1, closes);
         Assert.IsFalse(heldOpen);
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
-    public void SetText_UnchangedSnapshot_WritesWhileOpenAndReturnsTheWriteOutcome(bool completeWrite)
+    public void BorrowForTextCore_EmptyFails_DisposesSnapshotAndClosesWithoutWriting()
     {
-        using var snapshot = new ClipboardSnapshot([], 10);
-        var calls = new List<string>();
-        var outcome = completeWrite ? ClipboardWrite.Written : ClipboardWrite.Failed;
+        byte[] capturedBytes = Encoding.Unicode.GetBytes("Secret\0");
+        int writes = 0;
+        int rollbacks = 0;
+        int closes = 0;
 
-        var result = Clipboard.SetText(
-            snapshot,
+        bool borrowed = Clipboard.BorrowForTextCore(
+            "Snippet",
+            () => true,
+            () => new ClipboardSnapshot([new ClipboardEntry(ClipboardFormats.CF_UNICODETEXT, capturedBytes)]),
+            () => false,
+            () =>
+            {
+                writes++;
+                return true;
+            },
+            _ => rollbacks++,
+            () => closes++,
+            out ClipboardSnapshot? snapshot);
+
+        Assert.IsFalse(borrowed);
+        Assert.IsNull(snapshot);
+        Assert.AreEqual(0, writes);
+        Assert.AreEqual(0, rollbacks);
+        Assert.AreEqual(1, closes);
+        Assert.IsTrue(capturedBytes.All(b => b == 0), "Captured clipboard bytes must be zeroed on failure.");
+    }
+
+    [TestMethod]
+    public void BorrowForTextCore_WriteFails_RollsBackWhileOpenThenDisposesAndCloses()
+    {
+        var calls = new List<string>();
+        byte[] capturedBytes = Encoding.Unicode.GetBytes("Original\0");
+        byte[] expectedCopy = [.. capturedBytes];
+        byte[]? rolledBackCopy = null;
+        bool heldOpen = false;
+
+        bool borrowed = Clipboard.BorrowForTextCore(
+            "Snippet",
             () =>
             {
                 calls.Add("open");
-                return ClipboardOpen.Owned;
+                heldOpen = true;
+                return true;
             },
             () =>
             {
-                calls.Add("sequence");
-                return 10;
+                calls.Add("capture");
+                return new ClipboardSnapshot([new ClipboardEntry(ClipboardFormats.CF_UNICODETEXT, capturedBytes)]);
+            },
+            () =>
+            {
+                calls.Add("empty");
+                return true;
             },
             () =>
             {
                 calls.Add("write");
-                return outcome;
+                return false;
             },
-            () => calls.Add("close"));
-
-        Assert.AreEqual(outcome, result);
-        CollectionAssert.AreEqual(WriteCalls, calls);
-    }
-
-    [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void SetText_ClipboardCannotBeOpenedForWriting_Refuses(bool openedWithoutOwner)
-    {
-        using var snapshot = new ClipboardSnapshot([], 10);
-        var writes = 0;
-        var versionReads = 0;
-        var closes = 0;
-
-        var result = Clipboard.SetText(
-            snapshot,
-            () => openedWithoutOwner ? ClipboardOpen.Unowned : ClipboardOpen.Failed,
-            () =>
+            captured =>
             {
-                versionReads++;
-                return 10;
+                Assert.IsTrue(heldOpen, "Rollback must run before closing the clipboard.");
+                calls.Add("rollback");
+                rolledBackCopy = [.. captured.Entries.Single().Data];
             },
             () =>
             {
-                writes++;
-                return ClipboardWrite.Written;
+                heldOpen = false;
+                calls.Add("close");
             },
-            () => closes++);
+            out ClipboardSnapshot? snapshot);
 
-        Assert.AreEqual(ClipboardWrite.Refused, result);
-        Assert.AreEqual(0, writes);
-        Assert.AreEqual(0, versionReads);
-        Assert.AreEqual(openedWithoutOwner ? 1 : 0, closes);
+        Assert.IsFalse(borrowed);
+        Assert.IsNull(snapshot);
+        Assert.IsFalse(heldOpen);
+        CollectionAssert.AreEqual(RollbackCalls, calls);
+        CollectionAssert.AreEqual(expectedCopy, rolledBackCopy, "Rollback must receive the intact bytes before disposal.");
+        Assert.IsTrue(capturedBytes.All(b => b == 0), "Captured clipboard bytes must be zeroed after rollback.");
     }
 }

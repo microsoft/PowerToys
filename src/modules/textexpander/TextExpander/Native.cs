@@ -25,7 +25,6 @@ internal static class Native
     public const int WM_LBUTTONDOWN = 0x0201;
     public const int WM_RBUTTONDOWN = 0x0204;
     public const int WM_MBUTTONDOWN = 0x0207;
-    public const int WM_NCLBUTTONDOWN = 0x00A1;
     public const int WM_XBUTTONDOWN = 0x020B;
     public const int WM_MOUSEWHEEL = 0x020A;
 
@@ -311,8 +310,6 @@ internal static class Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern IntPtr FindWindowW(string? lpClassName, string? lpWindowName);
 
-    // Used to find an engine whose window class carries an instance suffix, so --diagnostics
-    // works without the caller having to know which instance is running.
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -402,7 +399,6 @@ internal static class Native
     // ── Message box ──────────────────────────────────────────
     public const uint MB_OK = 0x00000000;
     public const uint MB_ICONERROR = 0x00000010;
-    public const uint MB_ICONINFORMATION = 0x00000040;
     public const uint MB_SETFOREGROUND = 0x00010000;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -516,7 +512,6 @@ internal static class Native
     public static extern bool CloseHandle(IntPtr hObject);
 
     // ── Host process (see HostLink) ──────────────────────────
-    public const int ERROR_ACCESS_DENIED = 5;
 
     /// <summary>What <see cref="OpenProcess"/> fails with when no running process has the id.</summary>
     public const int ERROR_INVALID_PARAMETER = 87;
@@ -663,7 +658,11 @@ internal static class Native
 
     // ── Monitors and DPI, for placing the notice at the caret ──
     public const uint MONITOR_DEFAULTTOPRIMARY = 1;
+    public const int SM_CMONITORS = 80;
     public static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new(-4);
+
+    [DllImport("user32.dll")]
+    public static extern int GetSystemMetrics(int nIndex);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct MONITORINFO

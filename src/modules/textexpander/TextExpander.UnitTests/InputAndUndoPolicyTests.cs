@@ -334,7 +334,7 @@ public sealed class InputAndUndoPolicyTests
     public void ClipboardSnapshotZeroesCopiedBytesWhenDisposed()
     {
         byte[] data = [1, 2, 3, 4];
-        using (var snapshot = new ClipboardSnapshot([new ClipboardEntry(ClipboardFormats.CF_UNICODETEXT, data)], 0))
+        using (var snapshot = new ClipboardSnapshot([new ClipboardEntry(ClipboardFormats.CF_UNICODETEXT, data)]))
         {
             Assert.IsFalse(snapshot.IsEmpty);
         }
@@ -459,6 +459,8 @@ public sealed class InputAndUndoPolicyTests
 
         // Reads a real process's image path, the way the foreground check does.
         Assert.IsFalse(InputTarget.IsPowerToysSettings((uint)Environment.ProcessId));
+        Assert.IsFalse(InputTarget.CanExpandInProcess(0));
+        Assert.AreEqual(InputTarget.ApplyIntegrityCeiling(), InputTarget.CanExpandInProcess((uint)Environment.ProcessId));
     }
 
     [TestMethod]
@@ -696,7 +698,7 @@ public sealed class InputAndUndoPolicyTests
                     asked.Add(window);
                     return true;
                 });
-            Assert.IsTrue(Program.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, insert, isKeyDown: _ => false, ask: (_, _, _) => PromptText.Result(accepted: true, "Ada")));
+            Assert.IsTrue(Program.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, insert, isKeyDown: _ => false, ask: (_, _, _) => "Ada"));
         }
         finally
         {
@@ -1036,7 +1038,7 @@ public sealed class InputAndUndoPolicyTests
                 ask: (request, _, _) =>
                 {
                     asked.Add(request.Label);
-                    return PromptText.Result(accepted: false, "typed, then cancelled");
+                    return null;
                 }));
         }
         finally

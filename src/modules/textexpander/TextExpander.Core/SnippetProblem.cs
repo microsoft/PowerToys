@@ -10,7 +10,6 @@ namespace Microsoft.PowerToys.TextExpander
         None,
         EmptyTrigger,
         TriggerHasLineBreak,
-        TriggerStartsWithHiddenCharacter,
         TriggerHasOuterSpace,
         TriggerHasControlCharacter,
     }

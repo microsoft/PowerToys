@@ -164,7 +164,7 @@ public sealed class HostSettingsTests
         File.WriteAllText(file, "{\"properties\":{\"snippets_path\":\"\"}}");
         Assert.IsTrue(Program.ApplyChangedSettings(settings, store));
         Assert.IsTrue(store.IsDefaultPath);
-        Assert.AreEqual(Path.Combine(scratch.Path, SnippetStore.FileName), store.FilePath);
+        Assert.AreEqual(Path.Combine(scratch.Path, SnippetPathResolution.DefaultFileName), store.FilePath);
     }
 
     [TestMethod]
@@ -255,6 +255,43 @@ public sealed class HostSettingsTests
 
     [TestMethod]
     [DoNotParallelize]
+    public void StartWatchingReadAgainSkipsMissingSettingsFileWithoutLogging()
+    {
+        using ScratchDirectory scratch = ScratchDirectory.Create();
+        string missing = Path.Combine(scratch.Path, "missing.json");
+        using HostSettings settings = HostSettings.Create([$"--settings:{missing}"])!;
+        using var log = new StringWriter();
+        using var listener = new TextWriterTraceListener(log);
+        int callbacks = 0;
+
+        Trace.Listeners.Add(listener);
+        try
+        {
+            settings.StartWatching(
+                () =>
+                {
+                    Interlocked.Increment(ref callbacks);
+                    return false;
+                },
+                readAgain: true);
+
+            Thread.Sleep(HostSettings.DebounceMs * 2);
+            Assert.AreEqual(0, Volatile.Read(ref callbacks), "A missing settings file must not schedule a startup re-read.");
+
+            settings.Reload();
+            Thread.Sleep(HostSettings.DebounceMs * 2);
+            Assert.AreEqual(1, Volatile.Read(ref callbacks), "A missing settings file must not schedule retries.");
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+        }
+
+        Assert.IsFalse(log.ToString().Contains(missing, StringComparison.Ordinal), "A missing settings file must not emit warning spam.");
+    }
+
+    [TestMethod]
+    [DoNotParallelize]
     public void OverlappingReloadsApplyTheLatestLibraryAfterTheEarlierCallbackFinishes()
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
@@ -265,15 +302,22 @@ public sealed class HostSettingsTests
         string settingsFolder = Path.Combine(scratch.Path, "settings");
         string settingsFile = Path.Combine(settingsFolder, "settings.json");
         using HostSettings settings = HostSettings.Create([$"--settings:{settingsFile}"])!;
-        int failNextRead = 0;
-        int firstCallbackThread = 0;
+        using var firstPaused = new ManualResetEventSlim(false);
+        using var releaseFirst = new ManualResetEventSlim(false);
+        using var secondStarted = new ManualResetEventSlim(false);
+        using var secondEntered = new ManualResetEventSlim(false);
+        int pauseNextRead = 0;
+        int pauseTimedOut = 0;
 
         byte[] ReadBytes(string path)
         {
-            if (Interlocked.Exchange(ref failNextRead, 0) != 0)
+            if (Interlocked.Exchange(ref pauseNextRead, 0) != 0)
             {
-                Volatile.Write(ref firstCallbackThread, Environment.CurrentManagedThreadId);
-                throw new IOException("The first comparison read is temporarily unavailable.");
+                firstPaused.Set();
+                if (!releaseFirst.Wait(TimeSpan.FromSeconds(10)))
+                {
+                    Interlocked.Exchange(ref pauseTimedOut, 1);
+                }
             }
 
             return File.ReadAllBytes(path);
@@ -289,10 +333,6 @@ public sealed class HostSettingsTests
             maxReloadAttempts: 1,
             log: _ => { });
         Assert.IsTrue(store.Load().Succeeded);
-        using var firstPaused = new ManualResetEventSlim(false);
-        using var releaseFirst = new ManualResetEventSlim(false);
-        using var secondStarted = new ManualResetEventSlim(false);
-        using var secondEntered = new ManualResetEventSlim(false);
         int callbacks = 0;
         int applied = 0;
 
@@ -321,16 +361,14 @@ public sealed class HostSettingsTests
         }));
 
         WriteSettings(firstLibrary);
-        using var listener = new ComparisonFailureListener(() => Volatile.Read(ref firstCallbackThread), firstPaused, releaseFirst);
         var previousOptions = (Injector.Backend, Injector.ClipboardThresholdChars, HostInputTags.AcceptRemappedInput, WordBoundary.Required, WordBoundary.KeepTerminator);
         Task? first = null;
         Task? second = null;
-        Trace.Listeners.Add(listener);
         try
         {
-            Volatile.Write(ref failNextRead, 1);
+            Volatile.Write(ref pauseNextRead, 1);
             first = Task.Run(settings.Reload);
-            Assert.IsTrue(firstPaused.Wait(TimeSpan.FromSeconds(5)), "The first callback did not pause between its comparison change and library repoint.");
+            Assert.IsTrue(firstPaused.Wait(TimeSpan.FromSeconds(5)), "The first callback did not pause while applying the initial settings reload.");
 
             WriteSettings(latestLibrary);
             second = Task.Run(() =>
@@ -343,12 +381,13 @@ public sealed class HostSettingsTests
 
             releaseFirst.Set();
             Assert.IsTrue(Task.WaitAll([first, second], TimeSpan.FromSeconds(5)));
-            Assert.IsFalse(listener.TimedOut);
+            Assert.AreEqual(0, Volatile.Read(ref pauseTimedOut));
             Assert.AreEqual(2, callbacks);
             Assert.AreEqual(2, applied);
             Assert.AreEqual(latestLibrary, settings.Read()?.SnippetsPath);
             Assert.AreEqual(false, settings.Read()?.CaseSensitive);
             Assert.AreEqual(latestLibrary, store.FilePath);
+            Assert.IsFalse(store.CaseSensitive);
             Assert.AreEqual("latest", store.Current.Map["!WHICH"], "The latest library and its case-insensitive comparison must both be applied.");
         }
         finally
@@ -361,7 +400,6 @@ public sealed class HostSettingsTests
             }
             finally
             {
-                Trace.Listeners.Remove(listener);
                 Injector.Backend = previousOptions.Backend;
                 Injector.ClipboardThresholdChars = previousOptions.ClipboardThresholdChars;
                 HostInputTags.AcceptRemappedInput = previousOptions.AcceptRemappedInput;
@@ -418,23 +456,4 @@ public sealed class HostSettingsTests
 
     private static HostSettings.Values Parsed(string json)
         => HostSettings.Parse(json) ?? throw new AssertFailedException("Not read as settings: " + json);
-
-    private sealed class ComparisonFailureListener(Func<int> firstThread, ManualResetEventSlim paused, ManualResetEventSlim release) : TraceListener
-    {
-        public bool TimedOut { get; private set; }
-
-        public override void Write(string? message)
-        {
-        }
-
-        public override void WriteLine(string? message)
-        {
-            if (Environment.CurrentManagedThreadId == firstThread()
-                && message?.Contains("could not apply the case-sensitive setting", StringComparison.Ordinal) == true)
-            {
-                paused.Set();
-                TimedOut = !release.Wait(TimeSpan.FromSeconds(10));
-            }
-        }
-    }
 }

@@ -125,12 +125,6 @@ internal static class Injector
     /// </summary>
     internal const int MaxPacedEraseKeys = 20;
 
-    /// <summary>How many times to try handing the user's clipboard back before giving up.</summary>
-    internal const int RestoreAttempts = 3;
-
-    /// <summary>Pause between those attempts, to let whoever holds the clipboard let go.</summary>
-    internal const int RestoreRetryDelayMs = 40;
-
     /// <summary>
     /// Gets or sets the callback invoked when the user's clipboard could not be handed back, so the loss is never silent.
     /// </summary>
@@ -222,7 +216,8 @@ internal static class Injector
         string swallowed = "",
         NativeEdit.Operation? nativeEdit = null,
         Func<bool>? focusUnchanged = null,
-        Action? onUndoRefused = null)
+        Action? onUndoRefused = null,
+        Func<IntPtr, uint>? getProcessId = null)
     {
         ArgumentNullException.ThrowIfNull(canDrive);
 
@@ -236,6 +231,7 @@ internal static class Injector
         isConsole ??= InputTarget.IsConsole;
         refusedInTerminal ??= TerminalNotice.ShowRefusal;
         focusUnchanged ??= static () => true;
+        getProcessId ??= static hwnd => Native.GetWindowThreadProcessId(hwnd, out uint pid) == 0 ? 0 : pid;
 
         // Read once, as Settings can change it meanwhile: whether to paste and whether to type must agree.
         InjectionBackend backend = Backend;
@@ -244,11 +240,16 @@ internal static class Injector
         PasteHold hold = default;
         tryPaste ??= (pasteText, window, send, keepAlive) => TryPaste(pasteText, window, send, keepAlive, () => hold);
 
+        // Cache process-integrity verification per unchanged (window, pid) for this expansion's hot loop.
+        IntPtr verifiedWindow = IntPtr.Zero;
+        uint verifiedPid = 0;
+
         // Clicks aren't held: one from now on stops the insertion, and held keys wait for the mouse buttons to go up.
         long clicks = guard.Clicks;
 
         // The window must still be in front and drivable, and nothing since the match may have moved the caret.
-        if (!Ready())
+        // When an erase pause follows, defer caching so integrity is re-checked right after PreBackspaceDelayMs.
+        if (!Ready(useCache: backspaceCount <= 0))
         {
             InjectionDiagnostics.RecordTypingAbandoned();
             return false;
@@ -274,7 +275,7 @@ internal static class Injector
 
         bool pasting = text.Length > 0
             && InjectionPolicy.ShouldUseClipboard(text, ClipboardThresholdChars, backend, givenBack, windowsTerminal, fromClipboard);
-        PasteOutcome outcome = pasting ? PasteOutcome.TargetLost : PasteOutcome.NotAttempted;
+        PasteOutcome? outcome = pasting ? PasteOutcome.TargetLost : null;
         bool sentAny = false;
         bool sentPhysicalErase = false;
         bool pasteQueued = false;
@@ -293,7 +294,7 @@ internal static class Injector
         Native.INPUT[] pressAgain = [];
 
         // Asked again right before anything goes out.
-        if (Ready() && Start())
+        if (Ready(useCache: true) && Start())
         {
             if (pasting)
             {
@@ -330,7 +331,11 @@ internal static class Injector
             onUndoRefused?.Invoke();
         }
 
-        InjectionDiagnostics.RecordOutcome(outcome);
+        if (outcome is { } pasteOutcome)
+        {
+            InjectionDiagnostics.RecordOutcome(pasteOutcome);
+        }
+
         if (succeeded && Typing())
         {
             InjectionDiagnostics.RecordTypingSucceeded();
@@ -355,9 +360,37 @@ internal static class Injector
 
         return succeeded;
 
-        bool Ready() => guard.Unchanged(inputGeneration) && IsAuthorizedTarget(targetWindow, canDrive, getForegroundWindow) && focusUnchanged();
+        bool VerifyTarget(bool useCache)
+        {
+            IntPtr foreground = getForegroundWindow();
+            if (foreground == IntPtr.Zero || (targetWindow != IntPtr.Zero && foreground != targetWindow))
+            {
+                return false;
+            }
 
-        bool Typing() => outcome is PasteOutcome.NotAttempted or PasteOutcome.RefusedBeforeErase;
+            uint pid = getProcessId(foreground);
+            if (useCache && foreground == verifiedWindow && pid != 0 && pid == verifiedPid)
+            {
+                return true;
+            }
+
+            if (!canDrive(foreground))
+            {
+                return false;
+            }
+
+            if (useCache && pid != 0)
+            {
+                verifiedWindow = foreground;
+                verifiedPid = pid;
+            }
+
+            return true;
+        }
+
+        bool Ready(bool useCache) => guard.Unchanged(inputGeneration) && VerifyTarget(useCache) && focusUnchanged();
+
+        bool Typing() => outcome is null or PasteOutcome.RefusedBeforeErase;
 
         // The guard keeps the user's keys out (see InsertionGuard). The start marker goes out alone, and nothing else until
         // the hook has decided: a discarded insertion sends only its markers, and borrows no clipboard, so a Ctrl+V the
@@ -654,7 +687,7 @@ internal static class Injector
         // what's held goes back where the caret is now.
         bool OnTarget()
         {
-            if (guard.Cancelled || !IsAuthorizedTarget(targetWindow, canDrive, getForegroundWindow))
+            if (guard.Cancelled || !VerifyTarget(useCache: true))
             {
                 guard.Drop();
                 return false;
@@ -838,64 +871,60 @@ internal static class Injector
 
     /// <summary>
     /// Pastes via the clipboard, restoring whatever the user had there. It's borrowed only once the guard has decided,
-    /// so a Ctrl+V the user pressed first pastes what they copied. Nothing destructive happens until the clipboard
-    /// takeover is verified; only then does <paramref name="send"/> erase the trigger and paste, checking the target
-    /// before each call. The paste settles, with <paramref name="keepAlive"/> keeping the guard on, and the clipboard
-    /// goes back before the end marker, so a Ctrl+V among the keys held meanwhile pastes what the user copied too.
-    /// <paramref name="hold"/> tells the settle how the paste's Ctrl hold went, once <paramref name="send"/> is done.
+    /// so a Ctrl+V the user pressed first pastes what they copied. Snapshot capture and text publication happen in one
+    /// owned clipboard lock; only after confirming our window still owns the clipboard does <paramref name="send"/>
+    /// erase the trigger and paste, checking the target before each call. The paste settles, with <paramref name="keepAlive"/>
+    /// keeping the guard on, and the clipboard goes back before the end marker, so a Ctrl+V among the keys held meanwhile
+    /// pastes what the user copied too. <paramref name="hold"/> tells the settle how the paste's Ctrl hold went, once
+    /// <paramref name="send"/> is done.
     /// </summary>
     private static PasteOutcome TryPaste(string text, IntPtr targetWindow, Func<(bool Whole, bool SentAny, bool PasteQueued)> send, Action keepAlive, Func<PasteHold> hold)
     {
-        // Null when the clipboard can't be read, is too large to copy, or holds something we couldn't put back.
-        using ClipboardSnapshot? saved = Clipboard.Snapshot();
-        if (saved is null)
+        if (text.Contains('\0'))
         {
             return PasteOutcome.RefusedBeforeErase;
         }
 
-        ClipboardWrite write = Clipboard.SetText(text, saved);
-        if (write == ClipboardWrite.Refused)
+        // False when the clipboard can't be opened owned, is too large to copy, holds an uncapturable handle format, or failed publication.
+        if (!Clipboard.BorrowForText(text, out ClipboardSnapshot? saved) || saved is null)
         {
-            return PasteOutcome.RefusedBeforeErase; // clipboard untouched; nothing to put back
-        }
-
-        // Taken right after our own write, and only while the clipboard is still ours: a copy someone made in between
-        // would pass for ours, and the restore would put the user's old copy over it. That copy stays, as one made during
-        // the settle would, and the snippet is typed.
-        if (ClipboardLoan.TakeAfterWrite(() => Clipboard.SequenceNumber, () => Clipboard.IsOurs) is not { } loan)
-        {
-            InjectionDiagnostics.RecordClipboardRestoreSkipped();
             return PasteOutcome.RefusedBeforeErase;
         }
 
-        bool handBack = true;
-        try
+        using (saved)
         {
-            // Verified, not assumed: SetClipboardData can succeed and still leave other data on the clipboard.
-            if (write == ClipboardWrite.Failed || !Clipboard.HoldsText(text))
+            // Taken right after our own write, and only while the clipboard is still ours: a copy someone made in between
+            // would pass for ours, and the restore would put the user's old copy over it. That copy stays, as one made during
+            // the settle would, and the snippet is typed.
+            if (!ClipboardLoan.TryCaptureSequence(() => Clipboard.SequenceNumber, () => Clipboard.IsOurs, out uint expectedSequence))
             {
+                InjectionDiagnostics.RecordClipboardRestoreSkipped();
                 return PasteOutcome.RefusedBeforeErase;
             }
 
-            (bool pasted, bool sentAny, bool pasteQueued) = send();
-
-            // The target reads the clipboard asynchronously; restoring at once would paste the previous contents. One
-            // still busy at the cap keeps the snippet, since its Ctrl+V may yet come.
-            handBack = !pasteQueued || WaitForPasteToSettle(targetWindow, keepAlive, hold());
-
-            // Not sent at all: focus moved, a click may have moved the caret, or deciding again dropped it. The trigger is intact.
-            return !sentAny ? PasteOutcome.TargetLost : pasted ? PasteOutcome.Pasted : PasteOutcome.FailedAfterErase;
-        }
-        finally
-        {
-            if (handBack)
+            bool handBack = true;
+            try
             {
-                RestoreClipboard(saved, loan);
+                (bool pasted, bool sentAny, bool pasteQueued) = send();
+
+                // The target reads the clipboard asynchronously; restoring at once would paste the previous contents. One
+                // still busy at the cap keeps the snippet, since its Ctrl+V may yet come.
+                handBack = !pasteQueued || WaitForPasteToSettle(targetWindow, keepAlive, hold());
+
+                // Not sent at all: focus moved, a click may have moved the caret, or deciding again dropped it. The trigger is intact.
+                return !sentAny ? PasteOutcome.TargetLost : pasted ? PasteOutcome.Pasted : PasteOutcome.FailedAfterErase;
             }
-            else if (!saved.IsEmpty)
+            finally
             {
-                InjectionDiagnostics.RecordClipboardRestoreFailure();
-                _clipboardLost = true;
+                if (handBack)
+                {
+                    RestoreClipboard(saved, expectedSequence);
+                }
+                else if (!saved.IsEmpty)
+                {
+                    InjectionDiagnostics.RecordClipboardRestoreFailure();
+                    _clipboardLost = true;
+                }
             }
         }
     }
@@ -1008,9 +1037,9 @@ internal static class Injector
     /// clipboard after our own write: their newer data wins, and that's a skip, not a loss. A loss is reported once the
     /// guard is over.
     /// </summary>
-    private static void RestoreClipboard(ClipboardSnapshot saved, ClipboardLoan loan)
+    private static void RestoreClipboard(ClipboardSnapshot saved, uint expectedSequence)
     {
-        ClipboardRestore result = HandBack(saved.Restore, loan, () => Clipboard.SequenceNumber, () => Clipboard.IsOurs, Thread.Sleep);
+        ClipboardRestore result = saved.Restore(expectedSequence);
         if (result == ClipboardRestore.Superseded)
         {
             InjectionDiagnostics.RecordClipboardRestoreSkipped();
@@ -1022,15 +1051,6 @@ internal static class Injector
             _clipboardLost = true;
         }
     }
-
-    /// <summary>
-    /// The attempts behind <see cref="RestoreClipboard(ClipboardSnapshot, ClipboardLoan)"/>: Core's
-    /// <see cref="ClipboardHandBack.Run"/> with this class's
-    /// <see cref="RestoreAttempts"/> and <see cref="RestoreRetryDelayMs"/>, and the restore, the sequence number, whether
-    /// the clipboard is still ours and the sleep passed in for tests.
-    /// </summary>
-    internal static ClipboardRestore HandBack(Func<Func<uint, bool>, ClipboardRestore> restore, ClipboardLoan loan, Func<uint> sequence, Func<bool> stillOurs, Action<int> sleep)
-        => ClipboardHandBack.Run(restore, loan, sequence, stillOurs, sleep, RestoreAttempts, RestoreRetryDelayMs);
 
     /// <summary>
     /// Tells the user their clipboard is lost, on a thread of its own, and doesn't wait: the handler opens a message

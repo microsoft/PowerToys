@@ -654,24 +654,18 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
             OnContentChanged();
             (int start, int end) = GetSelection();
-            if (TextExpanderPromptToken.TryFindAtSelection(_text, start, end, out int promptStart, out int promptEnd))
+            if (TextExpanderTokenText.VariableAtSelection(_text, start, end) is not { } variable)
             {
                 _variableSelectedByClick = null;
-                Select(promptStart, promptEnd);
-                PromptEditRequested?.Invoke(this, new TextExpanderPromptEditRequestedEventArgs(promptStart, promptEnd));
                 return;
             }
 
-            if (TextExpanderClipboardText.TryFindAtSelection(_text, start, end, out int clipboardStart, out int clipboardEnd))
+            if (TryRequestVariableEdit(variable))
             {
-                _variableSelectedByClick = null;
-                Select(clipboardStart, clipboardEnd);
-                ClipboardEditRequested?.Invoke(this, new TextExpanderPromptEditRequestedEventArgs(clipboardStart, clipboardEnd));
                 return;
             }
 
-            (int Start, int End)? variable = start == end ? TextExpanderTokenText.VariableAround(_text, start) : null;
-            if (variable == null)
+            if (start != end)
             {
                 _variableSelectedByClick = null;
                 return;
@@ -686,30 +680,37 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             }
 
             _variableSelectedByClick = variable;
-            Select(variable.Value.Start, variable.Value.End);
+            Select(variable.Start, variable.End);
         }
 
         private bool RequestPromptEdit()
         {
             OnContentChanged();
             (int start, int end) = GetSelection();
-            if (TextExpanderClipboardText.TryFindAtSelection(_text, start, end, out int clipboardStart, out int clipboardEnd))
+            return TextExpanderTokenText.VariableAtSelection(_text, start, end) is { } variable
+                && TryRequestVariableEdit(variable);
+        }
+
+        private bool TryRequestVariableEdit((int Start, int End) variable)
+        {
+            string token = _text[variable.Start..variable.End];
+            if (TextExpanderPromptToken.TryParse(token, out _, out _))
             {
                 _variableSelectedByClick = null;
-                Select(clipboardStart, clipboardEnd);
-                ClipboardEditRequested?.Invoke(this, new TextExpanderPromptEditRequestedEventArgs(clipboardStart, clipboardEnd));
+                Select(variable.Start, variable.End);
+                PromptEditRequested?.Invoke(this, new TextExpanderPromptEditRequestedEventArgs(variable.Start, variable.End, token));
                 return true;
             }
 
-            if (!TextExpanderPromptToken.TryFindAtSelection(_text, start, end, out int tokenStart, out int tokenEnd))
+            if (ClipboardVariable.TryParse(token, out _))
             {
-                return false;
+                _variableSelectedByClick = null;
+                Select(variable.Start, variable.End);
+                ClipboardEditRequested?.Invoke(this, new TextExpanderPromptEditRequestedEventArgs(variable.Start, variable.End, token));
+                return true;
             }
 
-            _variableSelectedByClick = null;
-            Select(tokenStart, tokenEnd);
-            PromptEditRequested?.Invoke(this, new TextExpanderPromptEditRequestedEventArgs(tokenStart, tokenEnd));
-            return true;
+            return false;
         }
 
         private async void Box_Paste(object sender, TextControlPasteEventArgs e)

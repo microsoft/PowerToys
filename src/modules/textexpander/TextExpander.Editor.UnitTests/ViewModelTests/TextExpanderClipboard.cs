@@ -45,7 +45,8 @@ namespace ViewModelTests
             Assert.IsTrue(ClipboardVariable.TryParse(token, out ClipboardVariable variable));
             Assert.AreEqual(variable, bubble.Clipboard);
 
-            (string glyph, string shown) = TextExpanderInlines.ValueText(bubble, Resource);
+            string glyph = TextExpanderInlines.ValueGlyph(bubble.Kind);
+            string shown = TextExpanderInlines.ValueLabel(bubble, Resource);
             Assert.AreEqual("\uE77F", glyph);
             Assert.AreEqual(label, shown);
             Assert.AreEqual(
@@ -81,7 +82,7 @@ namespace ViewModelTests
                 ";reply",
                 "Thanks! I'll send it to {{clipboard:email}} today. Copied: {{clipboard}}",
                 false,
-                new TextExpanderTriggerSet(ReplyTrigger),
+                TriggerIndex.Build(ReplyTrigger),
                 wordMode: false,
                 Now,
                 Resource);
@@ -98,16 +99,20 @@ namespace ViewModelTests
             int link = text.IndexOf("{{clipboard:pick:link}}", StringComparison.Ordinal);
             int whole = text.LastIndexOf("{{clipboard}}", StringComparison.Ordinal);
 
-            Assert.IsTrue(TextExpanderClipboardText.TryFindAtSelection(text, link + 3, link + 3, out int start, out int end), "The caret inside it.");
-            Assert.AreEqual((link, link + "{{clipboard:pick:link}}".Length), (start, end));
+            (int Start, int End)? inside = TextExpanderTokenText.VariableAtSelection(text, link + 3, link + 3);
+            Assert.AreEqual((link, link + "{{clipboard:pick:link}}".Length), inside, "The caret inside it.");
+            Assert.IsTrue(ClipboardVariable.TryParse(text[inside.Value.Start..inside.Value.End], out _));
 
-            Assert.IsTrue(TextExpanderClipboardText.TryFindAtSelection(text, whole + "{{clipboard}}".Length, whole, out start, out end), "It, selected backwards.");
-            Assert.AreEqual((whole, whole + "{{clipboard}}".Length), (start, end));
+            (int Start, int End)? selected = TextExpanderTokenText.VariableAtSelection(text, whole + "{{clipboard}}".Length, whole);
+            Assert.AreEqual((whole, whole + "{{clipboard}}".Length), selected, "It, selected backwards.");
+            Assert.IsTrue(ClipboardVariable.TryParse(text[selected.Value.Start..selected.Value.End], out _));
 
-            Assert.IsFalse(TextExpanderClipboardText.TryFindAtSelection(text, link, link, out _, out _), "A caret just before it isn't in it.");
+            Assert.IsNull(TextExpanderTokenText.VariableAtSelection(text, link, link), "A caret just before it isn't in it.");
             int prompt = text.IndexOf("{{prompt", StringComparison.Ordinal);
-            Assert.IsFalse(TextExpanderClipboardText.TryFindAtSelection(text, prompt + 3, prompt + 3, out _, out _), "A question opens its own panel.");
-            Assert.IsFalse(TextExpanderClipboardText.TryFindAtSelection("{{clipboard:Link}}", 3, 3, out _, out _), "Text that only looks like one isn't one.");
+            (int Start, int End)? promptRange = TextExpanderTokenText.VariableAtSelection(text, prompt + 3, prompt + 3);
+            Assert.IsNotNull(promptRange);
+            Assert.IsFalse(ClipboardVariable.TryParse(text[promptRange.Value.Start..promptRange.Value.End], out _), "A question opens its own panel.");
+            Assert.IsNull(TextExpanderTokenText.VariableAtSelection("{{clipboard:Link}}", 3, 3), "Text that only looks like one isn't one.");
         }
 
         [TestMethod]

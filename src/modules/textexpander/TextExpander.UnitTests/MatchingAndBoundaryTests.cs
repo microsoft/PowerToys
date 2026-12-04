@@ -96,11 +96,11 @@ public sealed class MatchingAndBoundaryTests
             WordBoundary.Required = original;
         }
 
-        var triggers = new TextExpanderTriggerSet(store.Current.Map.Keys);
+        TriggerIndex triggers = TriggerIndex.Build(store.Current.Map.Keys);
         Assert.AreEqual(expected is not null ? (expected, ' ') : null, TextExpanderTriggerReach.FindBlocker(typed, triggers, wordMode: true));
 
         // The editor also checks a proposed trigger in a separate index before adding it to the set.
-        var existing = new TextExpanderTriggerSet(["call"]);
+        TriggerIndex existing = TriggerIndex.Build(["call"]);
         TriggerIndex added = includeLonger ? TriggerIndex.Build(["on call"]) : TriggerIndex.Empty;
         Assert.AreEqual(expected is not null ? (expected, ' ') : null, TextExpanderTriggerReach.FindBlocker(typed, existing, wordMode: true, out _, added));
     }
@@ -139,7 +139,7 @@ public sealed class MatchingAndBoundaryTests
         }
 
         // The editor's "Never expands" check follows the same rule.
-        var triggers = new TextExpanderTriggerSet(["addr", "addr_line"]);
+        TriggerIndex triggers = TriggerIndex.Build(["addr", "addr_line"]);
         Assert.IsNull(TextExpanderTriggerReach.FindBlocker("addr_line", triggers, wordMode: true));
         Assert.AreEqual(("addr", '_'), TextExpanderTriggerReach.FindBlocker("addr_line", triggers, wordMode: false), "Without the wait, addr fires as it's typed.");
     }
@@ -193,7 +193,7 @@ public sealed class MatchingAndBoundaryTests
         using var store = new SnippetStore(path);
         Assert.AreEqual(2, store.Load().Count);
         using var hook = new KeyboardHook(store);
-        var triggers = new TextExpanderTriggerSet(["btw", adlamTrigger]);
+        TriggerIndex triggers = TriggerIndex.Build(["btw", adlamTrigger]);
 
         bool original = WordBoundary.Required;
         try

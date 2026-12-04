@@ -6,7 +6,6 @@ using System;
 using System.IO;
 using System.Threading;
 using Microsoft.PowerToys.TextExpander.Editor.Helpers;
-using Microsoft.PowerToys.TextExpander.Storage;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.PowerToys.TextExpander.Editor.UnitTests;
@@ -16,7 +15,6 @@ public sealed class StorageEnvironmentTests
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(20);
     private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(5);
-    private static readonly string[] SnippetFileNames = { TextExpanderSnippetFileNames.Current };
 
     [TestMethod]
     public void PollingCallsBackOnlyWhenAWatchedFileArrivesOrChanges()
@@ -24,9 +22,9 @@ public sealed class StorageEnvironmentTests
         // The folder doesn't exist yet, so no FileSystemWatcher sees it and only polling can.
         using var root = new TempFolder();
         string folder = Path.Combine(root.Path, "snippets");
-        string file = Path.Combine(folder, TextExpanderSnippetFileNames.Current);
+        string file = Path.Combine(folder, SnippetPathResolution.DefaultFileName);
         int calls = 0;
-        using IDisposable watch = new TextExpanderStorageEnvironment(PollInterval).WatchForFiles(folder, SnippetFileNames, () => Interlocked.Increment(ref calls));
+        using IDisposable watch = new TextExpanderFileWatcher(folder, SnippetPathResolution.DefaultFileName, () => Interlocked.Increment(ref calls), pollInterval: PollInterval);
 
         Thread.Sleep(PollInterval * 10);
         Assert.AreEqual(0, Volatile.Read(ref calls), "Nothing changed, so there is nothing to read.");

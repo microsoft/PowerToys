@@ -3,19 +3,24 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace Microsoft.PowerToys.TextExpander;
 
 /// <summary>
 /// Minimal clipboard access for the paste-based injection path. Every operation retries briefly, and the
-/// user's clipboard is borrowed and given back exactly: it is emptied only once we can write to it, a
-/// snapshot copies every format, and anything that cannot be reproduced makes the operation refuse.
+/// user's clipboard is borrowed and given back exactly: snapshot capture and text publication happen inside
+/// one owned <c>OpenClipboard</c> critical section, and anything that cannot be reproduced makes the borrow refuse.
 /// </summary>
 internal static class Clipboard
 {
     private const int OpenAttempts = 10;
     private const int OpenRetryDelayMs = 20;
+
+    /// <summary>How many times <see cref="Restore(ClipboardSnapshot, uint)"/> tries to open the clipboard (~600 ms budget).</summary>
+    internal const int RestoreAttempts = 30;
+
+    /// <summary>Pause between restore open attempts, to let whoever holds the clipboard let go.</summary>
+    internal const int RestoreRetryDelayMs = 20;
 
     /// <summary>
     /// Refuse to take over a clipboard larger than this rather than destroy contents we cannot
@@ -23,52 +28,27 @@ internal static class Clipboard
     /// </summary>
     private const long MaxSnapshotBytes = 32L * 1024 * 1024;
 
+    private static readonly Dictionary<string, uint> RegisteredFormats = new(StringComparer.Ordinal);
+
     /// <summary>
     /// Gets or sets the window that owns the clipboard while we hold it: Program's hidden message window on the
     /// message-pump thread, because the owner receives WM_DESTROYCLIPBOARD and a non-pumping window would stall
-    /// the next app that copies. If Windows declines an owned open, <see cref="TryOpen"/> reports
-    /// <see cref="ClipboardOpen.Unowned"/> and the write path refuses without emptying anything.
+    /// the next app that copies. Write and restore paths require a valid owner window and never fall back to an
+    /// unowned open.
     /// </summary>
     public static IntPtr OwnerWindow { get; set; } = IntPtr.Zero;
 
     /// <summary>
-    /// Opens the clipboard, reporting whether the result may be written to. Both opens are retried because
-    /// another process usually holds the clipboard only for a moment.
+    /// Gets the clipboard's change counter. Incremented by any process writing to the clipboard, so a
+    /// difference across a borrow means somebody else owns what is there now.
     /// </summary>
-    private static ClipboardOpen TryOpen()
-    {
-        for (int attempt = 0; attempt < OpenAttempts; attempt++)
-        {
-            if (OwnerWindow != IntPtr.Zero && Native.OpenClipboard(OwnerWindow))
-            {
-                return Record(ClipboardOpen.Owned);
-            }
-
-            if (Native.OpenClipboard(IntPtr.Zero))
-            {
-                return Record(ClipboardOpen.Unowned);
-            }
-
-            Thread.Sleep(OpenRetryDelayMs);
-        }
-
-        return Record(ClipboardOpen.Failed);
-    }
+    public static uint SequenceNumber => Native.GetClipboardSequenceNumber();
 
     /// <summary>
-    /// Counts the open for diagnostics; if opens are never <see cref="ClipboardOpen.Owned"/>, pasting has degraded to typing.
+    /// Gets a value indicating whether our window still owns the clipboard, as it does after our own write: only someone
+    /// emptying the clipboard to write to it changes its owner. Readable without opening the clipboard.
     /// </summary>
-    private static ClipboardOpen Record(ClipboardOpen open)
-    {
-        InjectionDiagnostics.RecordClipboardOpen(open);
-        return open;
-    }
-
-    /// <summary>
-    /// True when the clipboard holds exactly this text, confirming a takeover before Ctrl+V is sent.
-    /// </summary>
-    public static bool HoldsText(string text)
-        => string.Equals(GetText(), text, StringComparison.Ordinal);
+    public static bool IsOurs => OwnerWindow != IntPtr.Zero && Native.GetClipboardOwner() == OwnerWindow;
 
     /// <summary>Reads the clipboard's Unicode text, or null when it holds something else.</summary>
     public static string? GetText()
@@ -78,7 +58,7 @@ internal static class Clipboard
             return null;
         }
 
-        if (TryOpen() == ClipboardOpen.Failed)
+        if (!TryOpenForRead())
         {
             return null;
         }
@@ -114,110 +94,116 @@ internal static class Clipboard
     }
 
     /// <summary>
-    /// Places Unicode text on the clipboard, refusing without emptying anything when it can't be written to or changed
-    /// since <paramref name="snapshot"/> was captured.
-    /// The text is published with the clipboard-history and cloud-clipboard exclusion formats so expansions
-    /// don't become history entries or sync to other devices (see <see cref="ClipboardPrivacy"/>).
+    /// Captures the user's clipboard and publishes <paramref name="text"/> inside one owned <c>OpenClipboard</c>
+    /// critical section, together with the history/cloud exclusion formats (see <see cref="ClipboardPrivacy"/>).
+    /// Returns <see langword="false"/> without modifying the clipboard when it cannot be opened with
+    /// <see cref="OwnerWindow"/> or cannot be fully captured; if <c>SetClipboardData</c> fails after emptying,
+    /// the captured snapshot is rolled back in-place before closing the clipboard.
     /// </summary>
-    public static ClipboardWrite SetText(string text, ClipboardSnapshot snapshot)
-        => SetText(snapshot, TryOpen, () => SequenceNumber, () => WriteOpenedText(text), () => Native.CloseClipboard());
-
-    /// <summary>
-    /// Opens before checking the captured version, since another app can copy while the open waits. The write and its
-    /// EmptyClipboard run only with the clipboard still held; the callbacks allow that ordering to be tested.
-    /// </summary>
-    internal static ClipboardWrite SetText(ClipboardSnapshot snapshot, Func<ClipboardOpen> open, Func<uint> sequence, Func<ClipboardWrite> write, Action close)
+    public static bool BorrowForText(string text, out ClipboardSnapshot? snapshot)
     {
-        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(text);
 
-        ClipboardOpen opened = open();
-        if (opened == ClipboardOpen.Failed)
+        snapshot = null;
+        if (text.Contains('\0'))
         {
-            return ClipboardWrite.Refused;
+            return false;
+        }
+
+        if (OwnerWindow == IntPtr.Zero)
+        {
+            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Failed);
+            return false;
+        }
+
+        IntPtr textHandle = AllocateUnicodeText(text);
+        if (textHandle == IntPtr.Zero)
+        {
+            return false;
         }
 
         try
         {
-            // Checked before EmptyClipboard: an unowned handle can empty the clipboard and then fail every write.
-            if (opened != ClipboardOpen.Owned || snapshot.SequenceNumber != sequence())
+            return BorrowForTextCore(
+                text,
+                TryOpenOwned,
+                () => PlanCapture() is { } plan ? Capture(plan, ReadFormat) : null,
+                Native.EmptyClipboard,
+                () =>
+                {
+                    // Published before the text, so there is no window in which the content is on the
+                    // clipboard without the markings that say not to keep it.
+                    PublishPrivacyExclusions();
+                    if (Native.SetClipboardData(ClipboardFormats.CF_UNICODETEXT, textHandle) == IntPtr.Zero)
+                    {
+                        return false;
+                    }
+
+                    // The clipboard now owns textHandle.
+                    textHandle = IntPtr.Zero;
+                    return true;
+                },
+                static captured => _ = RestoreOpened(captured),
+                static () => _ = Native.CloseClipboard(),
+                out snapshot);
+        }
+        finally
+        {
+            if (textHandle != IntPtr.Zero)
             {
-                return ClipboardWrite.Refused;
+                _ = Native.GlobalFree(textHandle);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Single-lock borrow flow behind <see cref="BorrowForText"/>, with callbacks injected for unit tests.
+    /// </summary>
+    internal static bool BorrowForTextCore(
+        string text,
+        Func<bool> open,
+        Func<ClipboardSnapshot?> capture,
+        Func<bool> empty,
+        Func<bool> writeText,
+        Action<ClipboardSnapshot> rollback,
+        Action close,
+        out ClipboardSnapshot? snapshot)
+    {
+        snapshot = null;
+        if (text.Contains('\0') || !open())
+        {
+            return false;
+        }
+
+        try
+        {
+            ClipboardSnapshot? captured = capture();
+            if (captured is null)
+            {
+                return false;
             }
 
-            return write();
+            if (!empty())
+            {
+                captured.Dispose();
+                return false;
+            }
+
+            if (!writeText())
+            {
+                rollback(captured);
+                captured.Dispose();
+                return false;
+            }
+
+            snapshot = captured;
+            return true;
         }
         finally
         {
             close();
         }
     }
-
-    private static ClipboardWrite WriteOpenedText(string text)
-    {
-        if (!Native.EmptyClipboard())
-        {
-            return ClipboardWrite.Refused;
-        }
-
-        // Published before the text, so there is no window in which the content is on the
-        // clipboard without the markings that say not to keep it.
-        PublishPrivacyExclusions();
-
-        byte[] bytes = Encoding.Unicode.GetBytes(text + '\0');
-        try
-        {
-            return Publish(ClipboardFormats.CF_UNICODETEXT, bytes)
-                ? ClipboardWrite.Written
-                : ClipboardWrite.Failed;
-        }
-        finally
-        {
-            System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes);
-        }
-    }
-
-    /// <summary>
-    /// Marks the already-open clipboard as content that history and cloud sync should skip. Best-effort:
-    /// a format that won't register or publish doesn't abandon the expansion.
-    /// </summary>
-    private static void PublishPrivacyExclusions()
-    {
-        foreach (string name in ClipboardPrivacy.FormatNames)
-        {
-            uint format = RegisteredFormat(name);
-            if (format != 0)
-            {
-                Publish(format, ClipboardPrivacy.DenyPayload());
-            }
-        }
-    }
-
-    /// <summary>The numeric id of a named clipboard format, registered once and cached.</summary>
-    private static uint RegisteredFormat(string name)
-    {
-        if (_registeredFormats.TryGetValue(name, out uint cached))
-        {
-            return cached;
-        }
-
-        uint id = Native.RegisterClipboardFormatW(name);
-        _registeredFormats[name] = id;
-        return id;
-    }
-
-    private static readonly Dictionary<string, uint> _registeredFormats = new(StringComparer.Ordinal);
-
-    /// <summary>
-    /// Gets the clipboard's change counter. Incremented by any process writing to the clipboard, so a
-    /// difference across a borrow means somebody else owns what is there now.
-    /// </summary>
-    public static uint SequenceNumber => Native.GetClipboardSequenceNumber();
-
-    /// <summary>
-    /// Gets a value indicating whether our window still owns the clipboard, as it does after our own write: only someone
-    /// emptying the clipboard to write to it changes its owner. Readable without opening the clipboard.
-    /// </summary>
-    public static bool IsOurs => OwnerWindow != IntPtr.Zero && Native.GetClipboardOwner() == OwnerWindow;
 
     /// <summary>
     /// True while <paramref name="targetWindow"/>'s own process holds the clipboard open, as it does while
@@ -246,35 +232,11 @@ internal static class Clipboard
     }
 
     /// <summary>
-    /// Copies everything on the clipboard so it can be restored after a paste. Returns null, a refusal, when
-    /// the clipboard can't be fully reproduced (unreadable, too large, or a handle format): a partial snapshot
-    /// would drop whatever it skipped when restoring.
-    /// </summary>
-    public static ClipboardSnapshot? Snapshot()
-    {
-        if (TryOpen() == ClipboardOpen.Failed)
-        {
-            return null;
-        }
-
-        try
-        {
-            IReadOnlyList<uint>? plan = PlanCapture();
-            return plan is null ? null : Capture(plan, ReadFormat, () => SequenceNumber);
-        }
-        finally
-        {
-            Native.CloseClipboard();
-        }
-    }
-
-    /// <summary>
     /// Copies each of <paramref name="plan"/>'s formats with <paramref name="read"/>, which is told how many bytes may
     /// still be copied, up to 32 MB in all. Null when one can't be, with what was copied before it zeroed, as when a
-    /// snapshot is dropped: it's the user's clipboard. The version is taken after all reads, which may render delayed
-    /// formats, while the caller still holds the clipboard open.
+    /// snapshot is dropped: it's the user's clipboard.
     /// </summary>
-    internal static ClipboardSnapshot? Capture(IReadOnlyList<uint> plan, Func<uint, long, byte[]?> read, Func<uint> sequence)
+    internal static ClipboardSnapshot? Capture(IReadOnlyList<uint> plan, Func<uint, long, byte[]?> read)
     {
         var entries = new List<ClipboardEntry>(plan.Count);
         long remaining = MaxSnapshotBytes;
@@ -283,7 +245,7 @@ internal static class Clipboard
             byte[]? bytes = read(format, remaining);
             if (bytes is null)
             {
-                new ClipboardSnapshot(entries, 0).Dispose();
+                new ClipboardSnapshot(entries).Dispose();
                 return null;
             }
 
@@ -291,7 +253,248 @@ internal static class Clipboard
             entries.Add(new ClipboardEntry(format, bytes));
         }
 
-        return new ClipboardSnapshot(entries, sequence());
+        return new ClipboardSnapshot(entries);
+    }
+
+    /// <summary>
+    /// Puts a snapshot back, emptying the clipboard when the snapshot is empty. Every format goes back, including
+    /// exclusion formats, so protected content stays protected; content without any is marked with them (see
+    /// <see cref="ClipboardPrivacy.ShouldMarkRestore"/>). Verifies <see cref="SequenceNumber"/> still equals
+    /// <paramref name="expectedSequence"/> before retrying and again after opening the clipboard, before emptying it,
+    /// so a copy someone else made in the meantime is never overwritten.
+    /// </summary>
+    public static ClipboardRestore Restore(ClipboardSnapshot snapshot, uint expectedSequence)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        if (SequenceNumber != expectedSequence)
+        {
+            return ClipboardRestore.Superseded;
+        }
+
+        if (OwnerWindow == IntPtr.Zero)
+        {
+            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Failed);
+            return ClipboardRestore.Failed;
+        }
+
+        bool opened = false;
+        ClipboardRestore result = RestoreCore(
+            expectedSequence,
+            () => SequenceNumber,
+            () =>
+            {
+                if (!Native.OpenClipboard(OwnerWindow))
+                {
+                    return false;
+                }
+
+                opened = true;
+                InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Owned);
+                return true;
+            },
+            () => RestoreOpened(snapshot),
+            static () => _ = Native.CloseClipboard(),
+            Thread.Sleep,
+            RestoreAttempts,
+            RestoreRetryDelayMs);
+
+        if (!opened && result == ClipboardRestore.Failed)
+        {
+            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Failed);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Single-layer retry loop behind <see cref="Restore(ClipboardSnapshot, uint)"/>, with callbacks injected for unit tests.
+    /// </summary>
+    internal static ClipboardRestore RestoreCore(
+        uint expectedSequence,
+        Func<uint> sequence,
+        Func<bool> open,
+        Func<bool> write,
+        Action close,
+        Action<int> sleep,
+        int attempts,
+        int retryDelayMs)
+    {
+        if (sequence() != expectedSequence)
+        {
+            return ClipboardRestore.Superseded;
+        }
+
+        for (int attempt = 0; attempt < attempts; attempt++)
+        {
+            if (attempt > 0)
+            {
+                if (retryDelayMs > 0)
+                {
+                    sleep(retryDelayMs);
+                }
+
+                if (sequence() != expectedSequence)
+                {
+                    return ClipboardRestore.Superseded;
+                }
+            }
+
+            if (!open())
+            {
+                continue;
+            }
+
+            try
+            {
+                if (sequence() != expectedSequence)
+                {
+                    return ClipboardRestore.Superseded;
+                }
+
+                return write() ? ClipboardRestore.Restored : ClipboardRestore.Failed;
+            }
+            finally
+            {
+                close();
+            }
+        }
+
+        return ClipboardRestore.Failed;
+    }
+
+    private static bool TryOpenOwned()
+    {
+        if (OwnerWindow == IntPtr.Zero)
+        {
+            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Failed);
+            return false;
+        }
+
+        for (int attempt = 0; attempt < OpenAttempts; attempt++)
+        {
+            if (Native.OpenClipboard(OwnerWindow))
+            {
+                InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Owned);
+                return true;
+            }
+
+            if (attempt + 1 < OpenAttempts)
+            {
+                Thread.Sleep(OpenRetryDelayMs);
+            }
+        }
+
+        InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Failed);
+        return false;
+    }
+
+    private static bool TryOpenForRead()
+    {
+        for (int attempt = 0; attempt < OpenAttempts; attempt++)
+        {
+            if (Native.OpenClipboard(OwnerWindow) || (OwnerWindow != IntPtr.Zero && Native.OpenClipboard(IntPtr.Zero)))
+            {
+                return true;
+            }
+
+            if (attempt + 1 < OpenAttempts)
+            {
+                Thread.Sleep(OpenRetryDelayMs);
+            }
+        }
+
+        return false;
+    }
+
+    private static unsafe IntPtr AllocateUnicodeText(string text)
+    {
+        ulong byteCount = ((ulong)text.Length + 1UL) * sizeof(char);
+        if (byteCount > int.MaxValue)
+        {
+            return IntPtr.Zero;
+        }
+
+        IntPtr handle = Native.GlobalAlloc(Native.GMEM_MOVEABLE, checked((UIntPtr)byteCount));
+        if (handle == IntPtr.Zero)
+        {
+            return IntPtr.Zero;
+        }
+
+        IntPtr pointer = Native.GlobalLock(handle);
+        if (pointer == IntPtr.Zero)
+        {
+            _ = Native.GlobalFree(handle);
+            return IntPtr.Zero;
+        }
+
+        try
+        {
+            var destination = new Span<char>((void*)pointer, text.Length + 1);
+            text.AsSpan().CopyTo(destination);
+            destination[text.Length] = '\0';
+        }
+        finally
+        {
+            _ = Native.GlobalUnlock(handle);
+        }
+
+        return handle;
+    }
+
+    private static bool RestoreOpened(ClipboardSnapshot snapshot)
+    {
+        if (!Native.EmptyClipboard())
+        {
+            return false;
+        }
+
+        if (ClipboardPrivacy.ShouldMarkRestore(snapshot.Entries, RegisteredFormat))
+        {
+            PublishPrivacyExclusions();
+        }
+
+        bool allPublished = true;
+        foreach (ClipboardEntry entry in snapshot.Entries)
+        {
+            // One format failing must not abandon the rest: restoring an image without its
+            // accompanying metadata beats restoring nothing at all.
+            if (!Publish(entry.Format, entry.Data))
+            {
+                allPublished = false;
+            }
+        }
+
+        return allPublished;
+    }
+
+    /// <summary>
+    /// Marks the already-open clipboard as content that history and cloud sync should skip. Best-effort:
+    /// a format that won't register or publish doesn't abandon the expansion.
+    /// </summary>
+    private static void PublishPrivacyExclusions()
+    {
+        foreach (string name in ClipboardPrivacy.FormatNames)
+        {
+            uint format = RegisteredFormat(name);
+            if (format != 0)
+            {
+                _ = Publish(format, ClipboardPrivacy.DenyPayload());
+            }
+        }
+    }
+
+    /// <summary>The numeric id of a named clipboard format, registered once and cached.</summary>
+    private static uint RegisteredFormat(string name)
+    {
+        if (RegisteredFormats.TryGetValue(name, out uint cached))
+        {
+            return cached;
+        }
+
+        uint id = Native.RegisterClipboardFormatW(name);
+        RegisteredFormats[name] = id;
+        return id;
     }
 
     /// <summary>
@@ -351,66 +554,6 @@ internal static class Clipboard
         }
 
         return ClipboardFormats.PlanCapture(formats);
-    }
-
-    /// <summary>
-    /// Puts a snapshot back, emptying the clipboard when the snapshot is empty. Every format goes back, including
-    /// exclusion formats, so protected content stays protected; content without any is marked with them (see
-    /// <see cref="ClipboardPrivacy.ShouldMarkRestore"/>). <paramref name="stillOurs"/>, given the sequence number, is asked
-    /// once the clipboard is open, before it's emptied: the open may have waited for another app that was copying, and
-    /// while the clipboard is held open nobody else can write to it.
-    /// </summary>
-    public static ClipboardRestore Restore(ClipboardSnapshot snapshot, Func<uint, bool>? stillOurs = null)
-    {
-        ArgumentNullException.ThrowIfNull(snapshot);
-
-        ClipboardOpen open = TryOpen();
-        if (open == ClipboardOpen.Failed)
-        {
-            return ClipboardRestore.Untouched;
-        }
-
-        try
-        {
-            if (stillOurs is not null && !stillOurs(SequenceNumber))
-            {
-                return ClipboardRestore.Superseded;
-            }
-
-            // As in SetText: an unowned handle would empty the clipboard and then fail to
-            // republish anything, turning a restore into a wipe.
-            if (open != ClipboardOpen.Owned)
-            {
-                return ClipboardRestore.Untouched;
-            }
-
-            if (!Native.EmptyClipboard())
-            {
-                return ClipboardRestore.Untouched;
-            }
-
-            if (ClipboardPrivacy.ShouldMarkRestore(snapshot.Entries, RegisteredFormat))
-            {
-                PublishPrivacyExclusions();
-            }
-
-            bool allPublished = true;
-            foreach (ClipboardEntry entry in snapshot.Entries)
-            {
-                // One format failing must not abandon the rest: restoring an image without its
-                // accompanying metadata beats restoring nothing at all.
-                if (!Publish(entry.Format, entry.Data))
-                {
-                    allPublished = false;
-                }
-            }
-
-            return allPublished ? ClipboardRestore.Restored : ClipboardRestore.Incomplete;
-        }
-        finally
-        {
-            Native.CloseClipboard();
-        }
     }
 
     /// <summary>

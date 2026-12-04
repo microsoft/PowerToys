@@ -70,6 +70,18 @@ public sealed class PromptScreenTests
     }
 
     [TestMethod]
+    public void ASingleMonitorSkipsFrameScreenAndCaretProbes()
+    {
+        var asked = new List<string>();
+        PromptScreen.Choice choice = PromptScreen.Choose(
+            Target,
+            Fakes(asked, frame: Rect(400, 200, 2300, 900), caret: Rect(2100, 500, 2101, 518), monitorCount: () => 1));
+
+        Assert.AreEqual(PromptScreen.Basis.Window, choice.Basis);
+        Assert.AreEqual(0, asked.Count, "Single-monitor systems never need frame, monitor, or caret probes.");
+    }
+
+    [TestMethod]
     public void AWindowReachesOntoAnotherScreenOnlyPastAnEdge()
     {
         Assert.IsFalse(PromptScreen.Crosses(Rect(0, 0, 1920, 1080), LeftScreen), "Edge to edge is on the screen.");
@@ -79,17 +91,26 @@ public sealed class PromptScreenTests
         Assert.IsTrue(PromptScreen.Crosses(Rect(10, 500, 1000, 1081), LeftScreen));
     }
 
-    private static PromptScreen.Sources Fakes(List<string> asked, Native.RECT? frame, Native.RECT? caret, bool exists = true)
+    private static PromptScreen.Sources Fakes(List<string> asked, Native.RECT? frame, Native.RECT? caret, bool exists = true, Func<int>? monitorCount = null)
         => new(
             _ => exists,
-            _ => frame,
-            _ => LeftScreen,
+            _ =>
+            {
+                asked.Add("frame");
+                return frame;
+            },
+            _ =>
+            {
+                asked.Add("screen");
+                return LeftScreen;
+            },
             _ =>
             {
                 asked.Add("caret");
                 return caret;
             },
-            () => Pointer);
+            () => Pointer,
+            monitorCount);
 
     private static Native.RECT Rect(int left, int top, int right, int bottom) => new() { Left = left, Top = top, Right = right, Bottom = bottom };
 }

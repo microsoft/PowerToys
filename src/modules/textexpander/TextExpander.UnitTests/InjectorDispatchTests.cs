@@ -429,6 +429,77 @@ public sealed class InjectorDispatchTests
         Assert.AreEqual("echo one\necho two\nthree\rfour |", box.ToString());
     }
 
+    [TestMethod]
+    public void TargetIntegrityIsCachedPerWindowAndProcessAfterPreBackspaceDelay()
+    {
+        IntPtr window = new(10);
+        uint pid = 4242;
+        int canDriveCalls = 0;
+        using var box = new FakeTextBox("Before !x");
+        InjectionBackend original = Injector.Backend;
+        try
+        {
+            Injector.Backend = InjectionBackend.Typing;
+            Assert.IsTrue(Injector.ReplaceCore(
+                2,
+                "abcd",
+                window,
+                0,
+                _ =>
+                {
+                    canDriveCalls++;
+                    return true;
+                },
+                box.Guard,
+                box.Hook.InputGeneration,
+                getForegroundWindow: () => window,
+                dispatch: box.Dispatch,
+                getAsyncKeyState: _ => 0,
+                sleep: _ => { },
+                isWindowsTerminal: _ => false,
+                isConsole: _ => false,
+                getProcessId: _ => pid));
+            Assert.AreEqual(2, canDriveCalls, "Checked before PreBackspaceDelayMs and once after, then cached across all typed characters.");
+            Assert.AreEqual("Before abcd|", box.ToString());
+
+            // A PID change on the same HWND invalidates the cache and re-verifies integrity.
+            canDriveCalls = 0;
+            pid = 4242;
+            using var swapped = new FakeTextBox("Before ");
+            Assert.IsFalse(Injector.ReplaceCore(
+                0,
+                "abcd",
+                window,
+                0,
+                _ =>
+                {
+                    canDriveCalls++;
+                    return pid == 4242;
+                },
+                swapped.Guard,
+                swapped.Hook.InputGeneration,
+                getForegroundWindow: () => window,
+                dispatch: swapped.Dispatch,
+                getAsyncKeyState: _ => 0,
+                sleep: _ =>
+                {
+                    if (swapped.Text == "Before ab")
+                    {
+                        pid = 9999;
+                    }
+                },
+                isWindowsTerminal: _ => false,
+                isConsole: _ => false,
+                getProcessId: _ => pid));
+            Assert.AreEqual(2, canDriveCalls, "Once for PID 4242 (cached) and once again when PID changed to 9999.");
+            Assert.AreEqual("Before ab|", swapped.ToString());
+        }
+        finally
+        {
+            Injector.Backend = original;
+        }
+    }
+
     private static string Calls(FakeTextBox box) => string.Join(" | ", box.Batches.Select(FakeTextBox.Describe));
 
     /// <summary>The injector's pauses for an erase of <paramref name="erased"/> keys and a paste: before the erase, between its keys, and before Ctrl.</summary>

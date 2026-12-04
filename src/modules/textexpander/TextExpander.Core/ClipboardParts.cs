@@ -768,7 +768,6 @@ public static class ClipboardParts
             // The region's way, then a dot or a comma as the decimal separator with the other between groups, so a number
             // written elsewhere's way is one too, wherever the region puts its decimal separator.
             if (IsNumber(groups, separators, format.DecimalSeparator, format, format.GroupSizes)
-                || (separators.Count == 1 && separators[0] is '.' or ',')
                 || IsNumber(groups, separators, '.', other: null, [3])
                 || IsNumber(groups, separators, ',', other: null, [3]))
             {

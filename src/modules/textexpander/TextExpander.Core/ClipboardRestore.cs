@@ -13,9 +13,6 @@ internal enum ClipboardRestore
     /// <summary>Someone else wrote to the clipboard after our paste, so their copy stays and nothing was touched.</summary>
     Superseded,
 
-    /// <summary>Nothing was touched: the clipboard couldn't be opened, or not in a way that may be written to.</summary>
-    Untouched,
-
-    /// <summary>The clipboard was emptied, but not everything went back: it changed, by our hand.</summary>
-    Incomplete,
+    /// <summary>The clipboard couldn't be opened or not everything could be written back.</summary>
+    Failed,
 }

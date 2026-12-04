@@ -123,8 +123,19 @@ public sealed partial class PromptWindow : Window
             _accepted?.Invoke();
         }
 
-        string typed = PromptText.Take(() => Answer.Text, () => Answer.Text = string.Empty);
-        string? result = PromptText.Result(accepted, typed);
+        string? result = null;
+        try
+        {
+            if (accepted)
+            {
+                result = Answer.Text ?? string.Empty;
+            }
+        }
+        finally
+        {
+            Answer.Text = string.Empty;
+        }
+
         if (!close)
         {
             return;

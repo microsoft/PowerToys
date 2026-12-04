@@ -28,6 +28,9 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
             typeof(TextExpanderBubbleText),
             new PropertyMetadata(null, (d, _) => ((TextExpanderBubbleText)d).OnSegmentsChanged()));
 
+        private const char ThinSpace = (char)0x2009;
+        private const char NonBreakingSpace = (char)0x00A0;
+
         private readonly TextExpanderTrimFallback _trimFallback = new();
 
         private bool _textOnlyWhenTrimmed;
@@ -67,9 +70,17 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
             get => _textOnlyWhenTrimmed;
             set
             {
+                if (_textOnlyWhenTrimmed == value)
+                {
+                    return;
+                }
+
                 _textOnlyWhenTrimmed = value;
                 _trimFallback.Reset();
-                Render();
+                if (Segments != null)
+                {
+                    Render();
+                }
             }
         }
 
@@ -105,7 +116,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
         }
 
         private static string PromptLabel(TextExpanderPreviewSegment segment)
-            => TextExpanderInlines.ValueText(segment, Resource).Label;
+            => TextExpanderInlines.ValueLabel(segment, Resource);
 
         private static string Resource(string key) => ResourceLoaderInstance.ResourceLoader.GetString(key);
 
@@ -116,6 +127,11 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
         {
             // New content gets its bubbles back first.
             _trimFallback.Reset();
+
+            // Screen readers don't reliably reach elements inside text, and the icons are characters that mean nothing
+            // read aloud, so the text's name says what each bubble is.
+            var segments = Segments as IReadOnlyList<TextExpanderPreviewSegment>;
+            AutomationProperties.SetName(Block, segments == null ? string.Empty : TextExpanderSnippetPreview.Describe(segments, DescribeBubble));
             Render();
         }
 
@@ -129,40 +145,61 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
 
         private void Render()
         {
-            if (Block == null)
-            {
-                return;
-            }
-
             Block.Blocks.Clear();
-            var segments = Segments as IReadOnlyList<TextExpanderPreviewSegment>;
-            bool textOnly = _trimFallback.ShowsText;
-
-            // Screen readers don't reliably reach elements inside text, and the icons are characters that mean nothing
-            // read aloud, so the text's name says what each bubble is.
-            AutomationProperties.SetName(Block, segments == null ? string.Empty : TextExpanderSnippetPreview.Describe(segments, DescribeBubble));
             _hasElements = false;
-            if (segments == null || segments.Count == 0)
+            if (Segments is not IReadOnlyList<TextExpanderPreviewSegment> segments || segments.Count == 0)
             {
                 return;
             }
 
+            bool textOnly = _trimFallback.ShowsText;
             var paragraph = new Paragraph();
-            foreach (TextExpanderInline piece in TextExpanderInlines.Plan(segments, textOnly, Resource))
+            foreach (TextExpanderPreviewSegment segment in segments)
             {
-                Inline inline = piece.Kind switch
+                switch (segment.Kind)
                 {
-                    TextExpanderInlineKind.LineBreak => new LineBreak(),
-                    TextExpanderInlineKind.Bubble => new InlineUIContainer { Child = CreateBubble(piece.Segment) },
-                    TextExpanderInlineKind.CursorBar => new InlineUIContainer { Child = CreateCursorMarker() },
+                    case TextExpanderPreviewSegmentKind.Text:
+                        paragraph.Inlines.Add(new Run { Text = segment.Value });
+                        break;
 
-                    TextExpanderInlineKind.ValueIcon => new Run { Text = piece.Text, FontFamily = ThemeFont("SymbolThemeFontFamily", "Segoe Fluent Icons, Segoe MDL2 Assets") },
-                    TextExpanderInlineKind.ValueLabel => new Run { Text = piece.Text, FontFamily = ThemeFont("ContentControlThemeFontFamily", "Segoe UI Variable, Segoe UI") },
-                    TextExpanderInlineKind.CursorText => CreateCursorText(piece.Text),
-                    _ => new Run { Text = piece.Text },
-                };
-                paragraph.Inlines.Add(inline);
-                _hasElements |= piece.IsElement;
+                    case TextExpanderPreviewSegmentKind.LineBreak:
+                        paragraph.Inlines.Add(new LineBreak());
+                        break;
+
+                    case TextExpanderPreviewSegmentKind.Tab:
+                        paragraph.Inlines.Add(new Run { Text = "\t" });
+                        break;
+
+                    case TextExpanderPreviewSegmentKind.Cursor:
+                        if (textOnly)
+                        {
+                            paragraph.Inlines.Add(CreateCursorText("|"));
+                        }
+                        else
+                        {
+                            paragraph.Inlines.Add(new InlineUIContainer { Child = CreateCursorMarker() });
+                            _hasElements = true;
+                        }
+
+                        break;
+
+                    default:
+                        string glyph = TextExpanderInlines.ValueGlyph(segment.Kind);
+                        string label = TextExpanderInlines.ValueLabel(segment, Resource);
+                        if (textOnly)
+                        {
+                            // The bubble's icon and label, without its box. Thin spaces stand in for its margins.
+                            paragraph.Inlines.Add(new Run { Text = ThinSpace + glyph, FontFamily = ThemeFont("SymbolThemeFontFamily", "Segoe Fluent Icons, Segoe MDL2 Assets") });
+                            paragraph.Inlines.Add(new Run { Text = NonBreakingSpace + label + ThinSpace, FontFamily = ThemeFont("ContentControlThemeFontFamily", "Segoe UI Variable, Segoe UI") });
+                        }
+                        else
+                        {
+                            paragraph.Inlines.Add(new InlineUIContainer { Child = CreateBubble(glyph, label) });
+                            _hasElements = true;
+                        }
+
+                        break;
+                }
             }
 
             Block.Blocks.Add(paragraph);
@@ -174,26 +211,17 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
             }
         }
 
-        private Border CreateBubble(TextExpanderPreviewSegment segment)
+        private Border CreateBubble(string glyph, string text)
         {
-            (string glyph, string text) = TextExpanderInlines.ValueText(segment, Resource);
-
             string styles = OnAccent ? "AccentBubble" : "Bubble";
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
             content.Children.Add(new FontIcon { Glyph = glyph, Style = (Style)Resources[styles + "IconStyle"] });
             content.Children.Add(new TextBlock { Text = text, Style = (Style)Resources[styles + "TextStyle"] });
-
-            var bubble = new Border { Child = content, Style = (Style)Resources[styles + "Style"] };
-            AutomationProperties.SetName(bubble, DescribeBubble(segment));
-            return bubble;
+            return new Border { Child = content, Style = (Style)Resources[styles + "Style"] };
         }
 
         private Border CreateCursorMarker()
-        {
-            var marker = new Border { Style = (Style)Resources["CursorStyle"] };
-            AutomationProperties.SetName(marker, DescribeBubble(new TextExpanderPreviewSegment(TextExpanderPreviewSegmentKind.Cursor)));
-            return marker;
-        }
+            => new() { Style = (Style)Resources["CursorStyle"] };
 
         /// <summary>The cursor as a bar character in the cursor bar's accent color, which follows the theme.</summary>
         private Run CreateCursorText(string text)

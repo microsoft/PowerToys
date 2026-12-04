@@ -210,10 +210,11 @@ namespace ViewModelTests
         {
             // PERF-2: 1,000 triggers of 256 characters used to allocate about 6 GB, one string per
             // substring checked. Short triggers of many lengths make every length get looked up.
-            var triggers = new TextExpanderTriggerSet(
-                Enumerable.Range(0, 200).Select(i => new string('a', 251) + i.ToString("D5", System.Globalization.CultureInfo.InvariantCulture))
-                    .Concat(Enumerable.Range(1, 30).Select(length => new string('x', length))));
-            string[] longTriggers = triggers.Triggers.Where(trigger => trigger.Length > 200).ToArray();
+            string[] allTriggers = Enumerable.Range(0, 200).Select(i => new string('a', 251) + i.ToString("D5", System.Globalization.CultureInfo.InvariantCulture))
+                .Concat(Enumerable.Range(1, 30).Select(length => new string('x', length)))
+                .ToArray();
+            TriggerIndex triggers = TriggerIndex.Build(allTriggers);
+            string[] longTriggers = allTriggers.Where(trigger => trigger.Length > 200).ToArray();
             _ = TextExpanderTriggerReach.FindBlocker("warm up", triggers, wordMode: false);
 
             long before = GC.GetAllocatedBytesForCurrentThread();
@@ -309,7 +310,7 @@ namespace ViewModelTests
             return TextExpanderRowDescriber.Describe(trigger, replacement, false, Set(triggers ?? new[] { trigger }), wordMode, Now, Resource);
         }
 
-        private static TextExpanderTriggerSet Set(params string[] triggers) => new(triggers);
+        private static TriggerIndex Set(params string[] triggers) => TriggerIndex.Build(triggers);
 
         private static string Resource(string key) => Templates.TryGetValue(key, out string value) ? value : key;
 

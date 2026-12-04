@@ -345,8 +345,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                                 overwrite = customRestoreSettings["overwrite"] != null && (bool)customRestoreSettings["overwrite"];
                             }
 
-                            // A valid backup can replace an unreadable live snippet library.
-                            if (overwrite || currentSettingsFileJson is null)
+                            if (overwrite)
                             {
                                 File.WriteAllText(value, settingsToRestoreJson);
                             }
@@ -1026,46 +1025,14 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                                     throw new JsonException("A Text Expander snippet replacement must be a string.");
                                 }
                             }
-                            else
-                            {
-                                ValidateNoDuplicateObjectKeys(entryProperty.Value);
-                            }
                         }
                     }
-                }
-                else
-                {
-                    ValidateNoDuplicateObjectKeys(property.Value);
                 }
             }
 
             if (!seenSnippets)
             {
                 throw new JsonException("The Text Expander snippet library must have a snippets array.");
-            }
-        }
-
-        private static void ValidateNoDuplicateObjectKeys(JsonElement element)
-        {
-            if (element.ValueKind == JsonValueKind.Object)
-            {
-                var seenKeys = new HashSet<string>(StringComparer.Ordinal);
-                foreach (JsonProperty property in element.EnumerateObject())
-                {
-                    if (!seenKeys.Add(property.Name))
-                    {
-                        throw new JsonException("The Text Expander snippet library contains duplicate property names.");
-                    }
-
-                    ValidateNoDuplicateObjectKeys(property.Value);
-                }
-            }
-            else if (element.ValueKind == JsonValueKind.Array)
-            {
-                foreach (JsonElement item in element.EnumerateArray())
-                {
-                    ValidateNoDuplicateObjectKeys(item);
-                }
             }
         }
 

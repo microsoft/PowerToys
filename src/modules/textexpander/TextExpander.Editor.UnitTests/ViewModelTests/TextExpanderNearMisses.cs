@@ -50,14 +50,9 @@ namespace ViewModelTests
         [DataRow("{{Clipboard}}", "{{Clipboard}}", "{{clipboard}}")]
         [DataRow("{{clipbaord}}", "{{clipbaord}}", "{{clipboard}}")]
         [DataRow("{{clipboard:Link}}", "{{clipboard:Link}}", "{{clipboard:link}}")]
-        [DataRow("{{clipboard: lnik : 2}}", "{{clipboard: lnik : 2}}", "{{clipboard:link}}")]
-        [DataRow("{{clipboard:all}}", "{{clipboard:all}}", "{{clipboard}}")]
-        [DataRow("{{clipboard:link:2}}", "{{clipboard:link:2}}", "{{clipboard:link}}")]
-        [DataRow("{{clipboard:link:0}}", "{{clipboard:link:0}}", "{{clipboard:link}}")]
-        [DataRow("{{clipboard:email:pick}}", "{{clipboard:email:pick}}", "{{clipboard:email}}")]
-        [DataRow("{{clipboard:number:all}}", "{{clipboard:number:all}}", "{{clipboard:number}}")]
-        [DataRow("{{clipboard:pick:link:last}}", "{{clipboard:pick:link:last}}", "{{clipboard:pick:link}}")]
-        [DataRow("{{clipboard:pick:pick}}", "{{clipboard:pick:pick}}", "{{clipboard:pick}}")]
+        [DataRow("{{clipboard: lnik }}", "{{clipboard: lnik }}", "{{clipboard:link}}")]
+        [DataRow("{{clipboard:Pick}}", "{{clipboard:Pick}}", "{{clipboard:pick}}")]
+        [DataRow("{{clipboard: pik : lnik }}", "{{clipboard: pik : lnik }}", "{{clipboard:pick:link}}")]
         [DataRow("Dear {{cursor}},", "{{cursor}}", "$|$")]
         [DataRow("On {{today}}", "{{today}}", "{{date}}")]
         [DataRow("At {{now}}", "{{now}}", "{{datetime}}")]
@@ -73,6 +68,10 @@ namespace ViewModelTests
         [TestMethod]
         [DataRow("{{clipboard:xyz}}")]
         [DataRow("{{clipboard:link:xyzzy}}")]
+        [DataRow("{{clipboard:all}}")]
+        [DataRow("{{clipboard:link:2}}")]
+        [DataRow("{{clipboard:email:pick}}")]
+        [DataRow("{{clipboard:pick:pick}}")]
         [DataRow("{{prompt}}")]
         [DataRow("{{Prompt?: }}")]
         public void AVariableNameWithAMistakeAfterItIsFoundWithoutAGuess(string replacement)
@@ -155,7 +154,7 @@ namespace ViewModelTests
             Assert.AreEqual("{{Time}} isn't a variable. Did you mean {{time}}?", Describe(";t", "{{Time}} and {{Date}}").VariableWarning);
 
             // A snippet that never expands too: a screen reader hears both.
-            TextExpanderRowDescription both = TextExpanderRowDescriber.Describe(";fab", "{{Date}}", hasLaterDuplicate: true, new TextExpanderTriggerSet(FabTrigger), false, Now, Resource);
+            TextExpanderRowDescription both = TextExpanderRowDescriber.Describe(";fab", "{{Date}}", hasLaterDuplicate: true, TriggerIndex.Build(FabTrigger), false, Now, Resource);
             Assert.AreEqual(
                 ";fab: {{Date}}. Never expands: Another \";fab\" further down the list is used instead. Typed as written: {{Date}} isn't a variable. Did you mean {{date}}?",
                 both.AutomationName);
@@ -200,7 +199,7 @@ namespace ViewModelTests
         }
 
         private static TextExpanderRowDescription Describe(string trigger, string replacement)
-            => TextExpanderRowDescriber.Describe(trigger, replacement, false, new TextExpanderTriggerSet(new[] { trigger }), false, Now, Resource);
+            => TextExpanderRowDescriber.Describe(trigger, replacement, false, TriggerIndex.Build(new[] { trigger }), false, Now, Resource);
 
         private static string Resource(string key) => English.Value.TryGetValue(key, out string value) ? value : key;
     }

@@ -121,17 +121,18 @@ public sealed class SnippetFileTests
     }
 
     [TestMethod]
-    public void TextThatCantBeWrittenBackStillReadsAndExpands()
+    [DataRow("""{ "version": 1, "snippets": [ { "trigger": "!a", "replacement": "x", "note": "\ud83d" } ] }""", DisplayName = "entry extra string")]
+    [DataRow("""{ "version": 1, "meta": { "items": ["\udc00"] }, "snippets": [] }""", DisplayName = "root extra nested array")]
+    [DataRow("""{ "version": 1, "meta": { "\ud83d": 1 }, "snippets": [] }""", DisplayName = "root extra nested property name")]
+    public void UnpairedSurrogateInUnknownPropertiesIsRejectedOnRead(string json)
     {
         // Half of an emoji, as a script that cuts text short may leave it, in a property Text Expander doesn't use.
-        byte[] bytes = Encoding.UTF8.GetBytes("""{ "version": 1, "snippets": [ { "trigger": "!a", "replacement": "x", "note": "\ud83d" } ] }""");
+        byte[] bytes = Encoding.UTF8.GetBytes(json);
 
-        SnippetFile file = SnippetFile.Read(bytes);
-        Assert.AreEqual("!a=x", string.Join("|", file.Snippets.Select(entry => entry.Trigger + "=" + entry.Replacement)));
-        Assert.AreEqual("x", SnippetStore.Parse(bytes)["!a"], "The engine expands it.");
-
-        SnippetFileWriteException error = Assert.ThrowsException<SnippetFileWriteException>(() => file.ToBytes());
-        Assert.IsInstanceOfType<InvalidOperationException>(error, "It isn't taken for a file that can't be read.");
+        SnippetFileFormatException error = Assert.ThrowsException<SnippetFileFormatException>(() => SnippetFile.Read(bytes));
+        Assert.IsNull(error.LineNumber);
+        Assert.IsInstanceOfType<InvalidOperationException>(error.InnerException);
+        Assert.ThrowsException<SnippetFileFormatException>(() => SnippetStore.Parse(bytes));
     }
 
     [TestMethod]
@@ -283,7 +284,6 @@ public sealed class SnippetFileTests
             ("a\tb", SnippetProblem.TriggerHasControlCharacter),
             ("a\0b", SnippetProblem.TriggerHasControlCharacter),
             ("a\u0085b", SnippetProblem.TriggerHasControlCharacter),
-            ("\uFEFFx", SnippetProblem.TriggerStartsWithHiddenCharacter),
             ("#sig ", SnippetProblem.TriggerHasOuterSpace),
             (" #sig", SnippetProblem.TriggerHasOuterSpace),
         })
@@ -291,5 +291,71 @@ public sealed class SnippetFileTests
             Assert.IsFalse(SnippetFile.IsValidTrigger(trigger, out SnippetProblem problem), trigger);
             Assert.AreEqual(expected, problem, trigger);
         }
+    }
+
+    [TestMethod]
+    public void TryUpsertReturnsStructuredResultsForEveryOutcome()
+    {
+        var file = new SnippetFile();
+
+        SnippetFile.UpsertResult added = file.TryUpsert(null, "!a", "line1\r\nline2");
+        Assert.IsTrue(added.Succeeded);
+        Assert.IsNotNull(added.Entry);
+        Assert.AreEqual(added.Entry.Id, added.SavedId);
+        Assert.AreEqual(SnippetProblem.None, added.Problem);
+        Assert.IsNull(added.Duplicate);
+        Assert.IsFalse(added.NotFound);
+        Assert.AreEqual("line1\nline2", added.Entry.Replacement);
+
+        SnippetFile.UpsertResult updated = file.TryUpsert(added.SavedId, "!a", "updated");
+        Assert.IsTrue(updated.Succeeded);
+        Assert.AreEqual(added.SavedId, updated.SavedId);
+        Assert.AreSame(added.Entry, updated.Entry);
+        Assert.AreEqual("updated", file.Snippets.Single().Replacement);
+
+        SnippetFile.UpsertResult invalid = file.TryUpsert(null, " !bad", "value");
+        Assert.IsFalse(invalid.Succeeded);
+        Assert.AreEqual(-1, invalid.SavedId);
+        Assert.AreEqual(SnippetProblem.TriggerHasOuterSpace, invalid.Problem);
+        Assert.IsNull(invalid.Entry);
+        Assert.IsNull(invalid.Duplicate);
+        Assert.IsFalse(invalid.NotFound);
+
+        SnippetFile.UpsertResult missing = file.TryUpsert(999, "!b", "value");
+        Assert.IsFalse(missing.Succeeded);
+        Assert.AreEqual(-1, missing.SavedId);
+        Assert.IsTrue(missing.NotFound);
+        Assert.AreEqual(SnippetProblem.None, missing.Problem);
+        Assert.IsNull(missing.Entry);
+        Assert.IsNull(missing.Duplicate);
+
+        SnippetFile.UpsertResult caseSensitiveDistinct = file.TryUpsert(null, "!A", "upper", caseSensitive: true);
+        Assert.IsTrue(caseSensitiveDistinct.Succeeded);
+        Assert.AreEqual(2, file.Snippets.Count);
+
+        SnippetFile.UpsertResult duplicate = file.TryUpsert(null, "!a", "dup", caseSensitive: true);
+        Assert.IsFalse(duplicate.Succeeded);
+        Assert.AreEqual(-1, duplicate.SavedId);
+        Assert.AreSame(added.Entry, duplicate.Duplicate);
+        Assert.AreEqual(SnippetProblem.None, duplicate.Problem);
+        Assert.IsFalse(duplicate.NotFound);
+        Assert.IsNull(duplicate.Entry);
+
+        SnippetFile.UpsertResult caseInsensitiveDuplicate = file.TryUpsert(caseSensitiveDistinct.SavedId, "!a", "clash", caseSensitive: false);
+        Assert.IsFalse(caseInsensitiveDuplicate.Succeeded);
+        Assert.AreSame(added.Entry, caseInsensitiveDuplicate.Duplicate);
+    }
+
+    [TestMethod]
+    public void ReadAllBytesSharedReadsWhileFileIsOpenForWriting()
+    {
+        using ScratchDirectory scratch = ScratchDirectory.Create();
+        string path = Path.Combine(scratch.Path, SnippetPathResolution.DefaultFileName);
+        byte[] expected = SnippetJson.Bytes("!a=one");
+        File.WriteAllBytes(path, expected);
+
+        using var writer = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+        byte[] actual = SnippetFile.ReadAllBytesShared(path);
+        CollectionAssert.AreEqual(expected, actual);
     }
 }

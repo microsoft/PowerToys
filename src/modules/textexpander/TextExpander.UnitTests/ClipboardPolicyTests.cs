@@ -9,6 +9,8 @@ namespace Microsoft.PowerToys.TextExpander.UnitTests;
 [TestClass]
 public sealed class ClipboardPolicyTests
 {
+    private static readonly int[] SingleRetryDelay = [Clipboard.RestoreRetryDelayMs];
+
     [TestMethod]
     public void CapturePlanPreservesRestorableFormatsAndRefusesHandles()
     {
@@ -22,32 +24,12 @@ public sealed class ClipboardPolicyTests
     }
 
     [TestMethod]
-    public void ClipboardLoanRefusesToOverwriteNewerClipboardContent()
-    {
-        var loan = new ClipboardLoan(sequenceAfterWrite: 41);
-        Assert.IsTrue(loan.MayRestore(41));
-        Assert.IsFalse(loan.MayRestore(42));
-        loan.Rearm(43);
-        Assert.IsTrue(loan.MayRestore(43));
-    }
-
-    [TestMethod]
-    public void ClipboardLoanRearmKeepsRetriesFromLookingForeign()
-    {
-        var loan = new ClipboardLoan(sequenceAfterWrite: 41);
-        Assert.IsFalse(loan.MayRestore(40));
-        loan.Rearm(43);
-        Assert.IsTrue(loan.MayRestore(43));
-        Assert.IsFalse(loan.MayRestore(44));
-    }
-
-    [TestMethod]
-    public void TheLoanIsTakenOnlyWhileTheClipboardIsStillOurs()
+    public void TryCaptureSequence_ReadsSequenceBeforeCheckingOwner()
     {
         // Another app emptied the clipboard to copy between our write and the reading of its number, so the number was
         // theirs: taken for ours, it let the restore put the user's old copy over their new one.
         var asked = new List<string>();
-        var loan = ClipboardLoan.TakeAfterWrite(
+        bool captured = ClipboardLoan.TryCaptureSequence(
             () =>
             {
                 asked.Add("number");
@@ -57,133 +39,216 @@ public sealed class ClipboardPolicyTests
             {
                 asked.Add("owner");
                 return true;
-            });
-        Assert.IsNotNull(loan);
-        Assert.IsTrue(loan.MayRestore(42));
+            },
+            out uint expectedSequence);
+
+        Assert.IsTrue(captured);
+        Assert.AreEqual(42u, expectedSequence);
         Assert.AreEqual("number owner", string.Join(" ", asked), "The owner is asked after the number, so a copy made before it is caught.");
 
-        Assert.IsNull(ClipboardLoan.TakeAfterWrite(() => 43, () => false), "No loan once someone else owns the clipboard.");
+        Assert.IsFalse(
+            ClipboardLoan.TryCaptureSequence(() => 43, () => false, out uint lostSequence),
+            "Capture must refuse once someone else owns the clipboard.");
+        Assert.AreEqual(0u, lostSequence);
     }
 
     [TestMethod]
-    public void ACopyMadeWhileTheRestoreWaitsToOpenTheClipboardIsKept()
+    public void RestoreCore_SupersededBeforeFirstAttempt_NeverOpensClipboard()
+    {
+        int opens = 0;
+        int writes = 0;
+        int closes = 0;
+        var sleeps = new List<int>();
+
+        ClipboardRestore result = Clipboard.RestoreCore(
+            expectedSequence: 41,
+            sequence: () => 42,
+            open: () =>
+            {
+                opens++;
+                return true;
+            },
+            write: () =>
+            {
+                writes++;
+                return true;
+            },
+            close: () => closes++,
+            sleep: sleeps.Add,
+            attempts: Clipboard.RestoreAttempts,
+            retryDelayMs: Clipboard.RestoreRetryDelayMs);
+
+        Assert.AreEqual(ClipboardRestore.Superseded, result);
+        Assert.AreEqual(0, opens);
+        Assert.AreEqual(0, writes);
+        Assert.AreEqual(0, closes);
+        Assert.AreEqual(0, sleeps.Count);
+    }
+
+    [TestMethod]
+    public void RestoreCore_SupersededWhileOpening_ClosesWithoutWriting()
     {
         // The restore checked the clipboard was still ours, then waited to open it while another app held it, often to
-        // write a new copy, then emptied the clipboard and put the old copy back over the new one. The check is asked
-        // again once the clipboard is open.
+        // write a new copy. The sequence is re-checked once the clipboard is open before anything is written.
         uint sequence = 41;
-        int emptied = 0;
-        ClipboardRestore CopiedDuringTheOpen(Func<uint, bool> stillOurs)
-        {
-            sequence++;
-            if (!stillOurs(sequence))
-            {
-                return ClipboardRestore.Superseded;
-            }
+        int writes = 0;
+        int closes = 0;
 
-            emptied++;
-            return ClipboardRestore.Restored;
-        }
-
-        Assert.AreEqual(ClipboardRestore.Superseded, Injector.HandBack(CopiedDuringTheOpen, new ClipboardLoan(41), () => sequence, () => true, _ => { }));
-        Assert.AreEqual(0, emptied, "The new copy stays.");
-
-        // Copied before the first attempt: nothing is opened at all.
-        int attempts = 0;
-        ClipboardRestore Counted(Func<uint, bool> stillOurs)
-        {
-            attempts++;
-            return ClipboardRestore.Restored;
-        }
-
-        Assert.AreEqual(ClipboardRestore.Superseded, Injector.HandBack(Counted, new ClipboardLoan(41), () => 42, () => true, _ => { }));
-        Assert.AreEqual(0, attempts);
-    }
-
-    [TestMethod]
-    public void AnAttemptThatCouldntOpenTheClipboardDoesntAdoptACopyMadeMeanwhile()
-    {
-        // A failed attempt re-armed the loan with whatever the clipboard held next, so a copy made while the clipboard
-        // couldn't be opened looked like ours, and the retry put the old copy back over it.
-        uint sequence = 41;
-        int calls = 0;
-        ClipboardRestore HeldByAnAppThatCopied(Func<uint, bool> stillOurs)
-        {
-            if (++calls == 1)
+        ClipboardRestore result = Clipboard.RestoreCore(
+            expectedSequence: 41,
+            sequence: () => sequence,
+            open: () =>
             {
                 sequence++;
-                return ClipboardRestore.Untouched;
-            }
-
-            return stillOurs(sequence) ? ClipboardRestore.Restored : ClipboardRestore.Superseded;
-        }
-
-        Assert.AreEqual(ClipboardRestore.Superseded, Injector.HandBack(HeldByAnAppThatCopied, new ClipboardLoan(41), () => sequence, () => true, _ => { }));
-        Assert.AreEqual(1, calls, "Not tried again over the new copy.");
-
-        // Our own change still doesn't look like someone else's: an attempt that emptied the clipboard is retried.
-        sequence = 41;
-        calls = 0;
-        ClipboardRestore PartlyThenWhole(Func<uint, bool> stillOurs)
-        {
-            if (!stillOurs(sequence))
+                return true;
+            },
+            write: () =>
             {
-                return ClipboardRestore.Superseded;
-            }
+                writes++;
+                return true;
+            },
+            close: () => closes++,
+            sleep: _ => { },
+            attempts: Clipboard.RestoreAttempts,
+            retryDelayMs: Clipboard.RestoreRetryDelayMs);
 
-            if (++calls == 1)
-            {
-                sequence += 2;
-                return ClipboardRestore.Incomplete;
-            }
-
-            return ClipboardRestore.Restored;
-        }
-
-        var sleeps = new List<int>();
-        Assert.AreEqual(ClipboardRestore.Restored, Injector.HandBack(PartlyThenWhole, new ClipboardLoan(41), () => sequence, () => true, sleeps.Add));
-        Assert.AreEqual(2, calls);
-        CollectionAssert.AreEqual(new[] { Injector.RestoreRetryDelayMs }, sleeps);
-
-        // But a copy made once that attempt closed the clipboard isn't taken for ours: the clipboard isn't ours any more.
-        sequence = 41;
-        calls = 0;
-        Assert.AreEqual(ClipboardRestore.Superseded, Injector.HandBack(PartlyThenWhole, new ClipboardLoan(41), () => sequence, () => false, _ => { }));
-        Assert.AreEqual(1, calls, "Not tried again over the new copy.");
-
-        // Never able to open it: every attempt, then the failure, which the caller reports as a loss.
-        calls = 0;
-        ClipboardRestore NeverOpens(Func<uint, bool> stillOurs)
-        {
-            calls++;
-            return ClipboardRestore.Untouched;
-        }
-
-        Assert.AreEqual(ClipboardRestore.Untouched, Injector.HandBack(NeverOpens, new ClipboardLoan(41), () => 41, () => true, _ => { }));
-        Assert.AreEqual(Injector.RestoreAttempts, calls);
+        Assert.AreEqual(ClipboardRestore.Superseded, result);
+        Assert.AreEqual(0, writes, "The new copy stays.");
+        Assert.AreEqual(1, closes);
     }
 
     [TestMethod]
-    public void TheSharedHandBackTriesAsOftenAsItsCallerSaysAndPausesOnlyBetweenTries()
+    public void RestoreCore_SupersededBetweenRetries_DoesNotRetryOverNewCopy()
     {
-        // Core's clipboard hand-back loop tries as often as its caller says and pauses only between tries.
-        int calls = 0;
-        ClipboardRestore NeverOpens(Func<uint, bool> stillOurs)
-        {
-            calls++;
-            return ClipboardRestore.Untouched;
-        }
-
+        uint sequence = 41;
+        int opens = 0;
+        int writes = 0;
         var sleeps = new List<int>();
-        Assert.AreEqual(ClipboardRestore.Untouched, ClipboardHandBack.Run(NeverOpens, new ClipboardLoan(41), () => 41, () => true, sleeps.Add, attempts: 4, retryDelayMs: 25));
-        Assert.AreEqual(4, calls);
+
+        ClipboardRestore result = Clipboard.RestoreCore(
+            expectedSequence: 41,
+            sequence: () => sequence,
+            open: () =>
+            {
+                opens++;
+                sequence++;
+                return false;
+            },
+            write: () =>
+            {
+                writes++;
+                return true;
+            },
+            close: () => Assert.Fail("Close must not run when OpenClipboard failed."),
+            sleep: sleeps.Add,
+            attempts: Clipboard.RestoreAttempts,
+            retryDelayMs: Clipboard.RestoreRetryDelayMs);
+
+        Assert.AreEqual(ClipboardRestore.Superseded, result);
+        Assert.AreEqual(1, opens, "Not tried again over the new copy.");
+        Assert.AreEqual(0, writes);
+        CollectionAssert.AreEqual(SingleRetryDelay, sleeps);
+    }
+
+    [TestMethod]
+    public void RestoreCore_TransientOpenFailureThenSuccess_RestoresAfterRetry()
+    {
+        int opens = 0;
+        int writes = 0;
+        int closes = 0;
+        var sleeps = new List<int>();
+
+        ClipboardRestore result = Clipboard.RestoreCore(
+            expectedSequence: 41,
+            sequence: () => 41,
+            open: () => ++opens >= 2,
+            write: () =>
+            {
+                writes++;
+                return true;
+            },
+            close: () => closes++,
+            sleep: sleeps.Add,
+            attempts: Clipboard.RestoreAttempts,
+            retryDelayMs: Clipboard.RestoreRetryDelayMs);
+
+        Assert.AreEqual(ClipboardRestore.Restored, result);
+        Assert.AreEqual(2, opens);
+        Assert.AreEqual(1, writes);
+        Assert.AreEqual(1, closes);
+        CollectionAssert.AreEqual(SingleRetryDelay, sleeps);
+    }
+
+    [TestMethod]
+    public void RestoreCore_WriteFailure_ClosesAndReturnsFailedWithoutRetrying()
+    {
+        int opens = 0;
+        int closes = 0;
+        var sleeps = new List<int>();
+
+        ClipboardRestore result = Clipboard.RestoreCore(
+            expectedSequence: 41,
+            sequence: () => 41,
+            open: () =>
+            {
+                opens++;
+                return true;
+            },
+            write: () => false,
+            close: () => closes++,
+            sleep: sleeps.Add,
+            attempts: Clipboard.RestoreAttempts,
+            retryDelayMs: Clipboard.RestoreRetryDelayMs);
+
+        Assert.AreEqual(ClipboardRestore.Failed, result);
+        Assert.AreEqual(1, opens);
+        Assert.AreEqual(1, closes);
+        Assert.AreEqual(0, sleeps.Count);
+    }
+
+    [TestMethod]
+    public void RestoreCore_NeverOpens_RetriesUpToAttemptsAndPausesOnlyBetweenTries()
+    {
+        int opens = 0;
+        var sleeps = new List<int>();
+
+        ClipboardRestore result = Clipboard.RestoreCore(
+            expectedSequence: 41,
+            sequence: () => 41,
+            open: () =>
+            {
+                opens++;
+                return false;
+            },
+            write: () => true,
+            close: () => Assert.Fail("Close must not run when OpenClipboard failed."),
+            sleep: sleeps.Add,
+            attempts: 4,
+            retryDelayMs: 25);
+
+        Assert.AreEqual(ClipboardRestore.Failed, result);
+        Assert.AreEqual(4, opens);
         Assert.AreEqual(3, sleeps.Count, "No pause after the last try.");
         Assert.IsTrue(sleeps.TrueForAll(ms => ms == 25));
 
-        calls = 0;
+        opens = 0;
         sleeps.Clear();
-        Assert.AreEqual(ClipboardRestore.Untouched, ClipboardHandBack.Run(NeverOpens, new ClipboardLoan(41), () => 41, () => true, sleeps.Add, attempts: 2, retryDelayMs: 0));
-        Assert.AreEqual(2, calls);
+        result = Clipboard.RestoreCore(
+            expectedSequence: 41,
+            sequence: () => 41,
+            open: () =>
+            {
+                opens++;
+                return false;
+            },
+            write: () => true,
+            close: () => Assert.Fail("Close must not run when OpenClipboard failed."),
+            sleep: sleeps.Add,
+            attempts: 2,
+            retryDelayMs: 0);
+
+        Assert.AreEqual(ClipboardRestore.Failed, result);
+        Assert.AreEqual(2, opens);
         Assert.AreEqual(0, sleeps.Count, "No pause asked for, none taken.");
     }
 
@@ -352,7 +417,7 @@ public sealed class ClipboardPolicyTests
         // left in memory.
         byte[] text = [104, 0, 105, 0, 0, 0];
         uint[] plan = [ClipboardFormats.CF_UNICODETEXT, 0xC123];
-        Assert.IsNull(Clipboard.Capture(plan, (format, _) => format == ClipboardFormats.CF_UNICODETEXT ? text : null, () => 0));
+        Assert.IsNull(Clipboard.Capture(plan, (format, _) => format == ClipboardFormats.CF_UNICODETEXT ? text : null));
         Assert.IsTrue(text.All(b => b == 0));
 
         // No more than 32 MB in all: each format is told how much may still be copied.
@@ -364,8 +429,7 @@ public sealed class ClipboardPolicyTests
             {
                 budgets.Add(budget);
                 return new byte[1024];
-            },
-            () => 0))
+            }))
         {
             Assert.AreEqual(2, taken?.Entries.Count);
         }

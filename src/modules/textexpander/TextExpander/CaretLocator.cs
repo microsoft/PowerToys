@@ -217,7 +217,7 @@ internal static class CaretLocator
     }
 
     // The visible frame: without the invisible resize border, the bottom middle is on the window's edge.
-    private static Native.RECT? WindowFrame(IntPtr targetWindow)
+    internal static Native.RECT? WindowFrame(IntPtr targetWindow)
     {
         IntPtr window = targetWindow != IntPtr.Zero ? targetWindow : Native.GetForegroundWindow();
         if (window == IntPtr.Zero || !Native.IsWindow(window) || Native.IsIconic(window))
@@ -233,7 +233,7 @@ internal static class CaretLocator
         return Native.GetWindowRect(window, out Native.RECT bounds) ? bounds : null;
     }
 
-    private static Native.POINT? PointerPosition() => Native.GetCursorPos(out Native.POINT pointer) ? pointer : null;
+    internal static Native.POINT? PointerPosition() => Native.GetCursorPos(out Native.POINT pointer) ? pointer : null;
 
     private static Native.RECT PrimaryWorkArea()
     {

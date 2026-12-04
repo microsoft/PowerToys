@@ -130,8 +130,11 @@ public sealed class TextExpanderSettingsTests
 
         fileSystem.File.WriteAllText(path, "{\"properties\":{\"case_sensitive\":false}}");
         model.RefreshEnabledState();
-        Assert.IsFalse(model.HasSettingsReadError);
-        Assert.IsFalse(model.CaseSensitive);
+        Assert.IsTrue(model.HasSettingsReadError, "RefreshEnabledState refreshes enabled/GPO state without re-reading settings.json.");
+
+        TextExpanderViewModel reloaded = Create(() => { }, fileSystem: fileSystem);
+        Assert.IsFalse(reloaded.HasSettingsReadError);
+        Assert.IsFalse(reloaded.CaseSensitive);
     }
 
     [TestMethod]
@@ -163,12 +166,10 @@ public sealed class TextExpanderSettingsTests
     }
 
     [TestMethod]
-    public void RefreshEnabledStateCatchesDirectJsonException()
+    public void LoadSettingsCatchesDirectJsonException()
     {
         var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
-        store.Setup(instance => instance.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(
-            TextExpanderSettings.ModuleName,
-            SettingsUtils.DefaultFileName)).Throws(new JsonException("Corrupt JSON."));
+        store.Setup(instance => instance.GetSettingsOrDefaultReadOnly()).Throws(new JsonException("Corrupt JSON."));
         var repository = new Mock<ISettingsRepository<GeneralSettings>>();
         repository.SetupGet(instance => instance.SettingsConfig).Returns(new GeneralSettings());
 
@@ -225,21 +226,17 @@ public sealed class TextExpanderSettingsTests
 
     [TestMethod]
     [DataRow("clipboard", 1)]
-    [DataRow("  Paste  ", 1)]
+    [DataRow("  Clipboard  ", 1)]
     [DataRow("type", 2)]
-    [DataRow("TYPING", 2)]
-    [DataRow("inject", 2)]
-    [DataRow("Keyboard", 2)]
+    [DataRow("TYPE", 2)]
     [DataRow("auto", 0)]
     [DataRow("unknown", 0)]
-    public void InjectionBackendIndexRecognizesAliasesAndCasing(string backend, int expectedIndex)
+    public void InjectionBackendIndexRecognizesValuesAndCasing(string backend, int expectedIndex)
     {
         var settings = new TextExpanderSettings();
         settings.Properties.InjectionBackend = backend;
         var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
-        store.Setup(instance => instance.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(
-            TextExpanderSettings.ModuleName,
-            SettingsUtils.DefaultFileName)).Returns(settings);
+        store.Setup(instance => instance.GetSettingsOrDefaultReadOnly()).Returns(settings);
         var repository = new Mock<ISettingsRepository<GeneralSettings>>();
         repository.SetupGet(instance => instance.SettingsConfig).Returns(new GeneralSettings());
 
@@ -259,9 +256,7 @@ public sealed class TextExpanderSettingsTests
         var settings = new TextExpanderSettings();
         settings.Properties.InjectionBackend = backend;
         var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
-        store.Setup(instance => instance.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(
-            TextExpanderSettings.ModuleName,
-            SettingsUtils.DefaultFileName)).Returns(settings);
+        store.Setup(instance => instance.GetSettingsOrDefaultReadOnly()).Returns(settings);
         var repository = new Mock<ISettingsRepository<GeneralSettings>>();
         repository.SetupGet(instance => instance.SettingsConfig).Returns(new GeneralSettings());
 
@@ -284,9 +279,7 @@ public sealed class TextExpanderSettingsTests
         var general = new GeneralSettings();
         general.Enabled.TextExpander = false;
         var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
-        store.Setup(instance => instance.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(
-            TextExpanderSettings.ModuleName,
-            SettingsUtils.DefaultFileName)).Returns(new TextExpanderSettings());
+        store.Setup(instance => instance.GetSettingsOrDefaultReadOnly()).Returns(new TextExpanderSettings());
         var repository = new Mock<ISettingsRepository<GeneralSettings>>();
         repository.SetupGet(instance => instance.SettingsConfig).Returns(general);
 
@@ -306,6 +299,7 @@ public sealed class TextExpanderSettingsTests
         Assert.IsTrue(model.IsEnabledGpoConfigured);
         Assert.IsTrue(model.CanLaunchEditor);
         Assert.IsTrue(model.IsEnabled);
+        store.Verify(instance => instance.GetSettingsOrDefaultReadOnly(), Times.Once);
     }
 
     [TestMethod]
@@ -327,7 +321,7 @@ public sealed class TextExpanderSettingsTests
     }
 
     [TestMethod]
-    public void ClipboardThresholdCharsClampsOutOfRangeValuesAndAvoidsSilentWriteDuringRefresh()
+    public void ClipboardThresholdCharsClampsOutOfRangeValuesWithoutSilentWrite()
     {
         var fileSystem = new MockFileSystem();
         string path = new SettingsUtils(fileSystem).GetSettingsFilePath(TextExpanderSettings.ModuleName);
@@ -338,24 +332,16 @@ public sealed class TextExpanderSettingsTests
         Assert.AreEqual(1000.0, model.ClipboardThresholdChars);
         Assert.AreEqual(initialJson, fileSystem.File.ReadAllText(path));
 
-        // Simulate NumberBox writing back a value during RefreshEnabledState binding updates.
-        bool simulatedWriteBack = false;
-        model.PropertyChanged += (_, _) =>
-        {
-            if (!simulatedWriteBack)
-            {
-                simulatedWriteBack = true;
-                model.ClipboardThresholdChars = 50.0;
-            }
-        };
-
+        // RefreshEnabledState updates only enabled/GPO bindings and must not touch option bindings or disk.
+        var changed = new List<string>();
+        model.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
         model.RefreshEnabledState();
-        Assert.IsTrue(simulatedWriteBack);
+        CollectionAssert.DoesNotContain(changed, nameof(TextExpanderViewModel.ClipboardThresholdChars));
+        CollectionAssert.DoesNotContain(changed, string.Empty);
         Assert.AreEqual(initialJson, fileSystem.File.ReadAllText(path));
 
         // Clamped value equal to current boundary restores display without writing.
-        var changed = new List<string>();
-        model.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        changed.Clear();
         model.ClipboardThresholdChars = 2000.0;
         Assert.AreEqual(1000.0, model.ClipboardThresholdChars);
         CollectionAssert.Contains(changed, nameof(TextExpanderViewModel.ClipboardThresholdChars));
@@ -364,16 +350,14 @@ public sealed class TextExpanderSettingsTests
         // Changing below minimum clamps and persists 1.
         model.ClipboardThresholdChars = 0.0;
         Assert.AreEqual(1.0, model.ClipboardThresholdChars);
-        TextExpanderSettings saved = new TextExpanderSettingsUtils(fileSystem)
-            .GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName);
+        TextExpanderSettings saved = new TextExpanderSettingsUtils(fileSystem).GetSettingsOrDefaultReadOnly();
         Assert.AreEqual(1, saved.Properties.ClipboardThresholdChars);
     }
 
     [TestMethod]
-    public void TextExpanderPropertiesUseFlatJsonAndIgnoreSensitiveOrExtensionPropertiesForCmdConfigure()
+    public void TextExpanderPropertiesUseFlatJsonAndIgnoreSnippetsPathForCmdConfigure()
     {
         Assert.IsNotNull(typeof(TextExpanderProperties).GetProperty(nameof(TextExpanderProperties.SnippetsPath))?.GetCustomAttribute<CmdConfigureIgnoreAttribute>());
-        Assert.IsNotNull(typeof(TextExpanderProperties).GetProperty(nameof(TextExpanderProperties.AdditionalSettings))?.GetCustomAttribute<CmdConfigureIgnoreAttribute>());
 
         var settings = new TextExpanderSettings();
         using JsonDocument document = JsonDocument.Parse(settings.ToJsonString());
@@ -408,10 +392,11 @@ public sealed class TextExpanderSettingsTests
     }
 
     [TestMethod]
-    public void ExternalEnableAndDisableRefreshEveryBinding()
+    public void ExternalEnableAndDisableRefreshEnabledStateBindings()
     {
         var general = new GeneralSettings();
-        TextExpanderViewModel model = Create(() => { }, general: general);
+        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
+        TextExpanderViewModel model = Create(() => { }, settingsStore: store, general: general);
         var changed = new List<string>();
         model.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 
@@ -424,11 +409,13 @@ public sealed class TextExpanderSettingsTests
 
             Assert.AreEqual(enabled, model.IsEnabled);
             Assert.IsTrue(model.CanLaunchEditor, "Manage snippets doesn't depend on expansion being on.");
-            foreach (PropertyInfo property in typeof(TextExpanderViewModel).GetProperties())
-            {
-                Assert.IsTrue(changed.Exists(name => string.IsNullOrEmpty(name) || name == property.Name), $"{property.Name} is not refreshed.");
-            }
+            CollectionAssert.Contains(changed, nameof(TextExpanderViewModel.IsEnabled));
+            CollectionAssert.Contains(changed, nameof(TextExpanderViewModel.IsEnabledGpoConfigured));
+            CollectionAssert.Contains(changed, nameof(TextExpanderViewModel.CanLaunchEditor));
+            CollectionAssert.DoesNotContain(changed, string.Empty);
         }
+
+        store.Verify(instance => instance.GetSettingsOrDefaultReadOnly(), Times.Once);
     }
 
     private static TextExpanderViewModel Create(
@@ -440,9 +427,7 @@ public sealed class TextExpanderSettingsTests
         IFileSystem fileSystem = null)
     {
         var utils = settingsStore ?? new Mock<TextExpanderSettingsUtils>(new FileSystem());
-        utils.Setup(instance => instance.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(
-            TextExpanderSettings.ModuleName,
-            SettingsUtils.DefaultFileName)).Returns(new TextExpanderSettings());
+        utils.Setup(instance => instance.GetSettingsOrDefaultReadOnly()).Returns(new TextExpanderSettings());
         var repository = new Mock<ISettingsRepository<GeneralSettings>>();
         repository.SetupGet(instance => instance.SettingsConfig).Returns(general ?? new GeneralSettings());
         TextExpanderSettingsUtils store = fileSystem is null ? utils.Object : new TextExpanderSettingsUtils(fileSystem);

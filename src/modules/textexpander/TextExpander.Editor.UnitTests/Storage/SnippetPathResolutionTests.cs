@@ -6,9 +6,7 @@ using System;
 using System.IO;
 using System.IO.Abstractions;
 using Microsoft.PowerToys.Settings.UI.Library;
-using Microsoft.PowerToys.TextExpander.Editor.Helpers;
 using Microsoft.PowerToys.TextExpander.Editor.ViewModels;
-using Microsoft.PowerToys.TextExpander.Storage;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 
@@ -53,18 +51,21 @@ public sealed class SnippetPathResolutionTests
     }
 
     [TestMethod]
-    public void QuotesSpacesAndEnvironmentVariablesAreResolvedFirst()
+    public void OuterWhitespaceAndRelativeEnvironmentVariablesAreResolvedFirst()
     {
         string file = Path.Combine(_root, "my snippets.json");
         var expected = new SnippetPathResolution(file, IsDefault: false);
 
-        Assert.AreEqual(expected, Resolve($"  \"{file}\"  "));
+        Assert.AreEqual(expected, Resolve($"  {file}  "));
         Assert.AreEqual(expected, Resolve($"%{RootVariable}%\\my snippets.json"));
-        Assert.AreEqual(expected, Resolve($"\"%{RootVariable}%\\my snippets.json\""), "Quotes are trimmed before expansion.");
         Assert.AreEqual(
             expected,
             SnippetPathResolution.FromConfiguredPath("%SNIPPETS%", value => value.Replace("%SNIPPETS%", file, StringComparison.Ordinal)),
-            "The expansion is an adapter, as the editor's storage environment supplies it.");
+            "The expansion is an adapter supplied by the caller.");
+
+        // Fully qualified paths keep literal percent tokens without expanding environment variables.
+        string literalPercent = Path.Combine(_root, $"%{RootVariable}%.json");
+        Assert.AreEqual(new SnippetPathResolution(literalPercent, IsDefault: false), Resolve(literalPercent));
     }
 
     [TestMethod]
@@ -75,7 +76,7 @@ public sealed class SnippetPathResolutionTests
             Assert.IsNull(Resolve(value), value);
         }
 
-        Assert.IsNull(SnippetPathResolution.FromConfiguredPath(@"C:\%SNIPPETS%", _ => "snips"), "Checked after expansion.");
+        Assert.IsNull(SnippetPathResolution.FromConfiguredPath("%SNIPPETS%", _ => "snips"), "Checked after expansion.");
     }
 
     [TestMethod]
@@ -100,17 +101,17 @@ public sealed class SnippetPathResolutionTests
     public void TheDefaultLocationIsTheSnippetsFileInTheFolder()
     {
         string folder = Path.Combine(_root, "default");
-        Assert.AreEqual(new SnippetPathResolution(Path.Combine(folder, "snippets.json"), IsDefault: true), SnippetPathResolution.Default(folder));
+        Assert.AreEqual(new SnippetPathResolution(Path.Combine(folder, SnippetPathResolution.DefaultFileName), IsDefault: true), SnippetPathResolution.Default(folder));
         Assert.IsFalse(Directory.Exists(folder), "The caller creates it.");
     }
 
     [TestMethod]
-    public void UnusableValuesThrowSoEachCallerFallsBackByItsOwnPolicy()
+    public void UnusableValuesSelectNothing()
     {
-        Assert.ThrowsException<PathTooLongException>(() => Resolve(TooLongPath));
-        Assert.ThrowsException<ArgumentException>(
-            () => SnippetPathResolution.FromConfiguredPath("C:\\bad\0name.json", value => value),
-            "Environment.ExpandEnvironmentVariables stops at a null character; an injected expansion keeps it.");
+        Assert.IsNull(Resolve(TooLongPath));
+        Assert.IsNull(
+            SnippetPathResolution.FromConfiguredPath("C:\\bad\0name.json", value => value),
+            "Invalid characters return null so callers fall back cleanly.");
     }
 
     [TestMethod]
@@ -131,7 +132,7 @@ public sealed class SnippetPathResolutionTests
     public void TheEditorFallsBackToItsDefaultFolder()
     {
         string defaultFolder = Path.Combine(_root, "default");
-        string expected = Path.Combine(defaultFolder, TextExpanderSnippetFileNames.Current);
+        string expected = Path.Combine(defaultFolder, SnippetPathResolution.DefaultFileName);
         foreach (string value in new[] { null, "  ", "relative.json", "C:snips.json", TooLongPath })
         {
             using TextExpanderViewModel editor = CreateEditor(value, defaultFolder);
@@ -152,7 +153,7 @@ public sealed class SnippetPathResolutionTests
         string pinned = Path.Combine(_root, "pinned.json");
         File.WriteAllText(pinned, SnippetJson.Of("!pinned=File"));
 
-        foreach (string value in new[] { null, "relative", pinned, $" \"{pinned}\" ", $"%{RootVariable}%\\pinned.json", Path.Combine(_root, "new.json"), _root })
+        foreach (string value in new[] { null, "relative", pinned, $"  {pinned}  ", $"%{RootVariable}%\\pinned.json", Path.Combine(_root, "new.json"), _root })
         {
             // SnippetStore.ResolveConfiguredPathInfo's adapters, apart from it creating the default folder.
             SnippetPathResolution engine = SnippetPathResolution.FromConfiguredPath(value, Environment.ExpandEnvironmentVariables)
@@ -173,14 +174,13 @@ public sealed class SnippetPathResolutionTests
         var settings = new TextExpanderSettings();
         settings.Properties.SnippetsPath = snippetsPath;
         var utils = new Mock<TextExpanderSettingsUtils>(new FileSystem());
-        utils.Setup(u => u.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName, SettingsUtils.DefaultFileName)).Returns(settings);
+        utils.Setup(u => u.GetSettingsOrDefaultReadOnly()).Returns(settings);
 
-        var adapters = new TextExpanderStorageEnvironment();
-        var environment = new Mock<ITextExpanderStorageEnvironment>();
-        environment.SetupGet(e => e.DefaultSnippetsFolder).Returns(defaultFolder);
-        environment.Setup(e => e.ExpandEnvironmentVariables(It.IsAny<string>())).Returns<string>(expandEnvironmentVariables ?? adapters.ExpandEnvironmentVariables);
-        environment.Setup(e => e.FileExists(It.IsAny<string>())).Returns<string>(adapters.FileExists);
-        environment.Setup(e => e.CreateDirectory(It.IsAny<string>())).Callback<string>(adapters.CreateDirectory);
-        return new TextExpanderViewModel(utils.Object, isElevated: false, key => key, environment.Object);
+        return new TextExpanderViewModel(
+            utils.Object,
+            isElevated: false,
+            getResourceString: key => key,
+            defaultSnippetsFolder: defaultFolder,
+            expandEnvironmentVariables: expandEnvironmentVariables);
     }
 }

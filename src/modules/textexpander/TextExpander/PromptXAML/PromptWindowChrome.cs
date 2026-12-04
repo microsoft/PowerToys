@@ -27,8 +27,16 @@ internal sealed class PromptWindowChrome
     // Loaded once for every window. AppWindow.SetIcon(path) loads the icon again for each window and keeps it after the
     // window closes: a USER object and three GDI objects each time.
     private static readonly Lazy<IconId?> WindowIcon = new(LoadWindowIcon);
-    private static readonly object CollectLock = new();
-    private static CancellationTokenSource? _pendingCollect;
+    private static readonly Timer CollectTimer = new(
+        static _ =>
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+        },
+        null,
+        Timeout.Infinite,
+        Timeout.Infinite);
 
     private readonly Window _window;
     private readonly IntPtr _target;
@@ -133,22 +141,20 @@ internal sealed class PromptWindowChrome
     /// </summary>
     public void Place(double widthDip, double heightDip)
     {
-        IntPtr monitor;
-        DisplayArea area;
         PromptScreen.Choice screen = PromptScreen.Choose(_target);
-        if (screen.Basis == PromptScreen.Basis.Window)
-        {
-            monitor = Native.MonitorFromWindow(_target, Native.MONITOR_DEFAULTTONEAREST);
-            area = DisplayArea.GetFromWindowId(Win32Interop.GetWindowIdFromWindow(_target), DisplayAreaFallback.Nearest);
-        }
-        else
-        {
-            monitor = Native.MonitorFromPoint(screen.Point, Native.MONITOR_DEFAULTTONEAREST);
-            area = DisplayArea.GetFromPoint(new PointInt32(screen.Point.X, screen.Point.Y), DisplayAreaFallback.Nearest);
-        }
+        IntPtr monitor = screen.Basis == PromptScreen.Basis.Window
+            ? Native.MonitorFromWindow(_target, Native.MONITOR_DEFAULTTONEAREST)
+            : Native.MonitorFromPoint(screen.Point, Native.MONITOR_DEFAULTTONEAREST);
 
         double scale = Native.GetDpiForMonitor(monitor, Native.MDT_EFFECTIVE_DPI, out uint dpi, out _) == 0 && dpi > 0 ? dpi / 96.0 : 1.0;
-        _workArea = area.WorkArea;
+        var info = new Native.MONITORINFO { CbSize = (uint)Marshal.SizeOf<Native.MONITORINFO>() };
+        _workArea = Native.GetMonitorInfoW(monitor, ref info)
+            ? new RectInt32(
+                info.RcWork.Left,
+                info.RcWork.Top,
+                info.RcWork.Right - info.RcWork.Left,
+                info.RcWork.Bottom - info.RcWork.Top)
+            : new RectInt32(0, 0, 1024, 768);
 
         // Onto that screen first, so a change of scale on the way doesn't resize it afterwards. Then the
         // outer size from the real frame: the client area includes the title bar, so AppWindow.ResizeClient,
@@ -219,63 +225,7 @@ internal sealed class PromptWindowChrome
 
         // The window's native parts go when their managed wrappers are collected, and an engine that allocates so little
         // may not collect for hours. Off the prompt thread, which finalizers may need pumping.
-        ScheduleCollect();
-    }
-
-    private static void ScheduleCollect()
-    {
-        CancellationTokenSource cts;
-        CancellationToken token;
-        CancellationTokenSource? previous;
-        lock (CollectLock)
-        {
-            previous = _pendingCollect;
-            cts = new CancellationTokenSource();
-            token = cts.Token;
-            _pendingCollect = cts;
-        }
-
-        if (previous is not null)
-        {
-            try
-            {
-                previous.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-        }
-
-        _ = RunDelayedCollectAsync(cts, token);
-    }
-
-    private static async Task RunDelayedCollectAsync(CancellationTokenSource cts, CancellationToken token)
-    {
-        try
-        {
-            await Task.Delay(CollectAfterCloseMs, token).ConfigureAwait(false);
-            if (!token.IsCancellationRequested)
-            {
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-                GC.Collect();
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        finally
-        {
-            lock (CollectLock)
-            {
-                if (ReferenceEquals(_pendingCollect, cts))
-                {
-                    _pendingCollect = null;
-                }
-            }
-
-            cts.Dispose();
-        }
+        _ = CollectTimer.Change(CollectAfterCloseMs, Timeout.Infinite);
     }
 
     private static IconId? LoadWindowIcon()

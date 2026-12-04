@@ -200,18 +200,18 @@ internal sealed class KeyboardHook : IDisposable
     {
         Guard.Resend = Injector.Dispatch;
         InsertionGuard.WarmUp();
-        RefreshTargetAuthorization(Native.GetForegroundWindow(), asynchronous: false);
+
+        _winEventHandle = Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _winEventProc, 0, 0, Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS);
+        RefreshTargetAuthorization(GetForeground(), asynchronous: false);
 
         IntPtr module = Native.GetModuleHandleW(null);
         _hookHandle = Native.SetWindowsHookExW(Native.WH_KEYBOARD_LL, _hookProc, module, 0);
 
-        // Best-effort: a mouse click moves the caret within the same window (which the foreground // WinEvent never sees), so we clear the buffer on button presses. The keyboard hook below
+        // Best-effort: a mouse click moves the caret within the same window (which the foreground
+        // WinEvent never sees), so we clear the buffer on button presses. The keyboard hook above
         // remains the gate for success — without it the app has no function at all.
         _mouseHookHandle = Native.SetWindowsHookExW(Native.WH_MOUSE_LL, _mouseHookProc, module, 0);
 
-        _winEventHandle = Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _winEventProc, 0, 0, Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS);
-
-        RefreshTargetAuthorization(Native.GetForegroundWindow(), asynchronous: true);
         return _hookHandle != IntPtr.Zero;
     }
 
@@ -336,7 +336,6 @@ internal sealed class KeyboardHook : IDisposable
             case Native.WM_LBUTTONDOWN:
             case Native.WM_RBUTTONDOWN:
             case Native.WM_MBUTTONDOWN:
-            case Native.WM_NCLBUTTONDOWN:
             case Native.WM_XBUTTONDOWN:
                 // MSLLHOOKSTRUCT starts with the point clicked. Copied, not marshalled, which would allocate on every click.
                 OnButtonDown(*(Native.POINT*)data);
@@ -464,7 +463,7 @@ internal sealed class KeyboardHook : IDisposable
             ?? (thread == 0 || processId == 0 ? ForegroundCapture.Refused : CaptureForWindow(window, processId, isModifier));
         if (capture == ForegroundCapture.Refused)
         {
-            ResetBuffer();
+            ClearBufferLocked();
             ClearOrDiscardUndo(isModifier);
             return false;
         }
@@ -474,13 +473,13 @@ internal sealed class KeyboardHook : IDisposable
         {
             _bufferTarget = (window, focus);
             _focusIsEditClass = IsEditClassWindow(focus);
-            ResetBuffer();
+            ClearBufferLocked();
             ClearOrDiscardUndo(isModifier);
         }
 
         if (InPasswordBox?.Invoke() ?? (_focusIsEditClass && (Native.GetWindowLongW(focus, Native.GWL_STYLE) & Native.ES_PASSWORD) != 0))
         {
-            ResetBuffer();
+            ClearBufferLocked();
             ClearOrDiscardUndo(isModifier);
             return false;
         }
@@ -550,7 +549,7 @@ internal sealed class KeyboardHook : IDisposable
             // plain or shifted Backspace is known to remove exactly one character.
             if (ctrl || alt || win)
             {
-                ResetBuffer();
+                ClearBufferLocked();
             }
             else if (_count > 0)
             {
@@ -592,7 +591,7 @@ internal sealed class KeyboardHook : IDisposable
                     InputGeneration: InputGeneration,
                     FocusedWindow: undo.FocusedWindow,
                     VerifiedUndo: undo.Verified));
-                ResetBuffer();
+                ClearBufferLocked();
                 return true;
             }
         }
@@ -615,7 +614,7 @@ internal sealed class KeyboardHook : IDisposable
 
         if (IsResetKey(vk))
         {
-            ResetBuffer();
+            ClearBufferLocked();
             return false;
         }
 
@@ -623,7 +622,7 @@ internal sealed class KeyboardHook : IDisposable
         // layouts and does produce characters, so it falls through to ToUnicodeEx.
         if ((ctrl ^ alt) || win)
         {
-            ResetBuffer();
+            ClearBufferLocked();
             return false;
         }
 
@@ -691,7 +690,7 @@ internal sealed class KeyboardHook : IDisposable
         // The trigger stays as typed, as in a window that was refused.
         if (!mayExpand || (key.HasValue && CaptureForeground is null && !InputTarget.IsFocusedWindow(targetWindow, focusedWindow)))
         {
-            ResetBuffer();
+            ClearBufferLocked();
             return false;
         }
 
@@ -702,7 +701,7 @@ internal sealed class KeyboardHook : IDisposable
         string typedText = new(_buffer, start, _count - start);
         string typedPrefix = typedText[..Math.Max(0, typedText.Length - written)];
         string swallowedText = new(typed[..written]);
-        ResetBuffer();
+        ClearBufferLocked();
 
         // From here on the user's keys are held, after this one, until the insertion takes them over: one typed straight
         // after the trigger reached the app before the insertion began, which dropped it and lost the swallowed key.
@@ -988,7 +987,7 @@ internal sealed class KeyboardHook : IDisposable
         Func<IntPtr>? getForegroundWindow = null)
     {
         processIdFor ??= ProcessIdFor ?? (static window => Native.GetWindowThreadProcessId(window, out uint processId) == 0 ? 0 : processId);
-        canDriveWindow ??= CanDriveWindow ?? (static (window, processId) => InputTarget.CanDrive(window) && !InputTarget.IsPowerToysSettings(processId));
+        canDriveWindow ??= CanDriveWindow ?? (static (_, processId) => InputTarget.CanExpandInProcess(processId));
         getForegroundWindow ??= GetForeground;
 
         if (window == IntPtr.Zero)
@@ -1006,10 +1005,10 @@ internal sealed class KeyboardHook : IDisposable
             return;
         }
 
-        // Preserve an already-completed authorization for the same window and process so a duplicate foreground event
-        // does not drop an authorized window back to Pending.
+        // Preserve an already-completed authorization (allowed or denied) for the same window and process so a duplicate
+        // foreground event does not drop the window back to Pending or re-inspect it.
         TargetAuthorization current = Volatile.Read(ref _targetAuthorization);
-        if (current.Window == window && current.ProcessId == processId && current.CanDrive)
+        if (current.Window == window && current.ProcessId == processId)
         {
             Volatile.Write(ref _requestedAuthorizationWindow, window);
             return;

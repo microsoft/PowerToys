@@ -5,36 +5,30 @@
 #nullable enable
 
 using System;
-using System.Collections.Concurrent;
-using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Abstractions;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 
 using ManagedCommon;
-using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
-using Microsoft.Win32.SafeHandles;
 
 namespace Microsoft.PowerToys.Settings.UI.Library
 {
-    public class TextExpanderSettingsUtils : SettingsUtils
+    public class TextExpanderSettingsUtils
     {
         private const int MaxPublishAttempts = 5;
         private const int MaxReadAttempts = 5;
-        private static readonly TimeSpan AtomicSettingsClaimTimeout = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan DefaultLockTimeout = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan LockRetryDelay = TimeSpan.FromMilliseconds(25);
         private static readonly TimeSpan PublishRetryDelay = TimeSpan.FromMilliseconds(25);
         private static readonly TimeSpan ReadRetryDelay = TimeSpan.FromMilliseconds(25);
-        private static readonly ConditionalWeakTable<IFileSystem, ConcurrentDictionary<string, Lock>> InMemoryLocks = new();
+
         private readonly IFileSystem _fileSystem;
-        private readonly IFile _file;
         private readonly SettingPath _settingsPath;
-        private readonly bool _useNamedMutex;
+        private readonly string? _settingsFilePathOverride;
+        private readonly TimeSpan _lockTimeout;
 
         public TextExpanderSettingsUtils()
             : this(new FileSystem())
@@ -42,55 +36,31 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         }
 
         public TextExpanderSettingsUtils(IFileSystem fileSystem)
-            : base(fileSystem)
+            : this(fileSystem, settingsFilePath: null, DefaultLockTimeout)
+        {
+        }
+
+        internal TextExpanderSettingsUtils(IFileSystem fileSystem, string? settingsFilePath, TimeSpan lockTimeout)
         {
             _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
-            _file = fileSystem.File;
             _settingsPath = new SettingPath(fileSystem.Directory, fileSystem.Path);
-            _useNamedMutex = fileSystem is FileSystem;
+            _settingsFilePathOverride = settingsFilePath;
+            _lockTimeout = lockTimeout;
         }
 
-        /// <summary>Saves all of <paramref name="jsonSettings"/>, atomically and under the settings lock.</summary>
-        public override void SaveSettingsOrThrow(string jsonSettings, string powertoy = "", string fileName = DefaultFileName)
+        public string GetSettingsFilePath(string moduleName = TextExpanderSettings.ModuleName)
         {
-            try
-            {
-                SaveSettingsLocked(jsonSettings ?? throw new ArgumentNullException(nameof(jsonSettings)), powertoy, fileName);
-            }
-            catch (Exception e)
-            {
-                Logger.LogError($"Exception encountered while saving {powertoy} settings.", e);
-                throw;
-            }
+            return _settingsFilePathOverride ?? _settingsPath.GetSettingsPath(moduleName, SettingsUtils.DefaultFileName);
         }
 
-        /// <summary>Saves like <see cref="SaveSettingsOrThrow"/>, but logs a failure instead of throwing it, as the base class does.</summary>
-        public override void SaveSettings(string jsonSettings, string powertoy = "", string fileName = DefaultFileName)
+        public bool SettingsExists(string moduleName = TextExpanderSettings.ModuleName)
         {
-            try
-            {
-                SaveSettingsLocked(jsonSettings ?? throw new ArgumentNullException(nameof(jsonSettings)), powertoy, fileName);
-            }
-            catch (Exception e)
-            {
-                Logger.LogError($"Exception encountered while saving {powertoy} settings.", e);
-            }
+            return _fileSystem.File.Exists(GetSettingsFilePath(moduleName));
         }
 
-        public override T GetSettingsOrDefault<T>(string powertoy = "", string fileName = DefaultFileName)
+        public virtual TextExpanderSettings GetSettingsOrDefaultReadOnly()
         {
-            using (AcquireLock(GetSettingsFilePath(powertoy, fileName)))
-            {
-                return base.GetSettingsOrDefault<T>(powertoy, fileName);
-            }
-        }
-
-        public override T GetSettingsOrDefaultReadOnly<T>(string powertoy = "", string fileName = DefaultFileName)
-        {
-            using (AcquireLock(GetSettingsFilePath(powertoy, fileName)))
-            {
-                return ReadSettingsOrDefaultReadOnlyUnlocked<T>(powertoy, fileName);
-            }
+            return ReadSettings(GetSettingsFilePath(TextExpanderSettings.ModuleName));
         }
 
         public virtual TextExpanderSettings UpdateOptions(Action<TextExpanderProperties> update)
@@ -110,237 +80,89 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         {
             for (int attempt = 0; ; attempt++)
             {
-                bool targetExisted = _file.Exists(settingsPath);
                 try
                 {
-                    if (targetExisted)
-                    {
-                        _file.Replace(stagingPath, settingsPath, destinationBackupFileName: null, ignoreMetadataErrors: true);
-                    }
-                    else
-                    {
-                        _file.Move(stagingPath, settingsPath, overwrite: false);
-                    }
-
+                    _fileSystem.File.Move(stagingPath, settingsPath, overwrite: true);
                     return;
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < MaxPublishAttempts - 1)
                 {
-                    if (attempt >= MaxPublishAttempts - 1)
+                    Thread.Sleep(PublishRetryDelay);
+                }
+            }
+        }
+
+        private TextExpanderSettings ReadSettings(string settingsPath)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    if (!_fileSystem.File.Exists(settingsPath))
                     {
-                        throw;
+                        return new TextExpanderSettings();
                     }
 
-                    // Retry immediately when Move or Replace raced with target creation or deletion.
-                    if (targetExisted == _file.Exists(settingsPath))
+                    string json = _fileSystem.File.ReadAllText(settingsPath).Trim('\0');
+                    TextExpanderSettings? settings = JsonSerializer.Deserialize(json, SettingsSerializationContext.Default.TextExpanderSettings);
+                    if (settings?.Properties is null)
                     {
-                        Thread.Sleep(PublishRetryDelay);
-                    }
-                }
-            }
-        }
-
-        internal static string BuildMutexSddl(SecurityIdentifier userSid)
-        {
-            ArgumentNullException.ThrowIfNull(userSid);
-
-            var localSystemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-            string userAce = userSid.Equals(localSystemSid)
-                ? string.Empty
-                : $"(A;;0x{NativeMethods.MutexDesiredAccess:X8};;;{userSid.Value})";
-            return $"D:P{userAce}(A;;GA;;;SY)(A;;GA;;;BA)S:(ML;;NW;;;ME)";
-        }
-
-        internal static SafeWaitHandle CreateOrOpenNamedMutex(string mutexName, string settingsPath)
-        {
-            SecurityIdentifier userSid;
-            using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
-            {
-                userSid = identity.User
-                    ?? throw new IOException($"Could not determine the current user SID for settings lock '{settingsPath}'.");
-            }
-
-            string sddl = BuildMutexSddl(userSid);
-            IntPtr securityDescriptor = IntPtr.Zero;
-            try
-            {
-                if (!NativeMethods.ConvertStringSecurityDescriptorToSecurityDescriptor(
-                        sddl,
-                        NativeMethods.SddlRevision1,
-                        out securityDescriptor,
-                        out _))
-                {
-                    int error = Marshal.GetLastWin32Error();
-                    throw new IOException(
-                        $"Could not create security descriptor for settings lock '{settingsPath}'.",
-                        new Win32Exception(error));
-                }
-
-                var securityAttributes = new NativeMethods.SecurityAttributes
-                {
-                    Length = Marshal.SizeOf<NativeMethods.SecurityAttributes>(),
-                    SecurityDescriptor = securityDescriptor,
-                    InheritHandle = false,
-                };
-
-                SafeWaitHandle handle = NativeMethods.CreateMutexEx(
-                    ref securityAttributes,
-                    mutexName,
-                    0,
-                    NativeMethods.MutexDesiredAccess);
-
-                if (handle.IsInvalid)
-                {
-                    int error = Marshal.GetLastWin32Error();
-                    handle.Dispose();
-                    if (error == NativeMethods.ErrorAccessDenied)
-                    {
-                        throw new UnauthorizedAccessException(
-                            $"Access denied while opening settings lock for '{settingsPath}'.",
-                            new Win32Exception(error));
+                        throw new JsonException("Text Expander settings and their properties cannot be null.");
                     }
 
-                    throw new IOException(
-                        $"Could not open settings lock for '{settingsPath}'.",
-                        new Win32Exception(error));
+                    settings.Properties.SnippetsPath ??= string.Empty;
+                    settings.Properties.InjectionBackend ??= "auto";
+                    return settings;
                 }
-
-                return handle;
-            }
-            finally
-            {
-                if (securityDescriptor != IntPtr.Zero)
+                catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
                 {
-                    _ = NativeMethods.LocalFree(securityDescriptor);
+                    return new TextExpanderSettings();
+                }
+                catch (IOException ex) when (ex is not PathTooLongException and not DriveNotFoundException && attempt < MaxReadAttempts - 1)
+                {
+                    Thread.Sleep(ReadRetryDelay);
                 }
             }
-        }
-
-        internal IDisposable AcquireNamedMutex(string settingsPath, TimeSpan timeout)
-        {
-            uint timeoutMs = timeout == Timeout.InfiniteTimeSpan
-                ? NativeMethods.Infinite
-                : (uint)Math.Clamp((long)timeout.TotalMilliseconds, 0L, uint.MaxValue - 1);
-
-            SafeWaitHandle handle = CreateOrOpenNamedMutex(AtomicSettingsClaimName(settingsPath), settingsPath);
-            try
-            {
-                uint waitResult = NativeMethods.WaitForSingleObject(handle, timeoutMs);
-                if (waitResult is NativeMethods.WaitObject0 or NativeMethods.WaitAbandoned)
-                {
-                    return new MutexLease(handle);
-                }
-
-                if (waitResult == NativeMethods.WaitTimeout)
-                {
-                    throw new IOException($"Timed out waiting to save settings at '{settingsPath}'.");
-                }
-
-                if (waitResult == NativeMethods.WaitFailed)
-                {
-                    int error = Marshal.GetLastWin32Error();
-                    throw new IOException(
-                        $"Failed while waiting to save settings at '{settingsPath}'.",
-                        new Win32Exception(error));
-                }
-
-                throw new IOException($"Unexpected wait result 0x{waitResult:X8} while waiting to save settings at '{settingsPath}'.");
-            }
-            catch
-            {
-                handle.Dispose();
-                throw;
-            }
-        }
-
-        internal string AtomicSettingsClaimName(string settingsPath)
-        {
-            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(NormalizeLockKey(settingsPath)));
-            return @"Local\PowerToys.Settings.AtomicFile." + Convert.ToHexString(hash);
         }
 
         private TextExpanderSettings UpdateSettings(Action<TextExpanderProperties> update)
         {
             string settingsPath = GetSettingsFilePath(TextExpanderSettings.ModuleName);
-            using (AcquireLock(settingsPath))
-            {
-                TextExpanderSettings settings = ReadSettingsOrDefaultReadOnlyUnlocked<TextExpanderSettings>(
-                    TextExpanderSettings.ModuleName,
-                    DefaultFileName);
-                update(settings.Properties);
-                SaveSettingsUnlocked(settings.ToJsonString(), TextExpanderSettings.ModuleName, settingsPath);
-                return settings;
-            }
-        }
-
-        private void SaveSettingsLocked(string jsonSettings, string powertoy, string fileName)
-        {
-            string settingsPath = GetSettingsFilePath(powertoy, fileName);
-            using (AcquireLock(settingsPath))
-            {
-                SaveSettingsUnlocked(jsonSettings, powertoy, settingsPath);
-            }
-        }
-
-        private T ReadSettingsOrDefaultReadOnlyUnlocked<T>(string powertoy, string fileName)
-            where T : ISettingsConfig, new()
-        {
-            T settings;
-            for (int attempt = 0; ; attempt++)
-            {
-                try
-                {
-                    if (!SettingsExists(powertoy, fileName))
-                    {
-                        return new T();
-                    }
-
-                    settings = GetFile<T>(powertoy, fileName);
-                    break;
-                }
-                catch (JsonException ex)
-                {
-                    throw new InvalidOperationException(
-                        $"Settings file {fileName} for {powertoy} could not be read consistently; no changes were made.",
-                        ex);
-                }
-                catch (IOException ex)
-                {
-                    if (attempt >= MaxReadAttempts - 1)
-                    {
-                        throw new InvalidOperationException(
-                            $"Settings file {fileName} for {powertoy} could not be read consistently; no changes were made.",
-                            ex);
-                    }
-
-                    Thread.Sleep(ReadRetryDelay);
-                }
-            }
-
-            if (typeof(T) == typeof(TextExpanderSettings) &&
-                settings is not TextExpanderSettings { Properties: { SnippetsPath: not null, InjectionBackend: not null } })
-            {
-                throw new InvalidOperationException(
-                    $"Settings file {fileName} for {powertoy} could not be read consistently; no changes were made.",
-                    new JsonException("Text Expander settings and their properties cannot be null."));
-            }
-
-            return settings;
-        }
-
-        private void SaveSettingsUnlocked(string jsonSettings, string powertoy, string settingsPath)
-        {
             string? directory = _fileSystem.Path.GetDirectoryName(settingsPath);
             if (string.IsNullOrEmpty(directory))
             {
                 throw new IOException($"The settings folder for '{settingsPath}' could not be resolved.");
             }
 
-            if (!_settingsPath.SettingsFolderExists(powertoy))
-            {
-                _settingsPath.CreateSettingsFolder(powertoy);
-            }
+            _fileSystem.Directory.CreateDirectory(directory);
 
+            using (AcquireLockFile(settingsPath + ".lock"))
+            {
+                TextExpanderSettings settings = ReadSettings(settingsPath);
+                update(settings.Properties);
+                WriteAtomically(settings.ToJsonString(), directory, settingsPath);
+                return settings;
+            }
+        }
+
+        private FileSystemStream AcquireLockFile(string lockPath)
+        {
+            var timer = Stopwatch.StartNew();
+            while (true)
+            {
+                try
+                {
+                    return _fileSystem.File.Open(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                }
+                catch (IOException ex) when (ex is not DirectoryNotFoundException and not PathTooLongException and not DriveNotFoundException && timer.Elapsed < _lockTimeout)
+                {
+                    Thread.Sleep(LockRetryDelay);
+                }
+            }
+        }
+
+        private void WriteAtomically(string jsonSettings, string directory, string settingsPath)
+        {
             byte[] payload = Encoding.UTF8.GetBytes(jsonSettings);
             string stagingPath = _fileSystem.Path.Combine(
                 directory,
@@ -349,7 +171,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             bool published = false;
             try
             {
-                using (FileSystemStream stream = _file.Open(stagingPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (FileSystemStream stream = _fileSystem.File.Open(stagingPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     stream.Write(payload, 0, payload.Length);
                     stream.Flush(flushToDisk: true);
@@ -371,132 +193,15 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         {
             try
             {
-                if (_file.Exists(stagingPath))
+                if (_fileSystem.File.Exists(stagingPath))
                 {
-                    _file.Delete(stagingPath);
+                    _fileSystem.File.Delete(stagingPath);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Logger.LogError($"Could not remove settings temporary file '{stagingPath}'.", ex);
             }
-        }
-
-        private IDisposable AcquireLock(string settingsPath)
-            => _useNamedMutex
-                ? AcquireNamedMutex(settingsPath, AtomicSettingsClaimTimeout)
-                : AcquireInMemoryLock(settingsPath, AtomicSettingsClaimTimeout);
-
-        private IDisposable AcquireInMemoryLock(string settingsPath, TimeSpan timeout)
-        {
-            ConcurrentDictionary<string, Lock> locks = InMemoryLocks.GetOrCreateValue(_fileSystem);
-            Lock gate = locks.GetOrAdd(NormalizeLockKey(settingsPath), static _ => new Lock());
-            if (!gate.TryEnter(timeout))
-            {
-                throw new IOException($"Timed out waiting to save settings at '{settingsPath}'.");
-            }
-
-            return new InMemoryLockLease(gate);
-        }
-
-        private string NormalizeLockKey(string settingsPath)
-            => _fileSystem.Path.GetFullPath(settingsPath).ToUpperInvariant();
-
-        private sealed class MutexLease : IDisposable
-        {
-            private SafeWaitHandle? _handle;
-
-            public MutexLease(SafeWaitHandle handle)
-            {
-                _handle = handle;
-            }
-
-            public void Dispose()
-            {
-                SafeWaitHandle? handle = Interlocked.Exchange(ref _handle, null);
-                if (handle is null)
-                {
-                    return;
-                }
-
-                try
-                {
-                    if (!NativeMethods.ReleaseMutex(handle))
-                    {
-                        int error = Marshal.GetLastWin32Error();
-                        Logger.LogError($"Failed to release settings mutex (Win32 error {error}).");
-                    }
-                }
-                finally
-                {
-                    handle.Dispose();
-                }
-            }
-        }
-
-        private sealed class InMemoryLockLease : IDisposable
-        {
-            private Lock? _gate;
-
-            public InMemoryLockLease(Lock gate)
-            {
-                _gate = gate;
-            }
-
-            public void Dispose()
-            {
-                Lock? gate = Interlocked.Exchange(ref _gate, null);
-                gate?.Exit();
-            }
-        }
-
-        private static class NativeMethods
-        {
-            internal const uint Synchronize = 0x00100000;
-            internal const uint MutexModifyState = 0x00000001;
-            internal const uint MutexDesiredAccess = Synchronize | MutexModifyState;
-            internal const uint SddlRevision1 = 1;
-            internal const uint WaitObject0 = 0x00000000;
-            internal const uint WaitAbandoned = 0x00000080;
-            internal const uint WaitTimeout = 0x00000102;
-            internal const uint WaitFailed = 0xFFFFFFFF;
-            internal const uint Infinite = 0xFFFFFFFF;
-            internal const int ErrorAccessDenied = 5;
-
-            [StructLayout(LayoutKind.Sequential)]
-            internal struct SecurityAttributes
-            {
-                internal int Length;
-                internal IntPtr SecurityDescriptor;
-
-                [MarshalAs(UnmanagedType.Bool)]
-                internal bool InheritHandle;
-            }
-
-            [DllImport("advapi32.dll", EntryPoint = "ConvertStringSecurityDescriptorToSecurityDescriptorW", CharSet = CharSet.Unicode, SetLastError = true)]
-            [return: MarshalAs(UnmanagedType.Bool)]
-            internal static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(
-                string stringSecurityDescriptor,
-                uint stringSdRevision,
-                out IntPtr securityDescriptor,
-                out uint securityDescriptorSize);
-
-            [DllImport("kernel32.dll", EntryPoint = "CreateMutexExW", CharSet = CharSet.Unicode, SetLastError = true)]
-            internal static extern SafeWaitHandle CreateMutexEx(
-                ref SecurityAttributes mutexAttributes,
-                string name,
-                uint flags,
-                uint desiredAccess);
-
-            [DllImport("kernel32.dll", SetLastError = true)]
-            internal static extern uint WaitForSingleObject(SafeWaitHandle handle, uint milliseconds);
-
-            [DllImport("kernel32.dll", SetLastError = true)]
-            [return: MarshalAs(UnmanagedType.Bool)]
-            internal static extern bool ReleaseMutex(SafeWaitHandle mutexHandle);
-
-            [DllImport("kernel32.dll")]
-            internal static extern IntPtr LocalFree(IntPtr memory);
         }
     }
 }

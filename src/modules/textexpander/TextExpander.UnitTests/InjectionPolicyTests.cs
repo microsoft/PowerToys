@@ -179,8 +179,18 @@ public sealed class InjectionPolicyTests
     [TestMethod]
     public void BackendParsingAcceptsDocumentedValuesOnly()
     {
+        Assert.AreEqual(InjectionBackend.Auto, InjectionPolicy.ParseBackend("auto", InjectionBackend.Typing));
+        Assert.AreEqual(InjectionBackend.Auto, InjectionPolicy.ParseBackend(" AUTO ", InjectionBackend.Typing));
+        Assert.AreEqual(InjectionBackend.Clipboard, InjectionPolicy.ParseBackend("clipboard", InjectionBackend.Auto));
+        Assert.AreEqual(InjectionBackend.Clipboard, InjectionPolicy.ParseBackend(" CLIPBOARD ", InjectionBackend.Auto));
         Assert.AreEqual(InjectionBackend.Typing, InjectionPolicy.ParseBackend("type", InjectionBackend.Auto));
-        Assert.AreEqual(InjectionBackend.Clipboard, InjectionPolicy.ParseBackend(" PASTE ", InjectionBackend.Auto));
-        Assert.AreEqual(InjectionBackend.Auto, InjectionPolicy.ParseBackend("nonsense", InjectionBackend.Auto));
+        Assert.AreEqual(InjectionBackend.Typing, InjectionPolicy.ParseBackend(" TYPE ", InjectionBackend.Auto));
+
+        foreach (string? rejected in new string?[] { null, string.Empty, "   ", "paste", " PASTE ", "typing", "inject", "keyboard", "nonsense" })
+        {
+            string label = rejected ?? "<null>";
+            Assert.AreEqual(InjectionBackend.Auto, InjectionPolicy.ParseBackend(rejected, InjectionBackend.Auto), label);
+            Assert.AreEqual(InjectionBackend.Clipboard, InjectionPolicy.ParseBackend(rejected, InjectionBackend.Clipboard), label);
+        }
     }
 }

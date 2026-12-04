@@ -254,26 +254,12 @@ internal sealed class HostLink : IDisposable
     {
         exited = null;
         IntPtr raw = Native.OpenProcess(Native.SYNCHRONIZE | Native.PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
-        int error = raw == IntPtr.Zero ? Marshal.GetLastWin32Error() : Native.ERROR_SUCCESS;
-        if (error == Native.ERROR_ACCESS_DENIED)
-        {
-            // Waiting is all that's needed; without the start time, the id is taken to still be the host's.
-            raw = Native.OpenProcess(Native.SYNCHRONIZE, false, (uint)pid);
-            error = raw == IntPtr.Zero ? Marshal.GetLastWin32Error() : Native.ERROR_SUCCESS;
-        }
-
         if (raw == IntPtr.Zero)
         {
-            return error != Native.ERROR_INVALID_PARAMETER;
+            return Marshal.GetLastWin32Error() != Native.ERROR_INVALID_PARAMETER;
         }
 
         var safe = new SafeWaitHandle(raw, ownsHandle: true);
-        if (safe.IsInvalid)
-        {
-            safe.Dispose();
-            return true;
-        }
-
         if (startedAt is long ownStart && Native.GetProcessTimes(raw, out long hostStart, out _, out _, out _) && hostStart > ownStart)
         {
             safe.Dispose();

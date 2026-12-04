@@ -23,10 +23,13 @@ internal static class PromptDialog
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        NoticeBubble.Show(
+        ShowUnavailableNotice(target);
+        return null;
+    }
+
+    internal static void ShowUnavailableNotice(IntPtr target)
+        => NoticeBubble.Show(
             target,
             EngineText.Get("Notice_Heading_PromptUnavailable", "Couldn't open the prompt window"),
             EngineText.Get("Notice_PromptUnavailable", "Text Expander couldn't open the prompt window, so the trigger was left as you typed it."));
-        return null;
-    }
 }

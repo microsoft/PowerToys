@@ -56,7 +56,7 @@ public sealed partial class ClipboardChoiceWindow : Window
                 AutomationProperties.SetName(args.ItemContainer, option.Spoken);
             }
         };
-        Options.SelectedIndex = choice.Options.Count > 0 ? 0 : -1;
+        Options.SelectedIndex = 0;
 
         // The close button and Alt+F4 cancel, as Esc does.
         _chrome.OnClose(closing: () => Finish(null, close: false), closed: OnClosed);

@@ -27,7 +27,10 @@ internal static class NoticeBubble
     // UI Automation's Window pattern closed the notice whose generation is in wParam.
     private const uint CloseMessage = Native.WM_APP + 3;
 
+    private static readonly IntPtr LifetimeTimer = new(1);
+    private static readonly IntPtr InputTimer = new(2);
     private static readonly IntPtr AnimationTimer = new(3);
+    private static readonly IntPtr AnnounceTimer = new(4);
 
     private static readonly object StartLock = new();
     private static readonly Native.WndProc WindowProcedure = WindowProc;
@@ -42,12 +45,6 @@ internal static class NoticeBubble
 
     // The rest is only used on the notice's thread.
     private static long _synced;
-
-    // Each notice's own timers: KillTimer leaves a tick already posted, which mustn't fade the notice that replaced it, or
-    // announce it.
-    private static IntPtr _lifetimeTimer;
-    private static IntPtr _inputTimer;
-    private static IntPtr _announceTimer;
     private static NoticePainter? _painter;
     private static NoticePainter.Frame? _frame;
     private static NoticeAutomation? _automation;
@@ -384,7 +381,7 @@ internal static class NoticeBubble
         }
 
         // A notice that replaces one showing appears at once; a new one fades in, unless Windows' animations are off.
-        bool replacing = Volatile.Read(ref _shown) != 0;
+        bool replacing = _shown != 0;
         _frame?.Dispose();
         _frame = frame;
         _animate = AnimationsEnabled();
@@ -406,9 +403,7 @@ internal static class NoticeBubble
         Volatile.Write(ref _shown, generation);
 
         StopTimers(hwnd);
-        _lifetimeTimer = new IntPtr((generation << 2) | 1);
-        _inputTimer = new IntPtr((generation << 2) | 2);
-        _ = Native.SetTimer(hwnd, _lifetimeTimer, (uint)NoticeTiming.Lifetime(MessageDurationSeconds()), IntPtr.Zero);
+        _ = Native.SetTimer(hwnd, LifetimeTimer, (uint)NoticeTiming.Lifetime(MessageDurationSeconds()), IntPtr.Zero);
         if (_fade == Fade.In)
         {
             _ = Native.SetTimer(hwnd, AnimationTimer, NoticeTiming.FrameMs, IntPtr.Zero);
@@ -419,8 +414,7 @@ internal static class NoticeBubble
         }
 
         // Screen readers are told a moment later, once they've connected to the window as it appeared.
-        _announceTimer = new IntPtr((generation << 2) | 3);
-        _ = Native.SetTimer(hwnd, _announceTimer, NoticeTiming.AnnounceDelayMs, IntPtr.Zero);
+        _ = Native.SetTimer(hwnd, AnnounceTimer, NoticeTiming.AnnounceDelayMs, IntPtr.Zero);
     }
 
     private static void OnInput(IntPtr hwnd)
@@ -437,7 +431,7 @@ internal static class NoticeBubble
         }
         else
         {
-            _ = Native.SetTimer(hwnd, _inputTimer, (uint)delay, IntPtr.Zero);
+            _ = Native.SetTimer(hwnd, InputTimer, (uint)delay, IntPtr.Zero);
         }
     }
 
@@ -450,9 +444,9 @@ internal static class NoticeBubble
         }
 
         _ = Native.KillTimer(hwnd, timer);
-        if (timer == _announceTimer)
+        if (timer == AnnounceTimer)
         {
-            if (Volatile.Read(ref _shown) != 0)
+            if (_shown != 0)
             {
                 _automation?.Announce();
             }
@@ -460,7 +454,7 @@ internal static class NoticeBubble
             return;
         }
 
-        if (timer == _lifetimeTimer || timer == _inputTimer)
+        if (timer == LifetimeTimer || timer == InputTimer)
         {
             FadeOut(hwnd);
         }
@@ -468,7 +462,7 @@ internal static class NoticeBubble
 
     private static void FadeOut(IntPtr hwnd)
     {
-        if (Volatile.Read(ref _shown) == 0 || _fade == Fade.Out)
+        if (_shown == 0 || _fade == Fade.Out)
         {
             return;
         }
@@ -488,9 +482,9 @@ internal static class NoticeBubble
 
     private static void StopTimers(IntPtr hwnd)
     {
-        _ = Native.KillTimer(hwnd, _lifetimeTimer);
-        _ = Native.KillTimer(hwnd, _inputTimer);
-        _ = Native.KillTimer(hwnd, _announceTimer);
+        _ = Native.KillTimer(hwnd, LifetimeTimer);
+        _ = Native.KillTimer(hwnd, InputTimer);
+        _ = Native.KillTimer(hwnd, AnnounceTimer);
     }
 
     private static void Animate(IntPtr hwnd)

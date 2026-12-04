@@ -624,7 +624,6 @@ namespace ViewModelTests
             Assert.AreEqual("TextExpander_Problem_EmptyTrigger", model.ValidateSnippet(null, "   "));
             Assert.AreEqual("TextExpander_Problem_TriggerHasLineBreak", model.ValidateSnippet(null, "#a\nb"));
             Assert.AreEqual("TextExpander_Problem_TriggerHasControlCharacter", model.ValidateSnippet(null, "#a\tb"));
-            Assert.AreEqual("TextExpander_Problem_TriggerStartsWithHiddenCharacter", model.ValidateSnippet(null, "\uFEFF#a"));
             Assert.AreEqual("TextExpander_Problem_TriggerHasOuterSpace", model.ValidateSnippet(null, "#a "));
             Assert.AreEqual("Duplicate: #sig", model.ValidateSnippet(null, "#sig"));
             Assert.IsNull(model.ValidateSnippet(null, "#a"));
@@ -685,14 +684,15 @@ namespace ViewModelTests
         /// </summary>
         private static bool CanFireAlongside(string candidate, string[] triggers, bool wordMode)
         {
-            var taken = new TextExpanderTriggerSet(triggers);
-            if (taken.Contains(candidate) || TextExpanderTriggerReach.FindBlocker(candidate, taken, wordMode) is not null)
+            var takenSet = new HashSet<string>(triggers, StringComparer.Ordinal);
+            TriggerIndex takenIndex = TriggerIndex.Build(takenSet);
+            if (takenSet.Contains(candidate) || TextExpanderTriggerReach.FindBlocker(candidate, takenIndex, wordMode) is not null)
             {
                 return false;
             }
 
-            taken.Add(candidate);
-            return !triggers.Any(other => other.Length > candidate.Length && TextExpanderTriggerReach.FindBlocker(other, taken, wordMode)?.Trigger == candidate);
+            TriggerIndex withCandidate = TriggerIndex.Build(triggers.Append(candidate));
+            return !triggers.Any(other => other.Length > candidate.Length && TextExpanderTriggerReach.FindBlocker(other, withCandidate, wordMode)?.Trigger == candidate);
         }
 
         private TextExpanderViewModel CreateViewModel(bool isElevated = false, TextExpanderSettings settings = null, TextExpanderSettings latest = null, string snippets = null)

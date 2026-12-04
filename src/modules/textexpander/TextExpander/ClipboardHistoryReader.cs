@@ -20,55 +20,72 @@ internal static class ClipboardHistoryReader
     /// <summary>The most copies read, as many as Windows keeps.</summary>
     internal const int MaxCopies = 25;
 
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(2);
 
     // Set only while a read is running, even after its caller times out; never keeps the result.
     private static int _reading;
 
     /// <summary>
-    /// Gets the text copies in clipboard history, newest first and each different one once; or that history is off, or
-    /// couldn't be read within 2 seconds.
+    /// Starts reading the text copies in clipboard history, newest first and each different one once.
+    /// Returns a completed result immediately when history is off or another read is still in flight.
     /// </summary>
-    public static ClipboardHistory Read() => Read(WinClipboard.IsHistoryEnabled, ReadAsync, Timeout);
+    public static Task<ClipboardHistory> StartRead() => StartRead(WinClipboard.IsHistoryEnabled, ReadAsync);
 
     /// <summary>
-    /// Reads clipboard history with <paramref name="readAsync"/>, one read at a time. A read that timed out may still be
-    /// running, as when Windows' clipboard service hangs. Another isn't started next to it, where it would hang too: until
-    /// it ends, history can't be read.
+    /// Starts reading clipboard history with <paramref name="readAsync"/>, one read at a time. A read that timed out
+    /// may still be running, as when Windows' clipboard service hangs. Another isn't started next to it, where it would
+    /// hang too: until it ends, history can't be read.
     /// </summary>
-    internal static ClipboardHistory Read(Func<bool> isEnabled, Func<Task<ClipboardHistory>> readAsync, TimeSpan timeout)
+    internal static Task<ClipboardHistory> StartRead(Func<bool> isEnabled, Func<Task<ClipboardHistory>> readAsync)
     {
         try
         {
             if (!isEnabled())
             {
-                return ClipboardHistory.TurnedOff;
+                return Task.FromResult(ClipboardHistory.TurnedOff);
             }
+        }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            LogReadFailure(ex);
+            return Task.FromResult(ClipboardHistory.NotRead);
+        }
 
-            if (Interlocked.CompareExchange(ref _reading, 1, 0) != 0)
+        if (Interlocked.CompareExchange(ref _reading, 1, 0) != 0)
+        {
+            return Task.FromResult(ClipboardHistory.NotRead);
+        }
+
+        return Task.Run(async () =>
+        {
+            try
             {
+                return await readAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                LogReadFailure(ex);
                 return ClipboardHistory.NotRead;
             }
-
-            Task<ClipboardHistory> read = Task.Run(async () =>
+            finally
             {
-                try
-                {
-                    return await readAsync().ConfigureAwait(false);
-                }
-                finally
-                {
-                    Volatile.Write(ref _reading, 0);
-                }
-            });
-            return read.Wait(timeout) ? read.Result : ClipboardHistory.NotRead;
-        }
-        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidOperationException or AggregateException)
-        {
-            Trace.TraceWarning($"Text Expander couldn't read clipboard history (0x{ex.HResult:X8}), so nothing was inserted from it.");
-            return ClipboardHistory.NotRead;
-        }
+                Volatile.Write(ref _reading, 0);
+            }
+        });
     }
+
+    /// <summary>Waits up to <see cref="DefaultTimeout"/> for <paramref name="task"/>; returns <see cref="ClipboardHistory.NotRead"/> on timeout.</summary>
+    public static ClipboardHistory WaitForResult(Task<ClipboardHistory> task) => WaitForResult(task, DefaultTimeout);
+
+    /// <summary>Waits up to <paramref name="timeout"/> for <paramref name="task"/>; returns <see cref="ClipboardHistory.NotRead"/> on timeout.</summary>
+    internal static ClipboardHistory WaitForResult(Task<ClipboardHistory> task, TimeSpan timeout)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        return task.Wait(timeout) ? task.Result : ClipboardHistory.NotRead;
+    }
+
+    private static void LogReadFailure(Exception ex)
+        => Trace.TraceWarning($"Text Expander couldn't read clipboard history (0x{ex.HResult:X8}), so nothing was inserted from it.");
 
     private static async Task<ClipboardHistory> ReadAsync()
     {

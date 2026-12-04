@@ -13,54 +13,79 @@ public sealed class DiagnosticsTests
     public void DiagnosticsReportHealthyAndFailureStates()
     {
         InjectionDiagnostics.Reset();
-        Assert.AreEqual(InjectionHealth.Unknown, InjectionDiagnostics.Assess(InjectionBackend.Auto));
+        try
+        {
+            Assert.IsNull(InjectionDiagnostics.LastOutcome);
+            Assert.IsNull(InjectionDiagnostics.LastOpen);
+            string emptyReport = InjectionDiagnostics.BuildMachineReport(InjectionBackend.Auto, 5);
+            StringAssert.Contains(emptyReport, "backend=Auto\n");
+            StringAssert.Contains(emptyReport, "threshold=5\n");
+            StringAssert.Contains(emptyReport, "last_outcome=none\n");
+            StringAssert.Contains(emptyReport, "last_open=none\n");
+            Assert.IsFalse(emptyReport.Contains("health=", StringComparison.Ordinal));
+            Assert.IsFalse(emptyReport.Contains("typed_too_short=", StringComparison.Ordinal));
+            Assert.IsFalse(emptyReport.Contains("opens_unowned=", StringComparison.Ordinal));
 
-        InjectionDiagnostics.RecordOutcome(PasteOutcome.NotAttempted);
-        InjectionDiagnostics.RecordTypingSucceeded();
-        Assert.AreEqual(InjectionHealth.Untested, InjectionDiagnostics.Assess(InjectionBackend.Auto));
+            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Owned);
+            InjectionDiagnostics.RecordOutcome(PasteOutcome.Pasted);
+            Assert.AreEqual(PasteOutcome.Pasted, InjectionDiagnostics.LastOutcome);
+            Assert.AreEqual(ClipboardOpen.Owned, InjectionDiagnostics.LastOpen);
+            string pastedReport = InjectionDiagnostics.BuildMachineReport(InjectionBackend.Auto, 5);
+            StringAssert.Contains(pastedReport, "last_outcome=Pasted\n");
+            StringAssert.Contains(pastedReport, "last_open=Owned\n");
+            StringAssert.Contains(pastedReport, "pasted=1\n");
+            StringAssert.Contains(pastedReport, "opens_owned=1\n");
 
-        InjectionDiagnostics.Reset();
-        InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Owned);
-        InjectionDiagnostics.RecordOutcome(PasteOutcome.Pasted);
-        Assert.AreEqual(InjectionHealth.Pasting, InjectionDiagnostics.Assess(InjectionBackend.Auto));
-        StringAssert.Contains(InjectionDiagnostics.BuildMachineReport(InjectionBackend.Auto, 5), "pasted=1\n");
-
-        InjectionDiagnostics.Reset();
-        InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Unowned);
-        InjectionDiagnostics.RecordOutcome(PasteOutcome.RefusedBeforeErase);
-        InjectionDiagnostics.RecordTypingSucceeded();
-        Assert.AreEqual(InjectionHealth.ClipboardOwnershipDeclined, InjectionDiagnostics.Assess(InjectionBackend.Auto));
-        InjectionDiagnostics.RecordClipboardRestoreSkipped();
-        InjectionDiagnostics.RecordTypingAbandoned();
-        string report = InjectionDiagnostics.BuildMachineReport(InjectionBackend.Auto, 5);
-        StringAssert.Contains(report, "restores_skipped=1\n");
-        StringAssert.Contains(report, "typing_abandoned=1\n");
-        InjectionDiagnostics.Reset();
+            InjectionDiagnostics.Reset();
+            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Failed);
+            InjectionDiagnostics.RecordOutcome(PasteOutcome.RefusedBeforeErase);
+            InjectionDiagnostics.RecordTypingSucceeded();
+            InjectionDiagnostics.RecordClipboardRestoreSkipped();
+            InjectionDiagnostics.RecordTypingAbandoned();
+            string report = InjectionDiagnostics.BuildMachineReport(InjectionBackend.Auto, 5);
+            StringAssert.Contains(report, "last_outcome=RefusedBeforeErase\n");
+            StringAssert.Contains(report, "last_open=Failed\n");
+            StringAssert.Contains(report, "typed=1\n");
+            StringAssert.Contains(report, "typed_refused=1\n");
+            StringAssert.Contains(report, "opens_failed=1\n");
+            StringAssert.Contains(report, "restores_skipped=1\n");
+            StringAssert.Contains(report, "typing_abandoned=1\n");
+        }
+        finally
+        {
+            InjectionDiagnostics.Reset();
+        }
     }
 
     [TestMethod]
     public void DiagnosticsCountsSkippedRestoresAndAbandonedTyping()
     {
         InjectionDiagnostics.Reset();
-        InjectionDiagnostics.RecordClipboardRestoreSkipped();
-        InjectionDiagnostics.RecordTypingAbandoned();
-        Assert.AreEqual(1, InjectionDiagnostics.ClipboardRestoresSkipped);
-        Assert.AreEqual(0, InjectionDiagnostics.ClipboardRestoreFailures);
-        Assert.AreEqual(1, InjectionDiagnostics.TypingAbandoned);
-        InjectionDiagnostics.RecordSendInputFailure();
-        Assert.AreEqual(1, InjectionDiagnostics.SendInputFailures);
-        string report = InjectionDiagnostics.BuildMachineReport(InjectionBackend.Auto, 5);
-        StringAssert.Contains(report, "restores_skipped=1\n");
-        StringAssert.Contains(report, "typing_abandoned=1\n");
-        StringAssert.Contains(report, "send_input_failures=1\n");
-        InjectionDiagnostics.Reset();
+        try
+        {
+            InjectionDiagnostics.RecordClipboardRestoreSkipped();
+            InjectionDiagnostics.RecordTypingAbandoned();
+            Assert.AreEqual(1, InjectionDiagnostics.ClipboardRestoresSkipped);
+            Assert.AreEqual(0, InjectionDiagnostics.ClipboardRestoreFailures);
+            Assert.AreEqual(1, InjectionDiagnostics.TypingAbandoned);
+            InjectionDiagnostics.RecordSendInputFailure();
+            Assert.AreEqual(1, InjectionDiagnostics.SendInputFailures);
+            string report = InjectionDiagnostics.BuildMachineReport(InjectionBackend.Auto, 5);
+            StringAssert.Contains(report, "restores_skipped=1\n");
+            StringAssert.Contains(report, "typing_abandoned=1\n");
+            StringAssert.Contains(report, "send_input_failures=1\n");
 
-        InjectionDiagnostics.RecordOutcome(PasteOutcome.FailedAfterErase);
-        Assert.AreEqual(0, InjectionDiagnostics.Typed);
-        Assert.AreEqual(1, InjectionDiagnostics.Abandoned);
-        Assert.AreEqual(InjectionHealth.PasteUnavailable, InjectionDiagnostics.Assess(InjectionBackend.Auto));
-        StringAssert.Contains(InjectionDiagnostics.BuildMachineReport(InjectionBackend.Auto, 5), "failed_after_erase=1\n");
-        InjectionDiagnostics.Reset();
+            InjectionDiagnostics.Reset();
+            InjectionDiagnostics.RecordOutcome(PasteOutcome.FailedAfterErase);
+            Assert.AreEqual(0, InjectionDiagnostics.Typed);
+            Assert.AreEqual(1, InjectionDiagnostics.Abandoned);
+            Assert.AreEqual(PasteOutcome.FailedAfterErase, InjectionDiagnostics.LastOutcome);
+            StringAssert.Contains(InjectionDiagnostics.BuildMachineReport(InjectionBackend.Auto, 5), "failed_after_erase=1\n");
+        }
+        finally
+        {
+            InjectionDiagnostics.Reset();
+        }
     }
 
     [TestMethod]
@@ -84,7 +109,7 @@ public sealed class DiagnosticsTests
         Program.WriteDiagnosticsFile(store, diagnostics);
         StringAssert.Contains(File.ReadAllText(diagnostics), "snippets_file_exists=false\n");
 
-        using var defaultStore = new SnippetStore(Path.Combine(scratch.Path, SnippetStore.FileName), isDefault: true);
+        using var defaultStore = new SnippetStore(Path.Combine(scratch.Path, SnippetPathResolution.DefaultFileName), isDefault: true);
         Program.WriteDiagnosticsFile(defaultStore, diagnostics);
         StringAssert.StartsWith(File.ReadAllText(diagnostics), "snippets_location=default\n");
     }

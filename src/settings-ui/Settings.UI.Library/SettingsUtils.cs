@@ -224,7 +224,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         /// This method uses Native AOT-compatible JSON deserialization. Type T must be registered
         /// in <see cref="SettingsSerializationContext"/> before calling this method.
         /// </remarks>
-        private protected T GetFile<T>(string powertoyFolderName = DefaultModuleName, string fileName = DefaultFileName)
+        private T GetFile<T>(string powertoyFolderName = DefaultModuleName, string fileName = DefaultFileName)
         {
             // Adding Trim('\0') to overcome possible NTFS file corruption.
             // Look at issue https://github.com/microsoft/PowerToys/issues/6413 you'll see the file has a large sum of \0 to fill up a 4096 byte buffer for writing to disk

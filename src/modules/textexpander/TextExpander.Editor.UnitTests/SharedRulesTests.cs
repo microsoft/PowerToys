@@ -52,7 +52,6 @@ public sealed class SharedRulesTests
         string[] snippets = Combinations(pieces, 3).Where(text => text.Length > 0).ToArray();
         foreach (bool caseSensitive in new[] { true, false })
         {
-            var triggers = new TextExpanderTriggerSet(snippets, caseSensitive);
             TriggerIndex runtime = TriggerIndex.Build(snippets, caseSensitive);
             foreach (string candidate in Combinations(pieces, 5))
             {
@@ -74,7 +73,7 @@ public sealed class SharedRulesTests
                         }
                     }
 
-                    Assert.AreEqual(expected, TextExpanderTriggerReach.FindBlocker(candidate, triggers, wordMode), $"{candidate}, caseSensitive={caseSensitive}, wordMode={wordMode}");
+                    Assert.AreEqual(expected, TextExpanderTriggerReach.FindBlocker(candidate, runtime, wordMode), $"{candidate}, caseSensitive={caseSensitive}, wordMode={wordMode}");
                 }
             }
         }
