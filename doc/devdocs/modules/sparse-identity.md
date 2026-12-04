@@ -20,7 +20,8 @@ The runner owns registration. The installer never registers module packages.
 
 | Step | What to add |
 |---|---|
-| Manifest | `src/modules/<Module>/.../AppxManifest.xml` with Identity `Microsoft.PowerToys.<Module>` (Microsoft publisher, `Version="0.0.1.0"`; the build stamps `Version.props`), `uap10:AllowExternalContent`, `runFullTrust` and `unvirtualizedResources`, and one visible `<Application>`. Logos go in `Images\` beside it. |
+| Manifest | `src/modules/<Module>/.../AppxManifest.xml` with Identity `Microsoft.PowerToys.<Module>` (Microsoft publisher, `Version="0.0.1.0"`; the build stamps `Version.props`), `uap10:AllowExternalContent`, `runFullTrust` and `unvirtualizedResources`, and one visible `<Application>`. |
+| Logos | `Logo` and `VisualElements` paths resolve against `WinUI3Apps` (the external location), not the msix. Point them at files the installer puts under `WinUI3Apps` at a module-unique path such as `Assets\<Module>\`; `WinUI3Apps\Images\` would collide between modules. |
 | Build | In the module csproj: `<ModuleSparsePackageManifest>$(MSBuildThisFileDirectory)AppxManifest.xml</ModuleSparsePackageManifest>` and `<Import Project="$(RepoRoot)src\PackageIdentity\ModuleSparsePackage.targets" />`. Output: `<Platform>\<Config>\SparsePackages\<Module>.msix`. |
 | Installer | Install the msix to `<INSTALLFOLDER>\SparsePackages\<Module>.msix`. |
 | Signing | An explicit entry `"SparsePackages\\<Module>.msix"` in `.pipelines/ESRPSigning_core.json`. ESRP rejects wildcards in folder segments. |
