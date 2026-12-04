@@ -17,6 +17,12 @@ namespace PowerDisplay.Common.Models
         public bool IsSuccess { get; }
 
         /// <summary>
+        /// Gets a value indicating whether the operation was superseded by a newer request for the
+        /// same monitor and feature before it completed.
+        /// </summary>
+        public bool IsSuperseded { get; }
+
+        /// <summary>
         /// Gets error message
         /// </summary>
         public string? ErrorMessage { get; }
@@ -31,9 +37,10 @@ namespace PowerDisplay.Common.Models
         /// </summary>
         public DateTime Timestamp { get; }
 
-        private MonitorOperationResult(bool isSuccess, string? errorMessage = null, int? errorCode = null)
+        private MonitorOperationResult(bool isSuccess, string? errorMessage = null, int? errorCode = null, bool isSuperseded = false)
         {
             IsSuccess = isSuccess;
+            IsSuperseded = isSuperseded;
             ErrorMessage = errorMessage;
             ErrorCode = errorCode;
             Timestamp = DateTime.Now;
@@ -45,6 +52,11 @@ namespace PowerDisplay.Common.Models
         public static MonitorOperationResult Success() => new(true);
 
         /// <summary>
+        /// Creates a superseded result indicating a newer write replaced this request.
+        /// </summary>
+        public static MonitorOperationResult Superseded() => new(false, "Superseded by a newer request", isSuperseded: true);
+
+        /// <summary>
         /// Creates a failed result
         /// </summary>
         public static MonitorOperationResult Failure(string errorMessage, int? errorCode = null)
@@ -52,7 +64,12 @@ namespace PowerDisplay.Common.Models
 
         public override string ToString()
         {
-            return IsSuccess ? "Success" : $"Failed: {ErrorMessage}";
+            if (IsSuccess)
+            {
+                return "Success";
+            }
+
+            return IsSuperseded ? "Superseded" : $"Failed: {ErrorMessage}";
         }
     }
 }

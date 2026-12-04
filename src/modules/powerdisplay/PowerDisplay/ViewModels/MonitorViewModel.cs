@@ -211,7 +211,7 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
                 _mainViewModel?.SaveMonitorSettingDirect(_monitor.Id, propertyName, value);
                 return true;
             }
-            else
+            else if (!result.IsSuperseded)
             {
                 Logger.LogWarning($"[{Id}] Failed to set {propertyName.ToLowerInvariant()}: {result.ErrorMessage}");
             }
