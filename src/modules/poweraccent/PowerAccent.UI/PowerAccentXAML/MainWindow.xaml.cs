@@ -242,7 +242,6 @@ public sealed partial class MainWindow : TransparentWindow, IDisposable
 
     public void Dispose()
     {
-        _powerAccent.SaveUsageInfo();
         _powerAccent.Dispose();
         GC.SuppressFinalize(this);
     }
