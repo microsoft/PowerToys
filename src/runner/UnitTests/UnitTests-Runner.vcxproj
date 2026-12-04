@@ -60,6 +60,7 @@
     <ClInclude Include="..\general_settings_reader.h" />
     <ClInclude Include="..\module_registration.h" />
     <ClInclude Include="..\powertoy_module.h" />
+    <ClInclude Include="..\sparse_package_reconcile.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\common\logger\logger.vcxproj">

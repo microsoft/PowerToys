@@ -8,6 +8,7 @@
 #include "../centralized_hotkeys.h"
 #include "../centralized_kb_hook.h"
 #include "../powertoy_module.h"
+#include "../sparse_package_reconcile.h"
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -279,6 +280,62 @@ namespace RunnerUnitTests
         static powertoys_gpo::gpo_rule_configured_t UnconfiguredPolicy()
         {
             return powertoys_gpo::gpo_rule_configured_not_configured;
+        }
+    };
+
+    TEST_CLASS (SparsePackageReconcileTests)
+    {
+    public:
+        TEST_METHOD (ActionFollowsEffectiveStateAcrossPolicyAndRegistration)
+        {
+            using enum SparsePackageState;
+            using enum SparsePackageAction;
+            using Policy = powertoys_gpo::gpo_rule_configured_t (*)();
+            const Policy notConfigured = [] { return powertoys_gpo::gpo_rule_configured_not_configured; };
+            const Policy forcedOn = [] { return powertoys_gpo::gpo_rule_configured_enabled; };
+            const Policy forcedOff = [] { return powertoys_gpo::gpo_rule_configured_disabled; };
+
+            struct Case
+            {
+                bool preferred;
+                Policy policy;
+                SparsePackageState state;
+                SparsePackageAction expected;
+            };
+            const Case cases[] = {
+                { true, notConfigured, Absent, Register },
+                { true, notConfigured, Current, None },
+                { true, notConfigured, OtherVersion, Register },
+                { false, notConfigured, Absent, None },
+                { false, notConfigured, Current, Remove },
+                { false, notConfigured, OtherVersion, Remove },
+                { true, forcedOn, Absent, Register },
+                { true, forcedOn, Current, None },
+                { true, forcedOn, OtherVersion, Register },
+                { false, forcedOn, Absent, Register },
+                { false, forcedOn, Current, None },
+                { false, forcedOn, OtherVersion, Register },
+                { true, forcedOff, Absent, None },
+                { true, forcedOff, Current, Remove },
+                { true, forcedOff, OtherVersion, Remove },
+                { false, forcedOff, Absent, None },
+                { false, forcedOff, Current, Remove },
+                { false, forcedOff, OtherVersion, Remove },
+            };
+
+            for (const auto& testCase : cases)
+            {
+                const ModuleRegistration registration{ L"Module", L"unused.dll", DefaultEnabled::No, testCase.policy, L"Microsoft.PowerToys.Module", L"SparsePackages\\Module.msix" };
+                const auto actual = decide_sparse_package_action(registration.apply_policy(testCase.preferred), testCase.state);
+                Assert::IsTrue(actual == testCase.expected);
+            }
+        }
+
+        TEST_METHOD (OnlyModulesDeclaringNameAndMsixHaveSparsePackage)
+        {
+            Assert::IsFalse((ModuleRegistration{ L"Module", L"unused.dll", DefaultEnabled::No }).has_sparse_package());
+            Assert::IsFalse((ModuleRegistration{ L"Module", L"unused.dll", DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.Module" }).has_sparse_package());
+            Assert::IsTrue((ModuleRegistration{ L"Module", L"unused.dll", DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.Module", L"SparsePackages\\Module.msix" }).has_sparse_package());
         }
     };
 }
