@@ -15,7 +15,7 @@
     Version="0.0.1.0" />
 
   <Properties>
-    <DisplayName>Hosts File Editor</DisplayName>
+    <DisplayName>PowerToys Hosts File Editor</DisplayName>
     <PublisherDisplayName>PowerToys</PublisherDisplayName>
     <Logo>Assets\Hosts\StoreLogo.png</Logo>
     <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
@@ -35,12 +35,11 @@
   <Applications>
     <Application Id="PowerToys.HostsUI" Executable="PowerToys.Hosts.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="Hosts File Editor"
+        DisplayName="PowerToys Hosts File Editor"
         Description="PowerToys Hosts File Editor"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Hosts\Square150x150Logo.scale-200.png"
-        Square44x44Logo="Assets\Hosts\Square44x44Logo.scale-200.png"
-        AppListEntry="none">
+        Square44x44Logo="Assets\Hosts\Square44x44Logo.scale-200.png">
       </uap:VisualElements>
     </Application>
   </Applications>
