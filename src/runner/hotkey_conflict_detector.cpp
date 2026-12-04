@@ -57,6 +57,16 @@ namespace HotkeyConflictDetector
     HotkeyConflictManager* HotkeyConflictManager::instance = nullptr;
     std::mutex HotkeyConflictManager::instanceMutex;
 
+    HotkeyConflictManager::HotkeyConflictManager()
+        : systemHotkeyProbe(DefaultSystemHotkeyProbe)
+    {
+    }
+
+    HotkeyConflictManager::HotkeyConflictManager(SystemHotkeyProbe probe)
+        : systemHotkeyProbe(probe ? std::move(probe) : DefaultSystemHotkeyProbe)
+    {
+    }
+
     HotkeyConflictManager& HotkeyConflictManager::GetInstance()
     {
         std::lock_guard<std::mutex> lock(instanceMutex);
@@ -407,11 +417,16 @@ namespace HotkeyConflictDetector
             return false;
         }
 
+        return systemHotkeyProbe(modifiers, hotkey.key);
+    }
+
+    bool HotkeyConflictManager::DefaultSystemHotkeyProbe(UINT modifiers, UINT key)
+    {
         // Use a unique ID for this test registration
         const int hotkeyId = 0x0FFF; // Arbitrary ID for temporary registration
 
         // Try to register the hotkey with Windows, using nullptr instead of a window handle
-        if (!RegisterHotKey(nullptr, hotkeyId, modifiers, hotkey.key))
+        if (!RegisterHotKey(nullptr, hotkeyId, modifiers, key))
         {
             // If registration fails with ERROR_HOTKEY_ALREADY_REGISTERED, it means the hotkey
             // is already in use by the system or another application
