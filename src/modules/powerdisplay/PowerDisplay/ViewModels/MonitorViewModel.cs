@@ -34,9 +34,9 @@ namespace PowerDisplay.ViewModels;
 /// </summary>
 public partial class MonitorViewModel : ObservableObject, IDisposable
 {
-    private readonly Monitor _monitor;
     private readonly MonitorManager _monitorManager;
     private readonly MainViewModel? _mainViewModel;
+    private Monitor _monitor;
 
     private int _brightness;
     private int _contrast;
@@ -268,6 +268,31 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
         _brightness = monitor.CurrentBrightness;
         _contrast = monitor.CurrentContrast;
         _volume = monitor.CurrentVolume;
+    }
+
+    /// <summary>
+    /// Rebinds this view model to a newly discovered <see cref="Monitor"/> instance
+    /// of the same Id, updating displayed values in place so the card is not recreated.
+    /// </summary>
+    /// <param name="monitor">The monitor model from the latest discovery pass.</param>
+    public void UpdateFromDiscovered(Monitor monitor)
+    {
+        ArgumentNullException.ThrowIfNull(monitor);
+
+        if (!ReferenceEquals(_monitor, monitor))
+        {
+            _monitor.PropertyChanged -= OnMonitorPropertyChanged;
+            _monitor = monitor;
+            _monitor.PropertyChanged += OnMonitorPropertyChanged;
+        }
+
+        _brightness = monitor.CurrentBrightness;
+        _contrast = monitor.CurrentContrast;
+        _volume = monitor.CurrentVolume;
+        UpdateRefreshRateOptions();
+
+        // Refresh every bound property so sliders and capability flags pick up the new model.
+        OnPropertyChanged(string.Empty);
     }
 
     public string Id => _monitor.Id;
