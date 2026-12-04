@@ -1,4 +1,4 @@
-﻿<winuiex:WindowEx
+﻿<Window
     x:Class="Microsoft.PowerToys.Settings.UI.SettingsXAML.Controls.Dashboard.ShortcutConflictWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -10,14 +10,7 @@
     xmlns:ptcontrols="using:Microsoft.PowerToys.Common.UI.Controls"
     xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
     xmlns:ui="using:CommunityToolkit.WinUI"
-    xmlns:winuiex="using:WinUIEx"
-    MinWidth="480"
-    MinHeight="600"
-    MaxWidth="900"
-    MaxHeight="1000"
     Closed="WindowEx_Closed"
-    IsMaximizable="False"
-    IsMinimizable="False"
     mc:Ignorable="d">
 
     <Window.SystemBackdrop>
@@ -176,4 +169,4 @@
             </TextBlock>
         </StackPanel>
     </Grid>
-</winuiex:WindowEx>
+</Window>

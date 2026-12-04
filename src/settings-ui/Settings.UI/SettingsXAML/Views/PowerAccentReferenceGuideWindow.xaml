@@ -1,4 +1,4 @@
-<winuiex:WindowEx
+<Window
     x:Class="Microsoft.PowerToys.Settings.UI.Views.PowerAccentReferenceGuideWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -7,15 +7,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
     xmlns:vm="using:Microsoft.PowerToys.Settings.UI.ViewModels"
-    xmlns:winuiex="using:WinUIEx"
-    Width="640"
-    Height="760"
-    MinWidth="480"
-    MinHeight="500"
-    MaxWidth="1000"
     Closed="WindowEx_Closed"
-    IsMaximizable="False"
-    IsMinimizable="False"
     mc:Ignorable="d">
 
     <Window.SystemBackdrop>
@@ -186,4 +178,4 @@
             </ListView.GroupStyle>
         </ListView>
     </Grid>
-</winuiex:WindowEx>
+</Window>

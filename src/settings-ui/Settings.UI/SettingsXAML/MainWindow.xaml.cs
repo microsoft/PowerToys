@@ -17,11 +17,10 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Windows.Data.Json;
 using WinRT.Interop;
-using WinUIEx;
 
 namespace Microsoft.PowerToys.Settings.UI
 {
-    public sealed partial class MainWindow : WindowEx
+    public sealed partial class MainWindow : Window
     {
         private static readonly TimeSpan FirstShowTimeout = TimeSpan.FromSeconds(2);
 
@@ -114,6 +113,7 @@ namespace Microsoft.PowerToys.Settings.UI
 
             this.InitializeComponent();
 
+            WindowHelper.SetSizeLimits(this, minWidth: 480, minHeight: 480);
             WindowHelper.SetTheme(this, App.ThemeService.Theme);
             SetTitleBar();
 
@@ -260,7 +260,7 @@ namespace Microsoft.PowerToys.Settings.UI
         private void Window_Activated_SetIcon(object sender, WindowActivatedEventArgs args)
         {
             // Set window icon
-            this.SetIcon("Assets\\Settings\\icon.ico");
+            AppWindow.SetIcon("Assets\\Settings\\icon.ico");
         }
 
         private void Window_Activated(object sender, WindowActivatedEventArgs args)

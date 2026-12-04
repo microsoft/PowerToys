@@ -13,11 +13,10 @@ using Microsoft.UI.Xaml.Input;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
 using Windows.System;
-using WinUIEx;
 
 namespace Microsoft.PowerToys.Settings.UI.Views
 {
-    public sealed partial class PowerAccentReferenceGuideWindow : WindowEx
+    public sealed partial class PowerAccentReferenceGuideWindow : Window
     {
         public PowerAccentReferenceGuideViewModel ViewModel { get; }
 
@@ -32,6 +31,10 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                 ResourceLoaderInstance.ResourceLoader.GetString);
 
             InitializeComponent();
+
+            WindowHelper.SetSize(this, 640, 760);
+            WindowHelper.SetSizeLimits(this, minWidth: 480, minHeight: 500, maxWidth: 1000);
+            WindowHelper.DisableMinimizeAndMaximize(this);
 
             // CollectionViewSource is a resource and cannot track ViewModel changes via
             // x:Bind, so set its Source manually.

@@ -25,7 +25,6 @@ using Microsoft.UI.Xaml;
 using PowerToys.Interop;
 using Windows.UI.Popups;
 using WinRT.Interop;
-using WinUIEx;
 
 namespace Microsoft.PowerToys.Settings.UI
 {
@@ -114,7 +113,7 @@ namespace Microsoft.PowerToys.Settings.UI
         public static void OpenSettingsWindow(Type type = null, bool ensurePageIsSelected = false)
         {
             bool isNewWindowSession = settingsWindow == null ||
-                                      !NativeMethods.IsWindowVisible(settingsWindow.GetWindowHandle());
+                                      !NativeMethods.IsWindowVisible(WindowNative.GetWindowHandle(settingsWindow));
 
             if (settingsWindow == null)
             {
@@ -383,7 +382,7 @@ namespace Microsoft.PowerToys.Settings.UI
             }
             else
             {
-                WindowHelpers.BringToForeground(scoobeWindow.GetWindowHandle());
+                WindowHelpers.BringToForeground(WindowNative.GetWindowHandle(scoobeWindow));
             }
         }
 
@@ -407,7 +406,7 @@ namespace Microsoft.PowerToys.Settings.UI
             }
             else
             {
-                WindowHelpers.BringToForeground(oobeWindow.GetWindowHandle());
+                WindowHelpers.BringToForeground(WindowNative.GetWindowHandle(oobeWindow));
             }
         }
 
@@ -429,7 +428,7 @@ namespace Microsoft.PowerToys.Settings.UI
             }
             else
             {
-                WindowHelpers.BringToForeground(shortcutConflictWindow.GetWindowHandle());
+                WindowHelpers.BringToForeground(WindowNative.GetWindowHandle(shortcutConflictWindow));
             }
         }
 
@@ -451,7 +450,7 @@ namespace Microsoft.PowerToys.Settings.UI
             }
             else
             {
-                WindowHelpers.BringToForeground(powerAccentReferenceGuideWindow.GetWindowHandle());
+                WindowHelpers.BringToForeground(WindowNative.GetWindowHandle(powerAccentReferenceGuideWindow));
             }
         }
 

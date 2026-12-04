@@ -14,11 +14,10 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Graphics;
-using WinUIEx;
 
 namespace Microsoft.PowerToys.Settings.UI.SettingsXAML.Controls.Dashboard
 {
-    public sealed partial class ShortcutConflictWindow : WindowEx
+    public sealed partial class ShortcutConflictWindow : Window
     {
         public ShortcutConflictViewModel ViewModel { get; private set; }
 
@@ -36,6 +35,9 @@ namespace Microsoft.PowerToys.Settings.UI.SettingsXAML.Controls.Dashboard
                 DispatcherQueue);
 
             InitializeComponent();
+
+            WindowHelper.SetSizeLimits(this, minWidth: 480, minHeight: 600, maxWidth: 900, maxHeight: 1000);
+            WindowHelper.DisableMinimizeAndMaximize(this);
 
             // Set DataContext on the root Grid instead of the Window
             RootGrid.DataContext = ViewModel;

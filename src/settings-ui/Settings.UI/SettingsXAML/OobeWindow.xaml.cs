@@ -13,11 +13,10 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using PowerToys.Interop;
 using WinRT.Interop;
-using WinUIEx;
 
 namespace Microsoft.PowerToys.Settings.UI
 {
-    public sealed partial class OobeWindow : WindowEx
+    public sealed partial class OobeWindow : Window
     {
         public OobeShellViewModel ViewModel => App.OobeShellViewModel;
 
@@ -61,8 +60,10 @@ namespace Microsoft.PowerToys.Settings.UI
 
             this.InitializeComponent();
 
+            WindowHelper.SetSize(this, 1100, 700);
+            WindowHelper.SetSizeLimits(this, minWidth: 480, minHeight: 480);
             SetTitleBar();
-            this.SetIcon("Assets\\Settings\\icon.ico");
+            AppWindow.SetIcon("Assets\\Settings\\icon.ico");
 
             RootGrid.DataContext = ViewModel;
 

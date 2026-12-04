@@ -19,11 +19,10 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WinRT.Interop;
-using WinUIEx;
 
 namespace Microsoft.PowerToys.Settings.UI
 {
-    public sealed partial class ScoobeWindow : WindowEx
+    public sealed partial class ScoobeWindow : Window
     {
         public static Action<Type> OpenMainWindowCallback { get; set; }
 
@@ -52,6 +51,8 @@ namespace Microsoft.PowerToys.Settings.UI
 
             this.InitializeComponent();
 
+            WindowHelper.SetSize(this, 1100, 700);
+            WindowHelper.SetSizeLimits(this, minWidth: 480, minHeight: 480);
             WindowHelper.SetTheme(this, App.ThemeService.Theme);
             SetTitleBar();
 
@@ -85,7 +86,7 @@ namespace Microsoft.PowerToys.Settings.UI
         private void Window_Activated(object sender, WindowActivatedEventArgs args)
         {
             // Set window icon
-            this.SetIcon("Assets\\Settings\\icon.ico");
+            AppWindow.SetIcon("Assets\\Settings\\icon.ico");
         }
 
         private void Window_Closed(object sender, WindowEventArgs args)
