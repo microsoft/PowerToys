@@ -98,18 +98,16 @@ namespace ViewModelTests
             int link = text.IndexOf("{{clipboard:pick:link}}", StringComparison.Ordinal);
             int whole = text.LastIndexOf("{{clipboard}}", StringComparison.Ordinal);
 
-            Assert.IsTrue(TextExpanderClipboardText.TryFindAtSelection(text, link + 3, link + 3, out int start, out int end, out ClipboardVariable variable), "The caret inside it.");
+            Assert.IsTrue(TextExpanderClipboardText.TryFindAtSelection(text, link + 3, link + 3, out int start, out int end), "The caret inside it.");
             Assert.AreEqual((link, link + "{{clipboard:pick:link}}".Length), (start, end));
-            Assert.AreEqual(new ClipboardVariable(PickCopy: true, Part: ClipboardPart.Link), variable);
 
-            Assert.IsTrue(TextExpanderClipboardText.TryFindAtSelection(text, whole + "{{clipboard}}".Length, whole, out start, out _, out variable), "It, selected backwards.");
-            Assert.AreEqual(whole, start);
-            Assert.AreEqual(default, variable);
+            Assert.IsTrue(TextExpanderClipboardText.TryFindAtSelection(text, whole + "{{clipboard}}".Length, whole, out start, out end), "It, selected backwards.");
+            Assert.AreEqual((whole, whole + "{{clipboard}}".Length), (start, end));
 
-            Assert.IsFalse(TextExpanderClipboardText.TryFindAtSelection(text, link, link, out _, out _, out _), "A caret just before it isn't in it.");
+            Assert.IsFalse(TextExpanderClipboardText.TryFindAtSelection(text, link, link, out _, out _), "A caret just before it isn't in it.");
             int prompt = text.IndexOf("{{prompt", StringComparison.Ordinal);
-            Assert.IsFalse(TextExpanderClipboardText.TryFindAtSelection(text, prompt + 3, prompt + 3, out _, out _, out _), "A question opens its own panel.");
-            Assert.IsFalse(TextExpanderClipboardText.TryFindAtSelection("{{clipboard:Link}}", 3, 3, out _, out _, out _), "Text that only looks like one isn't one.");
+            Assert.IsFalse(TextExpanderClipboardText.TryFindAtSelection(text, prompt + 3, prompt + 3, out _, out _), "A question opens its own panel.");
+            Assert.IsFalse(TextExpanderClipboardText.TryFindAtSelection("{{clipboard:Link}}", 3, 3, out _, out _), "Text that only looks like one isn't one.");
         }
 
         [TestMethod]

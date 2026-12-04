@@ -59,12 +59,7 @@ internal sealed class PromptWindowChrome
         if (AppWindowTitleBar.IsCustomizationSupported())
         {
             // The close button follows the theme too, as in PowerToys' other utilities (TitleBarHelper).
-            window.AppWindow.TitleBar.PreferredTheme = PromptApp.ThemeOverride switch
-            {
-                ApplicationTheme.Light => TitleBarTheme.Light,
-                ApplicationTheme.Dark => TitleBarTheme.Dark,
-                _ => TitleBarTheme.UseDefaultAppMode,
-            };
+            window.AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
         }
 
         // A dialog: no resizing, minimizing or maximizing; above the app it types into; and, like the

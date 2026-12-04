@@ -107,14 +107,12 @@ public sealed class InjectionPolicyTests
         {
             bool control = ch < '\u0020' || (ch >= '\u007F' && ch <= '\u009F');
             bool kept = !control || ch is '\t' or '\n' or '\r';
-            Assert.AreEqual(!kept, ControlCharacters.IsRemoved(ch), $"U+{(int)ch:X4}");
             Assert.AreEqual(kept ? $"a{ch}b" : "ab", ControlCharacters.Remove($"a{ch}b"), $"U+{(int)ch:X4}");
             Assert.AreEqual(control, ControlCharacters.HasAny($"a{ch}b"), $"U+{(int)ch:X4}");
         }
 
         const string clean = "Line one\r\nLine two\twith a tab, and émoji 🙂";
         Assert.AreSame(clean, ControlCharacters.Remove(clean), "Nothing to remove, nothing copied.");
-        Assert.IsFalse(ControlCharacters.HasRemoved(clean));
         Assert.AreEqual("abc", ControlCharacters.Remove("\u001Ba\u0000b\u009Fc\u007F"));
         Assert.AreEqual(string.Empty, ControlCharacters.Remove("\u0003\u0004"));
     }
@@ -123,11 +121,21 @@ public sealed class InjectionPolicyTests
     public void ControlCharactersAreFoundAnywhereInLongText()
     {
         // Looked for many characters at a time: every character, at every position within a block, is checked as one at a time would.
+        string withoutChar = new string('x', 40) + new string('y', 40);
         for (int code = 0; code <= char.MaxValue; code++)
         {
             char ch = (char)code;
             string text = new string('x', 40) + ch + new string('y', 40);
-            Assert.AreEqual(ControlCharacters.IsRemoved(ch), ControlCharacters.HasRemoved(text), $"U+{code:X4}");
+            string removed = ControlCharacters.Remove(text);
+            if (ShouldRemove(ch))
+            {
+                Assert.AreEqual(withoutChar, removed, $"U+{code:X4}");
+            }
+            else
+            {
+                Assert.AreSame(text, removed, $"U+{code:X4}");
+            }
+
             Assert.AreEqual(char.IsControl(ch), ControlCharacters.HasAny(text), $"U+{code:X4}");
         }
 
@@ -141,10 +149,16 @@ public sealed class InjectionPolicyTests
             }
 
             string text = new(chars);
-            string expected = new(chars.Where(ch => !ControlCharacters.IsRemoved(ch)).ToArray());
-            Assert.AreEqual(expected, ControlCharacters.Remove(text), $"Round {round}");
-            Assert.AreEqual(expected.Length != text.Length, ControlCharacters.HasRemoved(text), $"Round {round}");
+            string expected = new(chars.Where(ch => !ShouldRemove(ch)).ToArray());
+            string actual = ControlCharacters.Remove(text);
+            Assert.AreEqual(expected, actual, $"Round {round}");
+            if (expected.Length == text.Length)
+            {
+                Assert.AreSame(text, actual, $"Round {round}");
+            }
         }
+
+        static bool ShouldRemove(char ch) => char.IsControl(ch) && ch is not ('\t' or '\n' or '\r');
     }
 
     [TestMethod]

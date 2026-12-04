@@ -228,9 +228,6 @@ internal sealed class InsertionGuard : IDisposable
     /// </summary>
     public bool Holding => _mode == Mode.Holding;
 
-    /// <summary>Gets the input generation now.</summary>
-    public long InputGeneration => _inputGeneration();
-
     /// <summary>
     /// Gets how many clicks have reached apps. Clicks aren't held, and unlike the input generation, the keys held and
     /// sent back never move it.
@@ -492,12 +489,11 @@ internal sealed class InsertionGuard : IDisposable
     /// Once the hook has the end marker, waited for at most <see cref="MarkerWaitMs"/> if <paramref name="markerSent"/>,
     /// sends back what it held, after <paramref name="pressAgain"/>, the modifiers let go of, with a marker after them;
     /// once that one is in, what was held meanwhile, and so on until nothing is. With another window in front, what's
-    /// held is dropped instead. If a marker doesn't come, the guard ends here. Only a confirmed complete drain returns
-    /// its input generation, captured before fresh input can pass. A mid-insertion drain sets
-    /// <paramref name="matchReturnedKeys"/> false so its keys cannot queue work at a position the remainder of this
-    /// insertion is about to change.
+    /// held is dropped instead. If a marker doesn't come, the guard ends here. Returns true only after a confirmed
+    /// complete drain. A mid-insertion drain sets <paramref name="matchReturnedKeys"/> false so its keys cannot queue
+    /// work at a position the remainder of this insertion is about to change.
     /// </summary>
-    public (bool Completed, long InputGeneration) AwaitEnd(bool markerSent, Native.INPUT[] pressAgain, bool matchReturnedKeys = true)
+    public bool AwaitEnd(bool markerSent, Native.INPUT[] pressAgain, bool matchReturnedKeys = true)
     {
         int awaited = 2;
         int rounds = 0;
@@ -532,14 +528,13 @@ internal sealed class InsertionGuard : IDisposable
 
                     if (_over)
                     {
-                        return (false, 0);
+                        return false;
                     }
 
                     if (_held.Count == 0 && pressAgain.Length == 0)
                     {
-                        long generation = _inputGeneration();
                         DiscardLocked(EndLocked());
-                        return (true, generation);
+                        return true;
                     }
 
                     if (rounds >= MaxDrainRounds || (rounds > 0 && Clock() >= drainDeadline))
@@ -566,7 +561,7 @@ internal sealed class InsertionGuard : IDisposable
                 if (!TargetInFront(target))
                 {
                     Drop();
-                    return (false, 0);
+                    return false;
                 }
 
                 markerSent = Resend(batch) == (uint)batch.Length;
@@ -593,7 +588,7 @@ internal sealed class InsertionGuard : IDisposable
         }
 
         Abandon();
-        return (false, 0);
+        return false;
     }
 
     /// <summary>Ends the guard and drops what it held, zeroed: its window isn't in front, so it can't go back.</summary>

@@ -34,7 +34,6 @@ namespace ViewModelTests
             ["TextExpander_Row_SpokenPrompt"] = "asks for {0}",
             ["TextExpander_Row_SpokenCursor"] = "cursor",
             ["TextExpander_Row_AutomationName"] = "{0}: {1}",
-            ["TextExpander_PreviewPromptUnnamed"] = "Your answer",
         };
 
         [TestMethod]

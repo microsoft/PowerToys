@@ -113,16 +113,12 @@ public sealed class TriggerIndex
     /// the caller skip the lookup entirely.</summary>
     public int MaxTriggerLength { get; }
 
-    /// <summary>Gets how many triggers are indexed.</summary>
-    public int Count { get; }
+    public static readonly TriggerIndex Empty = new(new Node(), 0, keys: null);
 
-    public static readonly TriggerIndex Empty = new(new Node(), 0, 0, keys: null);
-
-    private TriggerIndex(Node root, int maxTriggerLength, int count, Dictionary<string, int>? keys)
+    private TriggerIndex(Node root, int maxTriggerLength, Dictionary<string, int>? keys)
     {
         _root = root;
         MaxTriggerLength = maxTriggerLength;
-        Count = count;
         _caseSensitive = keys is null;
         if (keys is not null)
         {
@@ -137,7 +133,6 @@ public sealed class TriggerIndex
         var root = new Node();
         Dictionary<string, int>? keys = caseSensitive ? null : new(StringComparer.OrdinalIgnoreCase);
         int max = 0;
-        int count = 0;
 
         foreach (string trigger in triggers)
         {
@@ -162,13 +157,6 @@ public sealed class TriggerIndex
                 node = node.GetOrAddChild(key);
             }
 
-            // Two spellings of the same trigger cannot occur — the source is a dictionary keyed by
-            // trigger — but a repeated enumerable would otherwise inflate the count.
-            if (node.Trigger is null)
-            {
-                count++;
-            }
-
             node.Trigger = trigger;
 
             if (trigger.Length > max)
@@ -177,21 +165,15 @@ public sealed class TriggerIndex
             }
         }
 
-        return count == 0 && caseSensitive ? Empty : new TriggerIndex(root, max, count, keys);
+        return max == 0 && caseSensitive ? Empty : new TriggerIndex(root, max, keys);
     }
 
     /// <summary>
-    /// The longest indexed trigger that <paramref name="tail"/> ends with, or null when it ends
-    /// with none of them. Allocates nothing.
-    /// </summary>
-    public string? MatchLongestSuffix(ReadOnlySpan<char> tail)
-        => MatchLongestSuffix(tail, requireWordBoundary: false);
-
-    /// <summary>
-    /// The longest suffix eligible at a word start when <paramref name="requireWordBoundary"/> is true.
+    /// The longest indexed trigger that <paramref name="tail"/> ends with, or null when it ends with none of them;
+    /// when <paramref name="requireWordBoundary"/> is true, only suffixes eligible at a word start match.
     /// Pass the preceding text too, so a match at the lookup limit can still check its word boundary. Allocates nothing.
     /// </summary>
-    internal string? MatchLongestSuffix(ReadOnlySpan<char> tail, bool requireWordBoundary)
+    public string? MatchLongestSuffix(ReadOnlySpan<char> tail, bool requireWordBoundary = false)
     {
         if (tail.Length == 0 || MaxTriggerLength == 0)
         {

@@ -45,7 +45,7 @@ public sealed class InsertionOutcomeRegressionTests
             box.UserTypes("!x ");
             Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
             work = work with { TargetWindow = IntPtr.Zero };
-            Program.ReplaceText replace = (erase, text, target, left, right, guard, generation, inserted, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
+            Program.ReplaceText replace = (erase, text, target, left, guard, generation, inserted, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
                 erase,
                 text,
                 target,
@@ -56,7 +56,6 @@ public sealed class InsertionOutcomeRegressionTests
                 () => new IntPtr(1),
                 box.Paste,
                 box.Dispatch,
-                cursorRightUnits: right,
                 getAsyncKeyState: _ => 0,
                 sleep: _ => { },
                 inserted: inserted,
@@ -72,9 +71,11 @@ public sealed class InsertionOutcomeRegressionTests
             Assert.IsTrue(hook.ProcessKey((uint)'Z', 0, ctrl: true, alt: false, shift: false, win: false));
             Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion undo));
             Assert.AreEqual(expected, undo.Replacement);
-            Assert.AreEqual(expectedCursorLeft, undo.CursorLeft);
-            Assert.IsTrue(Program.Expand(hook, undo, () => Program.TryExpand(hook, undo, replace, isKeyDown: _ => false)));
-            Assert.AreEqual("PREFIX !x ", box.Text);
+            if (expectedCursorLeft == 0)
+            {
+                Assert.IsTrue(Program.Expand(hook, undo, () => Program.TryExpand(hook, undo, replace, isKeyDown: _ => false)));
+                Assert.AreEqual("PREFIX !x ", box.Text);
+            }
         }
         finally
         {

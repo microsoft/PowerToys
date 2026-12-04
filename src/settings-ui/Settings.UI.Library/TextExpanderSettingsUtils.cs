@@ -41,8 +41,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         {
         }
 
-        public TextExpanderSettingsUtils(IFileSystem fileSystem, JsonSerializerOptions? serializerOptions = null)
-            : base(fileSystem, serializerOptions)
+        public TextExpanderSettingsUtils(IFileSystem fileSystem)
+            : base(fileSystem)
         {
             _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
             _file = fileSystem.File;

@@ -17,7 +17,6 @@ internal static class NoticeLayout
     /// 14 wide and 7 tall, and a flyout's shadow, which needs room around the card.
     /// </summary>
     internal readonly record struct Metrics(
-        uint Dpi,
         int MinWidth,
         int MaxWidth,
         int Border,
@@ -47,7 +46,6 @@ internal static class NoticeLayout
             int border = Scale(highContrast ? 2 : 1, dpi);
             int shadowSide = highContrast ? 1 : Scale(16, dpi);
             return new Metrics(
-                dpi,
                 MinWidth: Scale(210 * text, dpi),
                 MaxWidth: Scale(260 * text, dpi),
                 Border: border,
@@ -127,7 +125,7 @@ internal static class NoticeLayout
         else
         {
             below = workArea.Bottom - under >= over - workArea.Top;
-            top = Math.Max(workArea.Top, Math.Min(below ? under : over - height, workArea.Bottom - height));
+            top = below ? under : over - height;
         }
 
         // Moved into the work area on either side: a caret outside it, as in a window partly off the screen, would take

@@ -192,6 +192,13 @@ internal static class NoticeBubble
             // Without its notices, the engine goes on expanding.
             Trace.TraceWarning($"Text Expander's notice thread stopped: {ex.Message}");
         }
+        finally
+        {
+            _frame?.Dispose();
+            _frame = null;
+            _painter?.Dispose();
+            _painter = null;
+        }
     }
 
     private static IntPtr CreateWindow()

@@ -44,10 +44,9 @@ const static wchar_t* MODULE_DESC = L"Expands short triggers you type into longe
 // always resolved against the runner's own directory before launch -- see resolve_engine_path.
 const static wchar_t* ENGINE_PATH = L"WinUI3Apps\\PowerToys.TextExpander.exe";
 
-// --managed runs the engine without UI of its own; PowerToys owns the UI.
 // --instance:powertoys scopes the engine's single-instance mutex and message-window class to
 // this module, so the runner can always find and stop the engines it started, this session's or earlier.
-const static wchar_t* ENGINE_ARGS = L"--managed --instance:powertoys";
+const static wchar_t* ENGINE_ARGS = L"--instance:powertoys";
 
 // The window of an engine started with --instance:powertoys, the message that asks it to exit, and its file name, as in
 // the engine's Program.cs. The window and the message are as old as the engine, so an engine from any build answers.
@@ -319,9 +318,9 @@ private:
         return _wcsicmp(path.c_str() + (separator == std::wstring::npos ? 0 : separator + 1), ENGINE_FILE_NAME) == 0;
     }
 
-    // Posts a non-blocking shutdown message to any engine process other than keep_pid without
+    // Posts a non-blocking shutdown message to any running engine process without
     // waiting on it, so DLL load never stalls Runner's main thread.
-    static void request_other_engines_shutdown(DWORD keep_pid)
+    static void request_other_engines_shutdown()
     {
         const UINT shutdown_message = RegisterWindowMessageW(ENGINE_SHUTDOWN_MESSAGE);
         if (shutdown_message == 0)
@@ -335,7 +334,7 @@ private:
         {
             DWORD pid = 0;
             GetWindowThreadProcessId(window, &pid);
-            if (pid == 0 || pid == keep_pid || std::find(pids.begin(), pids.end(), pid) != pids.end())
+            if (pid == 0 || std::find(pids.begin(), pids.end(), pid) != pids.end())
             {
                 continue;
             }
@@ -697,7 +696,6 @@ private:
                 if (result == LaunchResult::Succeeded)
                 {
                     m_retry_pending = false;
-                    m_enabled = true;
                     launched = true;
                 }
                 else if (result == LaunchResult::Failed)
@@ -757,7 +755,7 @@ public:
 
         // Fire-and-forget shutdown request to any orphaned engine from an earlier session
         // without blocking Runner's main thread during DLL load.
-        request_other_engines_shutdown(0);
+        request_other_engines_shutdown();
     }
 
     ~TextExpander()
@@ -854,7 +852,7 @@ public:
                 return;
             }
 
-            if (m_enabled && !is_process_running())
+            if (m_enabled)
             {
                 reset_process_info();
                 m_enabled = false;

@@ -1304,7 +1304,7 @@ public sealed class InsertionGuardTests
         Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
         Assert.IsTrue(guard.Swallows(FakeTextBox.UserKey('a', up: false)));
         Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
-        (bool Completed, long InputGeneration) drained = default;
+        bool drained = false;
         var worker = new Thread(() => drained = guard.AwaitEnd(markerSent: true, [], matchReturnedKeys: false));
         worker.Start();
         try
@@ -1317,12 +1317,10 @@ public sealed class InsertionGuardTests
             Interlocked.Increment(ref generation); // The admitted replay reaches ordinary input processing.
             Assert.IsTrue(guard.Swallows(FakeTextBox.ToHookEvent(batch[^1])));
             Assert.IsTrue(worker.Join(TimeSpan.FromSeconds(5)));
-            Assert.IsTrue(drained.Completed);
-            Assert.AreEqual(6L, drained.InputGeneration);
+            Assert.IsTrue(drained);
             Assert.IsFalse(guard.Swallows(FakeTextBox.UserKey('b', up: false), observePassed: true, out mayMatch));
             Assert.IsTrue(mayMatch, "Fresh typing after the confirmed drain is no longer suppressed.");
-            Interlocked.Increment(ref generation);
-            Assert.IsFalse(guard.Unchanged(drained.InputGeneration), "The caller must use the captured generation, not adopt typing after the drain.");
+            Assert.IsFalse(guard.Unchanged(5L), "The replayed input advanced the original match generation.");
         }
         finally
         {
@@ -1372,10 +1370,9 @@ public sealed class InsertionGuardTests
         Assert.IsTrue(guard.Swallows(FakeTextBox.UserKey('a', up: false)));
         Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
 
-        (bool completed, long generation) = guard.AwaitEnd(markerSent: true, []);
+        bool completed = guard.AwaitEnd(markerSent: true, []);
 
         Assert.IsFalse(completed);
-        Assert.AreEqual(0L, generation);
         Assert.AreEqual(advanceClock ? 2 : InsertionGuard.MaxDrainRounds, drainRounds);
         Assert.IsFalse(guard.Swallows(FakeTextBox.UserKey('c', up: false)), "The guard must exit Draining once bounded.");
     }
@@ -1407,7 +1404,7 @@ public sealed class InsertionGuardTests
         Assert.IsTrue(guard.Swallows(FakeTextBox.UserVk(Native.VK_LSHIFT, up: true)));
         Assert.IsTrue(guard.Swallows(FakeTextBox.Marker(id)));
 
-        (bool Completed, long InputGeneration) drained = default;
+        bool drained = false;
         var worker = new Thread(() => drained = guard.AwaitEnd(markerSent: true, []));
         worker.Start();
         try
@@ -1424,8 +1421,7 @@ public sealed class InsertionGuardTests
             Assert.IsTrue(guard.Swallows(FakeTextBox.ToHookEvent(batch[^1])), "The tail marker finishes the drain.");
 
             Assert.IsTrue(worker.Join(TimeSpan.FromSeconds(5)));
-            Assert.IsTrue(drained.Completed);
-            Assert.AreEqual(5L, drained.InputGeneration);
+            Assert.IsTrue(drained);
         }
         finally
         {

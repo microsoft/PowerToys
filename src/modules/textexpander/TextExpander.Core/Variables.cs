@@ -12,18 +12,10 @@ namespace Microsoft.PowerToys.TextExpander;
 /// <summary>
 /// Expands {{variables}}. Prompt placeholders are evaluated once per occurrence rather than once per label.
 /// </summary>
-public static partial class Variables
+public static class Variables
 {
     /// <summary>Marks where the caret ends up after the snippet is inserted.</summary>
     public const string CursorMarker = "$|$";
-
-    /// <summary>Expands <paramref name="text"/>, keeping the cursor marker in place.</summary>
-    public static string Expand(string text, Func<string, string?> prompt, Func<string?>? clipboard = null, Func<ClipboardChoice, string?>? choose = null, Func<ClipboardHistory>? history = null)
-    {
-        ArgumentNullException.ThrowIfNull(prompt);
-        (string expanded, int cursor) = ExpandWithPromptRequests(text, request => prompt(request.Label), clipboard, choose, history);
-        return cursor < 0 ? expanded : expanded.Insert(cursor, CursorMarker);
-    }
 
     /// <summary>
     /// Expands <paramref name="text"/>. <paramref name="prompt"/> is invoked for each {{prompt:Label}}, which is

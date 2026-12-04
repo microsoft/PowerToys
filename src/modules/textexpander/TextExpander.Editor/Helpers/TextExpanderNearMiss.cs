@@ -186,7 +186,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 // A format, for a time too, goes in {{date:…}}.
                 "date" or "time" or "datetime" or "isodate" when !string.IsNullOrWhiteSpace(after) => "{{date:" + after.Trim() + "}}",
                 "clipboard" => ClipboardSuggestion(after),
-                _ => string.IsNullOrWhiteSpace(after) ? "{{" + known + "}}" : null,
+                _ => "{{" + known + "}}",
             };
 
             return suggestion != null && IsOneVariable(suggestion) ? suggestion : null;
@@ -250,11 +250,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         private static bool IsOneVariable(string text)
         {
-            if (text == Variables.CursorMarker)
-            {
-                return true;
-            }
-
             IReadOnlyList<(int Start, int End)> variables = TextExpanderTokenText.FindVariables(text);
             return variables.Count == 1 && variables[0] == (0, text.Length);
         }

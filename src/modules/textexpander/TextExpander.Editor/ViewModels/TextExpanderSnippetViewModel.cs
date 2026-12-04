@@ -12,8 +12,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
     /// <summary>One row in the snippet list.</summary>
     public sealed class TextExpanderSnippetViewModel : Observable
     {
-        private string _trigger;
-        private string _replacement;
         private string _summary;
         private TextExpanderRowDescription _description;
         private bool _caseSensitive = true;
@@ -22,8 +20,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         public TextExpanderSnippetViewModel(int id, string trigger, string replacement)
         {
             Id = id;
-            _trigger = trigger;
-            _replacement = replacement;
+            Trigger = trigger;
+            Replacement = replacement;
         }
 
         /// <summary>
@@ -69,8 +67,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
 
         /// <summary>Gets what a screen reader says for the row: the trigger, its text, and any warning.</summary>
         public string AutomationName => string.IsNullOrEmpty(_caseVariantAutomationName)
-            ? _description?.AutomationName ?? _trigger
-            : string.Concat(_description?.AutomationName ?? _trigger, ". ", _caseVariantAutomationName);
+            ? _description?.AutomationName ?? Trigger
+            : string.Concat(_description?.AutomationName ?? Trigger, ". ", _caseVariantAutomationName);
 
         public bool CaseSensitive
         {
@@ -103,11 +101,11 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         }
 
         public bool ShowsCaseVariants => !CaseSensitive
-            && !string.Equals(_trigger.ToLowerInvariant(), _trigger.ToUpperInvariant(), StringComparison.Ordinal);
+            && !string.Equals(Trigger.ToLowerInvariant(), Trigger.ToUpperInvariant(), StringComparison.Ordinal);
 
         public string TriggerDisplay => ShowsCaseVariants
-            ? string.Concat(_trigger.ToLowerInvariant(), " / ", _trigger.ToUpperInvariant())
-            : _trigger;
+            ? string.Concat(Trigger.ToLowerInvariant(), " / ", Trigger.ToUpperInvariant())
+            : Trigger;
 
         /// <summary>
         /// Gets the stable handle for the underlying entry. Rows are addressed by this, never by trigger, because a
@@ -115,41 +113,15 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         /// </summary>
         public int Id { get; }
 
-        public string Trigger
-        {
-            get => _trigger;
-            set
-            {
-                if (_trigger != value)
-                {
-                    _trigger = value;
-                    OnPropertyChanged(nameof(Trigger));
-                    OnPropertyChanged(nameof(TriggerDisplay));
-                    OnPropertyChanged(nameof(ShowsCaseVariants));
-                }
-            }
-        }
+        public string Trigger { get; }
 
-        public string Replacement
-        {
-            get => _replacement;
-            set
-            {
-                if (_replacement != value)
-                {
-                    _replacement = value;
-                    _summary = null;
-                    OnPropertyChanged(nameof(Replacement));
-                    OnPropertyChanged(nameof(Summary));
-                }
-            }
-        }
+        public string Replacement { get; }
 
         /// <summary>
-        /// Gets the replacement with \n line breaks, for the search. Kept until the replacement changes, because the
+        /// Gets the replacement with \n line breaks, for the search. Cached on first access, because the
         /// search reads it for every row on every keystroke.
         /// </summary>
-        public string Summary => _summary ??= NormaliseNewlines(_replacement);
+        public string Summary => _summary ??= NormaliseNewlines(Replacement);
 
         /// <summary>Gets <see cref="AutomationName"/>, which the list reads as the row's name.</summary>
         public override string ToString() => AutomationName;

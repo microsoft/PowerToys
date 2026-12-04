@@ -184,7 +184,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         /// <summary>
         /// Inserts a variable at the caret, replacing any selection, but never inside another
-        /// variable. Selects a question's label or a date's format so it can be typed over, unless
+        /// variable. Selects a custom date's format so it can be typed over, unless
         /// <paramref name="selectEditablePart"/> is false, as for a ready-made date format.
         /// </summary>
         public void InsertVariable(string variable, bool selectEditablePart = true)
@@ -662,7 +662,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 return;
             }
 
-            if (TextExpanderClipboardText.TryFindAtSelection(_text, start, end, out int clipboardStart, out int clipboardEnd, out _))
+            if (TextExpanderClipboardText.TryFindAtSelection(_text, start, end, out int clipboardStart, out int clipboardEnd))
             {
                 _variableSelectedByClick = null;
                 Select(clipboardStart, clipboardEnd);
@@ -693,7 +693,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         {
             OnContentChanged();
             (int start, int end) = GetSelection();
-            if (TextExpanderClipboardText.TryFindAtSelection(_text, start, end, out int clipboardStart, out int clipboardEnd, out _))
+            if (TextExpanderClipboardText.TryFindAtSelection(_text, start, end, out int clipboardStart, out int clipboardEnd))
             {
                 _variableSelectedByClick = null;
                 Select(clipboardStart, clipboardEnd);

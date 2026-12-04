@@ -20,9 +20,6 @@ internal sealed class HostLink : IDisposable
     /// <summary>Overrides <see cref="DefaultExitEventName"/>, for testing or a renamed module.</summary>
     public const string ExitEventSwitch = "--exit-event:";
 
-    /// <summary>Explicit form of the host process id; PowerToys passes a bare pid, which is also accepted.</summary>
-    public const string HostPidSwitch = "--host-pid:";
-
     /// <summary>
     /// Default name of the shutdown event; must match <c>TEXT_EXPANDER_EXIT_EVENT</c> in
     /// <c>src/common/interop/shared_constants.h</c>. The GUID suffix makes the name hard to guess, so another
@@ -71,11 +68,6 @@ internal sealed class HostLink : IDisposable
     private Thread? _watcher;
     private int _requested;
 
-    public string ExitEventName { get; }
-
-    /// <summary>Gets the host process being watched, or null when running unhosted.</summary>
-    public int? HostProcessId { get; }
-
     /// <summary>
     /// Gets a value indicating whether the host process named on the command line had already exited when the link was
     /// made: no process has its id, or the one that has it started after this one and so can't be the host.
@@ -85,11 +77,9 @@ internal sealed class HostLink : IDisposable
     /// <summary>Gets a value indicating whether the link has asked this process to stop.</summary>
     public bool StopRequested => Volatile.Read(ref _requested) != 0;
 
-    private HostLink(string exitEventName, EventWaitHandle? exitEvent, int? hostProcessId, ManualResetEvent? hostExited, bool hostAlreadyExited)
+    private HostLink(EventWaitHandle? exitEvent, ManualResetEvent? hostExited, bool hostAlreadyExited)
     {
-        ExitEventName = exitEventName;
         _exitEvent = exitEvent;
-        HostProcessId = hostProcessId;
         _hostExited = hostExited;
         HostExited = hostAlreadyExited;
     }
@@ -127,17 +117,12 @@ internal sealed class HostLink : IDisposable
             return null;
         }
 
-        return new HostLink(name, exitEvent, hostPid, hostExited, hostAlreadyExited);
+        return new HostLink(exitEvent, hostExited, hostAlreadyExited);
     }
 
     /// <summary>
     /// Starts watching. <paramref name="requestShutdown"/> is invoked at most once, on a background thread, and must not
-    /// block. A host that had already exited asks at once.
-    /// </summary>
-    public void Start(Action requestShutdown) => Start(requestShutdown, Timeout.Infinite, static () => { });
-
-    /// <summary>
-    /// Starts watching, as <see cref="Start(Action)"/> does. If the process is still running
+    /// block. A host that had already exited asks at once. If the process is still running
     /// <paramref name="exitTimeoutMs"/> after it was asked to stop, <paramref name="forceExit"/> ends it, so nothing the
     /// engine waits on, such as a library on a drive that doesn't answer, keeps it running without its host.
     /// </summary>
@@ -227,20 +212,11 @@ internal sealed class HostLink : IDisposable
     }
 
     /// <summary>
-    /// Reads the host process id from <c>--host-pid:&lt;n&gt;</c> or the bare integer PowerToys passes;
-    /// null when there is none.
+    /// Reads the host process id from the bare integer PowerToys passes; null when there is none.
     /// </summary>
     internal static int? ParseHostProcessId(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
-
-        foreach (string arg in args)
-        {
-            if (arg.StartsWith(HostPidSwitch, StringComparison.OrdinalIgnoreCase) && TryParsePid(arg[HostPidSwitch.Length..], out int explicitPid))
-            {
-                return explicitPid;
-            }
-        }
 
         foreach (string arg in args)
         {

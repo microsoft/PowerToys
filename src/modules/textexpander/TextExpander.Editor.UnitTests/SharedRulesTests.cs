@@ -26,7 +26,8 @@ public sealed class SharedRulesTests
         int checkedCount = 0;
         foreach (string snippet in Combinations(pieces, 4))
         {
-            string expected = Variables.Expand(snippet, _ => answer, () => clipboard);
+            ExpandedSnippet result = Variables.ExpandWithPromptRequests(snippet, _ => answer, () => clipboard);
+            string expected = result.Cursor < 0 ? result.Text : result.Text.Insert(result.Cursor, Variables.CursorMarker);
             string preview = string.Concat(TextExpanderSnippetPreview.Build(snippet, new DateTime(2026, 10, 27))
                 .Select(segment => segment.Kind switch
                 {

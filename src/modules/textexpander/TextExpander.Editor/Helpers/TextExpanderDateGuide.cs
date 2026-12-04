@@ -86,12 +86,11 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         }
 
         /// <summary>
-        /// Gets the {{date:…}} variable that the caret, or the whole selection, is in: where it
-        /// starts and ends, where its format starts, and the format. Null anywhere else. A caret
-        /// just outside its braces isn't in it, but the whole variable selected is, as a click on
-        /// one selects it.
+        /// Gets the {{date:…}} variable that the caret, or the whole selection, is in: where its
+        /// format starts and ends, and the format. Null anywhere else. A caret just outside its
+        /// braces isn't in it, but the whole variable selected is, as a click on one selects it.
         /// </summary>
-        public static (int Start, int End, int FormatStart, string Format)? TokenAround(string text, int selectionStart, int selectionEnd)
+        public static (int FormatStart, int FormatEnd, string Format)? TokenAround(string text, int selectionStart, int selectionEnd)
         {
             text ??= string.Empty;
             foreach ((int start, int end) in TextExpanderTokenText.FindVariables(text))
@@ -107,7 +106,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 if (inside)
                 {
                     int formatStart = start + Prefix.Length;
-                    return (start, end, formatStart, text[formatStart..(end - Closing.Length)]);
+                    int formatEnd = end - Closing.Length;
+                    return (formatStart, formatEnd, text[formatStart..formatEnd]);
                 }
             }
 
@@ -126,10 +126,9 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 return null;
             }
 
-            int formatEnd = token.End - Closing.Length;
-            (int start, int end) = selectionStart >= token.FormatStart && selectionEnd <= formatEnd
+            (int start, int end) = selectionStart >= token.FormatStart && selectionEnd <= token.FormatEnd
                 ? (selectionStart, selectionEnd)
-                : (formatEnd, formatEnd);
+                : (token.FormatEnd, token.FormatEnd);
             return (start, end, start + code.Length);
         }
     }

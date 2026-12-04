@@ -21,7 +21,6 @@ public sealed class MatchingAndBoundaryTests
         Assert.AreEqual(":ab", index.MatchLongestSuffix("hello y:ab"));
         Assert.IsNull(index.MatchLongestSuffix(":ab then more"));
         Assert.AreEqual(4, index.MaxTriggerLength);
-        Assert.AreEqual(4, index.Count);
     }
 
     [TestMethod]
@@ -65,9 +64,9 @@ public sealed class MatchingAndBoundaryTests
         Assert.IsTrue(WordBoundary.IsTerminator('.'));
         Assert.IsFalse(WordBoundary.IsTerminator('a'));
         Assert.IsFalse(WordBoundary.IsTerminator('\0'));
-        Assert.IsTrue(WordBoundary.StartsAtWordBoundary("hello ".AsSpan(), "btw"));
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary("hello".AsSpan(), "btw"));
-        Assert.IsTrue(WordBoundary.StartsAtWordBoundary("hello".AsSpan(), "#sig"));
+        Assert.IsTrue(WordBoundaryRules.StartsAtWordBoundary("hello ".AsSpan(), "btw"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary("hello".AsSpan(), "btw"));
+        Assert.IsTrue(WordBoundaryRules.StartsAtWordBoundary("hello".AsSpan(), "#sig"));
     }
 
     [TestMethod]
@@ -168,20 +167,20 @@ public sealed class MatchingAndBoundaryTests
             }
         }
 
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary("e\u0301", "btw"));
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary(Adlam, "btw"));
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary("\u00E9", "btw"));
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary("a", Adlam + "x"));
-        Assert.IsTrue(WordBoundary.StartsAtWordBoundary("(", "btw"));
-        Assert.IsTrue(WordBoundary.StartsAtWordBoundary("\U0001F600", "btw"));
-        Assert.IsTrue(WordBoundary.StartsAtWordBoundary("\u2764\uFE0F", "btw"), "A variation selector goes with its emoji.");
-        Assert.IsTrue(WordBoundary.StartsAtWordBoundary(" ", Adlam + "x"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary("e\u0301", "btw"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary(Adlam, "btw"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary("\u00E9", "btw"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary("a", Adlam + "x"));
+        Assert.IsTrue(WordBoundaryRules.StartsAtWordBoundary("(", "btw"));
+        Assert.IsTrue(WordBoundaryRules.StartsAtWordBoundary("\U0001F600", "btw"));
+        Assert.IsTrue(WordBoundaryRules.StartsAtWordBoundary("\u2764\uFE0F", "btw"), "A variation selector goes with its emoji.");
+        Assert.IsTrue(WordBoundaryRules.StartsAtWordBoundary(" ", Adlam + "x"));
 
         // Half a pair, or marks with nothing before them, are taken for a word, so nothing expands.
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary(Adlam.AsSpan(1), "btw"));
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary(Adlam.AsSpan(0, 1), "btw"));
-        Assert.IsFalse(WordBoundary.StartsAtWordBoundary("\u0301", "btw"));
-        Assert.IsTrue(WordBoundary.StartsAtWordBoundary(ReadOnlySpan<char>.Empty, "btw"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary(Adlam.AsSpan(1), "btw"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary(Adlam.AsSpan(0, 1), "btw"));
+        Assert.IsFalse(WordBoundaryRules.StartsAtWordBoundary("\u0301", "btw"));
+        Assert.IsTrue(WordBoundaryRules.StartsAtWordBoundary(ReadOnlySpan<char>.Empty, "btw"));
     }
 
     [TestMethod]
@@ -328,7 +327,6 @@ public sealed class MatchingAndBoundaryTests
         TriggerIndex index = TriggerIndex.Build(triggers);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        Assert.AreEqual(10_000, index.Count);
         Assert.AreEqual("!snip_04711", index.MatchLongestSuffix("typed !snip_04711"));
         Assert.IsNull(index.MatchLongestSuffix("snip_04711"));
         Assert.IsTrue(allocated < 8_000_000, $"{allocated} bytes");

@@ -89,7 +89,7 @@ public sealed class TextExpanderSettingsTests
     [TestMethod]
     public void FailedOptionsSaveIsVisibleAndCanBeRetried()
     {
-        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem(), null);
+        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
         store.SetupSequence(instance => instance.UpdateOptions(It.IsAny<Action<TextExpanderProperties>>()))
             .Throws(new IOException("Test save failure."))
             .Returns(new TextExpanderSettings());
@@ -103,7 +103,7 @@ public sealed class TextExpanderSettingsTests
     [TestMethod]
     public void UnreadableLatestOptionsAreReportedInsteadOfOverwritten()
     {
-        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem(), null);
+        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
         store.Setup(instance => instance.UpdateOptions(It.IsAny<Action<TextExpanderProperties>>()))
             .Throws(new InvalidOperationException("The settings file could not be read consistently."));
         TextExpanderViewModel model = Create(() => { }, settingsStore: store);
@@ -165,7 +165,7 @@ public sealed class TextExpanderSettingsTests
     [TestMethod]
     public void RefreshEnabledStateCatchesDirectJsonException()
     {
-        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem(), null);
+        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
         store.Setup(instance => instance.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(
             TextExpanderSettings.ModuleName,
             SettingsUtils.DefaultFileName)).Throws(new JsonException("Corrupt JSON."));
@@ -195,7 +195,7 @@ public sealed class TextExpanderSettingsTests
     public void MinimumLengthToPasteAppliesOnlyToAutomatic()
     {
         var settings = new TextExpanderSettings();
-        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem(), null);
+        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
         store.Setup(instance => instance.UpdateOptions(It.IsAny<Action<TextExpanderProperties>>()))
             .Returns((Action<TextExpanderProperties> update) =>
             {
@@ -236,7 +236,7 @@ public sealed class TextExpanderSettingsTests
     {
         var settings = new TextExpanderSettings();
         settings.Properties.InjectionBackend = backend;
-        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem(), null);
+        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
         store.Setup(instance => instance.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(
             TextExpanderSettings.ModuleName,
             SettingsUtils.DefaultFileName)).Returns(settings);
@@ -258,7 +258,7 @@ public sealed class TextExpanderSettingsTests
     {
         var settings = new TextExpanderSettings();
         settings.Properties.InjectionBackend = backend;
-        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem(), null);
+        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
         store.Setup(instance => instance.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(
             TextExpanderSettings.ModuleName,
             SettingsUtils.DefaultFileName)).Returns(settings);
@@ -283,7 +283,7 @@ public sealed class TextExpanderSettingsTests
         GpoRuleConfigured policy = GpoRuleConfigured.NotConfigured;
         var general = new GeneralSettings();
         general.Enabled.TextExpander = false;
-        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem(), null);
+        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
         store.Setup(instance => instance.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(
             TextExpanderSettings.ModuleName,
             SettingsUtils.DefaultFileName)).Returns(new TextExpanderSettings());
@@ -314,7 +314,7 @@ public sealed class TextExpanderSettingsTests
     [DataRow(double.NegativeInfinity)]
     public void ClipboardThresholdCharsIgnoresNonFiniteNumberBoxValues(double nonFiniteValue)
     {
-        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem(), null);
+        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
         TextExpanderViewModel model = Create(() => { }, settingsStore: store);
         var changed = new List<string>();
         model.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
@@ -394,7 +394,7 @@ public sealed class TextExpanderSettingsTests
     [TestMethod]
     public void UnchangedOptionSettersDoNotTriggerRedundantSave()
     {
-        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem(), null);
+        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
         TextExpanderViewModel model = Create(() => { }, settingsStore: store);
 
         model.InjectionBackendIndex = model.InjectionBackendIndex;
@@ -439,7 +439,7 @@ public sealed class TextExpanderSettingsTests
         GeneralSettings general = null,
         IFileSystem fileSystem = null)
     {
-        var utils = settingsStore ?? new Mock<TextExpanderSettingsUtils>(new FileSystem(), null);
+        var utils = settingsStore ?? new Mock<TextExpanderSettingsUtils>(new FileSystem());
         utils.Setup(instance => instance.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(
             TextExpanderSettings.ModuleName,
             SettingsUtils.DefaultFileName)).Returns(new TextExpanderSettings());

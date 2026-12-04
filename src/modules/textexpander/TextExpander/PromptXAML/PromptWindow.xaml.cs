@@ -30,7 +30,6 @@ public sealed partial class PromptWindow : Window
     private bool _finishing;
     private bool _closing;
     private bool _completed;
-    private string? _pendingResult;
 
     /// <param name="request">The snippet's question.</param>
     /// <param name="target">The window being typed into. The prompt opens on the screen with its caret.</param>
@@ -126,7 +125,6 @@ public sealed partial class PromptWindow : Window
 
         string typed = PromptText.Take(() => Answer.Text, () => Answer.Text = string.Empty);
         string? result = PromptText.Result(accepted, typed);
-        _pendingResult = result;
         if (!close)
         {
             return;
@@ -160,7 +158,7 @@ public sealed partial class PromptWindow : Window
 
         if (!_closing)
         {
-            Complete(_pendingResult);
+            Complete(null);
         }
     }
 
@@ -172,7 +170,6 @@ public sealed partial class PromptWindow : Window
         }
 
         _completed = true;
-        _pendingResult = null;
         _done(answer);
     }
 }

@@ -43,16 +43,13 @@ internal sealed class FakeTextBox : IDisposable
         Hook.Guard.TargetInFront = _ =>
         {
             AssertOutsideTheHook();
-            return InFront;
+            return true;
         };
     }
 
     public KeyboardHook Hook { get; }
 
     public InsertionGuard Guard => Hook.Guard;
-
-    /// <summary>Gets or sets a value indicating whether the box is the window in front, for the guard.</summary>
-    public bool InFront { get; set; } = true;
 
     /// <summary>
     /// Gets or sets a key Keyboard Manager remaps, and what to, after our hook, which usually runs first: it swallows the
@@ -129,7 +126,6 @@ internal sealed class FakeTextBox : IDisposable
                 Native.VK_LSHIFT => "LShift",
                 Native.VK_RETURN => "Enter",
                 Native.VK_LEFT => "Left",
-                Native.VK_RIGHT => "Right",
                 _ => ((char)key.WVk).ToString(),
             };
 
@@ -299,9 +295,6 @@ internal sealed class FakeTextBox : IDisposable
                     break;
                 case Native.VK_LEFT:
                     Caret--;
-                    break;
-                case Native.VK_RIGHT:
-                    Caret++;
                     break;
                 case Native.VK_RETURN:
                     Insert("\n");

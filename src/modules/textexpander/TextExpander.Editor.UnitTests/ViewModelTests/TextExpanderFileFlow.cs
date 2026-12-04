@@ -74,7 +74,6 @@ namespace ViewModelTests
             TextExpanderViewModel model = CreateViewModel(file);
 
             Assert.AreEqual("Saved in OneDrive", model.SnippetFolderLabel);
-            Assert.AreEqual("Saved in OneDrive · 2 snippets", model.SnippetFileSummary);
             Assert.IsTrue(model.IsSnippetsFileInOneDrive);
             Assert.AreEqual(file, model.SnippetsFilePath, "The tooltip and copying get the full path.");
             Assert.IsTrue(model.SnippetsFileDisplayPath.Length <= 69, model.SnippetsFileDisplayPath);
@@ -91,13 +90,11 @@ namespace ViewModelTests
 
             TextExpanderViewModel model = CreateViewModel(work);
             Assert.AreEqual("Saved in Snippets", model.SnippetFolderLabel);
-            Assert.AreEqual("Saved in Snippets · 1 snippet", model.SnippetFileSummary);
             Assert.IsFalse(model.IsSnippetsFileInOneDrive);
             Assert.AreEqual("Saved in OneDrive - Contoso (old)", CreateViewModel(beside).SnippetFolderLabel, "A folder whose name only starts like OneDrive's isn't in it.");
 
             TextExpanderViewModel local = CreateViewModel(null);
             Assert.AreEqual("Saved on this PC", local.SnippetFolderLabel);
-            Assert.AreEqual("Saved on this PC · 6 snippets", local.SnippetFileSummary);
             Assert.IsNull(local.SnippetsPickerFolder, "The pickers open in Documents rather than this PC's hidden folder.");
         }
 
@@ -306,7 +303,7 @@ namespace ViewModelTests
             CollectionAssert.AreEqual(new[] { target }, Directory.GetFiles(folder), "No temporary file is left.");
             Assert.AreEqual(target, model.SnippetsPath, "The setting names the file.");
             Assert.AreEqual(target, model.SnippetsFilePath);
-            Assert.AreEqual("Saved in OneDrive · 2 snippets", model.SnippetFileSummary);
+            Assert.AreEqual("Saved in OneDrive", model.SnippetFolderLabel);
         }
 
         [TestMethod]
@@ -536,7 +533,7 @@ namespace ViewModelTests
         {
             foreach (string place in new[] { "Default", "OneDrive", "Custom" })
             {
-                foreach (string prefix in new[] { "TextExpander_SnippetFile_Summary", "TextExpander_SnippetFile_Saved", "TextExpander_SnippetFile_Using" })
+                foreach (string prefix in new[] { "TextExpander_SnippetFile_Saved", "TextExpander_SnippetFile_Using" })
                 {
                     Assert.IsTrue(English.Value.ContainsKey(prefix + place), prefix + place);
                     Assert.IsTrue(English.Value.ContainsKey(prefix + place + "_One"), prefix + place + "_One");

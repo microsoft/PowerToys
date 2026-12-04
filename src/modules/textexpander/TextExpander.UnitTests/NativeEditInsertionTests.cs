@@ -181,11 +181,12 @@ public sealed class NativeEditInsertionTests
         {
             const int wsPopup = unchecked((int)0x80000000);
             const int wsExRtlReading = 0x00002000;
+            const int esAutoHScroll = 0x0080;
             _window = Native.CreateWindowExW(
                 rightToLeft ? wsExRtlReading : 0,
                 "Edit",
                 text,
-                wsPopup | Native.ES_AUTOHSCROLL | extraStyle,
+                wsPopup | esAutoHScroll | extraStyle,
                 0,
                 0,
                 200,

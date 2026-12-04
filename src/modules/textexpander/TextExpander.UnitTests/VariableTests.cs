@@ -50,7 +50,7 @@ public sealed class VariableTests
     {
         // F020: {{date}}, {{time}} and {{datetime}} use the region's short formats; {{isodate}} never changes.
         CultureInfo culture = CultureInfo.GetCultureInfo(name);
-        (string text, _) = Variables.ExpandWithPromptRequests("{{date}}|{{time}}|{{datetime}}|{{isodate}}", _ => null, null, SettingsSampleMoment, culture);
+        string text = Variables.ExpandWithPromptRequests("{{date}}|{{time}}|{{datetime}}|{{isodate}}", _ => null, null, SettingsSampleMoment, culture).Text;
         Assert.AreEqual($"{date}|{time}|{date} {time}|2026-10-18", text);
     }
 
@@ -94,9 +94,9 @@ public sealed class VariableTests
     [TestMethod]
     public void ClipboardVariableIsInsertedVerbatimAndOnlyWhenRequested()
     {
-        Assert.AreEqual("[pasted]", Variables.Expand("[{{clipboard}}]", _ => null, () => "pasted"));
-        Assert.AreEqual("[]", Variables.Expand("[{{clipboard}}]", _ => null));
-        Assert.AreEqual("{{date}} and \\n literal", Variables.Expand("{{clipboard}}", _ => null, () => "{{date}} and \\n literal"));
+        Assert.AreEqual("[pasted]", Variables.ExpandWithPromptRequests("[{{clipboard}}]", _ => null, () => "pasted").Text);
+        Assert.AreEqual("[]", Variables.ExpandWithPromptRequests("[{{clipboard}}]", _ => null).Text);
+        Assert.AreEqual("{{date}} and \\n literal", Variables.ExpandWithPromptRequests("{{clipboard}}", _ => null, () => "{{date}} and \\n literal").Text);
 
         int reads = 0;
         string? ReadClipboard()
@@ -105,7 +105,7 @@ public sealed class VariableTests
             return "x";
         }
 
-        _ = Variables.Expand("{{date}} only", _ => null, ReadClipboard);
+        _ = Variables.ExpandWithPromptRequests("{{date}} only", _ => null, ReadClipboard);
         Assert.AreEqual(0, reads);
     }
 
@@ -113,7 +113,7 @@ public sealed class VariableTests
     public void PromptVariablesAreDetectedAndExpandedPerOccurrence()
     {
         int count = 0;
-        string expanded = Variables.Expand("{{prompt:Name}} {{prompt:Name}}", label => label + ++count);
+        string expanded = Variables.ExpandWithPromptRequests("{{prompt:Name}} {{prompt:Name}}", request => request.Label + ++count).Text;
         Assert.AreEqual("Name1 Name2", expanded);
         Assert.IsTrue(Variables.NeedsPrompt("before {{prompt:Name}} after"));
         Assert.IsFalse(Variables.NeedsPrompt("Syntax: {{prompt}}"));
@@ -166,13 +166,13 @@ public sealed class VariableTests
     public void PromptVariablesPreserveWhetherAnAnswerIsRequired()
     {
         var requests = new List<PromptRequest>();
-        (string text, _) = Variables.ExpandWithPromptRequests(
+        string text = Variables.ExpandWithPromptRequests(
             "{{prompt:Name}}/{{prompt?:Note}}",
             request =>
             {
                 requests.Add(request);
                 return request.Label;
-            });
+            }).Text;
 
         Assert.AreEqual("Name/Note", text);
         Assert.AreEqual(new PromptRequest("Name", Required: true), requests[0]);
@@ -185,10 +185,10 @@ public sealed class VariableTests
     {
         // Answers are not read for values: no paste from a typed {{clipboard}}, and a typed placeholder is not taken
         // for the snippet's next question.
-        string expanded = Variables.Expand(
+        string expanded = Variables.ExpandWithPromptRequests(
             "Path: {{prompt:Folder}}\n{{prompt:Note}} [{{clipboard}}]",
-            label => label == "Folder" ? @"C:\temp\new" : "{{clipboard}} {{date}} \\t {{prompt:Folder}}",
-            () => "copied");
+            request => request.Label == "Folder" ? @"C:\temp\new" : "{{clipboard}} {{date}} \\t {{prompt:Folder}}",
+            () => "copied").Text;
 
         Assert.AreEqual("Path: C:\\temp\\new\n{{clipboard}} {{date}} \\t {{prompt:Folder}} [copied]", expanded);
     }
@@ -196,7 +196,7 @@ public sealed class VariableTests
     [TestMethod]
     public void CancellingAPromptLeavesItsSpotBlank()
     {
-        Assert.AreEqual("Hi , bye\tnow", Variables.Expand("Hi {{prompt:Name}}, bye\tnow", _ => null));
+        Assert.AreEqual("Hi , bye\tnow", Variables.ExpandWithPromptRequests("Hi {{prompt:Name}}, bye\tnow", _ => null).Text);
     }
 
     [TestMethod]
@@ -206,10 +206,10 @@ public sealed class VariableTests
         // and an n.
         foreach (string snippet in (ReadOnlySpan<string>)[@"C:\temp\new", @"\n and \t", @"\\server\share", "a\nb\tc", @"end\"])
         {
-            Assert.AreEqual(snippet, Variables.Expand(snippet, _ => null), snippet);
+            Assert.AreEqual(snippet, Variables.ExpandWithPromptRequests(snippet, _ => null).Text, snippet);
         }
 
-        Assert.AreEqual("Path: \\new\n", Variables.Expand("Path: \\new{{date:}}\n", _ => null), "Each piece of text between values is read the same way.");
+        Assert.AreEqual("Path: \\new\n", Variables.ExpandWithPromptRequests("Path: \\new{{date:}}\n", _ => null).Text, "Each piece of text between values is read the same way.");
     }
 
     [TestMethod]
@@ -222,7 +222,7 @@ public sealed class VariableTests
             return "x";
         }
 
-        Assert.AreEqual("x {{a}} x", Variables.Expand("{{clipboard}} {{prompt:A}} {{clipboard}}", _ => "{{a}}", Copied));
+        Assert.AreEqual("x {{a}} x", Variables.ExpandWithPromptRequests("{{clipboard}} {{prompt:A}} {{clipboard}}", _ => "{{a}}", Copied).Text);
         Assert.AreEqual(1, reads);
     }
 
@@ -231,14 +231,14 @@ public sealed class VariableTests
     {
         // FUZZ-2: a format that prints a backslash and "n" keeps them, in either syntax, beside the snippet's own
         // line break.
-        (string text, int cursor) = Variables.ExpandWithPromptRequests(@"[{{date:\\n}}]" + "\n" + @"[{{date:%Y\t}}]", _ => null, null, SettingsSampleMoment, EnglishUS);
+        (string text, int cursor, _) = Variables.ExpandWithPromptRequests(@"[{{date:\\n}}]" + "\n" + @"[{{date:%Y\t}}]", _ => null, null, SettingsSampleMoment, EnglishUS);
 
         Assert.AreEqual("[\\n]\n[2026\\t]", text);
         Assert.AreEqual(-1, cursor);
         Assert.AreEqual("\\n", Variables.FormatDate(new DateTime(2024, 2, 29), @"\\n", EnglishUS), "The formatter itself is unchanged.");
 
         // Nor can its output and the text after it make a placeholder.
-        Assert.AreEqual("{{clipboard}} x", Variables.Expand("{{date:'{{clipboard'}}}} x", _ => null, () => "pasted"));
+        Assert.AreEqual("{{clipboard}} x", Variables.ExpandWithPromptRequests("{{date:'{{clipboard'}}}} x", _ => null, () => "pasted").Text);
     }
 
     [TestMethod]
@@ -246,7 +246,7 @@ public sealed class VariableTests
     {
         // QA-10: a "$|$" typed into a prompt, copied, or printed by a date stays literal, and the
         // cursor goes where the snippet put its marker.
-        (string text, int cursor) = Variables.ExpandWithPromptRequests(
+        (string text, int cursor, _) = Variables.ExpandWithPromptRequests(
             "{{prompt:A}} {{clipboard}} {{date:'$|$'}} [$|$] $|$",
             _ => "a$|$",
             () => "c$|$");
@@ -258,9 +258,6 @@ public sealed class VariableTests
         Assert.AreEqual(("abc", -1), TextAndCursor(Variables.ExpandWithPromptRequests("abc", _ => null)));
         Assert.AreEqual(("x\ny", 1), TextAndCursor(Variables.ExpandWithPromptRequests("x$|$\ny", _ => null)), "Counted in the text as it's typed.");
 
-        // Expand keeps the marker where the snippet put it, as before.
-        Assert.AreEqual("a$|$ [$|$]", Variables.Expand("{{prompt:A}} [$|$]", _ => "a$|$"));
-
         static (string Text, int Cursor) TextAndCursor(ExpandedSnippet expanded) => (expanded.Text, expanded.Cursor);
     }
 
@@ -269,23 +266,24 @@ public sealed class VariableTests
     {
         // A placeholder inside a label is part of the label, as the Settings preview shows it.
         var labels = new List<string>();
-        Assert.AreEqual("[{{date]}} x", Variables.Expand("{{prompt:{{date}}}} x", label =>
+        string actual = Variables.ExpandWithPromptRequests("{{prompt:{{date}}}} x", request =>
         {
-            labels.Add(label);
-            return "[" + label + "]";
-        }));
+            labels.Add(request.Label);
+            return "[" + request.Label + "]";
+        }).Text;
+        Assert.AreEqual("[{{date]}} x", actual);
         Assert.AreEqual("{{date", labels.Single());
 
         // PERF-3: 100 KB with 6,000 values used to allocate about 84 MB.
         string text = string.Concat(Enumerable.Repeat("Dear {{prompt:Name}}, on {{date}} at {{time}}\n", 2000));
-        _ = Variables.Expand("warm {{date}} up", _ => null);
+        _ = Variables.ExpandWithPromptRequests("warm {{date}} up", _ => null);
         int asked = 0;
         long before = GC.GetAllocatedBytesForCurrentThread();
-        string expanded = Variables.Expand(text, _ =>
+        string expanded = Variables.ExpandWithPromptRequests(text, _ =>
         {
             asked++;
             return "Sam";
-        });
+        }).Text;
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.AreEqual(2000, asked);

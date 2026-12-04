@@ -31,7 +31,7 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
   compute RTL layout for `NoticeBubble`. Both the engine and the editor deploy and load
   `WinUI3Apps\PowerToys.TextExpander.ico`.
 - The module interface starts the engine, found relative to its own DLL, with
-  `<runner pid> --managed --instance:powertoys --settings:"<settings.json>"`, created
+  `<runner pid> --instance:powertoys --settings:"<settings.json>"`, created
   `CREATE_SUSPENDED`, attached to an anonymous Job Object
   (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK`) so runner crashes
   leave no orphan engine, and then resumed. An elevated runner makes the shell process the engine's
@@ -41,11 +41,13 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
 - On load, `enable()` and `disable()`, the module stops stray engines. It posts
   `PowerToys.TextExpander.RequestShutdown` to their `PowerToys.TextExpander.MessageWindow.powertoys`
   windows.
-- `disable()` then signals `TEXT_EXPANDER_EXIT_EVENT`, waits up to 10 s for graceful exit before
-  terminating, and closes the Job Object. `destroy()` cancels any pending shell retry immediately
-  without calling `disable()` or emitting `Trace::EnableTextExpander(false)`, waiting within a short
-  shutdown budget (1.5 s graceful plus 0.5 s terminate wait) before closing handles and the Job
-  Object. The event is auto-reset, so it wakes only one engine.
+- `disable()` then signals `TEXT_EXPANDER_EXIT_EVENT` (and posts `RequestShutdown` directly as a
+  non-blocking backup), waits up to 5 s when signaled (1.5 s if unsignaled) for graceful exit before
+  terminating (plus up to 0.5 s terminate wait), and closes handles and the Job Object. `destroy()`
+  cancels any pending shell retry immediately without calling `disable()` or emitting
+  `Trace::EnableTextExpander(false)`, waiting within a short shutdown budget (1.5 s graceful plus
+  0.5 s terminate wait) before closing handles and the Job Object. The event is auto-reset, so it
+  wakes only one engine.
 - The mutex `Local\PowerToys.TextExpander.SingleInstance` plus `.<instance>` allows one engine per
   session. The engine exits with the runner, on the exit event, or on `WM_ENDSESSION` (`wParam != 0`),
   with deterministic `try/finally` cleanup in `Program.Main`. Shutdown cancels unanswered prompts and
@@ -356,7 +358,7 @@ The file looks like `{"version": 1, "snippets": [{"trigger": "!mysig", "replacem
   and rename.
 - The engine's `SnippetStore` is a single-track desired-state reconciler with one lock-free
   `volatile Snapshot` for hook reads, one short lock never held across I/O, watcher changes, or
-  callbacks, watch-before-read handoff, a single-read startup path (`StartWatchingAndLoad`), a
+  callbacks, watch-before-read handoff, a single-read startup path (`StartWatching`), a
   SHA-256 unchanged fast path, and one timer that coalesces changes (250 ms), retries failed loads
   up to 4 times, degrades to 30 s recovery while not converged, and stops completely once loaded and
   watched.
@@ -477,7 +479,7 @@ Privacy:
 ## Debugging
 
 - Build `PowerToys.slnx`, start the runner and attach to `PowerToys.TextExpander.exe`.
-- A second engine runs with `--managed --settings:"<path>" --instance:<name>`, with its snippets beside
+- A second engine runs with `--settings:"<path>" --instance:<name>`, with its snippets beside
   that settings file. Both engines expand.
 - `--diagnostics` shows the engine's counters, and `--diagnostics-file` writes `diagnostics.txt`. The
   engine has no log file; its `Trace` output shows in DebugView. The editor logs to

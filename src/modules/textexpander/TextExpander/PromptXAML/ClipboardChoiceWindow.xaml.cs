@@ -12,7 +12,7 @@ using Windows.System;
 namespace Microsoft.PowerToys.TextExpander;
 
 /// <summary>
-/// The window a clipboard variable opens to pick one of several matches, as {{clipboard:link:pick}} does: the question
+/// The window a clipboard variable opens to pick one of several matches, as {{clipboard:pick:link}} does: the question
 /// over the list, then Insert and Cancel. A click, or Enter, on a match inserts it; Esc, Cancel or the close button
 /// cancels the whole snippet, as a question does. It follows Windows' theme, high contrast included. Shown by
 /// <see cref="PromptHost"/> on the prompt thread, never on the keyboard hook's.
@@ -30,7 +30,6 @@ public sealed partial class ClipboardChoiceWindow : Window
     private bool _finishing;
     private bool _closing;
     private bool _completed;
-    private string? _pendingResult;
 
     /// <param name="choice">What to pick from.</param>
     /// <param name="target">The window being typed into. The window opens on the screen with its caret.</param>
@@ -126,7 +125,6 @@ public sealed partial class ClipboardChoiceWindow : Window
         }
 
         Options.ItemsSource = null;
-        _pendingResult = chosen;
         if (!close)
         {
             return;
@@ -160,7 +158,7 @@ public sealed partial class ClipboardChoiceWindow : Window
 
         if (!_closing)
         {
-            Complete(_pendingResult);
+            Complete(null);
         }
     }
 
@@ -172,7 +170,6 @@ public sealed partial class ClipboardChoiceWindow : Window
         }
 
         _completed = true;
-        _pendingResult = null;
         _done(chosen);
     }
 }

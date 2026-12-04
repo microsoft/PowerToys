@@ -14,8 +14,13 @@ namespace Microsoft.PowerToys.TextExpander.Editor.UnitTests;
 /// </summary>
 internal sealed class MockSettingsStore : TextExpanderSettingsUtils
 {
-    public MockSettingsStore(MockFileSystem fileSystem = null)
-        : base(fileSystem ??= new MockFileSystem())
+    public MockSettingsStore()
+        : this(new MockFileSystem())
+    {
+    }
+
+    private MockSettingsStore(MockFileSystem fileSystem)
+        : base(fileSystem)
     {
         FileSystem = fileSystem;
     }
@@ -30,9 +35,9 @@ internal sealed class MockSettingsStore : TextExpanderSettingsUtils
     public string StagedContents { get; private set; }
 
     /// <summary>Writes the settings file as it was before the test, without the injected save faults.</summary>
-    public void WriteExistingSettings(string json, string powertoy = TextExpanderSettings.ModuleName)
+    public void WriteExistingSettings(string json)
     {
-        string path = GetSettingsFilePath(powertoy);
+        string path = GetSettingsFilePath(TextExpanderSettings.ModuleName);
         FileSystem.Directory.CreateDirectory(Path.GetDirectoryName(path));
         FileSystem.File.WriteAllText(path, json);
     }

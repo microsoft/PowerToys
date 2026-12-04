@@ -24,10 +24,6 @@ namespace Microsoft.PowerToys.TextExpander;
 /// The keyboard and mouse input generation when this was queued. A later key press or click can move the
 /// caret, so the worker erases, inserts and keeps undo only while it is still current.
 /// </param>
-/// <param name="CursorLeft">
-/// On an undo, how far before the end of the expansion its $|$ left the caret; the caret goes back to the end
-/// before the expansion is erased.
-/// </param>
 /// <param name="Terminator">
 /// In word mode, when it's kept, the space or punctuation that released the trigger: the worker adds it after the
 /// expansion, so the hook doesn't copy the replacement.
@@ -46,7 +42,6 @@ internal readonly record struct PendingExpansion(
     bool IsUndo = false,
     string? TypedText = null,
     long InputGeneration = 0,
-    int CursorLeft = 0,
     char? Terminator = null,
     string SwallowedText = "",
     IntPtr FocusedWindow = default,

@@ -73,37 +73,13 @@
     <value>On each PC, select {0} and pick this database.</value>
     <comment>Follows "Use these snippets on your other PCs". {0} is the name of the "Sync from another PC…" button, shown bold. "This database" is the snippets database in use, in OneDrive. "Snippets database" (or "database") means the user's JSON file of snippets.</comment>
   </data>
-  <data name="TextExpander_SnippetFile_SummaryDefault" xml:space="preserve">
-    <value>Saved on this PC · {0} snippets</value>
-    <comment>{0} is the number of snippets, two or more, or zero.</comment>
-  </data>
-  <data name="TextExpander_SnippetFile_SummaryDefault_One" xml:space="preserve">
-    <value>Saved on this PC · {0} snippet</value>
-    <comment>{0} is the number 1.</comment>
-  </data>
   <data name="TextExpander_SnippetFile_SummaryDefaultCountUnavailable" xml:space="preserve">
     <value>Saved on this PC</value>
     <comment>Shown when the snippets database can't be read, so there is no count. "Snippets database" means the user's JSON file of snippets.</comment>
   </data>
-  <data name="TextExpander_SnippetFile_SummaryCustom" xml:space="preserve">
-    <value>Saved in {1} · {0} snippets</value>
-    <comment>{0} is the number of snippets, two or more, or zero. {1} is the name of the folder the snippets database is in, such as Documents. "Snippets database" means the user's JSON file of snippets.</comment>
-  </data>
-  <data name="TextExpander_SnippetFile_SummaryCustom_One" xml:space="preserve">
-    <value>Saved in {1} · {0} snippet</value>
-    <comment>{0} is the number 1. {1} is the name of the folder the snippets database is in, such as Documents. "Snippets database" means the user's JSON file of snippets.</comment>
-  </data>
   <data name="TextExpander_SnippetFile_SummaryCustomCountUnavailable" xml:space="preserve">
     <value>Saved in {0}</value>
     <comment>{0} is the name of the folder the snippets database is in, such as Documents. On the button that opens the snippets database menu, and shown when the database can't be read, so there is no count. "Snippets database" (or "database") means the user's JSON file of snippets.</comment>
-  </data>
-  <data name="TextExpander_SnippetFile_SummaryOneDrive" xml:space="preserve">
-    <value>Saved in OneDrive · {0} snippets</value>
-    <comment>The snippets database is inside OneDrive. OneDrive is a product name. {0} is the number of snippets, two or more, or zero. "Snippets database" means the user's JSON file of snippets.</comment>
-  </data>
-  <data name="TextExpander_SnippetFile_SummaryOneDrive_One" xml:space="preserve">
-    <value>Saved in OneDrive · {0} snippet</value>
-    <comment>The snippets database is inside OneDrive. OneDrive is a product name. {0} is the number 1. "Snippets database" means the user's JSON file of snippets.</comment>
   </data>
   <data name="TextExpander_SnippetFile_SummaryOneDriveCountUnavailable" xml:space="preserve">
     <value>Saved in OneDrive</value>
@@ -813,22 +789,6 @@
   <data name="TextExpander_ClearSearch.Content" xml:space="preserve">
     <value>Clear search</value>
   </data>
-  <data name="TextExpander_SnippetCount" xml:space="preserve">
-    <value>Showing {0} of {1} snippets</value>
-    <comment>The count in the snippet list's heading during a search. {0} is the number of snippets the search shows; {1} is the total, two or more, or zero.</comment>
-  </data>
-  <data name="TextExpander_SnippetCount_One" xml:space="preserve">
-    <value>Showing {0} of {1} snippet</value>
-    <comment>The count in the snippet list's heading during a search. {0} is the number the search shows, 0 or 1; {1} is the total, 1.</comment>
-  </data>
-  <data name="TextExpander_SnippetTotal" xml:space="preserve">
-    <value>{0} snippets</value>
-    <comment>The count in the snippet list's heading when there is no search. {0} is the number of snippets, two or more, or zero.</comment>
-  </data>
-  <data name="TextExpander_SnippetTotal_One" xml:space="preserve">
-    <value>{0} snippet</value>
-    <comment>The count in the snippet list's heading when there is no search. {0} is the number 1.</comment>
-  </data>
   <data name="TextExpander_SnippetsHeading.Text" xml:space="preserve">
     <value>Snippets</value>
     <comment>Heading of the snippet list</comment>
@@ -1014,10 +974,6 @@ Your name</value>
   </data>
   <data name="TextExpander_SearchStillActive" xml:space="preserve">
     <value>Search is still active. Clear search to see all snippets.</value>
-  </data>
-  <data name="TextExpander_FileAppeared" xml:space="preserve">
-    <value>A snippets database was just created somewhere else, so the list was updated. Check for duplicate triggers, then save again.</value>
-    <comment>Shown instead of saving when a snippets database appeared where Text Expander was about to create one. "Snippets database" means the user's JSON file of snippets.</comment>
   </data>
   <data name="TextExpander_FileChangedBeforeSave" xml:space="preserve">
     <value>Your snippets database was changed somewhere else, so this change wasn't saved. The list has been updated. Try again.</value>

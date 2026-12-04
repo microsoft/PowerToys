@@ -352,7 +352,7 @@ public sealed class InputSourceRegressionTests
     private static bool Expand(KeyboardHook hook, FakeTextBox box, PendingExpansion pending, Func<PromptRequest, IntPtr, Action?, string?>? ask = null, Action<int>? sleep = null)
     {
         PendingExpansion work = pending with { TargetWindow = IntPtr.Zero };
-        Program.ReplaceText replace = (erase, text, target, left, right, guard, generation, inserted, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
+        Program.ReplaceText replace = (erase, text, target, left, guard, generation, inserted, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
             erase,
             text,
             target,
@@ -363,7 +363,6 @@ public sealed class InputSourceRegressionTests
             getForegroundWindow: () => new IntPtr(1),
             tryPaste: box.Paste,
             dispatch: box.Dispatch,
-            cursorRightUnits: right,
             getAsyncKeyState: _ => 0,
             sleep: sleep ?? (_ => { }),
             inserted: inserted,

@@ -141,10 +141,10 @@ public sealed class NoticeLayoutTests
     [TestMethod]
     public void ScalesWithTheMonitorsDpi()
     {
-        Assert.AreEqual(new NoticeLayout.Metrics(96, 210, 260, 1, 11, 9, 12, 14, 8, 8, 7, 7, 18, 2, 16, 8, 16, 24), At100);
+        Assert.AreEqual(new NoticeLayout.Metrics(210, 260, 1, 11, 9, 12, 14, 8, 8, 7, 7, 18, 2, 16, 8, 16, 24), At100);
 
         // 150%: half pixels round away from zero, so a 7-pixel arrow is 11 pixels, not 10.
-        Assert.AreEqual(new NoticeLayout.Metrics(144, 315, 390, 2, 17, 14, 18, 21, 12, 12, 11, 11, 27, 3, 24, 12, 24, 36), NoticeLayout.Metrics.For(144, highContrast: false));
+        Assert.AreEqual(new NoticeLayout.Metrics(315, 390, 2, 17, 14, 18, 21, 12, 12, 11, 11, 27, 3, 24, 12, 24, 36), NoticeLayout.Metrics.For(144, highContrast: false));
 
         // 200% is twice 100%.
         NoticeLayout.Metrics at200 = NoticeLayout.Metrics.For(192, highContrast: false);

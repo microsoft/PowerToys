@@ -59,8 +59,6 @@ namespace ViewModelTests
             "TextExpander_EditorTitle",
             "TextExpander_SnippetDialog_NewTitle",
             "TextExpander_SnippetDialog_EditTitle",
-            "TextExpander_SnippetTotal",
-            "TextExpander_SnippetTotal_One",
             "TextExpander_Row_Inserts",
             "TextExpander_Row_AsksThenInserts",
             "TextExpander_Row_NeverExpandsSpoken",

@@ -497,7 +497,7 @@ public static class ClipboardParts
     /// Finds phone numbers: 7 to 15 digits written in groups with spaces, dashes, dots, slashes or brackets between them,
     /// or all together after a +, such as +1 425 555 0123, +1(425)555-0123, (425) 555-0123, 555-0123, +44 (0)20 7946 0018
     /// or 01 23 45 67 89. Digits all together are a number, unless a + leads them. So are digits grouped as the region
-    /// groups thousands, such as 1 234 567 in France, and two groups with a dot or comma between, such as 3.14159265.
+    /// groups thousands, such as 1 234 567 in France, and two groups with a dot between, such as 3.14159265.
     /// </summary>
     private static List<(int Start, int End)> FindPhones(string text, CultureInfo culture, Mask mask)
     {
@@ -608,7 +608,7 @@ public static class ClipboardParts
                 && (plus || brackets || separators.Count > 0)
                 && CanEndPhoneBefore(text, end)
                 && (plus || brackets || (!IsDate(groups, separators) && !IsGroupedNumber(groups, separators, format)
-                    && !(groups.Count == 2 && separators[0] is '.' or ',')));
+                    && !(groups.Count == 2 && separators[0] == '.')));
             if (isPhone)
             {
                 spans.Add((index, end));
@@ -693,7 +693,7 @@ public static class ClipboardParts
     }
 
     /// <summary>
-    /// Gets a value indicating whether the groups are a number written in groups, such as 1,234,567, 1.234.567 or, where
+    /// Gets a value indicating whether the groups are a number written in groups, such as 1.234.567 or, where
     /// the region groups with spaces, 1 234 567: one separator throughout, and groups of the region's sizes or of three.
     /// </summary>
     private static bool IsGroupedNumber(List<(int Start, int End)> groups, List<char> separators, NumberFormat format)
@@ -705,7 +705,7 @@ public static class ClipboardParts
 
         char separator = separators[0];
         bool regionGroups = format.IsGroupSeparator(separator);
-        if (!regionGroups && separator is not ('.' or ',' or '\''))
+        if (!regionGroups && separator != '.')
         {
             return false;
         }

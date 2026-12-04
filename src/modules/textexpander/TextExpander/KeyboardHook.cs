@@ -70,14 +70,12 @@ internal sealed class KeyboardHook : IDisposable
     /// <summary>Gets triggers detected but not yet expanded. Drained by the expansion worker.</summary>
     public BlockingCollection<PendingExpansion> Pending { get; } = new();
 
-    private volatile bool _enabled = true;
     private volatile bool _suspended;
 
     // The window the expansion waiting on a prompt will type into, or zero when it isn't known.
     private volatile IntPtr _promptTarget;
 
-    // CursorLeft is how far before the end of Replacement the snippet's $|$ left the caret.
-    private sealed record UndoEntry(string Trigger, string Replacement, IntPtr TargetWindow, IntPtr FocusedWindow, int CursorLeft, NativeEdit.Undo? Verified);
+    private sealed record UndoEntry(string Trigger, string Replacement, IntPtr TargetWindow, IntPtr FocusedWindow, NativeEdit.Undo? Verified);
 
     internal sealed record TargetAuthorization(IntPtr Window, uint ProcessId, bool CanDrive);
 
@@ -159,28 +157,10 @@ internal sealed class KeyboardHook : IDisposable
     internal Native.HookProc NextHook { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether when false, keystrokes are still observed but never expanded. Turning this off is how a
-    /// user pauses the app, so it is also treated as a privacy boundary: whatever they had typed
-    /// up to that point is erased rather than left sitting in memory.
-    /// </summary>
-    public bool Enabled
-    {
-        get => _enabled;
-        set
-        {
-            _enabled = value;
-            if (!value)
-            {
-                ResetBuffer();
-            }
-        }
-    }
-
-    /// <summary>
     /// Gets or sets a value indicating whether set while our own UI has focus so we ignore the user typing into it.
     /// Keys and clicks reaching the window the expansion will type into (see <see cref="SuspendFor"/>) still move
-    /// <see cref="InputGeneration"/>. Also erases the buffer, for the same reason as <see cref="Enabled"/>: what
-    /// was typed before a prompt dialog opened is not needed after it.
+    /// <see cref="InputGeneration"/>. Also erases the buffer: what was typed before a prompt dialog opened is not needed
+    /// after it.
     /// </summary>
     public bool Suspended
     {
@@ -234,8 +214,6 @@ internal sealed class KeyboardHook : IDisposable
         RefreshTargetAuthorization(Native.GetForegroundWindow(), asynchronous: true);
         return _hookHandle != IntPtr.Zero;
     }
-
-    public void ClearBuffer() => ResetBuffer();
 
     /// <summary>Clears and overwrites the characters typed since the last reset.</summary>
     private void ResetBuffer()
@@ -612,7 +590,6 @@ internal sealed class KeyboardHook : IDisposable
                     undo.TargetWindow,
                     IsUndo: true,
                     InputGeneration: InputGeneration,
-                    CursorLeft: undo.CursorLeft,
                     FocusedWindow: undo.FocusedWindow,
                     VerifiedUndo: undo.Verified));
                 ResetBuffer();
@@ -631,7 +608,7 @@ internal sealed class KeyboardHook : IDisposable
 
         // With nothing to expand, nothing typed is kept.
         SnippetStore.Snapshot snapshot = _store.Current;
-        if (!Enabled || snapshot.MaxTriggerLength == 0)
+        if (snapshot.MaxTriggerLength == 0)
         {
             return false;
         }
@@ -750,10 +727,7 @@ internal sealed class KeyboardHook : IDisposable
         return true;
     }
 
-    public bool RecordExpansion(string trigger, string replacement, IntPtr targetWindow)
-        => RecordExpansion(trigger, replacement, targetWindow, InputGeneration);
-
-    internal bool RecordExpansion(string trigger, string replacement, IntPtr targetWindow, long inputGeneration, int cursorLeft = 0, IntPtr focusedWindow = default, NativeEdit.Undo? verified = null)
+    internal bool RecordExpansion(string trigger, string replacement, IntPtr targetWindow, long inputGeneration, IntPtr focusedWindow = default, NativeEdit.Undo? verified = null)
     {
         lock (_undoLock)
         {
@@ -762,7 +736,7 @@ internal sealed class KeyboardHook : IDisposable
                 return false;
             }
 
-            _undo = new UndoEntry(trigger, replacement, targetWindow, focusedWindow, cursorLeft, verified);
+            _undo = new UndoEntry(trigger, replacement, targetWindow, focusedWindow, verified);
             return true;
         }
     }
@@ -900,9 +874,6 @@ internal sealed class KeyboardHook : IDisposable
             // WinForms TextBox and MaskedTextBox: "WindowsForms10.EDIT.app.0.<hash>". The class
             // name and style are enough; the hook never sends messages to another process.
             || className.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase);
-
-    internal static bool IsPasswordEditControl(ReadOnlySpan<char> className, int style)
-        => (style & Native.ES_PASSWORD) != 0 && IsEditControlClass(className);
 
     /// <summary>Ctrl+Z on its own. Ctrl+Shift+Z is redo in many apps, and Ctrl+Alt is AltGr.</summary>
     internal static bool IsUndoChord(uint vk, bool ctrl, bool alt, bool shift, bool win)

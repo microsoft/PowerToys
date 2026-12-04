@@ -74,8 +74,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
 
         private readonly record struct PersistedFolderSetting(
             PersistedFolderSettingStatus Status,
-            string SnippetsPath,
-            Exception Error);
+            string SnippetsPath);
 
         public TextExpanderViewModel(TextExpanderSettingsUtils settingsUtils, bool isElevated, Func<string, string> getResourceString = null, ITextExpanderStorageEnvironment storageEnvironment = null, Action<string> openFile = null)
         {
@@ -86,30 +85,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             _openFile = openFile ?? OpenFileWithDefaultApplication;
 
             RefreshSettings();
-        }
-
-        /// <summary>
-        /// Gets the first line of the snippets file menu: where the file is kept and how many snippets it has.
-        /// </summary>
-        public string SnippetFileSummary
-        {
-            get
-            {
-                if (!CanEditSnippets)
-                {
-                    return _getResourceString("TextExpander_SnippetFile_SummaryElevated");
-                }
-
-                if (HasSnippetError)
-                {
-                    return SnippetFolderLabel;
-                }
-
-                string folder = SnippetsFolderPath;
-                string key = "TextExpander_SnippetFile_Summary" + PlaceKey(folder);
-                int count = Snippets.Count;
-                return string.Format(CultureInfo.CurrentCulture, _getResourceString(count == 1 ? key + "_One" : key), count, TextExpanderFolderText.FolderName(folder));
-            }
         }
 
         /// <summary>
@@ -152,31 +127,9 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         public bool RequireWordBoundary => _settings.Properties.RequireWordBoundary;
 
         /// <summary>
-        /// Gets or sets the snippets file the user chose. Empty uses the file in this PC's own folder, the default location.
+        /// Gets the snippets file the user chose. Empty uses the file in this PC's own folder, the default location.
         /// </summary>
-        public string SnippetsPath
-        {
-            get => _settings.Properties.SnippetsPath;
-            set
-            {
-                if (!CanEditSnippets || !_hasReadSettings)
-                {
-                    return;
-                }
-
-                string path = value ?? string.Empty;
-                if (_settings.Properties.SnippetsPath != path)
-                {
-                    _settings.Properties.SnippetsPath = path;
-                    OnPropertyChanged(nameof(SnippetsPath));
-                    OnPropertyChanged(nameof(SnippetsFolderPath));
-                    Save(properties => properties.SnippetsPath = path);
-
-                    // The file changed, so the list on screen is now showing the wrong one.
-                    LoadSnippets();
-                }
-            }
-        }
+        public string SnippetsPath => _settings.Properties.SnippetsPath;
 
         public string SnippetsFolderPath => CanEditSnippets ? Path.GetDirectoryName(SnippetsFilePath) ?? string.Empty : string.Empty;
 
@@ -398,17 +351,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
 
         public bool HasNoMatchingSnippets => CanEditSnippets && !HasSnippetError && Snippets.Count > 0 && FilteredSnippets.Count == 0;
 
-        /// <summary>
-        /// Gets the count in the list's heading: how many snippets there are, or how many of them the search shows.
-        /// </summary>
-        public string SnippetCountText => !CanEditSnippets || HasSnippetError
-            ? _getResourceString("TextExpander_SnippetCountUnavailable")
-            : string.Format(
-                CultureInfo.CurrentCulture,
-                _getResourceString((HasSearchText ? "TextExpander_SnippetCount" : "TextExpander_SnippetTotal") + (Snippets.Count == 1 ? "_One" : string.Empty)),
-                HasSearchText ? FilteredSnippets.Count : Snippets.Count,
-                Snippets.Count);
-
         /// <summary>Gets a value indicating whether the snippet file could not be read or written, or settings could not be read.</summary>
         public bool HasSnippetError => CanEditSnippets
             && (!string.IsNullOrEmpty(_snippetError) || !string.IsNullOrEmpty(_settingsReadError));
@@ -470,9 +412,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         /// <summary>Gets a value indicating whether there are no snippets to show.</summary>
         public bool HasNoSnippets => CanEditSnippets && Snippets.Count == 0 && !HasSnippetError;
 
-        /// <summary>Gets a value indicating whether the list shows its heading and count, which the empty state replaces.</summary>
-        public bool ShowsSnippetCount => !HasNoSnippets;
-
         /// <summary>Gets the resolved snippet file, shown so the user can find it outside the app.</summary>
         public string SnippetsFilePath => _hasReadSettings ? _loadedPath ?? ResolveSnippetsFile() : string.Empty;
 
@@ -511,7 +450,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
 
         /// <summary>
         /// Gets the variables the engine can expand, for the Insert variable menu: only those
-        /// <c>Variables.Expand</c> implements, each with a sample of what it gives now.
+        /// <c>Variables.ExpandWithPromptRequests</c> implements, each with a sample of what it gives now.
         /// </summary>
         public IReadOnlyList<TextExpanderVariable> Variables => _variables ??=
         [
@@ -800,9 +739,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             }
         }
 
-        internal void SnippetFilesMayHaveChanged()
-            => SnippetFilesMayHaveChanged(_snippetFileWatchGeneration);
-
         private void SnippetFilesMayHaveChanged(long generation)
         {
             if (_snippetFileWatch == null || generation != _snippetFileWatchGeneration)
@@ -962,7 +898,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
 
             OnPropertyChanged(nameof(HasSearchText));
             OnPropertyChanged(nameof(HasNoMatchingSnippets));
-            OnPropertyChanged(nameof(SnippetCountText));
         }
 
         /// <summary>
@@ -1163,17 +1098,9 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                     _storageEnvironment.CreateDirectory(Path.GetDirectoryName(path));
                 }
 
-                // Refuse to clobber a file we did not load as snippets. A configured path can aim
-                // the editor at an existing arbitrary file, so the next save must not overwrite it.
-                if (_loadedBytes == null && File.Exists(path) && new FileInfo(path).Length > 0)
-                {
-                    LoadSnippets();
-                    return _getResourceString("TextExpander_FileAppeared");
-                }
-
                 // Someone else changed the file since it was loaded. Rewriting our snapshot would
                 // silently throw their edit away, so stop and reload instead.
-                if (_loadedBytes != null && File.Exists(path))
+                if (File.Exists(path))
                 {
                     byte[] current = ReadAllBytesShared(path);
                     if (!current.AsSpan().SequenceEqual(_loadedBytes))
@@ -1331,14 +1258,14 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
 
         /// <summary>
         /// Gets a value indicating whether saving <paramref name="bytes"/> unchanged writes them back exactly, so they have no
-        /// comments or layout of their own for a save to lose. An empty file (null) has nothing to lose; one with text that
-        /// can't be written back, left in a snippet the save removes, has.
+        /// comments or layout of their own for a save to lose. A file with text that can't be written back, left in a snippet
+        /// the save removes, has.
         /// </summary>
         private static bool SavesAsIs(byte[] bytes)
         {
             try
             {
-                return bytes == null || SnippetFile.Read(bytes).ToBytes().AsSpan().SequenceEqual(bytes);
+                return SnippetFile.Read(bytes).ToBytes().AsSpan().SequenceEqual(bytes);
             }
             catch (Exception ex) when (ex is SnippetFileFormatException or SnippetFileWriteException)
             {
@@ -1374,30 +1301,26 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                 {
                     return new PersistedFolderSetting(
                         PersistedFolderSettingStatus.New,
-                        persistedPath,
-                        Error: null);
+                        persistedPath);
                 }
 
                 if (string.Equals(persistedPath, previousSnippetsPath, StringComparison.OrdinalIgnoreCase))
                 {
                     return new PersistedFolderSetting(
                         PersistedFolderSettingStatus.Previous,
-                        persistedPath,
-                        Error: null);
+                        persistedPath);
                 }
 
                 return new PersistedFolderSetting(
                     PersistedFolderSettingStatus.Other,
-                    persistedPath,
-                    Error: null);
+                    persistedPath);
             }
             catch (Exception ex) when (IsFileError(ex) || ex is InvalidOperationException or System.Text.Json.JsonException)
             {
                 Logger.LogWarning($"Could not verify the persisted Text Expander snippet folder after a settings save failure: {ex.Message}");
                 return new PersistedFolderSetting(
                     PersistedFolderSettingStatus.Unreadable,
-                    SnippetsPath: string.Empty,
-                    Error: ex);
+                    SnippetsPath: string.Empty);
             }
         }
 
@@ -1662,7 +1585,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             DescribeSnippets();
             RefreshSnippetFilter();
             OnPropertyChanged(nameof(HasNoSnippets));
-            OnPropertyChanged(nameof(ShowsSnippetCount));
             OnPropertyChanged(nameof(HasSnippetError));
             OnPropertyChanged(nameof(HasSnippetMessage));
             OnPropertyChanged(nameof(CanAddSnippets));
@@ -1677,8 +1599,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             OnPropertyChanged(nameof(IsSnippetsFileInOneDrive));
             OnPropertyChanged(nameof(SyncHeading));
             OnPropertyChanged(nameof(SyncSteps));
-
-            OnPropertyChanged(nameof(SnippetFileSummary));
             OnPropertyChanged(nameof(SnippetFolderLabel));
         }
 
@@ -1695,12 +1615,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             {
                 Logger.LogWarning($"{failurePrefix} '{path}': {ex.Message}");
             }
-        }
-
-        private void Save(Action<TextExpanderProperties> update)
-        {
-            // The engine watches this file, so a save is what applies the change -- no restart.
-            _settings = _settingsUtils.UpdateOptions(update);
         }
 
         public void WatchSettings()

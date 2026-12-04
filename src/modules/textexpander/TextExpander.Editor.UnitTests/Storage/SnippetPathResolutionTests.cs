@@ -172,7 +172,7 @@ public sealed class SnippetPathResolutionTests
     {
         var settings = new TextExpanderSettings();
         settings.Properties.SnippetsPath = snippetsPath;
-        var utils = new Mock<TextExpanderSettingsUtils>(new FileSystem(), null);
+        var utils = new Mock<TextExpanderSettingsUtils>(new FileSystem());
         utils.Setup(u => u.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName, SettingsUtils.DefaultFileName)).Returns(settings);
 
         var adapters = new TextExpanderStorageEnvironment();

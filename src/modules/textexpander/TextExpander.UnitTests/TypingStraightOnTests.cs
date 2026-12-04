@@ -211,7 +211,7 @@ public sealed class TypingStraightOnTests
     {
         Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
         work = work with { TargetWindow = IntPtr.Zero };
-        Program.ReplaceText insert = (backspaces, text, target, left, right, guard, generation, inserted, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
+        Program.ReplaceText insert = (backspaces, text, target, left, guard, generation, inserted, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
             backspaces,
             text,
             target,
@@ -222,7 +222,6 @@ public sealed class TypingStraightOnTests
             () => new IntPtr(1),
             box.Paste,
             dispatch ?? box.Dispatch,
-            cursorRightUnits: right,
             getAsyncKeyState: _ => 0,
             sleep: _ => { },
             inserted: inserted,

@@ -17,11 +17,4 @@ public readonly record struct ExpandedSnippet(string Text, int Cursor, IReadOnly
     /// Windows Terminal gets it as a paste it can filter (see <see cref="InjectionPolicy.ShouldUseClipboard"/>).
     /// </summary>
     public bool HasClipboardText { get; init; }
-
-    /// <summary>Gets the text and where the cursor marker was, for callers that don't tell the user about empty spots.</summary>
-    public void Deconstruct(out string text, out int cursor)
-    {
-        text = Text;
-        cursor = Cursor;
-    }
 }

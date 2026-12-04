@@ -45,7 +45,7 @@ internal sealed class SnippetStore : IDisposable
         Superseded,
     }
 
-    internal readonly record struct TransitionResult(TransitionStatus Status, int Count, string AttemptedPath, Exception? Error, bool HasCurrentState = true)
+    internal readonly record struct TransitionResult(TransitionStatus Status, int Count, string AttemptedPath, Exception? Error)
     {
         public bool Succeeded => Status is TransitionStatus.Succeeded or TransitionStatus.Unchanged;
     }
@@ -262,6 +262,7 @@ internal sealed class SnippetStore : IDisposable
         return TransitionTo(newPath, isDefault, caseSensitive: null, forceReload: false);
     }
 
+    /// <summary>Starts watching the snippets file and performs the initial load in a single pass.</summary>
     public TransitionResult StartWatching()
     {
         TargetState target;
@@ -275,7 +276,7 @@ internal sealed class SnippetStore : IDisposable
             _watching = true;
             if (IsConvergedLocked() && !_dirty)
             {
-                return new TransitionResult(TransitionStatus.Unchanged, _current.Map.Count, _published.FilePath, Error: null, _hasLoadedState);
+                return new TransitionResult(TransitionStatus.Unchanged, _current.Map.Count, _published.FilePath, Error: null);
             }
 
             _failureCount = 0;
@@ -285,9 +286,6 @@ internal sealed class SnippetStore : IDisposable
 
         return ReconcileSynchronous(target);
     }
-
-    /// <summary>Starts watching the snippets file and performs the initial load in a single pass.</summary>
-    public TransitionResult StartWatchingAndLoad() => StartWatching();
 
     internal void ScheduleReload()
     {
@@ -350,7 +348,7 @@ internal sealed class SnippetStore : IDisposable
                 && _desired.CaseSensitive == nextCase
                 && SamePath(_desired.FilePath, requestedPath))
             {
-                return new TransitionResult(TransitionStatus.Unchanged, _current.Map.Count, _published.FilePath, Error: null, _hasLoadedState);
+                return new TransitionResult(TransitionStatus.Unchanged, _current.Map.Count, _published.FilePath, Error: null);
             }
 
             target = new TargetState(++_nextGeneration, requestedPath, nextDefault, nextCase);
@@ -567,7 +565,7 @@ internal sealed class SnippetStore : IDisposable
                 }
 
                 EndReconcileLocked();
-                return new TransitionResult(TransitionStatus.Succeeded, snapshot.Map.Count, target.FilePath, Error: null, HasCurrentState: true);
+                return new TransitionResult(TransitionStatus.Succeeded, snapshot.Map.Count, target.FilePath, Error: null);
             }
         }
         catch (Exception ex) when (IsLoadError(ex) || ex is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -898,10 +896,10 @@ internal sealed class SnippetStore : IDisposable
     private bool NeedsReconcileLocked() => !_disposed && (_dirty || !IsConvergedLocked());
 
     private TransitionResult FailedLocked(string attemptedPath, Exception error)
-        => new(TransitionStatus.Failed, _current.Map.Count, attemptedPath, error, _hasLoadedState);
+        => new(TransitionStatus.Failed, _current.Map.Count, attemptedPath, error);
 
     private TransitionResult SupersededLocked(TargetState target)
-        => new(TransitionStatus.Superseded, _current.Map.Count, target.FilePath, new OperationCanceledException($"Text Expander snippet transition {target.Generation} was superseded."), _hasLoadedState);
+        => new(TransitionStatus.Superseded, _current.Map.Count, target.FilePath, new OperationCanceledException($"Text Expander snippet transition {target.Generation} was superseded."));
 
     private string FormatFailureLog(string attemptedPath, int attempt, Exception error, TimeSpan? retryDelay)
     {

@@ -67,7 +67,6 @@ public sealed class SnippetStoreTests
         Assert.AreEqual(0, result.Count, "The previous empty count is data, not a success signal.");
         Assert.IsInstanceOfType<IOException>(result.Error);
         Assert.AreEqual(path, result.AttemptedPath);
-        Assert.IsFalse(result.HasCurrentState);
         Assert.IsFalse(store.HasLoadedState);
         Assert.AreEqual(0, store.Current.Map.Count);
         releaseRetry.Set();
@@ -759,7 +758,7 @@ public sealed class SnippetStoreTests
 
         Assert.AreEqual(SnippetStore.TransitionStatus.Failed, result.Status);
         Assert.IsInstanceOfType<IOException>(result.Error);
-        Assert.IsTrue(result.HasCurrentState);
+        Assert.IsTrue(store.HasLoadedState);
         Assert.AreEqual(first, store.FilePath);
         Assert.AreEqual(2, store.Current.Map.Count);
         Assert.IsFalse(store.Current.Map.TryGetValue("KEY", out _), "The old case-sensitive lookup must remain live.");
@@ -795,7 +794,7 @@ public sealed class SnippetStoreTests
         Assert.AreEqual(SnippetStore.TransitionStatus.Failed, result.Status);
         Assert.IsInstanceOfType<IOException>(result.Error);
         Assert.AreEqual("Injected watcher registration failure.", result.Error?.Message);
-        Assert.IsTrue(result.HasCurrentState);
+        Assert.IsTrue(store.HasLoadedState);
         Assert.IsFalse(store.IsWatching);
         Assert.AreEqual(path, store.FilePath);
         Assert.IsTrue(store.Current.Map.ContainsKey("!ready"));
@@ -1505,7 +1504,7 @@ public sealed class SnippetStoreTests
     }
 
     [TestMethod]
-    public void StartWatchingAndLoadReadsTheFileOnceAndWatchesChanges()
+    public void StartWatchingReadsTheFileOnceAndWatchesChanges()
     {
         using ScratchDirectory scratch = ScratchDirectory.Create();
         string path = Write(scratch, "snippets.json", "!Hi=hello");
@@ -1527,7 +1526,7 @@ public sealed class SnippetStoreTests
             maxReloadAttempts: 3);
         store.Reloaded += _ => reloaded.Set();
 
-        SnippetStore.TransitionResult result = store.StartWatchingAndLoad();
+        SnippetStore.TransitionResult result = store.StartWatching();
 
         Assert.IsTrue(result.Succeeded);
         Assert.IsTrue(store.IsWatching);

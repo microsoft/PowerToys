@@ -14,10 +14,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
     /// </summary>
     internal static class TextExpanderTokenText
     {
+        private const string DatePrefix = "{{date:";
         private const string Closing = "}}";
-
-        /// <summary>Variables whose middle part Insert variable selects, ready to type over.</summary>
-        private static readonly string[] EditablePrefixes = { "{{prompt:", "{{prompt?:", "{{date:" };
 
         /// <summary>Gets the variables in <paramref name="text"/>, in order, as start and end positions.</summary>
         public static IReadOnlyList<(int Start, int End)> FindVariables(string text)
@@ -77,18 +75,15 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         /// <summary>
         /// Gets the selection after <paramref name="variable"/> is inserted at <paramref name="insertedAt"/>:
-        /// a question's label or a date's format, ready to type over, or otherwise the caret just after it.
+        /// a custom date's format, ready to type over, or otherwise the caret just after it.
         /// </summary>
         public static (int Start, int Length) SelectionAfterInsert(string variable, int insertedAt)
         {
-            foreach (string prefix in EditablePrefixes)
+            if (variable.Length >= DatePrefix.Length + Closing.Length
+                && variable.StartsWith(DatePrefix, StringComparison.Ordinal)
+                && variable.EndsWith(Closing, StringComparison.Ordinal))
             {
-                if (variable.Length >= prefix.Length + Closing.Length
-                    && variable.StartsWith(prefix, StringComparison.Ordinal)
-                    && variable.EndsWith(Closing, StringComparison.Ordinal))
-                {
-                    return (insertedAt + prefix.Length, variable.Length - prefix.Length - Closing.Length);
-                }
+                return (insertedAt + DatePrefix.Length, variable.Length - DatePrefix.Length - Closing.Length);
             }
 
             return (insertedAt + variable.Length, 0);

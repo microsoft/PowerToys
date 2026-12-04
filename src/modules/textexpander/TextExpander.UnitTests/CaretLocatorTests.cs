@@ -232,7 +232,7 @@ public sealed class CaretLocatorTests
                 asked.Add("in front");
                 return inFront?.Invoke() ?? true;
             },
-            _ =>
+            () =>
             {
                 asked.Add("automation");
                 return automation;

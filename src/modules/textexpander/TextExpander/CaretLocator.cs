@@ -102,7 +102,7 @@ internal static class CaretLocator
 
         // UI Automation's focus is in whichever window is in front, so it's the target's only while the target is: before
         // the query and after it, since the query can take a moment.
-        if (sources.InFront(targetWindow) && sources.Automation(targetWindow) is { } focus && sources.InFront(targetWindow))
+        if (sources.InFront(targetWindow) && sources.Automation() is { } focus && sources.InFront(targetWindow))
         {
             if (focus.Caret is { } caret && IsCaret(caret) && Overlaps(caret, window))
             {
@@ -252,7 +252,7 @@ internal static class CaretLocator
     internal sealed record Sources(
         Func<IntPtr, Native.RECT?> SystemCaret,
         Func<IntPtr, bool> InFront,
-        Func<IntPtr, Focus?> Automation,
+        Func<Focus?> Automation,
         Func<IntPtr, Native.RECT?> Window,
         Func<Native.POINT?> Pointer,
         Func<Native.RECT> PrimaryWorkArea)
@@ -260,7 +260,7 @@ internal static class CaretLocator
         public static Sources System { get; } = new(
             CaretLocator.SystemCaret,
             IsInFront,
-            static _ => CaretAutomation.Find(),
+            CaretAutomation.Find,
             WindowFrame,
             PointerPosition,
             CaretLocator.PrimaryWorkArea);

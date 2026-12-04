@@ -88,7 +88,6 @@ internal static class Native
     public const int VK_TAB = 0x09;
     public const int VK_ESCAPE = 0x1B;
     public const int VK_LEFT = 0x25;
-    public const int VK_RIGHT = 0x27;
     public const int VK_PACKET = 0xE7;
     public const int VK_V = 0x56;
     public const int VK_Z = 0x5A;
@@ -221,7 +220,6 @@ internal static class Native
     public const int WS_OVERLAPPED = 0x00000000;
     public const int WS_EX_TOPMOST = 0x00000008;
     public const int WS_EX_TOOLWINDOW = 0x00000080;
-    public const int ES_AUTOHSCROLL = 0x0080;
 
     public const int SW_HIDE = 0;
     public const int SW_SHOW = 5;
@@ -699,7 +697,6 @@ internal static class Native
     public const uint DEFAULT_CHARSET = 1;
     public const int FW_NORMAL = 400;
     public const int FW_SEMIBOLD = 600;
-    public const int FW_BOLD = 700;
     public const uint DT_CENTER = 0x00000001;
     public const uint DT_RIGHT = 0x00000002;
     public const uint DT_WORDBREAK = 0x00000010;

@@ -100,7 +100,7 @@ public static class FuzzTests
 
             // Answer each prompt with its label, paste the snippet itself, keep it in clipboard history too, and pick the last
             // choice, so codes also arrive where they must stay literal.
-            _ = Variables.Expand(snippet, label => label, () => snippet, PickLast, () => new ClipboardHistory(ClipboardHistoryState.Read, [snippet]));
+            _ = Variables.ExpandWithPromptRequests(snippet, request => request.Label, () => snippet, PickLast, () => new ClipboardHistory(ClipboardHistoryState.Read, [snippet]));
         }
     }
 

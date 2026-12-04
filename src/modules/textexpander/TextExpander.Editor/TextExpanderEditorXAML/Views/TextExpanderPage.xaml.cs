@@ -57,7 +57,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         private XamlRoot _xamlRoot;
         private double _dialogRoom = double.NaN;
         private TextExpanderPromptEditSession _promptEditSession;
-        private PromptFlyoutCloseIntent _promptFlyoutCloseIntent;
         private (int Start, int End, string Token)? _clipboardEdit;
         private bool _showingClipboardChoices;
         private MenuFlyout _rowMenu;
@@ -69,20 +68,12 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         // Whether Windows clipboard history is on, read as the dialog or the Clipboard panel opens and when Windows says it changed.
         private (bool On, bool TurnedOffByPolicy) _clipboardHistory = (true, false);
 
-        private enum PromptFlyoutCloseIntent
-        {
-            None,
-            Commit,
-            Cancel,
-        }
-
         public TextExpanderPage()
         {
             var settingsUtils = new TextExpanderSettingsUtils();
             using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
             bool isElevated = new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
             ViewModel = new TextExpanderViewModel(settingsUtils, isElevated);
-            DataContext = ViewModel;
             this.InitializeComponent();
 
             // An InfoBar announces itself as it opens only if it already has an automation peer, which nothing
@@ -678,7 +669,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         private void BeginPromptEdit(TextExpanderPromptEditSession session)
         {
             _promptEditSession = session;
-            _promptFlyoutCloseIntent = PromptFlyoutCloseIntent.None;
             PromptQuestionBox.Text = session.Question;
             PromptRequired.IsOn = session.RequireAnswer;
             PromptAddButton.Content = ResourceLoaderInstance.ResourceLoader.GetString(session.IsNew ? "TextExpander_PromptFlyout_Add" : "TextExpander_PromptFlyout_Update");
@@ -764,22 +754,22 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             {
                 // A button gets its own Enter, so Enter on Cancel cancels, as its name says.
                 e.Handled = true;
-                TryCommitPromptEdit(TextExpanderPromptEditCloseReason.Enter, hideFlyout: true);
+                TryCommitPromptEdit(hideFlyout: true);
             }
         }
 
-        private void PromptAdd_Click(object sender, RoutedEventArgs e) => TryCommitPromptEdit(TextExpanderPromptEditCloseReason.Enter, hideFlyout: true);
+        private void PromptAdd_Click(object sender, RoutedEventArgs e) => TryCommitPromptEdit(hideFlyout: true);
 
         private void PromptCancel_Click(object sender, RoutedEventArgs e) => CancelPromptEdit();
 
         private void PromptFlyout_Closing(FlyoutBase sender, FlyoutBaseClosingEventArgs args)
         {
-            if (_promptFlyoutCloseIntent != PromptFlyoutCloseIntent.None || _promptEditSession == null)
+            if (_promptEditSession == null)
             {
                 return;
             }
 
-            if (!TryCommitPromptEdit(TextExpanderPromptEditCloseReason.LightDismiss, hideFlyout: false))
+            if (!TryCommitPromptEdit(hideFlyout: false))
             {
                 args.Cancel = true;
             }
@@ -792,11 +782,10 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 CancelPromptEdit(hideFlyout: false);
             }
 
-            _promptFlyoutCloseIntent = PromptFlyoutCloseIntent.None;
             FocusAfterLayout(ReplacementBox);
         }
 
-        private bool TryCommitPromptEdit(TextExpanderPromptEditCloseReason reason, bool hideFlyout)
+        private bool TryCommitPromptEdit(bool hideFlyout)
         {
             if (_promptEditSession == null)
             {
@@ -805,7 +794,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
             TextExpanderPromptEditSession session = _promptEditSession;
             TextExpanderPromptEditDecision decision = session.Resolve(
-                reason,
                 PromptQuestionBox.Text,
                 PromptRequired.IsOn);
             if (decision.Kind == TextExpanderPromptEditDecisionKind.KeepOpen)
@@ -824,7 +812,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             }
 
             _promptEditSession = null;
-            _promptFlyoutCloseIntent = PromptFlyoutCloseIntent.Commit;
             ClearPromptValidation();
             if (hideFlyout && PromptFlyout.IsOpen)
             {
@@ -842,15 +829,10 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             }
 
             _promptEditSession = null;
-            _promptFlyoutCloseIntent = PromptFlyoutCloseIntent.Cancel;
             ClearPromptValidation();
             if (hideFlyout && PromptFlyout.IsOpen)
             {
                 PromptFlyout.Hide();
-            }
-            else if (!PromptFlyout.IsOpen)
-            {
-                _promptFlyoutCloseIntent = PromptFlyoutCloseIntent.None;
             }
         }
 
@@ -1300,7 +1282,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
         private void SnippetDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
         {
-            if (!TryCommitPromptEdit(TextExpanderPromptEditCloseReason.Enter, hideFlyout: true))
+            if (!TryCommitPromptEdit(hideFlyout: true))
             {
                 args.Cancel = true;
                 return;
@@ -1915,10 +1897,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             }
         }
 
-        private Task ShowErrorAsync(
-            string message,
-            string titleResourceKey = "TextExpander_SaveSnippetsErrorDialog_Title")
-            => RunExclusiveDialogAsync(() => ShowErrorCoreAsync(message, titleResourceKey));
+        private Task ShowErrorAsync(string message)
+            => RunExclusiveDialogAsync(() => ShowErrorCoreAsync(message));
 
         private async Task ShowErrorCoreAsync(
             string message,

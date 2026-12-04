@@ -59,7 +59,6 @@ namespace ViewModelTests
             Assert.IsTrue(model.HasSnippetMessage);
             Assert.IsFalse(model.HasSnippetError, "Recovery advice must not make a readable database unavailable.");
             Assert.IsTrue(model.CanAddSnippets);
-            Assert.AreEqual(string.Format(CultureInfo.CurrentCulture, English.Value["TextExpander_SnippetTotal"], 2), model.SnippetCountText);
 
             int revision = model.SnippetRevision;
             queued.Single()();
@@ -125,12 +124,10 @@ namespace ViewModelTests
             if (invalidExternalFile)
             {
                 StringAssert.Contains(model.SnippetError, string.Format(CultureInfo.CurrentCulture, English.Value["TextExpander_SnippetError_NotJson"], 1));
-                Assert.AreEqual(English.Value["TextExpander_SnippetCountUnavailable"], model.SnippetCountText);
             }
             else
             {
                 Assert.AreEqual("!later", model.Snippets.Single().Trigger);
-                Assert.AreEqual(string.Format(CultureInfo.CurrentCulture, English.Value["TextExpander_SnippetTotal_One"], 1), model.SnippetCountText);
             }
 
             model.LoadSnippets();

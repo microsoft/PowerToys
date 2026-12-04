@@ -121,7 +121,6 @@ public sealed class EngineLifecycleTests
             string arguments = string.Join(
                 ' ',
                 runnerId.ToString(CultureInfo.InvariantCulture),
-                "--managed",
                 "--instance:" + instance,
                 HostLink.ExitEventSwitch + @"Local\PowerToys.TextExpander.UnitTests." + id,
                 $"--settings:\"{settings}\"");

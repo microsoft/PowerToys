@@ -319,7 +319,7 @@ public sealed class PromptTests
         Assert.ThrowsException<OperationCanceledException>(() => Program.TryExpand(
             hook,
             work,
-            (_, _, _, _, _, _, _, _, _, _, _) =>
+            (_, _, _, _, _, _, _, _, _, _) =>
             {
                 insertions++;
                 return true;
@@ -358,7 +358,7 @@ public sealed class PromptTests
         Assert.ThrowsException<OperationCanceledException>(() => Program.TryExpand(
             hook,
             work,
-            (_, _, _, _, _, _, _, _, _, _, _) =>
+            (_, _, _, _, _, _, _, _, _, _) =>
             {
                 insertions++;
                 return true;
@@ -445,13 +445,13 @@ public sealed class PromptTests
     public void PromptsAreAskedOneAtATimeInOrder()
     {
         var asked = new List<string>();
-        string text = Variables.Expand(
+        string text = Variables.ExpandWithPromptRequests(
             "To {{prompt:Name}} from {{prompt:Team}}, re {{prompt:Name}}",
-            label =>
+            request =>
             {
-                asked.Add(label);
-                return PromptText.Result(accepted: true, label == "Team" ? "Docs" : "Ada");
-            });
+                asked.Add(request.Label);
+                return PromptText.Result(accepted: true, request.Label == "Team" ? "Docs" : "Ada");
+            }).Text;
 
         CollectionAssert.AreEqual(AskedInOrder, asked);
         Assert.AreEqual("To Ada from Docs, re Ada", text);

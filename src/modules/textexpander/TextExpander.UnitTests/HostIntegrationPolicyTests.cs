@@ -18,7 +18,7 @@ public sealed class HostIntegrationPolicyTests
     {
         // A Global\ name let the first session's engine keep every other session's from starting,
         // although the runner, its own instance mutex and the exit event are all per session.
-        Assert.AreEqual(@"Local\PowerToys.TextExpander.SingleInstance.powertoys", Program.InstanceMutexName(HostLink.ParseInstanceSuffix(["1234", "--managed", "--instance:powertoys"])));
+        Assert.AreEqual(@"Local\PowerToys.TextExpander.SingleInstance.powertoys", Program.InstanceMutexName(HostLink.ParseInstanceSuffix(["1234", "--instance:powertoys"])));
         Assert.AreEqual(@"Local\PowerToys.TextExpander.SingleInstance", Program.InstanceMutexName(HostLink.ParseInstanceSuffix([])));
     }
 
@@ -125,7 +125,6 @@ public sealed class HostIntegrationPolicyTests
         Assert.IsTrue(HostLink.DefaultExitEventName.StartsWith(@"Local\", StringComparison.Ordinal));
         Assert.AreEqual("Local\\Custom", HostLink.ParseExitEventName(["--exit-event:Local\\Custom"]));
         Assert.AreEqual(4321, HostLink.ParseHostProcessId(["4321"]));
-        Assert.AreEqual(99, HostLink.ParseHostProcessId(["7", "--host-pid:99"]));
         Assert.IsNull(HostLink.ParseHostProcessId(["--user:1234"]));
         Assert.AreEqual(".powertoys", HostLink.ParseInstanceSuffix(["--instance:powertoys"]));
         Assert.AreEqual(string.Empty, HostLink.ParseInstanceSuffix([@"--instance:Global\x"]));
@@ -137,7 +136,7 @@ public sealed class HostIntegrationPolicyTests
         Assert.AreEqual(HostLink.DefaultExitEventName, HostLink.ParseExitEventName(["--exit-event:   "]));
         Assert.IsNull(HostLink.ParseHostProcessId(["0"]));
         Assert.IsNull(HostLink.ParseHostProcessId(["-5"]));
-        Assert.IsNull(HostLink.ParseHostProcessId(["--managed"]));
+        Assert.IsNull(HostLink.ParseHostProcessId(["--diagnostics"]));
         Assert.AreEqual(string.Empty, HostLink.ParseInstanceSuffix(["--instance:  "]));
     }
 
@@ -198,7 +197,7 @@ public sealed class HostIntegrationPolicyTests
             Assert.IsFalse(link.HostExited);
 
             var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            link.Start(() => asked.TrySetResult());
+            link.Start(() => asked.TrySetResult(), Timeout.Infinite, static () => { });
             Assert.IsFalse(asked.Task.Wait(500), "A runner that's still running doesn't ask the engine to stop.");
 
             runner.Kill(entireProcessTree: true);
@@ -220,7 +219,6 @@ public sealed class HostIntegrationPolicyTests
         using HostLink? link = HostLink.Create([Environment.ProcessId.ToString(CultureInfo.InvariantCulture), HostLink.ExitEventSwitch + name]);
 
         Assert.IsNotNull(link, "Without the exit event, the runner's process still says when to stop.");
-        Assert.AreEqual(Environment.ProcessId, link.HostProcessId);
         Assert.IsFalse(link.HostExited);
     }
 
@@ -251,7 +249,7 @@ public sealed class HostIntegrationPolicyTests
     private static bool AskedToStop(HostLink link)
     {
         var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        link.Start(() => asked.TrySetResult());
+        link.Start(() => asked.TrySetResult(), Timeout.Infinite, static () => { });
         return asked.Task.Wait(5_000);
     }
 

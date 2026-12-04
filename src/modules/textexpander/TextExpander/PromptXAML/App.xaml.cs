@@ -20,25 +20,6 @@ public partial class PromptApp : Application
         // one process. Without this, closing the first prompt window would end it.
         DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
 
-#if DEBUG
-        // Lets a developer check the window in both themes without changing Windows'. Otherwise it
-        // follows Windows' theme, as PowerToys' other utilities do.
-        ThemeOverride = Environment.GetEnvironmentVariable("POWERTOYS_TEXTEXPANDER_PROMPT_THEME") switch
-        {
-            "Light" => ApplicationTheme.Light,
-            "Dark" => ApplicationTheme.Dark,
-            _ => null,
-        };
-
-        if (ThemeOverride is { } theme)
-        {
-            RequestedTheme = theme;
-        }
-#endif
-
         InitializeComponent();
     }
-
-    /// <summary>Gets the theme a debug build was told to use instead of Windows', or null.</summary>
-    internal static ApplicationTheme? ThemeOverride { get; private set; }
 }

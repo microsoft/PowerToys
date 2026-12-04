@@ -286,8 +286,6 @@ internal static class InjectionDiagnostics
         report.Append("abandoned=").Append(Abandoned).Append('\n');
         report.Append("typed_too_short=").Append(Volatile.Read(ref _notAttempted)).Append('\n');
         report.Append("typed_refused=").Append(Volatile.Read(ref _refusedBeforeErase)).Append('\n');
-        report.Append("typed_failed_mid_paste=").Append(Volatile.Read(ref _failedAfterErase))
-              .Append('\n');
         report.Append("failed_after_erase=").Append(Volatile.Read(ref _failedAfterErase))
               .Append('\n');
         report.Append("opens_owned=").Append(OpensOwned).Append('\n');

@@ -37,11 +37,4 @@ internal static class WordBoundary
     /// </summary>
     public static bool IsTerminator(char c)
         => WordBoundaryRules.IsTerminator(c);
-
-    /// <summary>
-    /// Whether <paramref name="trigger"/> begins at a word start, given the text before it. A trigger starting
-    /// with punctuation carries its own boundary, and an empty <paramref name="textBefore"/> counts as one.
-    /// </summary>
-    public static bool StartsAtWordBoundary(ReadOnlySpan<char> textBefore, string trigger)
-        => WordBoundaryRules.StartsAtWordBoundary(textBefore, trigger);
 }

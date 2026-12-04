@@ -35,65 +35,65 @@ internal static class Injector
         InjectionPolicy.DefaultClipboardThresholdChars;
 
     /// <summary>
-    /// Gets or sets the upper bound, counted from the paste's V, on how long to let the target consume the paste before the
+    /// The upper bound, counted from the paste's V, on how long to let the target consume the paste before the
     /// clipboard is restored, and so on how long the paste keeps Ctrl down (see <see cref="HoldForRead"/>). Reached only when
     /// the target's read is never observed (see <see cref="WaitForPasteToSettle(IntPtr, Action, PasteHold)"/>).
     /// </summary>
-    public static int PasteSettleMs { get; set; } = 350;
+    internal const int PasteSettleMs = 350;
 
     /// <summary>
-    /// Gets or sets how long a target that isn't taking messages (busy or hung) may keep its paste pending. Its Ctrl+V is
+    /// How long a target that isn't taking messages (busy or hung) may keep its paste pending. Its Ctrl+V is
     /// still queued, so the clipboard waits: handed back now, it would paste what the user copied instead of the snippet.
     /// Past this, the snippet stays on the clipboard and the user is told. Keys typed meanwhile are held until then, so a
     /// Ctrl+V among them waits for the clipboard too.
     /// </summary>
-    public static int PasteBusyCapMs { get; set; } = 5000;
+    internal const int PasteBusyCapMs = 5000;
 
-    /// <summary>Gets or sets how long to wait for a target's answer when asking whether it's taking messages.</summary>
-    public static int ResponsiveProbeMs { get; set; } = 50;
+    /// <summary>How long to wait for a target's answer when asking whether it's taking messages.</summary>
+    internal const int ResponsiveProbeMs = 50;
 
-    /// <summary>Gets or sets how often to check whether the target has picked the paste up.</summary>
-    public static int PasteSettlePollMs { get; set; } = 5;
+    /// <summary>How often to check whether the target has picked the paste up.</summary>
+    internal const int PasteSettlePollMs = 5;
 
     /// <summary>
-    /// Gets or sets the shortest the settle may be cut to, however quickly the target's read is observed. It keeps a
+    /// The shortest the settle may be cut to, however quickly the target's read is observed. It keeps a
     /// margin over the flat 120 ms that proved too short, so an early exit is never faster than a figure already known
     /// to be marginal.
     /// </summary>
-    public static int PasteSettleFloorMs { get; set; } = 150;
+    internal const int PasteSettleFloorMs = 150;
 
     /// <summary>
-    /// Gets or sets grace period after the target closes the clipboard again. It has the data by then; this
+    /// Grace period after the target closes the clipboard again. It has the data by then; this
     /// only covers an application that reopens the clipboard immediately to read a second format.
     /// </summary>
-    public static int PasteSettleGraceMs { get; set; } = 20;
+    internal const int PasteSettleGraceMs = 20;
 
     /// <summary>
-    /// Gets or sets the delay between injected characters on the typing path, and between the key presses of an erase up
+    /// The delay between injected characters on the typing path, and between the key presses of an erase up
     /// to <see cref="MaxPacedEraseKeys"/> long. Generous on purpose: Windows 11 Notepad drops and smears characters when
     /// synthetic input arrives faster, and now and then dropped a Backspace from an erase sent in one call (2 in 315
     /// expansions), leaving the trigger's first character in front of the snippet.
     /// </summary>
-    public static int KeyDelayMs { get; set; } = 25;
+    internal const int KeyDelayMs = 25;
 
     /// <summary>
-    /// Gets or sets the additional pause after sentence-ending characters, where editors do extra work
+    /// The additional pause after sentence-ending characters, where editors do extra work
     /// (autocorrect, capitalization) and dropped characters cluster.
     /// </summary>
-    public static int SentenceBoundaryDelayMs { get; set; } = 25;
+    internal const int SentenceBoundaryDelayMs = 25;
 
     /// <summary>
-    /// Gets or sets the grace period before backspacing, so the erase doesn't race ahead of the target
+    /// The grace period before backspacing, so the erase doesn't race ahead of the target
     /// still processing the trigger's last keystrokes.
     /// </summary>
-    public static int PreBackspaceDelayMs { get; set; } = 15;
+    internal const int PreBackspaceDelayMs = 15;
 
     /// <summary>
-    /// Gets or sets the pause between the erase and the paste's Ctrl+V. Windows 11 Notepad keeps working on an edit for a
+    /// The pause between the erase and the paste's Ctrl+V. Windows 11 Notepad keeps working on an edit for a
     /// while after it, and dropped a Ctrl+V that came meanwhile, pasting nothing. With the engine typing into Notepad, 5 in
     /// 100 pastes went wrong after 50 ms and 5 in 70 after 150 ms; after 300 ms, none in 315.
     /// </summary>
-    public static int PrePasteDelayMs { get; set; } = 300;
+    internal const int PrePasteDelayMs = 300;
 
     /// <summary>
     /// How long an undo waits for the user to let go of Ctrl (and any other modifier) before it is
@@ -125,11 +125,11 @@ internal static class Injector
     /// </summary>
     internal const int MaxPacedEraseKeys = 20;
 
-    /// <summary>Gets or sets how many times to try handing the user's clipboard back before giving up.</summary>
-    public static int RestoreAttempts { get; set; } = 3;
+    /// <summary>How many times to try handing the user's clipboard back before giving up.</summary>
+    internal const int RestoreAttempts = 3;
 
-    /// <summary>Gets or sets pause between those attempts, to let whoever holds the clipboard let go.</summary>
-    public static int RestoreRetryDelayMs { get; set; } = 40;
+    /// <summary>Pause between those attempts, to let whoever holds the clipboard let go.</summary>
+    internal const int RestoreRetryDelayMs = 40;
 
     /// <summary>
     /// Gets or sets the callback invoked when the user's clipboard could not be handed back, so the loss is never silent.
@@ -168,14 +168,10 @@ internal static class Injector
     /// The window the trigger was typed into, re-checked before anything is inserted, or
     /// <see cref="IntPtr.Zero"/> when unknown.
     /// </param>
-    /// <param name="cursorRightUnits">
-    /// How far to move the caret right before erasing, when an earlier insertion left it inside the text to erase.
-    /// </param>
     /// <param name="inputGeneration">
     /// The input generation when the trigger matched. A key pressed or a click since then may have moved the caret, so
     /// nothing is erased or inserted.
     /// </param>
-    /// <param name="inserted">Receives the text and caret offset actually sent, before held keys go back: a Ctrl+Z among them undoes it.</param>
     /// <param name="givenBack">
     /// How many characters at the end of <paramref name="text"/> are the user's own keystrokes given back, such as
     /// the space that released the trigger. They don't count toward <see cref="ClipboardThresholdChars"/>.
@@ -186,7 +182,7 @@ internal static class Injector
     /// If a terminal can't be given <paramref name="text"/>, nothing is erased and it goes back, so what was typed stays
     /// as typed. Empty when nothing was swallowed.
     /// </param>
-    public static bool Replace(int backspaceCount, string text, IntPtr targetWindow, IntPtr focusedWindow, int cursorLeftUnits, int cursorRightUnits, InsertionGuard guard, long inputGeneration, int givenBack, bool fromClipboard, string swallowed, NativeEdit.Operation? nativeEdit, Action? onUndoRefused = null)
+    public static bool Replace(int backspaceCount, string text, IntPtr targetWindow, IntPtr focusedWindow, int cursorLeftUnits, InsertionGuard guard, long inputGeneration, int givenBack, bool fromClipboard, string swallowed, NativeEdit.Operation? nativeEdit, Action? onUndoRefused = null)
         => ReplaceCore(
             backspaceCount,
             text,
@@ -195,7 +191,6 @@ internal static class Injector
             InputTarget.CanDrive,
             guard,
             inputGeneration,
-            cursorRightUnits: cursorRightUnits,
             givenBack: givenBack,
             fromClipboard: fromClipboard,
             swallowed: swallowed,
@@ -214,7 +209,6 @@ internal static class Injector
         Func<IntPtr>? getForegroundWindow = null,
         Func<string, IntPtr, Func<(bool Whole, bool SentAny, bool PasteQueued)>, Action, PasteOutcome>? tryPaste = null,
         Func<Native.INPUT[], uint>? dispatch = null,
-        int cursorRightUnits = 0,
         Func<int, short>? getAsyncKeyState = null,
         Action<int>? sleep = null,
         Action<string, int>? inserted = null,
@@ -261,7 +255,7 @@ internal static class Injector
         }
 
         // A grace period, so the erase doesn't race ahead of the target still processing the trigger's last keystrokes.
-        if (backspaceCount > 0 && PreBackspaceDelayMs > 0)
+        if (backspaceCount > 0)
         {
             sleep(PreBackspaceDelayMs);
         }
@@ -470,15 +464,15 @@ internal static class Injector
                 return false;
             }
 
-            int presses = Math.Max(0, cursorRightUnits) + Math.Max(0, backspaceCount);
-            if (presses < 2 || presses > MaxPacedEraseKeys || KeyDelayMs <= 0)
+            int presses = Math.Max(0, backspaceCount);
+            if (presses < 2 || presses > MaxPacedEraseKeys)
             {
                 if (presses > 0)
                 {
                     sentPhysicalErase = true;
                 }
 
-                return SendChunks(Erase(modifiers, cursorRightUnits, backspaceCount));
+                return SendChunks(Erase(modifiers, backspaceCount));
             }
 
             sentPhysicalErase = true;
@@ -489,8 +483,7 @@ internal static class Injector
                     sleep(KeyDelayMs);
                 }
 
-                int vk = i < cursorRightUnits ? Native.VK_RIGHT : Native.VK_BACK;
-                Native.INPUT[] press = [KeyDown(vk), KeyUp(vk)];
+                Native.INPUT[] press = [KeyDown(Native.VK_BACK), KeyUp(Native.VK_BACK)];
                 if (!OnTarget() || !Send(i == 0 ? [.. Modifiers(modifiers, up: true), .. press] : press))
                 {
                     return false;
@@ -639,7 +632,7 @@ internal static class Injector
             if (guarded)
             {
                 guarded = false;
-                return guard.AwaitEnd(DispatchExactly(dispatch, [marker]), pressAgain, matchReturnedKeys).Completed;
+                return guard.AwaitEnd(DispatchExactly(dispatch, [marker]), pressAgain, matchReturnedKeys);
             }
 
             return true;
@@ -699,7 +692,7 @@ internal static class Injector
         bool PasteChord()
         {
             // Only wait after physical erase keys; synchronous EM_REPLACESEL has already updated the control.
-            if (sentPhysicalErase && PrePasteDelayMs > 0)
+            if (sentPhysicalErase)
             {
                 sleep(PrePasteDelayMs);
             }
@@ -804,11 +797,7 @@ internal static class Injector
                 bool sent = Send(keys);
                 if (sent)
                 {
-                    int delay = KeyDelayMs + (IsSentenceBoundary(ch) ? SentenceBoundaryDelayMs : 0);
-                    if (delay > 0)
-                    {
-                        sleep(delay);
-                    }
+                    sleep(KeyDelayMs + (IsSentenceBoundary(ch) ? SentenceBoundaryDelayMs : 0));
                 }
                 else if (key != 0)
                 {
@@ -934,7 +923,6 @@ internal static class Injector
     /// </summary>
     internal static PasteHold HoldForRead(Func<bool> isOpenByTarget, Func<bool> keepHolding, Action<int> sleep, Func<long> elapsedMs)
     {
-        int poll = Math.Max(1, PasteSettlePollMs);
         for (long waited = elapsedMs(); ; waited = elapsedMs())
         {
             if (isOpenByTarget())
@@ -947,7 +935,7 @@ internal static class Injector
                 return new PasteHold(ReadSeen: false, waited);
             }
 
-            sleep(poll);
+            sleep(PasteSettlePollMs);
         }
     }
 
@@ -958,7 +946,7 @@ internal static class Injector
     private static bool IsTakingMessages(IntPtr window)
         => window == IntPtr.Zero
             || !Native.IsWindow(window)
-            || Native.SendMessageTimeoutW(window, Native.WM_NULL, IntPtr.Zero, IntPtr.Zero, Native.SMTO_BLOCK | Native.SMTO_ABORTIFHUNG, (uint)Math.Max(1, ResponsiveProbeMs), out _) != IntPtr.Zero;
+            || Native.SendMessageTimeoutW(window, Native.WM_NULL, IntPtr.Zero, IntPtr.Zero, Native.SMTO_BLOCK | Native.SMTO_ABORTIFHUNG, ResponsiveProbeMs, out _) != IntPtr.Zero;
 
     /// <summary>
     /// The wait behind <see cref="WaitForPasteToSettle(IntPtr, Action, PasteHold)"/>, with the clock and the target checks
@@ -969,16 +957,7 @@ internal static class Injector
     /// </summary>
     internal static bool WaitForPasteToSettle(Func<bool> isOpenByTarget, Action<int> sleep, Func<long> elapsedMs, Func<bool>? isTakingMessages = null, Action? keepAlive = null, bool readSeen = false)
     {
-        int budget = PasteSettleMs;
-        if (budget <= 0)
-        {
-            return true;
-        }
-
-        int poll = Math.Max(1, PasteSettlePollMs);
-        int floor = Math.Min(PasteSettleFloorMs, budget);
-        long cap = Math.Max(budget, PasteBusyCapMs);
-        long readBy = budget;
+        long readBy = PasteSettleMs;
         bool observedRead = readSeen;
         bool wasBusy = false;
 
@@ -989,14 +968,10 @@ internal static class Injector
             {
                 observedRead = true;
             }
-            else if (observedRead && waited >= floor)
+            else if (observedRead && waited >= PasteSettleFloorMs)
             {
                 // Opened and closed again: the target has the data.
-                if (PasteSettleGraceMs > 0)
-                {
-                    sleep(PasteSettleGraceMs);
-                }
-
+                sleep(PasteSettleGraceMs);
                 return true;
             }
 
@@ -1012,9 +987,9 @@ internal static class Injector
                     }
 
                     wasBusy = false;
-                    readBy = waited + floor;
+                    readBy = waited + PasteSettleFloorMs;
                 }
-                else if (waited >= cap)
+                else if (waited >= PasteBusyCapMs)
                 {
                     return false;
                 }
@@ -1024,7 +999,7 @@ internal static class Injector
                 }
             }
 
-            sleep(poll);
+            sleep(PasteSettlePollMs);
         }
     }
 
@@ -1180,15 +1155,14 @@ internal static class Injector
     }
 
     /// <summary>
-    /// The start of an insertion, in one array: the modifiers the user holds let go of, the caret back to the end of the
-    /// text to erase, and the erase.
+    /// The start of an insertion, in one array: the modifiers the user holds let go of, and the erase.
     /// </summary>
-    private static Native.INPUT[] Erase(int[] modifiers, int cursorRightUnits, int backspaceCount)
+    private static Native.INPUT[] Erase(int[] modifiers, int backspaceCount)
     {
         Native.INPUT[] releases = Modifiers(modifiers, up: true);
-        var keys = new Native.INPUT[releases.Length + (2 * (Math.Max(0, cursorRightUnits) + Math.Max(0, backspaceCount)))];
+        var keys = new Native.INPUT[releases.Length + (2 * Math.Max(0, backspaceCount))];
         releases.CopyTo(keys, 0);
-        AddPresses(keys, AddPresses(keys, releases.Length, Native.VK_RIGHT, cursorRightUnits), Native.VK_BACK, backspaceCount);
+        AddPresses(keys, releases.Length, Native.VK_BACK, backspaceCount);
         return keys;
     }
 

@@ -19,7 +19,8 @@ internal static class Program
     // Session-local, like the runner's instance mutex and the exit event: each signed-in session runs its own engine.
     private const string MutexName = @"Local\PowerToys.TextExpander.SingleInstance";
 
-    // Keep in sync with ENGINE_EXIT_TIMEOUT_MS: a paste may settle for five seconds before restoring the clipboard.
+    // Gives a settling paste (up to five seconds) and clipboard restore time to finish before shutdown;
+    // ModuleInterface waits DISABLE_EXIT_TIMEOUT_MS (5 s) on disable and DESTROY_EXIT_TIMEOUT_MS (1.5 s) on destroy.
     private const int WorkerDrainTimeoutMs = 10_000;
 
     // How long an engine asked to stop by its host gets before it ends itself: the worker's drain, and then some.
@@ -123,7 +124,7 @@ internal static class Program
 
             // Start watching before reading so startup performs a single disk read without missing changes. A snippets
             // file that can't be loaded yet (e.g., OneDrive before sign-in) leaves Text Expander running and retrying quietly.
-            SnippetStore.TransitionResult initialLoad = _store.StartWatchingAndLoad();
+            SnippetStore.TransitionResult initialLoad = _store.StartWatching();
             if (!initialLoad.Succeeded)
             {
                 ReportSnippetTransitionFailure("load the initial snippet library", initialLoad);
@@ -464,7 +465,7 @@ internal static class Program
     /// Erases and types for <see cref="TryExpand"/>: <see cref="Injector.Replace"/>, or a test's fake. Its last parameter is
     /// the key the hook swallowed, which goes back if a terminal can't be given the snippet.
     /// </summary>
-    internal delegate bool ReplaceText(int backspaceCount, string text, IntPtr targetWindow, int cursorLeftUnits, int cursorRightUnits, InsertionGuard guard, long inputGeneration, Action<string, int>? inserted, int givenBack, bool fromClipboard, string swallowed);
+    internal delegate bool ReplaceText(int backspaceCount, string text, IntPtr targetWindow, int cursorLeftUnits, InsertionGuard guard, long inputGeneration, Action<string, int>? inserted, int givenBack, bool fromClipboard, string swallowed);
 
     /// <summary>
     /// Expands or undoes <paramref name="work"/>. Tests pass a fake <paramref name="replace"/>, <paramref name="isKeyDown"/>,
@@ -524,13 +525,11 @@ internal static class Program
                 return false;
             }
 
-            // A $|$ left the caret inside the expansion; it goes back to the end before the expansion is erased.
             bool refusedBeforeEdit = false;
             bool undone = ReplaceSnippet(
                 Injector.CountDeletableUnits(work.Replacement),
                 work.Trigger,
                 cursorLeft: 0,
-                cursorRight: work.CursorLeft,
                 givenBack: 0,
                 fromClipboard: false,
                 swallowed: string.Empty,
@@ -570,13 +569,13 @@ internal static class Program
             // what was typed stays as typed. Not while a modifier is still down: it would leave the app in menu mode.
             if (giveBack)
             {
-                _ = ReplaceSnippet(0, work.SwallowedText, cursorLeft: 0, cursorRight: 0, givenBack: work.SwallowedText.Length, fromClipboard: false, swallowed: string.Empty);
+                _ = ReplaceSnippet(0, work.SwallowedText, cursorLeft: 0, givenBack: work.SwallowedText.Length, fromClipboard: false, swallowed: string.Empty);
             }
 
             return false;
         }
 
-        (string text, int cursor) = expanded.Value;
+        (string text, int cursor, _) = expanded.Value;
         if (work.Terminator is char terminator)
         {
             text += terminator;
@@ -605,7 +604,7 @@ internal static class Program
         string restore = literalPrefix + typedText;
         bool retainUndo = !Variables.UsesSensitiveRuntimeInput(work.Replacement);
         Action<string, int>? record = retainUndo && replace is not null
-            ? (sentText, sentCursorLeft) => hook.RecordExpansion(restore, sentText, work.TargetWindow, work.InputGeneration, sentCursorLeft)
+            ? (sentText, _) => hook.RecordExpansion(restore, sentText, work.TargetWindow, work.InputGeneration)
             : null;
         Action<NativeEdit.Undo>? recordNative = retainUndo
             ? undo => hook.RecordExpansion(restore, undo.Text, work.TargetWindow, work.InputGeneration, focusedWindow: work.FocusedWindow, verified: undo)
@@ -615,7 +614,6 @@ internal static class Program
             Injector.CountDeletableUnits(work.TypedPrefix),
             text,
             cursorLeft,
-            cursorRight: 0,
             givenBack: literalPrefix.Length + (work.Terminator is null ? 0 : 1),
             fromClipboard: expanded.Value.HasClipboardText,
             swallowed: work.SwallowedText,
@@ -633,11 +631,11 @@ internal static class Program
 
         return inserted;
 
-        bool ReplaceSnippet(int backspaces, string input, int cursorLeft, int cursorRight, int givenBack, bool fromClipboard, string swallowed, string? typedPrefix = null, string caretSuffix = "", Action<string, int>? record = null, Action<NativeEdit.Undo>? recordNative = null, Action? onUndoRefused = null)
+        bool ReplaceSnippet(int backspaces, string input, int cursorLeft, int givenBack, bool fromClipboard, string swallowed, string? typedPrefix = null, string caretSuffix = "", Action<string, int>? record = null, Action<NativeEdit.Undo>? recordNative = null, Action? onUndoRefused = null)
         {
             if (replace is not null)
             {
-                bool replaced = replace(backspaces, input, work.TargetWindow, cursorLeft, cursorRight, hook.Guard, work.InputGeneration, record, givenBack, fromClipboard, swallowed);
+                bool replaced = replace(backspaces, input, work.TargetWindow, cursorLeft, hook.Guard, work.InputGeneration, record, givenBack, fromClipboard, swallowed);
                 if (!replaced && work.IsUndo)
                 {
                     onUndoRefused?.Invoke();
@@ -659,7 +657,7 @@ internal static class Program
             }
 
             NativeEdit.Operation? edit = editor is null ? null : new(editor, typedPrefix!, caretSuffix, work.VerifiedUndo, recordNative);
-            return Injector.Replace(backspaces, input, work.TargetWindow, work.FocusedWindow, cursorLeft, cursorRight, hook.Guard, work.InputGeneration, givenBack, fromClipboard, swallowed, edit, onUndoRefused);
+            return Injector.Replace(backspaces, input, work.TargetWindow, work.FocusedWindow, cursorLeft, hook.Guard, work.InputGeneration, givenBack, fromClipboard, swallowed, edit, onUndoRefused);
         }
     }
 

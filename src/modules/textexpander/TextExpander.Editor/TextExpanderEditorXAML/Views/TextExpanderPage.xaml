@@ -468,7 +468,7 @@
                     <FontIcon FontSize="16" Glyph="&#xE946;" />
                     <Button.Flyout>
                         <!--  Reference, not a setting, so it waits behind the button. One fact per bullet; a wrapped line lines up with its text.  -->
-                        <Flyout x:Name="GoodToKnowFlyout" Placement="BottomEdgeAlignedRight">
+                        <Flyout Placement="BottomEdgeAlignedRight">
                             <StackPanel Width="326" Spacing="12">
                                 <TextBlock
                                     x:Uid="TextExpander_PrivacyNotice"

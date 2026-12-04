@@ -102,7 +102,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         /// Finds the clipboard variable that the selection is, or that the caret is inside, as clicking or F2 on it does, to
         /// change it in the Clipboard panel.
         /// </summary>
-        public static bool TryFindAtSelection(string text, int selectionStart, int selectionEnd, out int tokenStart, out int tokenEnd, out ClipboardVariable variable)
+        public static bool TryFindAtSelection(string text, int selectionStart, int selectionEnd, out int tokenStart, out int tokenEnd)
         {
             text ??= string.Empty;
             int start = Math.Min(selectionStart, selectionEnd);
@@ -111,7 +111,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             {
                 bool selected = start == variableStart && end == variableEnd;
                 bool caretInside = start == end && variableStart < start && start < variableEnd;
-                if ((selected || caretInside) && ClipboardVariable.TryParse(text[variableStart..variableEnd], out variable))
+                if ((selected || caretInside) && ClipboardVariable.TryParse(text[variableStart..variableEnd], out _))
                 {
                     tokenStart = variableStart;
                     tokenEnd = variableEnd;
@@ -120,7 +120,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             }
 
             tokenStart = tokenEnd = 0;
-            variable = default;
             return false;
         }
     }

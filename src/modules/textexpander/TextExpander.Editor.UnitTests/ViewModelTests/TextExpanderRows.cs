@@ -275,13 +275,12 @@ namespace ViewModelTests
             Assert.AreEqual(meeting.AutomationName, meeting.ToString());
             StringAssert.StartsWith(meeting.AutomationName, ";mtg: Project:");
             Assert.IsTrue(model.CanAddSnippets);
-            Assert.IsTrue(model.ShowsSnippetCount);
+            Assert.IsFalse(model.HasNoSnippets);
 
-            // An empty library shows its empty state instead of the heading and count (E35).
+            // An empty library shows its empty state.
             File.WriteAllText(Path.Combine(folder.Path, "snippets.json"), SnippetJson.Of());
             model.LoadSnippets();
             Assert.IsTrue(model.HasNoSnippets);
-            Assert.IsFalse(model.ShowsSnippetCount);
             Assert.IsTrue(model.CanAddSnippets);
 
             // A file that can't be read can't be added to.
@@ -292,7 +291,7 @@ namespace ViewModelTests
 
             Assert.IsTrue(model.HasSnippetError);
             Assert.IsFalse(model.CanAddSnippets);
-            Assert.IsTrue(model.ShowsSnippetCount, "The heading stays, with the count unavailable.");
+            Assert.IsFalse(model.HasNoSnippets, "A read error is not shown as an empty library.");
             Assert.IsFalse(new TextExpanderViewModel(EditorSettings.Store(EditorSettings.For(Path.Combine(folder.Path, "snippets.json"))).Object, true, Resource).CanAddSnippets, "Nor can one opened as administrator.");
         }
 

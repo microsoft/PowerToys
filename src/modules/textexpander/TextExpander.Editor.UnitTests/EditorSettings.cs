@@ -20,12 +20,12 @@ internal static class EditorSettings
     }
 
     /// <summary>
-    /// A store that opens with <paramref name="settings"/>, applies option updates to them, and
+    /// A store that opens with <paramref name="settings"/> and
     /// afterwards reads back <paramref name="latest"/>, which by default is the same settings.
     /// </summary>
     public static Mock<TextExpanderSettingsUtils> Store(TextExpanderSettings settings, Func<TextExpanderSettings> latest = null)
     {
-        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem(), null);
+        var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
         bool initialRead = true;
         store.Setup(s => s.GetSettingsOrDefaultReadOnly<TextExpanderSettings>(TextExpanderSettings.ModuleName, SettingsUtils.DefaultFileName)).Returns(() =>
         {
@@ -36,11 +36,6 @@ internal static class EditorSettings
             }
 
             return latest == null ? settings : latest();
-        });
-        store.Setup(s => s.UpdateOptions(It.IsAny<Action<TextExpanderProperties>>())).Returns((Action<TextExpanderProperties> update) =>
-        {
-            update(settings.Properties);
-            return settings;
         });
         return store;
     }

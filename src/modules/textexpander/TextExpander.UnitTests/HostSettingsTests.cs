@@ -52,7 +52,7 @@ public sealed class HostSettingsTests
     [TestMethod]
     public void SettingsSwitchAndDataFolderAreResolvedSafely()
     {
-        Assert.IsNull(HostSettings.Create(["--managed"]));
+        Assert.IsNull(HostSettings.Create(["--instance:powertoys"]));
         Assert.IsNull(HostSettings.ParseSettingsPath(["--settings:  "]));
         Assert.AreEqual(@"C:\x y\settings.json", HostSettings.ParseSettingsPath(["--settings:\"C:\\x y\\settings.json\""]));
         Assert.AreEqual(@"C:\module", HostSettings.DataFolder(@"C:\module\settings.json"));

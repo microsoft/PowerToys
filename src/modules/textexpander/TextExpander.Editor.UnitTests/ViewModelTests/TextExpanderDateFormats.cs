@@ -80,12 +80,12 @@ namespace ViewModelTests
         [TestMethod]
         public void TheGuideShowsOnlyWhileTheCaretOrSelectionIsInADateFormat()
         {
-            // {{date:dddd}} runs from 3 to 16 and its format from 10.
+            // {{date:dddd}} runs from 3 to 16 and its format from 10 to 14.
             const string text = "On {{date:dddd}} at {{time}}, {{date}}, {{prompt:Who}}";
-            Assert.AreEqual((3, 16, 10, "dddd"), TextExpanderDateGuide.TokenAround(text, 12, 12));
-            Assert.AreEqual((3, 16, 10, "dddd"), TextExpanderDateGuide.TokenAround(text, 10, 14), "The format selected, as Custom format… leaves it.");
-            Assert.AreEqual((3, 16, 10, "dddd"), TextExpanderDateGuide.TokenAround(text, 3, 16), "The whole variable selected, as a click on it leaves it.");
-            Assert.AreEqual((3, 16, 10, "dddd"), TextExpanderDateGuide.TokenAround(text, 5, 5), "In its braces.");
+            Assert.AreEqual((10, 14, "dddd"), TextExpanderDateGuide.TokenAround(text, 12, 12));
+            Assert.AreEqual((10, 14, "dddd"), TextExpanderDateGuide.TokenAround(text, 10, 14), "The format selected, as Custom format… leaves it.");
+            Assert.AreEqual((10, 14, "dddd"), TextExpanderDateGuide.TokenAround(text, 3, 16), "The whole variable selected, as a click on it leaves it.");
+            Assert.AreEqual((10, 14, "dddd"), TextExpanderDateGuide.TokenAround(text, 5, 5), "In its braces.");
 
             Assert.IsNull(TextExpanderDateGuide.TokenAround(text, 3, 3), "Just before it.");
             Assert.IsNull(TextExpanderDateGuide.TokenAround(text, 16, 16), "Just after it.");
@@ -94,7 +94,7 @@ namespace ViewModelTests
             Assert.IsNull(TextExpanderDateGuide.TokenAround(text, 23, 23), "{{time}} has no format.");
             Assert.IsNull(TextExpanderDateGuide.TokenAround(text, 33, 33), "Nor does {{date}}.");
             Assert.IsNull(TextExpanderDateGuide.TokenAround(text, 47, 47), "A question isn't a date.");
-            Assert.AreEqual((0, 9, 7, string.Empty), TextExpanderDateGuide.TokenAround("{{date:}}", 7, 7), "An empty format still opens the guide.");
+            Assert.AreEqual((7, 7, string.Empty), TextExpanderDateGuide.TokenAround("{{date:}}", 7, 7), "An empty format still opens the guide.");
         }
 
         [TestMethod]

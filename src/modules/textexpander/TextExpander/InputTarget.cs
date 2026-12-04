@@ -18,21 +18,16 @@ internal static class InputTarget
 
     private static uint? _ourIntegrity;
     private static bool _ourIntegrityRead;
-    private static uint _trustCeiling = MediumIntegrity;
 
     /// <summary>
     /// Gets the highest integrity level this engine may drive. It cannot be promoted by
     /// user-controlled settings or snippet paths.
     /// </summary>
-    public static uint TrustCeiling
-    {
-        get => Volatile.Read(ref _trustCeiling);
-    }
+    public static uint TrustCeiling => MediumIntegrity;
 
     /// <summary>Applies a destination ceiling independent of user-controlled file paths.</summary>
     public static bool ApplyIntegrityCeiling()
     {
-        Volatile.Write(ref _trustCeiling, MediumIntegrity);
         return OurIntegrityLevel() is uint ours && ours <= MediumIntegrity;
     }
 

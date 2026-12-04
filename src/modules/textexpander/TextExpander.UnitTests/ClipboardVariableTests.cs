@@ -57,7 +57,7 @@ public sealed class ClipboardVariableTests
         Assert.IsFalse(ClipboardVariable.TryParse(token, out _), token);
 
         // Anything else stays as typed.
-        Assert.AreEqual(token, Variables.Expand(token, _ => null, () => Copied));
+        Assert.AreEqual(token, Variables.ExpandWithPromptRequests(token, _ => null, () => Copied).Text);
         Assert.AreEqual(0, SnippetTemplate.FindVariables(token).Count);
     }
 
@@ -152,11 +152,11 @@ public sealed class ClipboardVariableTests
             return new ClipboardHistory(ClipboardHistoryState.Read, ["you@example.com"]);
         }
 
-        _ = Variables.Expand("{{clipboard:email}} {{clipboard:link}} {{clipboard}} {{clipboard:number}}", _ => null, Read, _ => "picked", ReadHistory);
+        _ = Variables.ExpandWithPromptRequests("{{clipboard:email}} {{clipboard:link}} {{clipboard}} {{clipboard:number}}", _ => null, Read, _ => "picked", ReadHistory);
         Assert.AreEqual(1, reads);
         Assert.AreEqual(0, historyReads, "Nothing picks from clipboard history.");
 
-        _ = Variables.Expand("{{clipboard:pick}} {{clipboard:pick:email}} {{date}}", _ => null, Read, _ => "picked", ReadHistory);
+        _ = Variables.ExpandWithPromptRequests("{{clipboard:pick}} {{clipboard:pick:email}} {{date}}", _ => null, Read, _ => "picked", ReadHistory);
         Assert.AreEqual(1, reads, "Picking from history doesn't read what's on the clipboard now.");
         Assert.AreEqual(1, historyReads);
     }
@@ -171,15 +171,15 @@ public sealed class ClipboardVariableTests
             return choice.Options[^1];
         }
 
-        Assert.AreEqual("https://example.com/returns", Variables.Expand("{{clipboard:link}}", _ => null, () => Copied, Choose));
+        Assert.AreEqual("https://example.com/returns", Variables.ExpandWithPromptRequests("{{clipboard:link}}", _ => null, () => Copied, Choose).Text);
         Assert.AreEqual(1, asked.Count);
         Assert.AreEqual(new ClipboardChoice(ClipboardPart.Link, FromHistory: false, asked[0].Options, IsLast: true), asked[0]);
         Assert.AreEqual("https://example.com/track/1042|https://example.com/returns", string.Join("|", asked[0].Options));
 
         asked.Clear();
-        Assert.AreEqual("you@example.com", Variables.Expand("{{clipboard:email}}", _ => null, () => Copied, Choose), "One match needs no choice.");
-        Assert.AreEqual(string.Empty, Variables.Expand("{{clipboard:phone}}", _ => null, () => "none", Choose), "Nor does none.");
-        Assert.AreEqual(Copied, Variables.Expand("{{clipboard}}", _ => null, () => Copied, Choose), "Nor does the whole copy.");
+        Assert.AreEqual("you@example.com", Variables.ExpandWithPromptRequests("{{clipboard:email}}", _ => null, () => Copied, Choose).Text, "One match needs no choice.");
+        Assert.AreEqual(string.Empty, Variables.ExpandWithPromptRequests("{{clipboard:phone}}", _ => null, () => "none", Choose).Text, "Nor does none.");
+        Assert.AreEqual(Copied, Variables.ExpandWithPromptRequests("{{clipboard}}", _ => null, () => Copied, Choose).Text, "Nor does the whole copy.");
         Assert.AreEqual(0, asked.Count);
 
         // Each different match once, in order; an email address the same however it's capitalized.
@@ -216,13 +216,13 @@ public sealed class ClipboardVariableTests
         }
 
         // The phone has one match, so it doesn't ask, and the second link is the last to show.
-        _ = Variables.Expand("{{clipboard:link}} {{clipboard:link}} {{clipboard:phone}}", _ => null, () => Copied, Choose);
+        _ = Variables.ExpandWithPromptRequests("{{clipboard:link}} {{clipboard:link}} {{clipboard:phone}}", _ => null, () => Copied, Choose);
         Assert.AreEqual("Link:False:False Link:False:True", Describe(asked));
 
         // From history: links across the copies, then the copies.
         asked.Clear();
         var history = new ClipboardHistory(ClipboardHistoryState.Read, ["https://example.com/new", "Older: https://example.com/old"]);
-        _ = Variables.Expand("{{clipboard:pick:link}} {{clipboard:pick}} {{clipboard:pick:email}}", _ => null, null, Choose, () => history);
+        _ = Variables.ExpandWithPromptRequests("{{clipboard:pick:link}} {{clipboard:pick}} {{clipboard:pick:email}}", _ => null, null, Choose, () => history);
         Assert.AreEqual("Link:True:False All:True:True", Describe(asked), "No copy has an email address, so that asks nothing.");
 
         static string Describe(List<ClipboardChoice> choices) => string.Join(" ", choices.Select(choice => $"{choice.Part}:{choice.FromHistory}:{choice.IsLast}"));
@@ -239,19 +239,19 @@ public sealed class ClipboardVariableTests
             return choice.Options[^1];
         }
 
-        Assert.AreEqual("support@example.com", Variables.Expand("{{clipboard:pick:email}}", _ => null, () => "now@example.com", Choose, () => history));
+        Assert.AreEqual("support@example.com", Variables.ExpandWithPromptRequests("{{clipboard:pick:email}}", _ => null, () => "now@example.com", Choose, () => history).Text);
         Assert.AreEqual("you@example.com|support@example.com", string.Join("|", asked.Single().Options), "Each different one once, newest first.");
         Assert.IsTrue(asked.Single().FromHistory);
 
         asked.Clear();
-        Assert.AreEqual(history.Copies[2], Variables.Expand("{{clipboard:pick}}", _ => null, null, Choose, () => history));
+        Assert.AreEqual(history.Copies[2], Variables.ExpandWithPromptRequests("{{clipboard:pick}}", _ => null, null, Choose, () => history).Text);
         CollectionAssert.AreEqual(history.Copies.ToArray(), asked.Single().Options.ToArray());
 
         asked.Clear();
-        Assert.AreEqual("https://example.com/docs", Variables.Expand("{{clipboard:pick:link}}", _ => null, null, Choose, () => history), "One match goes straight in.");
-        Assert.AreEqual("Write to you@example.com", Variables.Expand("{{clipboard:pick}}", _ => null, null, Choose, () => history with { Copies = [history.Copies[0]] }), "So does one copy.");
+        Assert.AreEqual("https://example.com/docs", Variables.ExpandWithPromptRequests("{{clipboard:pick:link}}", _ => null, null, Choose, () => history).Text, "One match goes straight in.");
+        Assert.AreEqual("Write to you@example.com", Variables.ExpandWithPromptRequests("{{clipboard:pick}}", _ => null, null, Choose, () => history with { Copies = [history.Copies[0]] }).Text, "So does one copy.");
         Assert.AreEqual(0, asked.Count);
-        Assert.AreEqual("Write to you@example.com", Variables.Expand("{{clipboard:pick}}", _ => null, null, null, () => history), "Without a window, the newest.");
+        Assert.AreEqual("Write to you@example.com", Variables.ExpandWithPromptRequests("{{clipboard:pick}}", _ => null, null, null, () => history).Text, "Without a window, the newest.");
     }
 
     [TestMethod]
@@ -282,7 +282,7 @@ public sealed class ClipboardVariableTests
             return choice.Options[0];
         }
 
-        _ = Variables.Expand("{{clipboard:number}} {{clipboard:pick:number}}", _ => null, () => many, Choose, () => new ClipboardHistory(ClipboardHistoryState.Read, [many, "251 252"]));
+        _ = Variables.ExpandWithPromptRequests("{{clipboard:number}} {{clipboard:pick:number}}", _ => null, () => many, Choose, () => new ClipboardHistory(ClipboardHistoryState.Read, [many, "251 252"]));
 
         Assert.AreEqual($"{ClipboardChoice.MaxOptions} {ClipboardChoice.MaxOptions}", string.Join(" ", asked.Select(choice => choice.Options.Count)));
         Assert.AreEqual("100", asked[0].Options[^1]);
@@ -472,8 +472,8 @@ public sealed class ClipboardVariableTests
     public void ClipboardAndHistoryVariablesKeepCompleteAddresses(string part, string copied)
     {
         var history = new ClipboardHistory(ClipboardHistoryState.Read, [copied]);
-        Assert.AreEqual(copied, Variables.Expand("{{clipboard:" + part + "}}", _ => null, () => copied));
-        Assert.AreEqual(copied, Variables.Expand("{{clipboard:pick:" + part + "}}", _ => null, history: () => history));
+        Assert.AreEqual(copied, Variables.ExpandWithPromptRequests("{{clipboard:" + part + "}}", _ => null, () => copied).Text);
+        Assert.AreEqual(copied, Variables.ExpandWithPromptRequests("{{clipboard:pick:" + part + "}}", _ => null, history: () => history).Text);
     }
 
     [TestMethod]
@@ -594,7 +594,7 @@ public sealed class ClipboardVariableTests
                 _ = ClipboardParts.Find(copy, part, EnglishUS);
             }
 
-            _ = Variables.Expand(copy, _ => null, () => copy);
+            _ = Variables.ExpandWithPromptRequests(copy, _ => null, () => copy);
         }
 
         Assert.IsTrue(clock.Elapsed < TimeSpan.FromSeconds(20), $"Took {clock.Elapsed}.");
@@ -626,5 +626,5 @@ public sealed class ClipboardVariableTests
         Assert.AreEqual("You@Example.com", string.Join("|", ClipboardParts.Find("You@Example.com, you@example.com, YOU@EXAMPLE.COM", ClipboardPart.Email, EnglishUS)), "Kept as first written.");
     }
 
-    private static string Expand(string snippet) => Variables.Expand(snippet, _ => null, () => Copied);
+    private static string Expand(string snippet) => Variables.ExpandWithPromptRequests(snippet, _ => null, () => Copied).Text;
 }

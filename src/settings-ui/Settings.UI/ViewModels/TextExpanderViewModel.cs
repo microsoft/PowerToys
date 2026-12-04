@@ -139,11 +139,6 @@ public sealed class TextExpanderViewModel : Observable
             }
 
             string backend = value switch { 1 => "clipboard", 2 => "type", _ => "auto" };
-            if (string.Equals(_settings.Properties.InjectionBackend, backend, StringComparison.Ordinal))
-            {
-                return;
-            }
-
             UpdateOptions(properties => properties.InjectionBackend = backend);
             OnPropertyChanged(nameof(IsClipboardThresholdEnabled));
         }

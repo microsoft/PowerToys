@@ -18,8 +18,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
     public class TextExpanderProperties
     {
         /// <summary>
-        /// Folder holding the snippet library. Empty means "let the engine resolve it", which
-        /// defaults to %LOCALAPPDATA%\\Microsoft\\PowerToys\\TextExpander when unset.
+        /// Gets or sets the path to the snippets file. Empty means "let the engine resolve it", which
+        /// defaults to %LOCALAPPDATA%\Microsoft\PowerToys\TextExpander\snippets.json when unset.
         /// </summary>
         [JsonPropertyName("snippets_path")]
         [CmdConfigureIgnore]
