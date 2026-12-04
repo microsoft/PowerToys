@@ -770,15 +770,17 @@ namespace KeyboardManagerEditorUI.Pages
             // id. The sentinel is identified by its null id, not its label, so a profile that happens
             // to be named like the "(not assigned)" text is still selectable and saveable.
             IReadOnlyList<string> profileIds = ProfileManager.GetProfiles();
-            _autoSwitchChoices = new List<ProfileChoice> { new ProfileChoice(null, _notAssignedLabel) };
-            _autoSwitchChoices.AddRange(profileIds.Select(id => new ProfileChoice(id, id)));
+            var notAssigned = new ProfileChoice(null, _notAssignedLabel);
+            _autoSwitchChoices = new List<ProfileChoice> { notAssigned };
 
             // Profile ids are compared without case, like the engine does; a saved assignment written
             // as "work" selects the profile listed as "Work".
-            var canonicalProfileIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var choiceByProfileId = new Dictionary<string, ProfileChoice>(StringComparer.OrdinalIgnoreCase);
             foreach (string id in profileIds)
             {
-                canonicalProfileIds.TryAdd(id, id);
+                var choice = new ProfileChoice(id, id);
+                _autoSwitchChoices.Add(choice);
+                choiceByProfileId.TryAdd(id, choice);
             }
 
             // Start from previously-saved assignments only; live typing identifies/adds the rest.
@@ -794,7 +796,10 @@ namespace KeyboardManagerEditorUI.Pages
                     DisplayName = FormatKeyboardName(saved.Name, saved.Device),
                     Profiles = _autoSwitchChoices,
                     TypedStatusText = _typedStatusText,
-                    SelectedProfileId = saved.Profile != null && canonicalProfileIds.TryGetValue(saved.Profile, out string? canonicalId) ? canonicalId : null,
+
+                    // A row always selects one of the choices: a keyboard without a profile, or
+                    // with a profile that no longer exists, shows the unassigned choice.
+                    SelectedProfile = saved.Profile != null && choiceByProfileId.TryGetValue(saved.Profile, out ProfileChoice? savedChoice) ? savedChoice : notAssigned,
                 });
             }
 
@@ -905,7 +910,7 @@ namespace KeyboardManagerEditorUI.Pages
                         SavedName = keyboard.ProductName,
                         DisplayName = displayName,
                         Profiles = _autoSwitchChoices,
-                        SelectedProfileId = null,
+                        SelectedProfile = _autoSwitchChoices[0], // the unassigned choice comes first
                         TypedStatusText = _typedStatusText,
                         IsTyping = true,
                     });

@@ -37,11 +37,19 @@ namespace KeyboardManagerEditorUI.Helpers
         public IReadOnlyList<ProfileChoice> Profiles { get; set; } = new List<ProfileChoice>();
 
         /// <summary>
-        /// Stable id of the assigned profile, or <see langword="null"/> when unassigned. Bound to the
-        /// ComboBox via SelectedValuePath="Id", so the unassigned sentinel is matched by its null id
-        /// rather than by comparing against a localized label.
+        /// The choice shown in the row's ComboBox: one of <see cref="Profiles"/>, the unassigned
+        /// choice included. Bound as SelectedItem, not as SelectedValue with a path to the id: a
+        /// ComboBox takes a null SelectedValue for "nothing selected", so the unassigned choice
+        /// (null id) showed an empty box. <see langword="null"/> only while the ComboBox has no
+        /// selection.
         /// </summary>
-        public string? SelectedProfileId { get; set; }
+        public ProfileChoice? SelectedProfile { get; set; }
+
+        /// <summary>
+        /// Stable id of the assigned profile, or <see langword="null"/> when unassigned. Not compared
+        /// against a localized label.
+        /// </summary>
+        public string? SelectedProfileId => SelectedProfile?.Id;
 
         /// <summary>True while this keyboard is the one currently being typed on (for a highlight).</summary>
         public bool IsTyping

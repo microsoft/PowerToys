@@ -1017,8 +1017,7 @@
                                             AutomationProperties.Name="{x:Bind DisplayName, Mode=OneWay}"
                                             DisplayMemberPath="Display"
                                             ItemsSource="{x:Bind Profiles}"
-                                            SelectedValue="{x:Bind SelectedProfileId, Mode=TwoWay}"
-                                            SelectedValuePath="Id" />
+                                            SelectedItem="{x:Bind SelectedProfile, Mode=TwoWay}" />
                                     </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
