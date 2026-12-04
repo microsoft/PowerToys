@@ -2,11 +2,23 @@ trigger: none
 
 pr: none
 
+schedules:
+  - cron: "0 6 * * 6" # Saturday, 06:00 UTC
+    displayName: Weekly UI tests on main
+    branches:
+      include:
+        - main
+    always: true
+
 variables:
   - name: runCodesignValidationInjectionBG
     value: false
   - name: EnablePipelineCache
     value: true
+  # CodeQL is auto-injected only on main. It pushes build jobs past their timeout and its elevated
+  # extractor console steals UI-test foreground. .pipelines\v2\codeql.yml scans main on a schedule.
+  - name: Codeql.Enabled
+    value: false
 
 parameters:
   - name: umdfHidArm64Image
@@ -112,9 +124,15 @@ stages:
             useVSPreview: ${{ parameters.useVSPreview }}
             useLatestWebView2: ${{ parameters.useLatestWebView2 }}
             uiTestModules: ${{ parameters.uiTestModules }}
-            uiTestShardsX64Win10: ${{ parameters.uiTestShardsX64Win10 }}
-            uiTestShardsX64Win11: ${{ parameters.uiTestShardsX64Win11 }}
-            uiTestShardsArm64: ${{ parameters.uiTestShardsArm64 }}
+            # Schedules can't pass parameters. A single-shard full run nears the 300-minute job timeout.
+            ${{ if eq(variables['Build.Reason'], 'Schedule') }}:
+              uiTestShardsX64Win10: 3
+              uiTestShardsX64Win11: 3
+              uiTestShardsArm64: 3
+            ${{ else }}:
+              uiTestShardsX64Win10: ${{ parameters.uiTestShardsX64Win10 }}
+              uiTestShardsX64Win11: ${{ parameters.uiTestShardsX64Win11 }}
+              uiTestShardsArm64: ${{ parameters.uiTestShardsArm64 }}
 
       # Official build path: build UI tests only and download the selected official build.
       - ${{ if and(eq(length(parameters.uiTestDiagnosticCohorts), 0), and(ne(parameters.buildSource, 'buildNow'), ne(parameters.buildSource, 'buildNowSlim'))) }}:
