@@ -791,6 +791,112 @@ LExit:
     return WcaFinalize(er);
 }
 
+// Per-module sparse packages are registered per user by the runner at runtime, so the
+// installer only removes them. Names come from the shipped SparsePackages\*.msix files.
+UINT __stdcall UninstallModuleSparsePackagesCA(MSIHANDLE hInstall)
+{
+    using namespace winrt::Windows::Management::Deployment;
+
+    HRESULT hr = S_OK;
+    UINT er = ERROR_SUCCESS;
+    LPWSTR installationFolder = nullptr;
+    LPWSTR installScope = nullptr;
+    bool isMachineLevel = false;
+
+    hr = WcaInitialize(hInstall, "UninstallModuleSparsePackagesCA");
+    ExitOnFailure(hr, "Failed to initialize");
+
+    hr = WcaGetProperty(L"INSTALLFOLDER", &installationFolder);
+    ExitOnFailure(hr, "Failed to get INSTALLFOLDER property.");
+
+    hr = WcaGetProperty(L"InstallScope", &installScope);
+    isMachineLevel = SUCCEEDED(hr) && installScope && wcscmp(installScope, L"perMachine") == 0;
+    hr = S_OK;
+
+    try
+    {
+        std::vector<std::wstring> names;
+        const std::wstring sparsePackagesDir = std::wstring(installationFolder) + L"SparsePackages";
+        const auto msixFiles = std::filesystem::exists(sparsePackagesDir) ? package::FindMsixFile(sparsePackagesDir, false) : std::vector<std::wstring>{};
+        for (const auto& msix : msixFiles)
+        {
+            std::wstring name;
+            package::PACKAGE_VERSION version{};
+            if (package::GetPackageNameAndVersionFromAppx(msix, name, version) && !name.empty())
+            {
+                names.push_back(name);
+            }
+        }
+
+        if (names.empty())
+        {
+            Logger::info(L"No module sparse packages shipped; nothing to remove");
+        }
+        else
+        {
+            PackageManager pm;
+            winrt::Windows::Foundation::Collections::IIterable<winrt::Windows::ApplicationModel::Package> packages{ nullptr };
+            if (isMachineLevel)
+            {
+                try
+                {
+                    packages = pm.FindPackages();
+                }
+                catch (const winrt::hresult_error& ex)
+                {
+                    Logger::warn(L"Enumerating packages for all users failed: HRESULT 0x{:08X}; falling back to current user", static_cast<uint32_t>(ex.code()));
+                }
+            }
+            if (!packages)
+            {
+                packages = pm.FindPackagesForUser({});
+            }
+
+            const auto options = isMachineLevel ? RemovalOptions::RemoveForAllUsers : RemovalOptions::None;
+            for (const auto& installed : packages)
+            {
+                const std::wstring installedName{ installed.Id().Name() };
+                if (std::find(names.begin(), names.end(), installedName) == names.end())
+                {
+                    continue;
+                }
+
+                const std::wstring fullName{ installed.Id().FullName() };
+                try
+                {
+                    auto result = pm.RemovePackageAsync(fullName, options).get();
+                    if (result.IsRegistered())
+                    {
+                        Logger::error(L"Removing module sparse package {} failed: 0x{:08X} - {}", fullName, static_cast<uint32_t>(result.ExtendedErrorCode()), result.ErrorText());
+                    }
+                    else
+                    {
+                        Logger::info(L"Removed module sparse package {} (perMachine: {})", fullName, isMachineLevel);
+                    }
+                }
+                catch (const winrt::hresult_error& ex)
+                {
+                    Logger::error(L"Removing module sparse package {} threw HRESULT 0x{:08X}", fullName, static_cast<uint32_t>(ex.code()));
+                }
+            }
+        }
+    }
+    catch (const winrt::hresult_error& ex)
+    {
+        Logger::error(L"Module sparse package cleanup failed: HRESULT 0x{:08X}", static_cast<uint32_t>(ex.code()));
+    }
+    catch (const std::exception& ex)
+    {
+        Logger::error("Module sparse package cleanup failed: " + std::string(ex.what()));
+    }
+
+LExit:
+    ReleaseStr(installationFolder);
+    ReleaseStr(installScope);
+    er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
+    return WcaFinalize(er);
+}
+
 UINT __stdcall RemoveWindowsServiceByName(std::wstring serviceName)
 {
     SC_HANDLE hSCManager = OpenSCManager(NULL, NULL, SC_MANAGER_CONNECT);

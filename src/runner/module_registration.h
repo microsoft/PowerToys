@@ -29,6 +29,15 @@ struct ModuleRegistration
     std::wstring_view dllPath;
     DefaultEnabled defaultEnabled;
     powertoys_gpo::gpo_rule_configured_t (*gpoPolicy)() = nullptr;
+    // Optional per-module sparse package (exact package name, msix path relative to the install root).
+    // Runner registers it for the current user only while the module is enabled; see sparse_package_reconcile.h.
+    std::wstring_view sparsePackageName{};
+    std::wstring_view sparsePackageMsix{};
+
+    bool has_sparse_package() const
+    {
+        return !sparsePackageName.empty() && !sparsePackageMsix.empty();
+    }
 
     bool enabled_by_default() const;
 
