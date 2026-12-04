@@ -2,6 +2,7 @@
 #include "Helpers.h"
 #include "MetadataPatternExtractor.h"
 #include "MetadataTypes.h"
+#include "..\PowerRenameUILib\PowerRenameXAML\ExplorerItemState.h"
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -828,6 +829,58 @@ namespace HelpersTests
 
             Assert::IsTrue(SUCCEEDED(hr));
             Assert::AreEqual(L"file_15EER", result);
+        }
+    };
+
+    // Tests ExplorerItem's visual-state selection without constructing a UI.
+    TEST_CLASS (ExplorerItemStateTests)
+    {
+    public:
+        TEST_METHOD (NormalStatusesDoNotHighlight)
+        {
+            // Preserve the existing Normal mapping for the currently unused AlreadyExists
+            // status.
+            for (auto status : { PowerRenameItemRenameStatus::Init, PowerRenameItemRenameStatus::ItemNameAlreadyExists })
+            {
+                for (bool hasRenameCandidate : { false, true })
+                {
+                    const auto state = PowerRenameItemRenameStatusToString(status, hasRenameCandidate);
+                    Assert::AreEqual(L"Normal", state.c_str());
+                }
+            }
+        }
+
+        TEST_METHOD (ShouldRenameRequiresCandidateToHighlight)
+        {
+            const auto withoutCandidate = PowerRenameItemRenameStatusToString(PowerRenameItemRenameStatus::ShouldRename, false);
+            Assert::AreEqual(L"Normal", withoutCandidate.c_str());
+            const auto withCandidate = PowerRenameItemRenameStatusToString(PowerRenameItemRenameStatus::ShouldRename, true);
+            Assert::AreEqual(L"Highlight", withCandidate.c_str());
+        }
+
+        TEST_METHOD (ErrorsRemainVisibleWithOrWithoutCandidate)
+        {
+            for (auto status : {
+                     PowerRenameItemRenameStatus::ItemNameInvalidChar,
+                     PowerRenameItemRenameStatus::ItemNameTooLong,
+                     PowerRenameItemRenameStatus::ItemUnavailable })
+            {
+                for (bool hasRenameCandidate : { false, true })
+                {
+                    const auto state = PowerRenameItemRenameStatusToString(status, hasRenameCandidate);
+                    Assert::AreEqual(L"Error", state.c_str());
+                }
+            }
+        }
+
+        TEST_METHOD (InvalidStatusIsRejected)
+        {
+            for (bool hasRenameCandidate : { false, true })
+            {
+                Assert::ExpectException<std::invalid_argument>([hasRenameCandidate] {
+                    PowerRenameItemRenameStatusToString(static_cast<PowerRenameItemRenameStatus>(-1), hasRenameCandidate);
+                });
+            }
         }
     };
 }
