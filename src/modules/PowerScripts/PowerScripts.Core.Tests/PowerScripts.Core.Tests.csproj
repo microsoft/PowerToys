@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <UsePowerToysWindowsTargeting>false</UsePowerToysWindowsTargeting>
+    <RootNamespace>PowerScripts.Core.Tests</RootNamespace>
+    <AssemblyName>PowerScripts.Core.Tests</AssemblyName>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <Import Project="$(RepoRoot)src\Common.Dotnet.props" />
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PowerScripts.Core\PowerScripts.Core.csproj" />
+    <ProjectReference Include="..\PowerScripts.Client\PowerScripts.Client.csproj" />
+    <ProjectReference Include="..\PowerScripts.FuzzTests\PowerScripts.FuzzTests.csproj" />
+    <ProjectReference Include="SessionHost\SessionHost.csproj" ReferenceOutputAssembly="false" OutputItemType="SessionHostTargetPath" />
+
+    <!-- Stage this build's Host and its native runtime next to the isolated test entry point.
+         Do not reference the Windows-specific Host assembly from the net10.0 test project. -->
+    <ProjectReference Include="..\PowerScripts.Host\PowerScripts.Host.csproj"
+                      OutputItemType="RealHostTargetPath"
+                      ReferenceOutputAssembly="false"
+                      SkipGetTargetFrameworkProperties="true"
+                      Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\CLI-TEMPLATE-SCENARIOS.md" LogicalName="CliTemplateScenarioMatrix.md" />
+    <Compile Remove="SessionHost\**\*.cs" />
+    <None Include="..\PowerScripts.FuzzTests\Seeds\**\*"
+          Link="FuzzSeeds\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="CopySessionHost" AfterTargets="Build" Condition="'$(_IsSkippedTestProject)' != 'true'">
+    <PropertyGroup>
+      <SessionHostOutputDirectory>@(SessionHostTargetPath->'%(RootDir)%(Directory)')</SessionHostOutputDirectory>
+      <RealHostOutputDirectory>@(RealHostTargetPath->'%(RootDir)%(Directory)')</RealHostOutputDirectory>
+    </PropertyGroup>
+    <Error Condition="'$(RealHostOutputDirectory)' == ''" Text="The integration test Host output is missing." />
+    <ItemGroup>
+      <SessionHostFiles Include="$(SessionHostOutputDirectory)SessionHost.*" />
+      <SessionHostFiles Include="$(RealHostOutputDirectory)*" Exclude="$(RealHostOutputDirectory)*.pdb;$(RealHostOutputDirectory)*.xml" />
+    </ItemGroup>
+    <Copy SourceFiles="@(SessionHostFiles)" DestinationFolder="$(OutDir)session-host" SkipUnchangedFiles="true" />
+    <Error Condition="!Exists('$(OutDir)session-host\SessionHost.exe')" Text="The session test Host was not deployed." />
+  </Target>
+</Project>

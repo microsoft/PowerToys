@@ -1,0 +1,31 @@
+{
+  "name": "report-template",
+  "title": "Create a text file",
+  "description": "Create a timestamped report in the temporary directory and return its path.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+  },
+  "x-powerscript": {
+    "capabilities": [
+      "fileWrite"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "files"
+    ],
+    "additionalProperties": false
+  }
+}

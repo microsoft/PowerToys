@@ -150,6 +150,10 @@
       <Platform Solution="*|ARM64" Project="ARM64" />
       <Platform Solution="*|x64" Project="x64" />
     </Project>
+    <Project Path="src/modules/AdvancedPaste/AdvancedPaste.Local.CLI/AdvancedPaste.Local.CLI.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
     <Project Path="src/modules/AdvancedPaste/AdvancedPaste.Core/AdvancedPaste.Core.csproj">
       <Platform Solution="*|ARM64" Project="ARM64" />
       <Platform Solution="*|x64" Project="x64" />
@@ -1201,6 +1205,35 @@
       <Platform Solution="*|x64" Project="x64" />
     </Project>
     <Project Path="src/modules/PowerOCR/PowerOCR.Core.UnitTests/PowerOCR.Core.UnitTests.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+  </Folder>
+  <Folder Name="/modules/PowerScripts/">
+    <Project Path="src/modules/PowerScripts/PowerScriptsModuleInterface/PowerScriptsModuleInterface.vcxproj" Id="dd8f1d32-9636-450a-a5ab-d9cc4242dca7" />
+    <Project Path="src/modules/PowerScripts/PowerScripts.Editor/PowerScripts.Editor.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/modules/PowerScripts/PowerScripts.Editor/UI/PowerScripts.UI.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/modules/PowerScripts/PowerScripts.Core/PowerScripts.Core.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/modules/PowerScripts/PowerScripts.Client/PowerScripts.Client.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/modules/PowerScripts/PowerScripts.Host/PowerScripts.Host.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+  </Folder>
+  <Folder Name="/modules/PowerScripts/Tests/">
+    <Project Path="src/modules/PowerScripts/PowerScripts.Core.Tests/PowerScripts.Core.Tests.csproj">
       <Platform Solution="*|ARM64" Project="ARM64" />
       <Platform Solution="*|x64" Project="x64" />
     </Project>
