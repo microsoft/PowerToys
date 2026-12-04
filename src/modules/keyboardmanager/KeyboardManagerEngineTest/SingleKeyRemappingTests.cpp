@@ -1956,7 +1956,8 @@ namespace RemappingLogicTests
             const std::wstring delivered = ToText(DeliveredFrom(first));
             Assert::IsFalse(testState.osLevelShortcutReMap[src].isShortcutInvoked, delivered.c_str());
             Assert::AreEqual((size_t)0, SequenceEvents(), (L"the sequence of the navigation key was sent: " + delivered).c_str());
-            Assert::AreEqual((size_t)1, Delivered(keypadEnd, false), (L"the keypad key reaches the system once, as itself: " + delivered).c_str());
+            Assert::AreEqual((size_t)1, DeliveredKeyDownsWithExtraInfo(first, keypadEnd, KeyboardManagerConstants::KEYBOARDMANAGER_SENT_AGAIN_FLAG), (L"the keypad key reaches the system once, as itself: " + delivered).c_str());
+            Assert::AreEqual((size_t)0, DeliveredKeyDownsWithExtraInfo(first, VK_END, KeyboardManagerConstants::KEYBOARDMANAGER_SENT_AGAIN_FLAG), delivered.c_str());
             Assert::AreEqual((size_t)0, Delivered(VK_END, false), delivered.c_str());
             Assert::IsFalse(testState.SequencePresses().HasSuppressedPress());
 
@@ -1975,8 +1976,8 @@ namespace RemappingLogicTests
         }
 
         // The same keypad key with queued and with nested injection: the event that is sent again
-        // carries no extra info, and it is a key-down of the press on record. That record is a
-        // forwarded press, and the key-up of the keypad key ends it.
+        // carries the mark of a key sent again, so the press pairing does not look at it. The record
+        // of the press is a forwarded press, and the key-up of the keypad key ends it.
         void KeypadKeySentAgainByTheShortcutHandler(const bool queuedDelivery)
         {
             constexpr WORD endScanCode = 0x4F;
@@ -1995,7 +1996,7 @@ namespace RemappingLogicTests
             const std::wstring delivered = ToText(DeliveredFrom(first));
             Assert::IsFalse(testState.osLevelShortcutReMap[src].isShortcutInvoked, delivered.c_str());
             Assert::AreEqual((size_t)0, SequenceEvents(), delivered.c_str());
-            Assert::AreEqual((size_t)1, Delivered(keypadEnd, false), delivered.c_str());
+            Assert::AreEqual((size_t)1, DeliveredKeyDownsWithExtraInfo(first, keypadEnd, KeyboardManagerConstants::KEYBOARDMANAGER_SENT_AGAIN_FLAG), delivered.c_str());
             Assert::IsFalse(testState.SequencePresses().HasSuppressedPress());
             Assert::IsFalse(testState.SequencePresses().Empty());
 
@@ -2011,14 +2012,56 @@ namespace RemappingLogicTests
             Assert::IsTrue(testState.SequencePresses().Empty());
         }
 
-        TEST_METHOD (SequenceRemap_KeypadKeySentAgainByTheShortcutHandler_IsAKeyDownOfThePressOnRecord_QueuedInjection)
+        TEST_METHOD (SequenceRemap_KeypadKeySentAgainByTheShortcutHandler_LeavesThePressOnRecordAsItIs_QueuedInjection)
         {
             KeypadKeySentAgainByTheShortcutHandler(true);
         }
 
-        TEST_METHOD (SequenceRemap_KeypadKeySentAgainByTheShortcutHandler_IsAKeyDownOfThePressOnRecord_NestedInjection)
+        TEST_METHOD (SequenceRemap_KeypadKeySentAgainByTheShortcutHandler_LeavesThePressOnRecordAsItIs_NestedInjection)
         {
             KeypadKeySentAgainByTheShortcutHandler(false);
+        }
+
+        // Left Ctrl+X -> Left Shift+Y is invoked and held, and a physical key is pressed whose scan
+        // code is not the one that the event sent again carries. The shortcut handler builds that
+        // event from the virtual key, so its scan code is what MapVirtualKey gives for the key; a
+        // keyboard can report another one (a volume or media key, Alt+PrintScreen). The press
+        // pairing knows a key by its scan code. Without the mark of a key sent again, the copy was
+        // a new press of another key, and its record was never ended: the key-up of the physical
+        // key ends the record of the physical key.
+        void KeySentAgainWithAnotherScanCode(const bool queuedDelivery)
+        {
+            // Not the scan code the copy gets, whatever the keyboard layout of the machine is
+            const WORD scanCodeOfTheCopy = static_cast<WORD>(MapVirtualKeyW(VK_VOLUME_UP, MAPVK_VK_TO_VSC));
+            const WORD scanCodeOfTheKey = scanCodeOfTheCopy == 0x30 ? 0x32 : 0x30;
+            const Shortcut src = AddCtrlXToShiftY();
+            mockedInputHandler.SetQueuedDelivery(queuedDelivery);
+
+            SendKey(VK_LCONTROL, false);
+            SendKey(0x58, false);
+            Assert::IsTrue(testState.osLevelShortcutReMap[src].isShortcutInvoked);
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+
+            SendKey(VK_VOLUME_UP, false, scanCodeOfTheKey, true);
+            const std::wstring delivered = ToText(DeliveredFrom(first));
+            Assert::IsFalse(testState.osLevelShortcutReMap[src].isShortcutInvoked, delivered.c_str());
+            Assert::IsTrue(DeliveredFrom(first, { VK_VOLUME_UP }) == KeyTrace{ { VK_VOLUME_UP, false } }, (L"the key reaches the system once: " + delivered).c_str());
+
+            SendKey(VK_VOLUME_UP, true, scanCodeOfTheKey, true);
+            SendKey(0x58, true);
+            SendKey(VK_LCONTROL, true);
+            Assert::AreEqual((size_t)1, Delivered(VK_VOLUME_UP, true));
+            Assert::IsTrue(testState.SequencePresses().Empty(), L"a press is left on record");
+        }
+
+        TEST_METHOD (SequenceRemap_KeySentAgainWithAnotherScanCode_IsNotANewPress_QueuedInjection)
+        {
+            KeySentAgainWithAnotherScanCode(true);
+        }
+
+        TEST_METHOD (SequenceRemap_KeySentAgainWithAnotherScanCode_IsNotANewPress_NestedInjection)
+        {
+            KeySentAgainWithAnotherScanCode(false);
         }
 
         // The scan code of Esc: of the Esc key, and of the Esc events Keyboard Manager sends

@@ -38,23 +38,23 @@ namespace
 
     // True for an event that is not a physical key event for the press pairing of the key-sequence
     // remap: one with bit 0 set, or a key-down that "Case 5" of HandleShortcutRemapEvent sent again
-    // for such an event (see KEYBOARDMANAGER_SENT_AGAIN_FLAG).
+    // (see KEYBOARDMANAGER_SENT_AGAIN_FLAG).
     bool GeneratedOrSentAgainByKBM(const LowlevelKeyboardEvent* data)
     {
         return GeneratedByKBM(data) || data->lParam->dwExtraInfo == KeyboardManagerConstants::KEYBOARDMANAGER_SENT_AGAIN_FLAG;
     }
 
-    // The extra info of the key-down that "Case 5" of HandleShortcutRemapEvent sends again for an
-    // event. A physical key is sent again without extra info, as before: it comes back as a key-down
-    // of the press on record. An event the press pairing did not track is sent again with
-    // KEYBOARDMANAGER_SENT_AGAIN_FLAG, so the pairing does not track the copy either. Without extra
-    // info the copy was taken for a new physical press: with Caps Lock -> Esc, the Esc that Caps Lock
-    // sends started the key sequence of Esc, and the record of that press was never ended, since
-    // the key-up that follows is a generated event too.
-    ULONG_PTR ExtraInfoOfKeySentAgain(const LowlevelKeyboardEvent* data)
-    {
-        return GeneratedOrSentAgainByKBM(data) ? KeyboardManagerConstants::KEYBOARDMANAGER_SENT_AGAIN_FLAG : 0;
-    }
+    // The extra info of the key-down that "Case 5" of HandleShortcutRemapEvent sends again, whatever
+    // the event was. The press pairing has already seen the event that is sent again, so it must not
+    // look at the copy. Without extra info the copy was taken for a physical key event:
+    //  - The copy of an event the pairing did not track was a new press. With Caps Lock -> Esc, the
+    //    Esc that Caps Lock sends started the key sequence of Esc, and the record of that press was
+    //    never ended, since the key-up that follows is a generated event too.
+    //  - The copy of a physical key is built from its virtual key, so it does not always carry the
+    //    scan code of the key (a volume or media key: MapVirtualKey has no scan code for it). The
+    //    pairing knows a key by its scan code, so such a copy was a new press of another key, with a
+    //    record that no key-up ended.
+    constexpr ULONG_PTR ExtraInfoOfKeySentAgain = KeyboardManagerConstants::KEYBOARDMANAGER_SENT_AGAIN_FLAG;
 
     // True while a shortcut with the right Alt key (AltGr, which also presses Left Ctrl) is being handled.
     // Set by HandleShortcutRemapEvent.
@@ -1938,10 +1938,9 @@ namespace KeyboardEventHandlers
                                 AppendRevertOfInvokedShortcut(ii, it->first, it->second, keyEventList);
 
                                 // Send current key pressed without shortcut flag so that it can be reprocessed in case the physical keys pressed are a different remapped shortcut.
-                                // It is sent as the same key (numpad origin kept): the event comes back through the hook as a key-down of the press on record, like an auto-repeat.
-                                // Sent as its twin of the navigation block, a keypad key was taken for a new press of that other key and started its key sequence.
-                                // An event that was not a physical key event is sent again with a mark that only the press pairing reads (see ExtraInfoOfKeySentAgain).
-                                AppendKeyEventKeepingNumpadOrigin(keyEventList, data->lParam->vkCode, 0, ExtraInfoOfKeySentAgain(data));
+                                // It is sent as the same key (numpad origin kept), not as its twin of the navigation block, which is another key for the system.
+                                // It carries a mark that only the press pairing reads: the pairing has seen this press and skips the copy (see ExtraInfoOfKeySentAgain).
+                                AppendKeyEventKeepingNumpadOrigin(keyEventList, data->lParam->vkCode, 0, ExtraInfoOfKeySentAgain);
 
                                 // Do not send a dummy key as we want the current key press to behave as normal i.e. it can do press+release functionality if required. Required to allow a shortcut to Win key remap invoked directly after shortcut to shortcut is released to open start menu
                             }
@@ -1983,8 +1982,8 @@ namespace KeyboardEventHandlers
                             std::vector<INPUT> keyEventList;
                             if (AppendRevertOfInvokedShortcut(ii, it->first, it->second, keyEventList))
                             {
-                                // Send current key pressed without shortcut flag so that it can be reprocessed in case the physical keys pressed are a different remapped shortcut (as the same key, numpad origin kept, extra info by ExtraInfoOfKeySentAgain: see the shortcut to shortcut branch above)
-                                AppendKeyEventKeepingNumpadOrigin(keyEventList, data->lParam->vkCode, 0, ExtraInfoOfKeySentAgain(data));
+                                // Send current key pressed without shortcut flag so that it can be reprocessed in case the physical keys pressed are a different remapped shortcut (as the same key, numpad origin kept, marked with ExtraInfoOfKeySentAgain: see the shortcut to shortcut branch above)
+                                AppendKeyEventKeepingNumpadOrigin(keyEventList, data->lParam->vkCode, 0, ExtraInfoOfKeySentAgain);
 
                                 // Do not send a dummy key as we want the current key press to behave as normal i.e. it can do press+release functionality if required. Required to allow a shortcut to Win key remap invoked directly after another shortcut to key remap is released to open start menu
 

@@ -108,11 +108,11 @@ namespace KeyboardManagerConstants
     // modules use to mark their input (0x5555, 0x5557).
     inline const ULONG_PTR KEYBOARDMANAGER_SEQUENCE_FLAG = 0x1001;
 
-    // A key-down that the shortcut handler sends again ("Case 5" of HandleShortcutRemapEvent) for an event that
-    // was not a physical key event: one with bit 0 set (sent by Keyboard Manager, e.g. the target of a single key
-    // remap), or one that already carried this value. Bit 0 is not set here, so every remapping stage handles the
-    // event as it handles one without extra info. Only the press pairing of the key sequence remap skips it: the
-    // event is not a press of that key. A physical key is still sent again without extra info.
+    // A key-down that the shortcut handler sends again ("Case 5" of HandleShortcutRemapEvent): the copy of a
+    // physical key, or of an event sent by Keyboard Manager (e.g. the target of a single key remap). Bit 0 is not
+    // set here, so every remapping stage handles the event as it handles one without extra info. Only the press
+    // pairing of the key sequence remap skips it: the pairing has already seen the event that is sent again, and
+    // the copy is not a press of a key.
     // The value is not one of the flags above, nor 0x110 (CENTRALIZED_KEYBOARD_HOOK_DONT_TRIGGER_FLAG).
     inline const ULONG_PTR KEYBOARDMANAGER_SENT_AGAIN_FLAG = 0x1000;
 
