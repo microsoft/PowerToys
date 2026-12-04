@@ -47,6 +47,18 @@ namespace KeyboardManagerEditorUI
             WindowHelpers.ForceTopBorder1PixelInsetOnWindows10(this.GetWindowHandle());
         }
 
+        internal void RestoreAndBringToFront()
+        {
+            IntPtr hwnd = this.GetWindowHandle();
+            if (NativeMethods.IsIconic(hwnd))
+            {
+                NativeMethods.ShowWindow(hwnd, NativeMethods.SwRestore);
+            }
+
+            this.Activate();
+            WindowHelpers.BringToForeground(hwnd);
+        }
+
         private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated)
@@ -63,8 +75,10 @@ namespace KeyboardManagerEditorUI
         private void MainWindow_Closed(object sender, WindowEventArgs args)
         {
             KeyboardHookHelper.Instance.Dispose();
+            MainPageContent.Dispose();
             this.Activated -= MainWindow_Activated;
             this.Closed -= MainWindow_Closed;
+            (Application.Current as App)?.OnMainWindowClosed();
         }
 
         private void SearchBox_FindInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)

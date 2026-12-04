@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using KeyboardManagerEditorUI.Interop;
+using KeyboardManagerEditorUI.Telemetry;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Windows.System;
@@ -60,6 +61,18 @@ namespace KeyboardManagerEditorUI.Helpers
         {
             CleanupHook(notifyTarget: false);
 
+            if (_mappingService is null)
+            {
+                try
+                {
+                    _mappingService = new KeyboardMappingService();
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning($"Native KBM library unavailable for keyboard hook: {ex.Message}");
+                }
+            }
+
             _activeTarget = target;
             _dispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
 
@@ -78,6 +91,7 @@ namespace KeyboardManagerEditorUI.Helpers
             catch (Exception ex)
             {
                 Logger.LogWarning($"Keyboard hook unavailable: {ex.Message}");
+                KeyboardManagerTelemetryHelper.LogError("KeyboardHookHelper.ActivateHook", ex);
             }
         }
 
@@ -382,6 +396,7 @@ namespace KeyboardManagerEditorUI.Helpers
                 {
                     CleanupHook();
                     _mappingService?.Dispose();
+                    _mappingService = null;
                 }
 
                 _disposed = true;

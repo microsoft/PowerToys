@@ -29,13 +29,70 @@ namespace KeyboardManagerEditorUI.Settings
 
         private static readonly JsonSerializerOptions _jsonOptions = new JsonSerializerOptions { WriteIndented = true };
 
-        private static readonly KeyboardMappingService? _mappingService;
+        private static readonly object _serviceLock = new();
+
+        private static KeyboardMappingService? _mappingService;
 
         /// <summary>
         /// Gets a value indicating whether the native C++ wrapper DLL is available.
         /// When false the editor runs in read-only / XAML-preview mode using JSON settings only.
         /// </summary>
-        internal static bool IsNativeServiceAvailable => _mappingService is not null;
+        internal static bool IsNativeServiceAvailable
+        {
+            get
+            {
+                lock (_serviceLock)
+                {
+                    return _mappingService is not null;
+                }
+            }
+        }
+
+        internal static bool TryReconnectAndCorrelate()
+        {
+            if (AppContext.TryGetSwitch(DisableInitializationSwitch, out bool disableInitialization) && disableInitialization)
+            {
+                return false;
+            }
+
+            KeyboardMappingService newService;
+            try
+            {
+                newService = new KeyboardMappingService();
+            }
+            catch (Exception ex) when (ex is DllNotFoundException or InvalidOperationException)
+            {
+                ManagedCommon.Logger.LogWarning($"Native KBM library unavailable on reconnect: {ex.Message}");
+                return false;
+            }
+
+            KeyboardMappingService? previousService;
+            lock (_serviceLock)
+            {
+                previousService = _mappingService;
+                _mappingService = newService;
+            }
+
+            previousService?.Dispose();
+
+            if (CorrelateServiceAndEditorMappings())
+            {
+                return true;
+            }
+
+            KeyboardMappingService? failedService = null;
+            lock (_serviceLock)
+            {
+                if (ReferenceEquals(_mappingService, newService))
+                {
+                    failedService = _mappingService;
+                    _mappingService = null;
+                }
+            }
+
+            failedService?.Dispose();
+            return false;
+        }
 
         public static EditorSettings EditorSettings { get; set; }
 
@@ -246,7 +303,7 @@ namespace KeyboardManagerEditorUI.Settings
         /// <returns>Whether the loaded metadata is now current.</returns>
         public static bool CorrelateServiceAndEditorMappings(bool regenerateUnreadableSettings = true)
         {
-            if (_mappingService is null)
+            if (!IsNativeServiceAvailable)
             {
                 return false;
             }
@@ -414,13 +471,21 @@ namespace KeyboardManagerEditorUI.Settings
             return shortcutSettingsChanged;
         }
 
+        private static string? GetActiveConfigurationName()
+        {
+            lock (_serviceLock)
+            {
+                return _mappingService?.ConfigurationName;
+            }
+        }
+
         public static bool TryCommitShortcutKeyMapping(ShortcutKeyMapping shortcutKeyMapping, string? replacingId)
         {
             try
             {
                 EditorSettings updatedSettings = CloneSettings();
 
-                if (!TryApplyShortcutKeyMapping(updatedSettings, shortcutKeyMapping, replacingId, _mappingService?.ConfigurationName))
+                if (!TryApplyShortcutKeyMapping(updatedSettings, shortcutKeyMapping, replacingId, GetActiveConfigurationName()))
                 {
                     return false;
                 }
@@ -510,7 +575,7 @@ namespace KeyboardManagerEditorUI.Settings
             try
             {
                 EditorSettings updatedSettings = CloneSettings();
-                if (!TryApplyShortcutKeyMappingRemoval(updatedSettings, guid, _mappingService?.ConfigurationName) ||
+                if (!TryApplyShortcutKeyMappingRemoval(updatedSettings, guid, GetActiveConfigurationName()) ||
                     !WriteSettings(updatedSettings))
                 {
                     return false;
@@ -570,7 +635,7 @@ namespace KeyboardManagerEditorUI.Settings
                         updatedSettings,
                         guid,
                         isActive,
-                        _mappingService?.ConfigurationName) ||
+                        GetActiveConfigurationName()) ||
                     !WriteSettings(updatedSettings))
                 {
                     return false;
@@ -615,7 +680,7 @@ namespace KeyboardManagerEditorUI.Settings
 
         internal static bool IsMappingInActiveProfile(ShortcutSettings shortcutSettings)
         {
-            string? profileName = _mappingService?.ConfigurationName;
+            string? profileName = GetActiveConfigurationName();
             if (string.IsNullOrWhiteSpace(profileName))
             {
                 profileName = EditorSettings.ActiveProfile;

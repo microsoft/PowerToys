@@ -51,7 +51,7 @@ namespace KeyboardManagerEditorUI.Interop
         internal static extern int GetSingleKeyAloneRemapCount(IntPtr config);
 
         [DllImport(DllName, CallingConvention = Convention)]
-        [return: MarshalAs(UnmanagedType.Bool)]
+        [return: MarshalAs(UnmanagedType.I1)]
         internal static extern bool GetSingleKeyAloneRemap(IntPtr config, int index, ref SingleKeyMapping mapping);
 
         [DllImport(DllName, CallingConvention = Convention)]
@@ -89,11 +89,11 @@ namespace KeyboardManagerEditorUI.Interop
         internal static extern bool AddSingleKeyToShortcutRemap(IntPtr config, int originalKey, [MarshalAs(UnmanagedType.LPWStr)] string targetKeys);
 
         [DllImport(DllName, CallingConvention = Convention)]
-        [return: MarshalAs(UnmanagedType.Bool)]
+        [return: MarshalAs(UnmanagedType.I1)]
         internal static extern bool AddSingleKeyAloneRemap(IntPtr config, int originalKey, int targetKey);
 
         [DllImport(DllName, CallingConvention = Convention, CharSet = CharSet.Unicode)]
-        [return: MarshalAs(UnmanagedType.Bool)]
+        [return: MarshalAs(UnmanagedType.I1)]
         internal static extern bool AddSingleKeyAloneToShortcutRemap(IntPtr config, int originalKey, [MarshalAs(UnmanagedType.LPWStr)] string targetKeys);
 
         [DllImport(DllName, CallingConvention = Convention, CharSet = CharSet.Unicode)]

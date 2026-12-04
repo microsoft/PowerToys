@@ -14,5 +14,12 @@ namespace KeyboardManagerEditorUI.Helpers
     {
         // Default notification timeout
         public const int DefaultNotificationTimeout = 1500;
+
+        // Distinct from Classic Editor ("Local\\PowerToys_KBMEditor_InstanceMutex")
+        public const string InstanceMutexName = "Local\\PowerToys_KBMEditorUI_InstanceMutex";
+
+        public const string ActivateEventName = "Local\\PowerToys_KBMEditorUI_ActivateEvent";
+
+        public const string ShutdownEventPrefix = "Local\\PowerToys_KBMEditorUI_Shutdown_";
     }
 }

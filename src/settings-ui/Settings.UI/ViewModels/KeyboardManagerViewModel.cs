@@ -13,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using global::PowerToys.GPOWrapper;
+using global::PowerToys.Interop;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Helpers;
@@ -37,8 +38,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         // Default editor path. Can be removed once the new WinUI3 editor is released.
         private const string KeyboardManagerEditorPath = "KeyboardManagerEditor\\PowerToys.KeyboardManagerEditor.exe";
-
-        private const string KeyboardManagerEditorUIPath = "WinUI3Apps\\PowerToys.KeyboardManagerEditorUI.exe";
 
         private Process editor;
 
@@ -355,27 +354,16 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         {
             try
             {
-                if (editor != null && editor.HasExited)
+                Logger.LogInfo($"Requesting PowerToys Runner to open the new {ModuleName} editor");
+
+                // Allow the Runner-spawned (or already running) editor window to come to the foreground.
+                NativeMethods.AllowSetForegroundWindow(-1);
+
+                using (var eventHandle = new EventWaitHandle(false, EventResetMode.AutoReset, Constants.OpenNewKeyboardManagerEvent()))
                 {
-                    Logger.LogInfo($"Previous instance of {ModuleName} editor exited");
-                    editor = null;
+                    eventHandle.Set();
                 }
 
-                if (editor != null)
-                {
-                    Logger.LogInfo($"The {ModuleName} editor instance {editor.Id} exists. Bringing the process to the front");
-                    BringProcessToFront(editor);
-                    return;
-                }
-
-                string path = Path.Combine(Environment.CurrentDirectory, KeyboardManagerEditorUIPath);
-                Logger.LogInfo($"Starting {ModuleName} new editor from {path}");
-
-                System.Environment.SetEnvironmentVariable("MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY", null);
-                ProcessStartInfo startInfo = new ProcessStartInfo(path);
-                startInfo.UseShellExecute = true; // LOAD BEARING
-                startInfo.Arguments = $"{Environment.ProcessId}";
-                editor = Process.Start(startInfo);
                 PowerToysTelemetry.Log.WriteEvent(new ModuleLaunchedFromSettingsEvent("KeyboardManagerWinUI"));
             }
             catch (Exception e)

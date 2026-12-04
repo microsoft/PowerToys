@@ -619,4 +619,16 @@
   <data name="NoResultsClearBtn.Content" xml:space="preserve">
     <value>Clear filters</value>
   </data>
+  <data name="ErrorStateTitle.Text" xml:space="preserve">
+    <value>Unable to load remappings</value>
+    <comment>Title shown when the Keyboard Manager configuration cannot be loaded</comment>
+  </data>
+  <data name="ErrorStateDescription.Text" xml:space="preserve">
+    <value>Keyboard Manager couldn't load your remapping configuration. Check the logs for details and try again.</value>
+    <comment>Description shown when the Keyboard Manager configuration cannot be loaded</comment>
+  </data>
+  <data name="ErrorStateRetryBtn.Content" xml:space="preserve">
+    <value>Retry</value>
+    <comment>Button label to retry loading the Keyboard Manager configuration after an error</comment>
+  </data>
 </root>
