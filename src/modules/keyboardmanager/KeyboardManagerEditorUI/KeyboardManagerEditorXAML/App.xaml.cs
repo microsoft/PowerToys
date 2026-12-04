@@ -23,9 +23,10 @@ namespace KeyboardManagerEditorUI
         private RegisteredWaitHandle? _shutdownWaitHandle;
         private EventWaitHandle? _shutdownEvent;
         private ETWTrace? _etwTrace;
+        private DispatcherQueue? _dispatcherQueue;
         private volatile bool _shutdownRequested;
         private bool _shuttingDown;
-        private bool _isDisposed;
+        private int _disposed;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="App"/> class.
@@ -47,34 +48,53 @@ namespace KeyboardManagerEditorUI
 
         internal static MainWindow MainWindow { get; private set; } = null!;
 
-        internal void RegisterLifecycleEvents(
-            EventWaitHandle? activationEvent,
-            EventWaitHandle? shutdownEvent,
-            ETWTrace? etwTrace,
-            DispatcherQueue dispatcherQueue)
+        internal void AttachLifecycle(
+            ref EventWaitHandle? activationEvent,
+            ref EventWaitHandle? shutdownEvent,
+            ref ETWTrace? etwTrace,
+            DispatcherQueue dispatcherQueue,
+            int parentPid)
         {
+            _dispatcherQueue = dispatcherQueue;
             _activationEvent = activationEvent;
+            activationEvent = null;
             _shutdownEvent = shutdownEvent;
+            shutdownEvent = null;
             _etwTrace = etwTrace;
+            etwTrace = null;
 
-            if (shutdownEvent is not null)
+            if (_shutdownEvent is not null)
             {
                 _shutdownWaitHandle = ThreadPool.RegisterWaitForSingleObject(
-                    shutdownEvent,
-                    (_, _) => RequestShutdown(dispatcherQueue),
+                    _shutdownEvent,
+                    (_, _) => RequestShutdown(),
                     null,
                     Timeout.Infinite,
                     executeOnlyOnce: true);
             }
 
-            if (activationEvent is not null)
+            if (_activationEvent is not null)
             {
                 _activationWaitHandle = ThreadPool.RegisterWaitForSingleObject(
-                    activationEvent,
+                    _activationEvent,
                     (_, _) => dispatcherQueue.TryEnqueue(ActivateWindowOnUiThread),
                     null,
                     Timeout.Infinite,
                     executeOnlyOnce: false);
+            }
+
+            if (parentPid > 0)
+            {
+                Logger.LogInfo($"KeyboardManagerEditorUI started from PowerToys Runner (pid={parentPid}).");
+                if (!RunnerHelper.TryWaitForProcessExit(parentPid, () =>
+                {
+                    Logger.LogInfo("PowerToys Runner exited. Exiting KeyboardManagerEditorUI.");
+                    RequestShutdown();
+                }))
+                {
+                    Logger.LogInfo("PowerToys Runner already exited. Exiting KeyboardManagerEditorUI.");
+                    RequestShutdown();
+                }
             }
         }
 
@@ -84,7 +104,7 @@ namespace KeyboardManagerEditorUI
         /// <param name="args">Details about the launch request and process.</param>
         protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
         {
-            if (_shutdownRequested || _shuttingDown || _shutdownEvent?.WaitOne(0) == true)
+            if (IsShutdownPending())
             {
                 Shutdown();
                 return;
@@ -94,7 +114,7 @@ namespace KeyboardManagerEditorUI
 
             MainWindow = new MainWindow();
 
-            if (_shutdownRequested || _shuttingDown || _shutdownEvent?.WaitOne(0) == true)
+            if (IsShutdownPending())
             {
                 Shutdown();
                 return;
@@ -110,11 +130,11 @@ namespace KeyboardManagerEditorUI
             }
 
             MainWindow? window = MainWindow;
-            if (!_shuttingDown && window is not null)
+            if (!IsShutdownPending() && window is not null)
             {
                 window.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
                 {
-                    if (!_shuttingDown && MainWindow is not null)
+                    if (!IsShutdownPending() && MainWindow is not null)
                     {
                         (MainWindow.Content as FrameworkElement)?.UpdateLayout();
                     }
@@ -122,12 +142,6 @@ namespace KeyboardManagerEditorUI
             }
 
             Logger.LogInfo("keyboard-manager WinUI3 editor window is launched");
-        }
-
-        internal void RequestShutdown(DispatcherQueue dispatcherQueue)
-        {
-            _shutdownRequested = true;
-            dispatcherQueue.TryEnqueue(Shutdown);
         }
 
         internal void OnMainWindowClosed()
@@ -145,6 +159,8 @@ namespace KeyboardManagerEditorUI
 
             _shuttingDown = true;
             _shutdownRequested = true;
+            Program.BeginProcessClosing();
+
             MainWindow? window = MainWindow;
             MainWindow = null!;
 
@@ -171,21 +187,49 @@ namespace KeyboardManagerEditorUI
 
         public void Dispose()
         {
-            if (_isDisposed)
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
             {
                 return;
             }
 
-            _isDisposed = true;
+            Program.BeginProcessClosing();
 
-            // Synchronously release the threadpool wait registration and immediately close the named
-            // activation event so a quick relaunch during WinUI/ETW teardown does not signal a dying process.
-            UnregisterWaitHandle(ref _activationWaitHandle);
-            _activationEvent?.Dispose();
-            _activationEvent = null;
+            try
+            {
+                // Synchronously release the threadpool wait registration and immediately close the named
+                // activation event so a quick relaunch during WinUI/ETW teardown does not signal a dying process.
+                UnregisterWaitHandle(ref _activationWaitHandle);
+                _activationEvent?.Dispose();
+                _activationEvent = null;
+                Program.MarkActivationEventReleased();
+            }
+            finally
+            {
+                try
+                {
+                    UnregisterWaitHandle(ref _shutdownWaitHandle);
 
-            UnregisterWaitHandle(ref _shutdownWaitHandle);
-            _shutdownEvent = null;
+                    // Close only this process's handle to the Runner-owned shutdown event; never Set() it.
+                    _shutdownEvent?.Dispose();
+                    _shutdownEvent = null;
+                }
+                finally
+                {
+                    ETWTrace? etwTrace = _etwTrace;
+                    _etwTrace = null;
+                    if (etwTrace is not null)
+                    {
+                        try
+                        {
+                            etwTrace.Dispose();
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.LogWarning($"Failed to flush local Keyboard Manager editor telemetry trace: {ex.Message}");
+                        }
+                    }
+                }
+            }
 
             GC.SuppressFinalize(this);
         }
@@ -206,9 +250,32 @@ namespace KeyboardManagerEditorUI
             }
         }
 
+        private bool IsShutdownPending()
+        {
+            if (_shutdownRequested)
+            {
+                return true;
+            }
+
+            try
+            {
+                return _shutdownEvent?.WaitOne(0) == true;
+            }
+            catch (ObjectDisposedException)
+            {
+                return true;
+            }
+        }
+
+        private void RequestShutdown()
+        {
+            _shutdownRequested = true;
+            _dispatcherQueue?.TryEnqueue(Shutdown);
+        }
+
         private void ActivateWindowOnUiThread()
         {
-            if (_shuttingDown || _isDisposed || MainWindow is null)
+            if (IsShutdownPending() || Volatile.Read(ref _disposed) != 0 || MainWindow is null)
             {
                 return;
             }
@@ -233,11 +300,11 @@ namespace KeyboardManagerEditorUI
 
             try
             {
-                _etwTrace?.Dispose();
+                Dispose();
             }
             catch (Exception ex)
             {
-                Logger.LogWarning($"Failed to flush local telemetry trace on unhandled exception: {ex.Message}");
+                Logger.LogWarning($"Failed to clean up lifecycle resources on unhandled exception: {ex.Message}");
             }
         }
     }

@@ -322,4 +322,16 @@ namespace winrt::PowerToys::Interop::implementation
     {
         return CommonSharedConstants::KEYBOARD_MANAGER_ENGINE_INSTANCE_MUTEX;
     }
+    hstring Constants::KeyboardManagerEditorUIActivateEvent()
+    {
+        return CommonSharedConstants::KEYBOARD_MANAGER_EDITOR_UI_ACTIVATE_EVENT;
+    }
+    hstring Constants::KeyboardManagerEditorUIShutdownEvent()
+    {
+        return CommonSharedConstants::KEYBOARD_MANAGER_EDITOR_UI_SHUTDOWN_EVENT;
+    }
+    hstring Constants::KeyboardManagerEditorUIClosingEventPrefix()
+    {
+        return CommonSharedConstants::KEYBOARD_MANAGER_EDITOR_UI_CLOSING_EVENT_PREFIX;
+    }
 }

@@ -14,9 +14,5 @@ namespace KeyboardManagerEditorUI.Helpers
     {
         // Default notification timeout
         public const int DefaultNotificationTimeout = 1500;
-
-        public const string ActivateEventName = "Local\\PowerToys_KBMEditorUI_ActivateEvent";
-
-        public const string ShutdownEventName = "Local\\PowerToys_KBMEditorUI_ShutdownEvent";
     }
 }

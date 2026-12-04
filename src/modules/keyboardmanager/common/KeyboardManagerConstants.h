@@ -7,12 +7,6 @@ namespace KeyboardManagerConstants
 
     inline const std::wstring EditorWindowEventName = L"PowerToys_KeyboardManager_Event_EditorWindow";
 
-    // Named event used to bring an existing WinUI3 editor instance to the foreground
-    inline const std::wstring EditorUIActivateEventName = L"Local\\PowerToys_KBMEditorUI_ActivateEvent";
-
-    // Manual-reset shutdown event signaled when Keyboard Manager disables or exits
-    inline const std::wstring EditorUIShutdownEventName = L"Local\\PowerToys_KBMEditorUI_ShutdownEvent";
-
     // Name of the powertoy module.
     inline const std::wstring ModuleName = L"Keyboard Manager";
 

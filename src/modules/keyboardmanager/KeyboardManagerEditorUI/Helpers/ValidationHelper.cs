@@ -40,7 +40,6 @@ namespace KeyboardManagerEditorUI.Helpers
             List<string> remappedKeys,
             bool isAppSpecific,
             string appName,
-            KeyboardMappingService mappingService,
             bool isEditMode = false,
             string? editingId = null,
             SingleKeyRemapCondition condition = SingleKeyRemapCondition.Always)
@@ -66,23 +65,23 @@ namespace KeyboardManagerEditorUI.Helpers
                 return ValidationErrorType.EmptyAppName;
             }
 
-            if ((originalKeys.Count > 1 && IsIllegalShortcut(originalKeys, mappingService)) ||
-                (remappedKeys.Count > 1 && IsIllegalShortcut(remappedKeys, mappingService)))
+            if ((originalKeys.Count > 1 && IsIllegalShortcut(originalKeys)) ||
+                (remappedKeys.Count > 1 && IsIllegalShortcut(remappedKeys)))
             {
                 return ValidationErrorType.IllegalShortcut;
             }
 
-            if (IsDuplicateMapping(originalKeys, isEditMode, mappingService, appName, editingId, condition))
+            if (IsDuplicateMapping(originalKeys, isEditMode, appName, editingId, condition))
             {
                 return ValidationErrorType.DuplicateMapping;
             }
 
-            if (originalKeys.Count == 1 && HasConflictingModifierMapping(originalKeys[0], isEditMode, mappingService, editingId))
+            if (originalKeys.Count == 1 && HasConflictingModifierMapping(originalKeys[0], isEditMode, editingId))
             {
                 return ValidationErrorType.ConflictingModifier;
             }
 
-            if (IsSelfMapping(originalKeys, remappedKeys, mappingService))
+            if (IsSelfMapping(originalKeys, remappedKeys))
             {
                 return ValidationErrorType.SelfMapping;
             }
@@ -94,7 +93,6 @@ namespace KeyboardManagerEditorUI.Helpers
             List<string> originalKeys,
             bool isAppSpecific,
             string appName,
-            KeyboardMappingService mappingService,
             bool isEditMode = false,
             string? editingId = null,
             SingleKeyRemapCondition condition = SingleKeyRemapCondition.Always)
@@ -114,17 +112,17 @@ namespace KeyboardManagerEditorUI.Helpers
                 return ValidationErrorType.EmptyAppName;
             }
 
-            if (originalKeys.Count > 1 && IsIllegalShortcut(originalKeys, mappingService))
+            if (originalKeys.Count > 1 && IsIllegalShortcut(originalKeys))
             {
                 return ValidationErrorType.IllegalShortcut;
             }
 
-            if (IsDuplicateMapping(originalKeys, isEditMode, mappingService, appName, editingId, condition))
+            if (IsDuplicateMapping(originalKeys, isEditMode, appName, editingId, condition))
             {
                 return ValidationErrorType.DuplicateMapping;
             }
 
-            if (originalKeys.Count == 1 && HasConflictingModifierMapping(originalKeys[0], isEditMode, mappingService, editingId))
+            if (originalKeys.Count == 1 && HasConflictingModifierMapping(originalKeys[0], isEditMode, editingId))
             {
                 return ValidationErrorType.ConflictingModifier;
             }
@@ -137,7 +135,6 @@ namespace KeyboardManagerEditorUI.Helpers
             string textContent,
             bool isAppSpecific,
             string appName,
-            KeyboardMappingService mappingService,
             bool isEditMode = false,
             string? editingId = null)
         {
@@ -161,12 +158,12 @@ namespace KeyboardManagerEditorUI.Helpers
                 return ValidationErrorType.EmptyAppName;
             }
 
-            if (keys.Count > 1 && IsIllegalShortcut(keys, mappingService))
+            if (keys.Count > 1 && IsIllegalShortcut(keys))
             {
                 return ValidationErrorType.IllegalShortcut;
             }
 
-            if (IsDuplicateMapping(keys, isEditMode, mappingService, appName, editingId))
+            if (IsDuplicateMapping(keys, isEditMode, appName, editingId))
             {
                 return ValidationErrorType.DuplicateMapping;
             }
@@ -179,7 +176,6 @@ namespace KeyboardManagerEditorUI.Helpers
             string url,
             bool isAppSpecific,
             string appName,
-            KeyboardMappingService mappingService,
             bool isEditMode = false,
             string? editingId = null)
         {
@@ -188,7 +184,7 @@ namespace KeyboardManagerEditorUI.Helpers
                 return ValidationErrorType.EmptyUrl;
             }
 
-            return ValidateProgramOrUrlMapping(originalKeys, isAppSpecific, appName, mappingService, isEditMode, editingId);
+            return ValidateProgramOrUrlMapping(originalKeys, isAppSpecific, appName, isEditMode, editingId);
         }
 
         public static ValidationErrorType ValidateAppMapping(
@@ -196,7 +192,6 @@ namespace KeyboardManagerEditorUI.Helpers
             string programPath,
             bool isAppSpecific,
             string appName,
-            KeyboardMappingService mappingService,
             bool isEditMode = false,
             string? editingId = null)
         {
@@ -205,29 +200,29 @@ namespace KeyboardManagerEditorUI.Helpers
                 return ValidationErrorType.EmptyProgramPath;
             }
 
-            return ValidateProgramOrUrlMapping(originalKeys, isAppSpecific, appName, mappingService, isEditMode, editingId);
+            return ValidateProgramOrUrlMapping(originalKeys, isAppSpecific, appName, isEditMode, editingId);
         }
 
-        public static bool IsDuplicateMapping(List<string> keys, bool isEditMode, KeyboardMappingService mappingService, string appName, string? editingId = null, SingleKeyRemapCondition condition = SingleKeyRemapCondition.Always) =>
+        public static bool IsDuplicateMapping(List<string> keys, bool isEditMode, string appName, string? editingId = null, SingleKeyRemapCondition condition = SingleKeyRemapCondition.Always) =>
             DuplicateMappingHelper.IsDuplicateMapping(
                 SettingsManager.EditorSettings.ShortcutSettingsDictionary,
-                BuildKeyCodeString(keys, mappingService),
+                BuildKeyCodeString(keys),
                 isEditMode,
                 appName,
                 editingId,
                 KeyboardManagerInterop.AreShortcutsEqual,
                 condition);
 
-        public static bool IsSelfMapping(List<string> originalKeys, List<string> remappedKeys, KeyboardMappingService mappingService)
+        public static bool IsSelfMapping(List<string> originalKeys, List<string> remappedKeys)
         {
-            if (mappingService == null || originalKeys == null || remappedKeys == null ||
+            if (originalKeys == null || remappedKeys == null ||
                 originalKeys.Count == 0 || remappedKeys.Count == 0)
             {
                 return false;
             }
 
-            string originalKeysString = BuildKeyCodeString(originalKeys, mappingService);
-            string remappedKeysString = BuildKeyCodeString(remappedKeys, mappingService);
+            string originalKeysString = BuildKeyCodeString(originalKeys);
+            string remappedKeysString = BuildKeyCodeString(remappedKeys);
 
             return KeyboardManagerInterop.AreShortcutsEqual(originalKeysString, remappedKeysString);
         }
@@ -275,7 +270,6 @@ namespace KeyboardManagerEditorUI.Helpers
             List<string> originalKeys,
             bool isAppSpecific,
             string appName,
-            KeyboardMappingService mappingService,
             bool isEditMode = false,
             string? editingId = null)
         {
@@ -284,14 +278,14 @@ namespace KeyboardManagerEditorUI.Helpers
                 return ValidationErrorType.OneKeyMapping;
             }
 
-            ValidationErrorType error = ValidateKeyMapping(originalKeys, originalKeys, isAppSpecific, appName, mappingService, isEditMode, editingId);
+            ValidationErrorType error = ValidateKeyMapping(originalKeys, originalKeys, isAppSpecific, appName, isEditMode, editingId);
 
             return error == ValidationErrorType.SelfMapping ? ValidationErrorType.NoError : error;
         }
 
-        private static bool IsIllegalShortcut(List<string> keys, KeyboardMappingService mappingService)
+        private static bool IsIllegalShortcut(List<string> keys)
         {
-            string shortcutKeysString = BuildKeyCodeString(keys, mappingService);
+            string shortcutKeysString = BuildKeyCodeString(keys);
             Logger.LogInfo($"Checking if shortcut is illegal: {shortcutKeysString}");
             return KeyboardManagerInterop.IsShortcutIllegal(shortcutKeysString);
         }
@@ -300,7 +294,7 @@ namespace KeyboardManagerEditorUI.Helpers
         /// Checks if a single key conflicts with existing single-key mappings via modifier variants.
         /// E.g., remapping LCtrl when Ctrl is already mapped, or vice versa.
         /// </summary>
-        private static bool HasConflictingModifierMapping(string keyName, bool isEditMode, KeyboardMappingService mappingService, string? editingId = null)
+        private static bool HasConflictingModifierMapping(string keyName, bool isEditMode, string? editingId = null)
         {
             int keyCode = KeyboardManagerInterop.GetKeyCodeFromName(keyName);
             int keyType = KeyboardManagerInterop.GetKeyType(keyCode);
@@ -380,9 +374,8 @@ namespace KeyboardManagerEditorUI.Helpers
             return keyCode == VK_SHIFT || keyCode == VK_CONTROL || keyCode == VK_MENU || keyCode == VK_WIN_BOTH;
         }
 
-        private static string BuildKeyCodeString(List<string> keys, KeyboardMappingService mappingService)
+        private static string BuildKeyCodeString(List<string> keys)
         {
-            _ = mappingService;
             return string.Join(";", keys.Select(k => KeyboardMappingService.GetKeyCodeFromName(k).ToString(CultureInfo.InvariantCulture)));
         }
     }

@@ -75,6 +75,7 @@ namespace KeyboardManagerEditorUI
 
         private void MainWindow_Closed(object sender, WindowEventArgs args)
         {
+            Program.BeginProcessClosing();
             this.Activated -= MainWindow_Activated;
             this.Closed -= MainWindow_Closed;
 

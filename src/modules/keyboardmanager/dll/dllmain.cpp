@@ -69,13 +69,11 @@ private:
     std::mutex m_editorMutex;
     winrt::handle m_hEditorProcess;
     winrt::handle m_hEditorShutdownEvent;
-    ULONGLONG m_editorLaunchTick = 0;
-    bool m_editorObservedActivateEvent = false;
 
     HANDLE m_hTerminateEngineEvent = nullptr;
     HANDLE m_open_new_editor_event_handle{ nullptr };
-    EventWaiter m_openEditorEventWaiter;
     std::atomic<bool> m_pendingHotkeyLaunch{ false };
+    EventWaiter m_openEditorEventWaiter;
 
 
     void refresh_process_state()
@@ -265,11 +263,13 @@ public:
             }
         }
 
-        m_hEditorShutdownEvent.attach(CreateEventW(nullptr, TRUE, FALSE, KeyboardManagerConstants::EditorUIShutdownEventName.c_str()));
+        m_hEditorShutdownEvent.attach(CreateEventW(nullptr, TRUE, FALSE, CommonSharedConstants::KEYBOARD_MANAGER_EDITOR_UI_SHUTDOWN_EVENT));
         if (!m_hEditorShutdownEvent)
         {
             Logger::warn(L"Failed to create Keyboard Manager editor shutdown event");
         }
+
+        init_settings();
 
         if (!m_openEditorEventWaiter.start(CommonSharedConstants::OPEN_NEW_KEYBOARD_MANAGER_EVENT, [this](DWORD err) {
                 if (err == ERROR_SUCCESS)
@@ -281,8 +281,6 @@ public:
         {
             Logger::error(L"Failed to start open new editor event waiter");
         }
-
-        init_settings();
     };
 
     ~KeyboardManager()
@@ -291,7 +289,6 @@ public:
         {
             std::scoped_lock lock(m_editorMutex);
             m_enabled.store(false, std::memory_order_release);
-            m_pendingHotkeyLaunch.store(false, std::memory_order_release);
             stop_editor_locked();
         }
         stop_engine();
@@ -347,17 +344,31 @@ public:
     // Signal from the Settings editor to call a custom action.
     virtual void call_custom_action(const wchar_t* action) override
     {
+        if (!action)
+        {
+            return;
+        }
+
         try
         {
             PowerToysSettings::CustomActionObject action_object =
                 PowerToysSettings::CustomActionObject::from_json_string(action);
 
-            if (action_object.get_name() == L"LaunchEditor" && m_open_new_editor_event_handle)
+            if (action_object.get_name() == L"LaunchEditor" &&
+                m_enabled.load(std::memory_order_acquire) &&
+                m_open_new_editor_event_handle)
             {
                 SetEvent(m_open_new_editor_event_handle);
             }
         }
-        catch (std::exception&)
+        catch (const winrt::hresult_error& e)
+        {
+            Logger::error(
+                L"Failed to parse Keyboard Manager custom action (0x{:08X}): {}",
+                static_cast<uint32_t>(e.code().value),
+                e.message().c_str());
+        }
+        catch (...)
         {
             Logger::error(L"Failed to parse Keyboard Manager custom action");
         }
@@ -445,11 +456,13 @@ public:
 
     void stop_editor_locked()
     {
+        // Keep the manual-reset shutdown event signaled while disabled so any cold-starting editor exits early.
+        const bool shutdownSignaled = m_hEditorShutdownEvent && SetEvent(m_hEditorShutdownEvent.get());
+
         if (m_hEditorProcess && WaitForSingleObject(m_hEditorProcess.get(), 0) == WAIT_TIMEOUT)
         {
             constexpr DWORD editorShutdownTimeoutMs = 3000;
-            if (!m_hEditorShutdownEvent ||
-                !SetEvent(m_hEditorShutdownEvent.get()) ||
+            if (!shutdownSignaled ||
                 WaitForSingleObject(m_hEditorProcess.get(), editorShutdownTimeoutMs) != WAIT_OBJECT_0)
             {
                 Logger::warn(L"Keyboard Manager editor did not shut down gracefully; terminating process.");
@@ -459,12 +472,6 @@ public:
         }
 
         m_hEditorProcess.close();
-        m_editorLaunchTick = 0;
-        m_editorObservedActivateEvent = false;
-        if (m_hEditorShutdownEvent)
-        {
-            ResetEvent(m_hEditorShutdownEvent.get());
-        }
     }
 
     bool launch_editor(bool viaHotkey)
@@ -487,25 +494,39 @@ public:
             else
             {
                 m_hEditorProcess.close();
-                m_editorLaunchTick = 0;
-                m_editorObservedActivateEvent = false;
             }
         }
 
-        winrt::handle activateEvent{ OpenEventW(EVENT_MODIFY_STATE, FALSE, KeyboardManagerConstants::EditorUIActivateEventName.c_str()) };
-        const DWORD openEventError = activateEvent ? ERROR_SUCCESS : GetLastError();
+        winrt::handle activateEvent{ OpenEventW(EVENT_MODIFY_STATE, FALSE, CommonSharedConstants::KEYBOARD_MANAGER_EDITOR_UI_ACTIVATE_EVENT) };
+        const DWORD openActivateError = activateEvent ? ERROR_SUCCESS : GetLastError();
+
+        if (trackedEditorRunning && editorPid != 0)
+        {
+            const std::wstring closingEventName =
+                std::wstring(CommonSharedConstants::KEYBOARD_MANAGER_EDITOR_UI_CLOSING_EVENT_PREFIX) +
+                std::to_wstring(editorPid);
+            winrt::handle closingEvent{ OpenEventW(SYNCHRONIZE, FALSE, closingEventName.c_str()) };
+            if (closingEvent)
+            {
+                // Release our handle to the dying process's ActivateEvent before waiting so it closes immediately.
+                activateEvent.close();
+                constexpr DWORD closingWaitTimeoutMs = 1000;
+                HANDLE waitHandles[2] = { m_hEditorProcess.get(), closingEvent.get() };
+                WaitForMultipleObjects(2, waitHandles, FALSE, closingWaitTimeoutMs);
+                m_hEditorProcess.close();
+                trackedEditorRunning = false;
+                editorPid = 0;
+            }
+        }
+
         if (activateEvent)
         {
-            if (trackedEditorRunning)
-            {
-                m_editorObservedActivateEvent = true;
-            }
             AllowSetForegroundWindow(editorPid ? editorPid : ASFW_ANY);
             SetEvent(activateEvent.get());
             return true;
         }
 
-        if (openEventError == ERROR_ACCESS_DENIED)
+        if (openActivateError == ERROR_ACCESS_DENIED)
         {
             Logger::warn(L"An elevated Keyboard Manager editor instance is already running and cannot be activated from the current privilege level.");
             return false;
@@ -513,42 +534,13 @@ public:
 
         if (trackedEditorRunning)
         {
-            // Distinguish a shutdown tail (ActivateEvent already closed by App.Dispose, process tearing down)
-            // from true cold start (ActivateEvent not yet created). Runs on EventWaiter's background thread.
-            constexpr int maxProbes = 4;
-            constexpr DWORD probeSliceMs = 250;
-            constexpr ULONGLONG coldStartGraceMs = 5000;
-
-            bool exited = false;
-            for (int probe = 0; probe < maxProbes; ++probe)
+            if (WaitForSingleObject(m_hEditorProcess.get(), 0) != WAIT_TIMEOUT)
             {
-                if (WaitForSingleObject(m_hEditorProcess.get(), probeSliceMs) == WAIT_OBJECT_0)
-                {
-                    exited = true;
-                    break;
-                }
-
-                winrt::handle retryActivateEvent{ OpenEventW(EVENT_MODIFY_STATE, FALSE, KeyboardManagerConstants::EditorUIActivateEventName.c_str()) };
-                if (retryActivateEvent)
-                {
-                    m_editorObservedActivateEvent = true;
-                    AllowSetForegroundWindow(editorPid ? editorPid : ASFW_ANY);
-                    SetEvent(retryActivateEvent.get());
-                    return true;
-                }
-            }
-
-            const ULONGLONG elapsedSinceLaunch = GetTickCount64() - m_editorLaunchTick;
-            if (exited || m_editorObservedActivateEvent || elapsedSinceLaunch >= coldStartGraceMs)
-            {
-                // Process exited or is tearing down after already having run; release handle and launch a fresh instance.
                 m_hEditorProcess.close();
-                m_editorLaunchTick = 0;
-                m_editorObservedActivateEvent = false;
             }
             else
             {
-                // Still in initial cold start; allow foreground when OnLaunched completes.
+                // Neither ActivateEvent nor Closing_{pid} exists yet: the tracked process is still in cold start.
                 if (editorPid)
                 {
                     AllowSetForegroundWindow(editorPid);
@@ -584,8 +576,6 @@ public:
         m_hEditorProcess.attach(sei.hProcess);
         if (m_hEditorProcess)
         {
-            m_editorLaunchTick = GetTickCount64();
-            m_editorObservedActivateEvent = false;
             Trace::LaunchEditor(viaHotkey);
             return true;
         }

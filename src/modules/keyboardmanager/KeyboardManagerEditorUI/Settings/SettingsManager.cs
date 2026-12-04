@@ -69,35 +69,30 @@ namespace KeyboardManagerEditorUI.Settings
                 }
 
                 loadedService = new KeyboardMappingService();
-                if (!TryReadSettingsFromDisk(out EditorSettings? diskSettings))
-                {
-                    if (!regenerateUnreadableSettings)
-                    {
-                        return false;
-                    }
-
-                    EditorSettings createdSettings = CreateSettingsFromKeyboardManagerService(loadedService);
-                    NormalizeSettings(createdSettings);
-                    if (!TryWriteSettings(createdSettings, out error))
-                    {
-                        return false;
-                    }
-
-                    EditorSettings = createdSettings;
-                    _activeConfigurationName = loadedService.ConfigurationName;
-                    service = loadedService;
-                    loadedService = null;
-                    return true;
-                }
-
-                List<ShortcutKeyMapping> activeMappings = BuildActiveMappings(loadedService);
-                if (ReconcileMappings(diskSettings, activeMappings, loadedService.ConfigurationName) &&
-                    !TryWriteSettings(diskSettings, out error))
+                bool loadedFromDisk = TryReadSettingsFromDisk(out EditorSettings? settings);
+                if (!loadedFromDisk && !regenerateUnreadableSettings)
                 {
                     return false;
                 }
 
-                EditorSettings = diskSettings;
+                settings ??= new EditorSettings
+                {
+                    ActiveProfile = loadedService.ConfigurationName,
+                };
+
+                List<ShortcutKeyMapping> activeMappings = BuildActiveMappings(loadedService);
+                bool changed = ReconcileMappings(settings, activeMappings, loadedService.ConfigurationName);
+                if (!loadedFromDisk)
+                {
+                    NormalizeSettings(settings);
+                }
+
+                if ((!loadedFromDisk || changed) && !TryWriteSettings(settings, out error))
+                {
+                    return false;
+                }
+
+                EditorSettings = settings;
                 _activeConfigurationName = loadedService.ConfigurationName;
                 service = loadedService;
                 loadedService = null;
@@ -145,6 +140,10 @@ namespace KeyboardManagerEditorUI.Settings
                 OperationType = ShortcutOperationType.RemapShortcut,
                 OriginalKeys = mapping.OriginalKey.ToString(CultureInfo.InvariantCulture),
                 TargetKeys = mapping.TargetKey,
+
+                // GetSingleKeyMappings surfaces both the regular and the "alone" (dual-key) tables,
+                // tagging the latter with IsAlone; preserve that as the per-entry Condition so an
+                // alone remap round-trips instead of loading back as an unconditional (Always) one.
                 Condition = mapping.IsAlone ? SingleKeyRemapCondition.Alone : SingleKeyRemapCondition.Always,
             }));
             activeMappings.AddRange(service.GetKeyToTextMappings().Select(mapping => new ShortcutKeyMapping
@@ -244,51 +243,6 @@ namespace KeyboardManagerEditorUI.Settings
         {
             int errorCode = exception.HResult & 0xFFFF;
             return errorCode is 32 or 33;
-        }
-
-        private static EditorSettings CreateSettingsFromKeyboardManagerService(KeyboardMappingService service)
-        {
-            EditorSettings settings = new EditorSettings
-            {
-                ActiveProfile = service.ConfigurationName,
-            };
-
-            // Process all shortcut mappings (RunProgram, OpenUri, RemapShortcut, RemapText)
-            foreach (ShortcutKeyMapping mapping in service.GetShortcutMappings())
-            {
-                AddShortcutMapping(settings, mapping, settings.ActiveProfile);
-            }
-
-            // Process single key to key mappings
-            foreach (var mapping in service.GetSingleKeyMappings())
-            {
-                var shortcutMapping = new ShortcutKeyMapping
-                {
-                    OperationType = ShortcutOperationType.RemapShortcut,
-                    OriginalKeys = mapping.OriginalKey.ToString(CultureInfo.InvariantCulture),
-                    TargetKeys = mapping.TargetKey,
-
-                    // GetSingleKeyMappings surfaces both the regular and the "alone" (dual-key) tables,
-                    // tagging the latter with IsAlone; preserve that as the per-entry Condition so an
-                    // alone remap round-trips instead of loading back as an unconditional (Always) one.
-                    Condition = mapping.IsAlone ? SingleKeyRemapCondition.Alone : SingleKeyRemapCondition.Always,
-                };
-                AddShortcutMapping(settings, shortcutMapping, settings.ActiveProfile);
-            }
-
-            // Process single key to text mappings
-            foreach (var mapping in service.GetKeyToTextMappings())
-            {
-                var shortcutMapping = new ShortcutKeyMapping
-                {
-                    OperationType = ShortcutOperationType.RemapText,
-                    OriginalKeys = mapping.OriginalKey.ToString(CultureInfo.InvariantCulture),
-                    TargetText = mapping.TargetText,
-                };
-                AddShortcutMapping(settings, shortcutMapping, settings.ActiveProfile);
-            }
-
-            return settings;
         }
 
         internal static bool ReconcileMappings(

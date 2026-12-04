@@ -51,5 +51,57 @@ namespace KeyboardManagerEditorUI.UnitTests
             Assert.IsNotNull(second);
             second.Dispose();
         }
+
+        [TestMethod]
+        public void EnsureClosingMarker_ShouldTransitionFromNonSignaledToSignaledIdempotently()
+        {
+            string closingEventName = $"Local\\PowerToys_KBMEditorUI_TestClosing_{Guid.NewGuid():N}";
+            EventWaitHandle? marker = null;
+            try
+            {
+                Program.EnsureClosingMarker(ref marker, closingEventName, signaled: false);
+                Assert.IsNotNull(marker);
+                Assert.IsFalse(marker.WaitOne(0));
+
+                // Calling BeginProcessClosing a second time must keep the marker non-signaled.
+                Program.EnsureClosingMarker(ref marker, closingEventName, signaled: false);
+                Assert.IsNotNull(marker);
+                Assert.IsFalse(marker.WaitOne(0));
+
+                // Another process (Runner) opening the marker sees it non-signaled until activation release.
+                using (var observer = EventWaitHandle.OpenExisting(closingEventName))
+                {
+                    Assert.IsFalse(observer.WaitOne(0));
+
+                    Program.EnsureClosingMarker(ref marker, closingEventName, signaled: true);
+                    Assert.IsTrue(observer.WaitOne(0));
+
+                    // Repeated release signal is idempotent.
+                    Program.EnsureClosingMarker(ref marker, closingEventName, signaled: true);
+                    Assert.IsTrue(observer.WaitOne(0));
+                }
+            }
+            finally
+            {
+                marker?.Dispose();
+            }
+        }
+
+        [TestMethod]
+        public void EnsureClosingMarker_WhenCreatedDirectlySignaled_ShouldStartSignaled()
+        {
+            string closingEventName = $"Local\\PowerToys_KBMEditorUI_TestClosing_{Guid.NewGuid():N}";
+            EventWaitHandle? marker = null;
+            try
+            {
+                Program.EnsureClosingMarker(ref marker, closingEventName, signaled: true);
+                Assert.IsNotNull(marker);
+                Assert.IsTrue(marker.WaitOne(0));
+            }
+            finally
+            {
+                marker?.Dispose();
+            }
+        }
     }
 }

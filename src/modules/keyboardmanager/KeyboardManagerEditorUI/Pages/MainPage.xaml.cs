@@ -625,15 +625,15 @@ namespace KeyboardManagerEditorUI.Pages
             return actionType switch
             {
                 UnifiedMappingControl.ActionType.KeyOrShortcut => ValidationHelper.ValidateKeyMapping(
-                    triggerKeys, UnifiedMappingControl.GetActionKeys(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId, UnifiedMappingControl.GetCondition()),
+                    triggerKeys, UnifiedMappingControl.GetActionKeys(), isAppSpecific, appName, _isEditMode, editingId, UnifiedMappingControl.GetCondition()),
                 UnifiedMappingControl.ActionType.Text => ValidationHelper.ValidateTextMapping(
-                    triggerKeys, UnifiedMappingControl.GetTextContent(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
+                    triggerKeys, UnifiedMappingControl.GetTextContent(), isAppSpecific, appName, _isEditMode, editingId),
                 UnifiedMappingControl.ActionType.OpenUrl => ValidationHelper.ValidateUrlMapping(
-                    triggerKeys, UnifiedMappingControl.GetUrl(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
+                    triggerKeys, UnifiedMappingControl.GetUrl(), isAppSpecific, appName, _isEditMode, editingId),
                 UnifiedMappingControl.ActionType.OpenApp => ValidationHelper.ValidateAppMapping(
-                    triggerKeys, UnifiedMappingControl.GetProgramPath(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
+                    triggerKeys, UnifiedMappingControl.GetProgramPath(), isAppSpecific, appName, _isEditMode, editingId),
                 UnifiedMappingControl.ActionType.Disable => ValidationHelper.ValidateDisableMapping(
-                    triggerKeys, isAppSpecific, appName, _mappingService!, _isEditMode, editingId, UnifiedMappingControl.GetCondition()),
+                    triggerKeys, isAppSpecific, appName, _isEditMode, editingId, UnifiedMappingControl.GetCondition()),
                 _ => ValidationErrorType.NoError,
             };
         }
@@ -651,95 +651,52 @@ namespace KeyboardManagerEditorUI.Pages
                 return false;
             }
 
-            KeyboardMappingService? originalService = null;
-            KeyboardMappingService? candidateService = null;
-            bool candidateSaveAttempted = false;
-            try
+            string? replacingId = null;
+            bool exactMatch = false;
+            ShortcutKeyMapping? replacedActiveMapping = null;
+
+            if (_isEditMode)
             {
-                originalService = new KeyboardMappingService();
-                candidateService = new KeyboardMappingService();
-                if (!_mappingService.HasSameMappings(originalService) ||
-                    !originalService.HasSameMappings(candidateService))
+                if (_editingItem?.Item is not IToggleableShortcut existingMapping ||
+                    string.IsNullOrEmpty(existingMapping.Id) ||
+                    !SettingsManager.EditorSettings.ShortcutSettingsDictionary.TryGetValue(existingMapping.Id, out ShortcutSettings? existingSettings))
                 {
                     return false;
                 }
 
-                string? replacingId = null;
-                bool exactMatch = false;
-                ShortcutKeyMapping? replacedActiveMapping = null;
-
-                if (_isEditMode)
+                replacingId = existingMapping.Id;
+                exactMatch = existingSettings.Shortcut.ExactMatch;
+                if (existingSettings.IsActive)
                 {
-                    if (_editingItem?.Item is not IToggleableShortcut existingMapping ||
-                        string.IsNullOrEmpty(existingMapping.Id) ||
-                        !SettingsManager.EditorSettings.ShortcutSettingsDictionary.TryGetValue(existingMapping.Id, out ShortcutSettings? existingSettings))
-                    {
-                        return false;
-                    }
-
-                    replacingId = existingMapping.Id;
-                    exactMatch = existingSettings.Shortcut.ExactMatch;
-                    if (existingSettings.IsActive)
-                    {
-                        if (!DeleteMapping(candidateService, existingSettings.Shortcut))
-                        {
-                            return false;
-                        }
-
-                        replacedActiveMapping = existingSettings.Shortcut;
-                    }
+                    replacedActiveMapping = existingSettings.Shortcut;
                 }
-
-                ShortcutKeyMapping? replacementMapping = CreateShortcutKeyMapping(triggerKeys, exactMatch);
-                if (replacementMapping == null ||
-                    HasDuplicateEditorMapping(replacementMapping, replacingId) ||
-                    !AddMapping(candidateService, replacementMapping))
-                {
-                    return false;
-                }
-
-                candidateSaveAttempted = true;
-                if (!candidateService.SaveSettingsAndVerify())
-                {
-                    RestoreOriginalMappingSettings(originalService);
-                    return false;
-                }
-
-                if (!SettingsManager.TryCommitShortcutKeyMapping(replacementMapping, replacingId))
-                {
-                    RestoreOriginalMappingSettings(originalService);
-                    return false;
-                }
-
-                KeyboardMappingService previousService = _mappingService;
-                _mappingService = candidateService;
-                candidateService = null;
-                previousService.Dispose();
-
-                MarkRemapCountTelemetryDirty(replacementMapping);
-                if (replacedActiveMapping != null)
-                {
-                    MarkRemapCountTelemetryDirty(replacedActiveMapping);
-                }
-
-                return true;
             }
-            catch (Exception ex)
-            {
-                Logger.LogError("Error saving mapping transaction: " + ex.Message);
-                if (candidateSaveAttempted && originalService != null)
-                {
-                    RestoreOriginalMappingSettings(originalService);
-                }
 
-                KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent("MainPage.SaveMappingTransaction", ex));
+            ShortcutKeyMapping? replacementMapping = CreateShortcutKeyMapping(triggerKeys, exactMatch);
+            if (replacementMapping == null || HasDuplicateEditorMapping(replacementMapping, replacingId))
+            {
                 return false;
             }
-            finally
+
+            bool UpdateCandidate(KeyboardMappingService candidate) =>
+                (replacedActiveMapping == null || DeleteMapping(candidate, replacedActiveMapping)) &&
+                AddMapping(candidate, replacementMapping);
+
+            if (!ExecuteMappingTransaction(
+                    UpdateCandidate,
+                    () => SettingsManager.TryCommitShortcutKeyMapping(replacementMapping, replacingId),
+                    "MainPage.SaveMappingTransaction"))
             {
-                candidateService?.Dispose();
-                originalService?.Dispose();
+                return false;
             }
+
+            MarkRemapCountTelemetryDirty(replacementMapping);
+            if (replacedActiveMapping != null)
+            {
+                MarkRemapCountTelemetryDirty(replacedActiveMapping);
+            }
+
+            return true;
         }
 
         private ShortcutKeyMapping? CreateShortcutKeyMapping(List<string> triggerKeys, bool exactMatch)
@@ -944,19 +901,16 @@ namespace KeyboardManagerEditorUI.Pages
             }
         }
 
-        private void HandleRemappingDelete(Remapping remapping, bool reloadRemappings = true)
+        private void HandleRemappingDelete(Remapping remapping)
         {
             if (DeleteMappingTransaction(remapping.Id))
             {
-                if (reloadRemappings)
-                {
-                    LoadRemappings();
-                }
-
-                return;
+                LoadRemappings();
             }
-
-            Logger.LogWarning($"Failed to delete remapping: {string.Join("+", remapping.Shortcut)}");
+            else
+            {
+                Logger.LogWarning($"Failed to delete remapping: {string.Join("+", remapping.Shortcut)}");
+            }
         }
 
         private void HandleShortcutDelete(IToggleableShortcut shortcut)
@@ -1084,7 +1038,8 @@ namespace KeyboardManagerEditorUI.Pages
 
         private bool ExecuteMappingTransaction(
             Func<KeyboardMappingService, bool> updateCandidate,
-            Func<bool> commitMetadata)
+            Func<bool> commitMetadata,
+            string operationName = "MainPage.ExecuteMappingTransaction")
         {
             if (_mappingService == null)
             {
@@ -1120,7 +1075,7 @@ namespace KeyboardManagerEditorUI.Pages
 
                 KeyboardMappingService previousService = _mappingService;
                 _mappingService = candidateService;
-                candidateService = null!;
+                candidateService = null;
                 previousService.Dispose();
                 return true;
             }
@@ -1132,7 +1087,7 @@ namespace KeyboardManagerEditorUI.Pages
                     RestoreOriginalMappingSettings(originalService);
                 }
 
-                KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent("MainPage.ExecuteMappingTransaction", ex));
+                KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent(operationName, ex));
                 return false;
             }
             finally
@@ -1709,12 +1664,12 @@ namespace KeyboardManagerEditorUI.Pages
 
                 foreach (var item in remappings)
                 {
-                    HandleRemappingDelete(item, reloadRemappings: false);
+                    HandleShortcutDelete(item);
                 }
 
                 foreach (var item in disabled)
                 {
-                    HandleRemappingDelete(item, reloadRemappings: false);
+                    HandleShortcutDelete(item);
                 }
 
                 foreach (var item in texts)

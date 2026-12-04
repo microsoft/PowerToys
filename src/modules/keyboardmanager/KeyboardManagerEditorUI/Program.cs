@@ -8,6 +8,7 @@ using System.Globalization;
 using System.IO;
 using System.Threading;
 using global::PowerToys.GPOWrapper;
+using global::PowerToys.Interop;
 using KeyboardManagerEditorUI.Helpers;
 using ManagedCommon;
 using Microsoft.PowerToys.Telemetry;
@@ -18,6 +19,9 @@ namespace KeyboardManagerEditorUI
 {
     public static class Program
     {
+        private static readonly object ClosingMarkerLock = new();
+        private static EventWaitHandle? _closingMarkerEvent;
+
         [STAThread]
         public static int Main(string[] args)
         {
@@ -30,13 +34,18 @@ namespace KeyboardManagerEditorUI
                 return 0;
             }
 
-            if (!TryAcquireSingleInstance(EditorConstants.ActivateEventName, out EventWaitHandle? activationEvent))
-            {
-                return 0;
-            }
+            EventWaitHandle? activationEvent = null;
+            EventWaitHandle? shutdownEvent = null;
+            ETWTrace? etwTrace = null;
+            App? app = null;
 
-            using (activationEvent)
+            try
             {
+                if (!TryAcquireSingleInstance(Constants.KeyboardManagerEditorUIActivateEvent(), out activationEvent))
+                {
+                    return 0;
+                }
+
                 // Initialize the logger synchronously, before anything else can log. Doing this on a
                 // background task races window creation, so a failure during startup leaves no trace
                 // at all - which is exactly what happened in #49399.
@@ -48,48 +57,53 @@ namespace KeyboardManagerEditorUI
                     ? parsedPid
                     : -1;
 
-                using EventWaitHandle? shutdownEvent = parentPid > 0
-                    ? TryOpenShutdownEvent(EditorConstants.ShutdownEventName)
-                    : null;
-                if (shutdownEvent is not null && shutdownEvent.WaitOne(0))
+                if (parentPid > 0)
                 {
-                    Logger.LogInfo("Shutdown event was already signaled before UI startup; exiting.");
-                    return 0;
-                }
-
-                // End the local recording session when the UI message loop exits, including Runner shutdown.
-                using ETWTrace? etwTrace = TryStartLocalRecording();
-                App? app = null;
-                try
-                {
-                    Application.Start((p) =>
+                    shutdownEvent = TryOpenShutdownEvent(Constants.KeyboardManagerEditorUIShutdownEvent());
+                    if (shutdownEvent is not null && shutdownEvent.WaitOne(0))
                     {
-                        DispatcherQueue dispatcherQueue = DispatcherQueue.GetForCurrentThread();
-                        var context = new DispatcherQueueSynchronizationContext(dispatcherQueue);
-                        SynchronizationContext.SetSynchronizationContext(context);
-
-                        var createdApp = new App();
-                        app = createdApp;
-                        createdApp.RegisterLifecycleEvents(activationEvent, shutdownEvent, etwTrace, dispatcherQueue);
-
-                        if (parentPid > 0)
-                        {
-                            Logger.LogInfo($"KeyboardManagerEditorUI started from PowerToys Runner (pid={parentPid}).");
-                            if (!RunnerHelper.TryWaitForProcessExit(parentPid, () =>
-                            {
-                                Logger.LogInfo("PowerToys Runner exited. Exiting KeyboardManagerEditorUI.");
-                                createdApp.RequestShutdown(dispatcherQueue);
-                            }))
-                            {
-                                Logger.LogInfo("PowerToys Runner already exited. Exiting KeyboardManagerEditorUI.");
-                                createdApp.RequestShutdown(dispatcherQueue);
-                            }
-                        }
-                    });
+                        Logger.LogInfo("Shutdown event was already signaled before UI startup; exiting.");
+                        return 0;
+                    }
                 }
-                finally
+
+                // Local recording session ownership transfers into App.AttachLifecycle and is flushed on App.Dispose().
+                etwTrace = TryStartLocalRecording();
+
+                Application.Start((p) =>
                 {
-                    app?.Dispose();
+                    DispatcherQueue dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+                    var context = new DispatcherQueueSynchronizationContext(dispatcherQueue);
+                    SynchronizationContext.SetSynchronizationContext(context);
+
+                    var createdApp = new App();
+                    app = createdApp;
+                    createdApp.AttachLifecycle(ref activationEvent, ref shutdownEvent, ref etwTrace, dispatcherQueue, parentPid);
+                });
+            }
+            finally
+            {
+                app?.Dispose();
+
+                if (activationEvent is not null)
+                {
+                    BeginProcessClosing();
+                    activationEvent.Dispose();
+                    MarkActivationEventReleased();
+                }
+
+                shutdownEvent?.Dispose();
+
+                if (etwTrace is not null)
+                {
+                    try
+                    {
+                        etwTrace.Dispose();
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.LogWarning($"Failed to dispose local Keyboard Manager editor telemetry recording: {ex.Message}");
+                    }
                 }
             }
 
@@ -123,6 +137,53 @@ namespace KeyboardManagerEditorUI
             finally
             {
                 candidate?.Dispose();
+            }
+        }
+
+        internal static void BeginProcessClosing()
+        {
+            string closingEventName = Constants.KeyboardManagerEditorUIClosingEventPrefix() +
+                                      Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
+            lock (ClosingMarkerLock)
+            {
+                EnsureClosingMarker(ref _closingMarkerEvent, closingEventName, signaled: false);
+            }
+        }
+
+        internal static void MarkActivationEventReleased()
+        {
+            string closingEventName = Constants.KeyboardManagerEditorUIClosingEventPrefix() +
+                                      Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
+            lock (ClosingMarkerLock)
+            {
+                EnsureClosingMarker(ref _closingMarkerEvent, closingEventName, signaled: true);
+            }
+        }
+
+        internal static void EnsureClosingMarker(ref EventWaitHandle? marker, string closingEventName, bool signaled)
+        {
+            if (marker is null)
+            {
+                try
+                {
+                    marker = new EventWaitHandle(signaled, EventResetMode.ManualReset, closingEventName);
+                }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or WaitHandleCannotBeOpenedException)
+                {
+                }
+
+                return;
+            }
+
+            if (signaled)
+            {
+                try
+                {
+                    marker.Set();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
             }
         }
 
