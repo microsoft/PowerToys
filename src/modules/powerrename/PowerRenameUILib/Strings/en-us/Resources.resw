@@ -384,6 +384,9 @@
   <data name="ErrorMessage_FileNameTooLong" xml:space="preserve">
     <value>File name is too long</value>
   </data>
+  <data name="ErrorMessage_ItemUnavailable" xml:space="preserve">
+    <value>Unable to access the item's drive or network location</value>
+  </data>
   <data name="ErrorMessage_InvalidChar" xml:space="preserve">
     <value>File name contains invalid character(s):&#xD;&#xA; &gt; &lt; | " : ? * \ /</value>
   </data>

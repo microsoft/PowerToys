@@ -96,6 +96,7 @@
       <DependentUpon>PowerRenameXAML\ExplorerItem.xaml</DependentUpon>
       <SubType>Code</SubType>
     </ClInclude>
+    <ClInclude Include="PowerRenameXAML\ExplorerItemState.h" />
     <ClInclude Include="ExplorerItemsSource.h">
       <DependentUpon>ExplorerItemsSource.idl</DependentUpon>
       <SubType>Code</SubType>

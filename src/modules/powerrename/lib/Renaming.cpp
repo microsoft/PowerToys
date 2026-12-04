@@ -305,10 +305,18 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
             // Resolve the volume from the existing parent, not the proposed name. This
             // also handles mounted volumes rather than assuming the drive root's limit.
             const auto parentPath = fs::path(filePathStr).parent_path();
-            winrt::check_bool(GetVolumePathNameW(parentPath.c_str(), volumePath, ARRAYSIZE(volumePath)));
             DWORD maximumComponentLength = 0;
-            winrt::check_bool(GetVolumeInformationW(volumePath, nullptr, 0, nullptr, &maximumComponentLength, nullptr, nullptr, 0));
-            if (newNameToUseWstr.size() > maximumComponentLength)
+
+            // A disconnected drive or share affects only this item. Do not exit out of
+            // the preview loop or retain a candidate from an earlier preview.
+            if (!GetVolumePathNameW(parentPath.c_str(), volumePath, ARRAYSIZE(volumePath)) ||
+                !GetVolumeInformationW(volumePath, nullptr, 0, nullptr, &maximumComponentLength, nullptr, nullptr, 0))
+            {
+                winrt::check_hresult(spItem->PutStatus(PowerRenameItemRenameStatus::ItemUnavailable));
+                newNameToUse = nullptr;
+                wouldRename = false;
+            }
+            else if (newNameToUseWstr.size() > maximumComponentLength)
             {
                 spItem->PutStatus(PowerRenameItemRenameStatus::ItemNameTooLong);
                 wouldRename = false;

@@ -366,6 +366,55 @@ HRESULT GetTransformedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR sour
                     return E_INVALIDARG;
                 }
 
+                // Normalize the stem to NFC before casing so canonically equivalent
+                // spellings receive the same locale-sensitive mapping. For example,
+                // e + combining acute becomes U+00E9. Leave the extension unchanged.
+                UErrorCode status = U_ZERO_ERROR;
+
+                // ICU's normalizer preserves unmatched surrogates allowed in filenames.
+                const UNormalizer2* normalizer = unorm2_getNFCInstance(&status);
+                if (U_FAILURE(status))
+                {
+                    return E_FAIL;
+                }
+
+                int32_t length = unorm2_normalize(
+                    normalizer,
+                    originalStem.data(),
+                    static_cast<int32_t>(originalStem.size()),
+                    nullptr,
+                    0,
+                    &status);
+                if (status != U_BUFFER_OVERFLOW_ERROR && U_FAILURE(status))
+                {
+                    return E_FAIL;
+                }
+
+                // The destination capacity must also fit one code unit for a terminator.
+                if (length == INT32_MAX)
+                {
+                    return E_INVALIDARG;
+                }
+
+                std::u16string normalized(static_cast<size_t>(length) + 1, u'\0');
+
+                status = U_ZERO_ERROR;
+                length = unorm2_normalize(
+                    normalizer,
+                    originalStem.data(),
+                    static_cast<int32_t>(originalStem.size()),
+                    normalized.data(),
+                    static_cast<int32_t>(normalized.size()),
+                    &status);
+                if (U_FAILURE(status))
+                {
+                    return E_FAIL;
+                }
+
+                // ICU returns the text length without the terminator.
+                normalized.resize(length);
+                originalStem = std::move(normalized);
+
                 // Inspect complete code points so a supplementary-plane letter counts
                 // as the first letter rather than letting a later Latin letter win.
                 size_t firstAlphabetic = originalStem.size();

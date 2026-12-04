@@ -1,6 +1,7 @@
 #include "pch.h"
 #include <PowerRenameInterfaces.h>
 #include <PowerRenameManager.h>
+#include <PowerRenameRegEx.h>
 #include <PowerRenameItem.h>
 #include "MockPowerRenameItem.h"
 #include "MockPowerRenameManagerEvents.h"
@@ -24,6 +25,17 @@ namespace PowerRenameManagerTests
     TEST_CLASS (SimpleTests)
     {
     public:
+        struct IcuLocaleRestorer
+        {
+            std::string original = uloc_getDefault();
+
+            ~IcuLocaleRestorer()
+            {
+                UErrorCode status = U_ZERO_ERROR;
+                uloc_setDefault(original.c_str(), &status);
+            }
+        };
+
         struct rename_pairs
         {
             std::wstring originalName;
@@ -392,6 +404,15 @@ namespace PowerRenameManagerTests
             Assert::IsTrue(SUCCEEDED(GetTransformedFileName(result, ARRAYSIZE(result), L"\u00DF TEST.txt", SentenceCase, false)));
             Assert::AreEqual(L"Ss test.txt", result);
 
+            // Filenames may contain unmatched surrogates. Normalization must preserve
+            // those code units rather than rejecting an otherwise casing-only edit.
+            for (const auto* source : { L"\xD800 TEST.txt", L"\xDFFF TEST.txt" })
+            {
+                Assert::IsTrue(SUCCEEDED(GetTransformedFileName(result, ARRAYSIZE(result), source, SentenceCase, false)));
+                Assert::IsTrue(result[0] == source[0]);
+                Assert::AreEqual(L" Test.txt", result + 1);
+            }
+
             Assert::IsTrue(SUCCEEDED(GetTransformedFileName(result, ARRAYSIZE(result), L"\U00010428 TEST.TXT", SentenceCase | ExtensionOnly, false)));
             Assert::AreEqual(L"\U00010428 TEST.TXT", result);
 
@@ -402,16 +423,7 @@ namespace PowerRenameManagerTests
         TEST_METHOD (VerifySentenceCaseRepeatedTransform)
         {
             // ICU's default locale is process-wide; restore it even if an assertion throws.
-            struct LocaleRestorer
-            {
-                std::string original = uloc_getDefault();
-
-                ~LocaleRestorer()
-                {
-                    UErrorCode status = U_ZERO_ERROR;
-                    uloc_setDefault(original.c_str(), &status);
-                }
-            } restoreLocale;
+            IcuLocaleRestorer restoreLocale;
 
             // Lithuanian lowercasing inserts a dot before accents on I; contextual
             // titlecasing must preserve the original sequence without accumulating dots.
@@ -422,8 +434,8 @@ namespace PowerRenameManagerTests
                 Assert::IsTrue(U_SUCCESS(status));
                 for (const auto& names : {
                          std::pair{ L"\u00DF TEST.txt", L"Ss test.txt" },
-                         std::pair{ L"I\u0301 TEST.txt", L"I\u0301 test.txt" },
-                         std::pair{ L"01 - I\u0301 TEST.TXT", L"01 - I\u0301 test.TXT" },
+                         std::pair{ L"I\u0301 TEST.txt", L"\u00CD test.txt" },
+                         std::pair{ L"01 - I\u0301 TEST.TXT", L"01 - \u00CD test.TXT" },
                          std::pair{ L"\u4E2D TEST.txt", L"\u4E2D test.txt" } })
                 {
                     wchar_t first[MAX_PATH] = { 0 };
@@ -433,6 +445,127 @@ namespace PowerRenameManagerTests
                     Assert::IsTrue(SUCCEEDED(GetTransformedFileName(second, ARRAYSIZE(second), first, SentenceCase, false)));
                     Assert::IsTrue(wcscmp(first, second) == 0, L"Sentence Case must be stable on the second transformation.");
                 }
+            }
+        }
+
+        TEST_METHOD (VerifySentenceCaseDottedI)
+        {
+            IcuLocaleRestorer restoreLocale;
+            for (const char* locale : { "tr-TR", "az-Latn-AZ" })
+            {
+                UErrorCode status = U_ZERO_ERROR;
+                uloc_setDefault(locale, &status);
+                Assert::IsTrue(U_SUCCESS(status));
+                for (bool isFolder : { false, true })
+                {
+                    for (const auto& names : {
+                            std::pair{ L"I\u0307stanbul.txt", L"\u0130stanbul.txt" },
+                            std::pair{ L"\u0130stanbul.txt", L"\u0130stanbul.txt" },
+                            std::pair{ L"01 - I\u0307STANBUL.TXT", L"01 - \u0130stanbul.TXT" },
+                            std::pair{ L"01 - \u0130STANBUL.TXT", L"01 - \u0130stanbul.TXT" } })
+                    {
+                        wchar_t first[MAX_PATH] = { 0 };
+                        wchar_t second[MAX_PATH] = { 0 };
+                        Assert::IsTrue(SUCCEEDED(GetTransformedFileName(first, ARRAYSIZE(first), names.first, SentenceCase, isFolder)));
+
+                        // A folder has no protected extension; its .TXT suffix is lowercased.
+                        std::wstring expected(names.second);
+                        if (isFolder && expected.ends_with(L".TXT"))
+                        {
+                            expected.replace(expected.size() - 4, 4, L".txt");
+                        }
+
+                        Assert::AreEqual(expected.c_str(), first);
+                        Assert::IsTrue(SUCCEEDED(GetTransformedFileName(second, ARRAYSIZE(second), first, SentenceCase, isFolder)));
+                        Assert::IsTrue(wcscmp(first, second) == 0);
+                    }
+                }
+            }
+        }
+
+        TEST_METHOD (VerifyUnavailableVolumePreview)
+        {
+            wchar_t directory[MAX_PATH] = { 0 };
+            Assert::IsTrue(GetCurrentDirectoryW(ARRAYSIZE(directory), directory) != 0);
+
+            const DWORD drives = GetLogicalDrives();
+            Assert::IsTrue(drives != 0);
+            int drive = 25;
+            while (drive >= 0 && (drives & (1UL << drive)))
+            {
+                --drive;
+            }
+            Assert::IsTrue(drive >= 0, L"An unused drive letter is needed for the failure fixture.");
+
+            const std::wstring unavailableDrive = std::wstring(1, static_cast<wchar_t>(L'A' + drive)) + L":\\";
+            const std::wstring unavailableVolume = L"\\\\?\\Volume{00000000-0000-0000-0000-000000000000}\\";
+            wchar_t volumePath[MAX_PATH] = { 0 };
+            Assert::IsFalse(GetVolumePathNameW(unavailableVolume.c_str(), volumePath, ARRAYSIZE(volumePath)) != 0);
+            Assert::IsFalse(GetVolumeInformationW(unavailableDrive.c_str(), nullptr, 0, nullptr, nullptr, nullptr, nullptr, 0) != 0);
+
+            CComPtr<IPowerRenameManager> manager;
+            Assert::IsTrue(SUCCEEDED(CPowerRenameManager::s_CreateInstance(&manager)));
+
+            // Configure an unattached regex so only the batch being tested posts completion.
+            CComPtr<IPowerRenameRegEx> regex;
+            Assert::IsTrue(SUCCEEDED(CPowerRenameRegEx::s_CreateInstance(&regex)));
+            Assert::IsTrue(SUCCEEDED(regex->PutSearchTerm(L"foo")));
+            Assert::IsTrue(SUCCEEDED(regex->PutReplaceTerm(L"bar")));
+            Assert::IsTrue(SUCCEEDED(manager->PutRenameRegEx(regex)));
+
+            std::vector<CComPtr<IPowerRenameItem>> items;
+            for (const auto& parent : { unavailableVolume, unavailableDrive, std::wstring(directory) + L"\\" })
+            {
+                CComPtr<IPowerRenameItem> item;
+                Assert::IsTrue(SUCCEEDED(CMockPowerRenameItem::CreateInstance((parent + L"foo.txt").c_str(), L"foo.txt", 0, false, SYSTEMTIME{}, &item)));
+                Assert::IsTrue(SUCCEEDED(item->PutNewName(L"stale.txt")));
+                Assert::IsTrue(SUCCEEDED(manager->AddItem(item)));
+                items.push_back(item);
+            }
+
+            CComPtr<CMockPowerRenameManagerEvents> events;
+            events.Attach(new CMockPowerRenameManagerEvents());
+            DWORD cookie = 0;
+            Assert::IsTrue(SUCCEEDED(manager->Advise(events, &cookie)));
+
+            CComQIPtr<IPowerRenameRegExEvents> regexEvents(manager);
+            Assert::IsNotNull(regexEvents.p);
+            Assert::IsTrue(SUCCEEDED(regexEvents->OnReplaceTermChanged(L"bar")));
+
+            const ULONGLONG deadline = GetTickCount64() + 5000;
+            while (!events->m_regExCompleted && GetTickCount64() < deadline)
+            {
+                MSG message;
+                while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+                {
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+                Sleep(10);
+            }
+
+            Assert::IsTrue(SUCCEEDED(manager->Shutdown()));
+            Assert::IsTrue(
+                events->m_regExCompleted,
+                L"A volume lookup failure must not prevent preview completion.");
+
+            for (size_t i = 0; i < items.size(); ++i)
+            {
+                const bool available = i == items.size() - 1;
+
+                PowerRenameItemRenameStatus status;
+                Assert::IsTrue(SUCCEEDED(items[i]->GetStatus(&status)));
+                Assert::IsTrue(status == (available ? PowerRenameItemRenameStatus::ShouldRename : PowerRenameItemRenameStatus::ItemUnavailable));
+
+                bool shouldRename = false;
+                Assert::IsTrue(SUCCEEDED(items[i]->ShouldRenameItem(DEFAULT_FLAGS, &shouldRename)));
+                Assert::AreEqual(available, shouldRename);
+
+                PWSTR proposed = nullptr;
+                Assert::IsTrue(SUCCEEDED(items[i]->GetNewName(&proposed)));
+                const std::wstring proposal = proposed ? proposed : L"";
+                CoTaskMemFree(proposed);
+                Assert::IsTrue(proposal == (available ? L"bar.txt" : L""));
             }
         }
 

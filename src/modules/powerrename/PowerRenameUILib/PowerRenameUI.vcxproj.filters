@@ -38,6 +38,9 @@
     <ClInclude Include="PatternSnippet.h" />
     <ClInclude Include="ExplorerItemsSource.h" />
     <ClInclude Include="Utils.h" />
+    <ClInclude Include="PowerRenameXAML\ExplorerItemState.h">
+      <Filter>PowerRenameXAML</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <Filter Include="Assets">
