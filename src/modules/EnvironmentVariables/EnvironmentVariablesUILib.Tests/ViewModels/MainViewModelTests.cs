@@ -35,6 +35,48 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             ("TMP_PowerToys_Old", "original", VariablesSetType.User),
         };
 
+        [TestMethod]
+        public void DisabledPolicy_LoadDoesNotReadEnvironmentOrProfiles()
+        {
+            using var fixture = new EnvironmentVariablesFixture();
+            fixture.Environment.BeforeOperation = (_, _, _) => throw new AssertFailedException("Disabled editor must not access the registry.");
+            fixture.Service.Read = () => throw new AssertFailedException("Disabled editor must not read profiles.");
+            var vm = fixture.CreateViewModel(isDisabledByPolicy: true);
+
+            vm.LoadEnvironmentVariables();
+
+            Assert.IsTrue(vm.IsDisabledByPolicy);
+            Assert.AreEqual(0, vm.UserDefaultSet.Variables.Count);
+            Assert.AreEqual(0, vm.SystemDefaultSet.Variables.Count);
+            Assert.AreEqual(0, vm.AppliedVariables.Count);
+            Assert.IsNull(vm.AppliedProfile);
+            Assert.AreEqual(0, fixture.Environment.Opens.Count);
+            Assert.AreEqual(0, fixture.Environment.Notifications.Count);
+            Assert.AreEqual(0, fixture.Service.Writes.Count);
+            Assert.IsTrue(fixture.Work.IsQuiescent);
+        }
+
+        [TestMethod]
+        [DataRow(false, false, false)]
+        [DataRow(false, true, true)]
+        [DataRow(true, false, false)]
+        [DataRow(true, true, false)]
+        public void ElevationRequest_RequiresUnelevatedOptedInHost(bool elevated, bool canRequest, bool expected)
+        {
+            using var fixture = new EnvironmentVariablesFixture();
+            var elevation = new RequestingElevation(elevated, canRequest);
+            var vm = fixture.CreateViewModel(elevationHelper: elevation);
+
+            vm.RequestElevation();
+
+            Assert.AreEqual(elevated, vm.IsElevated);
+            Assert.AreEqual(expected, vm.CanRequestElevation);
+            Assert.AreEqual(expected ? 1 : 0, elevation.RequestCount);
+            Assert.AreEqual(0, fixture.Environment.Opens.Count);
+            Assert.AreEqual(0, fixture.Service.Writes.Count);
+            Assert.IsTrue(fixture.Work.IsQuiescent);
+        }
+
         [DataTestMethod]
         [DataRow(VariablesSetType.User, false, false, true)]
         [DataRow(VariablesSetType.User, false, true, false)]
@@ -2801,6 +2843,20 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual(0, fixture.Logger.Entries.Count);
             Assert.AreEqual(0, fixture.Service.Writes.Count);
             Assert.IsTrue(fixture.Work.IsQuiescent);
+        }
+
+        private sealed class RequestingElevation(bool elevated, bool canRequest) : IElevationHelper
+        {
+            public bool IsElevated => elevated;
+
+            public bool CanRequestElevation => canRequest;
+
+            internal int RequestCount { get; private set; }
+
+            public void RequestElevation()
+            {
+                RequestCount++;
+            }
         }
 
         private static ProfileVariablesSet LoadActive(EnvironmentVariablesFixture fixture, out MainViewModel vm)

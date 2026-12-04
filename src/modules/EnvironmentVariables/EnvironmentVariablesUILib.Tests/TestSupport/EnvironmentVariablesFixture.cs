@@ -48,11 +48,15 @@ namespace EnvironmentVariablesUILib.UnitTests.TestSupport
 
         internal RecordingTelemetry Telemetry { get; } = new();
 
-        internal MainViewModel CreateViewModel(bool elevated = false, IEnvironmentVariablesService? service = null)
+        internal MainViewModel CreateViewModel(
+            bool elevated = false,
+            IEnvironmentVariablesService? service = null,
+            bool isDisabledByPolicy = false,
+            IElevationHelper? elevationHelper = null)
         {
             Environment.Expand = value => value;
             return new MainViewModel(
-                new FixedElevation(elevated),
+                elevationHelper ?? new FixedElevation(elevated),
                 service ?? Service,
                 Logger,
                 Telemetry,
@@ -62,7 +66,8 @@ namespace EnvironmentVariablesUILib.UnitTests.TestSupport
                 new DefaultVariablesSet(Guid.NewGuid(), "Defaults", VariablesSetType.User),
                 Environment,
                 Work.Run,
-                Work.RunAsync);
+                Work.RunAsync,
+                isDisabledByPolicy);
         }
 
         // No work survives this delegate: model actions finish before the returned task.
