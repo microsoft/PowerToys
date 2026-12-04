@@ -39,9 +39,9 @@ namespace KeyboardManagerEditorUI.Helpers
         /// <summary>
         /// The choice shown in the row's ComboBox: one of <see cref="Profiles"/>, the unassigned
         /// choice included. Bound as SelectedItem, not as SelectedValue with a path to the id: a
-        /// ComboBox takes a null SelectedValue for "nothing selected", so the unassigned choice
-        /// (null id) showed an empty box. <see langword="null"/> only while the ComboBox has no
-        /// selection.
+        /// ComboBox takes a null SelectedValue for "nothing selected", which would leave the box
+        /// empty for the unassigned choice (null id). The dialog sets it for every row it builds;
+        /// <see langword="null"/> only while the ComboBox has no selection.
         /// </summary>
         public ProfileChoice? SelectedProfile { get; set; }
 

@@ -60,8 +60,7 @@ namespace KeyboardManagerEditorUI.Pages
         private bool _suppressProfileSelection;
         private RawInputWatcher? _autoSwitchWatcher;
         private ObservableCollection<KeyboardAssignmentRow>? _keyboardRows;
-        private List<ProfileChoice> _autoSwitchChoices = new();
-        private string _notAssignedLabel = string.Empty;
+        private ProfileChoiceList? _autoSwitchChoices;
         private string _typedStatusText = string.Empty;
 
         // Set while an external change is detected but the rows are not yet rebuilt. A failed reconcile may
@@ -763,25 +762,13 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void AutoSwitchBtn_Click(object sender, RoutedEventArgs e)
         {
-            _notAssignedLabel = ResourceHelper.GetString("AutoSwitch_NotAssigned");
             _typedStatusText = ResourceHelper.GetString("AutoSwitchKeyboardIdentified_HelpText");
 
             // Available choices per keyboard: the unassigned sentinel (null id) + existing profiles by
             // id. The sentinel is identified by its null id, not its label, so a profile that happens
             // to be named like the "(not assigned)" text is still selectable and saveable.
-            IReadOnlyList<string> profileIds = ProfileManager.GetProfiles();
-            var notAssigned = new ProfileChoice(null, _notAssignedLabel);
-            _autoSwitchChoices = new List<ProfileChoice> { notAssigned };
-
-            // Profile ids are compared without case, like the engine does; a saved assignment written
-            // as "work" selects the profile listed as "Work".
-            var choiceByProfileId = new Dictionary<string, ProfileChoice>(StringComparer.OrdinalIgnoreCase);
-            foreach (string id in profileIds)
-            {
-                var choice = new ProfileChoice(id, id);
-                _autoSwitchChoices.Add(choice);
-                choiceByProfileId.TryAdd(id, choice);
-            }
+            var choices = new ProfileChoiceList(ProfileManager.GetProfiles(), ResourceHelper.GetString("AutoSwitch_NotAssigned"));
+            _autoSwitchChoices = choices;
 
             // Start from previously-saved assignments only; live typing identifies/adds the rest.
             // (Enumeration is not used: it surfaces virtual/synthetic keyboards the user never types
@@ -794,12 +781,12 @@ namespace KeyboardManagerEditorUI.Pages
                     DevicePath = saved.Device,
                     SavedName = saved.Name ?? string.Empty,
                     DisplayName = FormatKeyboardName(saved.Name, saved.Device),
-                    Profiles = _autoSwitchChoices,
+                    Profiles = choices.Choices,
                     TypedStatusText = _typedStatusText,
 
                     // A row always selects one of the choices: a keyboard without a profile, or
                     // with a profile that no longer exists, shows the unassigned choice.
-                    SelectedProfile = saved.Profile != null && choiceByProfileId.TryGetValue(saved.Profile, out ProfileChoice? savedChoice) ? savedChoice : notAssigned,
+                    SelectedProfile = choices.Find(saved.Profile),
                 });
             }
 
@@ -875,7 +862,7 @@ namespace KeyboardManagerEditorUI.Pages
         {
             DispatcherQueue.TryEnqueue(() =>
             {
-                if (_keyboardRows == null)
+                if (_keyboardRows == null || _autoSwitchChoices == null)
                 {
                     return;
                 }
@@ -909,8 +896,8 @@ namespace KeyboardManagerEditorUI.Pages
                         DevicePath = keyboard.DevicePath,
                         SavedName = keyboard.ProductName,
                         DisplayName = displayName,
-                        Profiles = _autoSwitchChoices,
-                        SelectedProfile = _autoSwitchChoices[0], // the unassigned choice comes first
+                        Profiles = _autoSwitchChoices.Choices,
+                        SelectedProfile = _autoSwitchChoices.NotAssigned,
                         TypedStatusText = _typedStatusText,
                         IsTyping = true,
                     });
