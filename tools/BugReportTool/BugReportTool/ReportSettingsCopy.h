@@ -4,7 +4,6 @@
 
 #pragma once
 
-#include <cstddef>
 #include <cwchar>
 #include <filesystem>
 #include <string_view>
@@ -17,12 +16,10 @@ namespace ReportSettingsCopy
         {
             constexpr std::wstring_view prefix = L"UsageInfo.json.";
             constexpr std::wstring_view suffix = L".tmp";
-            constexpr std::size_t guidLength = 32;
             const auto& name = filename.native();
-            return name.size() == prefix.size() + guidLength + suffix.size() &&
+            return name.size() > prefix.size() + suffix.size() &&
                    _wcsnicmp(name.c_str(), prefix.data(), prefix.size()) == 0 &&
-                   _wcsicmp(name.c_str() + prefix.size() + guidLength, suffix.data()) == 0 &&
-                   std::wstring_view{ name }.substr(prefix.size(), guidLength).find_first_not_of(L"0123456789abcdefABCDEF") == std::wstring_view::npos;
+                   _wcsnicmp(name.c_str() + name.size() - suffix.size(), suffix.data(), suffix.size()) == 0;
         }
     }
 

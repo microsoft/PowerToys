@@ -2,7 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -39,11 +39,11 @@ namespace PowerAccent.Core.Tools
         {
         }
 
-        internal CharactersUsageInfo(string filePath, Func<bool> canSave, TimeProvider clock, Action<string, Exception> logError = null)
+        public CharactersUsageInfo(string filePath, Func<bool> canSave, TimeProvider clock, Action<string, Exception> logError = null)
         {
             _filePath = filePath;
             _canSave = canSave;
-            _logError = logError ?? (static (message, exception) => Logger.LogError(message, exception));
+            _logError = logError;
             _clock = clock;
             _historyReadPending = !TryReadHistory(out var data);
             _characterUsageCounters = data?.CharacterUsageCounters ?? [];
@@ -73,10 +73,18 @@ namespace PowerAccent.Core.Tools
         {
             lock (_dataLock)
             {
-                return characters.OrderByDescending(character => _characterUsageCounters.GetValueOrDefault(character))
-                    .ThenByDescending(character => _characterUsageTimestamp.GetValueOrDefault(character))
-                    .ToArray();
+                return SortByUsage(
+                    characters,
+                    character => _characterUsageCounters.GetValueOrDefault(character),
+                    character => _characterUsageTimestamp.GetValueOrDefault(character));
             }
+        }
+
+        public static string[] SortByUsage(string[] characters, Func<string, uint> getFrequency, Func<string, long> getLastUsed)
+        {
+            return characters.OrderByDescending(getFrequency)
+                .ThenByDescending(getLastUsed)
+                .ToArray();
         }
 
         public uint GetUsageFrequency(string character)
@@ -108,10 +116,7 @@ namespace PowerAccent.Core.Tools
                 _hasUnsavedChanges = true;
 
                 // Do not postpone the checkpoint on each selection. Continuous use still saves.
-                if (!_checkpointScheduled)
-                {
-                    ScheduleCheckpoint(CheckpointInterval);
-                }
+                SchedulePendingCheckpoint(CheckpointInterval);
             }
         }
 
@@ -232,27 +237,16 @@ namespace PowerAccent.Core.Tools
 
         private bool TrySave(UsageInfoData data)
         {
-            var temporaryPath = $"{_filePath}.{Guid.NewGuid():N}.tmp";
+            string temporaryPath = null;
             try
             {
                 // Replace only after the new snapshot is complete. An interrupted write
                 // must not truncate the last valid history file.
                 var json = JsonSerializer.Serialize(data, SourceGenerationContext.Default.UsageInfoData);
+                temporaryPath = $"{_filePath}.{Guid.NewGuid():N}.tmp";
                 File.WriteAllText(temporaryPath, json);
-                lock (_dataLock)
-                {
-                    if (_deletePending)
-                    {
-                        return true;
-                    }
-
-                    if (!_canSave())
-                    {
-                        return false;
-                    }
-                }
-
                 File.Move(temporaryPath, _filePath, overwrite: true);
+                temporaryPath = null;
                 return true;
             }
             catch (Exception ex)
@@ -262,7 +256,10 @@ namespace PowerAccent.Core.Tools
             }
             finally
             {
-                TryDelete(temporaryPath);
+                if (temporaryPath is not null)
+                {
+                    TryDelete(temporaryPath);
+                }
             }
         }
 
@@ -271,6 +268,10 @@ namespace PowerAccent.Core.Tools
             try
             {
                 File.Delete(path);
+                return true;
+            }
+            catch (DirectoryNotFoundException)
+            {
                 return true;
             }
             catch (Exception ex)
@@ -309,11 +310,23 @@ namespace PowerAccent.Core.Tools
             }
         }
 
-        private void LogPersistenceError(string message, Exception exception)
+        private void LogPersistenceError(
+            string message,
+            Exception exception,
+            [CallerMemberName] string memberName = "",
+            [CallerFilePath] string sourceFilePath = "",
+            [CallerLineNumber] int sourceLineNumber = 0)
         {
             try
             {
-                _logError(message, exception);
+                if (_logError is not null)
+                {
+                    _logError(message, exception);
+                }
+                else
+                {
+                    Logger.LogError(message, exception, memberName, sourceFilePath, sourceLineNumber);
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

@@ -2,8 +2,6 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.IO;
-
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PowerAccent.Core.Tools;
 
@@ -14,6 +12,8 @@ public sealed class CharactersUsageInfoTests
 {
     private const string Accent = "ú";
     private const string OtherAccent = "ù";
+    private static readonly string[] ExpectedMappingOrder = [Accent, OtherAccent];
+    private static readonly string[] ExpectedRecencyOrder = [OtherAccent, Accent];
     private DirectoryInfo _directory = null!;
 
     private string UsagePath => Path.Combine(_directory.FullName, "UsageInfo.json");
@@ -217,6 +217,22 @@ public sealed class CharactersUsageInfoTests
         clock.Advance(TimeSpan.FromSeconds(5));
         using var reopened = OpenHistory();
         Assert.AreEqual(1u, reopened.GetUsageFrequency(Accent));
+    }
+
+    [TestMethod]
+    public void SortByUsageUsesRecencyThenMappingOrderForEqualCounts()
+    {
+        var clock = new ManualTimeProvider();
+        using var usage = new CharactersUsageInfo(UsagePath, static () => true, clock);
+        usage.IncrementUsageFrequency(Accent);
+        usage.IncrementUsageFrequency(OtherAccent);
+        CollectionAssert.AreEqual(ExpectedMappingOrder, usage.SortByUsage(ExpectedMappingOrder));
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        usage.IncrementUsageFrequency(Accent);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        usage.IncrementUsageFrequency(OtherAccent);
+        CollectionAssert.AreEqual(ExpectedRecencyOrder, usage.SortByUsage(ExpectedMappingOrder));
     }
 
     private CharactersUsageInfo OpenHistory() => new(UsagePath, static () => true, new ManualTimeProvider());

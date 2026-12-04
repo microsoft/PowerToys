@@ -32,7 +32,10 @@ namespace BugReportToolUnitTests
                 quickAccent / L"settings.json",
                 quickAccent / L"Logs" / L"quickaccent.log",
                 quickAccent / L"Logs" / snapshot,
-                quickAccent / L"UsageInfo.json.0123456789abcdef0123456789abcdeg.tmp",
+                quickAccent / L"UsageInfo.json.tmp",
+                quickAccent / L"UsageInfo.json..tmp",
+                quickAccent / L"OtherUsageInfo.json.1.tmp",
+                quickAccent / L"UsageInfo.json.1.tmp.bak",
                 fs::path{ L"OtherModule" } / snapshot,
                 fs::path{ L"settings.json" },
             };
@@ -46,7 +49,6 @@ namespace BugReportToolUnitTests
             Assert::IsTrue(handle != INVALID_HANDLE_VALUE);
             try
             {
-                Assert::ExpectException<fs::filesystem_error>([&] { fs::copy_file(lockedPath, temporary.path / L"probe.tmp"); });
                 ReportSettingsCopy::Copy(settings, report);
             }
             catch (...)

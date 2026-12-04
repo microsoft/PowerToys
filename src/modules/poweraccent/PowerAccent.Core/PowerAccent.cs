@@ -153,15 +153,6 @@ public partial class PowerAccent : IDisposable
             _usageInfo.SortByUsage);
     }
 
-    internal static string[] RankCharacters(string[] characters, bool uppercase, bool sortByUsage, Func<string, uint> frequency, Func<string, long> lastUsed)
-    {
-        return RankCharacters(
-            characters,
-            uppercase,
-            sortByUsage,
-            candidates => candidates.OrderByDescending(frequency).ThenByDescending(lastUsed).ToArray());
-    }
-
     internal static string[] RankCharacters(string[] characters, bool uppercase, bool sortByUsage, Func<string[], string[]> sort)
     {
         if (uppercase)
