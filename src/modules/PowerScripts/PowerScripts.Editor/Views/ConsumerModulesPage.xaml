@@ -62,7 +62,32 @@
                     Visibility="{x:Bind local:ConsumerModulesPage.BoolToVisibility(ViewModel.IsModuleCatalogueLoading), Mode=OneWay}" />
                 <tkcontrols:SettingsExpander
                     x:Name="AdvancedPasteExpander"
-                    Visibility="Collapsed">
+                    x:Uid="PowerScripts_AdvancedPasteConsumer"
+                    AutomationProperties.AutomationId="PowerScriptsAdvancedPasteScripts"
+                    Description="{x:Bind ViewModel.AdvancedPasteConsumer.Description, Mode=OneWay}"
+                    IsEnabled="{x:Bind ViewModel.AreModuleCataloguesReady, Mode=OneWay}"
+                    IsExpanded="{x:Bind ViewModel.AdvancedPasteConsumer.IsExpanded, Mode=TwoWay}"
+                    ItemContainerStyleSelector="{x:Null}"
+                    ItemTemplate="{StaticResource ModuleScriptTemplate}"
+                    ItemsSource="{x:Bind ViewModel.AdvancedPasteConsumer.ApplicableScripts, Mode=OneWay}">
+                    <tkcontrols:SettingsExpander.HeaderIcon>
+                        <BitmapIcon ShowAsMonochrome="False" UriSource="ms-appx:///Assets/Settings/Icons/AdvancedPaste.png" />
+                    </tkcontrols:SettingsExpander.HeaderIcon>
+                    <tkcontrols:SettingsExpander.ItemsFooter>
+                        <TextBlock
+                            Margin="48,12,16,12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind ViewModel.AdvancedPasteConsumer.CatalogueStatus, Mode=OneWay}"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind local:ConsumerModulesPage.BoolToVisibility(ViewModel.AdvancedPasteConsumer.HasCatalogueStatus), Mode=OneWay}" />
+                    </tkcontrols:SettingsExpander.ItemsFooter>
+                    <ToggleSwitch
+                        AutomationProperties.AutomationId="PowerScriptsAdvancedPasteEnabled"
+                        AutomationProperties.Name="{x:Bind (x:String)AdvancedPasteExpander.Header, Mode=OneWay}"
+                        IsEnabled="{x:Bind ViewModel.AdvancedPasteConsumer.CanChange, Mode=OneWay}"
+                        IsOn="{x:Bind ViewModel.AdvancedPasteConsumer.IsEnabled, Mode=OneWay}"
+                        Tag="advanced-paste"
+                        Toggled="ConsumerEnabledToggle_Toggled" />
                 </tkcontrols:SettingsExpander>
                 <tkcontrols:SettingsExpander
                     x:Name="FileExplorerExpander"

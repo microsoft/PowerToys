@@ -119,7 +119,7 @@ namespace PowerScripts.UI.ViewModels
             _ => "none",
         };
 
-        public bool ShowsInAdvancedPaste => false;
+        public bool ShowsInAdvancedPaste => _advancedPasteEnabled && PowerScriptsViewModel.PowerScriptConsumerItem.AppliesTo("advanced-paste", this);
 
         public bool ShowsInCommandPalette => false;
 

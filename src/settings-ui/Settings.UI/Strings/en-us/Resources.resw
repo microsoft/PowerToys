@@ -7296,6 +7296,8 @@ This can expose files, network access, the desktop, or elevated capabilities to 
   <data name="PowerScripts_SettingsConfiguration.Description" xml:space="preserve">
     <value>Metadata comes from the .tool.json descriptor. All scripts use global runtime and isolation settings.</value>
   </data>
+  <data name="AdvancedPaste_PowerScriptsEnabled.Header" xml:space="preserve"><value>Enable PowerScripts in Advanced Paste</value></data>
+  <data name="AdvancedPaste_PowerScriptsEnabled.Description" xml:space="preserve"><value>Automatically show scripts compatible with your current clipboard. Manage scripts and execution settings on the PowerScripts page.</value></data>
   <data name="PowerScripts_MetadataHelp.Text" xml:space="preserve"><value>These properties come from the script's .tool.json file. Edit metadata or script in an external editor, then select Refresh to see your changes. Edits require trust review before the script runs again. All scripts use the global sandbox settings.</value></data>
   <data name="PowerScripts_EditMetadata.Label" xml:space="preserve"><value>Edit metadata</value></data>
   <data name="PowerScripts_ShowInExplorer.Label" xml:space="preserve"><value>Show in File Explorer</value></data>

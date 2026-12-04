@@ -74,6 +74,7 @@
     <ProjectReference Include="..\..\..\common\LanguageModelProvider\LanguageModelProvider.csproj" />
     <ProjectReference Include="..\..\..\common\ManagedCommon\ManagedCommon.csproj" />
     <ProjectReference Include="..\..\..\settings-ui\Settings.UI.Library\Settings.UI.Library.csproj" />
+    <ProjectReference Include="..\..\PowerScripts\PowerScripts.Client\PowerScripts.Client.csproj" />
   </ItemGroup>
 
   <!-- CsWinRT's native copy-local DLL must also flow through the library to executable outputs. -->
