@@ -860,6 +860,8 @@ std::string ESettingsWindowNames_to_string(ESettingsWindowNames value)
         return "PowerDisplay";
     case ESettingsWindowNames::GrabAndMove:
         return "GrabAndMove";
+    case ESettingsWindowNames::ScrollAcceleration:
+        return "ScrollAcceleration";
     default:
     {
         Logger::error(L"Can't convert ESettingsWindowNames value={} to string", static_cast<int>(value));
@@ -1006,6 +1008,10 @@ ESettingsWindowNames ESettingsWindowNames_from_string(std::string value)
     else if (value == "GrabAndMove")
     {
         return ESettingsWindowNames::GrabAndMove;
+    }
+    else if (value == "ScrollAcceleration")
+    {
+        return ESettingsWindowNames::ScrollAcceleration;
     }
     else
     {
