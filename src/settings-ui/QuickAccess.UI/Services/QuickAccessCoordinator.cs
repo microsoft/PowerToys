@@ -4,7 +4,6 @@
 
 using System;
 using System.Threading.Tasks;
-using Common.UI;
 using ManagedCommon;
 using Microsoft.PowerToys.QuickAccess.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;

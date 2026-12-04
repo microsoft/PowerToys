@@ -3,7 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using Microsoft.CommandPalette.Extensions.Toolkit;
-using static Common.UI.SettingsDeepLink;
+using static ManagedCommon.SettingsDeepLink;
 
 namespace PowerToysExtension.Helpers;
 
