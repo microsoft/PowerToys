@@ -233,7 +233,7 @@ void KeyboardManager::OnRawKeyEvent(const RawInputKeyboardTracker::KeyEvent& key
     Logger::trace(L"Auto-switch: requesting profile '{}'", target);
     if (SwitchActiveProfile(target))
     {
-        autoSwitchPolicy.OnSwitchRequested();
+        autoSwitchPolicy.OnSwitchRequested(target);
     }
     else
     {

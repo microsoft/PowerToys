@@ -66,7 +66,7 @@ namespace RemappingLogicTests
             AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
             policy.OnKeyDown(L"Work", L"Home", 1000);
             Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 1001));
-            policy.OnSwitchRequested();
+            policy.OnSwitchRequested(L"Work");
 
             Assert::IsFalse(policy.OnKeyDown(L"Work", L"Work", 1002));
             Assert::IsFalse(policy.OnKeyDown(L"Work", L"Work", 1003));
@@ -102,7 +102,7 @@ namespace RemappingLogicTests
             AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
             policy.OnKeyDown(L"Work", L"Home", 1000);
             Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 1001));
-            policy.OnSwitchRequested();
+            policy.OnSwitchRequested(L"Work");
 
             // The reload failed at 1600 and the engine is heading to Home again.
             policy.OnSwitchFailed(L"Work", 1600);
@@ -136,13 +136,35 @@ namespace RemappingLogicTests
             Assert::IsFalse(policy.OnKeyDown(L"work", L"Home", 1004));
         }
 
-        TEST_METHOD (SavedSwitch_EndsThePause)
+        TEST_METHOD (SavedSwitch_EndsThePauseOfThatProfile)
         {
             AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
             policy.OnSwitchFailed(L"Work", 1000);
-            policy.OnSwitchRequested();
+            policy.OnSwitchRequested(L"work");
             Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 1001));
             Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 1002));
+        }
+
+        // Three keyboards. The switch to Work failed, and then the user types on Play's keyboard:
+        // that switch is saved. Work is still left alone until its own pause is over. Before, any
+        // saved switch ended the pause, so Work's keyboard could try again at once.
+        TEST_METHOD (SavedSwitchToAnotherProfile_KeepsThePauseOfTheFailedOne)
+        {
+            AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
+            policy.OnProfileApplied(L"Home");
+            policy.OnSwitchFailed(L"Work", 1000);
+
+            Assert::IsFalse(policy.OnKeyDown(L"Play", L"Home", 1100));
+            Assert::IsTrue(policy.OnKeyDown(L"Play", L"Home", 1101));
+            policy.OnSwitchRequested(L"Play");
+            policy.OnProfileApplied(L"Play");
+
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Play", 1200));
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Play", 1201));
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Play", 5999));
+
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Play", 6000));
+            Assert::IsTrue(policy.OnKeyDown(L"Work", L"Play", 6001));
         }
 
         // Work.json stays unparsable while the user keeps typing on Work's keyboard: every try after
@@ -166,7 +188,7 @@ namespace RemappingLogicTests
                 // Two key-downs after it: requested, saved, and the reload fails 600 ms later.
                 Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", failedAt + expectedPause));
                 Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", failedAt + expectedPause + 1));
-                policy.OnSwitchRequested();
+                policy.OnSwitchRequested(L"Work");
                 failedAt += expectedPause + 600;
                 policy.OnSwitchFailed(L"Work", failedAt);
             }

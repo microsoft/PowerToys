@@ -66,11 +66,16 @@ public:
         return true;
     }
 
-    // The switch OnKeyDown asked for was saved and its reload was asked for. That ends the pause, but
-    // not the memory of the last failure: whether the profile can be loaded is only known later.
-    void OnSwitchRequested() noexcept
+    // The switch to `target` that OnKeyDown asked for was saved and its reload was asked for. That
+    // ends the pause of that profile, but not the memory of its last failure: whether the profile
+    // can be loaded is only known later. The pause of another profile stays: a switch to Play says
+    // nothing about Work, which failed a moment ago, and Work's keyboard must still wait.
+    void OnSwitchRequested(const std::wstring& target)
     {
-        m_retryNotBeforeMs = 0;
+        if (KeyboardManagerSettingsFile::IsSameProfile(target, m_failedTarget))
+        {
+            m_retryNotBeforeMs = 0;
+        }
     }
 
     // A switch to `profile` failed at `failedAtMs`: it could not be saved, the profile's file is gone,
