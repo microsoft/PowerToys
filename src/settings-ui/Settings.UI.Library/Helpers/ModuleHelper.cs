@@ -76,6 +76,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Helpers
                 ModuleType.PowerRename => generalSettingsConfig.Enabled.PowerRename,
                 ModuleType.PowerLauncher => generalSettingsConfig.Enabled.PowerLauncher,
                 ModuleType.PowerAccent => generalSettingsConfig.Enabled.PowerAccent,
+                ModuleType.TextExpander => generalSettingsConfig.Enabled.TextExpander,
                 ModuleType.RegistryPreview => generalSettingsConfig.Enabled.RegistryPreview,
                 ModuleType.MeasureTool => generalSettingsConfig.Enabled.MeasureTool,
                 ModuleType.ShortcutGuide => generalSettingsConfig.Enabled.ShortcutGuide,
@@ -120,6 +121,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Helpers
                 case ModuleType.PowerRename: generalSettingsConfig.Enabled.PowerRename = isEnabled; break;
                 case ModuleType.PowerLauncher: generalSettingsConfig.Enabled.PowerLauncher = isEnabled; break;
                 case ModuleType.PowerAccent: generalSettingsConfig.Enabled.PowerAccent = isEnabled; break;
+                case ModuleType.TextExpander: generalSettingsConfig.Enabled.TextExpander = isEnabled; break;
                 case ModuleType.RegistryPreview: generalSettingsConfig.Enabled.RegistryPreview = isEnabled; break;
                 case ModuleType.MeasureTool: generalSettingsConfig.Enabled.MeasureTool = isEnabled; break;
                 case ModuleType.ShortcutGuide: generalSettingsConfig.Enabled.ShortcutGuide = isEnabled; break;
@@ -167,6 +169,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library.Helpers
                 ModuleType.PowerRename => PowerRenameSettings.ModuleName,
                 ModuleType.PowerLauncher => PowerLauncherSettings.ModuleName,
                 ModuleType.PowerAccent => PowerAccentSettings.ModuleName,
+                ModuleType.TextExpander => TextExpanderSettings.ModuleName,
                 ModuleType.PowerDisplay => PowerDisplaySettings.ModuleName,
                 ModuleType.RegistryPreview => RegistryPreviewSettings.ModuleName,
                 ModuleType.MeasureTool => MeasureToolSettings.ModuleName,
