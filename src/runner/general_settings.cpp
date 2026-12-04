@@ -6,6 +6,7 @@
 #include "quick_access_host.h"
 #include "Generated files/resource.h"
 #include "hotkey_conflict_detector.h"
+#include "sparse_package_reconcile.h"
 
 #include <common/SettingsAPI/settings_helpers.h>
 #include "powertoy_module.h"
@@ -29,6 +30,15 @@ namespace
         if (!json::has(obj, L"ignored_shortcuts", json::JsonValueType::Array))
         {
             obj.SetNamedValue(L"ignored_shortcuts", create_empty_shortcut_array_value());
+        }
+    }
+
+    // target_enabled must already have GPO applied (get_module_for_enabled_state does that).
+    void reconcile_sparse_package(const std::wstring& name, bool target_enabled)
+    {
+        if (const auto* registration = find_known_module(name))
+        {
+            request_sparse_package_reconcile(*registration, target_enabled);
         }
     }
 
@@ -277,7 +287,9 @@ void apply_module_status_update(const json::JsonObject& module_config, bool save
     const std::wstring name{ element.Key().c_str() };
     bool target_enabled = value.GetBoolean();
 
-    if (auto* loaded = get_module_for_enabled_state(name, target_enabled))
+    auto* loaded = get_module_for_enabled_state(name, target_enabled);
+    reconcile_sparse_package(name, target_enabled);
+    if (loaded)
     {
         PowertoyModule& powertoy = *loaded;
         const bool module_inst_enabled = powertoy->is_enabled();
@@ -474,6 +486,7 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
             const std::wstring name{ enabled_element.Key().c_str() };
             bool target_enabled = value.GetBoolean();
             auto* loaded = get_module_for_enabled_state(name, target_enabled);
+            reconcile_sparse_package(name, target_enabled);
             if (!loaded)
             {
                 continue;
@@ -599,7 +612,9 @@ void start_enabled_powertoys()
     const auto general_settings = load_general_settings();
     for (const auto& registration : known_modules())
     {
-        if (!registration.is_enabled(general_settings))
+        const bool enabled = registration.is_enabled(general_settings);
+        request_sparse_package_reconcile(registration, enabled);
+        if (!enabled)
         {
             continue;
         }
