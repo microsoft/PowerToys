@@ -50,10 +50,10 @@ namespace
     //  - The copy of an event the pairing did not track was a new press. With Caps Lock -> Esc, the
     //    Esc that Caps Lock sends started the key sequence of Esc, and the record of that press was
     //    never ended, since the key-up that follows is a generated event too.
-    //  - The copy of a physical key is built from its virtual key, so it does not always carry the
-    //    scan code of the key (a volume or media key: MapVirtualKey has no scan code for it). The
-    //    pairing knows a key by its scan code, so such a copy was a new press of another key, with a
-    //    record that no key-up ended.
+    //  - The copy of a physical key is built from its virtual key, so its scan code is the one
+    //    MapVirtualKey gives, which is not always the one the keyboard sent (Print Screen: 0x37
+    //    from the key, 0x54 from MapVirtualKey; Pause: none). The pairing knows a key by its scan
+    //    code, so such a copy was a new press of another key, with a record that no key-up ended.
     constexpr ULONG_PTR ExtraInfoOfKeySentAgain = KeyboardManagerConstants::KEYBOARDMANAGER_SENT_AGAIN_FLAG;
 
     // True while a shortcut with the right Alt key (AltGr, which also presses Left Ctrl) is being handled.
@@ -64,9 +64,8 @@ namespace
     // the handlers get is numpad-origin encoded (see EncodeKeyNumpadOrigin in KeyboardManager.cpp): the
     // marker rides in bit 31, so a bare `static_cast<WORD>` drops it, and Helpers::SetKeyEvent then sets
     // the extended-key flag by the virtual key alone. That sends e.g. the keypad End (NumLock off) as
-    // its extended twin, the End of the navigation block, which is another key: for the system, and
-    // for the press pairing of the key-sequence remap, which knows a key by its scan code and extended
-    // flag. Clear the marker to recover the real VK, then force the injected event's extended flag to
+    // its extended twin, the End of the navigation block, which is another key for the system.
+    // Clear the marker to recover the real VK, then force the injected event's extended flag to
     // match the physical origin.
     void AppendKeyEventKeepingNumpadOrigin(std::vector<INPUT>& keyEventList, const DWORD encodedKey, const DWORD flags, const ULONG_PTR extraInfo)
     {
@@ -809,8 +808,9 @@ namespace KeyboardEventHandlers
     // See header. Bookkeeping only: nothing is sent and no mapping table is read here.
     SequencePressStep ResolveSequencePress(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state) noexcept
     {
-        // Our own injected events are not physical presses. Neither is the copy that the shortcut
-        // handler sends of one of them ("Case 5" of HandleShortcutRemapEvent).
+        // Our own injected events are not physical presses. Neither is a copy that the shortcut
+        // handler sends again ("Case 5" of HandleShortcutRemapEvent), whatever the event was: the
+        // event it copies has been through here already.
         if (GeneratedOrSentAgainByKBM(data))
         {
             return SequencePressStep::NotTracked;

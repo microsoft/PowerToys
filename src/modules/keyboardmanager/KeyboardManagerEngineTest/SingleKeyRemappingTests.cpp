@@ -1934,10 +1934,9 @@ namespace RemappingLogicTests
         // Left Ctrl+X -> Left Shift+Y is invoked and held, Num Lock is off, and keypad 1 is pressed: it
         // arrives as End without the extended-key flag. The End of the navigation block has a
         // sequence remap, the keypad key has none. The shortcut handler puts the shortcut remap back
-        // and sends the pressed key again ("Case 5"). It must send the same key: sent again as the
-        // End of the navigation block, the event was taken for a new press of that key, its sequence
-        // was sent, and the record of that press ("replaced by its sequence") was never ended, since
-        // the key-up of the keypad key ends the record of the keypad key.
+        // and sends the pressed key again ("Case 5"). It must send the same key, not the End of the
+        // navigation block, which is another key for the system. The event that is sent again
+        // carries the mark of a key sent again, so it does not send the sequence of either key.
         TEST_METHOD (SequenceRemap_KeypadKeySentAgainByTheShortcutHandler_DoesNotStartTheSequenceOfItsNavigationTwin)
         {
             constexpr WORD endScanCode = 0x4F; // keypad 1 and the End of the navigation block share it
@@ -1955,10 +1954,9 @@ namespace RemappingLogicTests
             SendKey(VK_END, false, endScanCode);
             const std::wstring delivered = ToText(DeliveredFrom(first));
             Assert::IsFalse(testState.osLevelShortcutReMap[src].isShortcutInvoked, delivered.c_str());
-            Assert::AreEqual((size_t)0, SequenceEvents(), (L"the sequence of the navigation key was sent: " + delivered).c_str());
+            Assert::AreEqual((size_t)0, SequenceEvents(), (L"a sequence was sent: " + delivered).c_str());
             Assert::AreEqual((size_t)1, DeliveredKeyDownsWithExtraInfo(first, keypadEnd, KeyboardManagerConstants::KEYBOARDMANAGER_SENT_AGAIN_FLAG), (L"the keypad key reaches the system once, as itself: " + delivered).c_str());
             Assert::AreEqual((size_t)0, DeliveredKeyDownsWithExtraInfo(first, VK_END, KeyboardManagerConstants::KEYBOARDMANAGER_SENT_AGAIN_FLAG), delivered.c_str());
-            Assert::AreEqual((size_t)0, Delivered(VK_END, false), delivered.c_str());
             Assert::IsFalse(testState.SequencePresses().HasSuppressedPress());
 
             SendKey(VK_END, true, endScanCode);
@@ -2022,48 +2020,135 @@ namespace RemappingLogicTests
             KeypadKeySentAgainByTheShortcutHandler(false);
         }
 
-        // Left Ctrl+X -> Left Shift+Y is invoked and held, and a physical key is pressed whose scan
-        // code is not the one that the event sent again carries. The shortcut handler builds that
-        // event from the virtual key, so its scan code is what MapVirtualKey gives for the key; a
-        // keyboard can report another one (a volume or media key, Alt+PrintScreen). The press
-        // pairing knows a key by its scan code. Without the mark of a key sent again, the copy was
-        // a new press of another key, and its record was never ended: the key-up of the physical
-        // key ends the record of the physical key.
-        void KeySentAgainWithAnotherScanCode(const bool queuedDelivery)
-        {
-            // Not the scan code the copy gets, whatever the keyboard layout of the machine is
-            const WORD scanCodeOfTheCopy = static_cast<WORD>(MapVirtualKeyW(VK_VOLUME_UP, MAPVK_VK_TO_VSC));
-            const WORD scanCodeOfTheKey = scanCodeOfTheCopy == 0x30 ? 0x32 : 0x30;
-            const Shortcut src = AddCtrlXToShiftY();
-            mockedInputHandler.SetQueuedDelivery(queuedDelivery);
+        // A shortcut remap is invoked and held, and a physical key is pressed whose scan code is
+        // not the one that the event sent again carries. The shortcut handler builds that event
+        // from the virtual key, so its scan code is what MapVirtualKey gives for the key. That is
+        // not always the one the keyboard sent: Print Screen sends 0x37 with the extended-key flag,
+        // and MapVirtualKey gives 0x54. The press pairing knows a key by its scan code. Without the
+        // mark of a key sent again, the copy was a new press of another key, and its record was
+        // never ended: the key-up of the physical key ends the record of the physical key.
+        static constexpr WORD printScreenScanCode = 0x37;
 
+        enum class InvokedRemap
+        {
+            ShortcutToShortcut,
+            AppSpecificShortcutToShortcut,
+            ShortcutToKey,
+        };
+
+        // Invokes a shortcut remap and keeps its modifier held: Left Ctrl+X -> Left Shift+Y with X
+        // held too, or Left Ctrl+H -> Backspace with H released. Returns whether it is invoked.
+        std::function<bool()> InvokeShortcutRemap(const InvokedRemap remap)
+        {
+            if (remap == InvokedRemap::ShortcutToKey)
+            {
+                Shortcut src;
+                src.SetKey(VK_LCONTROL);
+                src.SetKey(0x48);
+                testState.AddOSLevelShortcut(src, static_cast<DWORD>(VK_BACK));
+                SendKey(VK_LCONTROL, false);
+                SendKey(0x48, false);
+                SendKey(0x48, true);
+                return [this, src]() { return testState.osLevelShortcutReMap[src].isShortcutInvoked; };
+            }
+
+            const std::optional<std::wstring> app = remap == InvokedRemap::AppSpecificShortcutToShortcut ? std::optional<std::wstring>(L"testprocess1.exe") : std::nullopt;
+            const Shortcut src = AddCtrlXToShiftY(app);
             SendKey(VK_LCONTROL, false);
             SendKey(0x58, false);
-            Assert::IsTrue(testState.osLevelShortcutReMap[src].isShortcutInvoked);
+            return [this, src, app]() { return testState.GetShortcutRemapTable(app)[src].isShortcutInvoked; };
+        }
+
+        void PrintScreenSentAgainByTheShortcutHandler(const InvokedRemap remap, const bool queuedDelivery)
+        {
+            Assert::AreNotEqual(static_cast<UINT>(printScreenScanCode), MapVirtualKeyW(VK_SNAPSHOT, MAPVK_VK_TO_VSC), L"the copy would carry the scan code of the key: the test would show nothing");
+            mockedInputHandler.SetQueuedDelivery(queuedDelivery);
+            const auto isInvoked = InvokeShortcutRemap(remap);
+            Assert::IsTrue(isInvoked());
             const size_t first = mockedInputHandler.GetDeliveredEvents().size();
 
-            SendKey(VK_VOLUME_UP, false, scanCodeOfTheKey, true);
+            SendKey(VK_SNAPSHOT, false, printScreenScanCode, true);
             const std::wstring delivered = ToText(DeliveredFrom(first));
-            Assert::IsFalse(testState.osLevelShortcutReMap[src].isShortcutInvoked, delivered.c_str());
-            Assert::IsTrue(DeliveredFrom(first, { VK_VOLUME_UP }) == KeyTrace{ { VK_VOLUME_UP, false } }, (L"the key reaches the system once: " + delivered).c_str());
+            Assert::IsFalse(isInvoked(), delivered.c_str());
+            Assert::IsTrue(DeliveredFrom(first, { VK_SNAPSHOT }) == KeyTrace{ { VK_SNAPSHOT, false } }, (L"the key reaches the system once: " + delivered).c_str());
 
-            SendKey(VK_VOLUME_UP, true, scanCodeOfTheKey, true);
+            SendKey(VK_SNAPSHOT, true, printScreenScanCode, true);
+            Assert::AreEqual((size_t)1, Delivered(VK_SNAPSHOT, true));
             SendKey(0x58, true);
             SendKey(VK_LCONTROL, true);
-            Assert::AreEqual((size_t)1, Delivered(VK_VOLUME_UP, true));
             Assert::IsTrue(testState.SequencePresses().Empty(), L"a press is left on record");
         }
 
         TEST_METHOD (SequenceRemap_KeySentAgainWithAnotherScanCode_IsNotANewPress_QueuedInjection)
         {
-            KeySentAgainWithAnotherScanCode(true);
+            PrintScreenSentAgainByTheShortcutHandler(InvokedRemap::ShortcutToShortcut, true);
         }
 
         TEST_METHOD (SequenceRemap_KeySentAgainWithAnotherScanCode_IsNotANewPress_NestedInjection)
         {
-            KeySentAgainWithAnotherScanCode(false);
+            PrintScreenSentAgainByTheShortcutHandler(InvokedRemap::ShortcutToShortcut, false);
         }
 
+        TEST_METHOD (SequenceRemap_KeySentAgainWithAnotherScanCode_ByTheAppSpecificShortcutHandler_IsNotANewPress)
+        {
+            PrintScreenSentAgainByTheShortcutHandler(InvokedRemap::AppSpecificShortcutToShortcut, true);
+        }
+
+        TEST_METHOD (SequenceRemap_KeySentAgainWithAnotherScanCode_WhileAShortcutToKeyRemapIsInvoked_IsNotANewPress)
+        {
+            PrintScreenSentAgainByTheShortcutHandler(InvokedRemap::ShortcutToKey, true);
+        }
+
+        // The same press, and a sequence remap for Print Screen is loaded between the key-down of
+        // the key and the arrival of its copy. The remap waits for the next press. Without the mark
+        // the copy was a new press: the sequence was sent, and the record of that press ("replaced
+        // by its sequence") was never ended, so the keyboard hook stayed installed for good.
+        void SequenceRemapLoadedBeforeTheCopyArrives(const bool queuedDelivery)
+        {
+            mockedInputHandler.SetQueuedDelivery(queuedDelivery);
+            const auto isInvoked = InvokeShortcutRemap(InvokedRemap::ShortcutToShortcut);
+            Assert::IsTrue(isInvoked());
+            const size_t first = mockedInputHandler.GetDeliveredEvents().size();
+
+            // Called for every event before it goes through the hook. The second key-down of Print
+            // Screen is the copy (counted, not told by its extra info).
+            int printScreenKeyDowns = 0;
+            mockedInputHandler.SetSendVirtualInputTestHandler([this, &printScreenKeyDowns](LowlevelKeyboardEvent* data) {
+                if (data->lParam->vkCode == VK_SNAPSHOT && (data->wParam == WM_KEYDOWN || data->wParam == WM_SYSKEYDOWN) && ++printScreenKeyDowns == 2)
+                {
+                    ReloadSequenceRemaps({ { VK_SNAPSHOT, { 0x41, 0x42 } } });
+                }
+                return true;
+            });
+
+            SendKey(VK_SNAPSHOT, false, printScreenScanCode, true);
+            const std::wstring delivered = ToText(DeliveredFrom(first));
+            Assert::AreEqual(2, printScreenKeyDowns, delivered.c_str());
+            Assert::AreEqual((size_t)0, SequenceEvents(), (L"the copy sent the sequence: " + delivered).c_str());
+            Assert::IsFalse(testState.SequencePresses().HasSuppressedPress(), L"a press is on record as replaced by its sequence");
+
+            SendKey(VK_SNAPSHOT, true, printScreenScanCode, true);
+            SendKey(0x58, true);
+            SendKey(VK_LCONTROL, true);
+            Assert::IsTrue(testState.SequencePresses().Empty(), L"a press is left on record");
+
+            // The next press of the key sends the sequence
+            SendKey(VK_SNAPSHOT, false, printScreenScanCode, true);
+            Assert::AreEqual((size_t)4, SequenceEvents());
+            SendKey(VK_SNAPSHOT, true, printScreenScanCode, true);
+            Assert::IsTrue(testState.SequencePresses().Empty());
+            mockedInputHandler.SetSendVirtualInputTestHandler(nullptr);
+        }
+
+        TEST_METHOD (SequenceRemap_LoadedBeforeTheCopyOfAHeldKeyArrives_WaitsForTheNextPress_QueuedInjection)
+        {
+            SequenceRemapLoadedBeforeTheCopyArrives(true);
+        }
+
+        TEST_METHOD (SequenceRemap_LoadedBeforeTheCopyOfAHeldKeyArrives_WaitsForTheNextPress_NestedInjection)
+        {
+            SequenceRemapLoadedBeforeTheCopyArrives(false);
+        }
         // The scan code of Esc: of the Esc key, and of the Esc events Keyboard Manager sends
         static constexpr WORD escScanCode = 0x01;
 
@@ -2369,7 +2454,6 @@ namespace RemappingLogicTests
         // the press that began with the same virtual key.
         TEST_METHOD (SequenceRemap_KeyReleasedUnderAnotherScanCode_IsPairedByItsVirtualKey)
         {
-            constexpr WORD printScreenScanCode = 0x37; // with the extended-key flag
             constexpr WORD printScreenWithAltScanCode = 0x54;
             ReloadSequenceRemaps({ { VK_SNAPSHOT, { 0x41, 0x42 } } });
 
