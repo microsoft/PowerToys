@@ -59,7 +59,6 @@ before a success envelope is emitted; native nonzero exit remains failure.
 | Workspaces | `workspaces-query` | list [--id &#124; --name] [--details] [--json] | none | text | Read workspace summaries or application details, optionally filtered by ID or name. |
 | Workspaces | `workspaces-launch` | launch --id &#124; --name [--timeout] | none | none | Launch applications and arrange windows. Choose ID or name; execution can show prompts and is not replay-safe. |
 | Image Resizer | `image-resizer-config` | --show-config | none | text | Read saved presets and resize/encoding defaults; does not resize or replace files. |
-| Image Resizer | `image-resizer-options` | --width/--height --fit --unit &#124; --size; --shrink-only --ignore-orientation --remove-metadata --keep-date-modified --quality --filename; copy-only destination | files (batch) | files | Resize copies and return new workspace files. Choose dimensions (one can be zero for automatic sizing) or a saved preset. Quality, metadata and orientation options apply to copies; originals and host destinations are never replaced. |
 | Awake | `awake-action` | --time-limit &#124; --expire-at; --display-on; --pid &#124; --use-parent-pid; --use-pt-config | none | none | Starts a keep-awake process for a limited duration by default. An already-running Awake instance prevents another CLI instance from starting. This is a long-running CLI; increase the PowerScripts execution timeout deliberately if needed. |
 | Light Switch | `light-switch-status` | status [--json] | none | text | Read the current theme/schedule from the running host module. |
 | Light Switch | `light-switch-theme` | light &#124; dark &#124; toggle | none | none | Select light/dark or toggle the host desktop theme. |
@@ -81,11 +80,11 @@ presentation switches warrant a separate script recipe.
 | Advanced Paste `--clipboard` / `--output-clipboard` | Not scaffolded: the consumer owns input/output. Host actions must not quietly read unrelated global clipboard data or replace it themselves. |
 | Advanced Paste inline image/audio primary input | **Review / bridge required.** Current host CLI bindings accept primary text/files, not inline media envelopes. Saving a consumer-provided image/audio asset to a file needs a reviewed adapter; pretending the envelope is a path is invalid. File-based OCR/image/media actions are supported above. |
 | PNG/JPG as inline image output; MP3 as inline audio output | **Review / bridge required.** Current recipes return files; MIME/encoding/size validation and a declared media envelope are required for inline results. MP4 must remain files. |
-| Image Resizer inline image-to-image | **Review / bridge required.** Safe batch-file resizing is supported; inline media needs explicit staging and validated conversion back. |
+| Image Resizer inline image-to-image | **Review / bridge required.** Only configuration queries are offered; inline media would require explicit staging and validated conversion back. |
 | Saved/custom AI action output | Author selects text or files recipe explicitly. Text variant fails on file-only output; files variant requires one supported text/file result. No untyped polymorphic success or guessed media type. |
 | File Locksmith `--kill` | Intentionally excluded: destructive process termination needs separate design/consent. Report and bounded wait are available. |
-| Image Resizer `--destination` / `--replace` | Recipe fixes a new workspace destination and `--replace false`, operating only on copies. Writing arbitrary host destinations/replacing originals is intentionally not offered. |
-| Image Resizer `--progress-lines`, Power Display `--quiet`, action JSON status | Presentation/diagnostics, not primary outputs. File/action recipes keep diagnostics on stderr; warnings are not silently suppressed. Existing legacy report recipes retain their original behavior. |
+| Image Resizer `--destination` / `--replace` | Resizing is deferred until the CLI honors explicit `--replace false` independently of saved settings. |
+| Power Display `--quiet`, action JSON status | Presentation/diagnostics, not primary outputs. File/action recipes keep diagnostics on stderr; warnings are not silently suppressed. Existing legacy report recipes retain their original behavior. |
 | Power Display `--power-state` / `--confirm-power-off` | Intentionally excluded: display power-off/standby can remove the desktop and needs separate design/consent. |
 | Awake detached/background persistence | **Review required.** A background process must not outlive Host timeout/cancellation accidentally. Current recipe waits and preserves native lifecycle restrictions. |
 | Settings live enable/disable while Runner runs | Not supported by the current native Settings CLI. Templates cannot bypass the settings lock or GPO. |
@@ -110,8 +109,7 @@ presentation switches warrant a separate script recipe.
    actions also declare file-write capability by default. Use `writesState: false`
    for non-writing actions such as waiting. Set `UsesNetwork` for AI/network
    recipes and `SupportsFileBatch` only for actual batch-file inputs.
-   `WorkspaceDirectory` and `FileOutput` share single-file result handling;
-   Image Resizer demonstrates staged copies and batch-file validation.
+   `WorkspaceDirectory` and `FileOutput` share single-file result handling.
 5. Add focused module tests; the shared suite automatically checks discovered
    recipes, schemas, generated PowerShell and documentation. Preserve existing
    recipe IDs/bindings/contracts; use new IDs for incompatible changes. The frozen
@@ -161,4 +159,4 @@ Add a sibling module test for actual argument/output behavior. Shared discovery,
 creation and syntax tests will include the new module without adding test rows.
 For an action use `AsAction(Query(...), writesState: true)`; for file-producing
 commands use a workspace-output adapter rather than relabelling native stdout
-as files. See the existing Advanced Paste and Image Resizer module files.
+as files. See the Advanced Paste module for file-producing recipes.

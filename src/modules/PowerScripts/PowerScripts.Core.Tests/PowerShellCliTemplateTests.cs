@@ -422,7 +422,6 @@ public sealed class PowerShellCliTemplateTests
     [DataRow("power-display-discrete", "none", "text")]
     [DataRow("advanced-paste-transform", "files", "text")]
     [DataRow("file-locksmith", "files", "text")]
-    [DataRow("image-resizer", "files", "files")]
     public void RetiredRecipesKeepExistingSavedContracts(string id, string input, string output)
     {
         var created = ScriptTemplates.Create(
@@ -495,33 +494,6 @@ public sealed class PowerShellCliTemplateTests
             }
             """;
         var result = RunGeneratedFixture("power-display-adjust-action", fixture, monitors);
-        Assert.AreEqual(string.Empty, result.Stdout);
-    }
-
-    [DataTestMethod]
-    [DataRow("dimensions", "0", "768", true)]
-    [DataRow("dimensions", "0", "0", false)]
-    [DataRow("preset", "invalid ignored width", "invalid ignored height", true)]
-    public void ResizerSupportsAutomaticDimensionsAndPresetsWithoutPassingOriginals(string sizing, string width, string height, bool valid)
-    {
-        var fixture = $$"""
-            $Sizing = '{{sizing}}'; $Width = '{{width}}'; $Height = '{{height}}'
-            $JpegQuality = 80; $RemoveMetadata = $true
-            try {
-                $arguments = @(& ([ScriptBlock]::Create($builder + '; $__powerscriptArguments.ToArray()')))
-                if (-not ${{(valid ? "true" : "false")}}) { throw 'Zero dimensions were accepted.' }
-                if ($arguments -contains $Files[0]) { throw 'An original file was passed to the CLI.' }
-                if (-not ($arguments -contains '--quality') -or -not ($arguments -contains '--remove-metadata')) { throw 'Resize options were not forwarded.' }
-                if ($Sizing -eq 'preset' -and (($arguments -contains '--width') -or -not ($arguments -contains '--size'))) { throw 'Preset settings were overwritten by dimensions.' }
-                $separator = [Array]::IndexOf($arguments, '--')
-                if ($separator -lt 0 -or $arguments.Count -ne $separator + 2) { throw 'Expected one staged copy after the native argument separator.' }
-                if ([IO.File]::ReadAllText($arguments[-1]) -cne 'original fixture') { throw 'Staged content was not preserved.' }
-            } catch {
-                if (${{(valid ? "true" : "false")}} -or $_.Exception.Message -notlike '*At least one dimension must be positive*') { throw }
-            }
-            if ([IO.File]::ReadAllText($Files[0]) -cne 'original fixture') { throw 'Original content changed.' }
-            """;
-        var result = RunGeneratedFixture("image-resizer-options", fixture);
         Assert.AreEqual(string.Empty, result.Stdout);
     }
 

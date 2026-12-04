@@ -85,30 +85,6 @@ public static partial class PowerShellCliTemplates
             if ($Json) { $__powerscriptArguments.Add('--json') }
             """;
 
-    private const string ImageResizerScript = """
-            if (-not @($Files).Count) { throw 'Select image files.' }
-            foreach ($__powerscriptDimension in @($Width, $Height)) {
-                $__powerscriptNumber = 0.0
-                if (-not [double]::TryParse($__powerscriptDimension, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$__powerscriptNumber) -or
-                    -not [double]::IsFinite($__powerscriptNumber) -or $__powerscriptNumber -le 0) { throw 'Width and Height must be positive invariant decimal numbers.' }
-            }
-            $__powerscriptWorkspace = $env:POWERSCRIPTS_MXC_WORKSPACE
-            if (-not $__powerscriptWorkspace) { $__powerscriptWorkspace = [IO.Path]::GetTempPath() }
-            $__powerscriptResizeRoot = Join-Path $__powerscriptWorkspace ('powerscript-resize-' + [Guid]::NewGuid().ToString('N'))
-            $__powerscriptResizeOutput = Join-Path $__powerscriptResizeRoot 'output'
-            [IO.Directory]::CreateDirectory($__powerscriptResizeOutput) | Out-Null
-            $__powerscriptArguments.AddRange([string[]]@('--destination', $__powerscriptResizeOutput, '--width', $Width, '--height', $Height, '--fit', $Fit, '--unit', $Unit, '--replace', 'false', '--filename', '%1 (resized)'))
-            $__powerscriptArguments.Add('--')
-            $__powerscriptIndex = 0
-            foreach ($__powerscriptFile in $Files) {
-                $__powerscriptInputDirectory = Join-Path $__powerscriptResizeRoot ('input-' + $__powerscriptIndex++)
-                [IO.Directory]::CreateDirectory($__powerscriptInputDirectory) | Out-Null
-                $__powerscriptCopy = Join-Path $__powerscriptInputDirectory ([IO.Path]::GetFileName($__powerscriptFile))
-                [IO.File]::Copy([IO.Path]::GetFullPath($__powerscriptFile), $__powerscriptCopy, $false)
-                $__powerscriptArguments.Add($__powerscriptCopy)
-            }
-            """;
-
     private const string AwakeScript = """
             if ($UseConfiguration) { $__powerscriptArguments.Add('--use-pt-config') }
             else {
@@ -244,27 +220,6 @@ public static partial class PowerShellCliTemplates
             Flag("Details", "Include application details when listing."),
             Integer("TimeoutSeconds", "Launch timeout in seconds.", 120, 1, 600),
             Flag("Json", "Return structured JSON.", true)),
-        Template(
-            "image-resizer",
-            "Image Resizer: resize selected files",
-            "Resize copies of selected images into the execution workspace and return the new files. Originals are never passed to the CLI. The consumer owns saving the results; no host destination is requested. Width/height support invariant decimals.",
-            "files",
-            @"WinUI3Apps\PowerToys.ImageResizerCLI.exe",
-            ImageResizerScript,
-            Text("Width", "Positive width, using a decimal point.", "1024"),
-            Text("Height", "Positive height, using a decimal point.", "768"),
-            Text("Fit", "Resize fit mode.", "Fit", "Fit", "Fill", "Stretch"),
-            Text("Unit", "Measurement unit.", "Pixel", "Pixel", "Percent", "Centimeter", "Inch"))
-            with
-            {
-                Output = "files",
-                OutputScript = """
-                    if (-not [string]::IsNullOrWhiteSpace($__powerscriptOutput)) { [Console]::Error.WriteLine($__powerscriptOutput) }
-                    $__powerscriptResized = @([IO.Directory]::GetFiles($__powerscriptResizeOutput))
-                    if ($__powerscriptResized.Count -ne @($Files).Count) { throw 'Image Resizer did not return one output file for every input.' }
-                    [Console]::Write((@{ files = $__powerscriptResized } | ConvertTo-Json -Compress))
-                    """,
-            },
         Template(
             "awake",
             "Awake: keep the machine awake",

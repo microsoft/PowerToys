@@ -23,7 +23,7 @@ Definitions live in one compiled file per module under
 and output contracts. The Host generates the matrix table from the same
 catalogue. See the matrix's maintainer checklist and minimal module example;
 editing Markdown alone does not add a recipe.
-The original 14 recipe IDs retain their original contracts for saved scripts;
+Except for the deferred Image Resizer operation, legacy recipe IDs retain their original contracts for saved scripts;
 mixed-purpose legacy recipes are no longer offered for new creation.
 The module-call form has one **Use script input for** selector. Choose **None**
 or one receiving argument; its type determines whether the script accepts Text
@@ -45,7 +45,7 @@ New UI configurations select at most one input-bound argument. Existing packages
 that reuse one primary input across several arguments remain supported.
 A module's input-file argument can
 instead be a fixed path or a named file-picker parameter, producing a no-primary-input
-script unless another argument uses input. Image Resizer and File Locksmith
+script unless another argument uses input. File Locksmith
 query/wait recipes accept selected-file batches through primary input;
 a fixed/runtime file path identifies one file.
 Primary input and file-picker parameters identify the current caller's files.
@@ -63,7 +63,7 @@ Arguments use `ProcessStartInfo.ArgumentList`,
 not shell command interpolation; native stderr and nonzero exits remain failures.
 No CLI is run during creation, and no trust, runtime, sandbox or isolation setting
 is changed. Queries/text transforms return text, including intentional JSON.
-Action-only recipes return no primary data. Image Resizer and file-producing
+Action-only recipes return no primary data. File-producing
 Advanced Paste recipes return validated files-output envelopes; native
 status/progress is diagnostic stderr rather than a file or action result.
 
@@ -203,20 +203,13 @@ are permanently unsupported. The local worker avoids this dependency for its
 supported transforms; it does not fix full packaged-CLI activation. Production
 manifests, package registration and MXC protections remain unchanged.
 
-Image Resizer accepts files and returns files. The generated script first copies
-inputs into a unique workspace directory, resizes those copies into a separate
-output directory, and returns the resulting paths only after successful execution
-and output-count validation. There is no host destination or source-replacement
-option in this recipe. Native progress is sent to stderr, not mixed into the JSON
-result. Explicit `--replace false` now overrides saved replacement settings;
-omitting the option continues to inherit them. Copying inputs also protects
-originals when using an older CLI with the previous false-value parsing behavior.
+Image Resizer currently exposes only the read-only configuration query. Resize recipes are deferred until the CLI honors explicit `--replace false` even when the saved preference is to replace originals.
 
 Enabling a module also does not initialize all of its persisted data. For example,
 FancyZones `get-layouts` fails if `layout-templates.json` has never been saved;
 this is separate from the module-not-running and sandbox-compatibility errors.
 
-### Historical approved host recipe checks (original 14 recipes)
+### Historical approved host recipe checks (full feature branch)
 
 The full-MXC broker matrix verifies real host Settings state, Advanced Paste
 action/provider discovery and local/full plain-text/Markdown/JSON transforms,

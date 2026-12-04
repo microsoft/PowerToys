@@ -79,7 +79,7 @@ try {
         @{ module = 'fancyzones'; recipe = 'fancyzones-layout'; input = 'none'; output = 'none' },
         @{ module = 'fancyzones'; recipe = 'fancyzones-query'; input = 'none'; output = 'text' },
         @{ module = 'power-display'; recipe = 'power-display-profile'; input = 'none'; output = 'none' },
-        @{ module = 'image-resizer'; recipe = 'image-resizer-options'; input = 'files'; output = 'files' }
+        @{ module = 'image-resizer'; recipe = 'image-resizer-config'; input = 'none'; output = 'text' }
     )) {
         Select-CliRecipe $scenario.module $scenario.recipe
         Assert-SelectedContract $scenario.input $scenario.output

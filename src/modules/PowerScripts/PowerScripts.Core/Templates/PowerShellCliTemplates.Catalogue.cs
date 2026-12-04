@@ -92,7 +92,6 @@ public static partial class PowerShellCliTemplates
                 ModuleId = module.Id,
                 Group = module.Name,
                 IconName = module.IconName,
-                SupportsFileBatch = recipe.Id == "image-resizer",
                 WritesState = recipe.Id is "advanced-paste-transform" or "fancyzones" or "workspaces" or "light-switch" or "settings-module-state",
                 UsesNetwork = recipe.Id == "advanced-paste-transform",
             };
