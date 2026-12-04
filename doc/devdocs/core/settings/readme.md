@@ -17,3 +17,39 @@ PowerToys provides a comprehensive settings system that allows users to configur
 10. [XAML Island tweaks](/doc/devdocs/core/settings/xaml-island-tweaks.md)
 11. [Telemetry](/doc/devdocs/core/settings/telemetry.md)
 12. [DSC Configuration](/doc/devdocs/core/settings/dsc-configure.md)
+
+## Settings CLI module toggles
+
+Run `WinUI3Apps\PowerToys.Settings.Cli.exe enable FancyZones` or
+`WinUI3Apps\PowerToys.Settings.Cli.exe disable FancyZones`. Module names are
+case-insensitive CLR names reported by `list` (for example, `ImageResizer`).
+
+PowerToys from the same installation must be running. Other installations and
+sessions are ignored during discovery. The CLI sends a single-module request to its
+PID-scoped, local named pipe. The Runner authenticates the CLI's installation,
+version and Microsoft signature (unsigned local Debug builds are supported),
+checks Group Policy, applies the toggle on its main thread, and persists only
+the affected enabled setting before acknowledging success. CLI saves stage a
+checked, flushed UTF-8 file next to settings.json with matching security, then
+atomically replace it; write/replacement failures retain the previous file.
+The CLI authenticates
+the Runner's user, session, executable, installation, version and signing policy.
+The pipe allows medium-integrity clients to contact an elevated Runner without
+granting impersonation or permission to create additional pipe instances.
+
+Success means the requested state was applied and persisted. Enabling a registered,
+deferred module loads it on demand; disabling an already unloaded module does
+not load it. Stopped PowerToys, an unavailable module, or a failed module load
+returns an error without writing settings; the CLI no longer supports offline
+configuration-only toggles. An open Settings UI receives a
+refresh notification and watches the saved file, including atomic replacements.
+Reloads run on the UI dispatcher and read the latest saved data there instead
+of applying stale queued snapshots; runtime-only fields and callbacks are retained.
+UI notification failure does not change a successful apply/save acknowledgement.
+Startup, shutdown, incompatible
+instances, persistence failures and missing acknowledgements are also errors.
+If the CLI endpoint cannot start or stops unexpectedly, PowerToys continues
+running and logs the failure; restart it before retrying CLI module toggles.
+On a timeout, check `status` before retrying: the request might have applied
+before its acknowledgement was lost. `list` and `status` remain read-only,
+and `status --json` retains `ModuleName`, `Enabled`, and `GroupPolicy`.

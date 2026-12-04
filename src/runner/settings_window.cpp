@@ -3,6 +3,7 @@
 #include <Sddl.h>
 #include <sstream>
 #include <aclapi.h>
+#include <thread>
 
 #include "powertoy_module.h"
 #include <common/interop/two_way_pipe_message_ipc.h>
@@ -29,6 +30,7 @@
 #include <common/themes/windows_colors.h>
 #include "settings_window.h"
 #include "settings_window_startup.h"
+#include "settings_cli_request.h"
 #include "bug_report.h"
 
 #define BUFSIZE 1024
@@ -42,7 +44,197 @@ HANDLE g_terminateSettingsEvent = CreateEventW(nullptr, false, false, CommonShar
 
 namespace
 {
+    json::JsonObject get_cli_settings_snapshot();
     SettingsWindowStartup settings_window_startup;
+
+    using CliRequest = settings_cli::Request;
+
+    wil::unique_event cli_stop_event;
+    wil::unique_hfile cli_pipe;
+    std::thread cli_thread;
+
+    void apply_cli_request(PVOID data)
+    {
+        const std::unique_ptr<std::shared_ptr<CliRequest>> holder{ static_cast<std::shared_ptr<CliRequest>*>(data) };
+        const auto& request = *holder;
+        if (request->cancelled || GetTickCount64() >= request->deadline)
+        {
+            return;
+        }
+        settings_cli::complete_request(*request, [&] {
+            const auto config = json::JsonObject::Parse(request->message);
+            if (config.Size() != 1 || config.First().Current().Value().ValueType() != json::JsonValueType::Boolean)
+            {
+                throw std::runtime_error("Expected exactly one module name and a Boolean state.");
+            }
+            apply_module_status_update(config, true, true);
+        }, [] {
+            // The Settings UI also watches settings.json. Refresh its runtime snapshot
+            // immediately when it already has a connection to the Runner.
+            std::unique_lock lock{ ipc_mutex };
+            if (current_settings_ipc)
+            {
+                current_settings_ipc->send(get_cli_settings_snapshot().Stringify().c_str());
+            }
+        });
+    }
+
+    bool wait_cli_io(HANDLE pipe, OVERLAPPED& operation, BOOL immediate, DWORD& transferred, DWORD timeout)
+    {
+        if (immediate)
+        {
+            return true;
+        }
+        if (GetLastError() != ERROR_IO_PENDING)
+        {
+            return false;
+        }
+        const HANDLE events[] = { cli_stop_event.get(), operation.hEvent };
+        if (WaitForMultipleObjects(ARRAYSIZE(events), events, FALSE, timeout) == WAIT_OBJECT_0 + 1)
+        {
+            return GetOverlappedResult(pipe, &operation, &transferred, FALSE);
+        }
+        CancelIoEx(pipe, &operation);
+        // The OVERLAPPED and its buffer must outlive cancellation completion.
+        GetOverlappedResult(pipe, &operation, &transferred, TRUE);
+        return false;
+    }
+
+    void serve_cli()
+    try
+    {
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        auto uninitialize = wil::scope_exit([] { winrt::uninit_apartment(); });
+        interop_auth::CallerPolicy policy;
+        policy.enabled = true;
+        policy.expectedDirectory = get_module_folderpath() + L"\\WinUI3Apps";
+        policy.allowedBasenames = { L"PowerToys.Settings.Cli.exe" };
+        policy.expectedVersion = interop_auth::GetOwnModuleVersion();
+        interop_auth::VerificationCache cache;
+        DWORD own_session = 0;
+        THROW_IF_WIN32_BOOL_FALSE(ProcessIdToSessionId(GetCurrentProcessId(), &own_session));
+
+        while (WaitForSingleObject(cli_stop_event.get(), 0) == WAIT_TIMEOUT)
+        {
+            wil::unique_event io_event{ CreateEventW(nullptr, TRUE, FALSE, nullptr) };
+            THROW_LAST_ERROR_IF(!io_event);
+            OVERLAPPED operation{};
+            operation.hEvent = io_event.get();
+            DWORD transferred = 0;
+            const BOOL connected = ConnectNamedPipe(cli_pipe.get(), &operation);
+            if (!connected && GetLastError() != ERROR_PIPE_CONNECTED &&
+                !wait_cli_io(cli_pipe.get(), operation, connected, transferred, INFINITE))
+            {
+                break;
+            }
+
+            auto disconnect = wil::scope_exit([] { DisconnectNamedPipe(cli_pipe.get()); });
+            const auto identity = interop_auth::AuthenticateClient(cli_pipe.get(), policy, cache);
+            DWORD client_session = MAXDWORD;
+            if (!identity.accepted || !ProcessIdToSessionId(identity.pid, &client_session) || client_session != own_session)
+            {
+                continue;
+            }
+
+            wchar_t buffer[1024]{};
+            ResetEvent(io_event.get());
+            operation = {};
+            operation.hEvent = io_event.get();
+            if (!wait_cli_io(cli_pipe.get(), operation, ReadFile(cli_pipe.get(), buffer, sizeof(buffer), &transferred, &operation), transferred, 10000) ||
+                transferred == 0 || transferred % sizeof(wchar_t) != 0)
+            {
+                continue;
+            }
+
+            const auto request = std::make_shared<CliRequest>();
+            THROW_LAST_ERROR_IF(!request->completed);
+            request->message.assign(buffer, transferred / sizeof(wchar_t));
+            auto holder = std::make_unique<std::shared_ptr<CliRequest>>(request);
+            if (!dispatch_run_on_main_ui_thread(apply_cli_request, holder.get()))
+            {
+                continue;
+            }
+            holder.release();
+            const HANDLE events[] = { cli_stop_event.get(), request->completed.get() };
+            if (WaitForMultipleObjects(ARRAYSIZE(events), events, FALSE, 10000) != WAIT_OBJECT_0 + 1)
+            {
+                request->cancelled = true;
+                continue;
+            }
+
+            ResetEvent(io_event.get());
+            operation = {};
+            operation.hEvent = io_event.get();
+            const auto& response = request->response;
+            if (!wait_cli_io(cli_pipe.get(), operation, WriteFile(cli_pipe.get(), response.data(), static_cast<DWORD>(response.size() * sizeof(wchar_t)), &transferred, &operation), transferred, 10000))
+            {
+                continue;
+            }
+            // Wait for consumption before disconnecting (without an unbounded FlushFileBuffers).
+            ResetEvent(io_event.get());
+            operation = {};
+            operation.hEvent = io_event.get();
+            wait_cli_io(cli_pipe.get(), operation, ReadFile(cli_pipe.get(), buffer, sizeof(wchar_t), &transferred, &operation), transferred, 10000);
+        }
+    }
+    catch (...)
+    {
+        Logger::error(L"Settings CLI server stopped unexpectedly; restart PowerToys to retry CLI module toggles.");
+    }
+}
+
+void start_settings_cli_server()
+try
+{
+    wil::unique_handle token;
+    THROW_IF_WIN32_BOOL_FALSE(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put()));
+    DWORD size = 0;
+    GetTokenInformation(token.get(), TokenGroups, nullptr, 0, &size);
+    std::vector<BYTE> groups_buffer(size);
+    THROW_IF_WIN32_BOOL_FALSE(GetTokenInformation(token.get(), TokenGroups, groups_buffer.data(), size, &size));
+    const auto groups = reinterpret_cast<TOKEN_GROUPS*>(groups_buffer.data());
+    std::wstring logon_sid;
+    for (DWORD i = 0; i < groups->GroupCount; ++i)
+    {
+        if ((groups->Groups[i].Attributes & SE_GROUP_LOGON_ID) == SE_GROUP_LOGON_ID)
+        {
+            wil::unique_hlocal_string sid;
+            THROW_IF_WIN32_BOOL_FALSE(ConvertSidToStringSidW(groups->Groups[i].Sid, sid.put()));
+            logon_sid = sid.get();
+            break;
+        }
+    }
+    THROW_HR_IF(E_ACCESSDENIED, logon_sid.empty());
+
+    // Only this logon session can read/write data; clients cannot create pipe
+    // instances or change the ACL. The medium label permits a non-elevated CLI.
+    const auto sddl = std::wstring(is_process_elevated() ? L"O:BAG:BA" : L"") +
+                      L"D:P(A;;GA;;;BA)(A;;0x12019b;;;" + logon_sid + L")S:(ML;;NW;;;ME)";
+    wil::unique_hlocal_security_descriptor descriptor;
+    THROW_IF_WIN32_BOOL_FALSE(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, descriptor.put(), nullptr));
+    SECURITY_ATTRIBUTES attributes{ sizeof(attributes), descriptor.get(), FALSE };
+    const auto name = L"\\\\.\\pipe\\powertoys_settings_cli_" + std::to_wstring(GetCurrentProcessId());
+    cli_stop_event.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    THROW_LAST_ERROR_IF(!cli_stop_event);
+    cli_pipe.reset(CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_REJECT_REMOTE_CLIENTS, 1, 4096, 4096, 0, &attributes));
+    THROW_LAST_ERROR_IF(!cli_pipe);
+    cli_thread = std::thread(serve_cli);
+}
+catch (...)
+{
+    stop_settings_cli_server();
+    Logger::error(L"Could not start the Settings CLI server; PowerToys will continue without CLI module toggles.");
+}
+
+void stop_settings_cli_server()
+{
+    SetEvent(cli_stop_event.get());
+    if (cli_thread.joinable())
+    {
+        cli_thread.join();
+    }
+    cli_pipe.reset();
+    cli_stop_event.reset();
 }
 
 json::JsonObject get_power_toys_settings()
@@ -72,6 +264,16 @@ json::JsonObject get_all_settings()
     result.SetNamedValue(L"general", get_general_settings().to_json());
     result.SetNamedValue(L"powertoys", get_power_toys_settings());
     return result;
+}
+
+namespace
+{
+    json::JsonObject get_cli_settings_snapshot()
+    {
+        json::JsonObject result;
+        result.SetNamedValue(L"cli_general", get_general_settings().to_json());
+        return result;
+    }
 }
 
 std::optional<std::wstring> dispatch_json_action_to_module(const json::JsonObject& powertoys_configs)

@@ -3,8 +3,11 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Abstractions.TestingHelpers;
+using System.Linq;
+using System.Text.Json;
 
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -60,38 +63,39 @@ public class SettingsCliTests
         Assert.IsNull(status.GroupPolicy);
     }
 
-    [TestMethod]
-    public void TestSetModuleEnabled()
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void TestSetModuleEnabledAppliesThroughRunnerWithoutWritingSettings(bool enabled)
     {
-        var disabledState = SettingsCliHelper.SetModuleEnabled("FancyZones", enabled: false, settingsUtils, _ => null, () => EmptyDisposable.Instance);
-        Assert.IsFalse(disabledState.Enabled);
+        var applied = false;
+        var status = SettingsCliHelper.SetModuleEnabled(
+            "fancyzones",
+            enabled,
+            settingsUtils,
+            _ => null,
+            (name, requested) =>
+            {
+                Assert.AreEqual("FancyZones", name);
+                Assert.AreEqual(enabled, requested);
+                applied = true;
+            });
 
-        var modulesAfterDisable = SettingsCliHelper.GetModulesAndStatus(settingsUtils, _ => null);
-        Assert.IsFalse(modulesAfterDisable["FancyZones"]);
-        Assert.IsTrue(settingsUtils.GetSettings<GeneralSettings>().ShowWhatsNewAfterUpdates);
-
-        var enabledState = SettingsCliHelper.SetModuleEnabled("FancyZones", enabled: true, settingsUtils, _ => null, () => EmptyDisposable.Instance);
-        Assert.IsTrue(enabledState.Enabled);
+        Assert.IsTrue(applied);
+        Assert.AreEqual(enabled, status.Enabled);
+        Assert.IsFalse(settingsUtils.SettingsExists());
+        Assert.IsFalse(mockFileSystem.Directory.Exists(Path.GetDirectoryName(settingsUtils.GetSettingsFilePath())));
     }
 
     [TestMethod]
-    public void TestSetModuleEnabledCreatesSettingsFolderBeforeAcquiringLock()
+    public void TestStatusJsonKeepsOriginalSchema()
     {
-        var settingsFolderExistsWhenLockAcquired = false;
-
-        SettingsCliHelper.SetModuleEnabled(
-            "FancyZones",
-            enabled: false,
-            settingsUtils,
-            _ => null,
-            () =>
-            {
-                settingsFolderExistsWhenLockAcquired = mockFileSystem.Directory.Exists(
-                    Path.GetDirectoryName(settingsUtils.GetSettingsFilePath()));
-                return EmptyDisposable.Instance;
-            });
-
-        Assert.IsTrue(settingsFolderExistsWhenLockAcquired);
+        var status = SettingsCliHelper.GetModuleStatus("FancyZones", settingsUtils, _ => null);
+        using var json = JsonDocument.Parse(SettingsCliHelper.SerializeToJson(status));
+        Assert.AreEqual(3, json.RootElement.EnumerateObject().Count());
+        Assert.AreEqual("FancyZones", json.RootElement.GetProperty("ModuleName").GetString());
+        Assert.AreEqual(status.Enabled, json.RootElement.GetProperty("Enabled").GetBoolean());
+        Assert.AreEqual(JsonValueKind.Null, json.RootElement.GetProperty("GroupPolicy").ValueKind);
     }
 
     [TestMethod]
@@ -115,50 +119,112 @@ public class SettingsCliTests
                 enabled: true,
                 settingsUtils,
                 _ => false,
-                () => EmptyDisposable.Instance));
+                (_, _) => throw new AssertFailedException("GPO-locked modules must not contact Runner.")));
         Assert.ThrowsException<InvalidOperationException>(() =>
             SettingsCliHelper.SetModuleEnabled(
                 "FancyZones",
                 enabled: false,
                 settingsUtils,
                 _ => true,
-                () => EmptyDisposable.Instance));
+                (_, _) => throw new AssertFailedException("GPO-locked modules must not contact Runner.")));
     }
 
     [TestMethod]
-    public void TestSetModuleEnabledPropagatesSaveFailure()
+    public void TestStoppedRunnerDoesNotCreateSettings()
     {
-        var failingSettingsUtils = new FailingSaveSettingsUtils();
-
-        Assert.ThrowsException<IOException>(() =>
+        var error = Assert.ThrowsException<InvalidOperationException>(() =>
             SettingsCliHelper.SetModuleEnabled(
                 "FancyZones",
-                enabled: false,
-                failingSettingsUtils,
-                _ => null,
-                () => EmptyDisposable.Instance));
-    }
-
-    [TestMethod]
-    public void TestSetModuleEnabledRejectsWhenSettingsAreLocked()
-    {
-        Assert.ThrowsException<IOException>(() =>
-            SettingsCliHelper.SetModuleEnabled(
-                "FancyZones",
-                enabled: false,
+                false,
                 settingsUtils,
                 _ => null,
-                () => throw new IOException("Settings lock is held.")));
+                (_, _) => throw new InvalidOperationException("Start PowerToys before enabling or disabling a module.")));
+        StringAssert.Contains(error.Message, "Start PowerToys");
         Assert.IsFalse(settingsUtils.SettingsExists());
+        Assert.IsFalse(mockFileSystem.Directory.Exists(Path.GetDirectoryName(settingsUtils.GetSettingsFilePath())));
     }
 
-    private sealed class EmptyDisposable : IDisposable
+    [DataTestMethod]
+    [DataRow("Start PowerToys before enabling or disabling a module.")]
+    [DataRow("Module is not available in the running PowerToys instance; no settings were changed.")]
+    [DataRow("Module could not be loaded by the running PowerToys instance; no settings were changed.")]
+    [DataRow("Runner could not persist settings.")]
+    public void TestFailedUpdatePreservesExistingSettings(string message)
     {
-        public static EmptyDisposable Instance { get; } = new();
+        const string original = "{\"enabled\":{\"FancyZones\":true},\"show_tray_icon\":false}";
+        var path = settingsUtils.GetSettingsFilePath();
+        mockFileSystem.AddFile(path, new MockFileData(original));
+        var error = Assert.ThrowsException<InvalidOperationException>(() =>
+            SettingsCliHelper.SetModuleEnabled(
+                "FancyZones",
+                false,
+                settingsUtils,
+                _ => null,
+                (_, _) => throw new InvalidOperationException(message)));
+        Assert.AreEqual(message, error.Message);
+        Assert.AreEqual(original, mockFileSystem.File.ReadAllText(path));
+    }
 
-        public void Dispose()
-        {
-        }
+    [TestMethod]
+    public void TestGroupPolicyIsCheckedBeforeContactingRunner()
+    {
+        Assert.ThrowsException<InvalidOperationException>(() =>
+            SettingsCliHelper.SetModuleEnabled(
+                "FancyZones",
+                true,
+                settingsUtils,
+                _ => false,
+                (_, _) => throw new AssertFailedException("GPO-locked modules must not contact the Runner.")));
+    }
+
+    [DataTestMethod]
+    [DataRow("ImageResizer", "Image Resizer")]
+    [DataRow("PowerLauncher", "PowerToys Run")]
+    [DataRow("FancyZones", "FancyZones")]
+    [DataRow("PowerRename", "PowerRename")]
+    public void TestCliNamesUseSerializedModuleNames(string cliName, string nativeName)
+    {
+        Assert.AreEqual(nativeName, SettingsCliHelper.GetNativeModuleName(cliName));
+    }
+
+    [TestMethod]
+    public void TestRunnerAcknowledgementRequiresApplied()
+    {
+        RunnerModuleStateClient.ValidateResponse("applied");
+    }
+
+    [DataTestMethod]
+    [DataRow("")]
+    [DataRow("unexpected")]
+    [DataRow("saved")]
+    public void TestInvalidRunnerAcknowledgementFails(string response)
+    {
+        Assert.ThrowsException<IOException>(() => RunnerModuleStateClient.ValidateResponse(response));
+    }
+
+    [TestMethod]
+    public void TestRunnerErrorAcknowledgementFails()
+    {
+        var error = Assert.ThrowsException<InvalidOperationException>(() =>
+            RunnerModuleStateClient.ValidateResponse("error: Cannot persist settings."));
+        Assert.AreEqual("Cannot persist settings.", error.Message);
+    }
+
+    [TestMethod]
+    public void TestRunnerDiscoveryRequiresTheSameInstallationAndSession()
+    {
+        using var process = Process.GetCurrentProcess();
+        var executable = Environment.ProcessPath!;
+        Assert.IsTrue(RunnerModuleStateClient.IsMatchingRunner(process, process.SessionId, executable.ToUpperInvariant()));
+        Assert.IsFalse(RunnerModuleStateClient.IsMatchingRunner(process, process.SessionId, executable + ".other"));
+        Assert.IsFalse(RunnerModuleStateClient.IsMatchingRunner(process, process.SessionId + 1, executable));
+    }
+
+    [TestMethod]
+    public void TestRunnerDiscoveryIgnoresUnavailableProcesses()
+    {
+        using var process = new Process();
+        Assert.IsFalse(RunnerModuleStateClient.IsMatchingRunner(process, Process.GetCurrentProcess().SessionId, "PowerToys.exe"));
     }
 
     [DataTestMethod]
@@ -183,18 +249,5 @@ public class SettingsCliTests
     public void TestTelemetryCommandNameDoesNotIncludeArguments(string[] args, string expected)
     {
         Assert.AreEqual(expected, Program.GetTelemetryCommandName(args));
-    }
-
-    private sealed class FailingSaveSettingsUtils : SettingsUtils
-    {
-        public FailingSaveSettingsUtils()
-            : base(new MockFileSystem())
-        {
-        }
-
-        public override void SaveSettingsOrThrow(string jsonSettings, string powertoy = "", string fileName = SettingsUtils.DefaultFileName)
-        {
-            throw new IOException("Simulated settings write failure.");
-        }
     }
 }

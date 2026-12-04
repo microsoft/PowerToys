@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "general_settings.h"
 #include "general_settings_reader.h"
+#include "general_settings_writer.h"
 #include "auto_start_helper.h"
 #include "tray_icon.h"
 #include "quick_access_host.h"
@@ -254,7 +255,7 @@ GeneralSettings get_general_settings()
     return settings;
 }
 
-void apply_module_status_update(const json::JsonObject& module_config, bool save)
+void apply_module_status_update(const json::JsonObject& module_config, bool save, bool strict)
 {
     Logger::info(L"apply_module_status_update: {}", std::wstring{ module_config.ToString() });
 
@@ -277,6 +278,23 @@ void apply_module_status_update(const json::JsonObject& module_config, bool save
     const std::wstring name{ element.Key().c_str() };
     bool target_enabled = value.GetBoolean();
 
+    const auto* registration = find_known_module(name);
+    if (strict && !registration)
+    {
+        throw std::runtime_error("Module is not available in the running PowerToys instance; no settings were changed.");
+    }
+    if (strict && registration->gpoPolicy)
+    {
+        const auto rule = registration->gpoPolicy();
+        if (rule == powertoys_gpo::gpo_rule_configured_enabled || rule == powertoys_gpo::gpo_rule_configured_disabled)
+        {
+            throw std::runtime_error("Module is controlled by Group Policy and cannot be modified.");
+        }
+    }
+    if (strict && save && !load_general_settings_checked().has_value())
+    {
+        throw std::runtime_error("Cannot read settings.json; no module state was changed.");
+    }
     if (auto* loaded = get_module_for_enabled_state(name, target_enabled))
     {
         PowertoyModule& powertoy = *loaded;
@@ -308,9 +326,17 @@ void apply_module_status_update(const json::JsonObject& module_config, bool save
             // Sync the hotkey state with the module state, so it can be removed for disabled modules.
             powertoy.UpdateHotkeyEx();
         }
+        if (strict && powertoy->is_enabled() != target_enabled)
+        {
+            throw std::runtime_error("Module did not reach the requested state.");
+        }
     }
     else
     {
+        if (strict && target_enabled)
+        {
+            throw std::runtime_error("Module could not be loaded by the running PowerToys instance; no settings were changed.");
+        }
         Logger::info(L"apply_module_status_update: Module {} not loaded in memory; updating configuration only", name);
     }
 
@@ -320,6 +346,10 @@ void apply_module_status_update(const json::JsonObject& module_config, bool save
         auto loaded_opt = load_general_settings_checked();
         if (!loaded_opt.has_value())
         {
+            if (strict)
+            {
+                throw std::runtime_error("Cannot read settings.json to persist the module state.");
+            }
             Logger::warn(L"apply_module_status_update: Skipping save due to transient read error on settings.json.");
             return;
         }
@@ -343,7 +373,21 @@ void apply_module_status_update(const json::JsonObject& module_config, bool save
             enabled.SetNamedValue(name, json::value(target_enabled));
             current_settings.SetNamedValue(L"enabled", enabled);
 
-            PTSettingsHelper::save_general_settings(current_settings);
+            if (strict)
+            {
+                try
+                {
+                    general_settings::save_to_file_atomic(PTSettingsHelper::get_powertoys_general_save_file_location(), winrt::to_string(current_settings.Stringify()));
+                }
+                catch (...)
+                {
+                    throw std::runtime_error("Failed to persist settings.json; the previous file was retained. The runtime state may have changed. Check status before retrying.");
+                }
+            }
+            else
+            {
+                PTSettingsHelper::save_general_settings(current_settings);
+            }
 
             GeneralSettings settings_for_trace = get_general_settings();
             Trace::SettingsChanged(settings_for_trace);

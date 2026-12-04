@@ -85,6 +85,8 @@
   <ClInclude Include="quick_access_host.h" />
     <ClInclude Include="general_settings.h" />
     <ClInclude Include="general_settings_reader.h" />
+    <ClInclude Include="general_settings_writer.h" />
+    <ClInclude Include="settings_cli_request.h" />
     <ClInclude Include="hotkey_conflict_detector.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="centralized_kb_hook.h" />

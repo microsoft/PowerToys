@@ -1,0 +1,149 @@
+// Copyright (c) Microsoft Corporation
+// The Microsoft Corporation licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for more information.
+
+#include "pch.h"
+#include "CppUnitTest.h"
+#include "../general_settings_writer.h"
+#include "../settings_cli_request.h"
+#include <filesystem>
+
+using namespace Microsoft::VisualStudio::CppUnitTestFramework;
+
+namespace RunnerUnitTests
+{
+    TEST_CLASS (SettingsCliTests)
+    {
+    public:
+        TEST_METHOD_INITIALIZE (CreateDirectory)
+        {
+            winrt::init_apartment(winrt::apartment_type::single_threaded);
+            m_directory = std::filesystem::current_path() / L"artifacts" / (L"cli-write-tests-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+            std::filesystem::create_directories(m_directory);
+            m_path = (m_directory / L"设置.json").wstring();
+        }
+
+        TEST_METHOD_CLEANUP (RemoveDirectory)
+        {
+            std::filesystem::remove_all(m_directory);
+            winrt::uninit_apartment();
+        }
+
+        TEST_METHOD (AtomicSavePreservesUnicodeContentsAndDestinationSecurity)
+        {
+            WriteOriginal();
+            const auto before = ReadSecurity();
+            const std::string updated = R"({"enabled":{"FancyZones":false},"theme":"暗"})";
+
+            general_settings::save_to_file_atomic(m_path, updated);
+
+            Assert::AreEqual(updated, ReadContents());
+            Assert::IsTrue(before == ReadSecurity());
+            AssertNoTemporaryFiles();
+        }
+
+        TEST_METHOD (AtomicSaveCreatesMissingFileWithoutBom)
+        {
+            const std::string contents = R"({"enabled":{"FancyZones":true}})";
+            general_settings::save_to_file_atomic(m_path, contents);
+            Assert::AreEqual(contents, ReadContents());
+            AssertNoTemporaryFiles();
+        }
+
+        TEST_METHOD (PartialWriteLeavesOriginalBytesAndCleansTemporaryFile)
+        {
+            WriteOriginal();
+            const auto original = ReadContents();
+            const auto partial_write = [](HANDLE file, LPCVOID contents, DWORD, LPDWORD written, LPOVERLAPPED operation) -> BOOL {
+                return WriteFile(file, contents, 3, written, operation);
+            };
+
+            Assert::ExpectException<wil::ResultException>([&] {
+                general_settings::save_to_file_atomic(m_path, R"({"enabled":{"FancyZones":false}})", partial_write);
+            });
+
+            Assert::AreEqual(original, ReadContents());
+            AssertNoTemporaryFiles();
+        }
+
+        TEST_METHOD (ReplacementFailureLeavesOriginalBytesAndCleansTemporaryFile)
+        {
+            WriteOriginal();
+            const auto original = ReadContents();
+            {
+                wil::unique_hfile lock{ CreateFileW(m_path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr) };
+                Assert::IsTrue(lock.is_valid());
+                Assert::ExpectException<wil::ResultException>([&] {
+                    general_settings::save_to_file_atomic(m_path, R"({"enabled":{"FancyZones":false}})");
+                });
+                Assert::AreEqual(original, ReadContents());
+                AssertNoTemporaryFiles();
+            }
+            general_settings::save_to_file_atomic(m_path, "{}");
+            Assert::AreEqual(std::string("{}"), ReadContents());
+        }
+
+        TEST_METHOD (UiFailureCannotChangeAppliedAcknowledgementOrDelayCompletion)
+        {
+            settings_cli::Request request;
+            bool applied = false;
+            bool completed_before_notification = false;
+            settings_cli::complete_request(request, [&] { applied = true; }, [&] {
+                completed_before_notification = WaitForSingleObject(request.completed.get(), 0) == WAIT_OBJECT_0;
+                throw std::runtime_error("Injected UI notification failure");
+            });
+
+            Assert::IsTrue(applied);
+            Assert::IsTrue(completed_before_notification);
+            Assert::AreEqual(std::wstring(L"applied"), request.response);
+            Assert::AreEqual(static_cast<DWORD>(WAIT_OBJECT_0), WaitForSingleObject(request.completed.get(), 0));
+        }
+
+        TEST_METHOD (PersistenceErrorDoesNotNotifyOrAcknowledgeSuccess)
+        {
+            settings_cli::Request request;
+            bool notified = false;
+            settings_cli::complete_request(request, [] { throw std::runtime_error("Injected save failure"); }, [&] { notified = true; });
+            Assert::AreEqual(std::wstring(L"error: Injected save failure"), request.response);
+            Assert::IsFalse(notified);
+            Assert::AreEqual(static_cast<DWORD>(WAIT_OBJECT_0), WaitForSingleObject(request.completed.get(), 0));
+        }
+
+    private:
+        std::filesystem::path m_directory;
+        std::wstring m_path;
+
+        void WriteOriginal()
+        {
+            std::ofstream file{ m_path, std::ios::binary };
+            file << R"({"enabled":{"FancyZones":true},"theme":"system","other":42})";
+        }
+
+        std::string ReadContents()
+        {
+            std::ifstream file{ m_path, std::ios::binary };
+            return { std::istreambuf_iterator<char>{ file }, std::istreambuf_iterator<char>{} };
+        }
+
+        std::vector<BYTE> ReadSecurity()
+        {
+            constexpr auto information = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
+            DWORD size = 0;
+            GetFileSecurityW(m_path.c_str(), information, nullptr, 0, &size);
+            std::vector<BYTE> security(size);
+            Assert::IsTrue(GetFileSecurityW(m_path.c_str(), information, security.data(), size, &size) != FALSE);
+            return security;
+        }
+
+        void AssertNoTemporaryFiles()
+        {
+            size_t count = 0;
+            for (const auto& entry : std::filesystem::directory_iterator(m_directory))
+            {
+                Assert::IsTrue(entry.path().wstring() == m_path);
+                ++count;
+            }
+            Assert::AreEqual(static_cast<size_t>(1), count);
+        }
+    };
+}

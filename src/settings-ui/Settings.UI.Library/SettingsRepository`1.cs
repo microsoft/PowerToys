@@ -25,6 +25,10 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         private FileSystemWatcher _watcher;
 
+        private volatile Func<Action, bool> _reloadDispatcher;
+
+        private volatile bool _disposed;
+
         public event Action<T> SettingsChanged;
 
         // Suppressing the warning as this is a singleton class and this method is
@@ -52,6 +56,11 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         {
         }
 
+        public void SetReloadDispatcher(Func<Action, bool> reloadDispatcher)
+        {
+            _reloadDispatcher = reloadDispatcher;
+        }
+
         private void InitializeWatcher()
         {
             try
@@ -69,6 +78,13 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 _watcher = new FileSystemWatcher(directory, fileName);
                 _watcher.NotifyFilter = NotifyFilters.LastWrite;
                 _watcher.Changed += Watcher_Changed;
+                if (typeof(T).IsAssignableTo(typeof(GeneralSettings)))
+                {
+                    _watcher.NotifyFilter |= NotifyFilters.FileName;
+                    _watcher.Created += Watcher_Changed;
+                    _watcher.Renamed += Watcher_Changed;
+                }
+
                 _watcher.EnableRaisingEvents = true;
             }
             catch (Exception ex)
@@ -79,6 +95,12 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         private void Watcher_Changed(object sender, FileSystemEventArgs e)
         {
+            if (_reloadDispatcher != null)
+            {
+                ReloadOnDispatcher();
+                return;
+            }
+
             // Wait a bit for the file write to complete and retry if needed
             for (int i = 0; i < 5; i++)
             {
@@ -91,14 +113,48 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             }
         }
 
+        private void ReloadOnDispatcher(int attempt = 0)
+        {
+            Thread.Sleep(100);
+            if (_disposed)
+            {
+                return;
+            }
+
+            _reloadDispatcher(() =>
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                // Read at dispatch time, not on the worker: queued snapshots can
+                // otherwise overwrite a newer CLI toggle or a local UI edit.
+                if (ReloadSettings())
+                {
+                    SettingsChanged?.Invoke(SettingsConfig);
+                }
+                else if (attempt < 4)
+                {
+                    ThreadPool.QueueUserWorkItem(_ => ReloadOnDispatcher(attempt + 1));
+                }
+            });
+        }
+
         public bool ReloadSettings()
         {
             try
             {
                 T settingsItem = new T();
-                settingsConfig = _settingsUtils.GetSettings<T>(settingsItem.GetModuleName());
-
-                SettingsConfig = settingsConfig;
+                var updated = _settingsUtils.GetSettings<T>(settingsItem.GetModuleName());
+                if (settingsConfig is GeneralSettings current && updated is GeneralSettings general)
+                {
+                    current.UpdateFrom(general, preserveRuntimeState: true);
+                }
+                else
+                {
+                    SettingsConfig = updated;
+                }
 
                 return true;
             }
@@ -126,7 +182,16 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             {
                 if (value != null)
                 {
-                    settingsConfig = value;
+                    if (settingsConfig is GeneralSettings current && value is GeneralSettings updated)
+                    {
+                        // Module viewmodels retain this shared instance. Keep it alive across
+                        // file/Runner refreshes so RefreshEnabledState sees the latest values.
+                        current.UpdateFrom(updated);
+                    }
+                    else
+                    {
+                        settingsConfig = value;
+                    }
                 }
             }
         }
@@ -149,6 +214,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         public void Dispose()
         {
+            _disposed = true;
             _watcher?.Dispose();
         }
     }

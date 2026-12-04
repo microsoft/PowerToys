@@ -120,6 +120,12 @@
     <ClInclude Include="hotkey_conflict_detector.h">
       <Filter>Utils</Filter>
     </ClInclude>
+    <ClInclude Include="general_settings_writer.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="settings_cli_request.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
     <ClInclude Include="quick_access_host.h">
       <Filter>Utils</Filter>
     </ClInclude>
