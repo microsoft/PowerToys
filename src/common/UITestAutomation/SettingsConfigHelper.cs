@@ -15,6 +15,13 @@ namespace Microsoft.PowerToys.UITest;
 public static class SettingsConfigHelper
 {
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+    private static readonly string[] PreservedRootSettingsFiles =
+    [
+        "settings.json",
+        "oobe_settings.json",
+        "settings-placement.json",
+    ];
+
     private static readonly string[] KnownModuleNames =
     [
         "AdvancedPaste",
@@ -84,15 +91,23 @@ public static class SettingsConfigHelper
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(settingsRoot);
 
-        var globalSettings = PreserveFile(Path.Combine(settingsRoot, "settings.json"));
+        var snapshots = new List<IDisposable>(PreservedRootSettingsFiles.Length);
         try
         {
-            var oobeSettings = PreserveFile(Path.Combine(settingsRoot, "oobe_settings.json"));
-            return new CompositeSnapshot(globalSettings, oobeSettings);
+            foreach (var fileName in PreservedRootSettingsFiles)
+            {
+                snapshots.Add(PreserveFile(Path.Combine(settingsRoot, fileName)));
+            }
+
+            return new CompositeSnapshot(snapshots.ToArray());
         }
         catch
         {
-            globalSettings.Dispose();
+            for (var i = snapshots.Count - 1; i >= 0; i--)
+            {
+                snapshots[i].Dispose();
+            }
+
             throw;
         }
     }
