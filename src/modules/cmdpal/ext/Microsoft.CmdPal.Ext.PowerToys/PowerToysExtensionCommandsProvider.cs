@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
@@ -39,22 +38,10 @@ public partial class PowerToysExtensionCommandsProvider : CommandProvider
         return _commands;
     }
 
-    public override IFallbackCommandItem[] FallbackCommands()
-    {
-        var items = ModuleCommandCatalog.GetAllItems();
-        var fallbacks = new List<IFallbackCommandItem>(items.Length);
-        foreach (var item in items)
-        {
-            if (item?.Command is not ICommand cmd)
-            {
-                continue;
-            }
-
-            fallbacks.Add(new PowerToysFallbackCommandItem(cmd, item.Title, item.Subtitle, item.Icon, item.MoreCommands));
-        }
-
-        return fallbacks.ToArray();
-    }
+    public override IFallbackCommandItem[] FallbackCommands() =>
+    [
+        new PowerToysFallbackResultSource(ModuleCommandCatalog.GetAllItems()),
+    ];
 
     public override ICommandItem? GetCommandItem(string id)
     {

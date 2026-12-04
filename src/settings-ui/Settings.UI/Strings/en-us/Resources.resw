@@ -326,6 +326,12 @@
   <data name="MouseWithoutBorders_CopyMachineName.Text" xml:space="preserve">
     <value>Copy to clipboard</value>
   </data>
+  <data name="MouseWithoutBorders_CopyMachineNameButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Copy machine name</value>
+  </data>
+  <data name="MouseWithoutBorders_SecurityKeyTextBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Security key</value>
+  </data>
   <data name="MouseWithoutBorders_ReconnectButton.Text" xml:space="preserve">
     <value>Refresh connections</value>
   </data>
@@ -2258,7 +2264,7 @@ Made with 💗 by Microsoft and the PowerToys community.</value>
     <value>Reset to default provider</value>
     <comment>Tooltip for button that clears the provider selection back to default</comment>
   </data>
-  <data name="AdvancedPaste_ClearProviderSelection.AutomationProperties.Name" xml:space="preserve">
+  <data name="AdvancedPaste_ClearProviderSelection.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Reset to default provider</value>
     <comment>Accessible name for button that clears the provider selection back to default</comment>
   </data>
@@ -2266,7 +2272,7 @@ Made with 💗 by Microsoft and the PowerToys community.</value>
     <value>Provider options</value>
     <comment>Tooltip for the button that opens a provider's options menu</comment>
   </data>
-  <data name="AdvancedPaste_ProviderOptions.AutomationProperties.Name" xml:space="preserve">
+  <data name="AdvancedPaste_ProviderOptions.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Provider options</value>
     <comment>Accessible name for the button that opens a provider's options menu</comment>
   </data>
@@ -2278,7 +2284,7 @@ Made with 💗 by Microsoft and the PowerToys community.</value>
     <value>When enabled, shows a preview with an explanation of what was fixed and why.</value>
     <comment>Description for the coaching mode settings section</comment>
   </data>
-  <data name="AdvancedPaste_CoachingToggle.AutomationProperties.Name" xml:space="preserve">
+  <data name="AdvancedPaste_CoachingToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Enable coaching mode</value>
     <comment>Accessible name for the coaching mode toggle</comment>
   </data>
@@ -2399,7 +2405,7 @@ Take a look around and explore how some of the PowerToys utilities work and can 
   <data name="Oobe_Overview_DescriptionLinkText.Text" xml:space="preserve">
     <value>Documentation</value>
   </data>
-  <data name="Oobe_Overview_ConfigurePowerToysButton.AutomationProperties.Name" xml:space="preserve">
+  <data name="Oobe_Overview_ConfigurePowerToysButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Configure PowerToys</value>
   </data>
   <data name="Oobe_Overview_ConfigurePowerToysButton_Text.Text" xml:space="preserve">
@@ -2618,6 +2624,12 @@ From there, simply click on one of the supported files in the File Explorer and 
   </data>
   <data name="Awake_DisplaySettingsCard.Description" xml:space="preserve">
     <value>This setting is only available when keeping the PC awake</value>
+  </data>
+  <data name="Awake_AllowDisplayOffWhileLockedSettingsCard.Header" xml:space="preserve">
+    <value>Allow screen to turn off while locked</value>
+  </data>
+  <data name="Awake_AllowDisplayOffWhileLockedSettingsCard.Description" xml:space="preserve">
+    <value>When off, "Keep screen on" stays in effect while Windows is locked. On Modern Standby systems, Windows may still turn off the display.</value>
   </data>
   <data name="Awake_ExpirationSettingsExpander.Description" xml:space="preserve">
     <value>Keep custom awake state until a specific date and time</value>
@@ -2893,7 +2905,7 @@ From there, simply click on one of the supported files in the File Explorer and 
   <data name="MouseUtils_AutoHideCursor_IdleDelay.Description" xml:space="preserve">
     <value>Choose a delay from 1 to 60 seconds</value>
   </data>
-  <data name="MouseUtils_AutoHideCursor_IdleDelayInput.AutomationProperties.Name" xml:space="preserve">
+  <data name="MouseUtils_AutoHideCursor_IdleDelayInput.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Idle delay in seconds</value>
   </data>
   <data name="MouseUtils_Enable_CursorWrap.Header" xml:space="preserve">
@@ -2968,6 +2980,10 @@ From there, simply click on one of the supported files in the File Explorer and 
   </data>
   <data name="MouseUtils_CursorWrap_DisableOnSingleMonitor.Content" xml:space="preserve">
     <value>Disable wrapping when using a single monitor</value>
+  </data>
+  <data name="MouseUtils_CursorWrap_DisableInGameMode.Content" xml:space="preserve">
+    <value>Do not activate when Game Mode is on</value>
+    <comment>"Game mode" is the Windows feature to prevent notification when playing a game.</comment>
   </data>
   <data name="MouseUtils_CursorWrap_WrapMode.Header" xml:space="preserve">
     <value>Wrap mode</value>
@@ -3807,6 +3823,28 @@ Activate by holding the key for the character you want to add an accent to, then
   </data>
   <data name="AdvancedPaste_EnableAISettingsCardDescription.Text" xml:space="preserve">
     <value>Transform your clipboard content with the power of AI. A cloud or local endpoint is required.</value>
+  </data>
+  <data name="AdvancedPaste_AIComplianceNotice.Text" xml:space="preserve">
+    <value>The choice of agent and model is entirely yours. You are responsible for validating that your choice is appropriate for use in your region.</value>
+  </data>
+  <data name="AdvancedPaste_AIComplianceLearnMore.Text" xml:space="preserve">
+    <value>Learn more.</value>
+  </data>
+  <data name="AdvancedPaste_AIComplianceDialog.Title" xml:space="preserve">
+    <value>AI agents and models</value>
+  </data>
+  <data name="AdvancedPaste_AIComplianceDialog.CloseButtonText" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="AdvancedPaste_AIComplianceModelNotice" xml:space="preserve">
+    <value>AI agents and models that you host and choose to connect to is your choice. If you choose a third party agent or model, Microsoft may not provide, host, operate, or monitor them. If you use {0} to interact with an agent or model you host, you do so at your own risk.</value>
+    <comment>{0} is the localized product name from AdvancedPaste.ModuleTitle.</comment>
+  </data>
+  <data name="AdvancedPaste_AIComplianceModelResponsibilities.Text" xml:space="preserve">
+    <value>If you choose a third-party model, Microsoft does not filter, moderate, or validate model responses. You are responsible for implementing your own content provenance solutions, responsible AI mitigations, such as system prompts, content filters or other safety systems, and for reviewing output before you use it; or determining that your selected model implements these solutions on your behalf.</value>
+  </data>
+  <data name="AdvancedPaste_AIComplianceRegionalResponsibilities.Text" xml:space="preserve">
+    <value>You are also responsible for ensuring that your use complies with any applicable AI regulations, data handling requirements and/or data residency commitments.</value>
   </data>
   <data name="AdvancedPaste_EnableAISettingsCardDescriptionLearnMore.Content" xml:space="preserve">
     <value>Learn more</value>
@@ -5078,6 +5116,10 @@ Activate by holding the key for the character you want to add an accent to, then
     <value>Couldn't update the built-in "New" context menu setting.</value>
     <comment>User-facing error shown when New+ fails to update the built-in New registry setting</comment>
   </data>
+  <data name="NewPlus_Dialog_Close" xml:space="preserve">
+    <value>Close</value>
+    <comment>Close button label for New+ dialogs</comment>
+  </data>
   <data name="NewPlus_behavior.Header" xml:space="preserve">
     <value>Behavior</value>
     <comment>New+ behavior related settings label</comment>
@@ -5275,6 +5317,15 @@ Press **{0}** to reset DemoType and start from the beginning.</value>
   </data>
   <data name="ZoomIt_DemoType_File_BrowseButton.Content" xml:space="preserve">
     <value>Browse</value>
+  </data>
+  <data name="ZoomIt_DemoType_File_ClearButton.Content" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="ZoomIt_DemoType_File_ClearButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Clear DemoType input file</value>
+  </data>
+  <data name="ZoomIt_DemoType_File_EmptyDescription" xml:space="preserve">
+    <value>No input file selected</value>
   </data>
   <data name="ZoomIt_DemoType_File_Picker_Dialog_Title" xml:space="preserve">
     <value>Specify DemoType file..</value>
@@ -6289,6 +6340,9 @@ The break timer font matches the text font.</value>
   <data name="PowerDisplay_Monitor_EnableRotation.Content" xml:space="preserve">
     <value>Show rotation control</value>
   </data>
+  <data name="PowerDisplay_Monitor_EnableRefreshRate.Content" xml:space="preserve">
+    <value>Show refresh-rate control</value>
+  </data>
   <data name="PowerDisplay_Monitor_EnableColorTemperature.Content" xml:space="preserve">
     <value>Show color temperature switcher</value>
   </data>
@@ -6453,6 +6507,9 @@ The break timer font matches the text font.</value>
   <data name="PowerDisplay_AddProfileButton.ToolTipService.ToolTip" xml:space="preserve">
     <value>Save current settings as new profile</value>
   </data>
+  <data name="PowerDisplay_AddProfileButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Add profile</value>
+  </data>
   <data name="PowerDisplay_Monitor_CapabilitiesWarning.Title" xml:space="preserve">
     <value>Monitor capabilities unavailable</value>
   </data>
@@ -6509,11 +6566,20 @@ The break timer font matches the text font.</value>
   <data name="PowerDisplay_AddCustomMappingButton.ToolTipService.ToolTip" xml:space="preserve">
     <value>Add custom mapping</value>
   </data>
+  <data name="PowerDisplay_AddCustomMappingButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Add mapping</value>
+  </data>
   <data name="PowerDisplay_EditCustomMapping_Button.ToolTipService.ToolTip" xml:space="preserve">
     <value>Edit</value>
   </data>
   <data name="PowerDisplay_DeleteCustomMapping_Button.ToolTipService.ToolTip" xml:space="preserve">
     <value>Delete</value>
+  </data>
+  <data name="PowerDisplay_EditCustomMapping_Button.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Edit custom mapping</value>
+  </data>
+  <data name="PowerDisplay_DeleteCustomMapping_Button.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Delete custom mapping</value>
   </data>
   <data name="PowerDisplay_AddCustomMapping_Text.Text" xml:space="preserve">
     <value>Add mapping</value>

@@ -146,7 +146,8 @@ public class SettingsCliTests
 
     [DataTestMethod]
     [DataRow("Start PowerToys before enabling or disabling a module.")]
-    [DataRow("Module is not loaded by the running PowerToys instance; no settings were changed.")]
+    [DataRow("Module is not available in the running PowerToys instance; no settings were changed.")]
+    [DataRow("Module could not be loaded by the running PowerToys instance; no settings were changed.")]
     [DataRow("Runner could not persist settings.")]
     public void TestFailedUpdatePreservesExistingSettings(string message)
     {

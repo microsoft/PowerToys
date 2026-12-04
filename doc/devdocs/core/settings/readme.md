@@ -37,9 +37,11 @@ the Runner's user, session, executable, installation, version and signing policy
 The pipe allows medium-integrity clients to contact an elevated Runner without
 granting impersonation or permission to create additional pipe instances.
 
-Success means the loaded module was applied and persisted. Stopped PowerToys
-or an unloaded module returns an error without writing settings; the CLI no
-longer supports configuration-only toggles. An open Settings UI receives an
+Success means the requested state was applied and persisted. Enabling a registered,
+deferred module loads it on demand; disabling an already unloaded module does
+not load it. Stopped PowerToys, an unavailable module, or a failed module load
+returns an error without writing settings; the CLI no longer supports offline
+configuration-only toggles. An open Settings UI receives a
 refresh notification and watches the saved file, including atomic replacements.
 Reloads run on the UI dispatcher and read the latest saved data there instead
 of applying stale queued snapshots; runtime-only fields and callbacks are retained.

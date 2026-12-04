@@ -148,7 +148,7 @@ internal static class RunnerModuleStateClient
             {
                 try
                 {
-                    return new NamedPipeClientStream(PipeDirection.InOut, true, true, handle);
+                    return new NamedPipeClientStream(PipeDirection.InOut, true, handle);
                 }
                 catch
                 {
