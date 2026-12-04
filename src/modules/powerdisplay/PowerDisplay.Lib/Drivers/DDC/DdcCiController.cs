@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -49,7 +48,8 @@ namespace PowerDisplay.Common.Drivers.DDC
         private readonly VcpFeatureProbeService _probeService;
         private readonly ContinuousVcpInitializer _continuousInitializer;
         private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
-        private readonly ConcurrentDictionary<(IntPtr Handle, byte VcpCode), CancellationTokenSource> _activeWrites = new();
+        private readonly object _lifecycleLock = new();
+        private readonly Dictionary<IntPtr, HandleWriteState> _handleQueues = new();
 
         private bool _disposed;
 
@@ -259,7 +259,7 @@ namespace PowerDisplay.Common.Drivers.DDC
                 newHandleMap[m.Id] = m.Handle;
             }
 
-            _handleManager.UpdateHandleMap(newHandleMap);
+            _handleManager.UpdateHandleMap(newHandleMap, CancelAndDrainHandles);
 
             Logger.LogInfo(
                 $"DDC: Discovery complete in {stopwatch.ElapsedMilliseconds}ms — " +
@@ -873,7 +873,7 @@ namespace PowerDisplay.Common.Drivers.DDC
         }
 
         /// <summary>
-        /// Generic method to get VCP feature value.
+        /// Generic method to get VCP feature value, serialized per physical monitor handle.
         /// </summary>
         /// <param name="monitor">Monitor to query</param>
         /// <param name="vcpCode">VCP code to read</param>
@@ -883,34 +883,42 @@ namespace PowerDisplay.Common.Drivers.DDC
             byte vcpCode,
             CancellationToken cancellationToken = default)
         {
-            return await Task.Run(
-                () =>
-                {
-                    if (monitor.Handle == IntPtr.Zero)
-                    {
-                        return VcpFeatureValue.Invalid;
-                    }
+            if (monitor.Handle == IntPtr.Zero || !TryGetOrCreateHandleState(monitor.Handle, out var handleState))
+            {
+                return VcpFeatureValue.Invalid;
+            }
 
-                    var read = _vcpReader.Read(monitor.Handle, vcpCode);
-                    if (read.IsSuccess)
-                    {
-                        return new VcpFeatureValue((int)read.Current, 0, (int)read.Maximum);
-                    }
+            VcpReadAttempt read;
+            try
+            {
+                read = await handleState.RunExclusiveAsync(
+                    () => _vcpReader.Read(monitor.Handle, vcpCode),
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return VcpFeatureValue.Invalid;
+            }
 
-                    var monitorPrefix = string.IsNullOrEmpty(monitor.Id) ? string.Empty : $"[{monitor.Id}] ";
-                    Logger.LogError($"{monitorPrefix}Failed to read VCP 0x{vcpCode:X2}, error code: {read.ErrorCode}");
-                    return VcpFeatureValue.Invalid;
-                },
-                cancellationToken);
+            if (read.IsSuccess)
+            {
+                return new VcpFeatureValue((int)read.Current, 0, (int)read.Maximum);
+            }
+
+            var monitorPrefix = string.IsNullOrEmpty(monitor.Id) ? string.Empty : $"[{monitor.Id}] ";
+            Logger.LogError($"{monitorPrefix}Failed to read VCP 0x{vcpCode:X2}, error code: {read.ErrorCode}");
+            return VcpFeatureValue.Invalid;
         }
 
         /// <summary>
-        /// Generic method to set VCP feature value directly. When <see cref="MaxCompatibilityMode"/>
-        /// is enabled, retries transient write failures and verifies continuous VCP writes
-        /// (brightness, contrast, volume) via readback so monitors whose scalers silently drop
-        /// <c>SetVCPFeature</c> packets during I²C busy windows converge on the requested value.
+        /// Generic method to set VCP feature value. All writes for a physical monitor handle are
+        /// serialized through a per-handle queue that coalesces to the latest target per VCP code so
+        /// native DDC/CI calls cannot interleave on the same I²C bus and stale writes cannot
+        /// overwrite newer targets. When <see cref="MaxCompatibilityMode"/> is enabled, transient
+        /// write failures are retried and continuous VCP writes (brightness, contrast, volume) are
+        /// verified via readback.
         /// </summary>
-        private Task<MonitorOperationResult> SetVcpFeatureAsync(
+        private async Task<MonitorOperationResult> SetVcpFeatureAsync(
             Monitor monitor,
             byte vcpCode,
             int value,
@@ -920,82 +928,31 @@ namespace PowerDisplay.Common.Drivers.DDC
 
             if (monitor.Handle == IntPtr.Zero)
             {
-                return Task.FromResult(MonitorOperationResult.Failure("Invalid monitor handle"));
+                return MonitorOperationResult.Failure("Invalid monitor handle");
             }
 
-            if (MaxCompatibilityMode)
+            if (!TryGetOrCreateHandleState(monitor.Handle, out var handleState))
             {
-                return SetVcpFeatureWithVerificationAsync(monitor, vcpCode, value, cancellationToken);
+                return MonitorOperationResult.Failure("DDC/CI controller has been disposed");
             }
 
-            return Task.Run(
-                () =>
-                {
-                    try
-                    {
-                        var write = _vcpWriter.Write(monitor.Handle, vcpCode, (uint)value);
-                        if (write.IsSuccess)
-                        {
-                            RefreshKnownGoodAfterWrite(monitor, vcpCode, value);
-                            return MonitorOperationResult.Success();
-                        }
-
-                        return MonitorOperationResult.Failure($"Failed to set VCP 0x{vcpCode:X2}", write.ErrorCode);
-                    }
-                    catch (Exception ex) when (ex is not OutOfMemoryException)
-                    {
-                        return MonitorOperationResult.Failure($"Exception setting VCP 0x{vcpCode:X2}: {ex.Message}");
-                    }
-                },
-                cancellationToken);
-        }
-
-        private async Task<MonitorOperationResult> SetVcpFeatureWithVerificationAsync(
-            Monitor monitor,
-            byte vcpCode,
-            int value,
-            CancellationToken cancellationToken)
-        {
-            var key = (monitor.Handle, vcpCode);
-            var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-
-            // Supersede any in-flight verified write for the same (handle, vcpCode) so an older
-            // retry waking up after a settle delay cannot overwrite a newer slider value.
-            CancellationTokenSource? previousCts = null;
-            _activeWrites.AddOrUpdate(
-                key,
-                linkedCts,
-                (_, existing) =>
-                {
-                    previousCts = existing;
-                    return linkedCts;
-                });
-
-            if (previousCts != null)
+            if (!handleState.TryRegisterWrite(vcpCode, cancellationToken, out var ticket))
             {
-                try
-                {
-                    previousCts.Cancel();
-                }
-                catch (ObjectDisposedException)
-                {
-                    // Previous write already completed and disposed its CTS.
-                }
+                return MonitorOperationResult.Failure("Monitor handle is no longer valid");
             }
 
-            var effectiveToken = linkedCts.Token;
-            var verifyContinuous = IsContinuousVcpCode(vcpCode);
+            var maxCompatibility = MaxCompatibilityMode;
+            var verifyContinuous = maxCompatibility && IsContinuousVcpCode(vcpCode);
+            var effectiveToken = ticket.Token;
 
             try
             {
-                for (var attempt = 1; attempt <= MaxVerifiedWriteAttempts; attempt++)
+                if (!maxCompatibility)
                 {
-                    effectiveToken.ThrowIfCancellationRequested();
-
                     VcpWriteAttempt write;
                     try
                     {
-                        write = await Task.Run(
+                        write = await handleState.RunExclusiveAsync(
                             () => _vcpWriter.Write(monitor.Handle, vcpCode, (uint)value),
                             effectiveToken).ConfigureAwait(false);
                     }
@@ -1004,6 +961,55 @@ namespace PowerDisplay.Common.Drivers.DDC
                         ex is not OutOfMemoryException)
                     {
                         return MonitorOperationResult.Failure($"Exception setting VCP 0x{vcpCode:X2}: {ex.Message}");
+                    }
+
+                    if (ticket.IsTornDown)
+                    {
+                        return MonitorOperationResult.Failure("Monitor handle was closed before write completed");
+                    }
+
+                    if (ticket.IsSuperseded)
+                    {
+                        return MonitorOperationResult.Superseded();
+                    }
+
+                    effectiveToken.ThrowIfCancellationRequested();
+
+                    if (write.IsSuccess)
+                    {
+                        RefreshKnownGoodAfterWrite(monitor, vcpCode, value);
+                        return MonitorOperationResult.Success();
+                    }
+
+                    return MonitorOperationResult.Failure($"Failed to set VCP 0x{vcpCode:X2}", write.ErrorCode);
+                }
+
+                for (var attempt = 1; attempt <= MaxVerifiedWriteAttempts; attempt++)
+                {
+                    effectiveToken.ThrowIfCancellationRequested();
+
+                    VcpWriteAttempt write;
+                    try
+                    {
+                        write = await handleState.RunExclusiveAsync(
+                            () => _vcpWriter.Write(monitor.Handle, vcpCode, (uint)value),
+                            effectiveToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (
+                        ex is not OperationCanceledException &&
+                        ex is not OutOfMemoryException)
+                    {
+                        return MonitorOperationResult.Failure($"Exception setting VCP 0x{vcpCode:X2}: {ex.Message}");
+                    }
+
+                    if (ticket.IsTornDown)
+                    {
+                        return MonitorOperationResult.Failure("Monitor handle was closed before write completed");
+                    }
+
+                    if (ticket.IsSuperseded)
+                    {
+                        return MonitorOperationResult.Superseded();
                     }
 
                     if (!write.IsSuccess)
@@ -1024,6 +1030,7 @@ namespace PowerDisplay.Common.Drivers.DDC
 
                     if (!verifyContinuous)
                     {
+                        effectiveToken.ThrowIfCancellationRequested();
                         RefreshKnownGoodAfterWrite(monitor, vcpCode, value);
                         return MonitorOperationResult.Success();
                     }
@@ -1031,13 +1038,25 @@ namespace PowerDisplay.Common.Drivers.DDC
                     await _delayAsync(PostWriteSettleDelay, effectiveToken).ConfigureAwait(false);
 
                     var verification = await VerifyWrittenVcpValueAsync(
+                        handleState,
                         monitor.Handle,
                         vcpCode,
                         (uint)value,
                         effectiveToken).ConfigureAwait(false);
 
+                    if (ticket.IsTornDown)
+                    {
+                        return MonitorOperationResult.Failure("Monitor handle was closed during write verification");
+                    }
+
+                    if (ticket.IsSuperseded)
+                    {
+                        return MonitorOperationResult.Superseded();
+                    }
+
                     if (verification.IsVerified || verification.IsReadNotSupported)
                     {
+                        effectiveToken.ThrowIfCancellationRequested();
                         RefreshKnownGoodAfterWrite(monitor, vcpCode, value);
                         return MonitorOperationResult.Success();
                     }
@@ -1065,7 +1084,24 @@ namespace PowerDisplay.Common.Drivers.DDC
                             $"{MaxVerifiedWriteAttempts} attempts (target={value}, " +
                             $"observed={verification.ObservedValue?.ToString(CultureInfo.InvariantCulture) ?? "none"}, " +
                             $"error={DdcErrorClassifier.Format(verification.ErrorCode)})");
-                        RefreshKnownGoodAfterWrite(monitor, vcpCode, value);
+
+                        if (verification.ObservedValue is uint observedValue)
+                        {
+                            if (!effectiveToken.IsCancellationRequested)
+                            {
+                                RefreshKnownGoodAfterWrite(monitor, vcpCode, (int)observedValue);
+                            }
+
+                            return MonitorOperationResult.Failure(
+                                $"VCP 0x{vcpCode:X2} write was not applied by monitor (target={value}, observed={observedValue})");
+                        }
+
+                        // Optimistic fallback only when readback could not return a value at all.
+                        if (!effectiveToken.IsCancellationRequested)
+                        {
+                            RefreshKnownGoodAfterWrite(monitor, vcpCode, value);
+                        }
+
                         return MonitorOperationResult.Success();
                     }
                 }
@@ -1074,17 +1110,18 @@ namespace PowerDisplay.Common.Drivers.DDC
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                // Superseded by a newer write for the same (handle, vcpCode).
-                return MonitorOperationResult.Success();
+                return ticket.IsTornDown
+                    ? MonitorOperationResult.Failure("DDC/CI write aborted because the monitor handle was closed or the controller was disposed")
+                    : MonitorOperationResult.Superseded();
             }
             finally
             {
-                _activeWrites.TryRemove(new KeyValuePair<(IntPtr Handle, byte VcpCode), CancellationTokenSource>(key, linkedCts));
-                linkedCts.Dispose();
+                handleState.CompleteWrite(vcpCode, ticket);
             }
         }
 
         private async Task<VcpWriteVerification> VerifyWrittenVcpValueAsync(
+            HandleWriteState handleState,
             IntPtr handle,
             byte vcpCode,
             uint expectedValue,
@@ -1099,7 +1136,7 @@ namespace PowerDisplay.Common.Drivers.DDC
                 VcpReadAttempt read;
                 try
                 {
-                    read = await Task.Run(
+                    read = await handleState.RunExclusiveAsync(
                         () => _vcpReader.Read(handle, vcpCode),
                         cancellationToken).ConfigureAwait(false);
                 }
@@ -1138,6 +1175,53 @@ namespace PowerDisplay.Common.Drivers.DDC
             }
 
             return VcpWriteVerification.MismatchOrTransient(null, lastError);
+        }
+
+        private bool TryGetOrCreateHandleState(IntPtr handle, out HandleWriteState handleState)
+        {
+            lock (_lifecycleLock)
+            {
+                if (_disposed)
+                {
+                    handleState = null!;
+                    return false;
+                }
+
+                if (!_handleQueues.TryGetValue(handle, out handleState!))
+                {
+                    handleState = new HandleWriteState();
+                    _handleQueues[handle] = handleState;
+                }
+
+                return true;
+            }
+        }
+
+        internal void CancelAndDrainHandles(IReadOnlyList<IntPtr> handles)
+        {
+            List<HandleWriteState>? statesToDrain = null;
+
+            lock (_lifecycleLock)
+            {
+                foreach (var handle in handles)
+                {
+                    if (_handleQueues.Remove(handle, out var state))
+                    {
+                        statesToDrain ??= new List<HandleWriteState>();
+                        statesToDrain.Add(state);
+                    }
+                }
+            }
+
+            if (statesToDrain == null)
+            {
+                return;
+            }
+
+            foreach (var state in statesToDrain)
+            {
+                state.TearDownAndDrain();
+            }
         }
 
         private static bool IsContinuousVcpCode(byte vcpCode) =>
@@ -1196,24 +1280,30 @@ namespace PowerDisplay.Common.Drivers.DDC
 
         protected virtual void Dispose(bool disposing)
         {
-            if (!_disposed && disposing)
+            if (!disposing)
             {
-                foreach (var entry in _activeWrites)
+                return;
+            }
+
+            List<HandleWriteState> statesToDrain;
+            lock (_lifecycleLock)
+            {
+                if (_disposed)
                 {
-                    try
-                    {
-                        entry.Value.Cancel();
-                    }
-                    catch (ObjectDisposedException)
-                    {
-                        // Already disposed by the completing write task.
-                    }
+                    return;
                 }
 
-                _activeWrites.Clear();
-                _handleManager?.Dispose();
                 _disposed = true;
+                statesToDrain = _handleQueues.Values.ToList();
+                _handleQueues.Clear();
             }
+
+            foreach (var state in statesToDrain)
+            {
+                state.TearDownAndDrain();
+            }
+
+            _handleManager?.Dispose();
         }
 
         private readonly record struct VcpWriteVerification(
@@ -1234,6 +1324,165 @@ namespace PowerDisplay.Common.Drivers.DDC
 
             public static VcpWriteVerification MismatchOrTransient(uint? observedValue, int? errorCode) =>
                 new(false, false, false, observedValue, errorCode);
+        }
+
+        private sealed class WriteTicket
+        {
+            private readonly CancellationTokenSource _cts;
+            private bool _ctsDisposed;
+            private volatile bool _isSuperseded;
+            private volatile bool _isTornDown;
+
+            public WriteTicket(CancellationToken callerToken)
+            {
+                _cts = CancellationTokenSource.CreateLinkedTokenSource(callerToken);
+                Token = _cts.Token;
+            }
+
+            public CancellationToken Token { get; }
+
+            public bool IsSuperseded => _isSuperseded;
+
+            public bool IsTornDown => _isTornDown;
+
+            /// <summary>
+            /// Must be called under the owning <see cref="HandleWriteState"/> lock.
+            /// </summary>
+            public void Supersede()
+            {
+                _isSuperseded = true;
+                if (!_ctsDisposed)
+                {
+                    _cts.Cancel();
+                }
+            }
+
+            /// <summary>
+            /// Must be called under the owning <see cref="HandleWriteState"/> lock.
+            /// </summary>
+            public void TearDown()
+            {
+                _isTornDown = true;
+                if (!_ctsDisposed)
+                {
+                    _cts.Cancel();
+                }
+            }
+
+            /// <summary>
+            /// Must be called under the owning <see cref="HandleWriteState"/> lock.
+            /// </summary>
+            public void DisposeCts()
+            {
+                if (!_ctsDisposed)
+                {
+                    _ctsDisposed = true;
+                    _cts.Dispose();
+                }
+            }
+        }
+
+        private sealed partial class HandleWriteState : IDisposable
+        {
+            private readonly object _sync = new();
+            private readonly SemaphoreSlim _busLock = new(1, 1);
+            private readonly Dictionary<byte, WriteTicket> _latestByVcp = new();
+            private volatile bool _tornDown;
+
+            public bool TryRegisterWrite(byte vcpCode, CancellationToken callerToken, out WriteTicket ticket)
+            {
+                lock (_sync)
+                {
+                    if (_tornDown)
+                    {
+                        ticket = null!;
+                        return false;
+                    }
+
+                    ticket = new WriteTicket(callerToken);
+                    if (_latestByVcp.TryGetValue(vcpCode, out var previous))
+                    {
+                        previous.Supersede();
+                    }
+
+                    _latestByVcp[vcpCode] = ticket;
+                    return true;
+                }
+            }
+
+            public void CompleteWrite(byte vcpCode, WriteTicket ticket)
+            {
+                lock (_sync)
+                {
+                    if (_latestByVcp.TryGetValue(vcpCode, out var current) && ReferenceEquals(current, ticket))
+                    {
+                        _latestByVcp.Remove(vcpCode);
+                    }
+
+                    ticket.DisposeCts();
+                }
+            }
+
+            public async Task<T> RunExclusiveAsync<T>(Func<T> nativeCall, CancellationToken token)
+            {
+                try
+                {
+                    await _busLock.WaitAsync(token).ConfigureAwait(false);
+                }
+                catch (ObjectDisposedException)
+                {
+                    throw new OperationCanceledException();
+                }
+
+                try
+                {
+                    if (_tornDown)
+                    {
+                        throw new OperationCanceledException();
+                    }
+
+                    token.ThrowIfCancellationRequested();
+                    return await Task.Run(nativeCall, CancellationToken.None).ConfigureAwait(false);
+                }
+                finally
+                {
+                    try
+                    {
+                        _busLock.Release();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        // TearDownAndDrain already waited for the lock and disposed it.
+                    }
+                }
+            }
+
+            public void TearDownAndDrain()
+            {
+                lock (_sync)
+                {
+                    if (_tornDown)
+                    {
+                        return;
+                    }
+
+                    _tornDown = true;
+                    foreach (var ticket in _latestByVcp.Values)
+                    {
+                        ticket.TearDown();
+                    }
+
+                    _latestByVcp.Clear();
+                }
+
+                // Wait for any in-flight native call on this handle to unwind before the caller
+                // destroys the physical monitor handle, then dispose the semaphore.
+                _busLock.Wait();
+                _busLock.Release();
+                Dispose();
+            }
+
+            public void Dispose() => _busLock.Dispose();
         }
     }
 }
