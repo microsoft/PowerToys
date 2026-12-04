@@ -3,6 +3,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
+#include <functional>
 
 #include "../modules/interface/powertoy_module_interface.h"
 #include "centralized_hotkeys.h"
@@ -42,7 +43,10 @@ namespace HotkeyConflictDetector
     class HotkeyConflictManager
     {
     public:
+        using SystemHotkeyProbe = std::function<bool(UINT modifiers, UINT key)>;
+
         static HotkeyConflictManager& GetInstance();
+        explicit HotkeyConflictManager(SystemHotkeyProbe probe);
 
         HotkeyConflictType HasConflict(const Hotkey& hotkey, const wchar_t* moduleName, const int hotkeyID);
         HotkeyConflictType HasConflict(Hotkey const& _hotkey);
@@ -71,8 +75,11 @@ namespace HotkeyConflictDetector
 
         uint16_t GetHotkeyHandle(const Hotkey&);
         bool HasConflictWithSystemHotkey(const Hotkey&);
+        static bool DefaultSystemHotkeyProbe(UINT modifiers, UINT key);
 
-        HotkeyConflictManager() = default;
+        SystemHotkeyProbe systemHotkeyProbe;
+
+        HotkeyConflictManager();
     };
 };
 
