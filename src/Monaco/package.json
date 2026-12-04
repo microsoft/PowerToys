@@ -10,7 +10,7 @@
     "check:languages": "node tools/generate-languages.mjs --check"
   },
   "dependencies": {
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.0",
     "monaco-editor": "0.57.0"
   },
   "overrides": {
