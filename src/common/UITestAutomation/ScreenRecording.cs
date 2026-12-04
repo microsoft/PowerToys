@@ -2,398 +2,337 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.IO;
-using System.Runtime.InteropServices;
-using System.Threading;
-using System.Threading.Tasks;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using ScreenRecorderLib;
 
-namespace Microsoft.PowerToys.UITest
+namespace Microsoft.PowerToys.UITest;
+
+/// <summary>
+/// Records a desktop or window to an MP4 during a UI test using ScreenRecorderLib, which encodes in realtime
+/// with native Microsoft Media Foundation (H.264). Used by <see cref="UITestBase"/> and custom fixtures.
+/// Unlike the old GDI + FFmpeg path there is nothing to probe for on PATH;
+/// any runtime problem is surfaced through <c>OnRecordingFailed</c> and handled gracefully so the
+/// failing test is never blocked — screenshots still cover the failure.
+/// </summary>
+public sealed class ScreenRecording : IDisposable
 {
-    /// <summary>
-    /// Provides methods for recording the screen during UI tests.
-    /// Requires FFmpeg to be installed and available in PATH.
-    /// </summary>
-    internal class ScreenRecording : IDisposable
+    // Deliberately light capture settings: on CI runners without a GPU, ScreenRecorderLib falls back
+    // to software H.264, and a full 1080p/30fps realtime encode competes with the test for CPU. 15 fps
+    // at 720p (~4x less pixel throughput than 1080p/30) is still plenty to see what a UI test did.
+    // Tune these down further (e.g. 10 fps / 960x540) if a runner is still CPU-starved.
+    private const int TargetFps = 15;
+    private const int OutputWidth = 1280;
+    private const int OutputHeight = 720;
+
+    /// <summary>Upper bound on how long to wait for Media Foundation to flush the MP4 after <c>Stop()</c>.</summary>
+    private static readonly TimeSpan FinalizeTimeout = TimeSpan.FromSeconds(30);
+
+    private readonly string outputDirectory;
+    private readonly string outputFilePath;
+    private readonly IntPtr windowHandle;
+    private readonly object syncRoot = new();
+
+    private Recorder? recorder;
+    private TaskCompletionSource<bool>? recordingFinished;
+    private bool isRecording;
+    private volatile string? failureReason;
+
+    public ScreenRecording(string outputDirectory)
+        : this(outputDirectory, IntPtr.Zero)
     {
-        private readonly string outputDirectory;
-        private readonly string framesDirectory;
-        private readonly string outputFilePath;
-        private readonly List<string> capturedFrames;
-        private readonly SemaphoreSlim recordingLock = new(1, 1);
-        private readonly Stopwatch recordingStopwatch = new();
-        private readonly string? ffmpegPath;
-        private CancellationTokenSource? recordingCancellation;
-        private Task? recordingTask;
-        private bool isRecording;
-        private int frameCount;
+    }
 
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetDC(IntPtr hWnd);
+    /// <summary>Records a specific window, or the main display when the handle is zero.</summary>
+    public ScreenRecording(string outputDirectory, IntPtr windowHandle)
+        : this(outputDirectory, windowHandle, TargetFps, OutputWidth, OutputHeight)
+    {
+    }
 
-        [DllImport("gdi32.dll")]
-        private static extern int GetDeviceCaps(IntPtr hdc, int nIndex);
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr ReleaseDC(IntPtr hWnd, IntPtr hDC);
-
-        [DllImport("user32.dll")]
-        private static extern bool GetCursorInfo(out ScreenCapture.CURSORINFO pci);
-
-        [DllImport("user32.dll")]
-        private static extern bool DrawIconEx(IntPtr hdc, int x, int y, IntPtr hIcon, int cx, int cy, int istepIfAniCur, IntPtr hbrFlickerFreeDraw, int diFlags);
-
-        private const int CURSORSHOWING = 0x00000001;
-        private const int DESKTOPHORZRES = 118;
-        private const int DESKTOPVERTRES = 117;
-        private const int DINORMAL = 0x0003;
-        private const int TargetFps = 15; // 15 FPS for good balance of quality and size
-
-        /// <summary>
-        /// Initializes a new instance of the <see cref="ScreenRecording"/> class.
-        /// </summary>
-        /// <param name="outputDirectory">Directory where the recording will be saved.</param>
-        public ScreenRecording(string outputDirectory)
+    /// <summary>Records with an explicitly bounded video profile for resource-constrained test workloads.</summary>
+    public ScreenRecording(string outputDirectory, IntPtr windowHandle, int frameRate, int frameWidth, int frameHeight)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(frameRate, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(frameRate, 60);
+        ArgumentOutOfRangeException.ThrowIfLessThan(frameWidth, 2);
+        ArgumentOutOfRangeException.ThrowIfLessThan(frameHeight, 2);
+        if ((frameWidth & 1) != 0 || (frameHeight & 1) != 0)
         {
-            this.outputDirectory = outputDirectory;
-            string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
-            framesDirectory = Path.Combine(outputDirectory, $"frames_{timestamp}");
-            outputFilePath = Path.Combine(outputDirectory, $"recording_{timestamp}.mp4");
-            capturedFrames = new List<string>();
-            frameCount = 0;
-
-            // Check if FFmpeg is available
-            ffmpegPath = FindFfmpeg();
-            if (ffmpegPath == null)
-            {
-                Console.WriteLine("FFmpeg not found. Screen recording will be disabled.");
-                Console.WriteLine("To enable video recording, install FFmpeg: https://ffmpeg.org/download.html");
-            }
+            throw new ArgumentException("H.264 frame dimensions must be even.");
         }
 
-        /// <summary>
-        /// Gets a value indicating whether screen recording is available (FFmpeg found).
-        /// </summary>
-        public bool IsAvailable => ffmpegPath != null;
+        this.outputDirectory = outputDirectory;
+        this.windowHandle = windowHandle;
+        FrameRate = frameRate;
+        FrameWidth = frameWidth;
+        FrameHeight = frameHeight;
+        var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
+        outputFilePath = Path.Combine(outputDirectory, $"recording_{timestamp}_{Guid.NewGuid():N}.mp4");
+    }
 
-        /// <summary>
-        /// Starts recording the screen.
-        /// </summary>
-        /// <returns>A task representing the asynchronous operation.</returns>
-        public async Task StartRecordingAsync()
-        {
-            await recordingLock.WaitAsync();
-            try
-            {
-                if (isRecording || !IsAvailable)
-                {
-                    return;
-                }
+    /// <summary>
+    /// True when recording can be attempted, i.e. the native encoder assembly actually loads.
+    /// ScreenRecorderLib is a mixed-mode assembly importing VCRUNTIME140/MSVCP140, so a clean Windows
+    /// image without the Visual C++ redistributable cannot load it at all.
+    /// </summary>
+    public bool IsAvailable => UnavailableReason is null;
 
-                // Create frames directory
-                Directory.CreateDirectory(framesDirectory);
-
-                recordingCancellation = new CancellationTokenSource();
-                isRecording = true;
-                recordingStopwatch.Start();
-
-                // Start the recording task
-                recordingTask = Task.Run(() => RecordFrames(recordingCancellation.Token));
-
-                Console.WriteLine($"Started screen recording at {TargetFps} FPS");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Failed to start recording: {ex.Message}");
-                isRecording = false;
-            }
-            finally
-            {
-                recordingLock.Release();
-            }
-        }
-
-        /// <summary>
-        /// Stops recording and encodes video.
-        /// </summary>
-        /// <returns>A task representing the asynchronous operation.</returns>
-        public async Task StopRecordingAsync()
-        {
-            await recordingLock.WaitAsync();
-            try
-            {
-                if (!isRecording || recordingCancellation == null)
-                {
-                    return;
-                }
-
-                // Signal cancellation
-                recordingCancellation.Cancel();
-
-                // Wait for recording task to complete
-                if (recordingTask != null)
-                {
-                    await recordingTask;
-                }
-
-                recordingStopwatch.Stop();
-                isRecording = false;
-
-                double duration = recordingStopwatch.Elapsed.TotalSeconds;
-                Console.WriteLine($"Recording stopped. Captured {capturedFrames.Count} frames in {duration:F2} seconds");
-
-                // Encode to video
-                await EncodeToVideoAsync();
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error stopping recording: {ex.Message}");
-            }
-            finally
-            {
-                Cleanup();
-                recordingLock.Release();
-            }
-        }
-
-        /// <summary>
-        /// Records frames from the screen.
-        /// </summary>
-        private void RecordFrames(CancellationToken cancellationToken)
+    /// <summary>Null when the native encoder can load; otherwise why it cannot.</summary>
+    public static string? UnavailableReason
+    {
+        get
         {
             try
             {
-                int frameInterval = 1000 / TargetFps;
-                var frameTimer = Stopwatch.StartNew();
-
-                while (!cancellationToken.IsCancellationRequested)
-                {
-                    var frameStart = frameTimer.ElapsedMilliseconds;
-
-                    try
-                    {
-                        CaptureFrame();
-                    }
-                    catch (Exception ex)
-                    {
-                        Console.WriteLine($"Error capturing frame: {ex.Message}");
-                    }
-
-                    // Sleep for remaining time to maintain target FPS
-                    var frameTime = frameTimer.ElapsedMilliseconds - frameStart;
-                    var sleepTime = Math.Max(0, frameInterval - (int)frameTime);
-
-                    if (sleepTime > 0)
-                    {
-                        Thread.Sleep(sleepTime);
-                    }
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                // Expected when stopping
+                ProbeNativeEncoder();
+                return null;
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Error during recording: {ex.Message}");
+                return $"{ex.GetType().Name}: {ex.Message}";
             }
         }
+    }
 
-        /// <summary>
-        /// Captures a single frame.
-        /// </summary>
-        private void CaptureFrame()
-        {
-            IntPtr hdc = GetDC(IntPtr.Zero);
-            int screenWidth = GetDeviceCaps(hdc, DESKTOPHORZRES);
-            int screenHeight = GetDeviceCaps(hdc, DESKTOPVERTRES);
-            ReleaseDC(IntPtr.Zero, hdc);
+    // Kept out of line so the JIT resolves ScreenRecorderLib when this is called rather than when the
+    // caller is compiled - otherwise a missing native dependency throws past the caller's try/catch.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ProbeNativeEncoder() => _ = new RecorderOptions();
 
-            Rectangle bounds = new Rectangle(0, 0, screenWidth, screenHeight);
-            using (Bitmap bitmap = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format24bppRgb))
-            {
-                using (Graphics g = Graphics.FromImage(bitmap))
-                {
-                    g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
+    /// <summary>Path the encoded MP4 will be written to.</summary>
+    public string OutputFilePath => outputFilePath;
 
-                    ScreenCapture.CURSORINFO cursorInfo;
-                    cursorInfo.CbSize = Marshal.SizeOf<ScreenCapture.CURSORINFO>();
-                    if (GetCursorInfo(out cursorInfo) && cursorInfo.Flags == CURSORSHOWING)
-                    {
-                        IntPtr hdcDest = g.GetHdc();
-                        DrawIconEx(hdcDest, cursorInfo.PTScreenPos.X, cursorInfo.PTScreenPos.Y, cursorInfo.HCursor, 0, 0, 0, IntPtr.Zero, DINORMAL);
-                        g.ReleaseHdc(hdcDest);
-                    }
-                }
+    /// <summary>Directory containing the recording output.</summary>
+    public string OutputDirectory => outputDirectory;
 
-                string framePath = Path.Combine(framesDirectory, $"frame_{frameCount:D6}.jpg");
-                bitmap.Save(framePath, ImageFormat.Jpeg);
-                capturedFrames.Add(framePath);
-                frameCount++;
-            }
-        }
+    /// <summary>Requested fixed recording frame rate.</summary>
+    public int FrameRate { get; }
 
-        /// <summary>
-        /// Encodes captured frames to video using ffmpeg.
-        /// </summary>
-        private async Task EncodeToVideoAsync()
-        {
-            if (capturedFrames.Count == 0)
-            {
-                Console.WriteLine("No frames captured");
-                return;
-            }
+    /// <summary>Requested encoded frame width.</summary>
+    public int FrameWidth { get; }
 
-            try
-            {
-                // Build ffmpeg command with proper non-interactive flags
-                string inputPattern = Path.Combine(framesDirectory, "frame_%06d.jpg");
+    /// <summary>Requested encoded frame height.</summary>
+    public int FrameHeight { get; }
 
-                // -y: overwrite without asking
-                // -nostdin: disable interaction
-                // -loglevel error: only show errors
-                // -stats: show encoding progress
-                string args = $"-y -nostdin -loglevel error -stats -framerate {TargetFps} -i \"{inputPattern}\" -c:v libx264 -pix_fmt yuv420p -crf 23 \"{outputFilePath}\"";
+    /// <summary>Whether the recorder accepted a start request.</summary>
+    /// <remarks>Await <see cref="StopRecordingAsync"/> before reading final recording status.</remarks>
+    public bool WasStarted { get; private set; }
 
-                Console.WriteLine($"Encoding {capturedFrames.Count} frames to video...");
+    /// <summary>Whether the encoder finalized a nonempty MP4 successfully.</summary>
+    /// <remarks>Await <see cref="StopRecordingAsync"/> before reading final recording status.</remarks>
+    public bool CompletedSuccessfully { get; private set; }
 
-                var startInfo = new ProcessStartInfo
-                {
-                    FileName = ffmpegPath!,
-                    Arguments = args,
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    RedirectStandardInput = true, // Important: redirect stdin to prevent hanging
-                    CreateNoWindow = true,
-                };
+    /// <summary>The recording failure, if one occurred.</summary>
+    /// <remarks>Await <see cref="StopRecordingAsync"/> before reading final recording status.</remarks>
+    public string? FailureReason
+    {
+        get => failureReason;
+        private set => failureReason = value;
+    }
 
-                using var process = Process.Start(startInfo);
-                if (process != null)
-                {
-                    // Close stdin immediately to ensure FFmpeg doesn't wait for input
-                    process.StandardInput.Close();
-
-                    // Read output streams asynchronously to prevent deadlock
-                    var outputTask = process.StandardOutput.ReadToEndAsync();
-                    var errorTask = process.StandardError.ReadToEndAsync();
-
-                    // Wait for process to exit
-                    await process.WaitForExitAsync();
-
-                    // Get the output
-                    string stdout = await outputTask;
-                    string stderr = await errorTask;
-
-                    if (process.ExitCode == 0 && File.Exists(outputFilePath))
-                    {
-                        var fileInfo = new FileInfo(outputFilePath);
-                        Console.WriteLine($"Video created: {outputFilePath} ({fileInfo.Length / 1024 / 1024:F1} MB)");
-                    }
-                    else
-                    {
-                        Console.WriteLine($"FFmpeg encoding failed with exit code {process.ExitCode}");
-                        if (!string.IsNullOrWhiteSpace(stderr))
-                        {
-                            Console.WriteLine($"FFmpeg error: {stderr}");
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error encoding video: {ex.Message}");
-            }
-        }
-
-        /// <summary>
-        /// Finds ffmpeg executable.
-        /// </summary>
-        private static string? FindFfmpeg()
-        {
-            // Check if ffmpeg is in PATH
-            var pathDirs = Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator) ?? Array.Empty<string>();
-
-            foreach (var dir in pathDirs)
-            {
-                var ffmpegPath = Path.Combine(dir, "ffmpeg.exe");
-                if (File.Exists(ffmpegPath))
-                {
-                    return ffmpegPath;
-                }
-            }
-
-            // Check common installation locations
-            var commonPaths = new[]
-            {
-                @"C:\.tools\ffmpeg\bin\ffmpeg.exe",
-                @"C:\ffmpeg\bin\ffmpeg.exe",
-                @"C:\Program Files\ffmpeg\bin\ffmpeg.exe",
-                @"C:\Program Files (x86)\ffmpeg\bin\ffmpeg.exe",
-                @$"{Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)}\Microsoft\WinGet\Links\ffmpeg.exe",
-            };
-
-            foreach (var path in commonPaths)
-            {
-                if (File.Exists(path))
-                {
-                    return path;
-                }
-            }
-
-            return null;
-        }
-
-        /// <summary>
-        /// Gets the path to the recorded video file.
-        /// </summary>
-        public string OutputFilePath => outputFilePath;
-
-        /// <summary>
-        /// Gets the directory containing recordings.
-        /// </summary>
-        public string OutputDirectory => outputDirectory;
-
-        /// <summary>
-        /// Cleans up resources.
-        /// </summary>
-        private void Cleanup()
-        {
-            recordingCancellation?.Dispose();
-            recordingCancellation = null;
-            recordingTask = null;
-
-            // Clean up frames directory if it exists
-            try
-            {
-                if (Directory.Exists(framesDirectory))
-                {
-                    Directory.Delete(framesDirectory, true);
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Failed to cleanup frames directory: {ex.Message}");
-            }
-        }
-
-        /// <summary>
-        /// Disposes resources.
-        /// </summary>
-        public void Dispose()
+    /// <summary>Start recording the selected display or window. Best-effort and non-blocking.</summary>
+    public Task StartRecordingAsync()
+    {
+        lock (syncRoot)
         {
             if (isRecording)
             {
-                StopRecordingAsync().GetAwaiter().GetResult();
+                return Task.CompletedTask;
             }
 
-            Cleanup();
-            recordingLock.Dispose();
-            GC.SuppressFinalize(this);
+            try
+            {
+                WasStarted = false;
+                CompletedSuccessfully = false;
+                FailureReason = null;
+                Directory.CreateDirectory(outputDirectory);
+
+                var options = new RecorderOptions
+                {
+                    OutputOptions = new OutputOptions
+                    {
+                        RecorderMode = RecorderMode.Video,
+
+                        // The default profile downscales 1080p to 720p; callers with
+                        // nested workloads can reduce it further without changing capture semantics.
+                        OutputFrameSize = new ScreenSize(FrameWidth, FrameHeight),
+                        Stretch = StretchMode.Uniform,
+                    },
+                    VideoEncoderOptions = new VideoEncoderOptions
+                    {
+                        Framerate = FrameRate,
+
+                        // Baseline is the cheapest H.264 profile to encode (no B-frames/CABAC); the
+                        // library's own docs note lesser profiles "use less resources" — ideal for a
+                        // throwaway diagnostic clip on a runner that falls back to software encoding.
+                        Encoder = new H264VideoEncoder { EncoderProfile = H264Profile.Baseline },
+
+                        // Force a constant frame rate. Without this, ScreenRecorderLib only sends a
+                        // frame to the encoder when the screen *changes* (variable frame rate), while
+                        // the MP4 still advertises TargetFps. Long static stretches (e.g. waiting for a
+                        // module to launch) then collapse to a handful of frames and bursts of activity
+                        // get packed together, so playback drifts out of sync with wall-clock time — the
+                        // video runs fast/offset and the tail of the test looks cut off. Duplicating the
+                        // previous frame keeps the timeline 1:1 with real time; H.264 compresses the
+                        // repeated frames to almost nothing, so the file stays small. At 15 fps the extra
+                        // duplicated idle frames are nearly free to encode.
+                        IsFixedFramerate = true,
+
+                        // Prefer encode speed over quality — this is a throwaway diagnostic clip, and a
+                        // lower-latency encode leaves more CPU for the test itself on shared CI agents.
+                        IsLowLatencyEnabled = true,
+                    },
+
+                    // UI tests don't need audio, and capturing it can fail on headless CI agents.
+                    AudioOptions = new AudioOptions
+                    {
+                        IsAudioEnabled = false,
+                    },
+
+                    // Keep the cursor visible so a failed run shows what was being clicked.
+                    MouseOptions = new MouseOptions
+                    {
+                        IsMousePointerEnabled = true,
+                    },
+                };
+
+                if (windowHandle != IntPtr.Zero)
+                {
+                    options.SourceOptions = new SourceOptions
+                    {
+                        RecordingSources = [new WindowRecordingSource(windowHandle)],
+                    };
+                }
+
+                recordingFinished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+                recorder = Recorder.CreateRecorder(options);
+                recorder.OnRecordingComplete += OnRecordingComplete;
+                recorder.OnRecordingFailed += OnRecordingFailed;
+                recorder.Record(outputFilePath);
+
+                WasStarted = true;
+                isRecording = true;
+                Console.WriteLine($"Started screen recording at {FrameRate} FPS to {outputFilePath}");
+            }
+            catch (Exception ex)
+            {
+                FailureReason = $"{ex.GetType().Name}: {ex.Message}";
+                Console.WriteLine($"Failed to start recording: {ex.Message}");
+                DisposeRecorder();
+                isRecording = false;
+            }
+
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Stop recording and wait for Media Foundation to finalize the MP4. Best-effort.</summary>
+    public async Task StopRecordingAsync()
+    {
+        Recorder? activeRecorder;
+        TaskCompletionSource<bool>? finished;
+
+        lock (syncRoot)
+        {
+            if (!isRecording || recorder is null)
+            {
+                return;
+            }
+
+            activeRecorder = recorder;
+            finished = recordingFinished;
+            isRecording = false;
+        }
+
+        try
+        {
+            activeRecorder.Stop();
+
+            if (finished is not null)
+            {
+                // Bound the wait so a stuck encoder never hangs test teardown.
+                using var timeoutCts = new CancellationTokenSource();
+                var completed = await Task.WhenAny(finished.Task, Task.Delay(FinalizeTimeout, timeoutCts.Token)).ConfigureAwait(false);
+                timeoutCts.Cancel();
+                if (completed != finished.Task)
+                {
+                    FailureReason = "Timed out waiting for the recording to finalize.";
+                    Console.WriteLine("Timed out waiting for the recording to finalize.");
+                }
+                else if (await finished.Task.ConfigureAwait(false) && File.Exists(outputFilePath) && new FileInfo(outputFilePath).Length > 0)
+                {
+                    CompletedSuccessfully = true;
+                }
+            }
+
+            if (CompletedSuccessfully)
+            {
+                var fileInfo = new FileInfo(outputFilePath);
+                Console.WriteLine($"Video created: {outputFilePath} ({fileInfo.Length / 1024.0 / 1024.0:F1} MB)");
+            }
+            else
+            {
+                FailureReason ??= "The encoder did not produce a finalized nonempty MP4.";
+            }
+        }
+        catch (Exception ex)
+        {
+            FailureReason = $"{ex.GetType().Name}: {ex.Message}";
+            Console.WriteLine($"Error stopping recording: {ex.Message}");
+        }
+        finally
+        {
+            DisposeRecorder();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (isRecording)
+        {
+            StopRecordingAsync().GetAwaiter().GetResult();
+        }
+
+        DisposeRecorder();
+        GC.SuppressFinalize(this);
+    }
+
+    private void OnRecordingComplete(object? sender, RecordingCompleteEventArgs e)
+    {
+        recordingFinished?.TrySetResult(true);
+    }
+
+    private void OnRecordingFailed(object? sender, RecordingFailedEventArgs e)
+    {
+        FailureReason = e.Error;
+        Console.WriteLine($"Screen recording failed: {e.Error}");
+        recordingFinished?.TrySetResult(false);
+    }
+
+    private void DisposeRecorder()
+    {
+        lock (syncRoot)
+        {
+            if (recorder is null)
+            {
+                return;
+            }
+
+            recorder.OnRecordingComplete -= OnRecordingComplete;
+            recorder.OnRecordingFailed -= OnRecordingFailed;
+
+            try
+            {
+                recorder.Dispose();
+            }
+            catch (Exception ex)
+            {
+                FailureReason = $"{ex.GetType().Name}: {ex.Message}";
+                Console.WriteLine($"Failed to dispose recorder: {ex.Message}");
+            }
+
+            recorder = null;
         }
     }
 }

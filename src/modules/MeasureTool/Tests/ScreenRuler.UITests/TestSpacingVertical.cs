@@ -5,22 +5,27 @@
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace ScreenRuler.UITests
-{
-    [TestClass]
-    public class TestSpacingVertical : UITestBase
-    {
-        public TestSpacingVertical()
-            : base(PowerToysModule.PowerToysSettings, WindowSize.Large)
-        {
-        }
+namespace ScreenRuler.UITests;
 
-        [TestMethod("ScreenRuler.VerticalSpacingTool")]
-        [TestCategory("Spacing")]
-        public void TestScreenRulerVerticalSpacingTool()
+[TestClass]
+public class TestSpacingVertical : UITestBase
+{
+    public TestSpacingVertical()
+        : base(PowerToysModule.PowerToysSettings, WindowSize.Large, enableModules: new[] { TestHelper.ModuleSettingsKey })
+    {
+    }
+
+    [TestMethod]
+    [TestCategory("Spacing")]
+    public void TestScreenRulerVerticalSpacingTool()
+    {
+        TestHelper.InitializeTest(this, "vertical spacing test");
+        try
         {
-            TestHelper.InitializeTest(this, "vertical spacing test");
             TestHelper.PerformSpacingToolTest(this, TestHelper.VerticalSpacingButtonName, "Vertical Spacing");
+        }
+        finally
+        {
             TestHelper.CleanupTest(this);
         }
     }

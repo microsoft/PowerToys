@@ -6,29 +6,61 @@ namespace Microsoft.CmdPal.Common.Text;
 
 public struct FuzzyTargetCache
 {
-    private string? _lastRaw;
-    private uint _schemaId;
-    private FuzzyTarget _target;
+    // Keep snapshots consistent with concurrent invalidation without allocating cache entries.
+    private SpinLock _entryLock;
+    private Entry? _entry;
 
     public FuzzyTarget GetOrUpdate(IPrecomputedFuzzyMatcher matcher, string? raw)
     {
         raw ??= string.Empty;
+        var schemaId = matcher.SchemaId;
 
-        if (_schemaId == matcher.SchemaId && string.Equals(_lastRaw, raw, StringComparison.Ordinal))
+        var entry = ReadEntry();
+        if (entry is { } cached && cached.SchemaId == schemaId && string.Equals(cached.Raw, raw, StringComparison.Ordinal))
         {
-            return _target;
+            return cached.Target;
         }
 
-        _target = matcher.PrecomputeTarget(raw);
-        _schemaId = matcher.SchemaId;
-        _lastRaw = raw;
-        return _target;
+        var target = matcher.PrecomputeTarget(raw);
+        WriteEntry(new Entry(raw, schemaId, target));
+        return target;
     }
 
-    public void Invalidate()
+    public void Invalidate() => WriteEntry(null);
+
+    private Entry? ReadEntry()
     {
-        _lastRaw = null;
-        _target = default;
-        _schemaId = 0;
+        var lockTaken = false;
+        try
+        {
+            _entryLock.Enter(ref lockTaken);
+            return _entry;
+        }
+        finally
+        {
+            if (lockTaken)
+            {
+                _entryLock.Exit();
+            }
+        }
     }
+
+    private void WriteEntry(Entry? entry)
+    {
+        var lockTaken = false;
+        try
+        {
+            _entryLock.Enter(ref lockTaken);
+            _entry = entry;
+        }
+        finally
+        {
+            if (lockTaken)
+            {
+                _entryLock.Exit();
+            }
+        }
+    }
+
+    private readonly record struct Entry(string Raw, uint SchemaId, FuzzyTarget Target);
 }
