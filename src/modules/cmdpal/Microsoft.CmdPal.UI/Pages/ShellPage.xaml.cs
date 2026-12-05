@@ -141,6 +141,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
     public event EventHandler<PageDragStateChangedEventArgs>? DragStateChanged;
 
     private IHostWindow? _hostWindow;
+    private PageViewModel? _compactLayoutPage;
 
     public ShellViewModel ViewModel { get; private set; }
 
@@ -235,6 +236,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         QuickAccessShelf.RebuildCompleted += QuickAccessShelf_RebuildCompleted;
 
         this.InitializeComponent();
+        SearchBox.MultilineSearchInput = settings.MultilineSearchInput;
         _pageInteractions = new(MainCommandBar);
         _pageInteractions.DetailsChanged += PageInteractions_DetailsChanged;
         _pageInteractions.FocusSearchRequested += PageInteractions_FocusSearchRequested;
@@ -380,17 +382,21 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
 
     public void Receive(ShowConfirmationMessage message)
     {
-        DispatcherQueue.TryEnqueue(async () =>
+        if (!DispatcherQueue.TryEnqueue(async () =>
         {
+            using var snapshotLease = message.SnapshotLease;
             try
             {
-                await HandleConfirmArgsOnUiThread(message.Args);
+                await HandleConfirmArgsOnUiThread(message.Args, message.FallbackContext);
             }
             catch (Exception ex)
             {
                 Logger.LogError(ex.ToString());
             }
-        });
+        }))
+        {
+            message.SnapshotLease?.Dispose();
+        }
     }
 
     public void Receive(ExternalCommandLinkRequestedMessage message) => _externalCommandLinks.Enqueue(message.Route);
@@ -410,10 +416,13 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
 
     public void Receive(ShowToastMessage message)
     {
-        DispatcherQueue.TryEnqueue(() =>
+        if (!DispatcherQueue.TryEnqueue(() =>
         {
             _toast.ShowToast(message);
-        });
+        }))
+        {
+            message.SnapshotLease?.Dispose();
+        }
     }
 
     public void Receive(ShowPinToDockDialogMessage message)
@@ -478,14 +487,21 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
     }
 
     // This gets called from the UI thread
-    private async Task HandleConfirmArgsOnUiThread(IConfirmationArgs? args)
+    private async Task HandleConfirmArgsOnUiThread(
+        IConfirmationArgs? args,
+        FallbackQueryContext? fallbackContext)
     {
         if (args is null)
         {
             return;
         }
 
-        ConfirmResultViewModel vm = new(args, new(ViewModel.CurrentPage));
+        if (fallbackContext?.CanInvoke == false)
+        {
+            return;
+        }
+
+        ConfirmResultViewModel vm = new(args, new(ViewModel.CurrentPage), fallbackContext);
         var initializeDialogTask = Task.Run(() => { InitializeConfirmationDialog(vm); });
         await initializeDialogTask;
 
@@ -762,7 +778,8 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
 
         if (!RootFrame.CanGoBack)
         {
-            ViewModel.GoHome(withAnimation, focusSearch);
+            // GoHome() clears search on the root page, use OnNavigatedHome()
+            ViewModel.OnNavigatedHome();
         }
 
         // Only move focus when the palette is actually on screen. FocusActiveControl uses keyboard
@@ -1026,6 +1043,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
             Logger.LogWarning("Unrecognized target for shell navigation: " + e.Parameter);
         }
 
+        ObservePageForCompactLayout(ViewModel.CurrentPage);
         _pageInteractions.AttachPage(ViewModel.CurrentPage);
         AttachInteractionTarget(e.Content as IPageInteractionTarget);
 
@@ -1039,33 +1057,17 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
     }
 
     /// <summary>
-    /// Updates the compact/expanded state after a navigation. On any nested (sub) page we
-    /// always show the full expanded UI; on the root page the search box drives the state,
-    /// so we collapse to the compact search box only when the query is empty. Driving this
-    /// from navigation (rather than only from search-text changes) makes alias-based
-    /// navigation expand correctly — an alias clears the search box before navigating, so
-    /// the search-text transition alone would otherwise leave the palette collapsed.
+    /// Updates the compact/expanded state after a navigation or page-content change. Nested
+    /// pages stay expanded while they have visible content; a settled empty list collapses
+    /// to the page's search row. On the root page, the search box still drives the state.
+    /// Driving this from navigation (rather than only from search-text changes) makes
+    /// alias-based navigation expand correctly — an alias clears the search box before
+    /// navigating, so the search-text transition alone would otherwise collapse the page.
     /// Transient pages always show the expanded UI, ignoring the compact setting entirely.
     /// </summary>
     private void UpdateCompactModeForCurrentPage()
     {
         var settings = App.Current.Services.GetRequiredService<ISettingsService>().Settings;
-        if (!settings.CompactMode)
-        {
-            // Compact mode is off: the shell always shows the full expanded UI. Set it
-            // explicitly (rather than trusting the constructor's initial value) so toggling
-            // the setting off at runtime restores the list and command bar when the palette
-            // was collapsed.
-            HandleExpandCompactOnUiThread(true);
-            return;
-        }
-
-        // Transient pages ignore compact mode and always present as expanded.
-        if (ViewModel.IsTransient)
-        {
-            HandleExpandCompactOnUiThread(true);
-            return;
-        }
 
         // The ShellViewModel's IsNested flag is only updated on forward navigation and is
         // never cleared when navigating back to the root page. Gate it on the current
@@ -1074,7 +1076,44 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         var isRootPage = ViewModel.CurrentPage?.IsRootPage ?? false;
         var nested = ViewModel.IsNested && !isRootPage;
         var hasQuery = !string.IsNullOrEmpty(ViewModel.CurrentPage?.SearchTextBox);
-        HandleExpandCompactOnUiThread(nested || hasQuery);
+        var hasPageContent = ViewModel.CurrentPage?.HasContent != false;
+        HandleExpandCompactOnUiThread(
+            CompactModeLayout.ShouldExpand(
+                settings.CompactMode,
+                ViewModel.IsTransient,
+                nested,
+                hasQuery,
+                hasPageContent));
+    }
+
+    private void ObservePageForCompactLayout(PageViewModel page)
+    {
+        if (ReferenceEquals(_compactLayoutPage, page))
+        {
+            return;
+        }
+
+        if (_compactLayoutPage is not null)
+        {
+            _compactLayoutPage.PropertyChanged -= CompactLayoutPage_PropertyChanged;
+        }
+
+        _compactLayoutPage = page;
+        _compactLayoutPage.PropertyChanged += CompactLayoutPage_PropertyChanged;
+    }
+
+    private void CompactLayoutPage_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        var queryChanged = e.PropertyName is nameof(PageViewModel.SearchTextBox);
+        var contentChanged = e.PropertyName is nameof(PageViewModel.HasContent)
+            or nameof(PageViewModel.ErrorMessage);
+        if (CompactModeLayout.ShouldUpdateForPageChange(
+            ViewModel.CurrentPage?.IsRootPage == true,
+            queryChanged,
+            contentChanged))
+        {
+            UpdateCompactModeForCurrentPage();
+        }
     }
 
     private void FocusAfterLoaded(object sender, RoutedEventArgs e)
@@ -2318,7 +2357,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
 
     private void OnSettingsChanged(ISettingsService sender, SettingsModel args)
     {
-        // Comparing and updating the compact-layout settings on the UI thread keeps the
+        // Comparing and updating the search and compact-layout settings on the UI thread keeps the
         // state single-threaded regardless of which thread raises the event.
         var compactMode = args.CompactMode;
         var quickAccessShelfEnabled = args.ShowQuickAccessShelf;
@@ -2327,6 +2366,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         var recentCommandLimit = args.RecentCommandsDisplayLimit;
         this.DispatcherQueue.TryEnqueue(() =>
         {
+            SearchBox.MultilineSearchInput = args.MultilineSearchInput;
             QuickAccessShelf.SetItemConfiguration(
                 recentCommandsPlacement,
                 pinnedCommandLimit,
@@ -2426,6 +2466,7 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         this.ExpandedMode = newExpanded;
         PropertyChanged?.Invoke(this, new(nameof(ExpandedMode)));
         NotifyQuickAccessShelfVisibilityChanged();
+        WeakReferenceMessenger.Default.Send<ExpandCompactModeMessage>(new(newExpanded));
     }
 
     /// <summary>
@@ -2442,7 +2483,6 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         }
 
         HandleExpandCompactOnUiThread(true);
-        WeakReferenceMessenger.Default.Send<ExpandCompactModeMessage>(new(true));
         return true;
     }
 
@@ -2500,6 +2540,12 @@ public sealed partial class ShellPage : Microsoft.UI.Xaml.Controls.Page,
         ViewModel.PageNavigationRequested -= ViewModel_PageNavigationRequested;
         ViewModel.GoHomeRequested -= ViewModel_GoHomeRequested;
         ViewModel.GoBackRequested -= ViewModel_GoBackRequested;
+        if (_compactLayoutPage is not null)
+        {
+            _compactLayoutPage.PropertyChanged -= CompactLayoutPage_PropertyChanged;
+            _compactLayoutPage = null;
+        }
+
         SearchBox.BackRequested -= SearchBox_BackRequested;
         SearchBox.NavigationRequested -= SearchBox_NavigationRequested;
         FiltersDropDown.FocusSearchRequested -= FiltersDropDown_FocusSearchRequested;
