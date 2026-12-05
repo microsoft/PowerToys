@@ -64,6 +64,7 @@ The UI is built with WinUI 3 and uses MVVM architecture:
 - View models handle process data and user interactions
 - Converters transform raw data into UI-friendly formats
 - The interface shows which processes are locking files, along with icons and process details
+- End task asks before it ends a process; the `confirmOnlyForOthers` setting skips the question for processes the current user owns
 
 ## Code Structure
 
@@ -81,7 +82,7 @@ The UI is built with WinUI 3 and uses MVVM architecture:
 - [NativeMethods.cpp](/src/modules/FileLocksmith/FileLocksmithLibInterop/NativeMethods.cpp): Interop layer bridging native C++ with WinRT-based UI
 - [NtdllBase.cpp](/src/modules/FileLocksmith/FileLocksmithLibInterop/NtdllBase.cpp): Interface to native Windows NT APIs
 - [NtdllExtensions.cpp](/src/modules/FileLocksmith/FileLocksmithLibInterop/NtdllExtensions.cpp): Process and handle querying utilities using NtQuerySystemInformation
-- [ProcessResult.cpp](/src/modules/FileLocksmith/FileLocksmithLibInterop/ProcessResult.cpp): Class for storing process information (name, PID, user, file list)
+- [ProcessResult.cpp](/src/modules/FileLocksmith/FileLocksmithLibInterop/ProcessResult.cpp): Class for storing process information (name, PID, user, user SID, file list)
 
 ### UI Components
 - [FileCountConverter.cs](/src/modules/FileLocksmith/FileLocksmithUI/Converters/FileCountConverter.cs): Converts file counts for UI display
@@ -91,6 +92,7 @@ The UI is built with WinUI 3 and uses MVVM architecture:
 - [MainWindow.xaml.cs](/src/modules/FileLocksmith/FileLocksmithUI/FileLocksmithXAML/MainWindow.xaml.cs): Main application window implementation
 - [App.xaml.cs](/src/modules/FileLocksmith/FileLocksmithUI/FileLocksmithXAML/App.xaml.cs): Application entry point
 - [ResourceLoaderInstance.cs](/src/modules/FileLocksmith/FileLocksmithUI/Helpers/ResourceLoaderInstance.cs): Localization resource helper
+- [ProcessOwner.cs](/src/modules/FileLocksmith/FileLocksmithUI/Helpers/ProcessOwner.cs): Classifies a process owner's SID as current user, other user, system or unknown
 - [MainViewModel.cs](/src/modules/FileLocksmith/FileLocksmithUI/ViewModels/MainViewModel.cs): Main view model that handles loading processes asynchronously
 
 ### Settings Integration
@@ -98,6 +100,8 @@ The UI is built with WinUI 3 and uses MVVM architecture:
 - [FileLocksmithLocalProperties.cs](/src/settings-ui/Settings.UI.Library/FileLocksmithLocalProperties.cs): Machine-level settings storage
 - [FileLocksmithProperties.cs](/src/settings-ui/Settings.UI.Library/FileLocksmithProperties.cs): User-level settings storage
 - [FileLocksmithSettings.cs](/src/settings-ui/Settings.UI.Library/FileLocksmithSettings.cs): Module settings definitions
+- [FileLocksmithSettingsAdapter.cs](/src/settings-ui/Settings.UI.Library/FileLocksmithSettingsAdapter.cs): Reads and writes file-locksmith-settings.json for DSC and PowerToys.Settings.exe set/get
+- [FileLocksmithSettingsFunctionData.cs](/src/dsc/v3/PowerToys.DSC/Models/FunctionData/FileLocksmithSettingsFunctionData.cs): DSC v3 settings resource for File Locksmith, built on the adapter
 
 ## Debugging
 

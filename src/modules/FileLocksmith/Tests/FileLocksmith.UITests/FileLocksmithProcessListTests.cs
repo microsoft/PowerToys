@@ -9,8 +9,9 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.PowerToys.FileLocksmith.UITests;
 
 /// <summary>
-/// Coverage of what the File Locksmith window does once it is open: End task, Reload, automatic
-/// delisting, recursive drive scans, and the elevation boundary.
+/// Coverage of what the File Locksmith window does once it is open: End task (including the Settings
+/// switch that controls its confirmation), Reload, automatic delisting, recursive drive scans, and
+/// the elevation boundary.
 /// </summary>
 /// <remarks>
 /// These tests start <c>PowerToys.FileLocksmithUI.exe</c> through the product's own paths-file IPC
@@ -24,6 +25,8 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     private const int DriveScanTimeoutMS = 180_000;
 
     private static readonly string[] FileLocksmithModule = { FileLocksmithConstants.ModuleName };
+
+    private static IDisposable? settingsSnapshot;
 
     private readonly List<LockingProcessFixture> fixtures = new();
 
@@ -41,10 +44,55 @@ public sealed class FileLocksmithProcessListTests : UITestBase
         FileLocksmithConstants.UiProcessName,
     };
 
+    [ClassInitialize]
+    public static void PreserveSettings(TestContext testContext)
+    {
+        _ = testContext;
+        settingsSnapshot = SettingsConfigHelper.PreserveFile(FileLocksmithUi.SettingsFilePath);
+    }
+
+    [ClassCleanup(ClassCleanupBehavior.EndOfClass)]
+    public static void RestoreSettings()
+    {
+        // MSTest skips the inherited StopSharedScope when this cleanup throws, so call it here first
+        // (https://github.com/microsoft/testfx/blob/v3.8.3/src/Adapter/MSTest.TestAdapter/Execution/TestClassInfo.cs#L632-L649).
+        // Stopping Runner and Settings first also means nothing rewrites the file after it is restored.
+        var failures = new List<Exception>();
+        try
+        {
+            StopSharedScope();
+        }
+        catch (Exception ex)
+        {
+            failures.Add(ex);
+        }
+
+        try
+        {
+            settingsSnapshot?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            failures.Add(ex);
+        }
+        finally
+        {
+            settingsSnapshot = null;
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new AggregateException("File Locksmith list test cleanup failed.", failures);
+        }
+    }
+
     [TestInitialize]
-    public void PrepareTest() => Assert.IsTrue(
-        FileLocksmithUi.Close(),
-        "A stale File Locksmith window could not be closed before the test.");
+    public void PrepareTest()
+    {
+        Assert.IsTrue(
+            FileLocksmithUi.Close(),
+            "A stale File Locksmith window could not be closed before the test.");
+    }
 
     [TestCleanup]
     public async Task CleanupTest()
@@ -68,6 +116,7 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     [TestCategory("File Locksmith")]
     public void EndTaskTerminatesEachProcessAndRemovesItsRow()
     {
+        FileLocksmithUi.SeedSettings(confirmOnlyForOthers: false);
         var fixture = CreateFixture();
         fixture.Start(count: 2);
 
@@ -79,6 +128,9 @@ public sealed class FileLocksmithProcessListTests : UITestBase
             var endTaskLabels = FileLocksmithUi.EndTaskLabels(ui);
             Assert.AreEqual(remaining, endTaskLabels.Count, "Every listed process must offer its own End task button.");
             endTaskLabels[0].Click();
+            Assert.IsTrue(
+                FileLocksmithUi.ConfirmEndTask(ui),
+                "The confirmation dialog did not close after End task.");
 
             Assert.IsTrue(
                 fixture.WaitForRunningCount(remaining - 1, timeoutMS: 15_000),
@@ -93,6 +145,128 @@ public sealed class FileLocksmithProcessListTests : UITestBase
         Assert.IsTrue(
             ui.Has(By.Name(FileLocksmithConstants.EmptyListCaption), timeoutMS: 10_000),
             "File Locksmith did not fall back to its empty-list state after every process was ended.");
+    }
+
+    /// <summary>
+    /// Checklist: cancelling the End task confirmation leaves the process running and its row listed.
+    /// </summary>
+    [TestMethod("FileLocksmith.List.EndTaskCancel")]
+    [TestCategory("File Locksmith")]
+    public void CancelledEndTaskKeepsProcessAndRow()
+    {
+        FileLocksmithUi.SeedSettings(confirmOnlyForOthers: false);
+        var fixture = CreateFixture();
+        fixture.Start();
+
+        var ui = FileLocksmithUi.Launch(fixture.TargetPath);
+        AssertRowCount(ui, expected: 1, timeoutMS: 30_000, "File Locksmith did not list the locking process.");
+
+        FileLocksmithUi.EndTaskLabels(ui)[0].Click();
+        Assert.IsTrue(
+            ui.Has<Button>(By.AccessibilityId(FileLocksmithConstants.EndTaskCancelAutomationId), timeoutMS: 10_000),
+            "End task did not ask for confirmation.");
+        Assert.IsTrue(FileLocksmithUi.CancelEndTask(ui), "The confirmation dialog did not close after Cancel.");
+
+        // Waiting (not a one-off read) also catches a kill that lands just after the dialog closed.
+        Assert.IsFalse(fixture.WaitForRunningCount(0, timeoutMS: 3_000), "Cancel ended the process anyway.");
+        Assert.AreEqual(1, FileLocksmithUi.CountRows(ui), "The row must stay listed after Cancel.");
+    }
+
+    /// <summary>
+    /// Checklist: with the setting that skips confirmation for processes you own turned on, End task
+    /// on the current user's own process ends it without a confirmation dialog.
+    /// </summary>
+    [TestMethod("FileLocksmith.List.EndTaskSkipsConfirmationForOwnProcess")]
+    [TestCategory("File Locksmith")]
+    public void EndTaskSkipsConfirmationForOwnProcess()
+    {
+        FileLocksmithUi.SeedSettings(confirmOnlyForOthers: true);
+        var fixture = CreateFixture();
+        fixture.Start();
+
+        var ui = FileLocksmithUi.Launch(fixture.TargetPath);
+        AssertRowCount(ui, expected: 1, timeoutMS: 30_000, "File Locksmith did not list the locking process.");
+
+        FileLocksmithUi.EndTaskLabels(ui)[0].Click();
+        Assert.IsTrue(
+            fixture.WaitForRunningCount(0, timeoutMS: 15_000),
+            "End task did not end the current user's process without confirmation.");
+        Assert.IsFalse(
+            ui.Has<Button>(By.AccessibilityId(FileLocksmithConstants.EndTaskCancelAutomationId), timeoutMS: 1_000),
+            "End task asked for confirmation for the current user's own process.");
+    }
+
+    /// <summary>
+    /// Checklist: when End task is clicked, an open window uses the current value of the setting
+    /// that skips confirmation for processes you own, not the value it saw when it opened.
+    /// </summary>
+    [TestMethod("FileLocksmith.List.EndTaskRereadsSetting")]
+    [TestCategory("File Locksmith")]
+    public void EndTaskUsesSettingChangedWhileWindowIsOpen()
+    {
+        FileLocksmithUi.SeedSettings(confirmOnlyForOthers: true);
+        var fixture = CreateFixture();
+        fixture.Start();
+
+        var ui = FileLocksmithUi.Launch(fixture.TargetPath);
+        AssertRowCount(ui, expected: 1, timeoutMS: 30_000, "File Locksmith did not list the locking process.");
+
+        // Turn the setting off while the window is open: End task must ask again.
+        FileLocksmithUi.SeedSettings(confirmOnlyForOthers: false);
+        FileLocksmithUi.EndTaskLabels(ui)[0].Click();
+        Assert.IsTrue(
+            ui.Has<Button>(By.AccessibilityId(FileLocksmithConstants.EndTaskCancelAutomationId), timeoutMS: 10_000),
+            "End task used the setting read when the window opened instead of the current one.");
+        Assert.IsTrue(FileLocksmithUi.CancelEndTask(ui), "The confirmation dialog did not close after Cancel.");
+        Assert.IsFalse(fixture.WaitForRunningCount(0, timeoutMS: 3_000), "Cancel ended the process anyway.");
+    }
+
+    /// <summary>
+    /// Checklist: turning on the Settings switch that skips confirmation for processes you own is
+    /// saved to the module file, and End task then ends the current user's own process without a
+    /// confirmation dialog; turning the switch off again brings the confirmation back.
+    /// </summary>
+    [TestMethod("FileLocksmith.List.SettingsToggleControlsEndTaskConfirmation")]
+    [TestCategory("File Locksmith")]
+    public void SettingsToggleControlsEndTaskConfirmation()
+    {
+        var settings = FileLocksmithSettingsUi.NavigateToFileLocksmithSettings();
+        var toggle = settings.Find<ToggleSwitch>(
+            By.AccessibilityId(FileLocksmithConstants.ConfirmOnlyForOthersToggleAutomationId),
+            timeoutMS: 15_000);
+
+        // Off in the file and in Settings, so the On below can only reach the file through the switch.
+        // Seed first: once the switch has moved, the module may still be saving the file.
+        FileLocksmithUi.SeedSettings(confirmOnlyForOthers: false);
+        FileLocksmithSettingsUi.SetToggle(toggle, on: false);
+
+        FileLocksmithSettingsUi.SetToggle(toggle, on: true);
+        FileLocksmithSettingsUi.AssertSavedConfirmOnlyForOthers(true);
+
+        var fixture = CreateFixture();
+        fixture.Start();
+        var ui = FileLocksmithUi.Launch(fixture.TargetPath);
+        AssertRowCount(ui, expected: 1, timeoutMS: 30_000, "File Locksmith did not list the locking process.");
+        FileLocksmithUi.EndTaskLabels(ui)[0].Click();
+        Assert.IsTrue(
+            fixture.WaitForRunningCount(0, timeoutMS: 15_000),
+            "With the setting turned on in Settings, End task did not end the current user's process without confirmation.");
+        Assert.IsFalse(
+            ui.Has<Button>(By.AccessibilityId(FileLocksmithConstants.EndTaskCancelAutomationId), timeoutMS: 1_000),
+            "With the setting turned on in Settings, End task asked for confirmation for the current user's own process.");
+
+        FileLocksmithSettingsUi.SetToggle(toggle, on: false);
+        FileLocksmithSettingsUi.AssertSavedConfirmOnlyForOthers(false);
+
+        fixture.Start();
+        ui = FileLocksmithUi.Launch(fixture.TargetPath);
+        AssertRowCount(ui, expected: 1, timeoutMS: 30_000, "File Locksmith did not list the restarted locking process.");
+        FileLocksmithUi.EndTaskLabels(ui)[0].Click();
+        Assert.IsTrue(
+            ui.Has<Button>(By.AccessibilityId(FileLocksmithConstants.EndTaskCancelAutomationId), timeoutMS: 10_000),
+            "With the setting turned off in Settings, End task did not ask for confirmation.");
+        Assert.IsTrue(FileLocksmithUi.CancelEndTask(ui), "The confirmation dialog did not close after Cancel.");
+        Assert.IsFalse(fixture.WaitForRunningCount(0, timeoutMS: 3_000), "Cancel ended the process anyway.");
     }
 
     /// <summary>

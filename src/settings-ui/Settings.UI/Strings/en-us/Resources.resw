@@ -4453,6 +4453,18 @@ Activate by holding the key for the character you want to add an accent to, then
     <value>Shell integration</value>
     <comment>This refers to directly integrating in with Windows</comment>
   </data>
+  <data name="FileLocksmith_EndTaskGroup.Header" xml:space="preserve">
+    <value>End task</value>
+    <comment>Header of the settings group for the End task button in the File Locksmith window. File Locksmith is the name of the utility.</comment>
+  </data>
+  <data name="FileLocksmith_ConfirmOnlyForOthers.Header" xml:space="preserve">
+    <value>Skip confirmation for processes you own</value>
+    <comment>Toggle. When on, File Locksmith skips confirmation only when it can verify that the process is owned by the current user. File Locksmith is the name of the utility.</comment>
+  </data>
+  <data name="FileLocksmith_ConfirmOnlyForOthers.Description" xml:space="preserve">
+    <value>File Locksmith still asks if it cannot verify that you own the process. When off, it asks before ending every process.</value>
+    <comment>Describes when File Locksmith asks before ending a process. File Locksmith is the name of the utility.</comment>
+  </data>
   <data name="GPO_SettingIsManaged.Title" xml:space="preserve">
     <value>This setting is managed by your organization.</value>
   </data>

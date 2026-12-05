@@ -27,4 +27,11 @@ internal static class FileLocksmithConstants
     public const string RestartAsAdminAutomationId = "RestartAsAdminBtn";
     public const string EndTaskCaption = "End task";
     public const string EmptyListCaption = "No results";
+
+    /// <summary>ContentDialog template part names of the End task confirmation buttons.</summary>
+    public const string EndTaskConfirmAutomationId = "PrimaryButton";
+    public const string EndTaskCancelAutomationId = "CloseButton";
+
+    /// <summary>The Settings switch that skips the End task confirmation for processes you own.</summary>
+    public const string ConfirmOnlyForOthersToggleAutomationId = "Toggle_FileLocksmithConfirmOnlyForOthers";
 }
