@@ -51,8 +51,8 @@ namespace PowerLauncher
 
         private static readonly string OpenSoundPath = Path.Combine(AppContext.BaseDirectory, "Sounds", "open.wav");
         private static readonly string CloseSoundPath = Path.Combine(AppContext.BaseDirectory, "Sounds", "close.wav");
-        private static readonly Lazy<byte[]> OpenSoundBytes = new Lazy<byte[]>(() => LoadSoundBytes(OpenSoundPath));
-        private static readonly Lazy<byte[]> CloseSoundBytes = new Lazy<byte[]>(() => LoadSoundBytes(CloseSoundPath));
+        private static readonly Lazy<PinnedSound> OpenSound = new Lazy<PinnedSound>(() => PinnedSound.Load(OpenSoundPath));
+        private static readonly Lazy<PinnedSound> CloseSound = new Lazy<PinnedSound>(() => PinnedSound.Load(CloseSoundPath));
 
         private IDisposable _reactiveSubscription;
         private Point _mouseDownPosition;
@@ -846,18 +846,17 @@ namespace PowerLauncher
                 return;
             }
 
-            string soundPath = isOpening ? OpenSoundPath : CloseSoundPath;
-            byte[] soundBytes = isOpening ? OpenSoundBytes.Value : CloseSoundBytes.Value;
+            PinnedSound sound = isOpening ? OpenSound.Value : CloseSound.Value;
 
-            if (soundBytes == null)
+            if (sound == null)
             {
-                Log.Info($"Sound file not found: {soundPath}", GetType());
+                Log.Info($"Sound file not found: {(isOpening ? OpenSoundPath : CloseSoundPath)}", GetType());
                 return;
             }
 
             try
             {
-                NativeMethods.PlaySound(soundBytes, IntPtr.Zero, NativeMethods.SndMemory | NativeMethods.SndAsync | NativeMethods.SndNoDefault);
+                NativeMethods.PlaySound(sound.Pointer, IntPtr.Zero, NativeMethods.SndMemory | NativeMethods.SndAsync | NativeMethods.SndNoDefault);
             }
             catch (Exception ex)
             {
@@ -865,16 +864,40 @@ namespace PowerLauncher
             }
         }
 
-        private static byte[] LoadSoundBytes(string path)
+        // Holds a WAV file loaded into memory and pinned for the lifetime of the process.
+        // PlaySound is invoked with SND_MEMORY | SND_ASYNC, so WinMM keeps reading the buffer
+        // after the call returns; the managed array must not be moved or collected by the GC
+        // while playback is in progress. The two sounds are loaded once and live for the whole
+        // app lifetime, so the handle is intentionally never freed.
+        private sealed class PinnedSound
         {
-            try
+            private readonly GCHandle _handle;
+
+            private PinnedSound(byte[] data)
             {
-                return File.Exists(path) ? File.ReadAllBytes(path) : null;
+                // A pinned GCHandle is a strong GC root, so it keeps the array alive and
+                // at a fixed address for as long as the handle is held (the process lifetime).
+                _handle = GCHandle.Alloc(data, GCHandleType.Pinned);
             }
-            catch (Exception ex)
+
+            public IntPtr Pointer => _handle.AddrOfPinnedObject();
+
+            public static PinnedSound Load(string path)
             {
-                Log.Exception($"Failed to load sound file: {path}", ex, typeof(MainWindow));
-                return null;
+                try
+                {
+                    if (!File.Exists(path))
+                    {
+                        return null;
+                    }
+
+                    return new PinnedSound(File.ReadAllBytes(path));
+                }
+                catch (Exception ex)
+                {
+                    Log.Exception($"Failed to load sound file: {path}", ex, typeof(MainWindow));
+                    return null;
+                }
             }
         }
 
