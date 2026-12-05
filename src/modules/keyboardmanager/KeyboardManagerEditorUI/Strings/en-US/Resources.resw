@@ -737,7 +737,8 @@
     <value>Assign a profile to each keyboard</value>
   </data>
   <data name="AutoSwitchHint.Text" xml:space="preserve">
-    <value>When enabled, typing on a keyboard switches to its assigned profile. Unassigned keyboards keep the current profile. Note: some virtual/remote input layers may prevent reliable per-keyboard detection.</value>
+    <value>When enabled, typing on a keyboard switches to its assigned profile after two key presses in a row. Shift, Ctrl, Alt and Windows keys don't count, and neither do key presses that the current profile remaps. Unassigned keyboards keep the current profile. Note: some virtual/remote input layers may prevent reliable per-keyboard detection.</value>
+    <comment>Shown in the auto-switch dialog. Modifier keys are ignored on purpose, and a key press that the active profile remaps (a key remap, the key that completes a shortcut remap, or an app-specific remap in that app) is taken by Keyboard Manager before the keyboard can be identified.</comment>
   </data>
   <data name="AutoSwitch_NotAssigned" xml:space="preserve">
     <value>(not assigned)</value>
