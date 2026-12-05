@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Security;
 using System.Security.Principal;
 
 namespace PowerToys.FileLocksmithUI.Helpers
@@ -52,6 +51,7 @@ namespace PowerToys.FileLocksmithUI.Helpers
             return ownerSid.Equals(currentUserSid, StringComparison.OrdinalIgnoreCase) ? ProcessOwnerKind.CurrentUser : ProcessOwnerKind.OtherUser;
         }
 
+        // Never throws: an exception here would break every use of this class. A null SID makes End task always ask.
         private static string ReadCurrentUserSid()
         {
             try
@@ -59,7 +59,7 @@ namespace PowerToys.FileLocksmithUI.Helpers
                 using var identity = WindowsIdentity.GetCurrent();
                 return identity.User?.Value;
             }
-            catch (SecurityException)
+            catch (Exception)
             {
                 return null;
             }

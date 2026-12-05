@@ -154,8 +154,8 @@ namespace PowerToys.FileLocksmithUI.ViewModels
         {
             try
             {
-                // Read only: the module interface owns this file.
-                return await Task.Run(() => SettingsUtils.Default.GetSettingsOrDefaultReadOnly<FileLocksmithLocalProperties>(FileLocksmithSettings.ModuleName, "file-locksmith-settings.json").ConfirmOnlyForOthers);
+                // Read only: the window never writes this file.
+                return await Task.Run(() => SettingsUtils.Default.GetSettingsOrDefaultReadOnly<FileLocksmithLocalProperties>(FileLocksmithSettings.ModuleName, FileLocksmithSettingsAdapter.FileName).ConfirmOnlyForOthers);
             }
             catch (Exception ex)
             {
