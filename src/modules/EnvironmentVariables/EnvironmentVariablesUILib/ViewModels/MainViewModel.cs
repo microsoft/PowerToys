@@ -6,7 +6,6 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -31,32 +30,63 @@ namespace EnvironmentVariablesUILib.ViewModels
         public VariablesSet DefaultVariables { get; private set; } = new DefaultVariablesSet(Guid.NewGuid(), "DefaultVariables", VariablesSetType.User);
 
         [ObservableProperty]
-        private ObservableCollection<ProfileVariablesSet> _profiles;
+        public partial ObservableCollection<ProfileVariablesSet> Profiles { get; set; }
 
         [ObservableProperty]
-        private ObservableCollection<Variable> _appliedVariables = new ObservableCollection<Variable>();
+        public partial ObservableCollection<Variable> AppliedVariables { get; set; } = new ObservableCollection<Variable>();
 
         [ObservableProperty]
-        private bool _isElevated;
+        public partial bool IsElevated { get; set; }
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsInfoBarButtonVisible))]
-        private EnvironmentState _environmentState;
+        public partial EnvironmentState EnvironmentState { get; set; }
 
         public bool IsInfoBarButtonVisible => EnvironmentState == EnvironmentState.EnvironmentMessageReceived;
 
         public ProfileVariablesSet AppliedProfile { get; set; }
 
+        /// <summary>
+        /// Gets a value indicating whether Group Policy disables the editor. When set, nothing is loaded or written.
+        /// </summary>
+        public bool IsDisabledByPolicy { get; }
+
+        /// <summary>
+        /// Gets a value indicating whether the host can restart elevated to allow editing system variables.
+        /// </summary>
+        public bool CanRequestElevation { get; }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="MainViewModel"/> class.
+        /// </summary>
+        /// <param name="elevationHelper">Elevation state and optional elevation request. Defaults to the current process token when <see langword="null"/>.</param>
+        /// <param name="environmentVariablesService">Profile storage.</param>
+        /// <param name="logger">Optional logger.</param>
+        /// <param name="telemetry">Optional telemetry sink.</param>
         public MainViewModel(IElevationHelper elevationHelper, IEnvironmentVariablesService environmentVariablesService, ILogger logger, ITelemetry telemetry)
+            : this(elevationHelper, environmentVariablesService, logger, telemetry, EnvironmentVariablesPolicy.IsDisabled())
         {
+        }
+
+        internal MainViewModel(IElevationHelper elevationHelper, IEnvironmentVariablesService environmentVariablesService, ILogger logger, ITelemetry telemetry, bool isDisabledByPolicy)
+        {
+            ArgumentNullException.ThrowIfNull(environmentVariablesService);
+
             _environmentVariablesService = environmentVariablesService;
 
-            ElevationHelper.ElevationHelperInstance = elevationHelper;
-            LoggerInstance.Logger = logger;
-            TelemetryInstance.Telemetry = telemetry;
+            HostServices.Initialize(elevationHelper, logger, telemetry);
 
-            var isElevated = ElevationHelper.ElevationHelperInstance.IsElevated;
-            IsElevated = isElevated;
+            IsDisabledByPolicy = isDisabledByPolicy;
+            IsElevated = ElevationHelper.ElevationHelperInstance.IsElevated;
+            CanRequestElevation = !IsElevated && ElevationHelper.ElevationHelperInstance.CanRequestElevation;
+        }
+
+        internal void RequestElevation()
+        {
+            if (CanRequestElevation)
+            {
+                ElevationHelper.ElevationHelperInstance.RequestElevation();
+            }
         }
 
         private void LoadDefaultVariables()
@@ -73,11 +103,24 @@ namespace EnvironmentVariablesUILib.ViewModels
                 DefaultVariables.Variables.Add(variable);
                 if (AppliedProfile != null)
                 {
-                    if (AppliedProfile.Variables.Where(
-                        x => (x.Name.Equals(variable.Name, StringComparison.OrdinalIgnoreCase) && x.Values.Equals(variable.Values, StringComparison.OrdinalIgnoreCase))
-                            || variable.Name.Equals(EnvironmentVariablesHelper.GetBackupVariableName(x, AppliedProfile.Name), StringComparison.OrdinalIgnoreCase)).Any())
+                    // This check only drives the "applied from profile" UI state for an existing
+                    // user variable. It intentionally uses a looser value comparison than
+                    // EntriesEqual: if the current value differs from the profile only by casing,
+                    // we still want to treat it as profile-applied for display purposes.
+                    bool isDirectlyApplied = AppliedProfile.Variables.Any(x =>
+                        EnvironmentVariableComparisonHelper.NamesEqual(x.Name, variable.Name)
+                        && x.Values.Equals(variable.Values, StringComparison.OrdinalIgnoreCase));
+
+                    // When a profile overrides an existing user variable, the original user entry
+                    // is renamed to "<name>_PowerToys_<profileName>" and kept as a backup. Detect
+                    // those renamed backup entries so they can also be marked as profile-applied.
+                    bool isDisplacedToBackup = AppliedProfile.Variables.Any(x =>
+                        EnvironmentVariableComparisonHelper.NamesEqual(
+                            variable.Name,
+                            EnvironmentVariablesHelper.GetBackupVariableName(x, AppliedProfile.Name)));
+
+                    if (isDirectlyApplied || isDisplacedToBackup)
                     {
-                        // If it's a user variable that's also in the profile or is a backup variable, mark it as applied from profile.
                         variable.IsAppliedFromProfile = true;
                     }
                 }
@@ -91,6 +134,11 @@ namespace EnvironmentVariablesUILib.ViewModels
 
         public void LoadEnvironmentVariables()
         {
+            if (IsDisabledByPolicy)
+            {
+                return;
+            }
+
             LoadDefaultVariables();
             LoadProfiles();
             PopulateAppliedVariables();
@@ -115,7 +163,17 @@ namespace EnvironmentVariablesUILib.ViewModels
                 if (appliedProfiles.Count > 0)
                 {
                     var appliedProfile = appliedProfiles.First();
-                    if (appliedProfile.IsCorrectlyApplied())
+                    if (!appliedProfile.Valid)
+                    {
+                        EnvironmentState = EnvironmentState.ProfileNameInvalid;
+                        appliedProfile.IsEnabled = false;
+                    }
+                    else if (!appliedProfile.IsApplicable())
+                    {
+                        EnvironmentState = EnvironmentState.ProfileNotApplicable;
+                        appliedProfile.IsEnabled = false;
+                    }
+                    else if (appliedProfile.IsCorrectlyApplied())
                     {
                         AppliedProfile = appliedProfile;
                         EnvironmentState = EnvironmentState.Unchanged;
@@ -154,9 +212,15 @@ namespace EnvironmentVariablesUILib.ViewModels
                                  .ToList();
 
             // Handle PATH variable - add USER value to the end of the SYSTEM value
-            var profilePath = variables.Where(x => x.Name.Equals("PATH", StringComparison.OrdinalIgnoreCase) && x.ParentType == VariablesSetType.Profile).FirstOrDefault();
-            var userPath = variables.Where(x => x.Name.Equals("PATH", StringComparison.OrdinalIgnoreCase) && x.ParentType == VariablesSetType.User).FirstOrDefault();
-            var systemPath = variables.Where(x => x.Name.Equals("PATH", StringComparison.OrdinalIgnoreCase) && x.ParentType == VariablesSetType.System).FirstOrDefault();
+            var profilePath = variables.FirstOrDefault(x =>
+                EnvironmentVariableComparisonHelper.NamesEqual(x.Name, "PATH") &&
+                x.ParentType == VariablesSetType.Profile);
+            var userPath = variables.FirstOrDefault(x =>
+                EnvironmentVariableComparisonHelper.NamesEqual(x.Name, "PATH") &&
+                x.ParentType == VariablesSetType.User);
+            var systemPath = variables.FirstOrDefault(x =>
+                EnvironmentVariableComparisonHelper.NamesEqual(x.Name, "PATH") &&
+                x.ParentType == VariablesSetType.System);
 
             if (systemPath != null)
             {
@@ -178,10 +242,11 @@ namespace EnvironmentVariablesUILib.ViewModels
                 variables.Remove(systemPath);
             }
 
-            variables = variables.GroupBy(x => x.Name).Select(y => y.First()).ToList();
-
-            // Find duplicates
-            var duplicates = variables.Where(x => !x.Name.Equals("PATH", StringComparison.OrdinalIgnoreCase)).GroupBy(x => x.Name.ToLower(CultureInfo.InvariantCulture)).Where(g => g.Count() > 1);
+            // NB: we treat names case-insensitively when authoring and flagging conflicts, but we
+            // do not de-deupe loaded entries here because they may still contain multiple variables
+            // whose names differ only by case, and the user still needs to review/delete each entry.
+            var duplicates = EnvironmentVariableComparisonHelper.GetDuplicateNameGroups(
+                variables.Where(x => !EnvironmentVariableComparisonHelper.NamesEqual(x.Name, "PATH")));
             foreach (var duplicate in duplicates)
             {
                 var userVar = duplicate.ElementAt(0);
@@ -201,6 +266,11 @@ namespace EnvironmentVariablesUILib.ViewModels
 
         internal void AddDefaultVariable(Variable variable, VariablesSetType type)
         {
+            if (!EnvironmentVariablesHelper.SetVariable(variable))
+            {
+                return;
+            }
+
             if (type == VariablesSetType.User)
             {
                 UserDefaultSet.Variables.Add(variable);
@@ -212,7 +282,6 @@ namespace EnvironmentVariablesUILib.ViewModels
                 SystemDefaultSet.Variables = new ObservableCollection<Variable>(SystemDefaultSet.Variables.OrderBy(x => x.Name).ToList());
             }
 
-            EnvironmentVariablesHelper.SetVariable(variable);
             PopulateAppliedVariables();
         }
 
@@ -313,6 +382,17 @@ namespace EnvironmentVariablesUILib.ViewModels
         {
             if (profile != null)
             {
+                if (!profile.Valid)
+                {
+                    profile.PropertyChanged -= Profile_PropertyChanged;
+                    profile.IsEnabled = false;
+                    profile.PropertyChanged += Profile_PropertyChanged;
+
+                    EnvironmentState = EnvironmentState.ProfileNameInvalid;
+
+                    return;
+                }
+
                 if (!profile.IsApplicable())
                 {
                     profile.PropertyChanged -= Profile_PropertyChanged;

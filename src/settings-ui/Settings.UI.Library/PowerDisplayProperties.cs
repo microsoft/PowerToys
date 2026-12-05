@@ -11,6 +11,10 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 {
     public class PowerDisplayProperties
     {
+        private List<MonitorInfo> _monitors = new List<MonitorInfo>();
+        private List<string> _excludedFromSyncMonitorIds = new List<string>();
+        private List<CustomVcpValueMapping> _customVcpMappings = new List<CustomVcpValueMapping>();
+
         [CmdConfigureIgnore]
         public HotkeySettings DefaultActivationShortcut => new HotkeySettings(true, true, false, true, 0x50); // Win+Ctrl+Shift+P (win, ctrl, alt, shift, code)
 
@@ -18,12 +22,16 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         {
             ActivationShortcut = DefaultActivationShortcut;
             MonitorRefreshDelay = 5;
+            MouseWheelIncrement = 5;
+            MouseWheelControlMode = MouseWheelControlMode.Disabled;
             Monitors = new List<MonitorInfo>();
             RestoreSettingsOnStartup = false;
             ShowSystemTrayIcon = true;
             ShowProfileSwitcher = true;
             ShowIdentifyMonitorsButton = true;
             MaxCompatibilityMode = false;
+            LinkedLevelsActive = false;
+            ExcludedFromSyncMonitorIds = new List<string>();
             CustomVcpMappings = new List<CustomVcpValueMapping>();
 
             // Note: saved_monitor_settings has been moved to monitor_state.json
@@ -46,8 +54,26 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("monitor_refresh_delay")]
         public int MonitorRefreshDelay { get; set; }
 
+        /// <summary>
+        /// Gets or sets the amount each PowerDisplay flyout slider (brightness, contrast, volume)
+        /// changes per mouse-wheel notch. Defaults to 5, the historical hardcoded step.
+        /// </summary>
+        [JsonPropertyName("mouse_wheel_increment")]
+        public int MouseWheelIncrement { get; set; }
+
+        /// <summary>
+        /// Gets or sets which displays a mouse-wheel notch over the PowerDisplay tray icon adjusts.
+        /// Scoped to the tray icon: the flyout sliders accept wheel input regardless.
+        /// </summary>
+        [JsonPropertyName("mouse_wheel_control_mode")]
+        public MouseWheelControlMode MouseWheelControlMode { get; set; }
+
         [JsonPropertyName("monitors")]
-        public List<MonitorInfo> Monitors { get; set; }
+        public List<MonitorInfo> Monitors
+        {
+            get => _monitors;
+            init => _monitors = value ?? new List<MonitorInfo>();
+        }
 
         [JsonPropertyName("restore_settings_on_startup")]
         public bool RestoreSettingsOnStartup { get; set; }
@@ -80,10 +106,38 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         public bool ShowIdentifyMonitorsButton { get; set; }
 
         /// <summary>
+        /// Gets or sets a value indicating whether brightness slider changes are broadcast
+        /// to all connected monitors as a single linked level. When false (default), each
+        /// monitor's slider operates independently. The toggle is only meaningful when two
+        /// or more monitors are connected; the UI hides the entry point otherwise.
+        /// </summary>
+        [JsonPropertyName("linked_levels_active")]
+        public bool LinkedLevelsActive { get; set; }
+
+        /// <summary>
+        /// Gets or sets the set of monitor <c>Id</c> values excluded from linked brightness.
+        /// Keyed by <c>Monitor.Id</c> (the DevicePath-based identifier, unique per physical
+        /// device × port — the same key profiles use), so three identical monitors of the same
+        /// model are distinguished. An excluded monitor keeps its own independent brightness
+        /// slider while link mode is on. Monitors not present here are linked by default,
+        /// including newly connected ones.
+        /// </summary>
+        [JsonPropertyName("excluded_from_sync_monitor_ids")]
+        public List<string> ExcludedFromSyncMonitorIds
+        {
+            get => _excludedFromSyncMonitorIds;
+            init => _excludedFromSyncMonitorIds = value ?? new List<string>();
+        }
+
+        /// <summary>
         /// Gets or sets custom VCP value name mappings shared across all monitors.
         /// Allows users to define custom names for color temperature presets and input sources.
         /// </summary>
         [JsonPropertyName("custom_vcp_mappings")]
-        public List<CustomVcpValueMapping> CustomVcpMappings { get; set; }
+        public List<CustomVcpValueMapping> CustomVcpMappings
+        {
+            get => _customVcpMappings;
+            init => _customVcpMappings = value ?? new List<CustomVcpValueMapping>();
+        }
     }
 }

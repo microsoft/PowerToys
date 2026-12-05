@@ -15,23 +15,26 @@ using EnvironmentVariablesUILib.Helpers;
 
 namespace EnvironmentVariablesUILib.Models
 {
+    [WinRT.GeneratedBindableCustomProperty]
     public partial class Variable : ObservableObject, IJsonOnDeserialized
     {
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(Valid))]
         [NotifyPropertyChangedFor(nameof(ShowAsList))]
-        private string _name;
+        [NotifyPropertyChangedFor(nameof(IsPath))]
+        public partial string Name { get; set; }
 
         [ObservableProperty]
-        private string _values;
+        [NotifyPropertyChangedFor(nameof(Valid))]
+        public partial string Values { get; set; }
 
         [ObservableProperty]
-        private bool _applyToSystem;
+        public partial bool ApplyToSystem { get; set; }
 
+        // Marks a default-set variable that an applied profile overrides, so the UI can disable editing.
+        [ObservableProperty]
         [JsonIgnore]
-        [property: JsonIgnore]
-        [ObservableProperty]
-        private bool _isAppliedFromProfile; // Used to mark that a variable in a default set is applied by a profile. Used to disable editing / mark it in the UI.
+        public partial bool IsAppliedFromProfile { get; set; }
 
         [JsonIgnore]
         public bool IsEditable
@@ -45,22 +48,18 @@ namespace EnvironmentVariablesUILib.Models
         [JsonIgnore]
         public VariablesSetType ParentType { get; set; }
 
-        // To store the strings in the Values List with actual objects that can be referenced and identity compared
-        public class ValuesListItem
-        {
-            public string Text { get; set; }
-        }
-
         [ObservableProperty]
-        [property: JsonIgnore]
         [JsonIgnore]
-        private ObservableCollection<ValuesListItem> _valuesList;
+        public partial ObservableCollection<ValuesListItem> ValuesList { get; set; }
 
         [JsonIgnore]
         public bool Valid => Validate();
 
         [JsonIgnore]
         public bool ShowAsList => IsList();
+
+        [JsonIgnore]
+        public bool IsPath => string.Equals(Name, "PATH", StringComparison.OrdinalIgnoreCase);
 
         private bool IsList()
         {
@@ -143,12 +142,12 @@ namespace EnvironmentVariablesUILib.Models
                             {
                                 var variableToRestore = new Variable(clone.Name, backupVariable.Values, backupVariable.ParentType);
 
-                                if (!EnvironmentVariablesHelper.UnsetVariableWithoutNotify(backupVariable))
+                                if (!EnvironmentVariablesHelper.UnsetBackupVariableWithoutNotify(backupVariable))
                                 {
                                     LoggerInstance.Logger.LogError("Failed to unset backup variable.");
                                 }
 
-                                if (!EnvironmentVariablesHelper.SetVariableWithoutNotify(variableToRestore))
+                                if (!EnvironmentVariablesHelper.SetProfileVariableWithoutNotify(variableToRestore))
                                 {
                                     LoggerInstance.Logger.LogError("Failed to restore backup variable.");
                                 }
@@ -169,7 +168,7 @@ namespace EnvironmentVariablesUILib.Models
                         if (EnvironmentVariablesHelper.GetExisting(variableToOverride.Name) == null)
                         {
                             // Backup the variable
-                            if (!EnvironmentVariablesHelper.SetVariableWithoutNotify(variableToOverride))
+                            if (!EnvironmentVariablesHelper.SetBackupVariableWithoutNotify(variableToOverride))
                             {
                                 LoggerInstance.Logger.LogError("Failed to set backup variable.");
                             }
@@ -197,19 +196,7 @@ namespace EnvironmentVariablesUILib.Models
 
         public bool Validate()
         {
-            if (string.IsNullOrWhiteSpace(Name))
-            {
-                return false;
-            }
-
-            const int MaxUserEnvVariableLength = 255; // User-wide env vars stored in the registry have names limited to 255 chars
-            if (ParentType != VariablesSetType.System && Name.Length >= MaxUserEnvVariableLength)
-            {
-                LoggerInstance.Logger.LogError("Variable name too long.");
-                return false;
-            }
-
-            return true;
+            return EnvironmentVariablesHelper.TryValidateVariable(Name, Values, out _);
         }
     }
 }

@@ -2,15 +2,12 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using Windows.Win32.Foundation;
-
 namespace PowerDisplay.Common.Drivers
 {
     /// <summary>
     /// Monitor display information structure produced by QueryDisplayConfig.
-    /// Used by MonitorManager Phase 0 classification and by both controllers
-    /// during discovery. Immutable value type — populated once by
-    /// <see cref="DisplayConfigInventory"/> and read-only thereafter.
+    /// Used by MonitorManager during discovery and by both controllers. Immutable value
+    /// type — populated once by <see cref="DisplayConfigInventory"/> and read-only thereafter.
     /// </summary>
     public readonly record struct MonitorDisplayInfo
     {
@@ -32,10 +29,6 @@ namespace PowerDisplay.Common.Drivers
         /// </summary>
         public string FriendlyName { get; init; }
 
-        public LUID AdapterId { get; init; }
-
-        public uint TargetId { get; init; }
-
         /// <summary>
         /// Gets the monitor number based on QueryDisplayConfig path index.
         /// This matches the number shown in Windows Display Settings "Identify" feature.
@@ -44,15 +37,10 @@ namespace PowerDisplay.Common.Drivers
         public int MonitorNumber { get; init; }
 
         /// <summary>
-        /// Gets the raw DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY value reported
-        /// by QueryDisplayConfig. Preserved for diagnostic logging.
+        /// Gets the path's target refresh rate in Hz (DISPLAYCONFIG_PATH_TARGET_INFO.refreshRate),
+        /// or 0 if unspecified. This is the desktop (virtual) rate, the same kind of value
+        /// EnumDisplaySettings lists, not the physical signal rate of the target mode.
         /// </summary>
-        public uint OutputTechnology { get; init; }
-
-        /// <summary>
-        /// Gets a value indicating whether this display is classified as internal (built-in).
-        /// Computed from OutputTechnology by DisplayClassifier.IsInternal during Phase 0.
-        /// </summary>
-        public bool IsInternal { get; init; }
+        public double RefreshRate { get; init; }
     }
 }

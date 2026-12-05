@@ -4,8 +4,8 @@
 
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Threading;
 using ManagedCommon;
-using Microsoft.PowerToys.Common.UI.Controls.Flyout;
 using Microsoft.PowerToys.Common.UI.Controls.Window;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.UI.Windowing;
@@ -30,10 +30,13 @@ namespace PowerDisplay
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)]
     public sealed partial class MainWindow : WindowEx, IDisposable
     {
+        private const uint WmDisplayChange = 0x007E;
+
         private readonly SettingsUtils _settingsUtils = SettingsUtils.Default;
         private MainViewModel? _viewModel;
         private HotkeyService? _hotkeyService;
         private WindowMessageHook? _messageHook;
+        private bool _displayModeRefreshPending;
 
         // Expose ViewModel as property for x:Bind
         public MainViewModel ViewModel => _viewModel ?? throw new InvalidOperationException("ViewModel not initialized");
@@ -72,10 +75,31 @@ namespace PowerDisplay
                 _hotkeyService = new HotkeyService(_settingsUtils, ToggleWindow);
                 _hotkeyService.Initialize(hwnd);
 
-                // 6. Subclass WndProc to route WM_HOTKEY messages into HotkeyService.
+                // 6. Subclass WndProc to route WM_HOTKEY messages into HotkeyService
+                //    and to observe WM_DISPLAYCHANGE (resolution / refresh-rate changes).
                 Logger.LogTrace("MainWindow constructor: Setting up WindowMessageHook");
                 _messageHook = new WindowMessageHook(this, (uMsg, wParam, _) =>
-                    _hotkeyService?.HandleMessage(uMsg, wParam) == true);
+                {
+                    if (uMsg == WmDisplayChange)
+                    {
+                        // WM_DISPLAYCHANGE can arrive re-entrantly while our own
+                        // ChangeDisplaySettingsEx call is still inside the ComboBox
+                        // selection handler, so defer the re-read until that unwinds.
+                        // A topology change sends several; coalesce them into one re-read.
+                        if (!_displayModeRefreshPending)
+                        {
+                            _displayModeRefreshPending = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                            {
+                                _displayModeRefreshPending = false;
+                                _viewModel?.RefreshDisplayModes();
+                            });
+                        }
+
+                        return false;
+                    }
+
+                    return _hotkeyService?.HandleMessage(uMsg, wParam) == true;
+                });
                 Logger.LogTrace("MainWindow constructor: HotkeyService initialized");
 
                 Logger.LogTrace("MainWindow constructor: Setting IsShownInSwitchers property");
@@ -121,11 +145,24 @@ namespace PowerDisplay
         {
             _hasInitialized = true;
             Logger.LogInfo("MainWindow: Initialization completed via ViewModel event, _hasInitialized=true");
+
+            // Start the CLI pipe server once, immediately after monitor discovery.
+            // Guard against double-start (event fires exactly once per ViewModel lifetime,
+            // but be defensive in case of future refactors).
+            if (_cliServerCts is null)
+            {
+                _cliServerCts = new CancellationTokenSource();
+                var handler = new PowerDisplay.Ipc.CliRequestHandler(ViewModel, this.DispatcherQueue);
+                new PowerDisplay.Ipc.CliPipeServer(handler, new PowerDisplay.Ipc.ManagedCliLogger()).Start(_cliServerCts.Token);
+                Logger.LogInfo("MainWindow: CLI pipe server started");
+            }
+
             AdjustWindowSizeToContent();
         }
 
         private bool _hasInitialized;
         private bool _isShowingWindow;
+        private CancellationTokenSource? _cliServerCts;
 
         private void ShowError(string message)
         {
@@ -163,6 +200,12 @@ namespace PowerDisplay
                 if (!_hasInitialized)
                 {
                     Logger.LogWarning("ShowWindow: Window not fully initialized yet, showing anyway");
+                }
+                else
+                {
+                    // Re-query display modes so the refresh-rate controls reflect changes made
+                    // elsewhere (e.g., Windows Settings) before the user can interact with them.
+                    _viewModel?.RefreshDisplayModes();
                 }
 
                 // Adjust size and position on the correct monitor
@@ -250,17 +293,14 @@ namespace PowerDisplay
         private void OnUIRefreshRequested(object? sender, EventArgs e)
         {
             // Adjust window size when UI configuration changes (feature visibility toggles)
-            DispatcherQueue.TryEnqueue(() => AdjustWindowSizeToContent());
+            QueueWindowSizeAdjustment();
         }
 
         private void OnMonitorsCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
         {
             // Adjust window size when monitors collection changes (event-driven!)
             // The UI binding will update first, then we adjust size
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-            {
-                AdjustWindowSizeToContent();
-            });
+            QueueWindowSizeAdjustment();
         }
 
         private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -268,14 +308,26 @@ namespace PowerDisplay
             // Adjust window size when relevant properties change (event-driven!)
             if (e.PropertyName == nameof(_viewModel.IsScanning) ||
                 e.PropertyName == nameof(_viewModel.HasMonitors) ||
-                e.PropertyName == nameof(_viewModel.ShowNoMonitorsMessage))
+                e.PropertyName == nameof(_viewModel.ShowNoMonitorsMessage) ||
+                e.PropertyName == nameof(_viewModel.LinkedLevelsActive) ||
+                e.PropertyName == nameof(_viewModel.IndividualDisplaysExpanded) ||
+                e.PropertyName == nameof(_viewModel.ShowIndividualDisplays) ||
+                e.PropertyName == nameof(_viewModel.ShowLinkLevelsToggle) ||
+                e.PropertyName == nameof(_viewModel.LinkedMonitorsCount) ||
+                e.PropertyName == nameof(_viewModel.LinkedMonitorsCountText) ||
+                e.PropertyName == nameof(_viewModel.ExcludedMonitorsCount) ||
+                e.PropertyName == nameof(_viewModel.ExcludedMonitorsCountText) ||
+                e.PropertyName == nameof(_viewModel.HasExcludedMonitors) ||
+                e.PropertyName == nameof(_viewModel.IsLinkedBrightnessAvailable))
             {
-                // Use Low priority to ensure UI bindings update first
-                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-                {
-                    AdjustWindowSizeToContent();
-                });
+                QueueWindowSizeAdjustment();
             }
+        }
+
+        private void QueueWindowSizeAdjustment()
+        {
+            // Use Low priority to ensure x:Bind visibility/layout updates land before measuring.
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, AdjustWindowSizeToContent);
         }
 
         private void OnRefreshClick(object sender, RoutedEventArgs e)
@@ -368,16 +420,28 @@ namespace PowerDisplay
                     return;
                 }
 
+                var maxHeightDip = GetAdaptiveWindowMaxHeightDip();
+                if (MainScrollViewer != null)
+                {
+                    MainScrollViewer.MaxHeight = double.PositiveInfinity;
+                }
+
                 // Force layout update and measure content height
                 RootGrid.UpdateLayout();
                 MainContainer?.Measure(new Windows.Foundation.Size(AppConstants.UI.WindowWidthDip, double.PositiveInfinity));
                 var contentHeight = (int)Math.Ceiling(MainContainer?.DesiredSize.Height ?? 0);
-                var maxHeightDip = GetAdaptiveWindowMaxHeightDip();
 
                 // Apply min/max height limits and reposition using DIP values.
                 // Min height ensures window is visible even if content hasn't loaded yet
-                var finalHeightDip = Math.Min(contentHeight, maxHeightDip);
+                var finalHeightDip = Math.Max(AppConstants.UI.WindowMinHeightDip, Math.Min(contentHeight, maxHeightDip));
                 Logger.LogTrace($"AdjustWindowSizeToContent: contentHeight={contentHeight}, maxHeightDip={maxHeightDip}, finalHeightDip={finalHeightDip}");
+
+                if (MainScrollViewer != null)
+                {
+                    var statusBarHeight = StatusBar?.ActualHeight > 0 ? StatusBar.ActualHeight : 48;
+                    MainScrollViewer.MaxHeight = Math.Max(0, maxHeightDip - statusBarHeight);
+                    RootGrid.UpdateLayout();
+                }
 
                 // FlyoutWindowHelper handles cross-monitor DPI internally via a 1×1 teleport
                 // before the final move, so no WM_DPICHANGED suppression is required here.
@@ -459,7 +523,7 @@ namespace PowerDisplay
                 return;
             }
 
-            Logger.LogInfo($"[UI] ProfileListView_SelectionChanged: Applying profile '{selectedProfile.Name}'");
+            Logger.LogInfo($"[UI] ProfileListView_SelectionChanged: Applying profile '{selectedProfile.DisplayName}'");
 
             // Apply profile via ViewModel command
             if (_viewModel?.ApplyProfileCommand?.CanExecute(selectedProfile) == true)
@@ -498,6 +562,9 @@ namespace PowerDisplay
 
         public void Dispose()
         {
+            _cliServerCts?.Cancel();
+            _cliServerCts?.Dispose();
+            _cliServerCts = null;
             _hotkeyService?.Dispose();
             _messageHook?.Dispose();
             _viewModel?.Dispose();

@@ -1,217 +1,259 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
-using System.Collections.Generic;
-using System.Linq;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
-using System.Text;
-using System.Threading.Tasks;
 
-namespace Microsoft.PowerToys.UITest
+namespace Microsoft.PowerToys.UITest;
+
+/// <summary>
+/// Global mouse input via Win32 <c>SetCursorPos</c> and <c>SendInput</c>. Required for
+/// scenarios like clicking inside the ColorPicker overlay, which is a transparent window that
+/// can't be targeted via UIA / <c>winapp ui click</c>.
+/// An explicit <see cref="UmdfHidInput"/> scope uses the virtual HID device instead.
+/// </summary>
+public static class MouseHelper
 {
-    public enum MouseActionType
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
     {
-        LeftClick,
-        RightClick,
-        MiddleClick,
-        LeftDoubleClick,
-        RightDoubleClick,
-        LeftDown,
-        LeftUp,
-        RightDown,
-        RightUp,
-        MiddleDown,
-        MiddleUp,
-        ScrollUp,
-        ScrollDown,
+        public int X;
+        public int Y;
     }
 
-    internal static class MouseHelper
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MOUSEINPUT
     {
-        [StructLayout(LayoutKind.Sequential)]
-        public struct POINT
+        public int Dx;
+        public int Dy;
+        public uint MouseData;
+        public uint DwFlags;
+        public uint Time;
+        public UIntPtr DwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct INPUT
+    {
+        public uint Type;
+        public MOUSEINPUT Mi;
+    }
+
+#pragma warning disable SA1310 // Field names should not contain underscore - Win32 constant names
+    private const uint INPUT_MOUSE = 0;
+
+    private const uint MouseEventMove = 0x01;
+    private const uint MOUSEEVENTF_LEFTDOWN = 0x02;
+    private const uint MOUSEEVENTF_LEFTUP = 0x04;
+    private const uint MOUSEEVENTF_RIGHTDOWN = 0x08;
+    private const uint MOUSEEVENTF_RIGHTUP = 0x10;
+    private const uint MOUSEEVENTF_MIDDLEDOWN = 0x20;
+    private const uint MOUSEEVENTF_MIDDLEUP = 0x40;
+    private const uint MOUSEEVENTF_WHEEL = 0x0800;
+#pragma warning restore SA1310
+
+    private const int ClickDelayMs = 100;
+    private const int WheelTick = 120;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+    /// <summary>Move the OS cursor to absolute screen coordinates.</summary>
+    /// <exception cref="Win32Exception"><c>SetCursorPos</c> rejected the requested position.</exception>
+    public static void MoveTo(int x, int y)
+    {
+        if (UmdfHidInput.Active is { } hid)
         {
-            public int X;
-            public int Y;
+            hid.MoveTo(x, y);
+            return;
         }
 
-        [Flags]
-        internal enum MouseEvent
+        if (!SetCursorPos(x, y))
         {
-            LeftDown = 0x0002,
-            LeftUp = 0x0004,
-            RightDown = 0x0008,
-            RightUp = 0x0010,
-            MiddleDown = 0x0020,
-            MiddleUp = 0x0040,
-            Wheel = 0x0800,
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
+
+    /// <summary>
+    /// Move the cursor by a relative delta using real mouse input. Stepped movement is useful for
+    /// utilities that observe low-level or raw mouse movement rather than only the final position.
+    /// </summary>
+    public static void MoveBy(int deltaX, int deltaY, int steps = 1, int delayMs = 15)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(steps);
+        ArgumentOutOfRangeException.ThrowIfNegative(delayMs);
+
+        var previousX = 0;
+        var previousY = 0;
+        for (var step = 1; step <= steps; step++)
+        {
+            var targetX = (int)Math.Round((double)deltaX * step / steps);
+            var targetY = (int)Math.Round((double)deltaY * step / steps);
+            SendMouseInput(MouseEventMove, dx: targetX - previousX, dy: targetY - previousY);
+            previousX = targetX;
+            previousY = targetY;
+
+            if (delayMs > 0 && step < steps)
+            {
+                Thread.Sleep(delayMs);
+            }
+        }
+    }
+
+    /// <summary>Current cursor position in screen pixels.</summary>
+    public static (int X, int Y) GetMousePosition()
+    {
+        if (!GetCursorPos(out var p))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
         }
 
-        [DllImport("user32.dll")]
-        public static extern bool GetCursorPos(out POINT lpPoint);
+        return (p.X, p.Y);
+    }
 
-        [DllImport("user32.dll")]
-        public static extern bool SetCursorPos(int x, int y);
+    /// <summary>Press the left mouse button down at the current position.</summary>
+    public static void LeftDown() => SendMouseInput(MOUSEEVENTF_LEFTDOWN);
 
-        [DllImport("user32.dll")]
-#pragma warning disable SA1300 // Element should begin with upper-case letter
-        private static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
-#pragma warning restore SA1300 // Element should begin with upper-case letter
+    /// <summary>Release the left mouse button.</summary>
+    public static void LeftUp() => SendMouseInput(MOUSEEVENTF_LEFTUP);
 
-        /// <summary>
-        /// Gets the current position of the mouse cursor as a tuple.
-        /// </summary>
-        /// <returns>A tuple containing the X and Y coordinates of the cursor.</returns>
-        public static Tuple<int, int> GetMousePosition()
+    /// <summary>Press the right mouse button down at the current position.</summary>
+    public static void RightDown() => SendMouseInput(MOUSEEVENTF_RIGHTDOWN);
+
+    /// <summary>Release the right mouse button.</summary>
+    public static void RightUp() => SendMouseInput(MOUSEEVENTF_RIGHTUP);
+
+    /// <summary>Press the middle mouse button down at the current position.</summary>
+    public static void MiddleDown() => SendMouseInput(MOUSEEVENTF_MIDDLEDOWN);
+
+    /// <summary>Release the middle mouse button.</summary>
+    public static void MiddleUp() => SendMouseInput(MOUSEEVENTF_MIDDLEUP);
+
+    /// <summary>Press + release left mouse button at the current cursor position.</summary>
+    public static void LeftClick()
+    {
+        LeftDown();
+        Thread.Sleep(ClickDelayMs);
+        LeftUp();
+    }
+
+    /// <summary>Move cursor to (x,y) and left-click.</summary>
+    public static void LeftClickAt(int x, int y)
+    {
+        MoveTo(x, y);
+        Thread.Sleep(40);
+        LeftClick();
+    }
+
+    /// <summary>Press + release right mouse button at the current cursor position.</summary>
+    public static void RightClick()
+    {
+        RightDown();
+        Thread.Sleep(ClickDelayMs);
+        RightUp();
+    }
+
+    /// <summary>Press + release middle mouse button at the current cursor position.</summary>
+    public static void MiddleClick()
+    {
+        MiddleDown();
+        Thread.Sleep(ClickDelayMs);
+        MiddleUp();
+    }
+
+    /// <summary>Left double-click at the current cursor position.</summary>
+    public static void DoubleClick()
+    {
+        LeftClick();
+        Thread.Sleep(ClickDelayMs);
+        LeftClick();
+    }
+
+    /// <summary>Scroll the wheel by a raw amount (positive = up, negative = down; one tick = 120).</summary>
+    public static void ScrollWheel(int amount) => SendMouseInput(MOUSEEVENTF_WHEEL, amount);
+
+    /// <summary>Scroll the wheel up by one tick.</summary>
+    public static void ScrollUp() => ScrollWheel(WheelTick);
+
+    /// <summary>Scroll the wheel down by one tick.</summary>
+    public static void ScrollDown() => ScrollWheel(-WheelTick);
+
+    /// <summary>
+    /// Drag from one absolute screen point to another with real mouse input: move → left-down →
+    /// stepped move → left-up. Moving in <paramref name="steps"/> increments lets a tracking overlay
+    /// (e.g. a screen-capture measurement) see the cursor travel instead of teleport, then settles
+    /// exactly on the target. winappcli has no drag verb, so this stays Win32. Coordinates are physical
+    /// screen pixels (matching <c>winapp ui search</c> bounds).
+    /// </summary>
+    public static void Drag(int fromX, int fromY, int toX, int toY, int steps = 10)
+    {
+        if (steps < 1)
         {
-            GetCursorPos(out POINT point);
-            return Tuple.Create(point.X, point.Y);
+            steps = 1;
         }
 
-        /// <summary>
-        /// Moves the mouse cursor to the specified screen coordinates.
-        /// </summary>
-        /// <param name="x">The new x-coordinate of the cursor.</param>
-        /// <param name="y">The new y-coordinate of the cursor.</param
-        public static void MoveMouseTo(int x, int y)
+        MoveTo(fromX, fromY);
+        Thread.Sleep(100);
+
+        LeftDown();
+        Thread.Sleep(100);
+
+        var dx = (double)(toX - fromX) / steps;
+        var dy = (double)(toY - fromY) / steps;
+        for (var i = 1; i <= steps; i++)
         {
-            SetCursorPos(x, y);
+            MoveTo(fromX + (int)Math.Round(dx * i), fromY + (int)Math.Round(dy * i));
+            Thread.Sleep(15);
         }
 
-        /// <summary>
-        /// The delay in milliseconds between mouse down and up events to simulate a click.
-        /// </summary>
-        private const int ClickDelay = 100;
+        MoveTo(toX, toY);
+        Thread.Sleep(200);
 
-        /// <summary>
-        /// The amount of scroll units to simulate a single mouse wheel tick.
-        /// </summary>
-        private const int ScrollAmount = 120;
+        LeftUp();
+    }
 
-        /// <summary>
-        /// Simulates a left mouse click (press and release).
-        /// </summary>
-        public static void LeftClick()
+    /// <summary>
+    /// Injects a single mouse event into the system input queue via <see cref="SendInput"/>.
+    /// Button and wheel events fire at the current cursor position, so <paramref name="data"/>
+    /// only carries the wheel delta for <c>MOUSEEVENTF_WHEEL</c>.
+    /// </summary>
+    private static void SendMouseInput(uint flags, int data = 0, int dx = 0, int dy = 0)
+    {
+        if (UmdfHidInput.Active is { } hid)
         {
-            LeftDown();
-            Thread.Sleep(ClickDelay);
-            LeftUp();
+            hid.SendMouseInput(flags, data, dx, dy);
+            return;
         }
 
-        /// <summary>
-        /// Simulates a right mouse click (press and release).
-        /// </summary>
-        public static void RightClick()
+        var inputs = new INPUT[]
         {
-            RightDown();
-            Thread.Sleep(ClickDelay);
-            RightUp();
-        }
+            new INPUT
+            {
+                Type = INPUT_MOUSE,
+                Mi = new MOUSEINPUT
+                {
+                    Dx = dx,
+                    Dy = dy,
+                    MouseData = (uint)data,
+                    DwFlags = flags,
+                    Time = 0,
+                    DwExtraInfo = UIntPtr.Zero,
+                },
+            },
+        };
 
-        /// <summary>
-        /// Simulates a middle mouse click (press and release).
-        /// </summary>
-        public static void MiddleClick()
+        var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+        if (sent != inputs.Length)
         {
-            MiddleDown();
-            Thread.Sleep(ClickDelay);
-            MiddleUp();
-        }
-
-        /// <summary>
-        /// Simulates a left mouse double-click.
-        /// </summary>
-        public static void LeftDoubleClick()
-        {
-            LeftClick();
-            Thread.Sleep(ClickDelay);
-            LeftClick();
-        }
-
-        /// <summary>
-        /// Simulates a right mouse double-click.
-        /// </summary>
-        public static void RightDoubleClick()
-        {
-            RightClick();
-            Thread.Sleep(ClickDelay);
-            RightClick();
-        }
-
-        /// <summary>
-        /// Simulates pressing the left mouse button down.
-        /// </summary>
-        public static void LeftDown()
-        {
-            mouse_event((uint)MouseEvent.LeftDown, 0, 0, 0, UIntPtr.Zero);
-        }
-
-        /// <summary>
-        /// Simulates pressing the right mouse button down.
-        /// </summary>
-        public static void RightDown()
-        {
-            mouse_event((uint)MouseEvent.RightDown, 0, 0, 0, UIntPtr.Zero);
-        }
-
-        /// <summary>
-        /// Simulates pressing the middle mouse button down.
-        /// </summary>
-        public static void MiddleDown()
-        {
-            mouse_event((uint)MouseEvent.MiddleDown, 0, 0, 0, UIntPtr.Zero);
-        }
-
-        /// <summary>
-        /// Simulates releasing the left mouse button.
-        /// </summary>
-        public static void LeftUp()
-        {
-            mouse_event((uint)MouseEvent.LeftUp, 0, 0, 0, UIntPtr.Zero);
-        }
-
-        /// <summary>
-        /// Simulates releasing the right mouse button.
-        /// </summary>
-        public static void RightUp()
-        {
-            mouse_event((uint)MouseEvent.RightUp, 0, 0, 0, UIntPtr.Zero);
-        }
-
-        /// <summary>
-        /// Simulates releasing the middle mouse button.
-        /// </summary>
-        public static void MiddleUp()
-        {
-            mouse_event((uint)MouseEvent.MiddleUp, 0, 0, 0, UIntPtr.Zero);
-        }
-
-        /// <summary>
-        /// Simulates a mouse scroll wheel action by a specified amount.
-        /// Positive values scroll up, negative values scroll down.
-        /// </summary>
-        /// <param name="amount">The scroll amount. Typically 120 or -120 per tick.</param>
-        public static void ScrollWheel(int amount)
-        {
-            mouse_event((uint)MouseEvent.Wheel, 0, 0, (uint)amount, UIntPtr.Zero);
-        }
-
-        /// <summary>
-        /// Simulates scrolling the mouse wheel up by one tick.
-        /// </summary>
-        public static void ScrollUp()
-        {
-            ScrollWheel(ScrollAmount);
-        }
-
-        /// <summary>
-        /// Simulates scrolling the mouse wheel down by one tick.
-        /// </summary>
-        public static void ScrollDown()
-        {
-            ScrollWheel(-ScrollAmount);
+            throw new Win32Exception(Marshal.GetLastWin32Error());
         }
     }
 }

@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading;
@@ -17,6 +18,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using PowerDisplay.Common.Models;
+using PowerDisplay.Common.Services;
 using PowerDisplay.Configuration;
 using PowerDisplay.Helpers;
 using PowerDisplay.Models;
@@ -50,6 +52,7 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
 
     // Visibility settings (controlled by Settings UI)
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowBrightnessSlider))]
     public partial bool ShowBrightness { get; set; }
 
     [ObservableProperty]
@@ -68,6 +71,21 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial bool ShowRotation { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether the user enabled the refresh-rate control in Settings.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowRefreshRate))]
+    public partial bool IsRefreshRateEnabled { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the refresh-rate control is shown. Besides the user's choice
+    /// this depends on the current display mode, which can change while PowerDisplay runs: there
+    /// must be more than one rate, and the monitor must have its own display source (in Duplicate
+    /// mode the rate can't be set per display).
+    /// </summary>
+    public bool ShowRefreshRate => IsRefreshRateEnabled && SupportsRefreshRate && _monitor.IsDisplaySourceVerified && !_monitor.SharesDisplaySource;
+
     private bool _showPowerState;
 
     /// <summary>
@@ -85,7 +103,6 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(Brightness));
         }
 
-        // Apply to hardware
         await ApplyPropertyToHardwareAsync(nameof(Brightness), brightness, _monitorManager.SetBrightnessAsync);
     }
 
@@ -180,7 +197,7 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
     /// <param name="propertyName">Name of the property being set (for logging and state persistence)</param>
     /// <param name="value">Value to apply</param>
     /// <param name="setAsyncFunc">Async function to call on MonitorManager</param>
-    private async Task ApplyPropertyToHardwareAsync(
+    private async Task<bool> ApplyPropertyToHardwareAsync(
         string propertyName,
         int value,
         Func<string, int, CancellationToken, Task<MonitorOperationResult>> setAsyncFunc)
@@ -192,6 +209,7 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
             if (result.IsSuccess)
             {
                 _mainViewModel?.SaveMonitorSettingDirect(_monitor.Id, propertyName, value);
+                return true;
             }
             else
             {
@@ -202,10 +220,18 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
         {
             Logger.LogError($"[{Id}] Exception setting {propertyName.ToLowerInvariant()}: {ex.Message}");
         }
+
+        return false;
     }
 
     // Property to access IsInteractionEnabled from parent ViewModel
     public bool IsInteractionEnabled => _mainViewModel?.IsInteractionEnabled ?? true;
+
+    /// <summary>
+    /// Gets the shared per-mouse-wheel-notch step for this monitor's sliders, proxied from the
+    /// owning <see cref="MainViewModel"/>. Falls back to 5 if the owner is unavailable.
+    /// </summary>
+    public int MouseWheelIncrement => _mainViewModel?.MouseWheelIncrement ?? 5;
 
     public MonitorViewModel(Monitor monitor, MonitorManager monitorManager, MainViewModel mainViewModel)
     {
@@ -233,6 +259,8 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
         ShowContrast = monitor.SupportsContrast;
         ShowVolume = monitor.SupportsVolume;
         ShowInputSource = false;
+        IsRefreshRateEnabled = true;
+        UpdateRefreshRateOptions();
         _showPowerState = false;
         _showColorTemperature = false;
 
@@ -252,6 +280,11 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
     /// Gets the monitor number from the underlying monitor model (Windows DISPLAY number)
     /// </summary>
     public int MonitorNumber => _monitor.MonitorNumber;
+
+    /// <summary>
+    /// Gets the GDI display source name used to match the Windows primary display.
+    /// </summary>
+    public string GdiDeviceName => _monitor.GdiDeviceName;
 
     /// <summary>
     /// Gets the display name - includes monitor number when multiple monitors exist.
@@ -300,6 +333,70 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
     public bool SupportsBrightness => _monitor.SupportsBrightness;
 
     /// <summary>
+    /// Gets a value indicating whether discovery read a trustworthy current brightness.
+    /// </summary>
+    public bool HasValidBrightnessReading
+        => _monitor.ReadValues.HasFlag(MonitorReadFlags.Brightness);
+
+    /// <summary>
+    /// Gets a value indicating whether this monitor's brightness is currently driven by linked
+    /// mode rather than its own slider. True when the parent has link mode on, this monitor
+    /// supports brightness, and the user has not excluded it. When true the per-card brightness
+    /// row shows a disabled linked-mode hint — the "All Displays" master slider broadcasts the
+    /// value instead.
+    /// </summary>
+    public bool IsBrightnessLinked => (_mainViewModel?.LinkedLevelsActive ?? false) && SupportsBrightness && !IsExcludedFromSync;
+
+    /// <summary>
+    /// Gets a value indicating whether the per-card brightness slider accepts input. Disabled both
+    /// while the app is busy (<see cref="IsInteractionEnabled"/>) and while link mode owns this
+    /// monitor's brightness (<see cref="IsBrightnessLinked"/>). Excluded monitors keep an active
+    /// slider, so this is true for them whenever interaction is enabled.
+    /// </summary>
+    public bool IsBrightnessSliderEnabled => IsInteractionEnabled && !IsBrightnessLinked;
+
+    public bool ShowBrightnessSlider => ShowBrightness && !IsBrightnessLinked;
+
+    public bool ShowIncludedInSyncIcon => !IsExcludedFromSync;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this monitor is excluded from linked brightness.
+    /// Backed by the parent's shared exclusion set (keyed by <see cref="Id"/>), so the state
+    /// survives monitor-list rebuilds and is persisted to settings.json. An excluded monitor keeps
+    /// its own independent brightness slider while link mode is on.
+    /// </summary>
+    public bool IsExcludedFromSync
+    {
+        get => _mainViewModel?.IsMonitorExcludedFromSync(Id) ?? false;
+        set
+        {
+            if (IsExcludedFromSync != value)
+            {
+                _mainViewModel?.SetMonitorExcludedFromSync(Id, value);
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(IsBrightnessLinked));
+                OnPropertyChanged(nameof(IsBrightnessSliderEnabled));
+                OnPropertyChanged(nameof(ShowBrightnessSlider));
+                OnPropertyChanged(nameof(ShowIncludedInSyncIcon));
+                OnPropertyChanged(nameof(SyncToggleToolTip));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets a value indicating whether the per-card exclude toggle is shown. Only relevant while
+    /// link mode is on and the monitor supports brightness — otherwise exclusion has no effect.
+    /// </summary>
+    public bool ShowExcludeButton => (_mainViewModel?.LinkedLevelsActive ?? false) && SupportsBrightness;
+
+    /// <summary>
+    /// Gets the tooltip for the per-card linked-brightness toggle. The action reverses with the
+    /// current exclusion state: linked monitors can be excluded, excluded monitors can be included.
+    /// </summary>
+    public string SyncToggleToolTip => ResourceLoaderInstance.ResourceLoader.GetString(
+        IsExcludedFromSync ? "IncludeInSyncToggleToolTip" : "ExcludeFromSyncToggleToolTip");
+
+    /// <summary>
     /// Gets a value indicating whether this monitor supports volume control via VCP 0x62
     /// </summary>
     public bool SupportsVolume => _monitor.SupportsVolume;
@@ -346,6 +443,74 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
     /// Gets the current rotation/orientation of the monitor (0=normal, 1=90°, 2=180°, 3=270°)
     /// </summary>
     public int CurrentRotation => _monitor.Orientation;
+
+    public int CurrentRefreshRate => _monitor.CurrentRefreshRate;
+
+    public IReadOnlyList<int> AvailableRefreshRates => _monitor.AvailableRefreshRates;
+
+    public ObservableCollection<RefreshRateOption> RefreshRateOptions { get; } = new();
+
+    private void UpdateRefreshRateOptions()
+    {
+        RefreshRateOptions.Clear();
+        foreach (var rate in AvailableRefreshRates)
+        {
+            RefreshRateOptions.Add(new RefreshRateOption(rate));
+        }
+    }
+
+    public bool SupportsRefreshRate => _monitor.SupportsRefreshRate;
+
+    public int? SelectedRefreshRate
+    {
+        get => CurrentRefreshRate;
+        set
+        {
+            if (value.HasValue)
+            {
+                _ = SetRefreshRateAsync(value.Value);
+            }
+        }
+    }
+
+    public async Task SetRefreshRateAsync(int refreshRate)
+    {
+        if (!AvailableRefreshRates.Contains(refreshRate) || CurrentRefreshRate == refreshRate)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await _monitorManager.SetRefreshRateAsync(Id, refreshRate);
+            if (!result.IsSuccess)
+            {
+                Logger.LogWarning($"[{Id}] Failed to set refresh rate: {result.ErrorMessage}");
+                QueueSelectedRefreshRateRollback();
+            }
+            else
+            {
+                _mainViewModel?.SaveMonitorSettingDirect(_monitor.Id, "RefreshRate", refreshRate);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError($"[{Id}] Exception setting refresh rate: {ex.Message}");
+            QueueSelectedRefreshRateRollback();
+        }
+    }
+
+    // The manager completes synchronously, so a failure surfaces inside the ComboBox's own
+    // selection change; notifying there restores SelectedValue but not SelectedItem/SelectedIndex.
+    // Queue the rollback to run after that change unwinds.
+    private void QueueSelectedRefreshRateRollback()
+    {
+        var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+        if (dispatcherQueue == null || !dispatcherQueue.TryEnqueue(() => OnPropertyChanged(nameof(SelectedRefreshRate))))
+        {
+            OnPropertyChanged(nameof(SelectedRefreshRate));
+        }
+    }
 
     /// <summary>
     /// Gets a value indicating whether the current rotation is 0° (normal/default).
@@ -423,6 +588,24 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
                 OnPropertyChanged();
                 ScheduleCommit(ref _brightnessCommitTimer, () => SetBrightnessAsync(_brightness));
             }
+        }
+    }
+
+    /// <summary>
+    /// Update the brightness backing field and notify the UI without scheduling a per-VM commit
+    /// or hardware write. Used by <c>MainViewModel.LinkedBrightness</c> to keep each linked
+    /// monitor's stored brightness aligned with the master value, so it is correct if the
+    /// monitor is later excluded or link mode is disabled. The master broadcast is the single
+    /// source of hardware writes while link mode is on, so this path must not schedule its own
+    /// debounced commit.
+    /// </summary>
+    public void UpdateBrightnessDisplay(int value)
+    {
+        value = Math.Clamp(value, 0, 100);
+        if (_brightness != value)
+        {
+            _brightness = value;
+            OnPropertyChanged(nameof(Brightness));
         }
     }
 
@@ -591,6 +774,16 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// Raise <see cref="PropertyChanged"/> for <see cref="MouseWheelIncrement"/> so per-monitor
+    /// sliders pick up a new value after the user changes it in Settings. Called from
+    /// <c>MainViewModel.ApplySettingsFromUI</c>.
+    /// </summary>
+    public void RefreshMouseWheelIncrement()
+    {
+        OnPropertyChanged(nameof(MouseWheelIncrement));
+    }
+
+    /// <summary>
     /// Set input source for this monitor
     /// </summary>
     public async Task SetInputSourceAsync(int inputSource)
@@ -681,8 +874,8 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Set power state for this monitor.
-    /// Note: Setting any state other than "On" will turn off the display.
+    /// Set the monitor's power state via VCP 0xD6: On (0x01) wakes the display,
+    /// Standby/Suspend/Off put it to sleep.
     /// </summary>
     public async Task SetPowerStateAsync(int powerState)
     {
@@ -709,18 +902,6 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             Logger.LogError($"[{Id}] Exception setting power state: {ex.Message}");
-        }
-    }
-
-    /// <summary>
-    /// Command to set power state
-    /// </summary>
-    [RelayCommand]
-    private async Task SetPowerState(int? state)
-    {
-        if (state.HasValue)
-        {
-            await SetPowerStateAsync(state.Value);
         }
     }
 
@@ -784,11 +965,20 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
         if (e.PropertyName == nameof(MainViewModel.IsInteractionEnabled))
         {
             OnPropertyChanged(nameof(IsInteractionEnabled));
+            OnPropertyChanged(nameof(IsBrightnessSliderEnabled));
         }
         else if (e.PropertyName == nameof(MainViewModel.HasMonitors))
         {
             // Monitor count changed, update display name to show/hide number suffix
             OnPropertyChanged(nameof(DisplayName));
+        }
+        else if (e.PropertyName == nameof(MainViewModel.LinkedLevelsActive))
+        {
+            // Link mode toggled — refresh the linked hint, exclude button, and slider state.
+            OnPropertyChanged(nameof(IsBrightnessLinked));
+            OnPropertyChanged(nameof(IsBrightnessSliderEnabled));
+            OnPropertyChanged(nameof(ShowBrightnessSlider));
+            OnPropertyChanged(nameof(ShowExcludeButton));
         }
     }
 
@@ -806,6 +996,28 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(IsRotation3));
             OnPropertyChanged(nameof(SelectedRotationIndex));
         }
+        else if (e.PropertyName == nameof(Monitor.CurrentRefreshRate))
+        {
+            OnPropertyChanged(nameof(CurrentRefreshRate));
+            OnPropertyChanged(nameof(SelectedRefreshRate));
+        }
+        else if (e.PropertyName == nameof(Monitor.AvailableRefreshRates))
+        {
+            // Options don't depend on the current rate, so only rebuild them when the list
+            // changes; re-raise the selection afterwards so the ComboBox re-selects it.
+            OnPropertyChanged(nameof(AvailableRefreshRates));
+            UpdateRefreshRateOptions();
+            OnPropertyChanged(nameof(SelectedRefreshRate));
+        }
+        else if (e.PropertyName == nameof(Monitor.SupportsRefreshRate))
+        {
+            OnPropertyChanged(nameof(SupportsRefreshRate));
+            OnPropertyChanged(nameof(ShowRefreshRate));
+        }
+        else if (e.PropertyName is nameof(Monitor.SharesDisplaySource) or nameof(Monitor.IsDisplaySourceVerified))
+        {
+            OnPropertyChanged(nameof(ShowRefreshRate));
+        }
     }
 
     // Slider commit handlers — debounced via ScheduleCommit. The setters store the
@@ -814,16 +1026,7 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
     // reads the latest field at fire-time so intermediate values are coalesced.
     private void ScheduleCommit(ref DispatcherQueueTimer? timer, Func<Task> commit)
     {
-        if (timer == null)
-        {
-            timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
-            timer.IsRepeating = false;
-            timer.Interval = TimeSpan.FromMilliseconds(AppConstants.UI.SliderCommitDebounceMs);
-            timer.Tick += (_, _) => _ = commit();
-        }
-
-        timer.Stop();
-        timer.Start();
+        SliderCommitScheduler.Schedule(ref timer, DispatcherQueue.GetForCurrentThread(), commit);
     }
 
     // Rotation button handlers — one per orientation to avoid Tag string parsing
@@ -880,11 +1083,9 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
             return;
         }
 
-        if (item.Value == PowerStateItem.PowerStateOn)
-        {
-            return;
-        }
-
+        // Send the selected state straight to the hardware. Selecting On (0x01) wakes a
+        // sleeping monitor: DDC/CI stays reachable in Standby/Suspend/Off(DPM), so the
+        // write turns the panel back on (Off(Hard)/0x05 may still need a physical wake).
         await SetPowerStateAsync(item.Value);
     }
 

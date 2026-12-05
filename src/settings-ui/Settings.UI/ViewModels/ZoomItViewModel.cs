@@ -33,6 +33,10 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         private readonly ZoomItSettings _zoomItSettings;
 
+        private readonly Action<string> _saveSettings;
+
+        private readonly string _demoTypeFileEmptyDescription;
+
         private Func<string, int> SendConfigMSG { get; }
 
         private Func<string, string, string, int, string> PickFileDialog { get; }
@@ -41,9 +45,13 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         public ButtonClickCommand SelectDemoTypeFileCommand { get; set; }
 
+        public ButtonClickCommand ClearDemoTypeFileCommand { get; }
+
         public ButtonClickCommand SelectBreakSoundFileCommand { get; set; }
 
         public ButtonClickCommand SelectBreakBackgroundFileCommand { get; set; }
+
+        public ButtonClickCommand SelectWebcamBackgroundImageCommand { get; set; }
 
         public ButtonClickCommand SelectTypeFontCommand { get; set; }
 
@@ -52,9 +60,9 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         public int DemoTypeMinTypingSpeed { get; } = 100;
 
-        public ObservableCollection<Tuple<string, string>> MicrophoneList { get; set; } = new ObservableCollection<Tuple<string, string>>();
+        public ObservableCollection<Tuple<string, string>> MicrophoneList { get; } = new ObservableCollection<Tuple<string, string>>();
 
-        public ObservableCollection<Tuple<string, string>> WebcamList { get; set; } = new ObservableCollection<Tuple<string, string>>();
+        public ObservableCollection<Tuple<string, string>> WebcamList { get; } = new ObservableCollection<Tuple<string, string>>();
 
         private async void LoadMicrophoneList()
         {
@@ -131,6 +139,11 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         };
 
         public ZoomItViewModel(SettingsUtils settingsUtils, ISettingsRepository<GeneralSettings> settingsRepository, Func<string, int> ipcMSGCallBackFunc, Func<string, string, string, int, string> pickFileDialog, Func<LOGFONT, LOGFONT> pickFontDialog)
+            : this(
+                  JsonSerializer.Deserialize<ZoomItSettings>(global::PowerToys.ZoomItSettingsInterop.ZoomItSettings.LoadSettingsJson(), _serializerOptions),
+                  global::PowerToys.ZoomItSettingsInterop.ZoomItSettings.SaveSettingsJson,
+                  ipcMSGCallBackFunc,
+                  ResourceLoaderInstance.ResourceLoader.GetString("ZoomIt_DemoType_File_EmptyDescription"))
         {
             ArgumentNullException.ThrowIfNull(settingsUtils);
 
@@ -141,13 +154,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
             GeneralSettingsConfig = settingsRepository.SettingsConfig;
 
-            var zoomItSettings = global::PowerToys.ZoomItSettingsInterop.ZoomItSettings.LoadSettingsJson();
-            _zoomItSettings = JsonSerializer.Deserialize<ZoomItSettings>(zoomItSettings, _serializerOptions);
-
             InitializeEnabledValue();
-
-            // set the callback functions value to handle outgoing IPC message for the enabled value.
-            SendConfigMSG = ipcMSGCallBackFunc;
 
             // set the callback for when we need the user to pick a file.
             PickFileDialog = pickFileDialog;
@@ -160,10 +167,24 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             SelectDemoTypeFileCommand = new ButtonClickCommand(SelectDemoTypeFileAction);
             SelectBreakSoundFileCommand = new ButtonClickCommand(SelectBreakSoundFileAction);
             SelectBreakBackgroundFileCommand = new ButtonClickCommand(SelectBreakBackgroundFileAction);
+            SelectWebcamBackgroundImageCommand = new ButtonClickCommand(SelectWebcamBackgroundImageAction);
             SelectTypeFontCommand = new ButtonClickCommand(SelectTypeFontAction);
 
             LoadMicrophoneList();
             LoadWebcamList();
+        }
+
+        internal ZoomItViewModel(ZoomItSettings zoomItSettings, Action<string> saveSettings, Func<string, int> ipcMSGCallBackFunc, string demoTypeFileEmptyDescription)
+        {
+            ArgumentNullException.ThrowIfNull(zoomItSettings);
+            ArgumentNullException.ThrowIfNull(saveSettings);
+            ArgumentNullException.ThrowIfNull(ipcMSGCallBackFunc);
+
+            _zoomItSettings = zoomItSettings;
+            _saveSettings = saveSettings;
+            SendConfigMSG = ipcMSGCallBackFunc;
+            _demoTypeFileEmptyDescription = demoTypeFileEmptyDescription;
+            ClearDemoTypeFileCommand = new ButtonClickCommand(() => DemoTypeFile = string.Empty);
         }
 
         private void InitializeEnabledValue()
@@ -268,6 +289,20 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 {
                     _zoomItSettings.Properties.SmoothImage.Value = value;
                     OnPropertyChanged(nameof(SmoothImage));
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
+        public bool SnipCopyToClipboard
+        {
+            get => _zoomItSettings.Properties.SnipCopyToClipboard.Value;
+            set
+            {
+                if (_zoomItSettings.Properties.SnipCopyToClipboard.Value != value)
+                {
+                    _zoomItSettings.Properties.SnipCopyToClipboard.Value = value;
+                    OnPropertyChanged(nameof(SnipCopyToClipboard));
                     NotifySettingsChanged();
                 }
             }
@@ -404,6 +439,74 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public HotkeySettings MirrorToggleKey
+        {
+            get => _zoomItSettings.Properties.MirrorToggleKey.Value;
+            set
+            {
+                if (_zoomItSettings.Properties.MirrorToggleKey.Value != value)
+                {
+                    _zoomItSettings.Properties.MirrorToggleKey.Value = value ?? ZoomItProperties.DefaultMirrorToggleKey;
+                    OnPropertyChanged(nameof(MirrorToggleKey));
+                    OnPropertyChanged(nameof(MirrorToggleKeyCrop));
+                    OnPropertyChanged(nameof(MirrorToggleKeyWindow));
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
+        public HotkeySettings MirrorToggleKeyCrop
+        {
+            get
+            {
+                var baseKey = _zoomItSettings.Properties.MirrorToggleKey.Value;
+                if (baseKey == null)
+                {
+                    return null;
+                }
+
+                // XOR with Shift: if Shift is present, remove it; if absent, add it.
+                // If the result would have no modifier keys, return null to avoid displaying a bare-key shortcut label.
+                if (baseKey.Shift && !baseKey.Win && !baseKey.Ctrl && !baseKey.Alt)
+                {
+                    return null;
+                }
+
+                return new HotkeySettings(
+                    baseKey.Win,
+                    baseKey.Ctrl,
+                    baseKey.Alt,
+                    !baseKey.Shift,  // XOR with Shift
+                    baseKey.Code);
+            }
+        }
+
+        public HotkeySettings MirrorToggleKeyWindow
+        {
+            get
+            {
+                var baseKey = _zoomItSettings.Properties.MirrorToggleKey.Value;
+                if (baseKey == null)
+                {
+                    return null;
+                }
+
+                // XOR with Alt: if Alt is present, remove it; if absent, add it.
+                // If the result would have no modifier keys, return null to avoid displaying a bare-key shortcut label.
+                if (baseKey.Alt && !baseKey.Win && !baseKey.Ctrl && !baseKey.Shift)
+                {
+                    return null;
+                }
+
+                return new HotkeySettings(
+                    baseKey.Win,
+                    baseKey.Ctrl,
+                    !baseKey.Alt,    // XOR with Alt
+                    baseKey.Shift,
+                    baseKey.Code);
+            }
+        }
+
         public HotkeySettings SnipToggleKey
         {
             get => _zoomItSettings.Properties.SnipToggleKey.Value;
@@ -413,28 +516,22 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 {
                     _zoomItSettings.Properties.SnipToggleKey.Value = value ?? ZoomItProperties.DefaultSnipToggleKey;
                     OnPropertyChanged(nameof(SnipToggleKey));
-                    OnPropertyChanged(nameof(SnipToggleKeySave));
                     NotifySettingsChanged();
                 }
             }
         }
 
-        public HotkeySettings SnipToggleKeySave
+        public HotkeySettings SnipSaveToggleKey
         {
-            get
+            get => _zoomItSettings.Properties.SnipSaveToggleKey.Value;
+            set
             {
-                var baseKey = _zoomItSettings.Properties.SnipToggleKey.Value;
-                if (baseKey == null)
+                if (_zoomItSettings.Properties.SnipSaveToggleKey.Value != value)
                 {
-                    return null;
+                    _zoomItSettings.Properties.SnipSaveToggleKey.Value = value ?? ZoomItProperties.DefaultSnipSaveToggleKey;
+                    OnPropertyChanged(nameof(SnipSaveToggleKey));
+                    NotifySettingsChanged();
                 }
-
-                return new HotkeySettings(
-                    baseKey.Win,
-                    baseKey.Ctrl,
-                    baseKey.Alt,
-                    !baseKey.Shift, // Toggle Shift: if Shift is present, remove it; if absent, add it
-                    baseKey.Code);
             }
         }
 
@@ -452,6 +549,76 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public HotkeySettings SnipDictateToggleKey
+        {
+            get => _zoomItSettings.Properties.SnipDictateToggleKey.Value;
+            set
+            {
+                if (_zoomItSettings.Properties.SnipDictateToggleKey.Value != value)
+                {
+                    _zoomItSettings.Properties.SnipDictateToggleKey.Value = value ?? ZoomItProperties.DefaultSnipDictateToggleKey;
+                    OnPropertyChanged(nameof(SnipDictateToggleKey));
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
+        public bool SnipDictateEnabled
+        {
+            get => _zoomItSettings.Properties.SnipDictateEnabled.Value;
+            set
+            {
+                if (_zoomItSettings.Properties.SnipDictateEnabled.Value != value)
+                {
+                    _zoomItSettings.Properties.SnipDictateEnabled.Value = value;
+                    OnPropertyChanged(nameof(SnipDictateEnabled));
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
+        public bool SnipDictateOnSnip
+        {
+            get => _zoomItSettings.Properties.SnipDictateOnSnip.Value;
+            set
+            {
+                if (_zoomItSettings.Properties.SnipDictateOnSnip.Value != value)
+                {
+                    _zoomItSettings.Properties.SnipDictateOnSnip.Value = value;
+                    OnPropertyChanged(nameof(SnipDictateOnSnip));
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
+        public int SnipDictateGrace
+        {
+            get => _zoomItSettings.Properties.SnipDictateGrace.Value;
+            set
+            {
+                if (_zoomItSettings.Properties.SnipDictateGrace.Value != value)
+                {
+                    _zoomItSettings.Properties.SnipDictateGrace.Value = value;
+                    OnPropertyChanged(nameof(SnipDictateGrace));
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
+        public string SnipDictatePrefix
+        {
+            get => _zoomItSettings.Properties.SnipDictatePrefix.Value;
+            set
+            {
+                if (_zoomItSettings.Properties.SnipDictatePrefix.Value != value)
+                {
+                    _zoomItSettings.Properties.SnipDictatePrefix.Value = value;
+                    OnPropertyChanged(nameof(SnipDictatePrefix));
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
         public HotkeySettings SnipPanoramaToggleKey
         {
             get => _zoomItSettings.Properties.SnipPanoramaToggleKey.Value;
@@ -461,28 +628,22 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 {
                     _zoomItSettings.Properties.SnipPanoramaToggleKey.Value = value ?? ZoomItProperties.DefaultSnipPanoramaToggleKey;
                     OnPropertyChanged(nameof(SnipPanoramaToggleKey));
-                    OnPropertyChanged(nameof(SnipPanoramaToggleKeySave));
                     NotifySettingsChanged();
                 }
             }
         }
 
-        public HotkeySettings SnipPanoramaToggleKeySave
+        public HotkeySettings SnipPanoramaSaveToggleKey
         {
-            get
+            get => _zoomItSettings.Properties.SnipPanoramaSaveToggleKey.Value;
+            set
             {
-                var baseKey = _zoomItSettings.Properties.SnipPanoramaToggleKey.Value;
-                if (baseKey == null)
+                if (_zoomItSettings.Properties.SnipPanoramaSaveToggleKey.Value != value)
                 {
-                    return null;
+                    _zoomItSettings.Properties.SnipPanoramaSaveToggleKey.Value = value ?? ZoomItProperties.DefaultSnipPanoramaSaveToggleKey;
+                    OnPropertyChanged(nameof(SnipPanoramaSaveToggleKey));
+                    NotifySettingsChanged();
                 }
-
-                return new HotkeySettings(
-                    baseKey.Win,
-                    baseKey.Ctrl,
-                    baseKey.Alt,
-                    !baseKey.Shift, // Toggle Shift: if Shift is present, remove it; if absent, add it
-                    baseKey.Code);
             }
         }
 
@@ -680,10 +841,16 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 {
                     _zoomItSettings.Properties.DemoTypeFile.Value = value;
                     OnPropertyChanged(nameof(DemoTypeFile));
+                    OnPropertyChanged(nameof(HasDemoTypeFile));
+                    OnPropertyChanged(nameof(DemoTypeFileDescription));
                     NotifySettingsChanged();
                 }
             }
         }
+
+        public bool HasDemoTypeFile => !string.IsNullOrEmpty(DemoTypeFile);
+
+        public string DemoTypeFileDescription => HasDemoTypeFile ? DemoTypeFile : _demoTypeFileEmptyDescription;
 
         public bool DemoTypeUserDrivenMode
         {
@@ -1011,6 +1178,20 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public bool RecordNoiseCancellation
+        {
+            get => _zoomItSettings.Properties.NoiseCancellation.Value;
+            set
+            {
+                if (_zoomItSettings.Properties.NoiseCancellation.Value != value)
+                {
+                    _zoomItSettings.Properties.NoiseCancellation.Value = value;
+                    OnPropertyChanged(nameof(RecordNoiseCancellation));
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
         public bool RecordMicMonoMix
         {
             get => _zoomItSettings.Properties.MicMonoMix.Value;
@@ -1125,6 +1306,51 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public int WebcamBackgroundMode
+        {
+            get => _zoomItSettings.Properties.WebcamBackgroundMode.Value;
+            set
+            {
+                if (_zoomItSettings.Properties.WebcamBackgroundMode.Value != value)
+                {
+                    _zoomItSettings.Properties.WebcamBackgroundMode.Value = value;
+                    OnPropertyChanged(nameof(WebcamBackgroundMode));
+                    OnPropertyChanged(nameof(WebcamBackgroundIsImage));
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
+        public bool WebcamBackgroundIsImage => _zoomItSettings.Properties.WebcamBackgroundMode.Value == 2;
+
+        public string WebcamBackgroundImage
+        {
+            get => _zoomItSettings.Properties.WebcamBackgroundImage.Value ?? string.Empty;
+            set
+            {
+                if (_zoomItSettings.Properties.WebcamBackgroundImage.Value != value)
+                {
+                    _zoomItSettings.Properties.WebcamBackgroundImage.Value = value;
+                    OnPropertyChanged(nameof(WebcamBackgroundImage));
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
+        public int WebcamBrightness
+        {
+            get => _zoomItSettings.Properties.WebcamBrightness.Value;
+            set
+            {
+                if (_zoomItSettings.Properties.WebcamBrightness.Value != value)
+                {
+                    _zoomItSettings.Properties.WebcamBrightness.Value = value;
+                    OnPropertyChanged(nameof(WebcamBrightness));
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
         public bool RecordAspectRatio
         {
             get => _zoomItSettings.Properties.RecordAspectRatio.Value;
@@ -1139,10 +1365,23 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public bool MirrorTrackWindow
+        {
+            get => _zoomItSettings.Properties.MirrorTrackWindow.Value;
+            set
+            {
+                if (_zoomItSettings.Properties.MirrorTrackWindow.Value != value)
+                {
+                    _zoomItSettings.Properties.MirrorTrackWindow.Value = value;
+                    OnPropertyChanged(nameof(MirrorTrackWindow));
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
         private void NotifySettingsChanged()
         {
-            global::PowerToys.ZoomItSettingsInterop.ZoomItSettings.SaveSettingsJson(
-                JsonSerializer.Serialize(_zoomItSettings));
+            _saveSettings(JsonSerializer.Serialize(_zoomItSettings));
             SendCustomAction("refresh_settings");
         }
 
@@ -1205,6 +1444,28 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             catch (Exception ex)
             {
                 Logger.LogError("Error picking Break Background file.", ex);
+            }
+        }
+
+        private void SelectWebcamBackgroundImageAction()
+        {
+            try
+            {
+                ResourceLoader resourceLoader = ResourceLoaderInstance.ResourceLoader;
+                string title = resourceLoader.GetString("ZoomIt_Record_WebcamBackgroundImage_Picker_Dialog_Title");
+                string bitmapFilesFilter = resourceLoader.GetString("FilePicker_ZoomIt_BitmapFilesFilter");
+                string allPictureFilesFilter = resourceLoader.GetString("FilePicker_ZoomIt_AllPicturesFilter");
+                string allFilesFilter = resourceLoader.GetString("FilePicker_AllFilesFilter");
+                string initialDirectory = Environment.ExpandEnvironmentVariables("%USERPROFILE%\\Pictures");
+                string pickedFile = PickFileDialog($"{bitmapFilesFilter} (*.bmp;*.dib)\0*.bmp;*.dib\0PNG (*.png)\0*.png\0JPEG (*.jpg;*.jpeg;*.jpe;*.jfif)\0*.jpg;*.jpeg;*.jpe;*.jfif\0GIF (*.gif)\0*.gif\0{allPictureFilesFilter}\0*.bmp;*.dib;*.png;*.jpg;*.jpeg;*.jpe;*.jfif;*.gif\0{allFilesFilter}\0*.*\0\0", title, initialDirectory, 5);
+                if (pickedFile != null)
+                {
+                    WebcamBackgroundImage = pickedFile;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Error picking Webcam Background image.", ex);
             }
         }
 

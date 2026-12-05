@@ -31,8 +31,11 @@ internal enum PerformanceMetricKind
     Cpu,
     Memory,
     Network,
+    NetworkSpeed,
+    Disk,
     Gpu,
     Battery,
+    Overview,
 }
 
 /// <summary>
@@ -41,10 +44,10 @@ internal enum PerformanceMetricKind
 /// By using OnLoadStaticListPage, we can get onload/onunload events to start/stop
 /// the data gathering.
 ///
-/// When <paramref name="singleMetric"/> is supplied, the page only initializes
+/// When <code>singleMetric</code> is supplied, the page only initializes
 /// and surfaces a single metric — used to back per-metric dock bands. When
-/// null, the page surfaces all metrics (the default behavior for both the main
-/// list page and the all-metrics dock band).
+/// null, the main list page surfaces all metrics, while the default dock band
+/// surfaces only CPU and memory. Other metrics have their own dock bands.
 /// </summary>
 internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDisposable
 {
@@ -59,6 +62,8 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
         PerformanceMetricKind.Cpu => Icons.CpuIcon,
         PerformanceMetricKind.Memory => Icons.MemoryIcon,
         PerformanceMetricKind.Network => Icons.NetworkIcon,
+        PerformanceMetricKind.NetworkSpeed => Icons.NetworkIcon,
+        PerformanceMetricKind.Disk => Icons.HardDriveIcon,
         PerformanceMetricKind.Gpu => Icons.GpuIcon,
         PerformanceMetricKind.Battery => _batteryPage?.CurrentIcon ?? Icons.BatteryIcon,
         _ => Icons.PerformanceMonitorIcon,
@@ -74,6 +79,9 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
     private readonly SystemMemoryUsageWidgetPage? _memoryPage;
     private readonly ListItem? _memoryItem;
 
+    private readonly SystemDiskUsageWidgetPage? _diskPage;
+    private readonly ListItem? _diskItem;
+
     private readonly SystemNetworkUsageWidgetPage? _networkPage;
     private readonly ListItem? _networkItem;
 
@@ -83,17 +91,25 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
     private readonly SystemBatteryUsageWidgetPage? _batteryPage;
     private readonly ListItem? _batteryItem;
 
-    // For bands, we want two bands, one for up and one for down
+    // The main list starts with an overview of every metric.
+    private readonly SystemOverviewWidgetPage? _overviewPage;
+    private readonly ListItem? _overviewItem;
+
+    // For the network band, show one item for upload and one for download.
     private ListItem? _networkUpItem;
     private ListItem? _networkDownItem;
-    private string _networkUpSpeed = string.Empty;
-    private string _networkDownSpeed = string.Empty;
+
+    // For bands, we want two bands, one for read and one for write
+    private ListItem? _diskReadItem;
+    private ListItem? _diskWriteItem;
+    private string _diskReadSpeed = string.Empty;
+    private string _diskWriteSpeed = string.Empty;
 
     public PerformanceWidgetsPage(SettingsManager settingsManager, bool isBandPage = false, PerformanceMetricKind? singleMetric = null)
     {
         _isBandPage = isBandPage;
         _singleMetric = singleMetric;
-        _id = singleMetric is null ? BaseId : $"{BaseId}.{GetMetricSuffix(singleMetric.Value)}";
+        _id = GetBandId(singleMetric);
 
         if (IncludesMetric(PerformanceMetricKind.Cpu))
         {
@@ -137,10 +153,27 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
             _networkPage.Updated += (s, e) =>
             {
                 _networkItem.Title = _networkPage.GetItemTitle(isBandPage);
-                _networkUpSpeed = _networkPage.GetUpSpeed();
-                _networkDownSpeed = _networkPage.GetDownSpeed();
-                _networkDownItem?.Title = $"{_networkDownSpeed}";
-                _networkUpItem?.Title = $"{_networkUpSpeed}";
+                _networkUpItem?.Title = _networkPage.GetUpSpeed();
+                _networkDownItem?.Title = _networkPage.GetDownSpeed();
+            };
+        }
+
+        if (IncludesMetric(PerformanceMetricKind.Disk))
+        {
+            _diskPage = new SystemDiskUsageWidgetPage(settingsManager);
+            _diskItem = new ListItem(_diskPage)
+            {
+                Title = _diskPage.GetItemTitle(isBandPage),
+                MoreCommands = _diskPage.Commands,
+            };
+
+            _diskPage.Updated += (s, e) =>
+            {
+                _diskItem.Title = _diskPage.GetItemTitle(isBandPage);
+                _diskReadSpeed = _diskPage.GetReadSpeed();
+                _diskWriteSpeed = _diskPage.GetWriteSpeed();
+                _diskReadItem?.Title = $"{_diskReadSpeed}";
+                _diskWriteItem?.Title = $"{_diskWriteSpeed}";
             };
         }
 
@@ -156,6 +189,10 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
             _gpuPage.Updated += (s, e) =>
             {
                 _gpuItem.Title = _gpuPage.GetItemTitle(isBandPage);
+                if (_isBandPage)
+                {
+                    _gpuPage.ConfigureBandItem(_gpuItem);
+                }
             };
         }
 
@@ -180,113 +217,223 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
             }
         }
 
+        if ((!_isBandPage && _singleMetric is null) || _singleMetric == PerformanceMetricKind.Overview)
+        {
+            _overviewPage = new SystemOverviewWidgetPage(_cpuPage!, _memoryPage!, _gpuPage!, _diskPage!, _networkPage!, _batteryPage);
+            _overviewItem = new ListItem(_overviewPage)
+            {
+                Title = _overviewPage.Title,
+                Subtitle = _isBandPage ? string.Empty : Resources.GetResource("Overview_Subtitle"),
+                Icon = Icons.PerformanceMonitorIcon,
+                MoreCommands = _overviewPage.Commands,
+            };
+        }
+
         if (_isBandPage)
         {
             // add subtitles to them all
             if (_cpuItem is not null)
             {
                 _cpuItem.Subtitle = Resources.GetResource("CPU_Usage_Subtitle");
+                PerformanceMonitorDockItemPresentation.ConfigureValueLabel(
+                    _cpuItem,
+                    PerformanceMonitorDockItemPresentation.PercentageTitleWidth);
             }
 
             if (_memoryItem is not null)
             {
                 _memoryItem.Subtitle = Resources.GetResource("Memory_Usage_Subtitle");
+                PerformanceMonitorDockItemPresentation.ConfigureValueLabel(
+                    _memoryItem,
+                    PerformanceMonitorDockItemPresentation.PercentageTitleWidth);
             }
 
             if (_networkItem is not null)
             {
                 _networkItem.Subtitle = Resources.GetResource("Network_Usage_Subtitle");
+                PerformanceMonitorDockItemPresentation.ConfigureValueLabel(
+                    _networkItem,
+                    PerformanceMonitorDockItemPresentation.PercentageTitleWidth);
+            }
+
+            if (_diskItem is not null)
+            {
+                _diskItem.Subtitle = Resources.GetResource("Disk_Active_Time_Subtitle");
+                _diskItem.Icon = Icons.HardDriveIcon;
+                PerformanceMonitorDockItemPresentation.ConfigureValueLabel(
+                    _diskItem,
+                    PerformanceMonitorDockItemPresentation.PercentageTitleWidth);
             }
 
             if (_gpuItem is not null)
             {
-                _gpuItem.Subtitle = Resources.GetResource("GPU_Usage_Subtitle");
+                _gpuPage!.ConfigureBandItem(_gpuItem);
             }
 
             if (_batteryItem is not null)
             {
                 _batteryItem.Subtitle = Resources.GetResource("Battery_Usage_Subtitle");
+                PerformanceMonitorDockItemPresentation.ConfigureValueLabel(
+                    _batteryItem,
+                    PerformanceMonitorDockItemPresentation.PercentageTitleWidth);
             }
         }
     }
 
     protected override void Loaded()
     {
+        // The overview band is a button: its metrics start when the overview opens.
+        if (_singleMetric == PerformanceMetricKind.Overview)
+        {
+            return;
+        }
+
         _cpuPage?.PushActivate();
         _memoryPage?.PushActivate();
         _networkPage?.PushActivate();
+        _diskPage?.PushActivate();
         _gpuPage?.PushActivate();
         _batteryPage?.PushActivate();
     }
 
     protected override void Unloaded()
     {
+        if (_singleMetric == PerformanceMetricKind.Overview)
+        {
+            return;
+        }
+
         _cpuPage?.PopActivate();
         _memoryPage?.PopActivate();
         _networkPage?.PopActivate();
+        _diskPage?.PopActivate();
         _gpuPage?.PopActivate();
         _batteryPage?.PopActivate();
     }
 
     public override IListItem[] GetItems()
     {
-        // Per-metric pages just return the single matching item.
+        // Per-metric pages return only the items for that metric.
         if (_singleMetric is PerformanceMetricKind metric)
         {
+            if (_isBandPage)
+            {
+                if (metric == PerformanceMetricKind.NetworkSpeed)
+                {
+                    return CreateNetworkBandItems();
+                }
+
+                if (metric == PerformanceMetricKind.Disk)
+                {
+                    return CreateDiskBandItems();
+                }
+            }
+
             return metric switch
             {
                 PerformanceMetricKind.Cpu => new IListItem[] { _cpuItem! },
                 PerformanceMetricKind.Memory => new IListItem[] { _memoryItem! },
                 PerformanceMetricKind.Network => new IListItem[] { _networkItem! },
+                PerformanceMetricKind.NetworkSpeed => new IListItem[] { _networkItem! },
+                PerformanceMetricKind.Disk => new IListItem[] { _diskItem! },
                 PerformanceMetricKind.Gpu => new IListItem[] { _gpuItem! },
                 PerformanceMetricKind.Battery => new IListItem[] { _batteryItem! },
+                PerformanceMetricKind.Overview => new IListItem[] { _overviewItem! },
                 _ => Array.Empty<IListItem>(),
             };
         }
 
         if (!_isBandPage)
         {
-            // TODO add details
-            return _batteryItem is not null
-                ? new[] { _cpuItem!, _memoryItem!, _networkItem!, _gpuItem!, _batteryItem! }
-                : new[] { _cpuItem!, _memoryItem!, _networkItem!, _gpuItem! };
-        }
-        else
-        {
-            _networkUpItem = new ListItem(_networkPage!)
+            List<IListItem> items = [_overviewItem!, _cpuItem!, _memoryItem!, _networkItem!, _diskItem!, _gpuItem!];
+            if (_batteryItem is not null)
             {
-                Title = $"{_networkUpSpeed}",
+                items.Add(_batteryItem);
+            }
+
+            return [.. items];
+        }
+
+        return [_cpuItem!, _memoryItem!];
+    }
+
+    private IListItem[] CreateNetworkBandItems()
+    {
+        _networkUpItem ??= PerformanceMonitorDockItemPresentation.ConfigureValueLabel(
+            new ListItem(_networkPage!)
+            {
                 Subtitle = Resources.GetResource("Network_Send_Subtitle"),
                 Icon = Icons.NetworkUpIcon,
                 MoreCommands = _networkPage!.Commands,
-            };
+            },
+            PerformanceMonitorDockItemPresentation.TransferRateLabelWidth);
+        _networkUpItem.Title = _networkPage!.GetUpSpeed();
 
-            _networkDownItem = new ListItem(_networkPage!)
+        _networkDownItem ??= PerformanceMonitorDockItemPresentation.ConfigureValueLabel(
+            new ListItem(_networkPage!)
             {
-                Title = $"{_networkDownSpeed}",
                 Subtitle = Resources.GetResource("Network_Receive_Subtitle"),
                 Icon = Icons.NetworkDownIcon,
                 MoreCommands = _networkPage!.Commands,
-            };
+            },
+            PerformanceMonitorDockItemPresentation.TransferRateLabelWidth);
+        _networkDownItem.Title = _networkPage!.GetDownSpeed();
 
-            return _batteryItem is not null
-                ? new[] { _cpuItem!, _memoryItem!, _networkUpItem!, _networkDownItem!, _gpuItem!, _batteryItem! }
-                : new[] { _cpuItem!, _memoryItem!, _networkUpItem!, _networkDownItem!, _gpuItem! };
-        }
+        return [_networkUpItem, _networkDownItem];
+    }
+
+    private IListItem[] CreateDiskBandItems()
+    {
+        _diskReadItem ??= PerformanceMonitorDockItemPresentation.ConfigureValueLabel(
+            new ListItem(_diskPage!)
+            {
+                Subtitle = Resources.GetResource("Disk_Read_Subtitle"),
+                Icon = Icons.FileReadIcon,
+                MoreCommands = _diskPage!.Commands,
+            },
+            PerformanceMonitorDockItemPresentation.TransferRateLabelWidth);
+        _diskReadItem.Title = _diskReadSpeed;
+
+        _diskWriteItem ??= PerformanceMonitorDockItemPresentation.ConfigureValueLabel(
+            new ListItem(_diskPage!)
+            {
+                Subtitle = Resources.GetResource("Disk_Write_Subtitle"),
+                Icon = Icons.FileWriteIcon,
+                MoreCommands = _diskPage!.Commands,
+            },
+            PerformanceMonitorDockItemPresentation.TransferRateLabelWidth);
+        _diskWriteItem.Title = _diskWriteSpeed;
+
+        return [_diskReadItem, _diskWriteItem, _diskItem!];
     }
 
     public void Dispose()
     {
+        _overviewPage?.Dispose();
         _cpuPage?.Dispose();
         _memoryPage?.Dispose();
         _networkPage?.Dispose();
+        _diskPage?.Dispose();
         _gpuPage?.Dispose();
         _batteryPage?.Dispose();
     }
 
+    internal static string GetBandId(PerformanceMetricKind? metric)
+    {
+        return metric is null ? BaseId : $"{BaseId}.{GetMetricSuffix(metric.Value)}";
+    }
+
     private bool IncludesMetric(PerformanceMetricKind metric)
     {
-        return _singleMetric is null || _singleMetric == metric;
+        if (_singleMetric is PerformanceMetricKind singleMetric)
+        {
+            // The overview shows every metric.
+            return singleMetric == metric
+                || singleMetric == PerformanceMetricKind.Overview
+                || (singleMetric == PerformanceMetricKind.NetworkSpeed && metric == PerformanceMetricKind.Network);
+        }
+
+        return !_isBandPage || metric is PerformanceMetricKind.Cpu or PerformanceMetricKind.Memory;
     }
 
     private static string GetMetricSuffix(PerformanceMetricKind metric)
@@ -296,8 +443,11 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
             PerformanceMetricKind.Cpu => "cpu",
             PerformanceMetricKind.Memory => "memory",
             PerformanceMetricKind.Network => "network",
+            PerformanceMetricKind.NetworkSpeed => "networkSpeed",
+            PerformanceMetricKind.Disk => "disk",
             PerformanceMetricKind.Gpu => "gpu",
             PerformanceMetricKind.Battery => "battery",
+            PerformanceMetricKind.Overview => "overview",
             _ => "unknown",
         };
     }
@@ -310,9 +460,15 @@ internal sealed partial class PerformanceWidgetsPage : OnLoadStaticListPage, IDi
 /// </summary>
 internal abstract partial class WidgetPage : OnLoadContentPage
 {
+    private readonly Lock _activationLock = new();
+    private int _loadCount;
+
+    // null means that the last transition failed and the applied state is unknown.
+    private bool? _isActive = false;
+
     internal event EventHandler? Updated;
 
-    protected Dictionary<string, string> ContentData { get; } = new();
+    protected Dictionary<string, JsonNode> ContentData { get; } = new();
 
     protected WidgetPageState Page { get; set; } = WidgetPageState.Unknown;
 
@@ -329,7 +485,7 @@ internal abstract partial class WidgetPage : OnLoadContentPage
                 {
                     if (kvp.Value is not null)
                     {
-                        json[kvp.Key] = kvp.Value;
+                        json[kvp.Key] = kvp.Value.DeepClone();
                     }
                 }
             }
@@ -396,19 +552,85 @@ internal abstract partial class WidgetPage : OnLoadContentPage
     /// active. When either is activated, we'll start updating. When both are
     /// removed, we'll stop updating.
     /// </summary>
-    internal virtual void PushActivate()
+    internal void PushActivate()
     {
-        Interlocked.Increment(ref _loadCount);
+        (Exception Exception, bool Activating)? failure;
+        lock (_activationLock)
+        {
+            _loadCount++;
+            failure = ReconcileActivation();
+        }
+
+        LogTransitionFailure(failure);
     }
 
-    internal virtual void PopActivate()
+    internal void PopActivate()
     {
-        Interlocked.Decrement(ref _loadCount);
+        (Exception Exception, bool Activating)? failure;
+        lock (_activationLock)
+        {
+            if (_loadCount > 0)
+            {
+                _loadCount--;
+            }
+
+            failure = ReconcileActivation();
+        }
+
+        LogTransitionFailure(failure);
     }
 
-    private int _loadCount;
+    protected virtual void OnActivated()
+    {
+    }
 
-    protected bool IsActive => Volatile.Read(ref _loadCount) > 0;
+    protected virtual void OnDeactivated()
+    {
+    }
+
+    private (Exception Exception, bool Activating)? ReconcileActivation()
+    {
+        var shouldBeActive = _loadCount > 0;
+        if (_isActive == shouldBeActive)
+        {
+            return null;
+        }
+
+        try
+        {
+            if (shouldBeActive)
+            {
+                OnActivated();
+            }
+            else
+            {
+                OnDeactivated();
+            }
+
+            _isActive = shouldBeActive;
+            return null;
+        }
+        catch (Exception ex)
+        {
+            // The hook may have failed after doing some work. Keep the state
+            // unknown so the next activation change reasserts the desired state.
+            _isActive = null;
+            return (ex, shouldBeActive);
+        }
+    }
+
+    private void LogTransitionFailure((Exception Exception, bool Activating)? failure)
+    {
+        if (failure is not { } transitionFailure)
+        {
+            return;
+        }
+
+        var state = transitionFailure.Activating ? "active" : "inactive";
+        CoreLogger.LogError(
+            $"Failed to transition performance widget {GetType().Name} to the {state} state. A later activation change will retry the transition.",
+            transitionFailure.Exception);
+    }
 
     protected override void Loaded()
     {
@@ -424,6 +646,22 @@ internal abstract partial class WidgetPage : OnLoadContentPage
     {
         return ((int)(value * 100)).ToString(CultureInfo.InvariantCulture) + "%";
     }
+
+    /// <summary>Gets a copy of the page's current template data, for the overview card.</summary>
+    internal JsonObject GetDataSnapshot() => ContentDataJson;
+
+    /// <summary>Formats memory use against its size in binary units, as Task Manager does, such as <c>1.2 / 8.0 GB</c>.</summary>
+    internal static string FormatUsedOfTotal(ulong used, ulong total)
+    {
+        const double BytesPerGigabyte = 1024.0 * 1024 * 1024;
+        const double BytesPerMegabyte = 1024.0 * 1024;
+        return total >= BytesPerGigabyte
+            ? string.Format(CultureInfo.CurrentCulture, "{0:0.0} / {1:0.0} GB", used / BytesPerGigabyte, total / BytesPerGigabyte)
+            : string.Format(CultureInfo.CurrentCulture, "{0:0} / {1:0} MB", used / BytesPerMegabyte, total / BytesPerMegabyte);
+    }
+
+    internal static double GetPercent(ulong used, ulong total) =>
+        total > 0 ? Math.Round(Math.Min(used, total) * 100.0 / total, 1, MidpointRounding.AwayFromZero) : 0;
 }
 
 internal sealed partial class SystemCPUUsageWidgetPage : WidgetPage, IDisposable
@@ -459,13 +697,20 @@ internal sealed partial class SystemCPUUsageWidgetPage : WidgetPage, IDisposable
 
             ContentData["cpuUsage"] = FloatToPercentString(currentData.CpuUsage);
             ContentData["cpuSpeed"] = SpeedToString(currentData.CpuSpeed);
-            ContentData["cpuGraphUrl"] = currentData.CreateCPUImageUrl();
-            ContentData["chartHeight"] = ChartHelper.ChartHeight + "px";
-            ContentData["chartWidth"] = ChartHelper.ChartWidth + "px";
+            ContentData["cpuBaseSpeed"] = SpeedToString(currentData.CpuBaseSpeed);
+            ContentData["cpuName"] = CPUStats.ProcessorName;
+            ContentData["cpuProcesses"] = currentData.ProcessCount.ToString("N0", CultureInfo.CurrentCulture);
+            ContentData["cpuThreads"] = currentData.ThreadCount.ToString("N0", CultureInfo.CurrentCulture);
+            ContentData["cpuHandles"] = currentData.HandleCount.ToString("N0", CultureInfo.CurrentCulture);
+            ContentData["cpuUptime"] = UptimeToString(CPUStats.Uptime);
+            ContentData["cpuLogicalProcessors"] = CPUStats.LogicalProcessorCount.ToString(CultureInfo.CurrentCulture);
+            ContentData["cpuSeries"] = PerformanceChartData.Create(new PerformanceChartData.Series(
+                Resources.GetResource("CPUUsage_Widget_Template/Chart_Legend"),
+                PerformanceChartData.CpuColor,
+                PerformanceChartData.Snapshot(currentData.CpuChartValues)));
+            ContentData["cpuCores"] = CreateCoreBars(currentData.CoreUsage);
+            ContentData["cpuTopProcesses"] = CreateTopProcesses(currentData.TopProcesses);
 
-            // ContentData["cpuProc1"] = currentData.GetCpuProcessText(0);
-            // ContentData["cpuProc2"] = currentData.GetCpuProcessText(1);
-            // ContentData["cpuProc3"] = currentData.GetCpuProcessText(2);
             var contentDuration = timer.ElapsedMilliseconds - dataDuration;
 
             // CoreLogger.LogDebug($"CPU stats retrieved in {dataDuration} ms, content prepared in {contentDuration} ms. (Total {timer.ElapsedMilliseconds} ms)");
@@ -497,7 +742,7 @@ internal sealed partial class SystemCPUUsageWidgetPage : WidgetPage, IDisposable
     {
         if (ContentData.TryGetValue("cpuUsage", out var usage))
         {
-            return isBandPage ? usage : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("CPU_Usage_Label"), usage);
+            return isBandPage ? usage.GetValue<string>() : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("CPU_Usage_Label"), usage);
         }
         else
         {
@@ -510,23 +755,72 @@ internal sealed partial class SystemCPUUsageWidgetPage : WidgetPage, IDisposable
         return string.Format(CultureInfo.InvariantCulture, "{0:0.00} GHz", cpuSpeed / 1000);
     }
 
-    internal override void PushActivate()
+    /// <summary>Formats uptime the way Task Manager does: days:hours:minutes:seconds.</summary>
+    internal static string UptimeToString(TimeSpan uptime)
     {
-        base.PushActivate();
-        if (IsActive)
-        {
-            _dataManager.Start();
-        }
+        return string.Format(
+            CultureInfo.CurrentCulture,
+            "{0}:{1:00}:{2:00}:{3:00}",
+            (int)uptime.TotalDays,
+            uptime.Hours,
+            uptime.Minutes,
+            uptime.Seconds);
     }
 
-    internal override void PopActivate()
+    /// <summary>One bar per logical processor, as in Task Manager's logical processor view.</summary>
+    internal static JsonArray CreateCoreBars(float[] cores)
     {
-        base.PopActivate();
-        if (!IsActive)
+        var bars = new JsonArray();
+        for (var i = 0; i < cores.Length; i++)
         {
-            _dataManager.Stop();
+            bars.Add((JsonNode)new JsonObject
+            {
+                ["x"] = i.ToString(CultureInfo.InvariantCulture),
+                ["y"] = Math.Round((double)cores[i], 1, MidpointRounding.AwayFromZero),
+            });
         }
+
+        return bars;
     }
+
+    /// <summary>
+    /// One row per busy process, busiest first: its name, its share of all processors' time in
+    /// percent (0 to 100, the range of a <c>ProgressBar</c>), and that share as text.
+    /// </summary>
+    internal static JsonArray CreateTopProcesses(ProcessCpuSampler.ProcessUsage[] processes)
+    {
+        var rows = new JsonArray();
+        foreach (var process in processes)
+        {
+            var percent = Math.Round((double)process.Percent, 1, MidpointRounding.AwayFromZero);
+            rows.Add((JsonNode)new JsonObject
+            {
+                ["name"] = process.Name,
+                ["percent"] = percent,
+                ["text"] = string.Format(CultureInfo.CurrentCulture, "{0:0.#}%", percent),
+            });
+        }
+
+        return rows;
+    }
+
+    // The card shows per-processor utilization and the busiest processes, which the dock and the
+    // overview don't need, so they're read only while the card is open.
+    protected override void Loaded()
+    {
+        _dataManager.GetCPUStats().RequestDetails(true);
+        base.Loaded();
+    }
+
+    protected override void Unloaded()
+    {
+        base.Unloaded();
+        _dataManager.GetCPUStats().RequestDetails(false);
+    }
+
+    protected override void OnActivated() => _dataManager.Start();
+
+    protected override void OnDeactivated() => _dataManager.Stop();
 
     public void Dispose()
     {
@@ -567,15 +861,45 @@ internal sealed partial class SystemMemoryUsageWidgetPage : WidgetPage, IDisposa
 
             ContentData["allMem"] = MemUlongToString(currentData.AllMem);
             ContentData["usedMem"] = MemUlongToString(currentData.UsedMem);
+            ContentData["availableMem"] = MemUlongToString(currentData.MemAvailable);
             ContentData["memUsage"] = FloatToPercentString(currentData.MemUsage);
+            ContentData["memUsageOfTotal"] = string.Format(
+                CultureInfo.CurrentCulture,
+                Resources.GetResource("Memory_Widget_Template/UsageOfTotal"),
+                FloatToPercentString(currentData.MemUsage),
+                MemUlongToString(currentData.AllMem));
+            ContentData["memUsedOfTotal"] = FormatUsedOfTotal(currentData.UsedMem, currentData.AllMem);
+
+            // Memory hardware, as on Task Manager's memory page.
+            if (MemoryHardware.Modules is MemoryModules modules)
+            {
+                if (modules.SpeedMegaTransfers > 0)
+                {
+                    ContentData["memSpeed"] = string.Format(CultureInfo.CurrentCulture, "{0} MT/s", modules.SpeedMegaTransfers);
+                }
+
+                ContentData["memSlots"] = string.Format(CultureInfo.CurrentCulture, Resources.GetResource("Memory_Widget_Template/Slots_Used_Value"), modules.SlotsUsed, modules.SlotCount);
+                if (MemoryHardware.GetFormFactorName(modules.FormFactor) is string formFactor)
+                {
+                    ContentData["memFormFactor"] = formFactor;
+                }
+            }
+
+            if (MemoryHardware.InstalledBytes > currentData.AllMem)
+            {
+                ContentData["memReserved"] = MemUlongToString(MemoryHardware.InstalledBytes - currentData.AllMem);
+            }
+
             ContentData["committedMem"] = MemUlongToString(currentData.MemCommitted);
             ContentData["committedLimitMem"] = MemUlongToString(currentData.MemCommitLimit);
             ContentData["cachedMem"] = MemUlongToString(currentData.MemCached);
             ContentData["pagedPoolMem"] = MemUlongToString(currentData.MemPagedPool);
             ContentData["nonPagedPoolMem"] = MemUlongToString(currentData.MemNonPagedPool);
-            ContentData["memGraphUrl"] = currentData.CreateMemImageUrl();
-            ContentData["chartHeight"] = ChartHelper.ChartHeight + "px";
-            ContentData["chartWidth"] = ChartHelper.ChartWidth + "px";
+            ContentData["memSeries"] = PerformanceChartData.Create(new PerformanceChartData.Series(
+                Resources.GetResource("Memory_Widget_Template/Chart_Y_Axis"),
+                PerformanceChartData.MemoryColor,
+                PerformanceChartData.Snapshot(currentData.MemChartValues)));
+            ContentData["memComposition"] = CreateComposition(currentData);
 
             var contentDuration = timer.ElapsedMilliseconds - dataDuration;
 
@@ -587,6 +911,32 @@ internal sealed partial class SystemMemoryUsageWidgetPage : WidgetPage, IDisposa
             ContentData["errorMessage"] = e.Message;
             return;
         }
+    }
+
+    /// <summary>Builds a stacked bar of in use, modified, standby, and free memory, as in Task Manager.</summary>
+    private JsonArray CreateComposition(MemoryStats stats)
+    {
+        static JsonObject Part(string legend, ulong bytes, string color) => new()
+        {
+            ["legend"] = legend,
+            ["value"] = Math.Round(bytes / 1048576.0),
+            ["color"] = color,
+        };
+
+        string Legend(string key, ulong bytes) => string.Format(
+            CultureInfo.CurrentCulture,
+            Resources.GetResource(key),
+            MemUlongToString(bytes));
+
+        var parts = new JsonArray
+        {
+            (JsonNode)Part(Legend("Memory_Widget_Template/Composition_InUse", stats.MemInUse), stats.MemInUse, PerformanceChartData.MemoryColor),
+            (JsonNode)Part(Legend("Memory_Widget_Template/Composition_Modified", stats.MemModified), stats.MemModified, "categoricalMarigold"),
+            (JsonNode)Part(Legend("Memory_Widget_Template/Composition_Standby", stats.MemStandby), stats.MemStandby, "categoricalLightBlue"),
+            (JsonNode)Part(Legend("Memory_Widget_Template/Composition_Free", stats.MemFree), stats.MemFree, "neutral"),
+        };
+
+        return new JsonArray { (JsonNode)new JsonObject { ["data"] = parts } };
     }
 
     protected override string GetTemplatePath(WidgetPageState page)
@@ -603,7 +953,7 @@ internal sealed partial class SystemMemoryUsageWidgetPage : WidgetPage, IDisposa
     {
         if (ContentData.TryGetValue("memUsage", out var usage))
         {
-            return isBandPage ? usage : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("Memory_Usage_Label"), usage);
+            return isBandPage ? usage.GetValue<string>() : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("Memory_Usage_Label"), usage);
         }
         else
         {
@@ -634,27 +984,217 @@ internal sealed partial class SystemMemoryUsageWidgetPage : WidgetPage, IDisposa
         return memSize.ToString("0.00", CultureInfo.InvariantCulture) + " GB";
     }
 
-    internal override void PushActivate()
+    protected override void OnActivated() => _dataManager.Start();
+
+    protected override void OnDeactivated() => _dataManager.Stop();
+
+    public void Dispose()
     {
-        base.PushActivate();
-        if (IsActive)
+        _dataManager.Dispose();
+    }
+}
+
+internal sealed partial class SystemDiskUsageWidgetPage : WidgetPage, IDisposable
+{
+    public override string Id => "com.microsoft.cmdpal.disk_widget";
+
+    public override string Title => Resources.GetResource("Disk_Usage_Title");
+
+    public override IconInfo Icon => Icons.HardDriveIcon;
+
+    private readonly DataManager _dataManager;
+    private readonly SettingsManager _settingsManager;
+    private int _diskIndex;
+
+    public SystemDiskUsageWidgetPage(SettingsManager settingsManager)
+    {
+        _settingsManager = settingsManager;
+        _dataManager = new(DataType.Disk, () => UpdateWidget());
+        Commands = [
+            new CommandContextItem(new PrevDiskCommand(this) { Name = Resources.GetResource("Previous_Disk_Title") }),
+            new CommandContextItem(new NextDiskCommand(this) { Name = Resources.GetResource("Next_Disk_Title") }),
+            new CommandContextItem(OpenTaskManagerCommand.Instance),
+        ];
+    }
+
+    protected override void LoadContentData()
+    {
+        // CoreLogger.LogDebug("Getting Disk stats");
+        try
         {
-            _dataManager.Start();
+            ContentData.Clear();
+
+            var timer = Stopwatch.StartNew();
+
+            var currentData = _dataManager.GetDiskStats();
+
+            var dataDuration = timer.ElapsedMilliseconds;
+
+            var diskName = currentData.GetDiskName(_diskIndex);
+            var diskStats = currentData.GetDiskUsage(_diskIndex);
+
+            ContentData["diskUsage"] = FloatToPercentString(diskStats.Usage);
+            ContentData["diskRead"] = SpeedToString(diskStats.Read);
+            ContentData["diskWrite"] = SpeedToString(diskStats.Written);
+            ContentData["diskName"] = diskName;
+            ContentData["diskDisplayName"] = DiskVolumes.GetDisplayName(diskName);
+            ContentData["diskResponseTime"] = ResponseTimeToString(diskStats.ResponseTime);
+            if (DiskVolumes.TryGetDiskNumber(diskName, out var diskNumber)
+                && DiskVolumes.GetTypeText(DiskDevices.Get(diskNumber)) is string diskType)
+            {
+                ContentData["diskType"] = diskType;
+            }
+
+            var history = currentData.GetHistory(_diskIndex);
+            var read = history.Read.Snapshot();
+            var written = history.Write.Snapshot();
+            var (divisor, unit) = PerformanceChartData.GetRateScale(_settingsManager.DiskSpeedUnit, PerformanceChartData.Max(read, written));
+            ContentData["diskChartAxis"] = string.Format(CultureInfo.CurrentCulture, Resources.GetResource("DiskUsage_Widget_Template/Chart_Y_Axis"), unit);
+            ContentData["diskSeries"] = PerformanceChartData.Create(
+                new PerformanceChartData.Series(Resources.GetResource("DiskUsage_Widget_Template/Read"), PerformanceChartData.InColor, PerformanceChartData.Scale(read, divisor)),
+                new PerformanceChartData.Series(Resources.GetResource("DiskUsage_Widget_Template/Write"), PerformanceChartData.OutColor, PerformanceChartData.Scale(written, divisor)));
+            ContentData["diskActiveSeries"] = PerformanceChartData.Create(new PerformanceChartData.Series(
+                Resources.GetResource("DiskUsage_Widget_Template/Disk_Usage"),
+                PerformanceChartData.DiskColor,
+                history.ActiveTime.Snapshot()));
+            ContentData["volumes"] = DiskVolumes.Create(diskName);
+
+            var contentDuration = timer.ElapsedMilliseconds - dataDuration;
+
+            // CoreLogger.LogDebug($"Disk stats retrieved in {dataDuration} ms, content prepared in {contentDuration} ms. (Total {timer.ElapsedMilliseconds} ms)");
+        }
+        catch (Exception e)
+        {
+            ContentData.Clear();
+            ContentData["errorMessage"] = e.Message;
+            return;
         }
     }
 
-    internal override void PopActivate()
+    protected override string GetTemplatePath(WidgetPageState page)
     {
-        base.PopActivate();
-        if (!IsActive)
+        return page switch
         {
-            _dataManager.Stop();
+            WidgetPageState.Content => @"DevHome\Templates\SystemDiskUsageTemplate.json",
+            WidgetPageState.Loading => @"DevHome\Templates\SystemDiskUsageTemplate.json",
+            _ => throw new NotImplementedException(),
+        };
+    }
+
+    /// <summary>Formats an average response time given in seconds, such as <c>0.4 ms</c>.</summary>
+    internal static string ResponseTimeToString(float seconds) =>
+        string.Format(CultureInfo.CurrentCulture, "{0:0.#} ms", Math.Max(0, seconds) * 1000);
+
+    public string GetItemTitle(bool isBandPage)
+    {
+        if (ContentData.TryGetValue("diskName", out var name) && ContentData.TryGetValue("diskUsage", out var usage))
+        {
+            return isBandPage ? usage.GetValue<string>() : GetListTitle(name.GetValue<string>(), usage.GetValue<string>());
         }
+        else
+        {
+            return isBandPage ? Resources.GetResource("Disk_Usage_Unknown") : Resources.GetResource("Disk_Usage_Unknown_Label");
+        }
+    }
+
+    /// <summary>Names the disk in the list as the card does, such as <c>Disk 0 (C:): 3%</c>.</summary>
+    internal static string GetListTitle(string instanceName, string usage) =>
+        string.Format(CultureInfo.CurrentCulture, Resources.GetResource("Disk_Usage_Display_Label"), DiskVolumes.GetDisplayName(instanceName), usage);
+
+    // read/write speed is always used for bands
+    public string GetReadSpeed()
+    {
+        if (ContentData.TryGetValue("diskRead", out var readSpeed))
+        {
+            return readSpeed.GetValue<string>();
+        }
+        else
+        {
+            return "???";
+        }
+    }
+
+    public string GetWriteSpeed()
+    {
+        if (ContentData.TryGetValue("diskWrite", out var writeSpeed))
+        {
+            return writeSpeed.GetValue<string>();
+        }
+        else
+        {
+            return "???";
+        }
+    }
+
+    private string SpeedToString(float bytesPerSec)
+    {
+        return _settingsManager.DiskSpeedUnit switch
+        {
+            SpeedUnit.BytesPerSecond => FormatIncomingData.AsBytesPerSecString(bytesPerSec),
+            SpeedUnit.BinaryBytesPerSecond => FormatIncomingData.AsBinaryBytesPerSecString(bytesPerSec),
+            _ => FormatIncomingData.AsBitsPerSecString(bytesPerSec),
+        };
+    }
+
+    protected override void OnActivated() => _dataManager.Start();
+
+    protected override void OnDeactivated() => _dataManager.Stop();
+
+    private void HandlePrevDisk()
+    {
+        _diskIndex = _dataManager.GetDiskStats().GetPrevDiskIndex(_diskIndex);
+        UpdateWidget();
+    }
+
+    private void HandleNextDisk()
+    {
+        _diskIndex = _dataManager.GetDiskStats().GetNextDiskIndex(_diskIndex);
+        UpdateWidget();
     }
 
     public void Dispose()
     {
         _dataManager.Dispose();
+    }
+
+    private sealed partial class PrevDiskCommand : InvokableCommand
+    {
+        private readonly SystemDiskUsageWidgetPage _page;
+
+        public PrevDiskCommand(SystemDiskUsageWidgetPage page)
+        {
+            _page = page;
+        }
+
+        public override string Id => "com.microsoft.cmdpal.disk_widget.prev";
+
+        public override IconInfo Icon => Icons.NavigateBackwardIcon;
+
+        public override ICommandResult Invoke()
+        {
+            _page.HandlePrevDisk();
+            return CommandResult.KeepOpen();
+        }
+    }
+
+    private sealed partial class NextDiskCommand : InvokableCommand
+    {
+        private readonly SystemDiskUsageWidgetPage _page;
+
+        public NextDiskCommand(SystemDiskUsageWidgetPage page)
+        {
+            _page = page;
+        }
+
+        public override string Id => "com.microsoft.cmdpal.disk_widget.next";
+
+        public override IconInfo Icon => Icons.NavigateForwardIcon;
+
+        public override ICommandResult Invoke()
+        {
+            _page.HandleNextDisk();
+            return CommandResult.KeepOpen();
+        }
     }
 }
 
@@ -666,9 +1206,17 @@ internal sealed partial class SystemNetworkUsageWidgetPage : WidgetPage, IDispos
 
     public override IconInfo Icon => Icons.NetworkIcon;
 
+    // Connection details change rarely and are slow to read, so they're refreshed at most every
+    // few seconds, and when the card switches adapters.
+    private const long ConnectionDetailsLifetimeMilliseconds = 15_000;
+
     private readonly DataManager _dataManager;
     private readonly SettingsManager _settingsManager;
     private int _networkIndex;
+    private bool _defaultNetworkInitialized;
+    private NetworkConnectionDetails? _connectionDetails;
+    private string? _connectionDetailsAdapterId;
+    private long _connectionDetailsTime;
 
     public SystemNetworkUsageWidgetPage(SettingsManager settingsManager)
     {
@@ -677,6 +1225,7 @@ internal sealed partial class SystemNetworkUsageWidgetPage : WidgetPage, IDispos
         Commands = [
             new CommandContextItem(new PrevNetworkCommand(this) { Name = Resources.GetResource("Previous_Network_Title") }),
             new CommandContextItem(new NextNetworkCommand(this) { Name = Resources.GetResource("Next_Network_Title") }),
+            new CommandContextItem(new SetDefaultNetworkCommand(this) { Name = Resources.GetResource("Set_Default_Network_Title") }),
             new CommandContextItem(OpenTaskManagerCommand.Instance),
         ];
     }
@@ -692,6 +1241,16 @@ internal sealed partial class SystemNetworkUsageWidgetPage : WidgetPage, IDispos
 
             var currentData = _dataManager.GetNetworkStats();
 
+            if (!_defaultNetworkInitialized)
+            {
+                var defaultNetworkIndex = currentData.GetNetworkIndex(_settingsManager.DefaultNetworkAdapterId);
+                if (defaultNetworkIndex >= 0)
+                {
+                    _networkIndex = defaultNetworkIndex;
+                    _defaultNetworkInitialized = true;
+                }
+            }
+
             var dataDuration = timer.ElapsedMilliseconds;
 
             var netName = currentData.GetNetworkName(_networkIndex);
@@ -701,9 +1260,36 @@ internal sealed partial class SystemNetworkUsageWidgetPage : WidgetPage, IDispos
             ContentData["netSent"] = SpeedToString(networkStats.Sent);
             ContentData["netReceived"] = SpeedToString(networkStats.Received);
             ContentData["networkName"] = netName;
-            ContentData["netGraphUrl"] = currentData.CreateNetImageUrl(_networkIndex);
-            ContentData["chartHeight"] = ChartHelper.ChartHeight + "px";
-            ContentData["chartWidth"] = ChartHelper.ChartWidth + "px";
+            ContentData["netLinkSpeed"] = LinkSpeedToString(currentData.GetLinkSpeed(_networkIndex));
+
+            var connection = GetConnectionDetails(currentData.GetNetworkId(_networkIndex));
+            ContentData["netIcon"] = NetworkConnectionDetails.GetTypeIconName(connection?.Type);
+            if (connection is not null)
+            {
+                if (NetworkConnectionDetails.GetTypeResourceKey(connection.Type) is string typeKey)
+                {
+                    ContentData["netConnectionType"] = Resources.GetResource(typeKey);
+                }
+
+                if (connection.IPv4.Length > 0)
+                {
+                    ContentData["netIPv4"] = connection.IPv4;
+                }
+
+                if (connection.IPv6.Length > 0)
+                {
+                    ContentData["netIPv6"] = connection.IPv6;
+                }
+            }
+
+            var history = currentData.GetHistory(_networkIndex);
+            var sent = history.Sent.Snapshot();
+            var received = history.Received.Snapshot();
+            var (divisor, unit) = PerformanceChartData.GetRateScale(_settingsManager.NetworkSpeedUnit, PerformanceChartData.Max(sent, received));
+            ContentData["netChartAxis"] = string.Format(CultureInfo.CurrentCulture, Resources.GetResource("NetworkUsage_Widget_Template/Chart_Y_Axis"), unit);
+            ContentData["netSeries"] = PerformanceChartData.Create(
+                new PerformanceChartData.Series(Resources.GetResource("NetworkUsage_Widget_Template/Received"), PerformanceChartData.InColor, PerformanceChartData.Scale(received, divisor)),
+                new PerformanceChartData.Series(Resources.GetResource("NetworkUsage_Widget_Template/Sent"), PerformanceChartData.OutColor, PerformanceChartData.Scale(sent, divisor)));
 
             var contentDuration = timer.ElapsedMilliseconds - dataDuration;
 
@@ -715,6 +1301,43 @@ internal sealed partial class SystemNetworkUsageWidgetPage : WidgetPage, IDispos
             ContentData["errorMessage"] = e.Message;
             return;
         }
+    }
+
+    /// <summary>Formats a link speed given in bits per second, such as <c>1 Gbps</c>.</summary>
+    internal static string LinkSpeedToString(double bitsPerSecond) => bitsPerSecond switch
+    {
+        >= 1e9 => string.Format(CultureInfo.CurrentCulture, "{0:0.#} Gbps", bitsPerSecond / 1e9),
+        >= 1e6 => string.Format(CultureInfo.CurrentCulture, "{0:0.#} Mbps", bitsPerSecond / 1e6),
+        > 0 => string.Format(CultureInfo.CurrentCulture, "{0:0.#} Kbps", bitsPerSecond / 1e3),
+        _ => "-",
+    };
+
+    /// <summary>
+    /// Returns the connection details for an adapter id from <see cref="NetworkStats"/>. The
+    /// all-adapters entry describes the connection with the default gateway.
+    /// </summary>
+    private NetworkConnectionDetails? GetConnectionDetails(string adapterId)
+    {
+        var now = Environment.TickCount64;
+        if (string.Equals(adapterId, _connectionDetailsAdapterId, StringComparison.Ordinal)
+            && now - _connectionDetailsTime < ConnectionDetailsLifetimeMilliseconds)
+        {
+            return _connectionDetails;
+        }
+
+        _connectionDetailsAdapterId = adapterId;
+        _connectionDetailsTime = now;
+        _connectionDetails = adapterId == NetworkStats.AllPhysicalAdaptersId
+            ? NetworkConnectionDetails.Read(null)
+            : TryGetInterfaceId(adapterId) is Guid interfaceId ? NetworkConnectionDetails.Read(interfaceId) : null;
+        return _connectionDetails;
+    }
+
+    /// <summary>Reads the interface GUID from an adapter id such as <c>network-interface:{guid}</c>.</summary>
+    internal static Guid? TryGetInterfaceId(string adapterId)
+    {
+        var separator = adapterId.LastIndexOf(':');
+        return separator >= 0 && Guid.TryParse(adapterId.AsSpan(separator + 1), out var id) ? id : null;
     }
 
     protected override string GetTemplatePath(WidgetPageState page)
@@ -731,7 +1354,7 @@ internal sealed partial class SystemNetworkUsageWidgetPage : WidgetPage, IDispos
     {
         if (ContentData.TryGetValue("networkName", out var name) && ContentData.TryGetValue("networkUsage", out var usage))
         {
-            return isBandPage ? usage : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("Network_Usage_Label"), name, usage);
+            return isBandPage ? usage.GetValue<string>() : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("Network_Usage_Label"), name, usage);
         }
         else
         {
@@ -739,180 +1362,56 @@ internal sealed partial class SystemNetworkUsageWidgetPage : WidgetPage, IDispos
         }
     }
 
-    // up/down speed is always used for bands
     public string GetUpSpeed()
     {
-        if (ContentData.TryGetValue("netSent", out var upSpeed))
-        {
-            return upSpeed;
-        }
-        else
-        {
-            return "???";
-        }
+        return ContentData.TryGetValue("netSent", out var upSpeed) ? upSpeed.GetValue<string>() : "???";
     }
 
     public string GetDownSpeed()
     {
-        if (ContentData.TryGetValue("netReceived", out var downSpeed))
-        {
-            return downSpeed;
-        }
-        else
-        {
-            return "???";
-        }
+        return ContentData.TryGetValue("netReceived", out var downSpeed) ? downSpeed.GetValue<string>() : "???";
     }
 
     private string SpeedToString(float bytesPerSec)
     {
         return _settingsManager.NetworkSpeedUnit switch
         {
-            NetworkSpeedUnit.BytesPerSecond => FormatAsBytesPerSecString(bytesPerSec),
-            NetworkSpeedUnit.BinaryBytesPerSecond => FormatAsBinaryBytesPerSecString(bytesPerSec),
-            _ => FormatAsBitsPerSecString(bytesPerSec),
+            SpeedUnit.BytesPerSecond => FormatIncomingData.AsBytesPerSecString(bytesPerSec),
+            SpeedUnit.BinaryBytesPerSecond => FormatIncomingData.AsBinaryBytesPerSecString(bytesPerSec),
+            _ => FormatIncomingData.AsBitsPerSecString(bytesPerSec),
         };
     }
 
-    private static string FormatAsBitsPerSecString(float value)
-    {
-        // Bytes to bits
-        value *= 8;
+    protected override void OnActivated() => _dataManager.Start();
 
-        // bits to Kbits
-        value /= 1024;
-        if (value < 1024)
-        {
-            if (value < 100)
-            {
-                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} Kbps", value);
-            }
-
-            return string.Format(CultureInfo.InvariantCulture, "{0:0} Kbps", value);
-        }
-
-        // Kbits to Mbits
-        value /= 1024;
-        if (value < 1024)
-        {
-            if (value < 100)
-            {
-                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} Mbps", value);
-            }
-
-            return string.Format(CultureInfo.InvariantCulture, "{0:0} Mbps", value);
-        }
-
-        // Mbits to Gbits
-        value /= 1024;
-        if (value < 100)
-        {
-            return string.Format(CultureInfo.InvariantCulture, "{0:0.0} Gbps", value);
-        }
-
-        return string.Format(CultureInfo.InvariantCulture, "{0:0} Gbps", value);
-    }
-
-    private static string FormatAsBytesPerSecString(float value)
-    {
-        // Bytes to KB
-        value /= 1024;
-        if (value < 1024)
-        {
-            if (value < 100)
-            {
-                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} KB/s", value);
-            }
-
-            return string.Format(CultureInfo.InvariantCulture, "{0:0} KB/s", value);
-        }
-
-        // KB to MB
-        value /= 1024;
-        if (value < 1024)
-        {
-            if (value < 100)
-            {
-                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} MB/s", value);
-            }
-
-            return string.Format(CultureInfo.InvariantCulture, "{0:0} MB/s", value);
-        }
-
-        // MB to GB
-        value /= 1024;
-        if (value < 100)
-        {
-            return string.Format(CultureInfo.InvariantCulture, "{0:0.0} GB/s", value);
-        }
-
-        return string.Format(CultureInfo.InvariantCulture, "{0:0} GB/s", value);
-    }
-
-    private static string FormatAsBinaryBytesPerSecString(float value)
-    {
-        // Bytes to KiB
-        value /= 1024;
-        if (value < 1024)
-        {
-            if (value < 100)
-            {
-                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} KiB/s", value);
-            }
-
-            return string.Format(CultureInfo.InvariantCulture, "{0:0} KiB/s", value);
-        }
-
-        // KiB to MiB
-        value /= 1024;
-        if (value < 1024)
-        {
-            if (value < 100)
-            {
-                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} MiB/s", value);
-            }
-
-            return string.Format(CultureInfo.InvariantCulture, "{0:0} MiB/s", value);
-        }
-
-        // MiB to GiB
-        value /= 1024;
-        if (value < 100)
-        {
-            return string.Format(CultureInfo.InvariantCulture, "{0:0.0} GiB/s", value);
-        }
-
-        return string.Format(CultureInfo.InvariantCulture, "{0:0} GiB/s", value);
-    }
-
-    internal override void PushActivate()
-    {
-        base.PushActivate();
-        if (IsActive)
-        {
-            _dataManager.Start();
-        }
-    }
-
-    internal override void PopActivate()
-    {
-        base.PopActivate();
-        if (!IsActive)
-        {
-            _dataManager.Stop();
-        }
-    }
+    protected override void OnDeactivated() => _dataManager.Stop();
 
     private void HandlePrevNetwork()
     {
+        _defaultNetworkInitialized = true;
         _networkIndex = _dataManager.GetNetworkStats().GetPrevNetworkIndex(_networkIndex);
         UpdateWidget();
     }
 
     private void HandleNextNetwork()
     {
+        _defaultNetworkInitialized = true;
         _networkIndex = _dataManager.GetNetworkStats().GetNextNetworkIndex(_networkIndex);
         UpdateWidget();
+    }
+
+    private ICommandResult HandleSetDefaultNetwork()
+    {
+        _defaultNetworkInitialized = true;
+        var networkStats = _dataManager.GetNetworkStats();
+        var networkName = networkStats.GetNetworkName(_networkIndex);
+        _settingsManager.SetDefaultNetworkAdapterId(networkStats.GetNetworkId(_networkIndex));
+
+        return CommandResult.ShowToast(new ToastArgs
+        {
+            Message = string.Format(CultureInfo.CurrentCulture, Resources.GetResource("Set_Default_Network_Success"), networkName),
+            Result = CommandResult.KeepOpen(),
+        });
     }
 
     public void Dispose()
@@ -959,6 +1458,25 @@ internal sealed partial class SystemNetworkUsageWidgetPage : WidgetPage, IDispos
             return CommandResult.KeepOpen();
         }
     }
+
+    private sealed partial class SetDefaultNetworkCommand : InvokableCommand
+    {
+        private readonly SystemNetworkUsageWidgetPage _page;
+
+        public SetDefaultNetworkCommand(SystemNetworkUsageWidgetPage page)
+        {
+            _page = page;
+        }
+
+        public override string Id => "com.microsoft.cmdpal.network_widget.setDefault";
+
+        public override IconInfo Icon => Icons.SetDefaultIcon;
+
+        public override ICommandResult Invoke()
+        {
+            return _page.HandleSetDefaultNetwork();
+        }
+    }
 }
 
 internal sealed partial class SystemGPUUsageWidgetPage : WidgetPage, IDisposable
@@ -972,6 +1490,7 @@ internal sealed partial class SystemGPUUsageWidgetPage : WidgetPage, IDisposable
     private readonly DataManager _dataManager;
     private readonly string _gpuActiveEngType = "3D";
     private int _gpuActiveIndex;
+    private GPUStats.DisplayInfo? _gpuDisplayInfo;
 
     public SystemGPUUsageWidgetPage()
     {
@@ -997,14 +1516,34 @@ internal sealed partial class SystemGPUUsageWidgetPage : WidgetPage, IDisposable
 
             var dataDuration = timer.ElapsedMilliseconds;
 
-            var gpuName = stats.GetGPUName(_gpuActiveIndex);
+            _gpuDisplayInfo = stats.GetGPUDisplayInfo(_gpuActiveIndex);
 
             ContentData["gpuUsage"] = FloatToPercentString(stats.GetGPUUsage(_gpuActiveIndex, _gpuActiveEngType));
-            ContentData["gpuName"] = gpuName;
+            ContentData["gpuName"] = _gpuDisplayInfo.Name;
+            ContentData["gpuShortName"] = _gpuDisplayInfo.ShortName;
             ContentData["gpuTemp"] = stats.GetGPUTemperature(_gpuActiveIndex);
-            ContentData["gpuGraphUrl"] = stats.CreateGPUImageUrl(_gpuActiveIndex);
-            ContentData["chartHeight"] = ChartHelper.ChartHeight + "px";
-            ContentData["chartWidth"] = ChartHelper.ChartWidth + "px";
+            ContentData["gpuSeries"] = PerformanceChartData.Create(new PerformanceChartData.Series(
+                Resources.GetResource("CPUUsage_Widget_Template/Chart_Legend"),
+                PerformanceChartData.GpuColor,
+                stats.GetGPUHistory(_gpuActiveIndex)));
+            ContentData["gpuEngines"] = CreateEngines(stats, _gpuActiveIndex);
+
+            var memory = stats.GetGPUMemory(_gpuActiveIndex);
+            var dedicated = FormatUsedOfTotal(memory.DedicatedUsed, memory.DedicatedTotal);
+            var shared = FormatUsedOfTotal(memory.SharedUsed, memory.SharedTotal);
+            ContentData["hasDedicatedMemory"] = memory.DedicatedTotal > 0;
+            ContentData["hasSharedMemory"] = memory.SharedTotal > 0;
+            ContentData["gpuDedicatedMemory"] = dedicated;
+            ContentData["gpuDedicatedPercent"] = GetPercent(memory.DedicatedUsed, memory.DedicatedTotal);
+            ContentData["gpuSharedMemory"] = shared;
+            ContentData["gpuSharedPercent"] = GetPercent(memory.SharedUsed, memory.SharedTotal);
+            if (memory.DedicatedTotal > 0 || memory.SharedTotal > 0)
+            {
+                ContentData["gpuMemoryLabel"] = Resources.GetResource(memory.DedicatedTotal > 0
+                    ? "GPUUsage_Widget_Template/Dedicated_Memory"
+                    : "GPUUsage_Widget_Template/Shared_Memory");
+                ContentData["gpuMemory"] = memory.DedicatedTotal > 0 ? dedicated : shared;
+            }
 
             var contentDuration = timer.ElapsedMilliseconds - dataDuration;
 
@@ -1013,6 +1552,11 @@ internal sealed partial class SystemGPUUsageWidgetPage : WidgetPage, IDisposable
         catch (Exception e)
         {
             ContentData.Clear();
+            if (_gpuDisplayInfo is { } previous)
+            {
+                _gpuDisplayInfo = previous with { Name = string.Empty, ShortName = string.Empty };
+            }
+
             ContentData["errorMessage"] = e.Message;
             return;
         }
@@ -1028,11 +1572,35 @@ internal sealed partial class SystemGPUUsageWidgetPage : WidgetPage, IDisposable
         };
     }
 
+    /// <summary>Lists each engine type, such as 3D and Copy, with its utilization and history, as in Task Manager.</summary>
+    private static JsonArray CreateEngines(GPUStats stats, int gpuIndex)
+    {
+        var array = new JsonArray();
+        foreach (var engine in stats.GetGPUEngines(gpuIndex))
+        {
+            array.Add((JsonNode)CreateEngine(
+                Resources.GetResource($"GPUUsage_Widget_Template/Engine_{GPUStats.EngineTypes[engine.Type]}"),
+                engine.Percent,
+                stats.GetGPUEngineHistory(gpuIndex, engine.Type)));
+        }
+
+        return array;
+    }
+
+    /// <summary>One engine tile: its name, its utilization, and a sparkline of its history.</summary>
+    internal static JsonObject CreateEngine(string name, float percent, float[] history) => new()
+    {
+        ["name"] = name,
+        ["text"] = FloatToPercentString(percent / 100f),
+        ["chartMax"] = PerformanceChartData.GetSparklineMax(PerformanceChartData.Max(history)),
+        ["series"] = PerformanceChartData.Create(new PerformanceChartData.Series(name, PerformanceChartData.GpuColor, history)),
+    };
+
     public string GetItemTitle(bool isBandPage)
     {
         if (ContentData.TryGetValue("gpuName", out var name) && ContentData.TryGetValue("gpuUsage", out var usage))
         {
-            return isBandPage ? usage : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("GPU_Usage_Label"), name, usage);
+            return isBandPage ? usage.GetValue<string>() : string.Format(CultureInfo.CurrentCulture, Resources.GetResource("GPU_Usage_Label"), name, usage);
         }
         else
         {
@@ -1040,23 +1608,11 @@ internal sealed partial class SystemGPUUsageWidgetPage : WidgetPage, IDisposable
         }
     }
 
-    internal override void PushActivate()
-    {
-        base.PushActivate();
-        if (IsActive)
-        {
-            _dataManager.Start();
-        }
-    }
+    public void ConfigureBandItem(ListItem item) => PerformanceMonitorDockItemPresentation.ConfigureGpuValueLabel(item, _gpuDisplayInfo);
 
-    internal override void PopActivate()
-    {
-        base.PopActivate();
-        if (!IsActive)
-        {
-            _dataManager.Stop();
-        }
-    }
+    protected override void OnActivated() => _dataManager.Start();
+
+    protected override void OnDeactivated() => _dataManager.Stop();
 
     private void HandlePrevGPU()
     {
@@ -1148,6 +1704,10 @@ internal sealed partial class SystemBatteryUsageWidgetPage : WidgetPage, IDispos
                 ContentData["batteryCharge"] = "—";
                 ContentData["batteryStatus"] = Resources.GetResource("Battery_Usage_Unknown");
                 ContentData["batteryTimeRemaining"] = string.Empty;
+                ContentData["batteryStatusStyle"] = "default";
+                ContentData["batteryIcon"] = string.Empty;
+                ContentData["batteryPercent"] = 0;
+                ContentData["batteryColor"] = "accent";
                 return;
             }
 
@@ -1157,6 +1717,27 @@ internal sealed partial class SystemBatteryUsageWidgetPage : WidgetPage, IDispos
 
             ContentData["batteryStatus"] = GetStatusText(stats);
             ContentData["batteryTimeRemaining"] = GetTimeRemainingText(stats);
+            ContentData["batteryStatusStyle"] = stats.IsCharging ? "good" : stats.IsOnAcPower ? "informative" : "accent";
+            ContentData["batteryColor"] = GetChargeColor(stats.IsCharging, stats.ChargePercent);
+            ContentData["batteryIcon"] = GetChargeIconName(stats.IsCharging, stats.ChargePercent);
+            ContentData["batteryPercent"] = Math.Round(Math.Max(0, stats.ChargePercent) * 100);
+
+            stats.ReadReport();
+            if (GetDisplayedRate(stats.IsCharging, stats.IsOnAcPower, stats.ChargeRateMilliwatts) is int rate)
+            {
+                ContentData["batteryRateLabel"] = Resources.GetResource(rate > 0 ? "Battery_Widget_Template/Charge_Rate" : "Battery_Widget_Template/Discharge_Rate");
+                ContentData["batteryRate"] = string.Format(CultureInfo.CurrentCulture, "{0:0.#} W", Math.Abs(rate) / 1000.0);
+            }
+
+            if (stats.FullChargeCapacityMilliwattHours is int full && full > 0)
+            {
+                ContentData["batteryFullCapacity"] = string.Format(CultureInfo.CurrentCulture, "{0:0.#} Wh", full / 1000.0);
+                if (stats.DesignCapacityMilliwattHours is int design && design > 0)
+                {
+                    ContentData["batteryHealth"] = FloatToPercentString(Math.Min(1f, (float)full / design));
+                    ContentData["batteryDesignCapacity"] = string.Format(CultureInfo.CurrentCulture, "{0:0.#} Wh", design / 1000.0);
+                }
+            }
         }
         catch (Exception e)
         {
@@ -1166,6 +1747,41 @@ internal sealed partial class SystemBatteryUsageWidgetPage : WidgetPage, IDispos
             return;
         }
     }
+
+    /// <summary>
+    /// Returns the rate to show in milliwatts: positive while charging, negative on battery power, and
+    /// none while plugged in and idle, when small readings come and go.
+    /// </summary>
+    internal static int? GetDisplayedRate(bool isCharging, bool isOnAcPower, int? rateMilliwatts) => rateMilliwatts switch
+    {
+        > 0 when isCharging => rateMilliwatts,
+        < 0 when !isOnAcPower => rateMilliwatts,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Green while charging or above half, then warning, then attention when low. An unknown
+    /// charge (-1) uses the accent color.
+    /// </summary>
+    internal static string GetChargeColor(bool isCharging, float chargePercent) => chargePercent switch
+    {
+        < 0 => "accent",
+        _ when isCharging => "good",
+        > 0.5f => "good",
+        > 0.2f => "warning",
+        _ => "attention",
+    };
+
+    /// <summary>
+    /// Returns the Adaptive Cards icon for the charge: <c>BatteryCharge</c> while charging,
+    /// otherwise <c>Battery0</c> to <c>Battery10</c>. An unknown charge has no icon.
+    /// </summary>
+    internal static string GetChargeIconName(bool isCharging, float chargePercent) => chargePercent switch
+    {
+        < 0 => string.Empty,
+        _ when isCharging => "BatteryCharge",
+        _ => "Battery" + ((int)Math.Round(Math.Min(chargePercent, 1) * 10)).ToString(CultureInfo.InvariantCulture),
+    };
 
     protected override string GetTemplatePath(WidgetPageState page)
     {
@@ -1184,18 +1800,18 @@ internal sealed partial class SystemBatteryUsageWidgetPage : WidgetPage, IDispos
             return isBandPage ? Resources.GetResource("Battery_Usage_Unknown") : Resources.GetResource("Battery_Usage_Unknown_Label");
         }
 
-        if (charge == "—")
+        if (charge.GetValue<string>() == "—")
         {
             return isBandPage ? Resources.GetResource("Battery_Usage_Unknown") : Resources.GetResource("Battery_Usage_Unknown_Label");
         }
 
         if (isBandPage)
         {
-            return charge;
+            return charge.GetValue<string>();
         }
 
         var isCharging = ContentData.TryGetValue("batteryStatus", out var status)
-            && status == Resources.GetResource("Battery_Status_Charging");
+            && status.GetValue<string>() == Resources.GetResource("Battery_Status_Charging");
 
         var labelKey = isCharging ? "Battery_Usage_Charging_Label" : "Battery_Usage_Label";
         return string.Format(CultureInfo.CurrentCulture, Resources.GetResource(labelKey), charge);
@@ -1249,23 +1865,9 @@ internal sealed partial class SystemBatteryUsageWidgetPage : WidgetPage, IDispos
             minutes);
     }
 
-    internal override void PushActivate()
-    {
-        base.PushActivate();
-        if (IsActive)
-        {
-            _dataManager.Start();
-        }
-    }
+    protected override void OnActivated() => _dataManager.Start();
 
-    internal override void PopActivate()
-    {
-        base.PopActivate();
-        if (!IsActive)
-        {
-            _dataManager.Stop();
-        }
-    }
+    protected override void OnDeactivated() => _dataManager.Stop();
 
     public void Dispose()
     {
@@ -1299,5 +1901,119 @@ internal sealed partial class OpenTaskManagerCommand : InvokableCommand
         }
 
         return CommandResult.Hide();
+    }
+}
+
+internal static class FormatIncomingData
+{
+    public static string AsBitsPerSecString(float value)
+    {
+        // Bytes to bits
+        value *= 8;
+
+        // bits to Kbits (SI decimal, 1000-based, as network speeds are measured)
+        value /= 1000;
+        if (value < 1000)
+        {
+            if (value < 100)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} Kbps", value);
+            }
+
+            return string.Format(CultureInfo.InvariantCulture, "{0:0} Kbps", value);
+        }
+
+        // Kbits to Mbits
+        value /= 1000;
+        if (value < 1000)
+        {
+            if (value < 100)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} Mbps", value);
+            }
+
+            return string.Format(CultureInfo.InvariantCulture, "{0:0} Mbps", value);
+        }
+
+        // Mbits to Gbits
+        value /= 1000;
+        if (value < 100)
+        {
+            return string.Format(CultureInfo.InvariantCulture, "{0:0.0} Gbps", value);
+        }
+
+        return string.Format(CultureInfo.InvariantCulture, "{0:0} Gbps", value);
+    }
+
+    public static string AsBytesPerSecString(float value)
+    {
+        // Bytes to KB (SI decimal, 1000-based)
+        value /= 1000;
+        if (value < 1000)
+        {
+            if (value < 100)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} KB/s", value);
+            }
+
+            return string.Format(CultureInfo.InvariantCulture, "{0:0} KB/s", value);
+        }
+
+        // KB to MB
+        value /= 1000;
+        if (value < 1000)
+        {
+            if (value < 100)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} MB/s", value);
+            }
+
+            return string.Format(CultureInfo.InvariantCulture, "{0:0} MB/s", value);
+        }
+
+        // MB to GB
+        value /= 1000;
+        if (value < 100)
+        {
+            return string.Format(CultureInfo.InvariantCulture, "{0:0.0} GB/s", value);
+        }
+
+        return string.Format(CultureInfo.InvariantCulture, "{0:0} GB/s", value);
+    }
+
+    public static string AsBinaryBytesPerSecString(float value)
+    {
+        // Bytes to KiB
+        value /= 1024;
+        if (value < 1024)
+        {
+            if (value < 100)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} KiB/s", value);
+            }
+
+            return string.Format(CultureInfo.InvariantCulture, "{0:0} KiB/s", value);
+        }
+
+        // KiB to MiB
+        value /= 1024;
+        if (value < 1024)
+        {
+            if (value < 100)
+            {
+                return string.Format(CultureInfo.InvariantCulture, "{0:0.0} MiB/s", value);
+            }
+
+            return string.Format(CultureInfo.InvariantCulture, "{0:0} MiB/s", value);
+        }
+
+        // MiB to GiB
+        value /= 1024;
+        if (value < 100)
+        {
+            return string.Format(CultureInfo.InvariantCulture, "{0:0.0} GiB/s", value);
+        }
+
+        return string.Format(CultureInfo.InvariantCulture, "{0:0} GiB/s", value);
     }
 }

@@ -14,44 +14,70 @@ namespace PowerDisplay.Common.Drivers
     /// <summary>
     /// Win32 DisplayConfig API wrapper that enumerates all active display paths
     /// (QueryDisplayConfig + DisplayConfigGetDeviceInfo) and produces a neutral
-    /// <see cref="MonitorDisplayInfo"/> inventory used by Phase 0 classification.
-    /// This layer is independent of DDC/CI and WMI — both downstream controllers
-    /// consume its output via <see cref="DisplayClassifier"/>.
+    /// <see cref="MonitorDisplayInfo"/> inventory. This layer is independent of DDC/CI and
+    /// WMI; <see cref="MonitorManager"/> routes the inventory to both downstream controllers.
     /// </summary>
     public static class DisplayConfigInventory
     {
+        private const int MaxQueryAttempts = 3;
+
         /// <summary>
         /// Gets complete information for all monitors, keyed by device path.
         /// The device path is unique per target and supports mirror mode.
         /// </summary>
         /// <returns>Dictionary keyed by device path containing monitor information</returns>
-        public static unsafe Dictionary<string, MonitorDisplayInfo> GetAllMonitorDisplayInfo()
+        public static Dictionary<string, MonitorDisplayInfo> GetAllMonitorDisplayInfo()
         {
-            var monitorInfo = new Dictionary<string, MonitorDisplayInfo>(StringComparer.OrdinalIgnoreCase);
+            TryGetAllMonitorDisplayInfo(out var monitorInfo);
+            return monitorInfo;
+        }
+
+        /// <summary>
+        /// Same as <see cref="GetAllMonitorDisplayInfo"/>, but returns false if the topology read
+        /// failed or any active path could not be resolved, i.e. a display may be missing.
+        /// </summary>
+        public static unsafe bool TryGetAllMonitorDisplayInfo(out Dictionary<string, MonitorDisplayInfo> monitorInfo)
+        {
+            monitorInfo = new Dictionary<string, MonitorDisplayInfo>(StringComparer.OrdinalIgnoreCase);
+            var complete = true;
 
             try
             {
-                // Get buffer sizes
-                var result = GetDisplayConfigBufferSizes(QdcOnlyActivePaths, out uint pathCount, out uint modeCount);
-                if (result != 0)
-                {
-                    return monitorInfo;
-                }
+                DisplayConfigPathInfo[] paths;
+                uint pathCount;
 
-                // Allocate buffers
-                var paths = new DisplayConfigPathInfo[pathCount];
-                var modes = new DisplayConfigModeInfo[modeCount];
-
-                // Query display configuration using fixed pointer
-                fixed (DisplayConfigPathInfo* pathsPtr = paths)
+                // The topology can change between sizing the buffers and querying them, which
+                // fails with ERROR_INSUFFICIENT_BUFFER; re-size and retry.
+                for (var attempt = 1; ; attempt++)
                 {
-                    fixed (DisplayConfigModeInfo* modesPtr = modes)
+                    // Get buffer sizes
+                    var result = GetDisplayConfigBufferSizes(QdcOnlyActivePaths, out pathCount, out uint modeCount);
+                    if (result != 0)
                     {
-                        result = QueryDisplayConfig(QdcOnlyActivePaths, ref pathCount, pathsPtr, ref modeCount, modesPtr, IntPtr.Zero);
-                        if (result != 0)
+                        return false;
+                    }
+
+                    // Allocate buffers
+                    paths = new DisplayConfigPathInfo[pathCount];
+                    var modes = new DisplayConfigModeInfo[modeCount];
+
+                    // Query display configuration using fixed pointer
+                    fixed (DisplayConfigPathInfo* pathsPtr = paths)
+                    {
+                        fixed (DisplayConfigModeInfo* modesPtr = modes)
                         {
-                            return monitorInfo;
+                            result = QueryDisplayConfig(QdcOnlyActivePaths, ref pathCount, pathsPtr, ref modeCount, modesPtr, IntPtr.Zero);
                         }
+                    }
+
+                    if (result == 0)
+                    {
+                        break;
+                    }
+
+                    if (result != ErrorInsufficientBuffer || attempt >= MaxQueryAttempts)
+                    {
+                        return false;
                     }
                 }
 
@@ -65,15 +91,17 @@ namespace PowerDisplay.Common.Drivers
                     var gdiDeviceName = GetSourceGdiDeviceName(path.SourceInfo.AdapterId, path.SourceInfo.Id);
                     if (string.IsNullOrEmpty(gdiDeviceName))
                     {
+                        complete = false;
                         continue;
                     }
 
-                    // Get target info (friendly name, device path, output technology)
-                    var (friendlyName, devicePath, outputTechnology) = GetTargetDeviceInfo(path.TargetInfo.AdapterId, path.TargetInfo.Id);
+                    // Get target info (friendly name, device path)
+                    var (friendlyName, devicePath) = GetTargetDeviceInfo(path.TargetInfo.AdapterId, path.TargetInfo.Id);
 
-                    // Use device path as key - unique per target, supports mirror mode
+                    // Device path is the dictionary key; skip targets that don't have one.
                     if (string.IsNullOrEmpty(devicePath))
                     {
+                        complete = false;
                         continue;
                     }
 
@@ -82,20 +110,20 @@ namespace PowerDisplay.Common.Drivers
                         DevicePath = devicePath,
                         GdiDeviceName = gdiDeviceName,
                         FriendlyName = friendlyName ?? string.Empty,
-                        AdapterId = path.TargetInfo.AdapterId,
-                        TargetId = path.TargetInfo.Id,
                         MonitorNumber = i + 1, // 1-based, matches Windows Display Settings
-                        OutputTechnology = outputTechnology,
-                        IsInternal = DisplayClassifier.IsInternal(outputTechnology),
+                        RefreshRate = path.TargetInfo.RefreshRate.Denominator != 0
+                            ? (double)path.TargetInfo.RefreshRate.Numerator / path.TargetInfo.RefreshRate.Denominator
+                            : 0,
                     };
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 Logger.LogError($"DisplayConfigInventory: GetAllMonitorDisplayInfo exception: {ex.Message}");
+                return false;
             }
 
-            return monitorInfo;
+            return complete;
         }
 
         /// <summary>
@@ -135,9 +163,9 @@ namespace PowerDisplay.Common.Drivers
         }
 
         /// <summary>
-        /// Gets friendly name, device path, and output technology for a monitor target.
+        /// Gets friendly name and device path for a monitor target.
         /// </summary>
-        private static unsafe (string? FriendlyName, string? DevicePath, uint OutputTechnology) GetTargetDeviceInfo(LUID adapterId, uint targetId)
+        private static unsafe (string? FriendlyName, string? DevicePath) GetTargetDeviceInfo(LUID adapterId, uint targetId)
         {
             try
             {
@@ -157,8 +185,7 @@ namespace PowerDisplay.Common.Drivers
                 {
                     return (
                         deviceName.GetMonitorFriendlyDeviceName(),
-                        deviceName.GetMonitorDevicePath(),
-                        deviceName.OutputTechnology);
+                        deviceName.GetMonitorDevicePath());
                 }
 
                 Logger.LogWarning(
@@ -170,7 +197,7 @@ namespace PowerDisplay.Common.Drivers
                     $"DisplayConfigInventory: GetTargetDeviceInfo exception (adapter.low=0x{adapterId.LowPart:X}, target={targetId}): {ex.Message}");
             }
 
-            return (null, null, 0u);
+            return (null, null);
         }
     }
 }

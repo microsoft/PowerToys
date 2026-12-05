@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -13,6 +14,7 @@ using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.Common.WinGet.Models;
 using Microsoft.CmdPal.Common.WinGet.Services;
 using Microsoft.CmdPal.UI.ViewModels.Gallery;
+using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -26,6 +28,8 @@ public class ExtensionGalleryViewModelTests
     private static readonly string[] NameOrderIds = ["alpha", "beta", "gamma"];
     private static readonly string[] AuthorOrderIds = ["second", "third", "first"];
     private static readonly string[] InstallationStatusOrderIds = ["update", "installed", "not-installed"];
+
+    private readonly QueuedTaskScheduler _uiScheduler = new();
 
     [TestMethod]
     public async Task LoadAsync_DoesNotBlockOnSlowSynchronousInstalledStatusKickoff()
@@ -61,12 +65,15 @@ public class ExtensionGalleryViewModelTests
 
         using var viewModel = new ExtensionGalleryViewModel(
             galleryService.Object,
-            extensionService.Object,
+            new[] { extensionService.Object },
             NullLogger<ExtensionGalleryViewModel>.Instance,
-            CreateGalleryExtensionViewModelFactory());
+            CreateGalleryExtensionViewModelFactory(),
+            uiScheduler: _uiScheduler);
 
         var loadTask = viewModel.LoadAsync();
-        var completedTask = await Task.WhenAny(loadTask, Task.Delay(TimeSpan.FromSeconds(1)));
+        using var timeoutCts = new CancellationTokenSource();
+        var completedTask = await Task.WhenAny(loadTask, Task.Delay(TimeSpan.FromSeconds(1), timeoutCts.Token));
+        timeoutCts.Cancel();
 
         Assert.AreSame(loadTask, completedTask);
         Assert.IsTrue(loadTask.IsCompletedSuccessfully);
@@ -118,12 +125,13 @@ public class ExtensionGalleryViewModelTests
 
         using var viewModel = new ExtensionGalleryViewModel(
             galleryService.Object,
-            extensionService.Object,
+            new[] { extensionService.Object },
             NullLogger<ExtensionGalleryViewModel>.Instance,
             CreateGalleryExtensionViewModelFactory(winGetService.Object, winGetStatusService.Object),
             winGetService.Object,
             winGetStatusService.Object,
-            winGetOperationTrackerService: null);
+            winGetOperationTrackerService: null,
+            uiScheduler: _uiScheduler);
 
         await viewModel.RefreshCommand.ExecuteAsync(null);
 
@@ -202,20 +210,47 @@ public class ExtensionGalleryViewModelTests
 
         using var viewModel = new ExtensionGalleryViewModel(
             galleryService.Object,
-            extensionService.Object,
+            new[] { extensionService.Object },
             NullLogger<ExtensionGalleryViewModel>.Instance,
             CreateGalleryExtensionViewModelFactory(winGetService.Object, winGetStatusService.Object),
             winGetService.Object,
             winGetStatusService.Object,
-            winGetOperationTrackerService: null);
+            winGetOperationTrackerService: null,
+            uiScheduler: _uiScheduler);
 
         var refreshTask = viewModel.RefreshCommand.ExecuteAsync(null);
-        var completedTask = await Task.WhenAny(refreshTask, Task.Delay(TimeSpan.FromSeconds(1)));
+        using var timeoutCts = new CancellationTokenSource();
+        var completedTask = await Task.WhenAny(refreshTask, Task.Delay(TimeSpan.FromSeconds(1), timeoutCts.Token));
+        timeoutCts.Cancel();
 
         Assert.AreSame(refreshTask, completedTask);
         Assert.IsTrue(refreshTask.IsCompletedSuccessfully);
         Assert.AreEqual(1, viewModel.FilteredEntries.Count);
         Assert.AreEqual("Feed Extension", viewModel.FilteredEntries[0].Title);
+    }
+
+    [TestMethod]
+    public async Task FindById_ReturnsMatchingEntryCaseInsensitively()
+    {
+        var galleryService = CreateGalleryService(
+            CreateGalleryEntry("first-extension", "First", "Author"),
+            CreateGalleryEntry("second-extension", "Second", "Author"));
+
+        using var viewModel = new ExtensionGalleryViewModel(
+            galleryService.Object,
+            [],
+            NullLogger<ExtensionGalleryViewModel>.Instance,
+            CreateGalleryExtensionViewModelFactory(),
+            uiScheduler: _uiScheduler);
+
+        await viewModel.LoadAsync();
+
+        var result = viewModel.FindById("SECOND-EXTENSION");
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual("second-extension", result.Id);
+        Assert.IsNull(viewModel.FindById("missing-extension"));
+        Assert.IsNull(viewModel.FindById(string.Empty));
     }
 
     [TestMethod]
@@ -250,9 +285,10 @@ public class ExtensionGalleryViewModelTests
 
         using var viewModel = new ExtensionGalleryViewModel(
             galleryService.Object,
-            extensionService.Object,
+            new[] { extensionService.Object },
             NullLogger<ExtensionGalleryViewModel>.Instance,
-            CreateGalleryExtensionViewModelFactory());
+            CreateGalleryExtensionViewModelFactory(),
+            uiScheduler: _uiScheduler);
 
         await viewModel.LoadAsync();
 
@@ -292,9 +328,10 @@ public class ExtensionGalleryViewModelTests
 
         using var viewModel = new ExtensionGalleryViewModel(
             galleryService.Object,
-            extensionService.Object,
+            new[] { extensionService.Object },
             NullLogger<ExtensionGalleryViewModel>.Instance,
-            CreateGalleryExtensionViewModelFactory());
+            CreateGalleryExtensionViewModelFactory(),
+            uiScheduler: _uiScheduler);
 
         await viewModel.LoadAsync();
 
@@ -324,9 +361,10 @@ public class ExtensionGalleryViewModelTests
 
         using var viewModel = new ExtensionGalleryViewModel(
             galleryService.Object,
-            extensionService.Object,
+            new[] { extensionService.Object },
             NullLogger<ExtensionGalleryViewModel>.Instance,
-            CreateGalleryExtensionViewModelFactory());
+            CreateGalleryExtensionViewModelFactory(),
+            uiScheduler: _uiScheduler);
 
         await viewModel.LoadAsync();
 
@@ -359,9 +397,10 @@ public class ExtensionGalleryViewModelTests
 
         using var viewModel = new ExtensionGalleryViewModel(
             galleryService.Object,
-            extensionService.Object,
+            new[] { extensionService.Object },
             NullLogger<ExtensionGalleryViewModel>.Instance,
-            CreateGalleryExtensionViewModelFactory());
+            CreateGalleryExtensionViewModelFactory(),
+            uiScheduler: _uiScheduler);
 
         await viewModel.LoadAsync();
 
@@ -375,7 +414,9 @@ public class ExtensionGalleryViewModelTests
     }
 
     [TestMethod]
-    public async Task SortByNameCommand_SortsEntriesByTitle()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task SortByNameCommand_SortsEntriesByTitle(bool refreshBeforeSorting)
     {
         var galleryService = CreateGalleryService(
             CreateGalleryEntry("beta", "Beta Extension", "Contoso B"),
@@ -389,11 +430,18 @@ public class ExtensionGalleryViewModelTests
 
         using var viewModel = new ExtensionGalleryViewModel(
             galleryService.Object,
-            extensionService.Object,
+            new[] { extensionService.Object },
             NullLogger<ExtensionGalleryViewModel>.Instance,
-            CreateGalleryExtensionViewModelFactory());
+            CreateGalleryExtensionViewModelFactory(),
+            uiScheduler: _uiScheduler);
 
         await viewModel.LoadAsync();
+        await WaitForConditionAsync(() => _uiScheduler.PendingCount > 0);
+
+        if (refreshBeforeSorting)
+        {
+            _uiScheduler.ExecuteAllAvailable();
+        }
 
         CollectionAssert.AreEqual(
             FeaturedOrderIds,
@@ -404,10 +452,18 @@ public class ExtensionGalleryViewModelTests
         CollectionAssert.AreEqual(
             NameOrderIds,
             viewModel.FilteredEntries.Select(entry => entry.Id).ToArray());
+
+        _uiScheduler.ExecuteAllAvailable();
+
+        CollectionAssert.AreEqual(
+            NameOrderIds,
+            viewModel.FilteredEntries.Select(entry => entry.Id).ToArray());
     }
 
     [TestMethod]
-    public async Task SortByAuthorCommand_SortsEntriesByAuthor()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task SortByAuthorCommand_SortsEntriesByAuthor(bool refreshBeforeSorting)
     {
         var galleryService = CreateGalleryService(
             CreateGalleryEntry("first", "First Extension", "Charlie"),
@@ -421,13 +477,26 @@ public class ExtensionGalleryViewModelTests
 
         using var viewModel = new ExtensionGalleryViewModel(
             galleryService.Object,
-            extensionService.Object,
+            new[] { extensionService.Object },
             NullLogger<ExtensionGalleryViewModel>.Instance,
-            CreateGalleryExtensionViewModelFactory());
+            CreateGalleryExtensionViewModelFactory(),
+            uiScheduler: _uiScheduler);
 
         await viewModel.LoadAsync();
+        await WaitForConditionAsync(() => _uiScheduler.PendingCount > 0);
+
+        if (refreshBeforeSorting)
+        {
+            _uiScheduler.ExecuteAllAvailable();
+        }
 
         viewModel.SortByAuthorCommand.Execute(null);
+
+        CollectionAssert.AreEqual(
+            AuthorOrderIds,
+            viewModel.FilteredEntries.Select(entry => entry.Id).ToArray());
+
+        _uiScheduler.ExecuteAllAvailable();
 
         CollectionAssert.AreEqual(
             AuthorOrderIds,
@@ -435,7 +504,9 @@ public class ExtensionGalleryViewModelTests
     }
 
     [TestMethod]
-    public async Task SortByInstallationStatusCommand_SortsUpdatesBeforeInstalledBeforeNotInstalled()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task SortByInstallationStatusCommand_SortsUpdatesBeforeInstalledBeforeNotInstalled(bool refreshBeforeSorting)
     {
         var galleryService = CreateGalleryService(
             CreateGalleryEntry(
@@ -485,20 +556,33 @@ public class ExtensionGalleryViewModelTests
 
         using var viewModel = new ExtensionGalleryViewModel(
             galleryService.Object,
-            extensionService.Object,
+            new[] { extensionService.Object },
             NullLogger<ExtensionGalleryViewModel>.Instance,
             CreateGalleryExtensionViewModelFactory(winGetPackageStatusService: winGetStatusService.Object),
             winGetPackageManagerService: null,
             winGetStatusService.Object,
-            winGetOperationTrackerService: null);
+            winGetOperationTrackerService: null,
+            uiScheduler: _uiScheduler);
 
         await viewModel.LoadAsync();
         await WaitForConditionAsync(() =>
             viewModel.FilteredEntries.Count == 3
             && viewModel.FilteredEntries.Any(entry => entry.Id == "update" && entry.IsUpdateAvailable)
-            && viewModel.FilteredEntries.Any(entry => entry.Id == "not-installed" && entry.IsInstalledStateKnown));
+            && viewModel.FilteredEntries.Any(entry => entry.Id == "not-installed" && entry.IsInstalledStateKnown)
+            && _uiScheduler.PendingCount >= 2);
+
+        if (refreshBeforeSorting)
+        {
+            _uiScheduler.ExecuteAllAvailable();
+        }
 
         viewModel.SortByInstallationStatusCommand.Execute(null);
+
+        CollectionAssert.AreEqual(
+            InstallationStatusOrderIds,
+            viewModel.FilteredEntries.Select(entry => entry.Id).ToArray());
+
+        _uiScheduler.ExecuteAllAvailable();
 
         CollectionAssert.AreEqual(
             InstallationStatusOrderIds,
@@ -580,6 +664,28 @@ public class ExtensionGalleryViewModelTests
             }
 
             await Task.Delay(25);
+        }
+    }
+
+    private sealed class QueuedTaskScheduler : TaskScheduler
+    {
+        private readonly ConcurrentQueue<Task> _tasks = [];
+
+        public int PendingCount => _tasks.Count;
+
+        protected override IEnumerable<Task> GetScheduledTasks() => _tasks.ToArray();
+
+        protected override void QueueTask(Task task) => _tasks.Enqueue(task);
+
+        protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) => false;
+
+        public void ExecuteAllAvailable()
+        {
+            while (_tasks.TryDequeue(out var task))
+            {
+                TryExecuteTask(task);
+                task.GetAwaiter().GetResult();
+            }
         }
     }
 }

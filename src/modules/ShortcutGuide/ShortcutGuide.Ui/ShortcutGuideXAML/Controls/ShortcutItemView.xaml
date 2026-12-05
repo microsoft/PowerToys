@@ -7,7 +7,15 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:models="using:ShortcutGuide.Models"
-    mc:Ignorable="d">
+    mc:Ignorable="d"
+    IsTabStop="True"
+    UseSystemFocusVisuals="True"
+    AutomationProperties.Name="{x:Bind Shortcut.Name, Mode=OneWay}">
+    <UserControl.ContextFlyout>
+        <MenuFlyout Opening="PinFlyout_Opening">
+            <MenuFlyoutItem x:Name="PinMenuItem" Click="Pin_Click" />
+        </MenuFlyout>
+    </UserControl.ContextFlyout>
     <Grid
         Padding="16,8,16,8"
         BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
@@ -16,11 +24,6 @@
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="160" />
         </Grid.ColumnDefinitions>
-        <Grid.ContextFlyout>
-            <MenuFlyout Opening="PinFlyout_Opening">
-                <MenuFlyoutItem x:Name="PinMenuItem" Click="Pin_Click" />
-            </MenuFlyout>
-        </Grid.ContextFlyout>
         <StackPanel
             Grid.Column="0"
             VerticalAlignment="Center"
@@ -34,6 +37,7 @@
                 Visibility="{x:Bind Shortcut.Description, Mode=OneWay, Converter={StaticResource StringVisibilityConverter}}" />
         </StackPanel>
         <ItemsControl
+            x:Name="OuterItemsControl"
             Grid.Column="1"
             VerticalAlignment="Center"
             ItemsSource="{x:Bind Shortcut.Shortcut, Mode=OneWay}">
@@ -44,7 +48,7 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="models:ShortcutDescription">
-                    <ItemsControl ItemsSource="{Binding Converter={StaticResource ShortcutDescriptionToKeysConverter}}">
+                    <ItemsControl x:Name="InnerItemsControl" ItemsSource="{Binding Converter={StaticResource ShortcutDescriptionToKeysConverter}}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <StackPanel Orientation="Horizontal" Spacing="4" />
