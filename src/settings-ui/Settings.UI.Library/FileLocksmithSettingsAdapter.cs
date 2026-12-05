@@ -15,10 +15,17 @@ namespace Microsoft.PowerToys.Settings.UI.Library
     {
         public const string FileName = "file-locksmith-settings.json";
 
+        /// <summary>
+        /// Reads the module settings file and never writes it. A missing file gives the defaults, as when File Locksmith
+        /// starts. A file that exists but can't be read throws, so no caller reports or saves defaults in its place.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">The file isn't valid settings JSON, stays locked, or holds no settings.</exception>
         public static FileLocksmithSettings Load(SettingsUtils settingsUtils)
         {
             ArgumentNullException.ThrowIfNull(settingsUtils);
-            return new FileLocksmithSettings(settingsUtils.GetSettingsOrDefault<FileLocksmithLocalProperties>(FileLocksmithSettings.ModuleName, FileName));
+            var local = settingsUtils.GetSettingsOrDefaultReadOnly<FileLocksmithLocalProperties>(FileLocksmithSettings.ModuleName, FileName)
+                ?? throw new InvalidOperationException($"Settings file {FileName} for {FileLocksmithSettings.ModuleName} holds no settings; no changes were made.");
+            return new FileLocksmithSettings(local);
         }
 
         public static void Save(SettingsUtils settingsUtils, FileLocksmithSettings settings, bool throwOnFailure = false)

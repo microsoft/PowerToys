@@ -2,7 +2,9 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.IO.Abstractions.TestingHelpers;
+using System.Text.Json;
 
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -18,12 +20,14 @@ public class FileLocksmithSettingsCommandLineTests
 {
     private const string ModuleFileName = "file-locksmith-settings.json";
 
+    private MockFileSystem _fileSystem;
     private SettingsUtils _settingsUtils;
 
     [TestInitialize]
     public void Setup()
     {
-        _settingsUtils = new SettingsUtils(new MockFileSystem());
+        _fileSystem = new MockFileSystem();
+        _settingsUtils = new SettingsUtils(_fileSystem);
     }
 
     [TestMethod]
@@ -70,6 +74,35 @@ public class FileLocksmithSettingsCommandLineTests
 
         Assert.IsTrue(((BoolProperty)CommandLineUtils.GetPropertyValue(nameof(FileLocksmithProperties.ExtendedContextMenuOnly), settingsConfig)).Value);
         Assert.IsTrue(((BoolProperty)CommandLineUtils.GetPropertyValue(nameof(FileLocksmithProperties.ConfirmOnlyForOthers), settingsConfig)).Value);
+    }
+
+    [TestMethod]
+    public void GetSettingsConfigFor_MissingModuleFile_ReturnsDefaultsAndDoesNotCreateTheFile()
+    {
+        var settingsConfig = CommandLineUtils.GetSettingsConfigFor("FileLocksmith", _settingsUtils, CommandLineUtils.GetSettingsAssembly());
+
+        Assert.IsFalse(((BoolProperty)CommandLineUtils.GetPropertyValue(nameof(FileLocksmithProperties.ExtendedContextMenuOnly), settingsConfig)).Value);
+        Assert.IsFalse(((BoolProperty)CommandLineUtils.GetPropertyValue(nameof(FileLocksmithProperties.ConfirmOnlyForOthers), settingsConfig)).Value);
+
+        // File Locksmith has no additional settings, so setAdditional only reads.
+        using var additionalSettings = JsonDocument.Parse("{}");
+        SetAdditionalSettingsCommandLineCommand.Execute("FileLocksmith", additionalSettings, _settingsUtils);
+
+        Assert.IsFalse(_settingsUtils.SettingsExists(FileLocksmithSettings.ModuleName, ModuleFileName), "get and setAdditional must not create the module file");
+    }
+
+    [TestMethod]
+    [DataRow("{", DisplayName = "Not JSON")]
+    [DataRow("null", DisplayName = "JSON null")]
+    [DataRow("", DisplayName = "Empty")]
+    public void UnreadableModuleFile_GetAndSetThrowAndLeaveTheFileUnchanged(string content)
+    {
+        _settingsUtils.SaveSettings(content, FileLocksmithSettings.ModuleName, ModuleFileName);
+
+        Assert.ThrowsException<InvalidOperationException>(() => CommandLineUtils.GetSettingsConfigFor("FileLocksmith", _settingsUtils, CommandLineUtils.GetSettingsAssembly()));
+        Assert.ThrowsException<InvalidOperationException>(() => SetSettingCommandLineCommand.Execute("FileLocksmith.ConfirmOnlyForOthers", "true", _settingsUtils));
+
+        Assert.AreEqual(content, _fileSystem.File.ReadAllText(_settingsUtils.GetSettingsFilePath(FileLocksmithSettings.ModuleName, ModuleFileName)));
     }
 
     [TestMethod]

@@ -259,6 +259,54 @@ public sealed class SettingsResourceFileLocksmithModuleTest : BaseDscTest
     }
 
     [TestMethod]
+    public void GetAndTest_MissingModuleFile_ReportDefaultsAndDoNotCreateTheFile()
+    {
+        // Act
+        var getResult = ExecuteDscCommand<GetCommand>("--resource", SettingsResource.ResourceName, "--module", Module);
+        var testResult = ExecuteDscCommand<TestCommand>("--resource", SettingsResource.ResourceName, "--module", Module, "--input", CreateInput(false, false));
+
+        // Assert
+        Assert.IsTrue(getResult.Success);
+        var state = getResult.OutputState<SettingsResourceObject<FileLocksmithSettings>>();
+        Assert.IsFalse(state.Settings.Properties.ExtendedContextMenuOnly.Value);
+        Assert.IsFalse(state.Settings.Properties.ConfirmOnlyForOthers.Value);
+
+        Assert.IsTrue(testResult.Success);
+        Assert.IsTrue(testResult.OutputStateAndDiff<SettingsResourceObject<FileLocksmithSettings>>().State.InDesiredState);
+        Assert.IsFalse(_settingsUtils.SettingsExists(FileLocksmithSettings.ModuleName, ModuleFileName), "get and test must not create the module file");
+    }
+
+    [TestMethod]
+    [DataRow("{", DisplayName = "Not JSON")]
+    [DataRow("null", DisplayName = "JSON null")]
+    [DataRow("", DisplayName = "Empty")]
+    public void UnreadableModuleFile_GetTestExportAndSetFailAndLeaveTheFileUnchanged(string content)
+    {
+        // Arrange
+        _settingsUtils.SaveSettings(content, FileLocksmithSettings.ModuleName, ModuleFileName);
+
+        // Act
+        var results = new[]
+        {
+            ExecuteDscCommand<GetCommand>("--resource", SettingsResource.ResourceName, "--module", Module),
+            ExecuteDscCommand<TestCommand>("--resource", SettingsResource.ResourceName, "--module", Module, "--input", CreateInput(true, true)),
+            ExecuteDscCommand<ExportCommand>("--resource", SettingsResource.ResourceName, "--module", Module),
+            ExecuteDscCommand<SetCommand>("--resource", SettingsResource.ResourceName, "--module", Module, "--input", CreateInput(true, true)),
+        };
+
+        // Assert: no state is reported
+        foreach (var result in results)
+        {
+            Assert.IsFalse(result.Success);
+            Assert.AreEqual(string.Empty, result.Output.Trim());
+            Assert.IsFalse(string.IsNullOrWhiteSpace(result.Error));
+            StringAssert.Contains(result.Error, "no changes were made");
+        }
+
+        Assert.AreEqual(content, _fileSystem.File.ReadAllText(ModuleFilePath));
+    }
+
+    [TestMethod]
     public void Schema_IsUnchanged()
     {
         // Act

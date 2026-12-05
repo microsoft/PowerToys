@@ -32,6 +32,12 @@ you include `version`, write it as a string, such as `"1"`.
 If the resource can't write the file, for example because it is read-only,
 `set` fails with a non-zero exit code.
 
+`get`, `test`, and `export` never write the file. If the file doesn't exist,
+the resource reports the defaults. If the file can't be read, for example
+because it isn't valid JSON, `get`, `test`, `export`, and `set` fail with a
+non-zero exit code and leave the file unchanged. To start again from the
+defaults, delete the file, then sign out and back in.
+
 ## Properties
 
 The FileLocksmith module supports the following configurable properties.
