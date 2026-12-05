@@ -58,23 +58,28 @@ public sealed class KeyboardManagerEditorCancellationTests : KeyboardManagerTest
         Step("Opening the first mapping's delete menu");
         ClickDeleteMenuForRow(session, "F13");
 
-        var deleteDialog = FindExact<Element>(session, "Delete", timeoutMS: 5_000);
-        Assert.IsNotNull(deleteDialog, "The single-row delete dialog did not expose Delete.");
+        Assert.IsNotNull(
+            FindExact<Element>(session, "Are you sure?", timeoutMS: 5_000),
+            "The single-row delete confirmation was not shown.");
 
         Step("Dismissing deletion without modifying the original profile");
         KeyboardHelper.SendKey(Key.Esc);
 
         Assert.IsTrue(
             editor.WaitFor(
-                () => ProfileSnapshot() == before &&
+                () => FindExact<Element>(session, "Are you sure?", timeoutMS: 200) is null &&
+                    ProfileSnapshot() == before &&
                     VisibleRows(session) == 2 &&
                     FindExact<Element>(session, "F13", timeoutMS: 500) is not null,
                 timeoutMS: 5_000,
                 pollIntervalMS: 200),
-            "Cancelling the deletion changed the remappings or removed a row.");
+            "Escape did not dismiss the delete confirmation or preserve the mappings.");
 
         Step("Repeating the operation to verify cancellation left the row usable");
         ClickDeleteMenuForRow(session, "F13");
+        Assert.IsNotNull(
+            FindExact<Element>(session, "Are you sure?", timeoutMS: 5_000),
+            "The single-row delete confirmation did not reopen.");
         var confirm = FindExact<Button>(session, "Delete", timeoutMS: 5_000);
         Assert.IsNotNull(confirm, "The reopened single-row confirmation did not expose Delete.");
         confirm!.Click(msPostAction: 300);
@@ -288,7 +293,12 @@ public sealed class KeyboardManagerEditorCancellationTests : KeyboardManagerTest
 
     private void AssertVisibleRows(Session session, int expected)
     {
-        Assert.AreEqual(expected, VisibleRows(session), $"Expected {expected} visible remapping rows.");
+        Assert.IsTrue(
+            session.WaitFor(
+                () => VisibleRows(session) == expected,
+                timeoutMS: 5_000,
+                pollIntervalMS: 200),
+            $"Expected {expected} visible remapping rows.");
     }
 
     private static void SelectRow(Session session, string name)
