@@ -231,11 +231,7 @@ void KeyboardManager::OnRawKeyEvent(const RawInputKeyboardTracker::KeyEvent& key
     }
 
     Logger::trace(L"Auto-switch: requesting profile '{}'", target);
-    if (SwitchActiveProfile(target))
-    {
-        autoSwitchPolicy.OnSwitchRequested(target);
-    }
-    else
+    if (!SwitchActiveProfile(target))
     {
         // settings.json could not be saved, or the profile's file is gone.
         autoSwitchPolicy.OnSwitchFailed(target, nowTick);
