@@ -78,8 +78,8 @@ public:
     // changes nothing for this one.
     void OnSwitchFailed(const std::wstring& profile, const uint64_t failedAtMs)
     {
-        // A failure of another profile that is too old to matter to a later one is forgotten, so
-        // that the list holds only the profiles that failed lately.
+        // A failure of another profile that is too old to matter to a later one is dropped here,
+        // so that the list stays short.
         std::erase_if(m_failures, [&](const Failure& failure) {
             return failedAtMs > failure.failedAtMs && failedAtMs - failure.failedAtMs > 2 * failure.delayMs && !KeyboardManagerSettingsFile::IsSameProfile(failure.profile, profile);
         });

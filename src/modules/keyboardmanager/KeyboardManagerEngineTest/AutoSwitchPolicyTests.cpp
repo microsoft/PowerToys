@@ -167,13 +167,48 @@ namespace RemappingLogicTests
             Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 2100));
             Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 2101));
             Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 5999));
+
+            // Work is free again at its own time, not at Play's.
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 6000));
+            Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 6001));
+
             Assert::IsFalse(policy.OnKeyDown(L"Play", L"Home", 6998));
             Assert::IsFalse(policy.OnKeyDown(L"Play", L"Home", 6999));
+            Assert::IsFalse(policy.OnKeyDown(L"Play", L"Home", 7000));
+            Assert::IsTrue(policy.OnKeyDown(L"Play", L"Home", 7001));
+        }
 
-            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 7000));
-            Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 7001));
-            Assert::IsFalse(policy.OnKeyDown(L"Play", L"Home", 7002));
-            Assert::IsTrue(policy.OnKeyDown(L"Play", L"Home", 7003));
+        // Work fails, Play fails after Work's pause, and Work fails again soon after its first
+        // failure: the failure of Play in between does not make Work start at the short pause.
+        TEST_METHOD (FailureOfAnotherProfileInBetween_DoesNotShortenTheLongerPause)
+        {
+            AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
+            policy.OnProfileApplied(L"Home");
+            policy.OnSwitchFailed(L"Work", 1000);
+            policy.OnSwitchFailed(L"Play", 7000);
+            policy.OnSwitchFailed(L"work", 8000); // 10 s pause, until 18000
+
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 17998));
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 17999));
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 18000));
+            Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 18001));
+        }
+
+        // Work and Play both failed. Work became live since (and Home again): that ends the pause
+        // of Work only.
+        TEST_METHOD (ProfileThatBecameLiveSince_DoesNotEndThePauseOfAnotherProfile)
+        {
+            AutoSwitchPolicy policy(Threshold, RetryDelayMs, MaxRetryDelayMs);
+            policy.OnProfileApplied(L"Home");
+            policy.OnSwitchFailed(L"Work", 1000);
+            policy.OnSwitchFailed(L"Play", 2000);
+            policy.OnProfileApplied(L"Work");
+            policy.OnProfileApplied(L"Home");
+
+            Assert::IsFalse(policy.OnKeyDown(L"Play", L"Home", 2100));
+            Assert::IsFalse(policy.OnKeyDown(L"Play", L"Home", 2101));
+            Assert::IsFalse(policy.OnKeyDown(L"Work", L"Home", 2102));
+            Assert::IsTrue(policy.OnKeyDown(L"Work", L"Home", 2103));
         }
 
         // Two keyboards whose profiles both keep failing, used in turn: the pause of each doubles
