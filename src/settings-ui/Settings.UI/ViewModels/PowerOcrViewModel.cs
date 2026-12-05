@@ -191,7 +191,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                     OnPropertyChanged(nameof(DefaultCaptureMode));
 
                     _settingsUtils.SaveSettings(_powerOcrSettings.ToJsonString(), PowerOcrSettings.ModuleName);
-                    NotifySettingsChanged();
                 }
             }
         }

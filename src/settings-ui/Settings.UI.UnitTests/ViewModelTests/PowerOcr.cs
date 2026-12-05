@@ -3,8 +3,10 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.IO.Abstractions;
 using System.Linq;
+using System.Text.Json;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
@@ -56,9 +58,50 @@ namespace ViewModelTests
             Assert.AreEqual(languages[preferredIndex].NativeName, powerOcrSettings.Properties.PreferredLanguage);
         }
 
-        private static PowerOcrViewModel CreateViewModel(PowerOcrSettings powerOcrSettings)
+        [TestMethod]
+        public void DefaultCaptureModeIsSavedOnceAndNotSentToRunner()
         {
+            var saved = new List<(string Json, string Module)>();
+            var ipcMessages = new List<string>();
             var settingsUtils = new Mock<SettingsUtils>(new FileSystem(), null);
+            settingsUtils
+                .Setup(x => x.SaveSettings(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<string, string, string>((json, module, file) => saved.Add((json, module)));
+
+            using var viewModel = CreateViewModel(
+                new PowerOcrSettings(),
+                settingsUtils,
+                msg =>
+                {
+                    ipcMessages.Add(msg);
+                    return 0;
+                });
+
+            viewModel.DefaultCaptureMode = 1;
+            viewModel.DefaultCaptureMode = 2;
+            viewModel.DefaultCaptureMode = 2;
+            viewModel.DefaultCaptureMode = 7;
+
+            Assert.AreEqual(2, saved.Count);
+            int[] expectedModes = { 1, 2 };
+            for (int i = 0; i < saved.Count; i++)
+            {
+                Assert.AreEqual(PowerOcrSettings.ModuleName, saved[i].Module);
+                using var document = JsonDocument.Parse(saved[i].Json);
+                Assert.AreEqual(expectedModes[i], document.RootElement.GetProperty("properties").GetProperty("DefaultCaptureMode").GetInt32());
+            }
+
+            // Text Extractor reads the mode from settings.json, so Runner never needs it.
+            Assert.AreEqual(0, ipcMessages.Count);
+            Assert.AreEqual(2, viewModel.DefaultCaptureMode);
+        }
+
+        private static PowerOcrViewModel CreateViewModel(
+            PowerOcrSettings powerOcrSettings,
+            Mock<SettingsUtils> settingsUtils = null,
+            Func<string, int> ipcCallback = null)
+        {
+            settingsUtils ??= new Mock<SettingsUtils>(new FileSystem(), null);
             var generalSettingsRepository = new Mock<ISettingsRepository<GeneralSettings>>();
             generalSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(new GeneralSettings());
             var powerOcrSettingsRepository = new Mock<ISettingsRepository<PowerOcrSettings>>();
@@ -68,7 +111,7 @@ namespace ViewModelTests
                 settingsUtils.Object,
                 generalSettingsRepository.Object,
                 powerOcrSettingsRepository.Object,
-                _ => 0);
+                ipcCallback ?? (_ => 0));
         }
     }
 }
