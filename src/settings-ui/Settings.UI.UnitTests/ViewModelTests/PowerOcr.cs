@@ -7,8 +7,11 @@ using System.Collections.Generic;
 using System.IO.Abstractions;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.PowerToys.Settings.UI.Library;
+using Microsoft.PowerToys.Settings.UI.Library.Enumerations;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
+using Microsoft.PowerToys.Settings.UI.Services;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -96,22 +99,195 @@ namespace ViewModelTests
             Assert.AreEqual(2, viewModel.DefaultCaptureMode);
         }
 
+        [TestMethod]
+        public void ReloadedCaptureModeRefreshesWithoutSavingOrSendingToRunner()
+        {
+            var saved = new List<string>();
+            var ipcMessages = new List<string>();
+            var current = new PowerOcrSettings();
+            var repository = CreateRepository(() => current);
+            using var viewModel = CreateViewModel(null, RecordSaves(saved), RecordIpc(ipcMessages), repository);
+            var changed = new List<string>();
+            viewModel.PropertyChanged += (s, e) => changed.Add(e.PropertyName);
+
+            // UpdateLanguages() always clears this list, so any call from the reload path shows up here.
+            int languageListChanges = 0;
+            viewModel.AvailableLanguages.CollectionChanged += (s, e) => languageListChanges++;
+
+            current = CreateSettings(PowerOcrCaptureMode.Table);
+            repository.Raise(r => r.SettingsChanged += null, current);
+
+            Assert.AreEqual(2, viewModel.DefaultCaptureMode);
+            CollectionAssert.Contains(changed, nameof(PowerOcrViewModel.DefaultCaptureMode));
+            CollectionAssert.DoesNotContain(changed, nameof(PowerOcrViewModel.LanguageIndex));
+            CollectionAssert.DoesNotContain(changed, nameof(PowerOcrViewModel.AvailableLanguages));
+            Assert.AreEqual(0, languageListChanges);
+            Assert.AreEqual(0, saved.Count);
+            Assert.AreEqual(0, ipcMessages.Count);
+        }
+
+        [TestMethod]
+        public void ShortcutEditAfterRepositoryReloadKeepsReloadedMode()
+        {
+            var saved = new List<string>();
+            var ipcMessages = new List<string>();
+            var current = new PowerOcrSettings();
+            var repository = CreateRepository(() => current);
+            using var viewModel = CreateViewModel(null, RecordSaves(saved), RecordIpc(ipcMessages), repository);
+
+            current = CreateSettings(PowerOcrCaptureMode.Table);
+            repository.Raise(r => r.SettingsChanged += null, current);
+            viewModel.ActivationShortcut = new HotkeySettings(false, true, true, false, 0x4F); // Ctrl+Alt+O
+
+            Assert.AreEqual(1, saved.Count);
+            var savedProperties = JsonNode.Parse(saved[0])["properties"];
+            Assert.AreEqual(2, savedProperties["DefaultCaptureMode"].GetValue<int>());
+            var savedShortcut = savedProperties["ActivationShortcut"];
+            Assert.IsFalse(savedShortcut["win"].GetValue<bool>());
+            Assert.IsTrue(savedShortcut["ctrl"].GetValue<bool>());
+            Assert.IsTrue(savedShortcut["alt"].GetValue<bool>());
+            Assert.IsFalse(savedShortcut["shift"].GetValue<bool>());
+            Assert.AreEqual(0x4F, savedShortcut["code"].GetValue<int>());
+
+            // The shortcut still goes to Runner, so that message must carry the reloaded mode as well.
+            Assert.AreEqual(1, ipcMessages.Count);
+            Assert.AreEqual(2, JsonNode.Parse(ipcMessages[0])["powertoys"][PowerOcrSettings.ModuleName]["properties"]["DefaultCaptureMode"].GetValue<int>());
+        }
+
+        [TestMethod]
+        public void EditBeforeReloadReachesUiUsesLatestRepositorySettings()
+        {
+            var saved = new List<string>();
+            var current = new PowerOcrSettings();
+            var repository = CreateRepository(() => current);
+            using var viewModel = CreateViewModel(null, RecordSaves(saved), powerOcrSettingsRepository: repository);
+
+            // The repository already holds the reloaded file, but SettingsChanged has not reached the page yet.
+            current = CreateSettings(PowerOcrCaptureMode.Table);
+            viewModel.ActivationShortcut = new HotkeySettings(false, true, true, false, 0x4F);
+
+            Assert.AreEqual(1, saved.Count);
+            Assert.AreEqual(2, JsonNode.Parse(saved[0])["properties"]["DefaultCaptureMode"].GetValue<int>());
+        }
+
+        [TestMethod]
+        public void OwnSaveEchoDoesNotSaveOrNotifyAgain()
+        {
+            var saved = new List<string>();
+            var ipcMessages = new List<string>();
+            var current = new PowerOcrSettings();
+            var repository = CreateRepository(() => current);
+            using var viewModel = CreateViewModel(null, RecordSaves(saved), RecordIpc(ipcMessages), repository);
+
+            viewModel.DefaultCaptureMode = 1;
+            Assert.AreEqual(1, saved.Count);
+            var changed = new List<string>();
+            viewModel.PropertyChanged += (s, e) => changed.Add(e.PropertyName);
+
+            // The watcher reloads our own save as a new instance with the same values.
+            current = JsonSerializer.Deserialize(saved[0], SettingsSerializationContext.Default.PowerOcrSettings);
+            repository.Raise(r => r.SettingsChanged += null, current);
+
+            Assert.AreEqual(1, saved.Count);
+            Assert.AreEqual(0, ipcMessages.Count);
+            Assert.AreEqual(1, viewModel.DefaultCaptureMode);
+            CollectionAssert.DoesNotContain(changed, nameof(PowerOcrViewModel.DefaultCaptureMode));
+            CollectionAssert.DoesNotContain(changed, nameof(PowerOcrViewModel.LanguageIndex));
+        }
+
+        [TestMethod]
+        public void ReloadWithSameShortcutKeepsConflictState()
+        {
+            // No conflict manager runs in unit tests, so nothing here sends a conflicts request.
+            Assert.IsNull(GlobalHotkeyConflictManager.Instance);
+            var current = new PowerOcrSettings();
+            current.Properties.ActivationShortcut.HasConflict = true;
+            current.Properties.ActivationShortcut.IsSystemConflict = true;
+            current.Properties.ActivationShortcut.ConflictDescription = "x";
+            var repository = CreateRepository(() => current);
+            using var viewModel = CreateViewModel(null, powerOcrSettingsRepository: repository);
+            var changed = new List<string>();
+            viewModel.PropertyChanged += (s, e) => changed.Add(e.PropertyName);
+
+            // Every reload builds a new shortcut object, here with the same keys.
+            current = new PowerOcrSettings();
+            repository.Raise(r => r.SettingsChanged += null, current);
+
+            Assert.AreSame(current.Properties.ActivationShortcut, viewModel.ActivationShortcut);
+            Assert.IsTrue(viewModel.ActivationShortcut.HasConflict);
+            Assert.IsTrue(viewModel.ActivationShortcut.IsSystemConflict);
+            Assert.AreEqual("x", viewModel.ActivationShortcut.ConflictDescription);
+            CollectionAssert.Contains(changed, nameof(PowerOcrViewModel.ActivationShortcut));
+        }
+
+        [TestMethod]
+        public void DisposeStopsListeningForSettingsChanges()
+        {
+            var current = new PowerOcrSettings();
+            var repository = CreateRepository(() => current);
+            var viewModel = CreateViewModel(null, powerOcrSettingsRepository: repository);
+            var changed = new List<string>();
+            viewModel.PropertyChanged += (s, e) => changed.Add(e.PropertyName);
+
+            viewModel.Dispose();
+            current = CreateSettings(PowerOcrCaptureMode.Table);
+            repository.Raise(r => r.SettingsChanged += null, current);
+
+            Assert.AreEqual(0, changed.Count);
+            repository.VerifyRemove(r => r.SettingsChanged -= It.IsAny<Action<PowerOcrSettings>>(), Times.Once());
+        }
+
         private static PowerOcrViewModel CreateViewModel(
             PowerOcrSettings powerOcrSettings,
             Mock<SettingsUtils> settingsUtils = null,
-            Func<string, int> ipcCallback = null)
+            Func<string, int> ipcCallback = null,
+            Mock<ISettingsRepository<PowerOcrSettings>> powerOcrSettingsRepository = null)
         {
             settingsUtils ??= new Mock<SettingsUtils>(new FileSystem(), null);
             var generalSettingsRepository = new Mock<ISettingsRepository<GeneralSettings>>();
             generalSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(new GeneralSettings());
-            var powerOcrSettingsRepository = new Mock<ISettingsRepository<PowerOcrSettings>>();
-            powerOcrSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(powerOcrSettings);
+            powerOcrSettingsRepository ??= CreateRepository(() => powerOcrSettings);
 
+            // No dispatcher: settings reloads are applied inline, because unit tests have no UI thread.
             return new PowerOcrViewModel(
                 settingsUtils.Object,
                 generalSettingsRepository.Object,
                 powerOcrSettingsRepository.Object,
-                ipcCallback ?? (_ => 0));
+                ipcCallback ?? (_ => 0),
+                null);
+        }
+
+        // SettingsConfig returns whatever current returns, so a test can swap in the instance a reload creates.
+        private static Mock<ISettingsRepository<PowerOcrSettings>> CreateRepository(Func<PowerOcrSettings> current)
+        {
+            var repository = new Mock<ISettingsRepository<PowerOcrSettings>>();
+            repository.SetupGet(r => r.SettingsConfig).Returns(current);
+            return repository;
+        }
+
+        private static PowerOcrSettings CreateSettings(PowerOcrCaptureMode mode)
+        {
+            var settings = new PowerOcrSettings();
+            settings.Properties.DefaultCaptureMode = mode;
+            return settings;
+        }
+
+        private static Mock<SettingsUtils> RecordSaves(List<string> saved)
+        {
+            var settingsUtils = new Mock<SettingsUtils>(new FileSystem(), null);
+            settingsUtils
+                .Setup(x => x.SaveSettings(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<string, string, string>((json, module, file) => saved.Add(json));
+            return settingsUtils;
+        }
+
+        private static Func<string, int> RecordIpc(List<string> messages)
+        {
+            return message =>
+            {
+                messages.Add(message);
+                return 0;
+            };
         }
     }
 }
