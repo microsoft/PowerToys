@@ -4,6 +4,7 @@
 
 using System;
 using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using System.Reactive.Linq;
 using System.Runtime.InteropServices;
@@ -44,8 +45,15 @@ namespace PowerLauncher
         private bool _deletePressed;
         private HwndSource _hwndSource;
         private Timer _firstDeleteTimer = new Timer();
+        private bool _loadedAtLeastOnce;
         private bool _coldStateHotkeyPressed;
         private bool _disposedValue;
+
+        private static readonly string OpenSoundPath = Path.Combine(AppContext.BaseDirectory, "Sounds", "open.wav");
+        private static readonly string CloseSoundPath = Path.Combine(AppContext.BaseDirectory, "Sounds", "close.wav");
+        private static readonly Lazy<PinnedSound> OpenSound = new Lazy<PinnedSound>(() => PinnedSound.Load(OpenSoundPath));
+        private static readonly Lazy<PinnedSound> CloseSound = new Lazy<PinnedSound>(() => PinnedSound.Load(CloseSoundPath));
+
         private IDisposable _reactiveSubscription;
         private Point _mouseDownPosition;
         private ResultViewModel _mouseDownResultViewModel;
@@ -251,6 +259,7 @@ namespace PowerLauncher
             _viewModel.SetFontSize();
 
             BringProcessToForeground();
+            _loadedAtLeastOnce = true;
         }
 
         private void SetupSearchTextBoxReactiveness(bool showResultsWithDelay)
@@ -785,6 +794,7 @@ namespace PowerLauncher
         {
             if (Visibility == Visibility.Visible)
             {
+                PlayAudibleFeedback(true);
                 _deletePressed = false;
                 if (_firstDeleteTimer != null)
                 {
@@ -815,9 +825,71 @@ namespace PowerLauncher
             }
             else
             {
+                PlayAudibleFeedback(false);
                 if (_firstDeleteTimer != null)
                 {
                     _firstDeleteTimer.Stop();
+                }
+            }
+        }
+
+        private void PlayAudibleFeedback(bool isOpening)
+        {
+            if (!_loadedAtLeastOnce || !_settings.EnableAudibleFeedback)
+            {
+                return;
+            }
+
+            bool shouldPlay = isOpening ? _settings.EnableOpeningSound : _settings.EnableClosingSound;
+            if (!shouldPlay)
+            {
+                return;
+            }
+
+            PinnedSound sound = isOpening ? OpenSound.Value : CloseSound.Value;
+
+            if (sound == null)
+            {
+                Log.Info($"Sound file not found: {(isOpening ? OpenSoundPath : CloseSoundPath)}", GetType());
+                return;
+            }
+
+            try
+            {
+                NativeMethods.PlaySound(sound.Pointer, IntPtr.Zero, NativeMethods.SndMemory | NativeMethods.SndAsync | NativeMethods.SndNoDefault);
+            }
+            catch (Exception ex)
+            {
+                Log.Exception("Failed to play audible feedback", ex, GetType());
+            }
+        }
+
+        private sealed class PinnedSound
+        {
+            private readonly GCHandle _handle;
+
+            private PinnedSound(byte[] data)
+            {
+                _handle = GCHandle.Alloc(data, GCHandleType.Pinned);
+            }
+
+            public IntPtr Pointer => _handle.AddrOfPinnedObject();
+
+            public static PinnedSound Load(string path)
+            {
+                try
+                {
+                    if (!File.Exists(path))
+                    {
+                        return null;
+                    }
+
+                    return new PinnedSound(File.ReadAllBytes(path));
+                }
+                catch (Exception ex)
+                {
+                    Log.Exception($"Failed to load sound file: {path}", ex, typeof(MainWindow));
+                    return null;
                 }
             }
         }
