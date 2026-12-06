@@ -12,6 +12,23 @@
 #include <common/utils/process_path.h>
 #include <common/utils/resources.h>
 
+namespace
+{
+    const std::wstring& get_context_menu_caption()
+    {
+        static const std::wstring caption = GET_RESOURCE_STRING_FALLBACK(IDS_FILELOCKSMITH_CONTEXT_MENU_ENTRY, L"Unlock with File Locksmith");
+        return caption;
+    }
+
+    const std::wstring& get_icon_resource_path()
+    {
+        static const std::wstring path = get_module_filename(globals::instance) + L",-" + std::to_wstring(IDI_FILELOCKSMITH);
+        return path;
+    }
+}
+
+std::atomic<HBITMAP> ExplorerCommand::s_hbmpIcon{ nullptr };
+
 // Implementations of inherited IUnknown methods
 
 IFACEMETHODIMP ExplorerCommand::QueryInterface(REFIID riid, void** ppv)
@@ -44,15 +61,12 @@ IFACEMETHODIMP_(ULONG) ExplorerCommand::Release()
 
 IFACEMETHODIMP ExplorerCommand::GetTitle(IShellItemArray* psiItemArray, LPWSTR* ppszName)
 {
-    return SHStrDup(context_menu_caption.c_str(), ppszName);
+    return SHStrDup(get_context_menu_caption().c_str(), ppszName);
 }
 
 IFACEMETHODIMP ExplorerCommand::GetIcon(IShellItemArray* psiItemArray, LPWSTR* ppszIcon)
 {
-    std::wstring iconResourcePath = get_module_filename();
-    iconResourcePath += L",-";
-    iconResourcePath += std::to_wstring(IDI_FILELOCKSMITH);
-    return SHStrDup(iconResourcePath.c_str(), ppszIcon);
+    return SHStrDup(get_icon_resource_path().c_str(), ppszIcon);
 }
 
 IFACEMETHODIMP ExplorerCommand::GetToolTip(IShellItemArray* psiItemArray, LPWSTR* ppszInfotip)
@@ -94,17 +108,7 @@ IFACEMETHODIMP ExplorerCommand::EnumSubCommands(IEnumExplorerCommand** ppEnum)
 
 IFACEMETHODIMP ExplorerCommand::Initialize(PCIDLIST_ABSOLUTE pidlFolder, IDataObject* pdtobj, HKEY hkeyProgID)
 {
-    m_data_obj = NULL;
-
-    if (!FileLocksmithSettingsInstance().GetEnabled())
-    {
-        return E_FAIL;
-    }
-
-    if (pdtobj)
-    {
-        m_data_obj = pdtobj;
-    }
+    m_data_obj = pdtobj;
     return S_OK;
 }
 
@@ -112,61 +116,53 @@ IFACEMETHODIMP ExplorerCommand::Initialize(PCIDLIST_ABSOLUTE pidlFolder, IDataOb
 
 IFACEMETHODIMP ExplorerCommand::QueryContextMenu(HMENU hmenu, UINT indexMenu, UINT idCmdFirst, UINT idCmdLast, UINT uFlags)
 {
+    if (!m_data_obj || (uFlags & (CMF_DEFAULTONLY | CMF_VERBSONLY | CMF_OPTIMIZEFORINVOKE)))
+    {
+        return E_UNEXPECTED;
+    }
+
+    auto& settings = FileLocksmithSettingsInstance();
+
     // Skip if disabled
-    if (!FileLocksmithSettingsInstance().GetEnabled())
+    if (!settings.GetEnabled())
     {
         return E_FAIL;
     }
 
-    if (FileLocksmithSettingsInstance().GetShowInExtendedContextMenu() && !(uFlags & CMF_EXTENDEDVERBS))
+    if (settings.GetShowInExtendedContextMenu() && !(uFlags & CMF_EXTENDEDVERBS))
     {
         return E_FAIL;
     }
 
-    HRESULT hr = E_UNEXPECTED;
-    if (m_data_obj && !(uFlags & (CMF_DEFAULTONLY | CMF_VERBSONLY | CMF_OPTIMIZEFORINVOKE)))
+    std::wstring menuName = get_context_menu_caption();
+
+    MENUITEMINFO mii = {};
+    mii.cbSize = sizeof(MENUITEMINFO);
+    mii.fMask = MIIM_STRING | MIIM_FTYPE | MIIM_ID | MIIM_STATE;
+    mii.wID = idCmdFirst++;
+    mii.fType = MFT_STRING;
+    mii.dwTypeData = menuName.data();
+    mii.fState = MFS_ENABLED;
+
+    if (HBITMAP hbmpIcon = GetIconBitmap())
     {
-        wchar_t menuName[128] = { 0 };
-        wcscpy_s(menuName, ARRAYSIZE(menuName), context_menu_caption.c_str());
-
-        MENUITEMINFO mii;
-        mii.cbSize = sizeof(MENUITEMINFO);
-        mii.fMask = MIIM_STRING | MIIM_FTYPE | MIIM_ID | MIIM_STATE;
-        mii.wID = idCmdFirst++;
-        mii.fType = MFT_STRING;
-        mii.dwTypeData = (PWSTR)menuName;
-        mii.fState = MFS_ENABLED;
-
-        // icon from file
-        HICON hIcon = static_cast<HICON>(LoadImage(globals::instance, MAKEINTRESOURCE(IDI_FILELOCKSMITH), IMAGE_ICON, 16, 16, 0));
-        if (hIcon)
-        {
-            mii.fMask |= MIIM_BITMAP;
-            if (m_hbmpIcon == NULL)
-            {
-                m_hbmpIcon = CreateBitmapFromIcon(hIcon);
-            }
-            mii.hbmpItem = m_hbmpIcon;
-            DestroyIcon(hIcon);
-        }
-
-        if (!InsertMenuItem(hmenu, indexMenu, TRUE, &mii))
-        {
-            m_etwTrace.UpdateState(true);
-
-            hr = HRESULT_FROM_WIN32(GetLastError());
-            Trace::QueryContextMenuError(hr);
-
-            m_etwTrace.Flush();
-            m_etwTrace.UpdateState(false);
-        }
-        else
-        {
-            hr = MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_NULL, 1);
-        }
+        mii.fMask |= MIIM_BITMAP;
+        mii.hbmpItem = hbmpIcon;
     }
 
-    return hr;
+    if (!InsertMenuItem(hmenu, indexMenu, TRUE, &mii))
+    {
+        m_etwTrace.UpdateState(true);
+
+        const HRESULT hr = HRESULT_FROM_WIN32(GetLastError());
+        Trace::QueryContextMenuError(hr);
+
+        m_etwTrace.Flush();
+        m_etwTrace.UpdateState(false);
+        return hr;
+    }
+
+    return MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_NULL, 1);
 }
 
 IFACEMETHODIMP ExplorerCommand::InvokeCommand(CMINVOKECOMMANDINFO* pici)
@@ -255,12 +251,49 @@ HRESULT ExplorerCommand::s_CreateInstance(IUnknown* pUnkOuter, REFIID riid, void
 ExplorerCommand::ExplorerCommand()
 {
     ++globals::ref_count;
-    context_menu_caption = GET_RESOURCE_STRING_FALLBACK(IDS_FILELOCKSMITH_CONTEXT_MENU_ENTRY, L"Unlock with File Locksmith");
 }
 
 ExplorerCommand::~ExplorerCommand()
 {
     --globals::ref_count;
+}
+
+HBITMAP ExplorerCommand::GetIconBitmap()
+{
+    if (HBITMAP cached = s_hbmpIcon.load(std::memory_order_acquire))
+    {
+        return cached;
+    }
+
+    HICON hIcon = static_cast<HICON>(LoadImage(globals::instance, MAKEINTRESOURCE(IDI_FILELOCKSMITH), IMAGE_ICON, 16, 16, 0));
+    if (!hIcon)
+    {
+        return nullptr;
+    }
+
+    HBITMAP newBitmap = CreateBitmapFromIcon(hIcon);
+    DestroyIcon(hIcon);
+    if (!newBitmap)
+    {
+        return nullptr;
+    }
+
+    HBITMAP expected = nullptr;
+    if (!s_hbmpIcon.compare_exchange_strong(expected, newBitmap, std::memory_order_acq_rel, std::memory_order_acquire))
+    {
+        DeleteObject(newBitmap);
+        return expected;
+    }
+
+    return newBitmap;
+}
+
+void ExplorerCommand::ReleaseCachedIconBitmap()
+{
+    if (HBITMAP cached = s_hbmpIcon.exchange(nullptr, std::memory_order_acq_rel))
+    {
+        DeleteObject(cached);
+    }
 }
 
 HRESULT ExplorerCommand::LaunchUI(CMINVOKECOMMANDINFO* pici, ipc::Writer* writer)

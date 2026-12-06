@@ -5,6 +5,7 @@
 #pragma comment(lib, "shlwapi")
 
 #include "ClassFactory.h"
+#include "ExplorerCommand.h"
 
 #include "FileLocksmithLib/Trace.h"
 
@@ -26,6 +27,10 @@ BOOL APIENTRY DllMain( HMODULE hModule,
         Trace::RegisterProvider();
         break;
     case DLL_PROCESS_DETACH:
+        if (lpReserved == nullptr)
+        {
+            ExplorerCommand::ReleaseCachedIconBitmap();
+        }
         Trace::UnregisterProvider();
         break;
     }
