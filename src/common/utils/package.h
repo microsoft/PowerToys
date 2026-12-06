@@ -172,21 +172,37 @@ namespace package
 
     inline std::optional<Package> GetRegisteredPackage(std::wstring packageDisplayName, bool checkVersion)
     {
-        PackageManager packageManager;
-
-        for (const auto& package : packageManager.FindPackagesForUser({}))
+        if (packageDisplayName.empty())
         {
-            const auto& packageFullName = std::wstring{ package.Id().FullName() };
-            const auto& packageVersion = package.Id().Version();
+            return {};
+        }
 
-            if (packageFullName.contains(packageDisplayName))
+        try
+        {
+            PackageManager packageManager;
+
+            for (const auto& package : packageManager.FindPackagesForUser({}))
             {
-                // If checkVersion is true, verify if the package has the same version as PowerToys.
-                if ((!checkVersion) || (packageVersion.Major == VERSION_MAJOR && packageVersion.Minor == VERSION_MINOR && packageVersion.Build == VERSION_REVISION && packageVersion.Revision == VERSION_BUILD))
+                const std::wstring packageFullName{ package.Id().FullName() };
+                const auto& packageVersion = package.Id().Version();
+
+                if (packageFullName.contains(packageDisplayName))
                 {
-                    return { package };
+                    // If checkVersion is true, verify if the package has the same version as PowerToys.
+                    if ((!checkVersion) || (packageVersion.Major == VERSION_MAJOR && packageVersion.Minor == VERSION_MINOR && packageVersion.Build == VERSION_REVISION && packageVersion.Revision == VERSION_BUILD))
+                    {
+                        return { package };
+                    }
                 }
             }
+        }
+        catch (const winrt::hresult_error& e)
+        {
+            Logger::error(L"WinRT exception thrown while querying package {}: {} (0x{:08X})", packageDisplayName, e.message().c_str(), static_cast<uint32_t>(e.code().value));
+        }
+        catch (const std::exception& e)
+        {
+            Logger::error("Exception thrown while querying package: {}", e.what());
         }
 
         return {};
@@ -240,7 +256,12 @@ namespace package
 
             return true;
         }
-        catch (std::exception& e)
+        catch (const winrt::hresult_error& e)
+        {
+            Logger::error(L"WinRT exception thrown while trying to register package {}: {} (0x{:08X})", sparsePkgPath, e.message().c_str(), static_cast<uint32_t>(e.code().value));
+            return false;
+        }
+        catch (const std::exception& e)
         {
             Logger::error("Exception thrown while trying to register package: {}", e.what());
 
@@ -248,55 +269,76 @@ namespace package
         }
     }
 
-    inline bool UnRegisterPackage(const std::wstring& pkgDisplayName)
+    namespace detail
     {
-        try
+        template<typename PackageManagerT>
+        inline bool UnRegisterPackageImpl(const std::wstring& pkgDisplayName)
         {
-            PackageManager packageManager;
-            const static auto packages = packageManager.FindPackagesForUser({});
-
-            for (auto const& package : packages)
+            if (pkgDisplayName.empty())
             {
-                const auto& packageFullName = std::wstring{ package.Id().FullName() };
+                return false;
+            }
 
-                if (packageFullName.contains(pkgDisplayName))
+            try
+            {
+                PackageManagerT packageManager;
+                const auto packages = packageManager.FindPackagesForUser({});
+
+                for (auto const& package : packages)
                 {
-                    auto deploymentOperation{ packageManager.RemovePackageAsync(packageFullName) };
-                    deploymentOperation.get();
+                    const std::wstring packageFullName{ package.Id().FullName() };
 
-                    // Check the status of the operation
-                    if (deploymentOperation.Status() == AsyncStatus::Error)
+                    if (packageFullName.contains(pkgDisplayName))
                     {
-                        auto deploymentResult{ deploymentOperation.GetResults() };
-                        auto errorCode = deploymentOperation.ErrorCode();
-                        auto errorText = deploymentResult.ErrorText();
+                        auto deploymentOperation{ packageManager.RemovePackageAsync(packageFullName) };
+                        deploymentOperation.get();
 
-                        Logger::error(L"Unregister {} package failed. ErrorCode: {}, ErrorText: {}", packageFullName, std::to_wstring(errorCode), errorText);
-                    }
-                    else if (deploymentOperation.Status() == AsyncStatus::Canceled)
-                    {
-                        Logger::error(L"Unregister {} package canceled.", packageFullName);
-                    }
-                    else if (deploymentOperation.Status() == AsyncStatus::Completed)
-                    {
-                        Logger::info(L"Unregister {} package completed.", packageFullName);
-                    }
-                    else
-                    {
-                        Logger::debug(L"Unregister {} package started.", packageFullName);
-                    }
+                        // Check the status of the operation
+                        if (deploymentOperation.Status() == AsyncStatus::Error)
+                        {
+                            auto deploymentResult{ deploymentOperation.GetResults() };
+                            auto errorCode = deploymentOperation.ErrorCode();
+                            auto errorText = deploymentResult.ErrorText();
 
-                    break;
+                            Logger::error(L"Unregister {} package failed. ErrorCode: {}, ErrorText: {}", packageFullName, std::to_wstring(errorCode), errorText.c_str());
+                            return false;
+                        }
+                        else if (deploymentOperation.Status() == AsyncStatus::Canceled)
+                        {
+                            Logger::error(L"Unregister {} package canceled.", packageFullName);
+                            return false;
+                        }
+                        else if (deploymentOperation.Status() == AsyncStatus::Completed)
+                        {
+                            Logger::info(L"Unregister {} package completed.", packageFullName);
+                        }
+                        else
+                        {
+                            Logger::debug(L"Unregister {} package started.", packageFullName);
+                        }
+
+                        break;
+                    }
                 }
             }
-        }
-        catch (std::exception& e)
-        {
-            Logger::error("Exception thrown while trying to unregister package: {}", e.what());
-            return false;
-        }
+            catch (const winrt::hresult_error& e)
+            {
+                Logger::error(L"WinRT exception thrown while trying to unregister package {}: {} (0x{:08X})", pkgDisplayName, e.message().c_str(), static_cast<uint32_t>(e.code().value));
+                return false;
+            }
+            catch (const std::exception& e)
+            {
+                Logger::error("Exception thrown while trying to unregister package: {}", e.what());
+                return false;
+            }
 
-        return true;
+            return true;
+        }
+    }
+
+    inline bool UnRegisterPackage(const std::wstring& pkgDisplayName)
+    {
+        return detail::UnRegisterPackageImpl<PackageManager>(pkgDisplayName);
     }
 
     inline std::vector<std::wstring> FindMsixFile(const std::wstring& directoryPath, bool recursive)
@@ -492,7 +534,12 @@ namespace package
                 Logger::debug(L"Register {} package started.", pkgPath);
             }
         }
-        catch (std::exception& e)
+        catch (const winrt::hresult_error& e)
+        {
+            Logger::error(L"WinRT exception thrown while trying to register package {}: {} (0x{:08X})", pkgPath, e.message().c_str(), static_cast<uint32_t>(e.code().value));
+            return false;
+        }
+        catch (const std::exception& e)
         {
             Logger::error("Exception thrown while trying to register package: {}", e.what());
 
