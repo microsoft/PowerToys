@@ -640,7 +640,7 @@ public abstract class PowerRenameTestBase : UITestBase
             $"within {RenameTimeoutMS}ms of pressing Apply.");
     }
 
-    private static Element FindApplyButton(Session window) =>
+    protected static Element FindApplyButton(Session window) =>
         window.Find<Element>(By.AccessibilityId(ApplyButtonAutomationId), timeoutMS: PreviewTimeoutMS);
 
     // ---- lookup --------------------------------------------------------------------------------
