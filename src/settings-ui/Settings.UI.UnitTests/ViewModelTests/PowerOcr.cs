@@ -221,6 +221,60 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        public void ReloadWithNullShortcutKeepsShownShortcut()
+        {
+            var saved = new List<string>();
+            var ipcMessages = new List<string>();
+            var current = new PowerOcrSettings();
+            var shown = current.Properties.ActivationShortcut;
+            var repository = CreateRepository(() => current);
+            using var viewModel = CreateViewModel(null, RecordSaves(saved), RecordIpc(ipcMessages), repository);
+            var changed = new List<string>();
+            viewModel.PropertyChanged += (s, e) => changed.Add(e.PropertyName);
+
+            // A hand-edited "ActivationShortcut": null in settings.json.
+            current = new PowerOcrSettings();
+            current.Properties.ActivationShortcut = null;
+            repository.Raise(r => r.SettingsChanged += null, current);
+
+            Assert.AreSame(shown, viewModel.ActivationShortcut);
+            Assert.AreSame(shown, current.Properties.ActivationShortcut);
+            CollectionAssert.AllItemsAreNotNull(viewModel.GetAllHotkeySettings()[PowerOcrSettings.ModuleName]);
+            CollectionAssert.DoesNotContain(changed, nameof(PowerOcrViewModel.ActivationShortcut));
+            Assert.AreEqual(0, saved.Count);
+            Assert.AreEqual(0, ipcMessages.Count);
+        }
+
+        [TestMethod]
+        public void ReloadWithDifferentShortcutRebindsWithoutCarryingConflictState()
+        {
+            // No conflict manager runs in unit tests, so RequestAllConflicts() is not observed here.
+            Assert.IsNull(GlobalHotkeyConflictManager.Instance);
+            var saved = new List<string>();
+            var ipcMessages = new List<string>();
+            var current = new PowerOcrSettings();
+            current.Properties.ActivationShortcut.HasConflict = true;
+            current.Properties.ActivationShortcut.IsSystemConflict = true;
+            current.Properties.ActivationShortcut.ConflictDescription = "x";
+            var repository = CreateRepository(() => current);
+            using var viewModel = CreateViewModel(null, RecordSaves(saved), RecordIpc(ipcMessages), repository);
+            var changed = new List<string>();
+            viewModel.PropertyChanged += (s, e) => changed.Add(e.PropertyName);
+
+            current = new PowerOcrSettings();
+            current.Properties.ActivationShortcut = new HotkeySettings(false, true, true, false, 0x4F); // Ctrl+Alt+O
+            repository.Raise(r => r.SettingsChanged += null, current);
+
+            Assert.AreSame(current.Properties.ActivationShortcut, viewModel.ActivationShortcut);
+            Assert.IsFalse(viewModel.ActivationShortcut.HasConflict);
+            Assert.IsFalse(viewModel.ActivationShortcut.IsSystemConflict);
+            Assert.IsNull(viewModel.ActivationShortcut.ConflictDescription);
+            CollectionAssert.Contains(changed, nameof(PowerOcrViewModel.ActivationShortcut));
+            Assert.AreEqual(0, saved.Count);
+            Assert.AreEqual(0, ipcMessages.Count);
+        }
+
+        [TestMethod]
         public void DisposeStopsListeningForSettingsChanges()
         {
             var current = new PowerOcrSettings();
