@@ -4,7 +4,9 @@
 
 #include "pch.h"
 #include "Helpers.h"
-#include <regex>
+#include <cwchar>
+#include <string>
+#include <string_view>
 
 // Minimal subset of PowerRename Helpers used by NewPlus
 // This is a copy from PowerRename main branch to avoid cross-module dependencies
@@ -24,107 +26,266 @@ namespace
 
 HRESULT GetDatedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source, SYSTEMTIME fileTime)
 {
-    HRESULT hr = E_INVALIDARG;
-    if (source && wcslen(source) > 0)
+    if (!source || source[0] == L'\0')
     {
-        std::wstring res(source);
-        wchar_t replaceTerm[MAX_PATH] = { 0 };
-        wchar_t formattedDate[MAX_PATH] = { 0 };
-
-        wchar_t localeName[LOCALE_NAME_MAX_LENGTH];
-        if (GetUserDefaultLocaleName(localeName, LOCALE_NAME_MAX_LENGTH) == 0)
-        {
-            StringCchCopy(localeName, LOCALE_NAME_MAX_LENGTH, L"en_US");
-        }
-
-        int hour12 = (fileTime.wHour % 12);
-        if (hour12 == 0)
-        {
-            hour12 = 12;
-        }
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%04d"), L"$01", fileTime.wYear);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$YYYY"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", (fileTime.wYear % 100));
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$YY"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", (fileTime.wYear % 10));
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$Y"), replaceTerm);
-
-        GetDateFormatEx(localeName, NULL, &fileTime, L"MMMM", formattedDate, MAX_PATH, NULL);
-        CapitalizeFirstLetter(localeName, formattedDate);
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%s"), L"$01", formattedDate);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$MMMM"), replaceTerm);
-
-        GetDateFormatEx(localeName, NULL, &fileTime, L"MMM", formattedDate, MAX_PATH, NULL);
-        CapitalizeFirstLetter(localeName, formattedDate);
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%s"), L"$01", formattedDate);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$MMM"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", fileTime.wMonth);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$MM"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", fileTime.wMonth);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$M"), replaceTerm);
-
-        GetDateFormatEx(localeName, NULL, &fileTime, L"dddd", formattedDate, MAX_PATH, NULL);
-        CapitalizeFirstLetter(localeName, formattedDate);
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%s"), L"$01", formattedDate);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$DDDD"), replaceTerm);
-
-        GetDateFormatEx(localeName, NULL, &fileTime, L"ddd", formattedDate, MAX_PATH, NULL);
-        CapitalizeFirstLetter(localeName, formattedDate);
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%s"), L"$01", formattedDate);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$DDD"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", fileTime.wDay);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$DD"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", fileTime.wDay);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$D"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", hour12);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$HH"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", hour12);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$H"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%s"), L"$01", (fileTime.wHour < 12) ? L"AM" : L"PM");
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$TT"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%s"), L"$01", (fileTime.wHour < 12) ? L"am" : L"pm");
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$tt"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", fileTime.wHour);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$hh"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", fileTime.wHour);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$h"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", fileTime.wMinute);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$mm"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", fileTime.wMinute);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$m"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", fileTime.wSecond);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$ss"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", fileTime.wSecond);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$s"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%03d"), L"$01", fileTime.wMilliseconds);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$fff"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%02d"), L"$01", fileTime.wMilliseconds / 10);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$ff"), replaceTerm);
-
-        StringCchPrintf(replaceTerm, MAX_PATH, TEXT("%s%d"), L"$01", fileTime.wMilliseconds / 100);
-        res = regex_replace(res, std::wregex(L"(([^\\$]|^)(\\$\\$)*)\\$f"), replaceTerm);
-
-        hr = StringCchCopy(result, cchMax, res.c_str());
+        return E_INVALIDARG;
     }
 
-    return hr;
+    if (wcschr(source, L'$') == nullptr)
+    {
+        return StringCchCopy(result, cchMax, source);
+    }
+
+    const std::wstring_view src(source);
+    std::wstring res;
+    res.reserve(src.size() + 32);
+
+    const int hour12 = (fileTime.wHour % 12) == 0 ? 12 : (fileTime.wHour % 12);
+
+    // Lazily query user locale and locale date names only if $MMMM/$MMM/$DDDD/$DDD appear.
+    bool localeLoaded = false;
+    wchar_t localeName[LOCALE_NAME_MAX_LENGTH]{};
+    auto ensureLocale = [&]() -> PCWSTR {
+        if (!localeLoaded)
+        {
+            if (GetUserDefaultLocaleName(localeName, LOCALE_NAME_MAX_LENGTH) == 0)
+            {
+                StringCchCopy(localeName, LOCALE_NAME_MAX_LENGTH, L"en-US");
+            }
+            localeLoaded = true;
+        }
+        return localeName;
+    };
+
+    std::wstring monthLong;
+    std::wstring monthShort;
+    std::wstring dayLong;
+    std::wstring dayShort;
+    auto getFormattedPart = [&](std::wstring& cache, PCWSTR format) -> const std::wstring& {
+        if (cache.empty())
+        {
+            wchar_t formattedDate[MAX_PATH] = { 0 };
+            PCWSTR loc = ensureLocale();
+            if (GetDateFormatEx(loc, 0, &fileTime, format, formattedDate, MAX_PATH, nullptr) > 0)
+            {
+                CapitalizeFirstLetter(loc, formattedDate);
+                cache = formattedDate;
+            }
+        }
+        return cache;
+    };
+
+    auto appendFormatted = [&](PCWSTR fmt, int value) {
+        wchar_t buf[32]{};
+        if (SUCCEEDED(StringCchPrintfW(buf, ARRAYSIZE(buf), fmt, value)))
+        {
+            res.append(buf);
+        }
+    };
+
+    size_t i = 0;
+    const size_t n = src.size();
+    while (i < n)
+    {
+        const size_t dollarPos = src.find(L'$', i);
+        if (dollarPos == std::wstring_view::npos)
+        {
+            res.append(src.substr(i));
+            break;
+        }
+
+        res.append(src.substr(i, dollarPos - i));
+
+        size_t dollarEnd = dollarPos;
+        while (dollarEnd < n && src[dollarEnd] == L'$')
+        {
+            ++dollarEnd;
+        }
+        const size_t dollarCount = dollarEnd - dollarPos;
+
+        // Even runs of '$' are escaped pairs ($$, $$$$, ...) and never introduce a token.
+        if ((dollarCount & 1) == 0 || dollarEnd == n)
+        {
+            res.append(dollarCount, L'$');
+            i = dollarEnd;
+            continue;
+        }
+
+        const std::wstring_view rest = src.substr(dollarEnd);
+        size_t consumed = 0;
+        auto matchToken = [&](std::wstring_view token) -> bool {
+            if (rest.starts_with(token))
+            {
+                consumed = token.size();
+                return true;
+            }
+            return false;
+        };
+
+        const size_t prefixPos = res.size();
+        res.append(dollarCount - 1, L'$');
+        bool matched = true;
+
+        switch (rest[0])
+        {
+        case L'Y':
+            if (matchToken(L"YYYY"))
+            {
+                appendFormatted(L"%04d", fileTime.wYear);
+            }
+            else if (matchToken(L"YY"))
+            {
+                appendFormatted(L"%02d", fileTime.wYear % 100);
+            }
+            else
+            {
+                consumed = 1;
+                appendFormatted(L"%d", fileTime.wYear % 10);
+            }
+            break;
+
+        case L'M':
+            if (matchToken(L"MMMM"))
+            {
+                res.append(getFormattedPart(monthLong, L"MMMM"));
+            }
+            else if (matchToken(L"MMM"))
+            {
+                res.append(getFormattedPart(monthShort, L"MMM"));
+            }
+            else if (matchToken(L"MM"))
+            {
+                appendFormatted(L"%02d", fileTime.wMonth);
+            }
+            else
+            {
+                consumed = 1;
+                appendFormatted(L"%d", fileTime.wMonth);
+            }
+            break;
+
+        case L'D':
+            if (matchToken(L"DDDD"))
+            {
+                res.append(getFormattedPart(dayLong, L"dddd"));
+            }
+            else if (matchToken(L"DDD"))
+            {
+                res.append(getFormattedPart(dayShort, L"ddd"));
+            }
+            else if (matchToken(L"DD"))
+            {
+                appendFormatted(L"%02d", fileTime.wDay);
+            }
+            else
+            {
+                consumed = 1;
+                appendFormatted(L"%d", fileTime.wDay);
+            }
+            break;
+
+        case L'H':
+            if (matchToken(L"HH"))
+            {
+                appendFormatted(L"%02d", hour12);
+            }
+            else
+            {
+                consumed = 1;
+                appendFormatted(L"%d", hour12);
+            }
+            break;
+
+        case L'T':
+            if (matchToken(L"TT"))
+            {
+                res.append((fileTime.wHour < 12) ? L"AM" : L"PM");
+            }
+            else
+            {
+                matched = false;
+            }
+            break;
+
+        case L't':
+            if (matchToken(L"tt"))
+            {
+                res.append((fileTime.wHour < 12) ? L"am" : L"pm");
+            }
+            else
+            {
+                matched = false;
+            }
+            break;
+
+        case L'h':
+            if (matchToken(L"hh"))
+            {
+                appendFormatted(L"%02d", fileTime.wHour);
+            }
+            else
+            {
+                consumed = 1;
+                appendFormatted(L"%d", fileTime.wHour);
+            }
+            break;
+
+        case L'm':
+            if (matchToken(L"mm"))
+            {
+                appendFormatted(L"%02d", fileTime.wMinute);
+            }
+            else
+            {
+                consumed = 1;
+                appendFormatted(L"%d", fileTime.wMinute);
+            }
+            break;
+
+        case L's':
+            if (matchToken(L"ss"))
+            {
+                appendFormatted(L"%02d", fileTime.wSecond);
+            }
+            else
+            {
+                consumed = 1;
+                appendFormatted(L"%d", fileTime.wSecond);
+            }
+            break;
+
+        case L'f':
+            if (matchToken(L"fff"))
+            {
+                appendFormatted(L"%03d", fileTime.wMilliseconds);
+            }
+            else if (matchToken(L"ff"))
+            {
+                appendFormatted(L"%02d", fileTime.wMilliseconds / 10);
+            }
+            else
+            {
+                consumed = 1;
+                appendFormatted(L"%d", fileTime.wMilliseconds / 100);
+            }
+            break;
+
+        default:
+            matched = false;
+            break;
+        }
+
+        if (!matched)
+        {
+            res.resize(prefixPos);
+            res.append(dollarCount, L'$');
+            i = dollarEnd;
+        }
+        else
+        {
+            i = dollarEnd + consumed;
+        }
+    }
+
+    return StringCchCopy(result, cchMax, res.c_str());
 }

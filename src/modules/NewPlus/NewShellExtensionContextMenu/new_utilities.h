@@ -56,47 +56,25 @@ namespace newplus::utilities
         std::filesystem::create_directory(path);
     }
 
-    inline std::wstring get_new_icon_resource_filepath(const HMODULE module_instance_handle, const Theme theme)
+    inline const std::wstring& get_new_icon_resource_filepath(const HMODULE module_handle, const Theme theme)
     {
-        auto iconResourcePath = get_module_folderpath(module_instance_handle);
+        static const std::wstring module_folder = get_module_folderpath(module_handle);
+        static const std::wstring dark_path = module_folder + constants::non_localizable::new_icon_dark_resource_relative_path;
+        static const std::wstring light_path = module_folder + constants::non_localizable::new_icon_light_resource_relative_path;
 
-        if (theme == Theme::Dark)
-        {
-            iconResourcePath += constants::non_localizable::new_icon_dark_resource_relative_path;
-        }
-        else
-        {
-            // Defaulting to the Light icon
-            iconResourcePath += constants::non_localizable::new_icon_light_resource_relative_path;
-        }
-
-        return iconResourcePath;
+        return (theme == Theme::Dark) ? dark_path : light_path;
     }
 
-    inline std::wstring get_open_templates_icon_resource_filepath(const HMODULE module_instance_handle, const Theme theme)
+    inline const std::wstring& get_open_templates_icon_resource_filepath(const HMODULE module_handle, const Theme theme)
     {
-        auto iconResourcePath = get_module_folderpath(module_instance_handle);
+        static const std::wstring module_folder = get_module_folderpath(module_handle);
+        static const std::wstring dark_path = module_folder + constants::non_localizable::open_templates_icon_dark_resource_relative_path;
+        static const std::wstring light_path = module_folder + constants::non_localizable::open_templates_icon_light_resource_relative_path;
 
-        if (theme == Theme::Dark)
-        {
-            iconResourcePath += constants::non_localizable::open_templates_icon_dark_resource_relative_path;
-        }
-        else
-        {
-            // Defaulting to the Light icon
-            iconResourcePath += constants::non_localizable::open_templates_icon_light_resource_relative_path;
-        }
-
-        return iconResourcePath;
+        return (theme == Theme::Dark) ? dark_path : light_path;
     }
 
-    inline void init_logger()
-    {
-        LoggerHelpers::init_logger(
-            constants::non_localizable::powertoy_name,
-            constants::non_localizable::module_name,
-            LogSettings::newLoggerName);
-    }
+    void init_logger();
 
     inline void register_msix_package()
     {
@@ -395,6 +373,7 @@ namespace newplus::utilities
 
         try
         {
+            init_logger();
             Logger::info(L"Copying template");
 
             if (newplus::utilities::get_saved_number_of_templates() >= 0)
@@ -477,6 +456,7 @@ namespace newplus::utilities
 
         try
         {
+            init_logger();
             Logger::info(L"Open templates folder");
 
             if (newplus::utilities::get_saved_number_of_templates() >= 0)
