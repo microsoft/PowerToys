@@ -61,8 +61,9 @@ private:
     std::atomic_bool m_active{ false };
 
     // Manual-reset event the worker sets once its message queue exists (after CreateWindowExW),
-    // or once it has bailed out. Stop() waits on it before PostThreadMessageW so WM_QUIT is never
-    // posted to a thread whose message queue does not exist yet (which would lose the quit and
-    // block join() forever). Signalled on every worker exit path so Stop() can never hang.
+    // or once it has bailed out. Stop() waits on it (bounded) before PostThreadMessageW, so that
+    // normally WM_QUIT is not posted to a thread whose message queue does not exist yet. Signalled
+    // on every worker exit path. A worker slower than that wait checks m_started once its queue
+    // exists and skips its message loop (see ThreadMain).
     HANDLE m_readyEvent{ nullptr };
 };

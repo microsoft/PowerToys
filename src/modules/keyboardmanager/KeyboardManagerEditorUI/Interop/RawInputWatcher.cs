@@ -113,13 +113,17 @@ namespace KeyboardManagerEditorUI.Interop
 
         // Set by the worker once it has published its thread id AND created its message queue
         // (which CreateWindowExW does), or once it has bailed out. Stop() waits on this before
-        // posting WM_QUIT so the quit is never sent to a thread that has no queue yet — otherwise
-        // PostThreadMessageW is skipped/lost and Join() blocks forever if the dialog is dismissed
-        // immediately after Start(). It is also set on every early-exit path so Stop() can't hang.
+        // posting WM_QUIT, so that normally the quit is not sent to a thread that has no queue yet.
+        // It is also set on every early-exit path. A worker slower than Stop()'s bounded wait is
+        // covered by _stopRequested.
         private readonly ManualResetEventSlim _workerReady = new(false);
 
         private Thread? _thread;
-        private uint _threadId;
+        private volatile uint _threadId;
+
+        // 1 once Stop() has begun. Stop() sets it before it waits, and the worker reads it once its
+        // queue exists, so a worker slower than the wait skips its message loop (see ThreadMain).
+        private int _stopRequested;
 
         public RawInputWatcher(Action<DetectedKeyboard> onKeyboard)
         {
@@ -135,6 +139,7 @@ namespace KeyboardManagerEditorUI.Interop
             }
 
             _workerReady.Reset();
+            Interlocked.Exchange(ref _stopRequested, 0);
             _thread = new Thread(ThreadMain) { IsBackground = true, Name = "KbmRawInputWatcher" };
             _thread.Start();
         }
@@ -148,10 +153,12 @@ namespace KeyboardManagerEditorUI.Interop
             }
 
             _thread = null;
+            Interlocked.Exchange(ref _stopRequested, 1);
 
-            // Wait until the worker has a message queue before posting WM_QUIT. The bounded wait
-            // guards against a worker that died before signalling (it would still have exited, so
-            // Join returns); it is not the normal path.
+            // Wait until the worker has a message queue before posting WM_QUIT. The wait is bounded
+            // for a worker that died before signalling (Join then returns at once). A worker that is
+            // only slow finds _stopRequested set once its queue exists and skips its message loop,
+            // so Join returns then too.
             _workerReady.Wait(TimeSpan.FromSeconds(5));
             if (_threadId != 0)
             {
@@ -216,10 +223,17 @@ namespace KeyboardManagerEditorUI.Interop
             // from Stop() will be delivered. Safe to let Stop() proceed.
             _workerReady.Set();
 
-            while (GetMessageW(out NativeMessage msg, IntPtr.Zero, 0, 0) > 0)
+            // A Stop() that gave up waiting before this thread had a queue may have found nothing to
+            // post to, so its WM_QUIT is lost. Stop() sets _stopRequested before it waits, so read it
+            // here, after the queue exists: a Stop() that sets it later posts to a queue that is there.
+            // Interlocked on both sides: a plain volatile read could move before the writes above.
+            if (Interlocked.CompareExchange(ref _stopRequested, 0, 0) == 0)
             {
-                TranslateMessage(ref msg);
-                DispatchMessageW(ref msg);
+                while (GetMessageW(out NativeMessage msg, IntPtr.Zero, 0, 0) > 0)
+                {
+                    TranslateMessage(ref msg);
+                    DispatchMessageW(ref msg);
+                }
             }
 
             // The loop can also end without Stop() (a WM_QUIT from elsewhere): clear the id here too.

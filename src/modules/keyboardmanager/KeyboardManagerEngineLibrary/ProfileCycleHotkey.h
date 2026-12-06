@@ -153,7 +153,8 @@ private:
     bool m_registered = false; // listener-thread only
 
     // Manual-reset event the worker sets once its message queue exists (after CreateWindowExW),
-    // or once it has bailed out. Stop() waits on it before PostThreadMessageW so WM_QUIT is never
-    // posted before the thread has a queue (which would lose the quit and block join() forever).
+    // or once it has bailed out. Stop() waits on it (bounded) before PostThreadMessageW, so that
+    // normally WM_QUIT is not posted before the thread has a queue. A worker slower than that wait
+    // checks m_started once its queue exists and skips its message loop (see ThreadMain).
     HANDLE m_readyEvent{ nullptr };
 };

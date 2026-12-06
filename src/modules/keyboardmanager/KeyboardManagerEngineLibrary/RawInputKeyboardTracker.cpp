@@ -75,8 +75,9 @@ void RawInputKeyboardTracker::Stop()
     }
 
     // Wait until the worker has created its message queue before posting WM_QUIT; otherwise the
-    // post can be lost and join() would block forever. Bounded so a worker that died before
-    // signalling still lets Stop() proceed (join() then returns immediately).
+    // post can be lost. Bounded so a worker that died before signalling still lets Stop() proceed
+    // (join() then returns immediately); a worker that is only slow sees m_started cleared above
+    // once its queue exists and skips its message loop, so join() returns then too.
     if (m_readyEvent != nullptr)
     {
         WaitForSingleObject(m_readyEvent, 5000);
@@ -216,13 +217,19 @@ void RawInputKeyboardTracker::ThreadMain()
         SetEvent(m_readyEvent);
     }
 
-    Logger::trace(L"RawInputKeyboardTracker: listening for raw keyboard input");
-
-    MSG msg;
-    while (GetMessageW(&msg, nullptr, 0, 0) > 0)
+    // A Stop() that gave up waiting before this thread had a queue may have found nothing to post
+    // to, so its WM_QUIT is lost. Stop() clears m_started before it waits, so check it here, after
+    // the queue exists: a Stop() that clears it later posts to a queue that is there.
+    if (m_started.load())
     {
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
+        Logger::trace(L"RawInputKeyboardTracker: listening for raw keyboard input");
+
+        MSG msg;
+        while (GetMessageW(&msg, nullptr, 0, 0) > 0)
+        {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
     }
 
     // The loop can also end without Stop() (a WM_QUIT from elsewhere): clear the id here too.

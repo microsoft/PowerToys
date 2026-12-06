@@ -39,6 +39,18 @@ namespace RemappingLogicTests
             Assert::AreEqual(0u, ProfileCycleHotkey::UnpackHotkey(0).modifiers);
         }
 
+        // Stop() right after Start() often lands while the listener thread is still starting.
+        // Each Stop() must return, whether the thread had reached its message loop or not.
+        TEST_METHOD (StopRightAfterStart_ReturnsEveryTime)
+        {
+            ProfileCycleHotkey hotkey([] {});
+            for (int i = 0; i < 50; ++i)
+            {
+                hotkey.Start();
+                hotkey.Stop();
+            }
+        }
+
         TEST_METHOD (KeyWithCtrlAndAlt_IsAccepted)
         {
             const auto hotkey = ProfileCycleHotkey::ParseHotkey(80, false, true, true, false);
