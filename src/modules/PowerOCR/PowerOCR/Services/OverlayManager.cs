@@ -78,7 +78,7 @@ internal sealed partial class OverlayManager : IOverlayManager
         PopulateLanguages(viewModel);
 
         // Each session starts in the Settings default; S and T change it for this capture only.
-        var defaultCaptureMode = _userSettings.DefaultCaptureMode.Value;
+        var defaultCaptureMode = _userSettings.ReadDefaultCaptureMode();
         viewModel.IsSingleLine = defaultCaptureMode == PowerOcrCaptureMode.SingleLine;
         viewModel.IsTable = defaultCaptureMode == PowerOcrCaptureMode.Table;
 

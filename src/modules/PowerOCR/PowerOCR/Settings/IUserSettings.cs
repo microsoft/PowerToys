@@ -16,5 +16,7 @@ public interface IUserSettings : IDisposable
 
     SettingItem<PowerOcrCaptureMode> DefaultCaptureMode { get; }
 
+    PowerOcrCaptureMode ReadDefaultCaptureMode();
+
     void SendSettingsTelemetry();
 }

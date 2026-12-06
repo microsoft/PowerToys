@@ -97,6 +97,21 @@ namespace PowerOCR.Settings
             }
         }
 
+        public PowerOcrCaptureMode ReadDefaultCaptureMode()
+        {
+            try
+            {
+                // Read-only and fresh, so a capture started right after a Settings change uses the new mode
+                // instead of waiting for the debounced reload. Never writes the file and never takes the reload lock.
+                return _settingsUtils.GetSettingsOrDefaultReadOnly<PowerOcrSettings>(PowerOcrModuleName).Properties.DefaultCaptureMode;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Failed to read the default capture mode; using the last loaded value", ex);
+                return DefaultCaptureMode.Value;
+            }
+        }
+
         public void SendSettingsTelemetry()
         {
             Logger.LogInfo("Sending settings telemetry");
