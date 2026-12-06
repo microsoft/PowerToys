@@ -34,6 +34,13 @@ namespace KeyboardEventHandlers
         bool AnyChordStarted;
     };
 
+    // Runs every remap handler on one hook event, in priority order, and returns 1 to suppress the
+    // event. This is the whole chain the engine's hook uses (KeyboardManager::HandleKeyboardHookEvent
+    // adds only its settings-loading and editor-open checks); the unit tests call it too.
+    // `shortcutsAllowed` false keeps a new shortcut from starting; a shortcut that is already invoked is
+    // still handled (see ProfileSwapGate::HandleFunction).
+    intptr_t HandleRemapEvent(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state, bool shortcutsAllowed) noexcept;
+
     // Function to handle a single key remap
     intptr_t HandleSingleKeyRemapEvent(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state) noexcept;
 
@@ -62,8 +69,10 @@ namespace KeyboardEventHandlers
         __declspec(dllexport) intptr_t HandleSingleKeyToggleToModEvent(InputInterface& ii, LowlevelKeyboardEvent* data, State& state) noexcept;
     */
 
-    // Function to handle a shortcut remap
-    intptr_t HandleShortcutRemapEvent(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state, const std::optional<std::wstring>& activatedApp = std::nullopt) noexcept;
+    // Function to handle a shortcut remap. With `allowNewShortcut` false no shortcut that is not
+    // invoked yet can start; one that is already invoked is handled as usual (its repeats, its
+    // key-ups, and the hand-over to another shortcut with the same modifiers).
+    intptr_t HandleShortcutRemapEvent(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state, const std::optional<std::wstring>& activatedApp = std::nullopt, bool allowNewShortcut = true) noexcept;
 
     // Function to reset chord matching
     void ResetAllStartedChords(State& state, const std::optional<std::wstring>& activatedApp);
@@ -133,6 +142,12 @@ namespace KeyboardEventHandlers
 
     // Function to handle an app-specific shortcut remap
     intptr_t HandleAppSpecificShortcutRemapEvent(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state) noexcept;
+
+    // The two functions above with the choice whether a new shortcut may start (see
+    // HandleShortcutRemapEvent). They have names of their own so that the functions above keep one
+    // signature each (the unit tests bind them).
+    intptr_t HandleOSLevelShortcutRemapEventGated(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state, bool allowNewShortcut) noexcept;
+    intptr_t HandleAppSpecificShortcutRemapEventGated(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state, bool allowNewShortcut) noexcept;
 
     // Function to generate a unicode string in response to a single keypress
     intptr_t HandleSingleKeyToTextRemapEvent(KeyboardManagerInput::InputInterface& ii, LowlevelKeyboardEvent* data, State& state);
