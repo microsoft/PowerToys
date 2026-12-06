@@ -13,6 +13,42 @@
 
 extern HINSTANCE g_hInst;
 
+namespace
+{
+    SRWLOCK g_iconLock = SRWLOCK_INIT;
+    std::atomic<HBITMAP> g_hbmpIcon{ nullptr };
+
+    const std::wstring& get_context_menu_caption()
+    {
+        static const std::wstring caption = GET_RESOURCE_STRING_FALLBACK(IDS_POWERRENAME_CONTEXT_MENU_ENTRY, L"Rename with PowerRename");
+        return caption;
+    }
+
+    HBITMAP GetCachedMenuIconBitmap()
+    {
+        HBITMAP hbmp = g_hbmpIcon.load(std::memory_order_acquire);
+        if (hbmp != nullptr)
+        {
+            return hbmp;
+        }
+
+        AcquireSRWLockExclusive(&g_iconLock);
+        hbmp = g_hbmpIcon.load(std::memory_order_relaxed);
+        if (hbmp == nullptr)
+        {
+            HICON hIcon = static_cast<HICON>(LoadImage(g_hInst, MAKEINTRESOURCE(IDI_RENAME), IMAGE_ICON, 16, 16, 0));
+            if (hIcon)
+            {
+                hbmp = CreateBitmapFromIcon(hIcon);
+                DestroyIcon(hIcon);
+                g_hbmpIcon.store(hbmp, std::memory_order_release);
+            }
+        }
+        ReleaseSRWLockExclusive(&g_iconLock);
+        return hbmp;
+    }
+}
+
 struct InvokeStruct
 {
     HWND hwndParent;
@@ -22,14 +58,21 @@ struct InvokeStruct
 CPowerRenameMenu::CPowerRenameMenu()
 {
     ModuleAddRef();
-    context_menu_caption = GET_RESOURCE_STRING_FALLBACK(IDS_POWERRENAME_CONTEXT_MENU_ENTRY, L"Rename with PowerRename");
 }
 
 CPowerRenameMenu::~CPowerRenameMenu()
 {
     m_spdo = nullptr;
-    DeleteObject(m_hbmpIcon);
     ModuleRelease();
+}
+
+void CPowerRenameMenu::ClearCachedMenuIcon()
+{
+    HBITMAP hbmp = g_hbmpIcon.exchange(nullptr, std::memory_order_acq_rel);
+    if (hbmp != nullptr)
+    {
+        DeleteObject(hbmp);
+    }
 }
 
 HRESULT CPowerRenameMenu::s_CreateInstance(_In_opt_ IUnknown*, _In_ REFIID riid, _Outptr_ void** ppv)
@@ -48,11 +91,9 @@ HRESULT CPowerRenameMenu::s_CreateInstance(_In_opt_ IUnknown*, _In_ REFIID riid,
 // IShellExtInit
 HRESULT CPowerRenameMenu::Initialize(_In_opt_ PCIDLIST_ABSOLUTE idlist, _In_ IDataObject* pdtobj, HKEY)
 {
-    // Check if we have disabled ourselves
-    if (!CSettingsInstance().GetEnabled())
-        return E_FAIL;
-
-    // Cache the data object to be used later
+    // Cache the data object to be used later; enabled/settings checks happen in QueryContextMenu
+    // so double-clicks (CMF_DEFAULTONLY) and repeated checks don't duplicate work.
+    m_spdo = nullptr;
     if (idlist != NULL)
     {
         CComPtr<IShellItemArray> spsia;
@@ -72,58 +113,50 @@ HRESULT CPowerRenameMenu::Initialize(_In_opt_ PCIDLIST_ABSOLUTE idlist, _In_ IDa
 // IContextMenu
 HRESULT CPowerRenameMenu::QueryContextMenu(HMENU hMenu, UINT index, UINT uIDFirst, UINT, UINT uFlags)
 {
+    if (!m_spdo || (uFlags & (CMF_DEFAULTONLY | CMF_VERBSONLY | CMF_OPTIMIZEFORINVOKE)))
+    {
+        return MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_NULL, 0);
+    }
+
     // Check if we have disabled ourselves
     if (!CSettingsInstance().GetEnabled())
-        return E_FAIL;
-
-    // Check if at least one of the selected items is actually renamable.
-    if (!DataObjectContainsRenamableItem(m_spdo))
         return E_FAIL;
 
     // Check if we should only be on the extended context menu
     if (CSettingsInstance().GetExtendedContextMenuOnly() && (!(uFlags & CMF_EXTENDEDVERBS)))
         return E_FAIL;
 
-    HRESULT hr = E_UNEXPECTED;
-    if (m_spdo && !(uFlags & (CMF_DEFAULTONLY | CMF_VERBSONLY | CMF_OPTIMIZEFORINVOKE)))
+    // Check if at least one of the selected items is actually renamable.
+    if (!DataObjectContainsRenamableItem(m_spdo))
+        return E_FAIL;
+
+    wchar_t menuName[128] = { 0 };
+    wcscpy_s(menuName, ARRAYSIZE(menuName), get_context_menu_caption().c_str());
+
+    MENUITEMINFO mii;
+    mii.cbSize = sizeof(MENUITEMINFO);
+    mii.fMask = MIIM_STRING | MIIM_FTYPE | MIIM_ID | MIIM_STATE;
+    mii.wID = uIDFirst++;
+    mii.fType = MFT_STRING;
+    mii.dwTypeData = (PWSTR)menuName;
+    mii.fState = MFS_ENABLED;
+
+    if (CSettingsInstance().GetShowIconOnMenu())
     {
-        wchar_t menuName[128] = { 0 };
-        wcscpy_s(menuName, ARRAYSIZE(menuName), context_menu_caption.c_str());
-
-        MENUITEMINFO mii;
-        mii.cbSize = sizeof(MENUITEMINFO);
-        mii.fMask = MIIM_STRING | MIIM_FTYPE | MIIM_ID | MIIM_STATE;
-        mii.wID = uIDFirst++;
-        mii.fType = MFT_STRING;
-        mii.dwTypeData = (PWSTR)menuName;
-        mii.fState = MFS_ENABLED;
-
-        if (CSettingsInstance().GetShowIconOnMenu())
+        HBITMAP hbmpIcon = GetCachedMenuIconBitmap();
+        if (hbmpIcon != nullptr)
         {
-            HICON hIcon = static_cast<HICON>(LoadImage(g_hInst, MAKEINTRESOURCE(IDI_RENAME), IMAGE_ICON, 16, 16, 0));
-            if (hIcon)
-            {
-                mii.fMask |= MIIM_BITMAP;
-                if (m_hbmpIcon == NULL)
-                {
-                    m_hbmpIcon = CreateBitmapFromIcon(hIcon);
-                }
-                mii.hbmpItem = m_hbmpIcon;
-                DestroyIcon(hIcon);
-            }
-        }
-
-        if (!InsertMenuItem(hMenu, index, TRUE, &mii))
-        {
-            hr = HRESULT_FROM_WIN32(GetLastError());
-        }
-        else
-        {
-            hr = MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_NULL, 1);
+            mii.fMask |= MIIM_BITMAP;
+            mii.hbmpItem = hbmpIcon;
         }
     }
 
-    return hr;
+    if (!InsertMenuItem(hMenu, index, TRUE, &mii))
+    {
+        return HRESULT_FROM_WIN32(GetLastError());
+    }
+
+    return MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_NULL, 1);
 }
 
 HRESULT CPowerRenameMenu::InvokeCommand(_In_ LPCMINVOKECOMMANDINFO pici)
@@ -227,20 +260,27 @@ HRESULT CPowerRenameMenu::RunPowerRename(CMINVOKECOMMANDINFO* pici, IShellItemAr
             //m_pdtobj will be NULL when invoked from the MSIX build as Initialize is never called (IShellExtInit functions aren't called in case of MSIX).
             DWORD fileCount = 0;
             // Gets the list of files currently selected using the IShellItemArray
-            psiItemArray->GetCount(&fileCount);
-            // Iterate over the list of files
-            for (DWORD i = 0; i < fileCount; i++)
+            if (SUCCEEDED(psiItemArray->GetCount(&fileCount)))
             {
-                IShellItem* shellItem;
-                psiItemArray->GetItemAt(i, &shellItem);
-                LPWSTR itemName;
-                // Retrieves the entire file system path of the file from its shell item
-                shellItem->GetDisplayName(SIGDN_FILESYSPATH, &itemName);
-                CString fileName(itemName);
-                // File name can't contain '?'
-                fileName.Append(_T("?"));
-                // Write the file path into the input stream for image resizer
-                writePipe.Write(fileName, fileName.GetLength() * sizeof(TCHAR));
+                // Iterate over the list of files
+                for (DWORD i = 0; i < fileCount; i++)
+                {
+                    CComPtr<IShellItem> shellItem;
+                    if (SUCCEEDED(psiItemArray->GetItemAt(i, &shellItem)) && shellItem)
+                    {
+                        LPWSTR itemName = nullptr;
+                        // Retrieves the entire file system path of the file from its shell item
+                        if (SUCCEEDED(shellItem->GetDisplayName(SIGDN_FILESYSPATH, &itemName)) && itemName)
+                        {
+                            CString fileName(itemName);
+                            CoTaskMemFree(itemName);
+                            // File name can't contain '?'
+                            fileName.Append(_T("?"));
+                            // Write the file path into the input stream for PowerRename
+                            writePipe.Write(fileName, fileName.GetLength() * sizeof(TCHAR));
+                        }
+                    }
+                }
             }
         }
 
@@ -256,7 +296,7 @@ HRESULT CPowerRenameMenu::RunPowerRename(CMINVOKECOMMANDINFO* pici, IShellItemAr
 
 HRESULT __stdcall CPowerRenameMenu::GetTitle(IShellItemArray* /*psiItemArray*/, LPWSTR* ppszName)
 {
-    return SHStrDup(context_menu_caption.c_str(), ppszName);
+    return SHStrDup(get_context_menu_caption().c_str(), ppszName);
 }
 
 HRESULT __stdcall CPowerRenameMenu::GetIcon(IShellItemArray* /*psiItemArray*/, LPWSTR* ppszIcon)
@@ -267,9 +307,7 @@ HRESULT __stdcall CPowerRenameMenu::GetIcon(IShellItemArray* /*psiItemArray*/, L
         return E_NOTIMPL;
     }
 
-    std::wstring iconResourcePath = get_module_filename();
-    iconResourcePath += L",-";
-    iconResourcePath += std::to_wstring(IDI_RENAME);
+    static const std::wstring iconResourcePath = get_module_filename() + L",-" + std::to_wstring(IDI_RENAME);
     return SHStrDup(iconResourcePath.c_str(), ppszIcon);
 }
 
