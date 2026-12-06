@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 using Microsoft.PowerToys.Settings.UI.Library.Enumerations;
 using Settings.UI.Library.Attributes;
@@ -25,6 +26,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         public string PreferredLanguage { get; set; }
 
+        [JsonConverter(typeof(PowerOcrCaptureModeConverter))]
         public PowerOcrCaptureMode DefaultCaptureMode { get; set; }
 
         public override string ToString()
