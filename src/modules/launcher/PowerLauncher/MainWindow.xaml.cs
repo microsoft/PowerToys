@@ -864,19 +864,12 @@ namespace PowerLauncher
             }
         }
 
-        // Holds a WAV file loaded into memory and pinned for the lifetime of the process.
-        // PlaySound is invoked with SND_MEMORY | SND_ASYNC, so WinMM keeps reading the buffer
-        // after the call returns; the managed array must not be moved or collected by the GC
-        // while playback is in progress. The two sounds are loaded once and live for the whole
-        // app lifetime, so the handle is intentionally never freed.
         private sealed class PinnedSound
         {
             private readonly GCHandle _handle;
 
             private PinnedSound(byte[] data)
             {
-                // A pinned GCHandle is a strong GC root, so it keeps the array alive and
-                // at a fixed address for as long as the handle is held (the process lifetime).
                 _handle = GCHandle.Alloc(data, GCHandleType.Pinned);
             }
 
