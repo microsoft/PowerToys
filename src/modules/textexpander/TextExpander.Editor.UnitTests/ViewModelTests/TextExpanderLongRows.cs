@@ -39,10 +39,10 @@ namespace ViewModelTests
         {
             TextExpanderRowDescription row = Describe("!zlong", LongCursorLine);
 
-            Assert.AreEqual(1, row.Chip.Count(segment => segment.Kind == TextExpanderPreviewSegmentKind.Cursor));
+            Assert.AreEqual(1, row.Chip.Count(segment => segment.Kind == SnippetTokenKind.Cursor));
             Assert.AreEqual(
                 LongCursorLine.Replace("$|$", "|", StringComparison.Ordinal),
-                string.Concat(row.Chip.Select(segment => segment.Kind == TextExpanderPreviewSegmentKind.Cursor ? "|" : segment.Value)));
+                string.Concat(row.Chip.Select(segment => segment.Kind == SnippetTokenKind.Cursor ? "|" : segment.Value)));
         }
 
         [TestMethod]
@@ -51,7 +51,7 @@ namespace ViewModelTests
             TextExpanderRowDescription row = Describe("!zasks", LongQuestions);
             CollectionAssert.AreEqual(
                 Questions,
-                row.Chip.Where(segment => segment.IsBubble).Select(segment => TextExpanderInlines.ValueLabel(segment, Resource)).ToArray());
+                row.Chip.Where(segment => segment.IsBubble).Select(segment => TextExpanderSnippetPreview.ValueLabel(segment, Resource)).ToArray());
 
             // The row's name reads every question, however the chip is drawn.
             foreach (string question in Questions)

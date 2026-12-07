@@ -29,9 +29,12 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
     {
         private readonly RichEditBox _box;
         private readonly Func<(Color Text, Color Background)?> _variableColors;
-        private readonly Func<object> _currentEdit;
         private readonly TextExpanderEditHistory _history = new();
         private string _text = string.Empty;
+        private string _coloredText;
+        private Color _coloredPlain;
+        private (Color Text, Color Background)? _coloredVariables;
+        private bool _hasColored;
         private bool _updating;
         private bool _composing;
         private bool _recolorQueued;
@@ -39,19 +42,17 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         private (int Start, int End) _pasteSelection;
         private long _pasteRevision;
 
-        internal readonly record struct PasteTarget(object Edit, (int Start, int End) Selection, long Revision);
+        internal readonly record struct PasteTarget((int Start, int End) Selection, long Revision);
 
         /// <summary>
         /// Initializes a new instance of the <see cref="TextExpanderReplacementEditor"/> class.
         /// </summary>
         /// <param name="box">The box to manage.</param>
         /// <param name="variableColors">Supplies the colors for variables, or null to leave them uncolored, as in high contrast.</param>
-        /// <param name="currentEdit">Gets the active snippet edit's identity, or null while its dialog is closed.</param>
-        public TextExpanderReplacementEditor(RichEditBox box, Func<(Color Text, Color Background)?> variableColors, Func<object> currentEdit)
+        public TextExpanderReplacementEditor(RichEditBox box, Func<(Color Text, Color Background)?> variableColors)
         {
             _box = box;
             _variableColors = variableColors;
-            _currentEdit = currentEdit;
 
             box.Document.UndoLimit = 0;
             box.SelectionFlyout = null;
@@ -83,9 +84,9 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             box.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(Box_PointerReleased), handledEventsToo: true);
 
             // The text color is set explicitly (see Recolor), so it is taken again from the box
-            // whenever the box's own text color can change: once it is shown and themed, on a theme
-            // change, and when its focus or enabled state changes.
-            box.Loaded += (_, _) => QueueRecolor();
+            // whenever the box's own text color can change: synchronously once shown and themed,
+            // on a theme change, and when its focus or enabled state changes.
+            box.Loaded += (_, _) => Recolor(force: true);
             box.ActualThemeChanged += (_, _) => QueueRecolor();
             box.GotFocus += (_, _) => QueueRecolor();
             box.IsEnabledChanged += (_, _) => QueueRecolor();
@@ -104,17 +105,20 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         public event EventHandler<TextExpanderPromptEditRequestedEventArgs> ClipboardEditRequested;
 
         /// <summary>Gets the replacement as typed, with \n line breaks.</summary>
-        public string Text => ReadText();
+        public string Text => _composing ? ReadText() : _text;
 
         /// <summary>Gets the selection, as positions in <see cref="Text"/>.</summary>
         public (int Start, int End) Selection => GetSelection();
+
+        /// <summary>Reads the current text directly from RichEdit, including any active IME composition.</summary>
+        internal string ReadCommittedText() => ReadText();
 
         /// <summary>
         /// Colors the text: everything in the box's own text color, then each variable in accent colors, or
         /// underlined in high contrast. Ordinary text is colored explicitly because RichEdit's automatic color is
         /// black even in dark mode, and typed text inherits the color of the character before it.
         /// </summary>
-        public void Recolor()
+        public void Recolor(bool force = false)
         {
             if (_composing)
             {
@@ -128,6 +132,15 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 TextConstants.AutoColor,
                 TextConstants.UndefinedColor,
                 (_box.Foreground as SolidColorBrush)?.Color ?? TextConstants.AutoColor);
+
+            if (!force
+                && _hasColored
+                && string.Equals(_coloredText, _text, StringComparison.Ordinal)
+                && _coloredPlain.Equals(plain)
+                && _coloredVariables == colors)
+            {
+                return;
+            }
 
             Update(() =>
             {
@@ -143,7 +156,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                     all.BackgroundColor = TextConstants.AutoColor;
                     all.Underline = UnderlineType.None;
 
-                    bool underline = TextExpanderEditorColors.UnderlinesVariables(colors);
                     foreach ((int start, int end) in TextExpanderTokenText.FindVariables(_text))
                     {
                         ITextCharacterFormat format = document.GetRange(start, end).CharacterFormat;
@@ -152,8 +164,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                             format.ForegroundColor = tint.Text;
                             format.BackgroundColor = tint.Background;
                         }
-
-                        if (underline)
+                        else
                         {
                             format.Underline = UnderlineType.Single;
                         }
@@ -164,6 +175,11 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                     document.ApplyDisplayUpdates();
                 }
             });
+
+            _coloredText = _text;
+            _coloredPlain = plain;
+            _coloredVariables = colors;
+            _hasColored = true;
         }
 
         /// <summary>Shows <paramref name="text"/> for editing, with nothing to undo.</summary>
@@ -171,16 +187,25 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         {
             _pasteRevision++;
             _composing = false;
+            _hasColored = false;
             _variableSelectedByClick = null;
             Update(() => _box.Document.SetText(TextSetOptions.None, TextExpanderTokenText.ToEditor(text)));
             _text = ReadText();
             _history.Reset(_text);
-            Recolor();
+            if (_box.IsLoaded)
+            {
+                Recolor(force: true);
+            }
+
             Select(0, 0);
         }
 
         /// <summary>Keeps the text but nothing to undo or redo, so the texts kept for those can go.</summary>
-        public void ClearHistory() => _history.Reset(_text);
+        public void ClearHistory()
+        {
+            _pasteRevision++;
+            _history.Reset(_text);
+        }
 
         /// <summary>
         /// Inserts a variable at the caret, replacing any selection, but never inside another
@@ -191,13 +216,18 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         {
             OnContentChanged();
             (int selectionStart, int selectionEnd) = GetSelection();
-            InsertVariableAt(variable, selectionStart, selectionEnd, selectEditablePart);
+            InsertVariableCore(variable, selectionStart, selectionEnd, selectEditablePart);
         }
 
         /// <summary>Inserts a variable at a selection captured before another control took focus.</summary>
         public void InsertVariableAt(string variable, int selectionStart, int selectionEnd, bool selectEditablePart = true)
         {
             OnContentChanged();
+            InsertVariableCore(variable, selectionStart, selectionEnd, selectEditablePart);
+        }
+
+        private void InsertVariableCore(string variable, int selectionStart, int selectionEnd, bool selectEditablePart)
+        {
             if (TextExpanderTokenText.PlanInsert(_text, selectionStart, selectionEnd, variable, selectEditablePart) is { } insertion)
             {
                 Replace(insertion.Start, insertion.End, variable, insertion.SelectionStart, insertion.SelectionEnd);
@@ -459,21 +489,15 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             Select(selectionStart, selectionEnd);
         }
 
-        /// <summary>Puts back a text from the history, changing only the part that differs.</summary>
+        /// <summary>Puts back a text from the history.</summary>
         private void Restore(string text, int selectionStart, int selectionEnd)
         {
             _pasteRevision++;
-            (int start, int removed, string inserted) = TextExpanderTokenText.Diff(_text, text);
-            Update(() => _box.Document.GetRange(start, start + removed).SetText(TextSetOptions.None, TextExpanderTokenText.ToEditor(inserted)));
+            _hasColored = false;
+            Update(() => _box.Document.SetText(TextSetOptions.None, TextExpanderTokenText.ToEditor(text)));
             _text = ReadText();
-            if (!string.Equals(_text, text, StringComparison.Ordinal))
-            {
-                // Never leave the box and the history disagreeing.
-                Update(() => _box.Document.SetText(TextSetOptions.None, TextExpanderTokenText.ToEditor(text)));
-                _text = ReadText();
-            }
 
-            Recolor();
+            Recolor(force: true);
             Select(selectionStart, selectionEnd);
             TextChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -559,8 +583,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 case VirtualKey.Enter when shift && !control && !alt:
                     // RichEdit would insert a soft line break, a character the engine would type
                     // as it is. Shift+Enter has always meant a new line here.
-                    _box.Document.Selection.TypeText("\r");
-                    OnContentChanged();
+                    Update(() => _box.Document.Selection.TypeText("\r"));
+                    Commit();
                     e.Handled = true;
                     return;
 
@@ -622,9 +646,14 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         private void Box_SelectionChanged(object sender, RoutedEventArgs e)
         {
+            if (_updating)
+            {
+                return;
+            }
+
             var selection = TrackPasteSelection();
             SelectionChanged?.Invoke(this, EventArgs.Empty);
-            if (_updating || _variableSelectedByClick is not { } selected)
+            if (_variableSelectedByClick is not { } selected)
             {
                 return;
             }
@@ -728,13 +757,13 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         private PasteTarget? CapturePasteTarget()
         {
-            if (_updating || _composing || _currentEdit() is not { } edit)
+            if (_updating || _composing || !_box.IsLoaded)
             {
                 return null;
             }
 
             OnContentChanged();
-            return new PasteTarget(edit, TrackPasteSelection(), _pasteRevision);
+            return new PasteTarget(TrackPasteSelection(), _pasteRevision);
         }
 
         private static async Task<string> ReadClipboardTextAsync()
@@ -765,9 +794,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
             string text = await readText();
 
-            // A clipboard provider can take time. Changes within the same dialog can also invalidate the original range.
-            if (text == null || captureTarget() is not { } current || !ReferenceEquals(target.Edit, current.Edit)
-                || target.Selection != current.Selection || target.Revision != current.Revision)
+            // A clipboard provider can take time. Changes within the same dialog or closing/reopening it invalidate the original target.
+            if (text == null || captureTarget() is not { } current || target.Selection != current.Selection || target.Revision != current.Revision)
             {
                 return;
             }

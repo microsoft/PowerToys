@@ -3,9 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using ManagedCommon;
 using Microsoft.PowerToys.TextExpander.Editor.Helpers;
 using Microsoft.PowerToys.TextExpander.Editor.Views;
@@ -20,7 +20,7 @@ public partial class App : Application
 {
     private const uint WmClose = 0x0010;
 
-    private readonly HashSet<int> _runners = new();
+    private int _runnerPid;
     private DispatcherQueue _dispatcher;
     private WindowEx _window;
 
@@ -97,17 +97,9 @@ public partial class App : Application
     /// </summary>
     internal void FollowRunner(int? runnerProcessId)
     {
-        if (runnerProcessId is not int runner)
+        if (runnerProcessId is not int runner || Interlocked.Exchange(ref _runnerPid, runner) == runner)
         {
             return;
-        }
-
-        lock (_runners)
-        {
-            if (!_runners.Add(runner))
-            {
-                return;
-            }
         }
 
         RunnerHelper.WaitForPowerToysRunner(runner, () => _dispatcher?.TryEnqueue(() =>

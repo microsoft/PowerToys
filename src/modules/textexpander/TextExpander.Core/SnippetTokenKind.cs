@@ -4,7 +4,7 @@
 
 namespace Microsoft.PowerToys.TextExpander;
 
-internal enum SnippetTokenKind
+public enum SnippetTokenKind
 {
     Text,
     Date,

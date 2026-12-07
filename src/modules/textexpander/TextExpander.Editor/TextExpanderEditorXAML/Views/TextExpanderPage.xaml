@@ -151,6 +151,10 @@
             <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
+        <Style x:Key="TokenFlyoutPresenterStyle" TargetType="FlyoutPresenter">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="{ThemeResource TeachingTipBackgroundBrush}" />
+        </Style>
         <!--
             The Clipboard panel's examples of what counts as a part and what doesn't: a check or a cross, which the words
             beside it also say, so color is never the only cue.
@@ -896,15 +900,10 @@
                             <Flyout
                                 x:Name="ClipboardFlyout"
                                 Closed="ClipboardFlyout_Closed"
+                                FlyoutPresenterStyle="{StaticResource TokenFlyoutPresenterStyle}"
                                 Opened="ClipboardFlyout_Opened"
                                 Placement="BottomEdgeAlignedLeft"
                                 ShouldConstrainToRootBounds="True">
-                                <Flyout.FlyoutPresenterStyle>
-                                    <Style TargetType="FlyoutPresenter">
-                                        <Setter Property="Padding" Value="0" />
-                                        <Setter Property="Background" Value="{ThemeResource TeachingTipBackgroundBrush}" />
-                                    </Style>
-                                </Flyout.FlyoutPresenterStyle>
                                 <ScrollViewer
                                     x:Uid="TextExpander_ClipboardFlyout"
                                     AutomationProperties.AutomationId="TextExpander_ClipboardFlyout"
@@ -1042,15 +1041,10 @@
                                 x:Name="PromptFlyout"
                                 Closed="PromptFlyout_Closed"
                                 Closing="PromptFlyout_Closing"
+                                FlyoutPresenterStyle="{StaticResource TokenFlyoutPresenterStyle}"
                                 Opened="PromptFlyout_Opened"
                                 Placement="BottomEdgeAlignedLeft"
                                 ShouldConstrainToRootBounds="True">
-                                <Flyout.FlyoutPresenterStyle>
-                                    <Style TargetType="FlyoutPresenter">
-                                        <Setter Property="Padding" Value="0" />
-                                        <Setter Property="Background" Value="{ThemeResource TeachingTipBackgroundBrush}" />
-                                    </Style>
-                                </Flyout.FlyoutPresenterStyle>
                                 <ScrollViewer
                                     x:Name="PromptFlyoutScroller"
                                     x:Uid="TextExpander_PromptFlyout"
@@ -1122,12 +1116,9 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <FontIcon
-                                Margin="0,2,0,0"
-                                VerticalAlignment="Top"
-                                AutomationProperties.AccessibilityView="Raw"
-                                FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Glyph="&#xEA18;" />
+                                Glyph="&#xEA18;"
+                                Style="{StaticResource RowIconStyle}" />
                             <TextBlock
                                 x:Name="SensitiveInfoWarning"
                                 x:Uid="TextExpander_Dialog_SensitiveInfo"
@@ -1148,12 +1139,9 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <FontIcon
-                                Margin="0,2,0,0"
-                                VerticalAlignment="Top"
-                                AutomationProperties.AccessibilityView="Raw"
-                                FontSize="12"
                                 Foreground="{ThemeResource SystemFillColorAttentionBrush}"
-                                Glyph="&#xE946;" />
+                                Glyph="&#xE946;"
+                                Style="{StaticResource RowIconStyle}" />
                             <StackPanel Grid.Column="1" Spacing="2">
                                 <TextBlock x:Name="NearMissText" Style="{StaticResource FlyoutCaptionStyle}" />
                                 <HyperlinkButton
@@ -1178,12 +1166,9 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <FontIcon
-                                Margin="0,2,0,0"
-                                VerticalAlignment="Top"
-                                AutomationProperties.AccessibilityView="Raw"
-                                FontSize="12"
                                 Foreground="{ThemeResource SystemFillColorAttentionBrush}"
-                                Glyph="&#xE946;" />
+                                Glyph="&#xE946;"
+                                Style="{StaticResource RowIconStyle}" />
                             <StackPanel Grid.Column="1" Spacing="2">
                                 <TextBlock x:Name="HistoryOffText" Style="{StaticResource FlyoutCaptionStyle}" />
                                 <HyperlinkButton

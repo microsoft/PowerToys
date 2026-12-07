@@ -28,23 +28,14 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         public static bool TryBuild(string question, bool requireAnswer, out string token, out TextExpanderPromptValidationError error)
         {
-            string trimmed = question?.Trim() ?? string.Empty;
-            if (trimmed.Length == 0)
+            error = Validate(question);
+            if (error != TextExpanderPromptValidationError.None)
             {
                 token = null;
-                error = TextExpanderPromptValidationError.QuestionRequired;
                 return false;
             }
 
-            if (trimmed.Contains('}'))
-            {
-                token = null;
-                error = TextExpanderPromptValidationError.InvalidQuestion;
-                return false;
-            }
-
-            token = (requireAnswer ? RequiredPrefix : OptionalPrefix) + trimmed + Closing;
-            error = TextExpanderPromptValidationError.None;
+            token = (requireAnswer ? RequiredPrefix : OptionalPrefix) + question.Trim() + Closing;
             return true;
         }
 

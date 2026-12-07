@@ -9,9 +9,9 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
+using Windows.UI.ViewManagement;
 
 namespace Microsoft.PowerToys.TextExpander.Editor.Controls
 {
@@ -31,23 +31,30 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
         private const char ThinSpace = (char)0x2009;
         private const char NonBreakingSpace = (char)0x00A0;
 
+        // Lazily resolved from App.xaml on first render (not in a static constructor, so static helpers like
+        // DescribeBubble remain safe to call in unit tests without an active XAML Application).
+        private static Style _bubbleStyle;
+        private static Style _bubbleIconStyle;
+        private static Style _bubbleTextStyle;
+        private static Style _accentBubbleStyle;
+        private static Style _accentBubbleIconStyle;
+        private static Style _accentBubbleTextStyle;
+        private static Style _cursorStyle;
+        private static FontFamily _symbolFont;
+        private static FontFamily _contentFont;
+        private static AccessibilitySettings _accessibilitySettings;
+        private static bool _resourcesLoaded;
+
         private readonly TextExpanderTrimFallback _trimFallback = new();
 
+        private List<Run> _cursorRuns;
         private bool _textOnlyWhenTrimmed;
-
         private bool _hasElements;
+        private bool _trimCheckQueued;
 
         public TextExpanderBubbleText()
         {
             InitializeComponent();
-            Block.IsTextTrimmedChanged += (_, _) => CheckTrimmed();
-            SizeChanged += (_, e) =>
-            {
-                if (_textOnlyWhenTrimmed && _trimFallback.OnWidthChanged(e.NewSize.Width))
-                {
-                    Render();
-                }
-            };
         }
 
         /// <summary>Gets or sets the text to show, as built by <see cref="TextExpanderSnippetPreview.Build"/>.</summary>
@@ -76,6 +83,19 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
                 }
 
                 _textOnlyWhenTrimmed = value;
+                if (value)
+                {
+                    Block.IsTextTrimmedChanged += Block_IsTextTrimmedChanged;
+                    SizeChanged += Control_SizeChanged;
+                    ActualThemeChanged += Control_ActualThemeChanged;
+                }
+                else
+                {
+                    Block.IsTextTrimmedChanged -= Block_IsTextTrimmedChanged;
+                    SizeChanged -= Control_SizeChanged;
+                    ActualThemeChanged -= Control_ActualThemeChanged;
+                }
+
                 _trimFallback.Reset();
                 if (Segments != null)
                 {
@@ -108,20 +128,86 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
             var resourceLoader = ResourceLoaderInstance.ResourceLoader;
             return segment.Kind switch
             {
-                TextExpanderPreviewSegmentKind.Clipboard => TextExpanderClipboardText.Description(segment.Clipboard, Resource),
-                TextExpanderPreviewSegmentKind.Prompt => string.Format(CultureInfo.CurrentCulture, resourceLoader.GetString("TextExpander_PreviewPrompt_Description"), PromptLabel(segment)),
-                TextExpanderPreviewSegmentKind.Cursor => resourceLoader.GetString("TextExpander_PreviewCursor_Description"),
+                SnippetTokenKind.Clipboard => TextExpanderClipboardText.Description(segment.Clipboard, Resource),
+                SnippetTokenKind.Prompt => string.Format(
+                    CultureInfo.CurrentCulture,
+                    resourceLoader.GetString("TextExpander_PreviewPrompt_Description"),
+                    TextExpanderSnippetPreview.ValueLabel(segment, Resource)),
+                SnippetTokenKind.Cursor => resourceLoader.GetString("TextExpander_PreviewCursor_Description"),
                 _ => string.Format(CultureInfo.CurrentCulture, resourceLoader.GetString("TextExpander_PreviewValue_Description"), segment.Value),
             };
         }
 
-        private static string PromptLabel(TextExpanderPreviewSegment segment)
-            => TextExpanderInlines.ValueLabel(segment, Resource);
-
         private static string Resource(string key) => ResourceLoaderInstance.ResourceLoader.GetString(key);
 
-        private static FontFamily ThemeFont(string key, string fallback)
-            => Application.Current.Resources.TryGetValue(key, out object value) && value is FontFamily font ? font : new FontFamily(fallback);
+        private static void EnsureResources()
+        {
+            if (_resourcesLoaded)
+            {
+                return;
+            }
+
+            ResourceDictionary resources = Application.Current.Resources;
+            _bubbleStyle = (Style)resources["BubbleStyle"];
+            _bubbleIconStyle = (Style)resources["BubbleIconStyle"];
+            _bubbleTextStyle = (Style)resources["BubbleTextStyle"];
+            _accentBubbleStyle = (Style)resources["AccentBubbleStyle"];
+            _accentBubbleIconStyle = (Style)resources["AccentBubbleIconStyle"];
+            _accentBubbleTextStyle = (Style)resources["AccentBubbleTextStyle"];
+            _cursorStyle = (Style)resources["CursorStyle"];
+            _symbolFont = ThemeFont(resources, "SymbolThemeFontFamily", "Segoe Fluent Icons, Segoe MDL2 Assets");
+            _contentFont = ThemeFont(resources, "ContentControlThemeFontFamily", "Segoe UI Variable, Segoe UI");
+            _accessibilitySettings = new AccessibilitySettings();
+            _resourcesLoaded = true;
+        }
+
+        private static FontFamily ThemeFont(ResourceDictionary resources, string key, string fallback)
+            => resources.TryGetValue(key, out object value) && value is FontFamily font ? font : new FontFamily(fallback);
+
+        private static bool TryFindInThemeDictionaries(ResourceDictionary dictionary, string themeKey, string resourceKey, out Brush brush)
+        {
+            if (dictionary.ThemeDictionaries.TryGetValue(themeKey, out object themeObj)
+                && themeObj is ResourceDictionary themeDict
+                && themeDict.TryGetValue(resourceKey, out object value)
+                && value is Brush found)
+            {
+                brush = found;
+                return true;
+            }
+
+            for (int i = dictionary.MergedDictionaries.Count - 1; i >= 0; i--)
+            {
+                if (TryFindInThemeDictionaries(dictionary.MergedDictionaries[i], themeKey, resourceKey, out brush))
+                {
+                    return true;
+                }
+            }
+
+            brush = null;
+            return false;
+        }
+
+        private void Block_IsTextTrimmedChanged(RichTextBlock sender, IsTextTrimmedChangedEventArgs args) => CheckTrimmed();
+
+        private void Control_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (_textOnlyWhenTrimmed && _trimFallback.OnWidthChanged(e.NewSize.Width))
+            {
+                Render();
+            }
+        }
+
+        private void Control_ActualThemeChanged(FrameworkElement sender, object args)
+        {
+            if (_cursorRuns is { Count: > 0 } runs)
+            {
+                Brush brush = ResolveCursorBrush();
+                foreach (Run run in runs)
+                {
+                    run.Foreground = brush;
+                }
+            }
+        }
 
         private void OnSegmentsChanged()
         {
@@ -147,30 +233,32 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
         {
             Block.Blocks.Clear();
             _hasElements = false;
+            _cursorRuns?.Clear();
             if (Segments is not IReadOnlyList<TextExpanderPreviewSegment> segments || segments.Count == 0)
             {
                 return;
             }
 
+            EnsureResources();
             bool textOnly = _trimFallback.ShowsText;
             var paragraph = new Paragraph();
             foreach (TextExpanderPreviewSegment segment in segments)
             {
                 switch (segment.Kind)
                 {
-                    case TextExpanderPreviewSegmentKind.Text:
+                    case SnippetTokenKind.Text:
                         paragraph.Inlines.Add(new Run { Text = segment.Value });
                         break;
 
-                    case TextExpanderPreviewSegmentKind.LineBreak:
+                    case SnippetTokenKind.LineBreak:
                         paragraph.Inlines.Add(new LineBreak());
                         break;
 
-                    case TextExpanderPreviewSegmentKind.Tab:
+                    case SnippetTokenKind.Tab:
                         paragraph.Inlines.Add(new Run { Text = "\t" });
                         break;
 
-                    case TextExpanderPreviewSegmentKind.Cursor:
+                    case SnippetTokenKind.Cursor:
                         if (textOnly)
                         {
                             paragraph.Inlines.Add(CreateCursorText("|"));
@@ -184,13 +272,13 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
                         break;
 
                     default:
-                        string glyph = TextExpanderInlines.ValueGlyph(segment.Kind);
-                        string label = TextExpanderInlines.ValueLabel(segment, Resource);
+                        string glyph = TextExpanderSnippetPreview.ValueGlyph(segment.Kind);
+                        string label = TextExpanderSnippetPreview.ValueLabel(segment, Resource);
                         if (textOnly)
                         {
                             // The bubble's icon and label, without its box. Thin spaces stand in for its margins.
-                            paragraph.Inlines.Add(new Run { Text = ThinSpace + glyph, FontFamily = ThemeFont("SymbolThemeFontFamily", "Segoe Fluent Icons, Segoe MDL2 Assets") });
-                            paragraph.Inlines.Add(new Run { Text = NonBreakingSpace + label + ThinSpace, FontFamily = ThemeFont("ContentControlThemeFontFamily", "Segoe UI Variable, Segoe UI") });
+                            paragraph.Inlines.Add(new Run { Text = ThinSpace + glyph, FontFamily = _symbolFont });
+                            paragraph.Inlines.Add(new Run { Text = NonBreakingSpace + label + ThinSpace, FontFamily = _contentFont });
                         }
                         else
                         {
@@ -205,30 +293,55 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
             Block.Blocks.Add(paragraph);
 
             // A line already too narrow raises no trimmed change, so check once it's laid out.
-            if (_textOnlyWhenTrimmed && _hasElements)
+            if (_textOnlyWhenTrimmed && _hasElements && !_trimCheckQueued && DispatcherQueue is { } queue)
             {
-                DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, CheckTrimmed);
+                _trimCheckQueued = true;
+                if (!queue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                {
+                    _trimCheckQueued = false;
+                    CheckTrimmed();
+                }))
+                {
+                    _trimCheckQueued = false;
+                }
             }
         }
 
         private Border CreateBubble(string glyph, string text)
         {
-            string styles = OnAccent ? "AccentBubble" : "Bubble";
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-            content.Children.Add(new FontIcon { Glyph = glyph, Style = (Style)Resources[styles + "IconStyle"] });
-            content.Children.Add(new TextBlock { Text = text, Style = (Style)Resources[styles + "TextStyle"] });
-            return new Border { Child = content, Style = (Style)Resources[styles + "Style"] };
+            content.Children.Add(new FontIcon { Glyph = glyph, Style = OnAccent ? _accentBubbleIconStyle : _bubbleIconStyle });
+            content.Children.Add(new TextBlock { Text = text, Style = OnAccent ? _accentBubbleTextStyle : _bubbleTextStyle });
+            return new Border { Child = content, Style = OnAccent ? _accentBubbleStyle : _bubbleStyle };
         }
 
-        private Border CreateCursorMarker()
-            => new() { Style = (Style)Resources["CursorStyle"] };
+        private static Border CreateCursorMarker() => new() { Style = _cursorStyle };
 
-        /// <summary>The cursor as a bar character in the cursor bar's accent color, which follows the theme.</summary>
+        /// <summary>The cursor as a bar character in the cursor bar's accent color, updated on theme changes.</summary>
         private Run CreateCursorText(string text)
         {
-            var run = new Run { Text = text, FontFamily = ThemeFont("ContentControlThemeFontFamily", "Segoe UI Variable, Segoe UI"), FontWeight = FontWeights.SemiBold };
-            BindingOperations.SetBinding(run, TextElement.ForegroundProperty, new Binding { Source = CursorTextColor, Path = new PropertyPath(nameof(Border.Background)) });
+            var run = new Run
+            {
+                Text = text,
+                FontFamily = _contentFont,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = ResolveCursorBrush(),
+            };
+            (_cursorRuns ??= new List<Run>(1)).Add(run);
             return run;
+        }
+
+        private Brush ResolveCursorBrush()
+        {
+            string themeKey = _accessibilitySettings.HighContrast
+                ? "HighContrast"
+                : ActualTheme == ElementTheme.Light ? "Light" : "Default";
+            if (TryFindInThemeDictionaries(Application.Current.Resources, themeKey, "AccentFillColorDefaultBrush", out Brush brush))
+            {
+                return brush;
+            }
+
+            return Application.Current.Resources.TryGetValue("AccentFillColorDefaultBrush", out object value) ? value as Brush : null;
         }
     }
 }

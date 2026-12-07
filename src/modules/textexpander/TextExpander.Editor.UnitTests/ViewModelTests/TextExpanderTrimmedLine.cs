@@ -4,6 +4,7 @@
 
 using System.Linq;
 using System.Xml.Linq;
+using Microsoft.PowerToys.TextExpander;
 using Microsoft.PowerToys.TextExpander.Editor.Helpers;
 using Microsoft.PowerToys.TextExpander.Editor.UnitTests;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -19,16 +20,16 @@ namespace ViewModelTests
     {
         private static readonly TextExpanderPreviewSegment[] EveryKind =
         {
-            new(TextExpanderPreviewSegmentKind.Text, "Hi "),
-            new(TextExpanderPreviewSegmentKind.Prompt, "First name"),
-            new(TextExpanderPreviewSegmentKind.Prompt, " "),
-            new(TextExpanderPreviewSegmentKind.Text, ", see "),
-            new(TextExpanderPreviewSegmentKind.Clipboard),
-            new(TextExpanderPreviewSegmentKind.LineBreak),
-            new(TextExpanderPreviewSegmentKind.Date, "10/18/2026"),
-            new(TextExpanderPreviewSegmentKind.Tab),
-            new(TextExpanderPreviewSegmentKind.Time, "04:02 PM"),
-            new(TextExpanderPreviewSegmentKind.Cursor),
+            new(SnippetTokenKind.Text, "Hi "),
+            new(SnippetTokenKind.Prompt, "First name"),
+            new(SnippetTokenKind.Prompt, " "),
+            new(SnippetTokenKind.Text, ", see "),
+            new(SnippetTokenKind.Clipboard),
+            new(SnippetTokenKind.LineBreak),
+            new(SnippetTokenKind.Date, "10/18/2026"),
+            new(SnippetTokenKind.Tab),
+            new(SnippetTokenKind.Time, "04:02 PM"),
+            new(SnippetTokenKind.Cursor),
         };
 
         private static readonly string[] Labels = { "First name", "Your answer", "Clipboard", "10/18/2026", "04:02 PM" };
@@ -39,17 +40,17 @@ namespace ViewModelTests
         public void EveryBubbleKindProvidesItsGlyphAndLabel()
         {
             TextExpanderPreviewSegment[] bubbles = EveryKind.Where(segment => segment.IsBubble).ToArray();
-            CollectionAssert.AreEqual(Glyphs, bubbles.Select(segment => TextExpanderInlines.ValueGlyph(segment.Kind)).ToArray());
-            CollectionAssert.AreEqual(Labels, bubbles.Select(segment => TextExpanderInlines.ValueLabel(segment, Resource)).ToArray());
+            CollectionAssert.AreEqual(Glyphs, bubbles.Select(segment => TextExpanderSnippetPreview.ValueGlyph(segment.Kind)).ToArray());
+            CollectionAssert.AreEqual(Labels, bubbles.Select(segment => TextExpanderSnippetPreview.ValueLabel(segment, Resource)).ToArray());
         }
 
         [TestMethod]
         public void BubbleElementsAreMarkedRawSoScreenReadersReadOnlyTheBlockName()
         {
-            XDocument control = RepositoryFiles.Xml(@"src\modules\textexpander\TextExpander.Editor\TextExpanderEditorXAML\Controls\TextExpanderBubbleText.xaml");
+            XDocument resources = RepositoryFiles.Xml(@"src\modules\textexpander\TextExpander.Editor\TextExpanderEditorXAML\App.xaml");
             foreach (string styleKey in new[] { "BubbleStyle", "CursorStyle" })
             {
-                XElement style = control.Descendants().Single(element => (string)element.Attribute(XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml")) == styleKey);
+                XElement style = resources.Descendants().Single(element => (string)element.Attribute(XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml")) == styleKey);
                 XElement setter = style.Elements().Single(element => (string)element.Attribute("Property") == "AutomationProperties.AccessibilityView");
                 Assert.AreEqual("Raw", (string)setter.Attribute("Value"), styleKey);
             }

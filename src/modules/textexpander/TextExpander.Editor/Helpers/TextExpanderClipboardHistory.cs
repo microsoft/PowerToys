@@ -26,18 +26,20 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         /// </summary>
         public static (bool On, bool TurnedOffByPolicy) Read()
         {
-            bool turnedOffByPolicy = TurnedOffIn(Registry.LocalMachine) || TurnedOffIn(Registry.CurrentUser);
-            bool on;
             try
             {
-                on = global::Windows.ApplicationModel.DataTransfer.Clipboard.IsHistoryEnabled();
+                if (global::Windows.ApplicationModel.DataTransfer.Clipboard.IsHistoryEnabled())
+                {
+                    return (true, false);
+                }
+
+                return (false, TurnedOffIn(Registry.LocalMachine) || TurnedOffIn(Registry.CurrentUser));
             }
             catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidOperationException)
             {
-                on = !turnedOffByPolicy;
+                bool turnedOffByPolicy = TurnedOffIn(Registry.LocalMachine) || TurnedOffIn(Registry.CurrentUser);
+                return (!turnedOffByPolicy, turnedOffByPolicy);
             }
-
-            return (on && !turnedOffByPolicy, turnedOffByPolicy);
         }
 
         /// <summary>

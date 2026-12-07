@@ -25,20 +25,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         public static bool CanInsertVariable(string text, string variable)
             => variable != Variables.CursorMarker || !(text?.Contains(Variables.CursorMarker, StringComparison.Ordinal) ?? false);
 
-        /// <summary>Gets the variable that <paramref name="position"/> falls strictly inside, if any.</summary>
-        public static (int Start, int End)? VariableAround(string text, int position)
-        {
-            foreach ((int Start, int End) variable in FindVariables(text))
-            {
-                if (variable.Start < position && position < variable.End)
-                {
-                    return variable;
-                }
-            }
-
-            return null;
-        }
-
         /// <summary>
         /// Gets the variable that the selection covers exactly, or that a collapsed caret falls strictly inside, if any.
         /// </summary>

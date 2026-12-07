@@ -54,13 +54,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             return (text, Blend(text, background, VariableBackgroundTint));
         }
 
-        /// <summary>
-        /// Gets a value indicating whether variables are underlined: whenever they get no colors
-        /// of their own, as in high contrast, so they still stand out without color.
-        /// </summary>
-        /// <param name="colors">What <see cref="Variables"/> gave.</param>
-        public static bool UnderlinesVariables((Color Text, Color Background)? colors) => colors is null;
-
         /// <summary>Mixes <paramref name="amount"/> of <paramref name="top"/> over <paramref name="bottom"/>, giving an opaque color.</summary>
         internal static Color Blend(Color top, Color bottom, double amount)
         {

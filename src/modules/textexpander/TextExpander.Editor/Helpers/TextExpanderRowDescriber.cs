@@ -51,21 +51,21 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             {
                 switch (segment.Kind)
                 {
-                    case TextExpanderPreviewSegmentKind.LineBreak:
+                    case SnippetTokenKind.LineBreak:
                         lines++;
                         break;
-                    case TextExpanderPreviewSegmentKind.Clipboard:
+                    case SnippetTokenKind.Clipboard:
                         clipboard = true;
                         break;
-                    case TextExpanderPreviewSegmentKind.Date:
+                    case SnippetTokenKind.Date:
                         dates = true;
                         onlyTimes = false;
                         break;
-                    case TextExpanderPreviewSegmentKind.Time:
+                    case SnippetTokenKind.Time:
                         dates = true;
                         break;
-                    case TextExpanderPreviewSegmentKind.Prompt:
-                        string label = TextExpanderInlines.ValueLabel(segment, resource);
+                    case SnippetTokenKind.Prompt:
+                        string label = TextExpanderSnippetPreview.ValueLabel(segment, resource);
                         if (!questions.Contains(label, StringComparer.Ordinal))
                         {
                             questions.Add(label);
@@ -78,11 +78,11 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             // A snippet that is one value, or only dates and times with punctuation, shows them as its text, with their icon.
             bool oneValue = segments.Count == 1 && segments[0].IsBubble;
             bool onlyDates = dates && !clipboard && questions.Count == 0 && lines == 1 && segments.All(IsDateOrPunctuation);
-            TextExpanderPreviewSegmentKind? kind = oneValue ? segments[0].Kind
-                : onlyDates ? (onlyTimes ? TextExpanderPreviewSegmentKind.Time : TextExpanderPreviewSegmentKind.Date)
-                : clipboard ? TextExpanderPreviewSegmentKind.Clipboard
-                : (TextExpanderPreviewSegmentKind?)null;
-            string glyph = kind is { } valueKind ? TextExpanderInlines.ValueGlyph(valueKind) : TextGlyph;
+            SnippetTokenKind? kind = oneValue ? segments[0].Kind
+                : onlyDates ? (onlyTimes ? SnippetTokenKind.Time : SnippetTokenKind.Date)
+                : clipboard ? SnippetTokenKind.Clipboard
+                : (SnippetTokenKind?)null;
+            string glyph = kind is { } valueKind ? TextExpanderSnippetPreview.ValueGlyph(valueKind) : TextGlyph;
 
             string warning = WarningFor(trigger, hasLaterDuplicate, triggers, wordMode, resource);
             string variableWarning = NearMissWarning(replacement, resource);
@@ -131,14 +131,14 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             var lead = new List<TextExpanderPreviewSegment>();
             string template = resource(questions.Count == 0 ? "TextExpander_Row_Inserts" : "TextExpander_Row_AsksThenInserts") ?? string.Empty;
             int slot = template.IndexOf("{0}", StringComparison.Ordinal);
-            AddText(lead, slot < 0 ? template : template[..slot]);
+            TextExpanderSnippetPreview.AddText(lead, slot < 0 ? template : template[..slot]);
             for (int index = 0; index < questions.Count; index++)
             {
-                AddText(lead, index > 0 ? " " : string.Empty);
-                lead.Add(new TextExpanderPreviewSegment(TextExpanderPreviewSegmentKind.Prompt, questions[index]));
+                TextExpanderSnippetPreview.AddText(lead, index > 0 ? " " : string.Empty);
+                lead.Add(new TextExpanderPreviewSegment(SnippetTokenKind.Prompt, questions[index]));
             }
 
-            AddText(lead, slot < 0 ? string.Empty : template[(slot + 3)..]);
+            TextExpanderSnippetPreview.AddText(lead, slot < 0 ? string.Empty : template[(slot + 3)..]);
             return lead;
         }
 
@@ -155,7 +155,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             bool more = false;
             foreach (TextExpanderPreviewSegment segment in segments)
             {
-                if (segment.Kind == TextExpanderPreviewSegmentKind.LineBreak)
+                if (segment.Kind == SnippetTokenKind.LineBreak)
                 {
                     if (lines.Count == 1 && IsBlankLine(lines[0]))
                     {
@@ -170,7 +170,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 }
 
                 TextExpanderPreviewSegment shown = valuesAsText && segment.IsBubble
-                    ? new TextExpanderPreviewSegment(TextExpanderPreviewSegmentKind.Text, TextExpanderInlines.ValueLabel(segment, resource))
+                    ? new TextExpanderPreviewSegment(SnippetTokenKind.Text, TextExpanderSnippetPreview.ValueLabel(segment, resource))
                     : segment;
                 if (lines.Count > ChipLineLimit)
                 {
@@ -180,9 +180,9 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                         break;
                     }
                 }
-                else if (shown.Kind == TextExpanderPreviewSegmentKind.Text)
+                else if (shown.Kind == SnippetTokenKind.Text)
                 {
-                    AddText(lines[^1], shown.Value);
+                    TextExpanderSnippetPreview.AddText(lines[^1], shown.Value);
                 }
                 else
                 {
@@ -196,7 +196,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             {
                 if (index > 0)
                 {
-                    chip.Add(new TextExpanderPreviewSegment(TextExpanderPreviewSegmentKind.LineBreak));
+                    chip.Add(new TextExpanderPreviewSegment(SnippetTokenKind.LineBreak));
                 }
 
                 chip.AddRange(lines[index]);
@@ -204,7 +204,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
             if (more)
             {
-                AddText(chip, " \u2026");
+                TextExpanderSnippetPreview.AddText(chip, " \u2026");
             }
 
             return chip;
@@ -237,38 +237,21 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         private static bool IsDateOrPunctuation(TextExpanderPreviewSegment segment) => segment.Kind switch
         {
-            TextExpanderPreviewSegmentKind.Text => PunctuationOnly().IsMatch(segment.Value),
-            TextExpanderPreviewSegmentKind.Prompt or TextExpanderPreviewSegmentKind.Clipboard or TextExpanderPreviewSegmentKind.LineBreak => false,
-            _ => true,
+            SnippetTokenKind.Date or SnippetTokenKind.Time => true,
+            SnippetTokenKind.Text => PunctuationOnly().IsMatch(segment.Value),
+            _ => false,
         };
 
         /// <summary>Gets a value indicating whether a line shows nothing at all: only spaces and tabs.</summary>
         private static bool IsBlankLine(List<TextExpanderPreviewSegment> line) => line.TrueForAll(IsBlank);
 
         private static bool IsBlank(TextExpanderPreviewSegment segment)
-            => segment.Kind == TextExpanderPreviewSegmentKind.Tab
-                || (segment.Kind == TextExpanderPreviewSegmentKind.Text && string.IsNullOrWhiteSpace(segment.Value));
+            => segment.Kind == SnippetTokenKind.Tab
+                || (segment.Kind == SnippetTokenKind.Text && string.IsNullOrWhiteSpace(segment.Value));
 
         /// <summary>Drops a final period, which the warning's sentence after it would double.</summary>
         private static string WithoutFinalPeriod(string text)
             => text.EndsWith('.') && !text.EndsWith("..", StringComparison.Ordinal) ? text[..^1] : text;
-
-        private static void AddText(List<TextExpanderPreviewSegment> parts, string text)
-        {
-            if (string.IsNullOrEmpty(text))
-            {
-                return;
-            }
-
-            if (parts.Count > 0 && parts[^1].Kind == TextExpanderPreviewSegmentKind.Text)
-            {
-                parts[^1] = parts[^1] with { Value = parts[^1].Value + text };
-            }
-            else
-            {
-                parts.Add(new TextExpanderPreviewSegment(TextExpanderPreviewSegmentKind.Text, text));
-            }
-        }
 
         /// <summary>
         /// Reads the saved text aloud, saying what each bubble, line break and tab is. Spaces run together into one, and
@@ -282,12 +265,12 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             {
                 string part = segment.Kind switch
                 {
-                    TextExpanderPreviewSegmentKind.Text => segment.Value,
-                    TextExpanderPreviewSegmentKind.Date or TextExpanderPreviewSegmentKind.Time => " " + segment.Value + " ",
-                    TextExpanderPreviewSegmentKind.LineBreak => " (" + resource("TextExpander_Row_SpokenNewLine") + ") ",
-                    TextExpanderPreviewSegmentKind.Tab => " (" + resource("TextExpander_Row_SpokenTab") + ") ",
-                    TextExpanderPreviewSegmentKind.Clipboard => " (" + TextExpanderClipboardText.Spoken(segment.Clipboard, resource) + ") ",
-                    TextExpanderPreviewSegmentKind.Prompt => " (" + Format(resource("TextExpander_Row_SpokenPrompt"), string.IsNullOrWhiteSpace(segment.Value) ? resource("TextExpander_PreviewPromptUnnamed") : segment.Value) + ") ",
+                    SnippetTokenKind.Text => segment.Value,
+                    SnippetTokenKind.Date or SnippetTokenKind.Time => " " + segment.Value + " ",
+                    SnippetTokenKind.LineBreak => " (" + resource("TextExpander_Row_SpokenNewLine") + ") ",
+                    SnippetTokenKind.Tab => " (" + resource("TextExpander_Row_SpokenTab") + ") ",
+                    SnippetTokenKind.Clipboard => " (" + TextExpanderClipboardText.Spoken(segment.Clipboard, resource) + ") ",
+                    SnippetTokenKind.Prompt => " (" + Format(resource("TextExpander_Row_SpokenPrompt"), string.IsNullOrWhiteSpace(segment.Value) ? resource("TextExpander_PreviewPromptUnnamed") : segment.Value) + ") ",
                     _ => " (" + resource("TextExpander_Row_SpokenCursor") + ") ",
                 };
                 foreach (char character in part ?? string.Empty)

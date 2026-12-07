@@ -85,23 +85,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         }
 
         /// <summary>Gets whether <paramref name="text"/> has a variable that picks a copy from clipboard history when it runs.</summary>
-        public static bool PicksFromHistory(string text)
-        {
-            text ??= string.Empty;
-            if (!text.Contains("{{clipboard:pick", StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            foreach ((int start, int end) in TextExpanderTokenText.FindVariables(text))
-            {
-                if (ClipboardVariable.TryParse(text.AsSpan(start, end - start), out ClipboardVariable variable) && variable.PickCopy)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
+        public static bool PicksFromHistory(string text) => SnippetTemplate.PicksFromClipboardHistory(text);
     }
 }

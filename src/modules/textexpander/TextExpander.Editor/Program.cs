@@ -20,16 +20,18 @@ public static partial class Program
     /// <summary>Names the PowerToys runner that opened the editor, which closes with it: <c>--runner-pid:&lt;id&gt;</c>.</summary>
     internal const string RunnerPidSwitch = "--runner-pid:";
 
+    private const string LogDirectory = "\\TextExpander\\Editor\\Logs";
+
     [LibraryImport("ole32.dll")]
     private static partial int CoWaitForMultipleObjects(uint flags, uint timeout, int count, nint[] handles, out uint index);
 
     [STAThread]
     public static void Main()
     {
-        Logger.InitializeLogger("\\TextExpander\\Editor\\Logs");
         WinRT.ComWrappersSupport.InitializeComWrappers();
         if (GPOWrapper.GetConfiguredTextExpanderEnabledValue() == GpoRuleConfigured.Disabled)
         {
+            Logger.InitializeLogger(LogDirectory);
             Logger.LogWarning("Text Expander editor launch blocked by group policy.");
             return;
         }
@@ -41,6 +43,8 @@ public static partial class Program
             RedirectActivation(instance, activation);
             return;
         }
+
+        Logger.InitializeLogger(LogDirectory);
 
         App app = null;
         instance.Activated += (_, e) =>
@@ -104,6 +108,7 @@ public static partial class Program
         }
         catch (Exception ex) when (ex is OperationCanceledException or COMException)
         {
+            Logger.InitializeLogger(LogDirectory);
             Logger.LogError("Could not activate the existing Text Expander editor.", ex);
         }
     }

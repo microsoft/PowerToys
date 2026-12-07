@@ -9,7 +9,7 @@ using Microsoft.PowerToys.TextExpander;
 using Microsoft.PowerToys.TextExpander.Editor.Helpers;
 using Microsoft.PowerToys.TextExpander.Editor.UnitTests;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Kind = Microsoft.PowerToys.TextExpander.Editor.Helpers.TextExpanderPreviewSegmentKind;
+using Kind = Microsoft.PowerToys.TextExpander.SnippetTokenKind;
 
 namespace ViewModelTests
 {
@@ -44,8 +44,8 @@ namespace ViewModelTests
             Assert.IsTrue(ClipboardVariable.TryParse(token, out ClipboardVariable variable));
             Assert.AreEqual(variable, bubble.Clipboard);
 
-            string glyph = TextExpanderInlines.ValueGlyph(bubble.Kind);
-            string shown = TextExpanderInlines.ValueLabel(bubble, Resource);
+            string glyph = TextExpanderSnippetPreview.ValueGlyph(bubble.Kind);
+            string shown = TextExpanderSnippetPreview.ValueLabel(bubble, Resource);
             Assert.AreEqual("\uE77F", glyph);
             Assert.AreEqual(label, shown);
             Assert.AreEqual(

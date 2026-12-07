@@ -52,14 +52,17 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         private bool _showDiscardWarning;
         private int _editingRevision;
         private bool _isDialogOrPickerOpen;
-        private bool _isSnippetDialogOpen;
+        private volatile bool _isSnippetDialogOpen;
         private bool _isTriggerInvalid;
         private XamlRoot _xamlRoot;
         private double _dialogRoom = double.NaN;
-        private PromptEdit? _promptEdit;
-        private int _promptEditGeneration;
+        private PromptEdit _promptEdit;
         private (int Start, int End, string Token)? _clipboardEdit;
         private bool _showingClipboardChoices;
+        private bool _variableMenuBuilt;
+        private bool _dateFormatGuideBuilt;
+        private bool _clipboardChoicesBuilt;
+        private DateTime _dateGuideChipMinute;
         private MenuFlyout _rowMenu;
         private bool _closeWindowOnDiscard;
         private TextExpanderNearMiss _nearMiss;
@@ -85,8 +88,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
             // Narrator reads the privacy warning under the Replacement box along with the box's own help.
             AutomationProperties.SetHelpText(ReplacementBox, $"{AutomationProperties.GetHelpText(ReplacementBox)} {SensitiveInfoWarning.Text}".Trim());
-            BuildVariableMenu();
-            BuildDateFormatGuide();
 
             // The title bar shows the window's icon, copied beside this app as PowerToys.TextExpander.ico.
             AppTitleBar.Title = ResourceLoaderInstance.ResourceLoader.GetString("TextExpander_EditorTitle");
@@ -96,7 +97,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 AppTitleBar.IconSource = new ImageIconSource { ImageSource = new BitmapImage(new Uri(icon)) };
             }
 
-            _replacementEditor = new TextExpanderReplacementEditor(ReplacementBox, GetVariableColors, () => _isSnippetDialogOpen ? _originalSnippet : null);
+            _replacementEditor = new TextExpanderReplacementEditor(ReplacementBox, GetVariableColors);
             _replacementEditor.TextChanged += (_, _) =>
             {
                 string replacement = _replacementEditor.Text;
@@ -106,7 +107,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             };
             _replacementEditor.PromptEditRequested += ReplacementEditor_PromptEditRequested;
             _replacementEditor.ClipboardEditRequested += ReplacementEditor_ClipboardEditRequested;
-            BuildClipboardChoices();
 
             // The guide follows the caret into and out of {{date:…}} variables, and what it shows follows the typing.
             _replacementEditor.SelectionChanged += (_, _) => UpdateDateFormatGuide();
@@ -119,6 +119,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             {
                 ViewModel.Dispatch = action => dispatcher.TryEnqueue(() => action());
                 ViewModel.WatchSettings();
+                ActualThemeChanged += Page_ActualThemeChanged;
                 _uiSettings.ColorValuesChanged += UISettings_ColorValuesChanged;
                 global::Windows.ApplicationModel.DataTransfer.Clipboard.HistoryEnabledChanged += ClipboardHistory_EnabledChanged;
                 if (_xamlRoot != null)
@@ -135,6 +136,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             Unloaded += (_, _) =>
             {
                 ViewModel.Dispose();
+                ActualThemeChanged -= Page_ActualThemeChanged;
                 _uiSettings.ColorValuesChanged -= UISettings_ColorValuesChanged;
                 global::Windows.ApplicationModel.DataTransfer.Clipboard.HistoryEnabledChanged -= ClipboardHistory_EnabledChanged;
                 if (_xamlRoot != null)
@@ -143,9 +145,9 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                     _xamlRoot = null;
                 }
 
-                CancelPromptEdit();
+                _nearMissTimer?.Stop();
+                CancelTokenEdits();
             };
-            SnippetDialog.Opened += (_, _) => _replacementEditor.Recolor();
             ShowSyncAdvice();
             ViewModel.PropertyChanged += (_, e) =>
             {
@@ -170,7 +172,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                          && _isSnippetDialogOpen
                          && _editingRevision != ViewModel.SnippetRevision)
                 {
-                    CancelPromptEdit();
+                    CancelTokenEdits();
                     ValidateTrigger();
                 }
             };
@@ -236,10 +238,16 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             => Application.Current.Resources.TryGetValue(key, out object value) && value is Thickness thickness ? thickness : default;
 
         /// <summary>
-        /// Builds the Insert variable menu from the view model; its samples are refreshed each time it opens.
+        /// Builds the Insert variable menu on first open; its samples are refreshed each time it opens.
         /// </summary>
-        private void BuildVariableMenu()
+        private void EnsureVariableMenuBuilt()
         {
+            if (_variableMenuBuilt)
+            {
+                return;
+            }
+
+            _variableMenuBuilt = true;
             foreach (TextExpanderVariable variable in ViewModel.Variables)
             {
                 if (variable.IsCustomDate)
@@ -272,7 +280,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 _variableItems.Add((item, variable));
             }
 
-            RefreshVariableMenu(DateTime.Now);
             VariableFlyout.Opening += (_, _) => RefreshVariableMenu(DateTime.Now);
         }
 
@@ -354,10 +361,12 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 item.Text = ViewModel.VariableMenuText(variable, now);
             }
 
+            Func<string, string> resource = ResourceLoaderInstance.ResourceLoader.GetString;
             foreach ((MenuFlyoutItem item, string format) in _datePresetItems)
             {
-                item.Text = TextExpanderDateGuide.Example(format, now);
-                AutomationProperties.SetName(item, TextExpanderDateGuide.PresetName(format, now, ResourceLoaderInstance.ResourceLoader.GetString));
+                string example = TextExpanderDateGuide.Example(format, now);
+                item.Text = example;
+                AutomationProperties.SetName(item, TextExpanderDateGuide.PresetName(format, example, resource));
             }
 
             UpdateCursorVariableMenu(_replacementEditor?.Text ?? string.Empty);
@@ -381,11 +390,17 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         }
 
         /// <summary>
-        /// Fills the date format guide with its codes, a row each for years, months, days and
+        /// Fills the date format guide with its codes on first use, a row each for years, months, days and
         /// times. Each chip shows its code and what it gives, and puts its code in at the caret.
         /// </summary>
-        private void BuildDateFormatGuide()
+        private void EnsureDateFormatGuideBuilt()
         {
+            if (_dateFormatGuideBuilt)
+            {
+                return;
+            }
+
+            _dateFormatGuideBuilt = true;
             foreach (IReadOnlyList<(string Code, string MeaningKey, string ExampleKey)> row in TextExpanderDateGuide.Rows)
             {
                 var line = new CommunityToolkit.WinUI.Controls.WrapPanel { HorizontalSpacing = 4, VerticalSpacing = 4 };
@@ -412,20 +427,34 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         /// </summary>
         private void UpdateDateFormatGuide()
         {
+            string text = _replacementEditor.Text;
+            if (!text.Contains("{{date:", StringComparison.Ordinal))
+            {
+                DateFormatGuide.Visibility = Visibility.Collapsed;
+                return;
+            }
+
             (int start, int end) = _replacementEditor.Selection;
-            if (TextExpanderDateGuide.TokenAround(_replacementEditor.Text, start, end) is not { } token
+            if (TextExpanderDateGuide.TokenAround(text, start, end) is not { } token
                 || token.Format.Contains('%', StringComparison.Ordinal))
             {
                 DateFormatGuide.Visibility = Visibility.Collapsed;
                 return;
             }
 
+            EnsureDateFormatGuideBuilt();
             DateTime now = DateTime.Now;
+            DateTime currentMinute = new(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0);
             Func<string, string> resource = ResourceLoaderInstance.ResourceLoader.GetString;
-            foreach ((Button chip, TextBlock example, (string Code, string MeaningKey, string ExampleKey) code) in _dateCodeChips)
+            if (DateFormatGuide.Visibility != Visibility.Visible || currentMinute != _dateGuideChipMinute)
             {
-                example.Text = TextExpanderDateGuide.CodeExample(code, now, resource);
-                AutomationProperties.SetName(chip, TextExpanderDateGuide.CodeName(code, now, resource));
+                _dateGuideChipMinute = currentMinute;
+                foreach ((Button chip, TextBlock example, (string Code, string MeaningKey, string ExampleKey) code) in _dateCodeChips)
+                {
+                    string formatted = TextExpanderDateGuide.Example(code.Code, now);
+                    example.Text = TextExpanderDateGuide.CodeExample(code, formatted, resource);
+                    AutomationProperties.SetName(chip, TextExpanderDateGuide.CodeName(code, formatted, resource));
+                }
             }
 
             DateFormatShowsAs.Text = TextExpanderDateGuide.ShowsAs(token.Format, now, resource);
@@ -454,7 +483,11 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             FocusAfterLayout(ReplacementBox);
         }
 
-        private void InsertVariableButton_Click(object sender, RoutedEventArgs e) => FlyoutBase.ShowAttachedFlyout(InsertVariableButton);
+        private void InsertVariableButton_Click(object sender, RoutedEventArgs e)
+        {
+            EnsureVariableMenuBuilt();
+            FlyoutBase.ShowAttachedFlyout(InsertVariableButton);
+        }
 
         private void InsertVariable_Click(object sender, RoutedEventArgs e)
         {
@@ -480,12 +513,18 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
             (int selectionStart, int selectionEnd) = _replacementEditor.Selection;
             (int start, int end) = TextExpanderTokenText.InsertionRange(_replacementEditor.Text, selectionStart, selectionEnd);
-            BeginPromptEdit(new PromptEdit(++_promptEditGeneration, start, end, OriginalToken: null, OriginalQuestion: string.Empty, OriginalRequireAnswer: true));
+            BeginPromptEdit(new PromptEdit(start, end, originalToken: null, originalQuestion: string.Empty, originalRequireAnswer: true));
         }
 
-        /// <summary>Fills the Clipboard panel's lists: which copy, and what to insert from it.</summary>
-        private void BuildClipboardChoices()
+        /// <summary>Fills the Clipboard panel's lists on first use: which copy, and what to insert from it.</summary>
+        private void EnsureClipboardChoicesBuilt()
         {
+            if (_clipboardChoicesBuilt)
+            {
+                return;
+            }
+
+            _clipboardChoicesBuilt = true;
             Func<string, string> resource = ResourceLoaderInstance.ResourceLoader.GetString;
             ClipboardCopyBox.Items.Add(new ComboBoxItem { Content = resource("TextExpander_ClipboardFlyout_CopyNow"), Tag = false });
             ClipboardCopyBox.Items.Add(new ComboBoxItem { Content = resource("TextExpander_ClipboardFlyout_CopyPick"), Tag = true });
@@ -505,6 +544,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 return;
             }
 
+            EnsureClipboardChoicesBuilt();
             _clipboardEdit = (e.Start, e.End, e.Token);
             _clipboardHistory = TextExpanderClipboardHistory.Read();
             ShowClipboardChoices(variable);
@@ -554,7 +594,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 ShowClipboardExamples(variable.Part);
             }
 
-            ClipboardShowsAs.Segments = new[] { new TextExpanderPreviewSegment(TextExpanderPreviewSegmentKind.Clipboard, string.Empty, variable) };
+            ClipboardShowsAs.Segments = new[] { new TextExpanderPreviewSegment(SnippetTokenKind.Clipboard, string.Empty, variable) };
 
             string historyNote = variable.PickCopy ? TextExpanderClipboardHistory.Note(_clipboardHistory.On, _clipboardHistory.TurnedOffByPolicy, ResourceLoaderInstance.ResourceLoader.GetString) : null;
             ClipboardHistoryOffText.Text = historyNote ?? string.Empty;
@@ -596,7 +636,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 text.Inlines.Add(new Run { Text = example.Text });
                 if (TextExpanderClipboardText.Why(example, resource) is { } why)
                 {
-                    text.Inlines.Add(new Run { Text = "  " + why, Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+                    text.Inlines.Add(new Run { Text = "  " + why, Foreground = SensitiveInfoWarning.Foreground });
                 }
 
                 AutomationProperties.SetName(text, TextExpanderClipboardText.Spoken(example, resource));
@@ -655,7 +695,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 return;
             }
 
-            BeginPromptEdit(new PromptEdit(++_promptEditGeneration, e.Start, e.End, e.Token, question, requireAnswer));
+            BeginPromptEdit(new PromptEdit(e.Start, e.End, e.Token, question, requireAnswer));
         }
 
         private void BeginPromptEdit(PromptEdit edit)
@@ -668,7 +708,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
             bool queued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
-                if (!IsLoaded || !_isSnippetDialogOpen || _promptEdit != edit)
+                if (!IsLoaded || !_isSnippetDialogOpen || !ReferenceEquals(_promptEdit, edit))
                 {
                     return;
                 }
@@ -811,6 +851,26 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             return true;
         }
 
+        private void CancelTokenEdits()
+        {
+            CancelPromptEdit();
+            CancelClipboardEdit();
+        }
+
+        private void CancelClipboardEdit()
+        {
+            if (_clipboardEdit == null)
+            {
+                return;
+            }
+
+            _clipboardEdit = null;
+            if (ClipboardFlyout.IsOpen)
+            {
+                ClipboardFlyout.Hide();
+            }
+        }
+
         private void CancelPromptEdit(bool hideFlyout = true)
         {
             if (_promptEdit == null)
@@ -948,12 +1008,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             await EditSnippetAsync(e.ClickedItem as TextExpanderSnippetViewModel);
         }
 
-        private async void EditSnippet_Click(object sender, RoutedEventArgs e)
-            => await EditSnippetAsync(GetSnippetFromSender(sender));
-
-        private async Task EditSnippetAsync(TextExpanderSnippetViewModel row)
-        {
-            await RunExclusiveDialogAsync(async () =>
+        private Task RunRowActionAsync(TextExpanderSnippetViewModel row, Func<TextExpanderSnippetViewModel, Task> action)
+            => RunExclusiveDialogAsync(async () =>
             {
                 string problem = ViewModel.ValidateRow(row);
                 if (problem != null)
@@ -962,44 +1018,28 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                     return;
                 }
 
-                await ShowSnippetDialogCoreAsync(row.Id, row.Trigger, row.Replacement);
+                await action(row);
             });
-        }
+
+        private async void EditSnippet_Click(object sender, RoutedEventArgs e)
+            => await EditSnippetAsync(GetSnippetFromSender(sender));
+
+        private Task EditSnippetAsync(TextExpanderSnippetViewModel row)
+            => RunRowActionAsync(row, snippet => ShowSnippetDialogCoreAsync(snippet.Id, snippet.Trigger, snippet.Replacement));
 
         private async void DuplicateSnippet_Click(object sender, RoutedEventArgs e)
             => await DuplicateSnippetAsync(GetSnippetFromSender(sender));
 
-        private async Task DuplicateSnippetAsync(TextExpanderSnippetViewModel row)
-        {
-            await RunExclusiveDialogAsync(async () =>
-            {
-                string problem = ViewModel.ValidateRow(row);
-                if (problem != null)
-                {
-                    await ShowErrorCoreAsync(problem);
-                    return;
-                }
-
-                // The copy opens in the editor with a suggested trigger; nothing is written until Save.
-                await ShowSnippetDialogCoreAsync(null, ViewModel.SuggestDuplicateTrigger(row.Id) ?? string.Empty, row.Replacement);
-            });
-        }
+        private Task DuplicateSnippetAsync(TextExpanderSnippetViewModel row)
+            // The copy opens in the editor with a suggested trigger; nothing is written until Save.
+            => RunRowActionAsync(row, snippet => ShowSnippetDialogCoreAsync(null, ViewModel.SuggestDuplicateTrigger(snippet.Id) ?? string.Empty, snippet.Replacement));
 
         private async void DeleteSnippet_Click(object sender, RoutedEventArgs e)
             => await DeleteSnippetAsync(GetSnippetFromSender(sender));
 
-        private async Task DeleteSnippetAsync(TextExpanderSnippetViewModel row)
-        {
-            await RunExclusiveDialogAsync(async () =>
+        private Task DeleteSnippetAsync(TextExpanderSnippetViewModel row)
+            => RunRowActionAsync(row, async snippet =>
             {
-                string problem = ViewModel.ValidateRow(row);
-                if (problem != null)
-                {
-                    await ShowErrorCoreAsync(problem);
-                    return;
-                }
-
-                TextExpanderSnippetViewModel snippet = row;
                 var resourceLoader = ResourceLoaderInstance.ResourceLoader;
 
                 // Confirm, because there is no undo and the file is the only copy.
@@ -1041,7 +1081,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                     });
                 }
             });
-        }
 
         /// <summary>Delete deletes the snippet whose row has the focus, after asking, as its menu's Delete does.</summary>
         private async void DeleteShortcut_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -1174,7 +1213,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             _closeWindowOnDiscard = false;
             ShowDiscardWarning = false;
             _lastEditedField = TriggerBox;
-            CancelPromptEdit();
+            CancelTokenEdits();
             SetSnippetStatus(string.Empty);
             TriggerBox.Text = trigger ?? string.Empty;
             _replacementEditor.SetText(replacement ?? string.Empty);
@@ -1197,7 +1236,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             {
                 _isSnippetDialogOpen = false;
                 _editingId = null;
-                CancelPromptEdit();
+                CancelTokenEdits();
                 _nearMissTimer?.Stop();
                 _nearMissAnnounced = null;
 
@@ -1243,7 +1282,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 return;
             }
 
-            string error = ViewModel.SaveSnippet(_editingId, TriggerBox.Text, _replacementEditor.Text, out int savedId);
+            string error = ViewModel.SaveSnippet(_editingId, TriggerBox.Text, _replacementEditor.ReadCommittedText(), out int savedId);
             if (error != null)
             {
                 args.Cancel = true;
@@ -1276,9 +1315,9 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         /// <summary>Shows "Discard your changes?", with Keep editing focused, if the snippet has unsaved changes; returns whether it did.</summary>
         private bool AskToDiscardChanges()
         {
-            // A close means discard the pending flyout edit, not light-dismiss-commit it.
-            CancelPromptEdit();
-            if (_allowDialogClose || !_originalSnippet.HasChanges(TriggerBox.Text, _replacementEditor.Text))
+            // A close means discard any pending flyout edit, not light-dismiss-commit it.
+            CancelTokenEdits();
+            if (_allowDialogClose || !_originalSnippet.HasChanges(TriggerBox.Text, _replacementEditor.ReadCommittedText()))
             {
                 return false;
             }
@@ -1339,15 +1378,16 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
         private static void Announce(TextBlock status, string activityId) => Announce(status, status.Text, activityId);
 
-        private static void Announce(UIElement element, string text, string activityId)
+        private static void Announce(
+            UIElement element,
+            string text,
+            string activityId,
+            AutomationNotificationKind kind = AutomationNotificationKind.ActionCompleted,
+            AutomationNotificationProcessing processing = AutomationNotificationProcessing.ImportantMostRecent)
         {
             var peer = FrameworkElementAutomationPeer.FromElement(element)
                 ?? FrameworkElementAutomationPeer.CreatePeerForElement(element);
-            peer?.RaiseNotificationEvent(
-                AutomationNotificationKind.ActionCompleted,
-                AutomationNotificationProcessing.ImportantMostRecent,
-                text,
-                activityId);
+            peer?.RaiseNotificationEvent(kind, processing, text, activityId);
         }
 
         private void FocusAfterLayout(Control control)
@@ -1442,7 +1482,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                     : ViewModel.MoveSnippetsTo(path, out status);
                 if (error != null)
                 {
-                    await ShowStorageErrorAsync(error);
+                    await ShowErrorCoreAsync(error, "TextExpander_SnippetFolder_Error_Title", "TextExpander_Dialog_Close");
                     return;
                 }
 
@@ -1487,7 +1527,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                         return;
                     }
 
-                    string error = ViewModel.UseSnippetsFile(path, out string status);
+                    string error = ViewModel.UseSnippetsFile(path, out string status, out bool notSnippetsFile);
                     if (error == null)
                     {
                         SetSnippetStatus(status, "textExpanderSnippetStorageChanged");
@@ -1495,9 +1535,9 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                     }
 
                     var resources = ResourceLoaderInstance.ResourceLoader;
-                    if (error != string.Format(CultureInfo.CurrentCulture, resources.GetString("TextExpander_SnippetFile_NotSnippets"), Path.GetFileName(path)))
+                    if (!notSnippetsFile)
                     {
-                        await ShowStorageErrorAsync(error);
+                        await ShowErrorCoreAsync(error, "TextExpander_SnippetFolder_Error_Title", "TextExpander_Dialog_Close");
                         return;
                     }
 
@@ -1585,26 +1625,6 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 item.Children.Add(text);
                 SyncStepList.Children.Add(item);
             }
-        }
-
-        /// <summary>Shows a storage error dialog. Caller must hold <see cref="RunExclusiveDialogAsync"/>.</summary>
-        private async Task ShowStorageErrorAsync(string error)
-        {
-            if (XamlRoot == null)
-            {
-                return;
-            }
-
-            var resources = ResourceLoaderInstance.ResourceLoader;
-            var dialog = new ContentDialog
-            {
-                XamlRoot = XamlRoot,
-                Title = resources.GetString("TextExpander_SnippetFolder_Error_Title"),
-                Content = error,
-                CloseButtonText = resources.GetString("TextExpander_Dialog_Close"),
-                DefaultButton = ContentDialogButton.Close,
-            };
-            await dialog.ShowAsync();
         }
 
         private void SnippetField_Changed(object sender, TextChangedEventArgs e) => ValidateTrigger();
@@ -1727,8 +1747,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 {
                     // A hint, so it doesn't cut off what's being read.
                     _nearMissAnnounced = text;
-                    var peer = FrameworkElementAutomationPeer.FromElement(NearMissText) ?? FrameworkElementAutomationPeer.CreatePeerForElement(NearMissText);
-                    peer?.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, text, "textExpanderNearMiss");
+                    Announce(NearMissText, text, "textExpanderNearMiss", AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent);
                 }
             };
             return timer;
@@ -1764,8 +1783,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             HistoryOffNote.Visibility = note == null ? Visibility.Collapsed : Visibility.Visible;
             if (note != null && !wasShown && _isSnippetDialogOpen)
             {
-                var peer = FrameworkElementAutomationPeer.FromElement(HistoryOffText) ?? FrameworkElementAutomationPeer.CreatePeerForElement(HistoryOffText);
-                peer?.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, note, "textExpanderHistoryOff");
+                Announce(HistoryOffText, note, "textExpanderHistoryOff", AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent);
             }
         }
 
@@ -1816,12 +1834,31 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             return TextExpanderEditorColors.Variables(_accessibilitySettings.HighContrast, accent.Color, box.Color, page.Color);
         }
 
+        private void Page_ActualThemeChanged(FrameworkElement sender, object args)
+        {
+            if (_clipboardEdit != null)
+            {
+                UpdateClipboardDraft();
+            }
+        }
+
         /// <summary>
         /// Recolors the replacement box when Windows' colors change, which includes turning high
         /// contrast on or off. Raised off the UI thread.
         /// </summary>
         private void UISettings_ColorValuesChanged(UISettings sender, object args)
-            => DispatcherQueue.TryEnqueue(() => _replacementEditor.Recolor());
+        {
+            if (_isSnippetDialogOpen)
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (_isSnippetDialogOpen)
+                    {
+                        _replacementEditor.Recolor();
+                    }
+                });
+            }
+        }
 
         /// <summary>
         /// Serializes all ContentDialog and file picker flows on the UI thread so WinUI never throws 0x80000019
@@ -1847,7 +1884,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
         private async Task ShowErrorCoreAsync(
             string message,
-            string titleResourceKey = "TextExpander_SaveSnippetsErrorDialog_Title")
+            string titleResourceKey = "TextExpander_SaveSnippetsErrorDialog_Title",
+            string closeButtonResourceKey = "TextExpander_SaveSnippetsErrorDialog_CloseButtonText")
         {
             if (XamlRoot == null)
             {
@@ -1861,7 +1899,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 XamlRoot = XamlRoot,
                 Title = resourceLoader.GetString(titleResourceKey),
                 Content = message,
-                CloseButtonText = resourceLoader.GetString("TextExpander_SaveSnippetsErrorDialog_CloseButtonText"),
+                CloseButtonText = resourceLoader.GetString(closeButtonResourceKey),
+                DefaultButton = ContentDialogButton.Close,
             };
 
             await dialog.ShowAsync();
@@ -1882,14 +1921,27 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         private void OnPropertyChanged(string propertyName)
             => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 
-        private readonly record struct PromptEdit(
-            int Generation,
-            int Start,
-            int End,
-            string OriginalToken,
-            string OriginalQuestion,
-            bool OriginalRequireAnswer)
+        private sealed class PromptEdit
         {
+            public PromptEdit(int start, int end, string originalToken, string originalQuestion, bool originalRequireAnswer)
+            {
+                Start = start;
+                End = end;
+                OriginalToken = originalToken;
+                OriginalQuestion = originalQuestion;
+                OriginalRequireAnswer = originalRequireAnswer;
+            }
+
+            public int Start { get; }
+
+            public int End { get; }
+
+            public string OriginalToken { get; }
+
+            public string OriginalQuestion { get; }
+
+            public bool OriginalRequireAnswer { get; }
+
             public bool IsNew => OriginalToken is null;
         }
     }

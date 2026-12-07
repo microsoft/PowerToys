@@ -39,6 +39,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         private readonly Action<string, string, bool> _moveFile;
         private readonly CoalescedFileWatch _snippetFileWatch;
         private readonly CoalescedFileWatch _settingsWatch;
+        private readonly List<TextExpanderSnippetViewModel> _snippets = new();
 
         private TextExpanderSettings _settings = new();
         private TextExpanderVariable[] _variables;
@@ -49,6 +50,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         private bool _snippetsFileMissing;
         private string _loadedPath;
         private byte[] _loadedBytes;
+        private bool? _lastSyncInOneDrive;
 
         // Whether a save writes the loaded file back exactly, so its first-save backup isn't needed. Worked out at the
         // first save after a load, not at every save, since SavesAsIs reads and writes the whole file.
@@ -108,7 +110,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
 
                 if (!_hasReadSettings)
                 {
-                    return _getResourceString("TextExpander_SnippetCountUnavailable");
+                    return _getResourceString("TextExpander_SnippetFile_SummaryUnavailable");
                 }
 
                 string folder = SnippetsFolderPath;
@@ -283,8 +285,12 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         /// </summary>
         /// <returns>null, with <paramref name="status"/> to show, when the file is in use; otherwise why it isn't.</returns>
         public string UseSnippetsFile(string path, out string status)
+            => UseSnippetsFile(path, out status, out _);
+
+        internal string UseSnippetsFile(string path, out string status, out bool notSnippetsFile)
         {
             status = null;
+            notSnippetsFile = false;
             if (!CanEditSnippets)
             {
                 return ElevatedSnippetAccessDeniedMessage();
@@ -306,6 +312,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                 }
                 catch (SnippetFileFormatException)
                 {
+                    notSnippetsFile = true;
                     return string.Format(CultureInfo.CurrentCulture, _getResourceString("TextExpander_SnippetFile_NotSnippets"), Path.GetFileName(target));
                 }
 
@@ -326,7 +333,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         }
 
         /// <summary>Gets the snippets shown in the page, in file order.</summary>
-        public TextExpanderRowCollection Snippets { get; } = new TextExpanderRowCollection();
+        public IReadOnlyList<TextExpanderSnippetViewModel> Snippets => _snippets;
 
         /// <summary>Gets the rows the search shows, which the list displays.</summary>
         public TextExpanderRowCollection FilteredSnippets { get; } = new TextExpanderRowCollection();
@@ -597,7 +604,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
         private void PublishLoadedRows(IEnumerable<TextExpanderSnippetViewModel> rows)
         {
             SnippetRevision++;
-            Snippets.ReplaceAll(rows);
+            _snippets.Clear();
+            _snippets.AddRange(rows);
             RaiseSnippetListChanged();
 
             // An open draft validates against the newly loaded library as soon as it sees the revision.
@@ -649,7 +657,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                     : new TextExpanderSnippetViewModel(entry.Id, entry.Trigger, entry.Replacement));
             }
 
-            Snippets.SyncTo(rows);
+            _snippets.Clear();
+            _snippets.AddRange(rows);
             RaiseSnippetListChanged();
             WatchSnippetFolder();
         }
@@ -847,7 +856,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                 return ElevatedSnippetAccessDeniedMessage();
             }
 
-            return snippet != null && Snippets.Contains(snippet) ? null : _getResourceString("TextExpander_FileChangedBeforeSave");
+            return snippet != null && _snippets.Contains(snippet) ? null : _getResourceString("TextExpander_FileChangedBeforeSave");
         }
 
         /// <summary>Deletes the row <paramref name="snippet"/>'s snippet and writes the file. See <see cref="ValidateRow"/>.</summary>
@@ -1340,9 +1349,15 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             OnPropertyChanged(nameof(SnippetsFolderPath));
             OnPropertyChanged(nameof(SnippetsFileDisplayPath));
             OnPropertyChanged(nameof(SnippetsPickerFolder));
-            OnPropertyChanged(nameof(IsSnippetsFileInOneDrive));
-            OnPropertyChanged(nameof(SyncHeading));
-            OnPropertyChanged(nameof(SyncSteps));
+            bool inOneDrive = IsSnippetsFileInOneDrive;
+            if (_lastSyncInOneDrive != inOneDrive)
+            {
+                _lastSyncInOneDrive = inOneDrive;
+                OnPropertyChanged(nameof(IsSnippetsFileInOneDrive));
+                OnPropertyChanged(nameof(SyncHeading));
+                OnPropertyChanged(nameof(SyncSteps));
+            }
+
             OnPropertyChanged(nameof(SnippetFolderLabel));
         }
 
@@ -1438,17 +1453,20 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                 RaiseSnippetListChanged();
             }
 
-            if (caseSensitivityChanged)
+            if (firstRead || folderChanged)
+            {
+                OnPropertyChanged(nameof(SnippetsPath));
+            }
+
+            if (firstRead || caseSensitivityChanged)
             {
                 OnPropertyChanged(nameof(CaseSensitive));
             }
 
-            if (wordBoundaryChanged)
+            if (firstRead || wordBoundaryChanged)
             {
                 OnPropertyChanged(nameof(RequireWordBoundary));
             }
-
-            OnPropertyChanged(string.Empty);
         }
 
         private static bool IsSettingsReadError(Exception error)

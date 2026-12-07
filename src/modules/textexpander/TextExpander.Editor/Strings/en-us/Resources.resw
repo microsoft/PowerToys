@@ -88,6 +88,10 @@
   <data name="TextExpander_SnippetFile_SummaryElevated" xml:space="preserve">
     <value>Not available while PowerToys runs as administrator</value>
   </data>
+  <data name="TextExpander_SnippetFile_SummaryUnavailable" xml:space="preserve">
+    <value>Snippets database unavailable</value>
+    <comment>Shown on the button that opens the snippets database menu when settings could not be read. "Snippets database" means the user's JSON file of snippets.</comment>
+  </data>
   <data name="TextExpander_SnippetFile_Move.Content" xml:space="preserve">
     <value>Move snippets database..</value>
     <comment>Button: opens the Windows Save dialog to choose a new place for the snippets database, such as a folder OneDrive syncs. Text Expander writes the snippets there and uses that database; the previous one stays where it was. "Snippets database" means the user's JSON file of snippets.</comment>
@@ -957,9 +961,6 @@ Your name</value>
   </data>
   <data name="TextExpander_RetrySnippets.Content" xml:space="preserve">
     <value>Retry</value>
-  </data>
-  <data name="TextExpander_SnippetCountUnavailable" xml:space="preserve">
-    <value>Snippet count unavailable</value>
   </data>
   <data name="TextExpander_SearchStillActive" xml:space="preserve">
     <value>Search is still active. Clear search to see all snippets.</value>

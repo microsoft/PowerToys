@@ -89,6 +89,11 @@ internal static class SnippetTemplate
         return tokens;
     }
 
+    internal static bool PicksFromClipboardHistory(string? text)
+        => !string.IsNullOrEmpty(text)
+            && text.Contains("{{clipboard:pick", StringComparison.Ordinal)
+            && PicksFromClipboardHistory(Parse(text));
+
     internal static bool PicksFromClipboardHistory(IReadOnlyList<SnippetToken> tokens)
     {
         foreach (SnippetToken token in tokens)

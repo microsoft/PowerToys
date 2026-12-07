@@ -33,16 +33,68 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             get => _description;
             set
             {
+                TextExpanderRowDescription previous = _description;
+                if (ReferenceEquals(previous, value))
+                {
+                    return;
+                }
+
+                bool kindGlyphChanged = !string.Equals(previous?.KindGlyph, value?.KindGlyph, StringComparison.Ordinal);
+                bool leadChanged = !SegmentsEqual(previous?.Lead, value?.Lead);
+                bool chipChanged = !SegmentsEqual(previous?.Chip, value?.Chip);
+                bool warningChanged = !string.Equals(previous?.Warning, value?.Warning, StringComparison.Ordinal);
+                bool hasWarningChanged = (previous?.Warning != null) != (value?.Warning != null);
+                bool variableWarningChanged = !string.Equals(previous?.VariableWarning, value?.VariableWarning, StringComparison.Ordinal);
+                bool hasVariableWarningChanged = (previous?.VariableWarning != null) != (value?.VariableWarning != null);
+                bool automationNameChanged = !string.Equals(previous?.AutomationName, value?.AutomationName, StringComparison.Ordinal);
+
+                if (!kindGlyphChanged && !leadChanged && !chipChanged && !warningChanged
+                    && !variableWarningChanged && !automationNameChanged)
+                {
+                    return;
+                }
+
                 _description = value;
                 OnPropertyChanged(nameof(Description));
-                OnPropertyChanged(nameof(KindGlyph));
-                OnPropertyChanged(nameof(LeadSegments));
-                OnPropertyChanged(nameof(ChipSegments));
-                OnPropertyChanged(nameof(Warning));
-                OnPropertyChanged(nameof(HasWarning));
-                OnPropertyChanged(nameof(VariableWarning));
-                OnPropertyChanged(nameof(HasVariableWarning));
-                OnPropertyChanged(nameof(AutomationName));
+                if (kindGlyphChanged)
+                {
+                    OnPropertyChanged(nameof(KindGlyph));
+                }
+
+                if (leadChanged)
+                {
+                    OnPropertyChanged(nameof(LeadSegments));
+                }
+
+                if (chipChanged)
+                {
+                    OnPropertyChanged(nameof(ChipSegments));
+                }
+
+                if (warningChanged)
+                {
+                    OnPropertyChanged(nameof(Warning));
+                }
+
+                if (hasWarningChanged)
+                {
+                    OnPropertyChanged(nameof(HasWarning));
+                }
+
+                if (variableWarningChanged)
+                {
+                    OnPropertyChanged(nameof(VariableWarning));
+                }
+
+                if (hasVariableWarningChanged)
+                {
+                    OnPropertyChanged(nameof(HasVariableWarning));
+                }
+
+                if (automationNameChanged)
+                {
+                    OnPropertyChanged(nameof(AutomationName));
+                }
             }
         }
 
@@ -132,5 +184,28 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                     Summary,
                     SnippetFile.NormaliseNewlines(replacement ?? string.Empty),
                     StringComparison.Ordinal);
+
+        private static bool SegmentsEqual(IReadOnlyList<TextExpanderPreviewSegment> first, IReadOnlyList<TextExpanderPreviewSegment> second)
+        {
+            if (ReferenceEquals(first, second))
+            {
+                return true;
+            }
+
+            if (first == null || second == null || first.Count != second.Count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < first.Count; i++)
+            {
+                if (first[i] != second[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
     }
 }

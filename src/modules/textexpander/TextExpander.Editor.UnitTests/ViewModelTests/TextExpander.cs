@@ -338,25 +338,22 @@ namespace ViewModelTests
             File.WriteAllText(_path, SnippetJson.Of("#a=1", "#b=2", "#c=3"));
             TextExpanderViewModel model = CreateViewModel();
             TextExpanderSnippetViewModel[] before = model.Snippets.ToArray();
-            var changes = new List<System.Collections.Specialized.NotifyCollectionChangedAction>();
-            model.Snippets.CollectionChanged += (_, e) => changes.Add(e.Action);
             var shown = new List<System.Collections.Specialized.NotifyCollectionChangedAction>();
             model.FilteredSnippets.CollectionChanged += (_, e) => shown.Add(e.Action);
 
             Assert.IsNull(model.SaveSnippet(before[1].Id, "#b", "two"));
 
-            Assert.AreEqual(System.Collections.Specialized.NotifyCollectionChangedAction.Replace, changes.Single());
             Assert.AreEqual(System.Collections.Specialized.NotifyCollectionChangedAction.Replace, shown.Single());
             Assert.AreSame(before[0], model.Snippets[0], "Rows that didn't change are kept.");
             Assert.AreSame(before[2], model.Snippets[2]);
             Assert.AreEqual("two", model.Snippets[1].Replacement);
             Assert.AreEqual("#a=1 | #b=two | #c=3", SnippetJson.Listed(_path));
 
-            changes.Clear();
+            shown.Clear();
             Assert.IsNull(model.SaveSnippet(null, "#d", "4"));
-            Assert.AreEqual(System.Collections.Specialized.NotifyCollectionChangedAction.Add, changes.Single());
+            Assert.AreEqual(System.Collections.Specialized.NotifyCollectionChangedAction.Add, shown.Single());
             Assert.IsNull(model.DeleteSnippet(before[0]));
-            Assert.AreEqual(System.Collections.Specialized.NotifyCollectionChangedAction.Remove, changes.Last());
+            Assert.AreEqual(System.Collections.Specialized.NotifyCollectionChangedAction.Remove, shown.Last());
             Assert.AreEqual("#b=two | #c=3 | #d=4", SnippetJson.Listed(_path));
 
             // Nothing was read back, yet an edit made elsewhere since is still caught.

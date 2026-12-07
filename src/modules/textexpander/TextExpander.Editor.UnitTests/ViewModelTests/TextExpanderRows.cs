@@ -12,7 +12,7 @@ using Microsoft.PowerToys.TextExpander.Editor.Helpers;
 using Microsoft.PowerToys.TextExpander.Editor.UnitTests;
 using Microsoft.PowerToys.TextExpander.Editor.ViewModels;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Kind = Microsoft.PowerToys.TextExpander.Editor.Helpers.TextExpanderPreviewSegmentKind;
+using Kind = Microsoft.PowerToys.TextExpander.SnippetTokenKind;
 
 namespace ViewModelTests
 {
@@ -294,6 +294,43 @@ namespace ViewModelTests
             Assert.IsFalse(model.CanAddSnippets);
             Assert.IsFalse(model.HasNoSnippets, "A read error is not shown as an empty library.");
             Assert.IsFalse(new TextExpanderViewModel(EditorSettings.Store(EditorSettings.For(Path.Combine(folder.Path, "snippets.json"))).Object, true, Resource).CanAddSnippets, "Nor can one opened as administrator.");
+        }
+
+        [TestMethod]
+        public void DateWithCursorOrTabKeepsItsDateBubble()
+        {
+            TextExpanderRowDescription withCursor = Describe("!dc", "{{date:yyyy-MM-dd}}$|$");
+            Assert.AreEqual(TextExpanderRowDescriber.TextGlyph, withCursor.KindGlyph);
+            CollectionAssert.AreEqual(
+                new[] { Bubble(Kind.Date, "2026-10-18"), new TextExpanderPreviewSegment(Kind.Cursor) },
+                withCursor.Chip.ToArray());
+
+            TextExpanderRowDescription withTab = Describe("!dt", "{{date:yyyy-MM-dd}}\t");
+            Assert.AreEqual(TextExpanderRowDescriber.TextGlyph, withTab.KindGlyph);
+            CollectionAssert.AreEqual(
+                new[] { Bubble(Kind.Date, "2026-10-18"), Tab() },
+                withTab.Chip.ToArray());
+        }
+
+        [TestMethod]
+        public void UnchangedRowDescriptionSuppressesRedundantPropertyChangedNotifications()
+        {
+            var row = new TextExpanderSnippetViewModel(1, ";a", "Hello {{prompt:Name}}");
+            row.Description = Describe(";a", "Hello {{prompt:Name}}");
+
+            var notifications = new List<string>();
+            row.PropertyChanged += (_, e) => notifications.Add(e.PropertyName);
+
+            // Re-assigning a newly constructed but structurally equal description must notify nothing.
+            row.Description = Describe(";a", "Hello {{prompt:Name}}");
+            Assert.AreEqual(0, notifications.Count);
+
+            // Changing only the warning must not invalidate LeadSegments or ChipSegments.
+            row.Description = Describe(";a", "Hello {{prompt:Name}}", triggers: new[] { ";", ";a" });
+            CollectionAssert.Contains(notifications, nameof(row.Warning));
+            CollectionAssert.Contains(notifications, nameof(row.HasWarning));
+            CollectionAssert.DoesNotContain(notifications, nameof(row.LeadSegments));
+            CollectionAssert.DoesNotContain(notifications, nameof(row.ChipSegments));
         }
 
         private static TextExpanderPreviewSegment Text(string value) => new(Kind.Text, value);

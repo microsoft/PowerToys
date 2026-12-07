@@ -66,17 +66,26 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         /// <summary>Gets a ready-made format's accessible name: what it gives now, and its code.</summary>
         public static string PresetName(string format, DateTime now, Func<string, string> resource)
-            => string.Format(CultureInfo.CurrentCulture, resource("TextExpander_DatePreset_Name"), Example(format, now), format);
+            => PresetName(format, Example(format, now), resource);
+
+        internal static string PresetName(string format, string example, Func<string, string> resource)
+            => string.Format(CultureInfo.CurrentCulture, resource("TextExpander_DatePreset_Name"), example, format);
 
         /// <summary>Gets what a code's chip shows next to it: what it gives now, and for an hour, which clock.</summary>
         public static string CodeExample((string Code, string MeaningKey, string ExampleKey) code, DateTime now, Func<string, string> resource)
+            => CodeExample(code, Example(code.Code, now), resource);
+
+        internal static string CodeExample((string Code, string MeaningKey, string ExampleKey) code, string example, Func<string, string> resource)
             => code.ExampleKey == null
-                ? Example(code.Code, now)
-                : string.Format(CultureInfo.CurrentCulture, resource(code.ExampleKey), Example(code.Code, now));
+                ? example
+                : string.Format(CultureInfo.CurrentCulture, resource(code.ExampleKey), example);
 
         /// <summary>Gets a code's accessible name, such as "yyyy, year, 2026".</summary>
         public static string CodeName((string Code, string MeaningKey, string ExampleKey) code, DateTime now, Func<string, string> resource)
-            => string.Format(CultureInfo.CurrentCulture, resource("TextExpander_DateCode_Name"), code.Code, resource(code.MeaningKey), Example(code.Code, now));
+            => CodeName(code, Example(code.Code, now), resource);
+
+        internal static string CodeName((string Code, string MeaningKey, string ExampleKey) code, string example, Func<string, string> resource)
+            => string.Format(CultureInfo.CurrentCulture, resource("TextExpander_DateCode_Name"), code.Code, resource(code.MeaningKey), example);
 
         /// <summary>Gets the guide's line saying what <paramref name="format"/> shows now, or empty when it shows nothing.</summary>
         public static string ShowsAs(string format, DateTime now, Func<string, string> resource)

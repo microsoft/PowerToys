@@ -24,29 +24,20 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             var segments = new List<TextExpanderPreviewSegment>();
             foreach (SnippetToken token in SnippetTemplate.Parse(text))
             {
-                TextExpanderPreviewSegmentKind kind = token.Kind switch
-                {
-                    SnippetTokenKind.Date => !token.Fixed && IsTimeOnlyFormat(token.Value) ? TextExpanderPreviewSegmentKind.Time : TextExpanderPreviewSegmentKind.Date,
-                    SnippetTokenKind.Time => TextExpanderPreviewSegmentKind.Time,
-                    SnippetTokenKind.Prompt => TextExpanderPreviewSegmentKind.Prompt,
-                    SnippetTokenKind.Clipboard => TextExpanderPreviewSegmentKind.Clipboard,
-                    SnippetTokenKind.Cursor => TextExpanderPreviewSegmentKind.Cursor,
-                    SnippetTokenKind.LineBreak => TextExpanderPreviewSegmentKind.LineBreak,
-                    SnippetTokenKind.Tab => TextExpanderPreviewSegmentKind.Tab,
-                    _ => TextExpanderPreviewSegmentKind.Text,
-                };
+                SnippetTokenKind kind = token.Kind == SnippetTokenKind.Date && !token.Fixed && IsTimeOnlyFormat(token.Value)
+                    ? SnippetTokenKind.Time
+                    : token.Kind;
                 string value = token.Kind is SnippetTokenKind.Date or SnippetTokenKind.Time
                     ? Variables.FormatToken(now, token, CultureInfo.CurrentCulture)
                     : token.Value;
-                if (kind is TextExpanderPreviewSegmentKind.Date or TextExpanderPreviewSegmentKind.Time && value.Length == 0)
+                if (kind is SnippetTokenKind.Date or SnippetTokenKind.Time && value.Length == 0)
                 {
                     continue;
                 }
 
-                if (kind == TextExpanderPreviewSegmentKind.Text && segments.Count > 0
-                    && segments[^1].Kind == TextExpanderPreviewSegmentKind.Text)
+                if (kind == SnippetTokenKind.Text)
                 {
-                    segments[^1] = segments[^1] with { Value = segments[^1].Value + value };
+                    AddText(segments, value);
                 }
                 else
                 {
@@ -55,6 +46,41 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             }
 
             return segments;
+        }
+
+        /// <summary>Gets the icon glyph for a preview value kind.</summary>
+        public static string ValueGlyph(SnippetTokenKind kind) => kind switch
+        {
+            SnippetTokenKind.Clipboard => "",
+            SnippetTokenKind.Prompt => "",
+            SnippetTokenKind.Time => "",
+            _ => "",
+        };
+
+        /// <summary>Gets the bubble label for a preview value segment, such as "Clipboard" or a question's label.</summary>
+        public static string ValueLabel(TextExpanderPreviewSegment segment, Func<string, string> resource) => segment.Kind switch
+        {
+            SnippetTokenKind.Clipboard => TextExpanderClipboardText.Label(segment.Clipboard, resource),
+            SnippetTokenKind.Prompt => string.IsNullOrWhiteSpace(segment.Value) ? resource("TextExpander_PreviewPromptUnnamed") : segment.Value,
+            _ => segment.Value,
+        };
+
+        /// <summary>Appends <paramref name="text"/> to <paramref name="parts"/>, coalescing adjacent text segments.</summary>
+        internal static void AddText(List<TextExpanderPreviewSegment> parts, string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+
+            if (parts.Count > 0 && parts[^1].Kind == SnippetTokenKind.Text)
+            {
+                parts[^1] = parts[^1] with { Value = parts[^1].Value + text };
+            }
+            else
+            {
+                parts.Add(new TextExpanderPreviewSegment(SnippetTokenKind.Text, text));
+            }
         }
 
         /// <summary>Gets a value indicating whether any part of the preview is a bubble.</summary>
@@ -74,7 +100,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 bool isDescription = false;
                 switch (segment.Kind)
                 {
-                    case TextExpanderPreviewSegmentKind.Text:
+                    case SnippetTokenKind.Text:
                         if (afterDescription && segment.Value.Length > 0 && char.IsLetterOrDigit(segment.Value[0]))
                         {
                             result.Append(' ');
@@ -83,11 +109,11 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                         result.Append(segment.Value);
                         break;
 
-                    case TextExpanderPreviewSegmentKind.LineBreak:
+                    case SnippetTokenKind.LineBreak:
                         result.Append('\n');
                         break;
 
-                    case TextExpanderPreviewSegmentKind.Tab:
+                    case SnippetTokenKind.Tab:
                         result.Append('\t');
                         break;
 

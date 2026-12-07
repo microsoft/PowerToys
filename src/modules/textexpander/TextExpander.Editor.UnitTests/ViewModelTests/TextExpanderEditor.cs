@@ -9,7 +9,7 @@ using Microsoft.PowerToys.TextExpander.Editor.Helpers;
 using Microsoft.PowerToys.TextExpander.Editor.UnitTests;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Windows.UI;
-using Kind = Microsoft.PowerToys.TextExpander.Editor.Helpers.TextExpanderPreviewSegmentKind;
+using Kind = Microsoft.PowerToys.TextExpander.SnippetTokenKind;
 using Segment = Microsoft.PowerToys.TextExpander.Editor.Helpers.TextExpanderPreviewSegment;
 
 namespace ViewModelTests
@@ -177,10 +177,10 @@ namespace ViewModelTests
             const string text = "x {{prompt:Name}} y";
             (int Start, int End) prompt = Range(text, "{{prompt:Name}}");
 
-            Assert.AreEqual(prompt, TextExpanderTokenText.VariableAround(text, prompt.Start + 1));
-            Assert.AreEqual(prompt, TextExpanderTokenText.VariableAround(text, prompt.End - 1));
-            Assert.IsNull(TextExpanderTokenText.VariableAround(text, prompt.Start));
-            Assert.IsNull(TextExpanderTokenText.VariableAround(text, prompt.End));
+            Assert.AreEqual(prompt, TextExpanderTokenText.VariableAtSelection(text, prompt.Start + 1, prompt.Start + 1));
+            Assert.AreEqual(prompt, TextExpanderTokenText.VariableAtSelection(text, prompt.End - 1, prompt.End - 1));
+            Assert.IsNull(TextExpanderTokenText.VariableAtSelection(text, prompt.Start, prompt.Start));
+            Assert.IsNull(TextExpanderTokenText.VariableAtSelection(text, prompt.End, prompt.End));
         }
 
         [TestMethod]
@@ -465,11 +465,6 @@ namespace ViewModelTests
             Assert.AreEqual(Rgb(219, 228, 240), light.Value.Background);
 
             Assert.IsNull(TextExpanderEditorColors.Variables(true, Rgb(153, 235, 255), Rgb(30, 30, 30), Rgb(32, 32, 32)), "High contrast keeps the system colors.");
-
-            // QA-25: without colors of their own, variables are underlined so they still stand out.
-            Assert.IsTrue(TextExpanderEditorColors.UnderlinesVariables(TextExpanderEditorColors.Variables(true, Rgb(153, 235, 255), Rgb(30, 30, 30), Rgb(32, 32, 32))));
-            Assert.IsFalse(TextExpanderEditorColors.UnderlinesVariables(dark));
-            Assert.IsFalse(TextExpanderEditorColors.UnderlinesVariables(light));
         }
 
         [TestMethod]

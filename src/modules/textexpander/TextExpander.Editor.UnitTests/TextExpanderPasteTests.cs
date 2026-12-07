@@ -15,7 +15,7 @@ public sealed class TextExpanderPasteTests
     [TestMethod]
     public async Task DelayedPasteUsesTheOriginalUnchangedSelection()
     {
-        var target = new PasteTarget(new object(), (1, 3), 0);
+        var target = new PasteTarget((1, 3), 0);
 
         var pasted = await CompleteDelayedPasteAsync(target, target);
 
@@ -25,7 +25,7 @@ public sealed class TextExpanderPasteTests
     [TestMethod]
     public async Task DelayedPasteCannotReplaceTheNewSelectionInTheSameDialog()
     {
-        var target = new PasteTarget(new object(), (1, 3), 0);
+        var target = new PasteTarget((1, 3), 0);
 
         var pasted = await CompleteDelayedPasteAsync(target, target with { Selection = (4, 6), Revision = 1 });
 
@@ -35,7 +35,7 @@ public sealed class TextExpanderPasteTests
     [TestMethod]
     public async Task DelayedPasteIsDiscardedAfterAnEditEvenWhenTheSelectionIsTheSame()
     {
-        var target = new PasteTarget(new object(), (1, 3), 0);
+        var target = new PasteTarget((1, 3), 0);
 
         var pasted = await CompleteDelayedPasteAsync(target, target with { Revision = 1 });
 
@@ -45,7 +45,7 @@ public sealed class TextExpanderPasteTests
     [TestMethod]
     public async Task DelayedPasteIsDiscardedWhenAPromptDraftBlocksTheTarget()
     {
-        var target = new PasteTarget(new object(), (1, 3), 0);
+        var target = new PasteTarget((1, 3), 0);
 
         var pasted = await CompleteDelayedPasteAsync(target, null);
 
@@ -55,9 +55,9 @@ public sealed class TextExpanderPasteTests
     [TestMethod]
     public async Task DelayedPasteIsDiscardedWhenAnotherDialogReusesTheEditor()
     {
-        var target = new PasteTarget(new object(), (1, 3), 0);
+        var target = new PasteTarget((1, 3), 0);
 
-        var pasted = await CompleteDelayedPasteAsync(target, target with { Edit = new object() });
+        var pasted = await CompleteDelayedPasteAsync(target, target with { Revision = 2 });
 
         Assert.IsNull(pasted);
     }

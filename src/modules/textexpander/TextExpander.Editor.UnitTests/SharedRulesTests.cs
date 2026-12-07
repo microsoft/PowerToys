@@ -31,11 +31,11 @@ public sealed class SharedRulesTests
             string preview = string.Concat(TextExpanderSnippetPreview.Build(snippet, new DateTime(2026, 10, 27))
                 .Select(segment => segment.Kind switch
                 {
-                    TextExpanderPreviewSegmentKind.Prompt => answer,
-                    TextExpanderPreviewSegmentKind.Clipboard => clipboard,
-                    TextExpanderPreviewSegmentKind.Cursor => Variables.CursorMarker,
-                    TextExpanderPreviewSegmentKind.LineBreak => "\n",
-                    TextExpanderPreviewSegmentKind.Tab => "\t",
+                    SnippetTokenKind.Prompt => answer,
+                    SnippetTokenKind.Clipboard => clipboard,
+                    SnippetTokenKind.Cursor => Variables.CursorMarker,
+                    SnippetTokenKind.LineBreak => "\n",
+                    SnippetTokenKind.Tab => "\t",
                     _ => segment.Value,
                 }));
             Assert.AreEqual(expected, preview, $"Preview diverged for '{snippet}'.");
