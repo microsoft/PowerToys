@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.IO.Abstractions.TestingHelpers;
+using System.Linq;
 using System.Text.Json;
 
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -103,6 +105,51 @@ public class FileLocksmithSettingsCommandLineTests
         Assert.ThrowsException<InvalidOperationException>(() => SetSettingCommandLineCommand.Execute("FileLocksmith.ConfirmOnlyForOthers", "true", _settingsUtils));
 
         Assert.AreEqual(content, _fileSystem.File.ReadAllText(_settingsUtils.GetSettingsFilePath(FileLocksmithSettings.ModuleName, ModuleFileName)));
+    }
+
+    [TestMethod]
+    [DataRow("{", DisplayName = "Not JSON")]
+    [DataRow("null", DisplayName = "JSON null")]
+    [DataRow("", DisplayName = "Empty")]
+    public void GetCommand_UnreadableModuleFile_StillReturnsTheOtherModules(string content)
+    {
+        _settingsUtils.SaveSettings(content, FileLocksmithSettings.ModuleName, ModuleFileName);
+
+        // File Locksmith is added first, so the other module is read after the failure.
+        var request = new Dictionary<string, List<string>>
+        {
+            ["FileLocksmith"] = new List<string> { nameof(FileLocksmithProperties.ExtendedContextMenuOnly), nameof(FileLocksmithProperties.ConfirmOnlyForOthers) },
+            ["AlwaysOnTop"] = new List<string> { nameof(AlwaysOnTopProperties.FrameEnabled) },
+        };
+
+        var result = GetSettingCommandLineCommand.Execute(request, _settingsUtils);
+
+        using var json = JsonDocument.Parse(result);
+        var fileLocksmith = json.RootElement.GetProperty("FileLocksmith");
+        Assert.AreEqual("Enabled", string.Join(",", fileLocksmith.EnumerateObject().Select(p => p.Name)), "Only Enabled, which comes from the general settings, is reported for a file that can't be read");
+
+        // Other modules come from a shared repository instance, so check only that their values are there.
+        var alwaysOnTop = json.RootElement.GetProperty("AlwaysOnTop");
+        Assert.IsTrue(alwaysOnTop.TryGetProperty("Enabled", out _));
+        Assert.IsTrue(alwaysOnTop.TryGetProperty(nameof(AlwaysOnTopProperties.FrameEnabled), out _), "The other module is still returned");
+
+        Assert.AreEqual(content, _fileSystem.File.ReadAllText(_settingsUtils.GetSettingsFilePath(FileLocksmithSettings.ModuleName, ModuleFileName)));
+    }
+
+    [TestMethod]
+    public void GetCommand_ReturnsBothValuesFromTheModuleFile()
+    {
+        WriteModuleFile(extendedContextMenuOnly: true, confirmOnlyForOthers: true);
+        var request = new Dictionary<string, List<string>>
+        {
+            ["FileLocksmith"] = new List<string> { nameof(FileLocksmithProperties.ExtendedContextMenuOnly), nameof(FileLocksmithProperties.ConfirmOnlyForOthers) },
+        };
+
+        using var json = JsonDocument.Parse(GetSettingCommandLineCommand.Execute(request, _settingsUtils));
+        var fileLocksmith = json.RootElement.GetProperty("FileLocksmith");
+
+        Assert.AreEqual("True", fileLocksmith.GetProperty(nameof(FileLocksmithProperties.ExtendedContextMenuOnly)).GetString());
+        Assert.AreEqual("True", fileLocksmith.GetProperty(nameof(FileLocksmithProperties.ConfirmOnlyForOthers)).GetString());
     }
 
     [TestMethod]
