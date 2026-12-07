@@ -76,9 +76,11 @@ that retain `Needs-Author-Feedback` for seven days without activity.
   Copilot's file-write tool is explicitly denied.
 - Threat detection fails closed; publication requires an explicit successful
   detection result.
-- The publishing job rebuilds evidence from the current issue and accepts only
-  deterministic product-label candidates, duplicate candidates, hashes, and
-  classifications. Stale or manipulated model output fails before any write.
+- The publishing job rebuilds evidence from the current issue. Area, version,
+  and classifications always come from that evidence, not the model's echo. A
+  product label outside the deterministic candidates is dropped, not applied.
+  A stale input hash or an out-of-set duplicate candidate fails before any
+  write.
 - A separate validated safe-output job owns comment, label, and
   duplicate-suggestion writes.
 
