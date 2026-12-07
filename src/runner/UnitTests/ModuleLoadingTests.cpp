@@ -167,38 +167,38 @@ namespace RunnerUnitTests
 
         TEST_METHOD (PreferenceAliasLoadsAndDisablesOneRuntimeModule)
         {
-            testCatalog[0].settingsKey = L"DeferredPreference";
+            testCatalog[0].key = L"File Explorer";
             bool enabled = false;
-            Assert::IsNull(get_module_for_enabled_state(L"DeferredPreference", enabled));
+            Assert::IsNull(get_module_for_enabled_state(L"File Explorer Preview", enabled));
             Assert::AreEqual(0, factoryCalls);
             enabled = true;
-            auto* module = get_module_for_enabled_state(L"DeferredPreference", enabled);
+            auto* module = get_module_for_enabled_state(L"File Explorer Preview", enabled);
             Assert::IsNotNull(module);
             (*module)->enable();
-            Assert::IsTrue(module == get_module_for_enabled_state(L"DeferredTestModule", enabled));
+            Assert::IsTrue(module == get_module_for_enabled_state(L"File Explorer", enabled));
             enabled = false;
-            Assert::IsTrue(module == get_module_for_enabled_state(L"DeferredPreference", enabled));
+            Assert::IsTrue(module == get_module_for_enabled_state(L"File Explorer Preview", enabled));
             (*module)->disable();
             Assert::IsFalse((*module)->is_enabled());
             Assert::AreEqual(1, factoryCalls);
-            Assert::IsTrue(modules().contains(L"DeferredTestModule"));
-            Assert::IsFalse(modules().contains(L"DeferredPreference"));
+            Assert::IsTrue(modules().contains(L"File Explorer"));
+            Assert::IsFalse(modules().contains(L"File Explorer Preview"));
         }
 
         TEST_METHOD (PreferenceAliasControlsStartupInsteadOfLegacyRuntimeKey)
         {
-            testCatalog[0].settingsKey = L"DeferredPreference";
-            const auto settings = json::JsonObject::Parse(L"{\"enabled\":{\"DeferredPreference\":true,\"DeferredTestModule\":false}}");
+            testCatalog[0].key = L"File Explorer";
+            const auto settings = json::JsonObject::Parse(L"{\"enabled\":{\"File Explorer Preview\":true,\"File Explorer\":false}}");
             Assert::IsTrue(testCatalog[0].is_enabled(settings));
         }
 
         TEST_METHOD (PreferenceAliasSavesOneKeyAndPreservesOtherModules)
         {
-            testCatalog[0].settingsKey = L"DeferredPreference";
-            auto enabled = json::JsonObject::Parse(L"{\"DeferredTestModule\":true,\"DeferredPreference\":false,\"OtherModule\":true}");
+            testCatalog[0].key = L"File Explorer";
+            auto enabled = json::JsonObject::Parse(L"{\"File Explorer\":true,\"File Explorer Preview\":false,\"OtherModule\":true}");
             Assert::IsTrue(testCatalog[0].update_saved_state(enabled, true));
-            Assert::IsTrue(enabled.GetNamedBoolean(L"DeferredPreference"));
-            Assert::IsFalse(enabled.HasKey(L"DeferredTestModule"));
+            Assert::IsTrue(enabled.GetNamedBoolean(L"File Explorer Preview"));
+            Assert::IsFalse(enabled.HasKey(L"File Explorer"));
             Assert::IsTrue(enabled.GetNamedBoolean(L"OtherModule"));
             Assert::IsFalse(testCatalog[0].update_saved_state(enabled, true));
             Assert::IsTrue(testCatalog[0].update_saved_state(enabled, false));

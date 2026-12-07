@@ -22,11 +22,6 @@ Describe 'Release Runner native module-load closure' {
         (Get-MwbRunnerModules $runnerFixturePath).Modules | Should Be @('PowerToys.First.dll', 'WinUI3Apps\PowerToys.Second.dll', 'WinUI3Apps\PowerToys.Third.dll')
     }
 
-    It 'includes modules with a distinct settings key and explicit policy slot' {
-        Set-Content -LiteralPath $runnerFixturePath -Value 'constexpr ModuleRegistration knownModules[] = { { L"File Explorer", L"PowerToys.powerpreview.dll", DefaultEnabled::Yes, nullptr, L"File Explorer Preview" }, { L"Second", L"PowerToys.Second.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredSecondEnabledValue, L"Second Preference" }, { L"Third", L"PowerToys.Third.dll", DefaultEnabled::No, nullptr }, };'
-        (Get-MwbRunnerModules $runnerFixturePath).Modules | Should Be @('PowerToys.powerpreview.dll', 'PowerToys.Second.dll', 'PowerToys.Third.dll')
-    }
-
     It 'rejects missing, duplicate, conditional, malformed or escaped module declarations' -TestCases @(
         @{ Declaration = 'no declaration' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = {};' }
@@ -35,9 +30,6 @@ Describe 'Release Runner native module-load closure' {
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"C:\\PowerToys.A.dll", DefaultEnabled::Yes } };' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.exe", DefaultEnabled::Yes } };' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.dll", DefaultEnabled::Yes }, unknownFunction() };' }
-        @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.dll", DefaultEnabled::Yes, unknownFunction(), L"Preference" } };' }
-        @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.dll", DefaultEnabled::Yes, L"Preference" } };' }
-        @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"..\\PowerToys.A.dll", DefaultEnabled::Yes, nullptr, L"Preference" } };' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.dll", DefaultEnabled::Yes } }; constexpr ModuleRegistration knownModules[] = { { L"B", L"PowerToys.B.dll", DefaultEnabled::Yes } };' }
     ) {
         param($Declaration)

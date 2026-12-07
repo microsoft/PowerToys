@@ -26,11 +26,11 @@ struct ModuleRegistration
     std::wstring_view dllPath;
     DefaultEnabled defaultEnabled;
     powertoys_gpo::gpo_rule_configured_t (*gpoPolicy)() = nullptr;
-    std::wstring_view settingsKey{};
 
     std::wstring_view settings_key() const
     {
-        return settingsKey.empty() ? key : settingsKey;
+        // File Explorer's persisted preference predates its runtime module key.
+        return key == L"File Explorer" ? std::wstring_view{ L"File Explorer Preview" } : key;
     }
 
     bool enabled_by_default() const;
