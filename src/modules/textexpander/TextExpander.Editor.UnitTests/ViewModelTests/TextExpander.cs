@@ -246,7 +246,7 @@ namespace ViewModelTests
         {
             File.WriteAllText(_path, SnippetJson.Of("#a=A", "#b=B"));
             TextExpanderViewModel model = CreateViewModel();
-            TextExpanderSnippetViewModel row = model.Snippets.First();
+            TextExpanderSnippetViewModel row = model.Snippets[0];
             Assert.IsNull(model.DeleteSnippet(row));
 
             // The page says "Snippet deleted" only for null.
@@ -260,7 +260,7 @@ namespace ViewModelTests
         {
             File.WriteAllText(_path, SnippetJson.Of("#sig=Example", "#email=you@example.com"));
             TextExpanderViewModel model = CreateViewModel();
-            int id = model.Snippets.First().Id;
+            int id = model.Snippets[0].Id;
             Assert.IsNull(model.ValidateSnippet(id, "#sig"));
             Assert.IsNotNull(model.ValidateSnippet(null, "#sig"));
             Assert.IsNotNull(model.ValidateSnippet(id, "#email"));
@@ -268,7 +268,7 @@ namespace ViewModelTests
 
             File.WriteAllText(_path, SnippetJson.Of("#sig=First", "#sig=Second"));
             model.LoadSnippets();
-            Assert.IsNotNull(model.ValidateSnippet(model.Snippets.Last().Id, "#sig"));
+            Assert.IsNotNull(model.ValidateSnippet(model.Snippets[^1].Id, "#sig"));
         }
 
         [TestMethod]
@@ -313,7 +313,7 @@ namespace ViewModelTests
             CollectionAssert.AreEqual(SnippetFile.Read(System.Text.Encoding.UTF8.GetBytes(TextExpanderStarter.Content)).Snippets.Select(s => s.Trigger + "=" + s.Replacement).ToArray(), saved[..6]);
             Assert.AreEqual("#new=New snippet", saved[6]);
             Assert.AreEqual(7, model.Snippets.Count);
-            Assert.AreEqual("#new", model.Snippets.Last().Trigger);
+            Assert.AreEqual("#new", model.Snippets[^1].Trigger);
         }
 
         [TestMethod]
@@ -468,7 +468,7 @@ namespace ViewModelTests
 
             // The old name, !mysig2, could never fire: typing it completes !mysig first.
             Assert.IsFalse(CanFireAlongside("!mysig2", triggers, wordMode: false));
-            Assert.AreEqual("!3mysig", model.SuggestDuplicateTrigger(model.Snippets.First().Id));
+            Assert.AreEqual("!3mysig", model.SuggestDuplicateTrigger(model.Snippets[0].Id));
             Assert.IsTrue(CanFireAlongside("!3mysig", triggers, wordMode: false));
             Assert.AreEqual(3, model.Snippets.Count);
             Assert.AreEqual(library, File.ReadAllText(_path));

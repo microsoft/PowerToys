@@ -411,7 +411,7 @@ public sealed class PromptTests
         {
             Assert.AreEqual(ClipboardHistoryState.Unreadable, ClipboardHistoryReader.WaitForResult(ClipboardHistoryReader.StartRead(static () => true, Hung), TimeSpan.FromMilliseconds(50)).State);
             Assert.AreEqual(ClipboardHistoryState.Unreadable, ClipboardHistoryReader.WaitForResult(ClipboardHistoryReader.StartRead(static () => true, Hung), TimeSpan.FromMilliseconds(50)).State);
-            Assert.AreSame(ClipboardHistory.TurnedOff, ClipboardHistoryReader.WaitForResult(ClipboardHistoryReader.StartRead(static () => false, Hung), TimeSpan.FromMilliseconds(50)));
+            Assert.AreSame(ClipboardHistory.NotRead, ClipboardHistoryReader.WaitForResult(ClipboardHistoryReader.StartRead(static () => false, Hung), TimeSpan.FromMilliseconds(50)));
             Assert.AreEqual(1, Volatile.Read(ref started));
         }
         finally

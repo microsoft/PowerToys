@@ -1403,6 +1403,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                 {
                     _settingsWatch.RequestRetry();
                 }
+
                 bool errorChanged = !string.Equals(_settingsReadError, ex.Message, StringComparison.Ordinal);
                 if (errorChanged)
                 {

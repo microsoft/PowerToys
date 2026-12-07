@@ -31,7 +31,7 @@ internal static class Clipboard
 
     private static readonly Lazy<uint[]> PrivacyFormatIds = new(static () =>
     {
-        var ids = new uint[ClipboardPrivacy.FormatNames.Length];
+        var ids = new uint[ClipboardPrivacy.FormatNames.Count];
         for (int i = 0; i < ids.Length; i++)
         {
             ids[i] = Native.RegisterClipboardFormatW(ClipboardPrivacy.FormatNames[i]);
@@ -513,9 +513,9 @@ internal static class Clipboard
 
     private static uint PrivacyFormatId(string name)
     {
-        string[] names = ClipboardPrivacy.FormatNames;
+        IReadOnlyList<string> names = ClipboardPrivacy.FormatNames;
         uint[] ids = PrivacyFormatIds.Value;
-        for (int i = 0; i < names.Length; i++)
+        for (int i = 0; i < names.Count; i++)
         {
             if (string.Equals(names[i], name, StringComparison.Ordinal))
             {

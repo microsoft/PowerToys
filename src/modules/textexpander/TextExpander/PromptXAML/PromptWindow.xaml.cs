@@ -162,7 +162,7 @@ public sealed partial class PromptWindow : Window
 
         if (Root.IsLoaded)
         {
-            _ = DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => _ = FinalizeShowAsync(generation));
+            _ = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = FinalizeShowAsync(generation));
         }
     }
 

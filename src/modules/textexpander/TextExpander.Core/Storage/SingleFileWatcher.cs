@@ -14,10 +14,15 @@ namespace Microsoft.PowerToys.TextExpander.Storage
     /// <see cref="FileSystemWatcher"/>, falling back to bounded polling only when the watcher is unavailable
     /// (missing folder or watcher error), the path is a UNC share, or the consumer requests a transient read retry.
     /// </summary>
-    internal sealed class SingleFileWatcher : IDisposable
+    internal sealed partial class SingleFileWatcher : IDisposable
     {
         internal static readonly TimeSpan DefaultPollInterval = TimeSpan.FromSeconds(2);
         internal static readonly TimeSpan DefaultDebounce = TimeSpan.FromMilliseconds(250);
+
+        // Windows NTFS lazy-flushes directory-entry LastWriteTime ~0.7-1.4s after a write closes, emitting a duplicate
+        // Changed event with identical length and LastWriteTimeUtc. Keep same-stamp Changed events within this window
+        // so back-to-back equal-length writes inside the ~15.6 ms Windows clock tick are never suppressed.
+        private static readonly TimeSpan StaleMetadataFlushThreshold = TimeSpan.FromMilliseconds(100);
 
         private readonly string _filePath;
         private readonly string? _folder;
@@ -98,6 +103,9 @@ namespace Microsoft.PowerToys.TextExpander.Storage
             }
 
             string fileName = Path.GetFileName(filePath);
+            var fileInfo = new FileInfo(filePath);
+            var stampLock = new object();
+            FileStamp lastNotified = TryObserve(fileInfo);
             var watcher = new FileSystemWatcher(dir)
             {
                 Filter = "*",
@@ -110,11 +118,27 @@ namespace Microsoft.PowerToys.TextExpander.Storage
                 void OnPathEvent(object sender, FileSystemEventArgs e)
                 {
                     _ = sender;
-                    if (string.Equals(e.Name, fileName, StringComparison.OrdinalIgnoreCase)
-                        || (e is RenamedEventArgs renamed && string.Equals(renamed.OldName, fileName, StringComparison.OrdinalIgnoreCase)))
+                    if (!string.Equals(e.Name, fileName, StringComparison.OrdinalIgnoreCase)
+                        && !(e is RenamedEventArgs renamed && string.Equals(renamed.OldName, fileName, StringComparison.OrdinalIgnoreCase)))
                     {
-                        onChanged(watcher);
+                        return;
                     }
+
+                    FileStamp observed = TryObserve(fileInfo);
+                    lock (stampLock)
+                    {
+                        if (e.ChangeType == WatcherChangeTypes.Changed
+                            && observed.Exists
+                            && observed == lastNotified
+                            && DateTime.UtcNow - observed.LastWriteTimeUtc > StaleMetadataFlushThreshold)
+                        {
+                            return;
+                        }
+
+                        lastNotified = observed;
+                    }
+
+                    onChanged(watcher);
                 }
 
                 watcher.Changed += OnPathEvent;
@@ -175,6 +199,24 @@ namespace Microsoft.PowerToys.TextExpander.Storage
                 || (path.StartsWith(@"\\", StringComparison.Ordinal)
                     && !path.StartsWith(@"\\.\", StringComparison.Ordinal)
                     && !path.StartsWith(@"\\?\", StringComparison.Ordinal));
+
+        private static FileStamp TryObserve(FileInfo? file)
+        {
+            if (file is null)
+            {
+                return default;
+            }
+
+            try
+            {
+                file.Refresh();
+                return file.Exists ? new FileStamp(true, file.Length, file.LastWriteTimeUtc) : default;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+            {
+                return default;
+            }
+        }
 
         private bool TryMountWatcher()
         {
@@ -363,23 +405,7 @@ namespace Microsoft.PowerToys.TextExpander.Storage
             }
         }
 
-        private FileStamp TryObserve()
-        {
-            if (_file is null)
-            {
-                return default;
-            }
-
-            try
-            {
-                _file.Refresh();
-                return _file.Exists ? new FileStamp(true, _file.Length, _file.LastWriteTimeUtc) : default;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
-            {
-                return default;
-            }
-        }
+        private FileStamp TryObserve() => TryObserve(_file);
 
         private void StartPollingLocked()
         {

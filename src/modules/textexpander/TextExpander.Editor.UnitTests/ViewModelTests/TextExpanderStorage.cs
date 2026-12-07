@@ -702,15 +702,15 @@ namespace ViewModelTests
             latest.Properties.RequireWordBoundary = false;
             using TextExpanderViewModel model = CreateViewModel(latest: () => latest);
             int revision = model.SnippetRevision;
-            TextExpanderSnippetViewModel row = model.Snippets.First();
+            TextExpanderSnippetViewModel row = model.Snippets[0];
             Assert.IsFalse(row.HasWarning);
 
             model.RefreshSettings();
 
             Assert.AreEqual(revision, model.SnippetRevision);
-            Assert.AreSame(row, model.Snippets.First());
+            Assert.AreSame(row, model.Snippets[0]);
             Assert.IsTrue(row.HasWarning);
-            Assert.IsTrue(model.Snippets.Last().HasWarning);
+            Assert.IsTrue(model.Snippets[^1].HasWarning);
             Assert.IsFalse(model.CaseSensitive);
             Assert.IsFalse(model.RequireWordBoundary);
         }

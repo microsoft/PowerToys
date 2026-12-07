@@ -28,6 +28,8 @@ namespace ViewModelTests
         private const string ClipboardGlyph = "\uE77F";
         private const string PromptGlyph = "\uE70F";
 
+        private static readonly string[] BlockingTriggers = { ";", ";a" };
+
         // A Saturday afternoon. Only numeric date formats are used, so the region doesn't matter.
         private static readonly DateTime Now = new(2026, 10, 17, 14, 5, 9);
 
@@ -302,13 +304,13 @@ namespace ViewModelTests
             TextExpanderRowDescription withCursor = Describe("!dc", "{{date:yyyy-MM-dd}}$|$");
             Assert.AreEqual(TextExpanderRowDescriber.TextGlyph, withCursor.KindGlyph);
             CollectionAssert.AreEqual(
-                new[] { Bubble(Kind.Date, "2026-10-18"), new TextExpanderPreviewSegment(Kind.Cursor) },
+                new[] { Bubble(Kind.Date, "2026-10-17"), new TextExpanderPreviewSegment(Kind.Cursor) },
                 withCursor.Chip.ToArray());
 
             TextExpanderRowDescription withTab = Describe("!dt", "{{date:yyyy-MM-dd}}\t");
             Assert.AreEqual(TextExpanderRowDescriber.TextGlyph, withTab.KindGlyph);
             CollectionAssert.AreEqual(
-                new[] { Bubble(Kind.Date, "2026-10-18"), Tab() },
+                new[] { Bubble(Kind.Date, "2026-10-17"), Tab() },
                 withTab.Chip.ToArray());
         }
 
@@ -326,7 +328,7 @@ namespace ViewModelTests
             Assert.AreEqual(0, notifications.Count);
 
             // Changing only the warning must not invalidate LeadSegments or ChipSegments.
-            row.Description = Describe(";a", "Hello {{prompt:Name}}", triggers: new[] { ";", ";a" });
+            row.Description = Describe(";a", "Hello {{prompt:Name}}", triggers: BlockingTriggers);
             CollectionAssert.Contains(notifications, nameof(row.Warning));
             CollectionAssert.Contains(notifications, nameof(row.HasWarning));
             CollectionAssert.DoesNotContain(notifications, nameof(row.LeadSegments));

@@ -1030,8 +1030,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         private async void DuplicateSnippet_Click(object sender, RoutedEventArgs e)
             => await DuplicateSnippetAsync(GetSnippetFromSender(sender));
 
+        // The copy opens in the editor with a suggested trigger; nothing is written until Save.
         private Task DuplicateSnippetAsync(TextExpanderSnippetViewModel row)
-            // The copy opens in the editor with a suggested trigger; nothing is written until Save.
             => RunRowActionAsync(row, snippet => ShowSnippetDialogCoreAsync(null, ViewModel.SuggestDuplicateTrigger(snippet.Id) ?? string.Empty, snippet.Replacement));
 
         private async void DeleteSnippet_Click(object sender, RoutedEventArgs e)
