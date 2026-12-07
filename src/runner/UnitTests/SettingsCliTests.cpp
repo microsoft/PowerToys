@@ -7,6 +7,7 @@
 #include "../general_settings_writer.h"
 #include "../settings_cli_request.h"
 #include <filesystem>
+#include <sddl.h>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -38,7 +39,26 @@ namespace RunnerUnitTests
             general_settings::save_to_file_atomic(m_path, updated);
 
             Assert::AreEqual(updated, ReadContents());
-            Assert::IsTrue(before == ReadSecurity());
+            Assert::AreEqual(before, ReadSecurity());
+            AssertNoTemporaryFiles();
+        }
+
+        TEST_METHOD (AtomicSavePreservesProtectedDestinationSecurity)
+        {
+            WriteOriginal();
+            wil::unique_hlocal_security_descriptor security;
+            Assert::IsTrue(ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;FA;;;OW)", SDDL_REVISION_1, security.put(), nullptr) != FALSE, L"Parse protected security descriptor");
+            PACL dacl = nullptr;
+            BOOL present = FALSE;
+            BOOL defaulted = FALSE;
+            Assert::IsTrue(GetSecurityDescriptorDacl(security.get(), &present, &dacl, &defaulted) != FALSE);
+            Assert::AreEqual(static_cast<DWORD>(ERROR_SUCCESS), SetNamedSecurityInfoW(m_path.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr, nullptr, dacl, nullptr));
+            const auto before = ReadSecurity();
+
+            general_settings::save_to_file_atomic(m_path, "{}");
+
+            Assert::AreEqual(std::string("{}"), ReadContents());
+            Assert::AreEqual(before, ReadSecurity());
             AssertNoTemporaryFiles();
         }
 
@@ -125,14 +145,19 @@ namespace RunnerUnitTests
             return { std::istreambuf_iterator<char>{ file }, std::istreambuf_iterator<char>{} };
         }
 
-        std::vector<BYTE> ReadSecurity()
+        std::wstring ReadSecurity()
         {
             constexpr auto information = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
             DWORD size = 0;
             GetFileSecurityW(m_path.c_str(), information, nullptr, 0, &size);
             std::vector<BYTE> security(size);
-            Assert::IsTrue(GetFileSecurityW(m_path.c_str(), information, security.data(), size, &size) != FALSE);
-            return security;
+            Assert::IsTrue(GetFileSecurityW(m_path.c_str(), information, security.data(), size, &size) != FALSE, L"Read destination security");
+            // Creation can reset inheritance-history flags without changing ACL protection or ACEs.
+            Assert::IsTrue(SetSecurityDescriptorControl(security.data(), SE_DACL_AUTO_INHERITED | SE_SACL_AUTO_INHERITED, 0) != FALSE);
+            // Compare security, not self-relative offsets or padding.
+            wil::unique_hlocal_string description;
+            Assert::IsTrue(ConvertSecurityDescriptorToStringSecurityDescriptorW(security.data(), SDDL_REVISION_1, information, description.put(), nullptr) != FALSE, L"Format destination security");
+            return description.get();
         }
 
         void AssertNoTemporaryFiles()
