@@ -104,9 +104,9 @@ public sealed partial class PowerRenameTests
         WaitForRenamedCount(window, 2);
 
         SetSearchText(window, "(");
-        WaitForRenamedCount(window, 0);
         WaitForPreviewToDropName(window, "invoice.txt");
         WaitForPreviewToDropName(window, "receipt.txt");
+        WaitForRenamedCount(window, 0);
         Assert.IsFalse(FindApplyButton(window).IsEnabled);
         Assert.IsTrue(
             window.WaitFor(
