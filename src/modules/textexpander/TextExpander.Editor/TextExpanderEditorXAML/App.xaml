@@ -81,6 +81,12 @@
                 <Setter Property="CornerRadius" Value="1" />
                 <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
             </Style>
+            <Style x:Key="RowIconStyle" TargetType="FontIcon">
+                <Setter Property="Margin" Value="0,2,0,0" />
+                <Setter Property="VerticalAlignment" Value="Top" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>
