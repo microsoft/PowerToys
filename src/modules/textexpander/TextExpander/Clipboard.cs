@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 
 namespace Microsoft.PowerToys.TextExpander;
 
@@ -16,7 +17,7 @@ internal static class Clipboard
     private const int OpenAttempts = 10;
     private const int OpenRetryDelayMs = 20;
 
-    /// <summary>How many times <see cref="Restore(ClipboardSnapshot, uint)"/> tries to open the clipboard (~600 ms budget).</summary>
+    /// <summary>How many times <see cref="Restore(Snapshot, uint)"/> tries to open the clipboard (~600 ms budget).</summary>
     internal const int RestoreAttempts = 30;
 
     /// <summary>Pause between restore open attempts, to let whoever holds the clipboard let go.</summary>
@@ -28,7 +29,16 @@ internal static class Clipboard
     /// </summary>
     private const long MaxSnapshotBytes = 32L * 1024 * 1024;
 
-    private static readonly Dictionary<string, uint> RegisteredFormats = new(StringComparer.Ordinal);
+    private static readonly Lazy<uint[]> PrivacyFormatIds = new(static () =>
+    {
+        var ids = new uint[ClipboardPrivacy.FormatNames.Length];
+        for (int i = 0; i < ids.Length; i++)
+        {
+            ids[i] = Native.RegisterClipboardFormatW(ClipboardPrivacy.FormatNames[i]);
+        }
+
+        return ids;
+    });
 
     /// <summary>
     /// Gets or sets the window that owns the clipboard while we hold it: Program's hidden message window on the
@@ -50,6 +60,29 @@ internal static class Clipboard
     /// </summary>
     public static bool IsOurs => OwnerWindow != IntPtr.Zero && Native.GetClipboardOwner() == OwnerWindow;
 
+    /// <summary>
+    /// Captures the clipboard's sequence number right after our own write, then checks whether our window still owns
+    /// the clipboard. Asked in that order, a copy someone made in between can't pass for ours, since emptying the
+    /// clipboard to write it made them its owner: this returns <see langword="false"/> and nothing may be put back over
+    /// their copy. The number can't be taken while the clipboard is still open: closing it adds the formats Windows
+    /// makes from the text, which move the number on.
+    /// </summary>
+    internal static bool TryCaptureSequence(Func<uint> sequence, Func<bool> stillOurs, out uint expectedSequence)
+    {
+        ArgumentNullException.ThrowIfNull(sequence);
+        ArgumentNullException.ThrowIfNull(stillOurs);
+
+        uint seq = sequence();
+        if (!stillOurs())
+        {
+            expectedSequence = 0;
+            return false;
+        }
+
+        expectedSequence = seq;
+        return true;
+    }
+
     /// <summary>Reads the clipboard's Unicode text, or null when it holds something else.</summary>
     public static string? GetText()
     {
@@ -58,7 +91,7 @@ internal static class Clipboard
             return null;
         }
 
-        if (!TryOpenForRead())
+        if (!TryOpen(owned: false))
         {
             return null;
         }
@@ -100,7 +133,7 @@ internal static class Clipboard
     /// <see cref="OwnerWindow"/> or cannot be fully captured; if <c>SetClipboardData</c> fails after emptying,
     /// the captured snapshot is rolled back in-place before closing the clipboard.
     /// </summary>
-    public static bool BorrowForText(string text, out ClipboardSnapshot? snapshot)
+    public static bool BorrowForText(string text, out Snapshot? snapshot)
     {
         ArgumentNullException.ThrowIfNull(text);
 
@@ -112,11 +145,12 @@ internal static class Clipboard
 
         if (OwnerWindow == IntPtr.Zero)
         {
-            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Failed);
+            InjectionDiagnostics.RecordClipboardOpen(owned: false);
             return false;
         }
 
-        IntPtr textHandle = AllocateUnicodeText(text);
+        // Pre-allocate before taking the system clipboard lock so OOM cannot leave the clipboard empty.
+        IntPtr textHandle = AllocateGlobal(MemoryMarshal.AsBytes(text.AsSpan()), trailingZeroBytes: sizeof(char));
         if (textHandle == IntPtr.Zero)
         {
             return false;
@@ -126,8 +160,8 @@ internal static class Clipboard
         {
             return BorrowForTextCore(
                 text,
-                TryOpenOwned,
-                () => PlanCapture() is { } plan ? Capture(plan, ReadFormat) : null,
+                static () => TryOpen(owned: true),
+                static () => PlanCapture() is { } plan ? Capture(plan, ReadFormat) : null,
                 Native.EmptyClipboard,
                 () =>
                 {
@@ -162,12 +196,12 @@ internal static class Clipboard
     internal static bool BorrowForTextCore(
         string text,
         Func<bool> open,
-        Func<ClipboardSnapshot?> capture,
+        Func<Snapshot?> capture,
         Func<bool> empty,
         Func<bool> writeText,
-        Action<ClipboardSnapshot> rollback,
+        Action<Snapshot> rollback,
         Action close,
-        out ClipboardSnapshot? snapshot)
+        out Snapshot? snapshot)
     {
         snapshot = null;
         if (text.Contains('\0') || !open())
@@ -177,7 +211,7 @@ internal static class Clipboard
 
         try
         {
-            ClipboardSnapshot? captured = capture();
+            Snapshot? captured = capture();
             if (captured is null)
             {
                 return false;
@@ -236,7 +270,7 @@ internal static class Clipboard
     /// still be copied, up to 32 MB in all. Null when one can't be, with what was copied before it zeroed, as when a
     /// snapshot is dropped: it's the user's clipboard.
     /// </summary>
-    internal static ClipboardSnapshot? Capture(IReadOnlyList<uint> plan, Func<uint, long, byte[]?> read)
+    internal static Snapshot? Capture(IReadOnlyList<uint> plan, Func<uint, long, byte[]?> read)
     {
         var entries = new List<ClipboardEntry>(plan.Count);
         long remaining = MaxSnapshotBytes;
@@ -245,7 +279,7 @@ internal static class Clipboard
             byte[]? bytes = read(format, remaining);
             if (bytes is null)
             {
-                new ClipboardSnapshot(entries).Dispose();
+                new Snapshot(entries).Dispose();
                 return null;
             }
 
@@ -253,7 +287,7 @@ internal static class Clipboard
             entries.Add(new ClipboardEntry(format, bytes));
         }
 
-        return new ClipboardSnapshot(entries);
+        return new Snapshot(entries);
     }
 
     /// <summary>
@@ -263,7 +297,7 @@ internal static class Clipboard
     /// <paramref name="expectedSequence"/> before retrying and again after opening the clipboard, before emptying it,
     /// so a copy someone else made in the meantime is never overwritten.
     /// </summary>
-    public static ClipboardRestore Restore(ClipboardSnapshot snapshot, uint expectedSequence)
+    public static ClipboardRestore Restore(Snapshot snapshot, uint expectedSequence)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
@@ -274,14 +308,14 @@ internal static class Clipboard
 
         if (OwnerWindow == IntPtr.Zero)
         {
-            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Failed);
+            InjectionDiagnostics.RecordClipboardOpen(owned: false);
             return ClipboardRestore.Failed;
         }
 
         bool opened = false;
         ClipboardRestore result = RestoreCore(
             expectedSequence,
-            () => SequenceNumber,
+            static () => SequenceNumber,
             () =>
             {
                 if (!Native.OpenClipboard(OwnerWindow))
@@ -290,7 +324,7 @@ internal static class Clipboard
                 }
 
                 opened = true;
-                InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Owned);
+                InjectionDiagnostics.RecordClipboardOpen(owned: true);
                 return true;
             },
             () => RestoreOpened(snapshot),
@@ -301,14 +335,14 @@ internal static class Clipboard
 
         if (!opened && result == ClipboardRestore.Failed)
         {
-            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Failed);
+            InjectionDiagnostics.RecordClipboardOpen(owned: false);
         }
 
         return result;
     }
 
     /// <summary>
-    /// Single-layer retry loop behind <see cref="Restore(ClipboardSnapshot, uint)"/>, with callbacks injected for unit tests.
+    /// Single-layer retry loop behind <see cref="Restore(Snapshot, uint)"/>, with callbacks injected for unit tests.
     /// </summary>
     internal static ClipboardRestore RestoreCore(
         uint expectedSequence,
@@ -363,19 +397,23 @@ internal static class Clipboard
         return ClipboardRestore.Failed;
     }
 
-    private static bool TryOpenOwned()
+    private static bool TryOpen(bool owned)
     {
-        if (OwnerWindow == IntPtr.Zero)
+        if (owned && OwnerWindow == IntPtr.Zero)
         {
-            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Failed);
+            InjectionDiagnostics.RecordClipboardOpen(owned: false);
             return false;
         }
 
         for (int attempt = 0; attempt < OpenAttempts; attempt++)
         {
-            if (Native.OpenClipboard(OwnerWindow))
+            if (Native.OpenClipboard(OwnerWindow) || (!owned && OwnerWindow != IntPtr.Zero && Native.OpenClipboard(IntPtr.Zero)))
             {
-                InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Owned);
+                if (owned)
+                {
+                    InjectionDiagnostics.RecordClipboardOpen(owned: true);
+                }
+
                 return true;
             }
 
@@ -385,37 +423,23 @@ internal static class Clipboard
             }
         }
 
-        InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Failed);
-        return false;
-    }
-
-    private static bool TryOpenForRead()
-    {
-        for (int attempt = 0; attempt < OpenAttempts; attempt++)
+        if (owned)
         {
-            if (Native.OpenClipboard(OwnerWindow) || (OwnerWindow != IntPtr.Zero && Native.OpenClipboard(IntPtr.Zero)))
-            {
-                return true;
-            }
-
-            if (attempt + 1 < OpenAttempts)
-            {
-                Thread.Sleep(OpenRetryDelayMs);
-            }
+            InjectionDiagnostics.RecordClipboardOpen(owned: false);
         }
 
         return false;
     }
 
-    private static unsafe IntPtr AllocateUnicodeText(string text)
+    private static unsafe IntPtr AllocateGlobal(ReadOnlySpan<byte> data, int trailingZeroBytes = 0)
     {
-        ulong byteCount = ((ulong)text.Length + 1UL) * sizeof(char);
-        if (byteCount > int.MaxValue)
+        ulong totalBytes = (ulong)data.Length + (ulong)(uint)trailingZeroBytes;
+        if (totalBytes == 0 || totalBytes > int.MaxValue)
         {
             return IntPtr.Zero;
         }
 
-        IntPtr handle = Native.GlobalAlloc(Native.GMEM_MOVEABLE, checked((UIntPtr)byteCount));
+        IntPtr handle = Native.GlobalAlloc(Native.GMEM_MOVEABLE, checked((UIntPtr)totalBytes));
         if (handle == IntPtr.Zero)
         {
             return IntPtr.Zero;
@@ -430,9 +454,12 @@ internal static class Clipboard
 
         try
         {
-            var destination = new Span<char>((void*)pointer, text.Length + 1);
-            text.AsSpan().CopyTo(destination);
-            destination[text.Length] = '\0';
+            var destination = new Span<byte>((void*)pointer, (int)totalBytes);
+            data.CopyTo(destination);
+            if (trailingZeroBytes > 0)
+            {
+                destination.Slice(data.Length, trailingZeroBytes).Clear();
+            }
         }
         finally
         {
@@ -442,14 +469,14 @@ internal static class Clipboard
         return handle;
     }
 
-    private static bool RestoreOpened(ClipboardSnapshot snapshot)
+    private static bool RestoreOpened(Snapshot snapshot)
     {
         if (!Native.EmptyClipboard())
         {
             return false;
         }
 
-        if (ClipboardPrivacy.ShouldMarkRestore(snapshot.Entries, RegisteredFormat))
+        if (ClipboardPrivacy.ShouldMarkRestore(snapshot.Entries, PrivacyFormatId))
         {
             PublishPrivacyExclusions();
         }
@@ -474,27 +501,29 @@ internal static class Clipboard
     /// </summary>
     private static void PublishPrivacyExclusions()
     {
-        foreach (string name in ClipboardPrivacy.FormatNames)
+        ReadOnlySpan<byte> denyPayload = [0, 0, 0, 0];
+        foreach (uint format in PrivacyFormatIds.Value)
         {
-            uint format = RegisteredFormat(name);
             if (format != 0)
             {
-                _ = Publish(format, ClipboardPrivacy.DenyPayload());
+                _ = Publish(format, denyPayload);
             }
         }
     }
 
-    /// <summary>The numeric id of a named clipboard format, registered once and cached.</summary>
-    private static uint RegisteredFormat(string name)
+    private static uint PrivacyFormatId(string name)
     {
-        if (RegisteredFormats.TryGetValue(name, out uint cached))
+        string[] names = ClipboardPrivacy.FormatNames;
+        uint[] ids = PrivacyFormatIds.Value;
+        for (int i = 0; i < names.Length; i++)
         {
-            return cached;
+            if (string.Equals(names[i], name, StringComparison.Ordinal))
+            {
+                return ids[i];
+            }
         }
 
-        uint id = Native.RegisterClipboardFormatW(name);
-        RegisteredFormats[name] = id;
-        return id;
+        return Native.RegisterClipboardFormatW(name);
     }
 
     /// <summary>
@@ -560,36 +589,42 @@ internal static class Clipboard
     /// Hands a copy of <paramref name="data"/> to the already-open clipboard. The clipboard takes
     /// ownership of the block on success, so it must only be freed on the failure path.
     /// </summary>
-    private static bool Publish(uint format, byte[] data)
+    private static bool Publish(uint format, ReadOnlySpan<byte> data)
     {
-        IntPtr handle = Native.GlobalAlloc(Native.GMEM_MOVEABLE, (UIntPtr)(uint)data.Length);
+        IntPtr handle = AllocateGlobal(data);
         if (handle == IntPtr.Zero)
         {
             return false;
         }
 
-        IntPtr pointer = Native.GlobalLock(handle);
-        if (pointer == IntPtr.Zero)
-        {
-            Native.GlobalFree(handle);
-            return false;
-        }
-
-        try
-        {
-            Marshal.Copy(data, 0, pointer, data.Length);
-        }
-        finally
-        {
-            Native.GlobalUnlock(handle);
-        }
-
         if (Native.SetClipboardData(format, handle) == IntPtr.Zero)
         {
-            Native.GlobalFree(handle);
+            _ = Native.GlobalFree(handle);
             return false;
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// An off-clipboard copy of the user's clipboard, taken before an expansion pastes over it. An empty snapshot
+    /// means the clipboard was genuinely empty, so restoring it clears the clipboard.
+    /// </summary>
+    internal sealed class Snapshot(IReadOnlyList<ClipboardEntry> entries) : IDisposable
+    {
+        public IReadOnlyList<ClipboardEntry> Entries { get; } = entries;
+
+        public bool IsEmpty => Entries.Count == 0;
+
+        /// <summary>Puts these contents back on the clipboard, unless someone else wrote to it since <paramref name="expectedSequence"/>.</summary>
+        public ClipboardRestore Restore(uint expectedSequence) => Clipboard.Restore(this, expectedSequence);
+
+        public void Dispose()
+        {
+            foreach (ClipboardEntry entry in Entries)
+            {
+                CryptographicOperations.ZeroMemory(entry.Data);
+            }
+        }
     }
 }

@@ -68,13 +68,13 @@ internal static class InjectionDiagnostics
         }
     }
 
-    /// <summary>Gets how the clipboard last opened, or null if it has never been opened.</summary>
-    public static ClipboardOpen? LastOpen
+    /// <summary>Gets whether the clipboard last opened owned (true), failed (false), or has never been opened (null).</summary>
+    public static bool? LastOpenOwned
     {
         get
         {
             int value = Volatile.Read(ref _lastOpen);
-            return value < 0 ? null : (ClipboardOpen)value;
+            return value < 0 ? null : value != 0;
         }
     }
 
@@ -104,12 +104,16 @@ internal static class InjectionDiagnostics
         }
     }
 
-    /// <summary>Records how the clipboard opened on the write/restore path.</summary>
-    public static void RecordClipboardOpen(ClipboardOpen open)
-    {
-        Volatile.Write(ref _lastOpen, (int)open);
+    /// <summary>Records an expansion abandoned before anything was delivered.</summary>
+    public static void RecordAbandoned()
+        => Interlocked.Increment(ref _abandoned);
 
-        if (open == ClipboardOpen.Owned)
+    /// <summary>Records how the clipboard opened on the write/restore path.</summary>
+    public static void RecordClipboardOpen(bool owned)
+    {
+        Volatile.Write(ref _lastOpen, owned ? 1 : 0);
+
+        if (owned)
         {
             Interlocked.Increment(ref _opensOwned);
         }
@@ -150,7 +154,7 @@ internal static class InjectionDiagnostics
         report.Append("backend=").Append(backend).Append('\n');
         report.Append("threshold=").Append(thresholdChars).Append('\n');
         report.Append("last_outcome=").Append(LastOutcome?.ToString() ?? "none").Append('\n');
-        report.Append("last_open=").Append(LastOpen?.ToString() ?? "none").Append('\n');
+        report.Append("last_open=").Append(LastOpenOwned switch { true => "Owned", false => "Failed", null => "none" }).Append('\n');
         report.Append("pasted=").Append(Pasted).Append('\n');
         report.Append("typed=").Append(Typed).Append('\n');
         report.Append("abandoned=").Append(Abandoned).Append('\n');

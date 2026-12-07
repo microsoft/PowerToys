@@ -119,14 +119,22 @@ public sealed class ClipboardHistoryReaderTests
             Assert.AreSame(ClipboardHistory.NotRead, ClipboardHistoryReader.WaitForResult(overlapping, TimeSpan.FromSeconds(5)));
             Assert.AreEqual(0, Volatile.Read(ref secondStarted));
 
-            Task<ClipboardHistory> disabled = ClipboardHistoryReader.StartRead(
-                static () => false,
+            // Single-flight short-circuits before calling isEnabled() so a hung clipboard service cannot stall the worker.
+            int enabledChecks = 0;
+            Task<ClipboardHistory> disabledWhileBusy = ClipboardHistoryReader.StartRead(
+                () =>
+                {
+                    Interlocked.Increment(ref enabledChecks);
+                    return false;
+                },
                 () =>
                 {
                     Interlocked.Increment(ref secondStarted);
                     return Task.FromResult(new ClipboardHistory(ClipboardHistoryState.Read, ["disabled"]));
                 });
-            Assert.AreSame(ClipboardHistory.TurnedOff, ClipboardHistoryReader.WaitForResult(disabled, TimeSpan.FromSeconds(5)));
+            Assert.IsTrue(disabledWhileBusy.IsCompleted);
+            Assert.AreSame(ClipboardHistory.NotRead, ClipboardHistoryReader.WaitForResult(disabledWhileBusy, TimeSpan.FromSeconds(5)));
+            Assert.AreEqual(0, Volatile.Read(ref enabledChecks));
             Assert.AreEqual(0, Volatile.Read(ref secondStarted));
         }
         finally
@@ -135,6 +143,16 @@ public sealed class ClipboardHistoryReaderTests
         }
 
         Assert.AreEqual("first", ClipboardHistoryReader.WaitForResult(first, TimeSpan.FromSeconds(5)).Copies.Single());
+
+        Task<ClipboardHistory> disabled = ClipboardHistoryReader.StartRead(
+            static () => false,
+            () =>
+            {
+                Interlocked.Increment(ref secondStarted);
+                return Task.FromResult(new ClipboardHistory(ClipboardHistoryState.Read, ["disabled"]));
+            });
+        Assert.AreSame(ClipboardHistory.TurnedOff, ClipboardHistoryReader.WaitForResult(disabled, TimeSpan.FromSeconds(5)));
+        Assert.AreEqual(0, Volatile.Read(ref secondStarted));
 
         var fresh = new ClipboardHistory(ClipboardHistoryState.Read, ["next"]);
         Task<ClipboardHistory> next = ClipboardHistoryReader.StartRead(static () => true, () => Task.FromResult(fresh));

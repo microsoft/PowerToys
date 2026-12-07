@@ -63,7 +63,7 @@ internal sealed class HostLink : IDisposable
     }
 
     private readonly EventWaitHandle? _exitEvent;
-    private readonly ManualResetEvent? _hostExited;
+    private readonly WaitHandle? _hostExited;
     private readonly ManualResetEvent _disposing = new(false);
     private Thread? _watcher;
     private int _requested;
@@ -77,7 +77,7 @@ internal sealed class HostLink : IDisposable
     /// <summary>Gets a value indicating whether the link has asked this process to stop.</summary>
     public bool StopRequested => Volatile.Read(ref _requested) != 0;
 
-    private HostLink(EventWaitHandle? exitEvent, ManualResetEvent? hostExited, bool hostAlreadyExited)
+    private HostLink(EventWaitHandle? exitEvent, WaitHandle? hostExited, bool hostAlreadyExited)
     {
         _exitEvent = exitEvent;
         _hostExited = hostExited;
@@ -110,7 +110,7 @@ internal sealed class HostLink : IDisposable
         }
 
         int? hostPid = ParseHostProcessId(args);
-        ManualResetEvent? hostExited = null;
+        WaitHandle? hostExited = null;
         bool hostAlreadyExited = hostPid is int pid && !HostIsRunning(pid, startedAt, out hostExited);
         if (exitEvent is null && hostExited is null && !hostAlreadyExited)
         {
@@ -134,7 +134,7 @@ internal sealed class HostLink : IDisposable
         _watcher = new Thread(() => Watch(requestShutdown, exitTimeoutMs, forceExit))
         {
             IsBackground = true,
-            Name = "GTE Host Link",
+            Name = "PowerToys Text Expander host link",
         };
         _watcher.Start();
     }
@@ -186,7 +186,7 @@ internal sealed class HostLink : IDisposable
             })
             {
                 IsBackground = true,
-                Name = "GTE Exit Deadline",
+                Name = "PowerToys Text Expander exit deadline",
             }.Start();
         }
     }
@@ -250,7 +250,7 @@ internal sealed class HostLink : IDisposable
     /// <paramref name="exited"/> is set once the host exits, or is null when the host can't be opened for waiting,
     /// as when it belongs to another user, which never blocks startup.
     /// </summary>
-    private static bool HostIsRunning(int pid, long? startedAt, out ManualResetEvent? exited)
+    private static bool HostIsRunning(int pid, long? startedAt, out WaitHandle? exited)
     {
         exited = null;
         IntPtr raw = Native.OpenProcess(Native.SYNCHRONIZE | Native.PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
@@ -266,15 +266,7 @@ internal sealed class HostLink : IDisposable
             return false;
         }
 
-        // Assigning SafeWaitHandle does NOT close the handle the constructor made -- in .NET
-        // Core/5+ the setter is a plain field assignment, so the throwaway is only reclaimed by
-        // its critical finalizer. Dispose it explicitly rather than leaking a kernel event.
-        var wait = new ManualResetEvent(false);
-        using (SafeWaitHandle placeholder = wait.SafeWaitHandle)
-        {
-            wait.SafeWaitHandle = safe;
-        }
-
+        var wait = new ProcessWaitHandle(safe);
         if (wait.WaitOne(0))
         {
             wait.Dispose();
@@ -283,6 +275,11 @@ internal sealed class HostLink : IDisposable
 
         exited = wait;
         return true;
+    }
+
+    private sealed class ProcessWaitHandle : WaitHandle
+    {
+        public ProcessWaitHandle(SafeWaitHandle handle) => SafeWaitHandle = handle;
     }
 
     /// <summary>When this process started, as a FILETIME, or null when it can't be read.</summary>

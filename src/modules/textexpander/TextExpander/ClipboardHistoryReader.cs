@@ -38,19 +38,6 @@ internal static class ClipboardHistoryReader
     /// </summary>
     internal static Task<ClipboardHistory> StartRead(Func<bool> isEnabled, Func<Task<ClipboardHistory>> readAsync)
     {
-        try
-        {
-            if (!isEnabled())
-            {
-                return Task.FromResult(ClipboardHistory.TurnedOff);
-            }
-        }
-        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            LogReadFailure(ex);
-            return Task.FromResult(ClipboardHistory.NotRead);
-        }
-
         if (Interlocked.CompareExchange(ref _reading, 1, 0) != 0)
         {
             return Task.FromResult(ClipboardHistory.NotRead);
@@ -60,6 +47,11 @@ internal static class ClipboardHistoryReader
         {
             try
             {
+                if (!isEnabled())
+                {
+                    return ClipboardHistory.TurnedOff;
+                }
+
                 return await readAsync().ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidOperationException)

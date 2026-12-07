@@ -11,28 +11,26 @@ namespace Microsoft.PowerToys.TextExpander;
 internal static class Injector
 {
     /// <summary>
-    /// Gets or sets which injection path to use (<see cref="InjectionPolicy"/>). Volatile: written by the
-    /// settings watcher, read by the expansion worker.
+    /// Gets or sets which injection path to use (<see cref="InjectionPolicy"/>). Backed by atomic <see cref="EngineOptions"/>.
     /// </summary>
     public static InjectionBackend Backend
     {
-        get => (InjectionBackend)_backend;
-        set => _backend = (int)value;
+        get => EngineOptions.Current.Backend;
+        set => EngineOptions.Update(options => options with { Backend = value });
     }
 
-    private static volatile int _backend = (int)InjectionBackend.Auto;
-
     /// <summary>
-    /// Gets or sets the length at which a replacement is pasted instead of typed. Volatile, like <see cref="Backend"/>.
+    /// Gets or sets the length at which a replacement is pasted instead of typed. Backed by atomic <see cref="EngineOptions"/>.
     /// </summary>
     public static int ClipboardThresholdChars
     {
-        get => _clipboardThresholdChars;
-        set => _clipboardThresholdChars = value;
+        get => EngineOptions.Current.ClipboardThresholdChars;
+        set => EngineOptions.Update(options => options with { ClipboardThresholdChars = value });
     }
 
-    private static volatile int _clipboardThresholdChars =
-        InjectionPolicy.DefaultClipboardThresholdChars;
+    private static readonly int[] MouseButtons = [Native.VK_LBUTTON, Native.VK_RBUTTON, Native.VK_MBUTTON, Native.VK_XBUTTON1, Native.VK_XBUTTON2];
+    private static readonly int[] ModifierVks = [Native.VK_LSHIFT, Native.VK_RSHIFT, Native.VK_LCONTROL, Native.VK_RCONTROL, Native.VK_LMENU, Native.VK_RMENU, Native.VK_LWIN, Native.VK_RWIN];
+    private static readonly int InputSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.INPUT>();
 
     /// <summary>
     /// The upper bound, counted from the paste's V, on how long to let the target consume the paste before the
@@ -234,7 +232,8 @@ internal static class Injector
         getProcessId ??= static hwnd => Native.GetWindowThreadProcessId(hwnd, out uint pid) == 0 ? 0 : pid;
 
         // Read once, as Settings can change it meanwhile: whether to paste and whether to type must agree.
-        InjectionBackend backend = Backend;
+        EngineOptions options = EngineOptions.Current;
+        InjectionBackend backend = options.Backend;
 
         // How the paste's Ctrl hold went, for the settle that carries on from it.
         PasteHold hold = default;
@@ -251,7 +250,7 @@ internal static class Injector
         // When an erase pause follows, defer caching so integrity is re-checked right after PreBackspaceDelayMs.
         if (!Ready(useCache: backspaceCount <= 0))
         {
-            InjectionDiagnostics.RecordTypingAbandoned();
+            InjectionDiagnostics.RecordAbandoned();
             return false;
         }
 
@@ -274,7 +273,7 @@ internal static class Injector
         }
 
         bool pasting = text.Length > 0
-            && InjectionPolicy.ShouldUseClipboard(text, ClipboardThresholdChars, backend, givenBack, windowsTerminal, fromClipboard);
+            && InjectionPolicy.ShouldUseClipboard(text, options.ClipboardThresholdChars, backend, givenBack, windowsTerminal, fromClipboard);
         PasteOutcome? outcome = pasting ? PasteOutcome.TargetLost : null;
         bool sentAny = false;
         bool sentPhysicalErase = false;
@@ -318,9 +317,9 @@ internal static class Injector
             CompleteNativeEdit(sentEditText, sentEditPaste);
         }
 
-        // RichEdit and Windows 11 Notepad drop typing while a mouse button is down: after a click, what's held goes back
-        // once none is.
-        if (guarded && guard.Clicks != clicks)
+        // RichEdit and Windows 11 Notepad drop typing while a mouse button is down: after a click, wait for buttons up
+        // only when the guard actually has held keys or released modifiers to replay.
+        if (guarded && guard.Clicks != clicks && (guard.HasHeldKeys || pressAgain.Length > 0))
         {
             AwaitButtonsUp();
         }
@@ -674,9 +673,8 @@ internal static class Injector
         // For a second at most, with the guard kept on: keys typed meanwhile are held too.
         void AwaitButtonsUp()
         {
-            int[] buttons = [Native.VK_LBUTTON, Native.VK_RBUTTON, Native.VK_MBUTTON, Native.VK_XBUTTON1, Native.VK_XBUTTON2];
             long deadline = Environment.TickCount64 + ButtonReleaseTimeoutMs;
-            while (Array.Exists(buttons, vk => (getAsyncKeyState(vk) & 0x8000) != 0) && guard.Renew() && Environment.TickCount64 < deadline)
+            while (Array.Exists(MouseButtons, vk => (getAsyncKeyState(vk) & 0x8000) != 0) && guard.Renew() && Environment.TickCount64 < deadline)
             {
                 sleep(ReleasePollMs);
             }
@@ -799,8 +797,9 @@ internal static class Injector
                 if (ch is '\n' or '\t')
                 {
                     // Real key presses: many editors ignore a literal \n delivered as a Unicode event.
-                    int[] held = HeldModifiers(getAsyncKeyState);
-                    if (held.Length > 0 && !guard.Holding)
+                    // While already guarded, held modifiers were already released before the erase.
+                    int[] held = guard.Holding ? [] : HeldModifiers(getAsyncKeyState);
+                    if (held.Length > 0)
                     {
                         // Only the guard can safely release these modifiers and restore them before replaying their
                         // physical key-ups. Hold again just for this chord if the rest of the text is going in unguarded.
@@ -814,7 +813,7 @@ internal static class Injector
                     }
 
                     key = ch == '\n' ? Native.VK_RETURN : Native.VK_TAB;
-                    keys = [.. Modifiers(held, up: true), KeyDown(key), KeyUp(key)];
+                    keys = held.Length > 0 ? [.. Modifiers(held, up: true), KeyDown(key), KeyUp(key)] : [KeyDown(key), KeyUp(key)];
                 }
                 else if (char.IsHighSurrogate(ch) && i + 1 < chars.Length && char.IsLowSurrogate(chars[i + 1]))
                 {
@@ -880,13 +879,8 @@ internal static class Injector
     /// </summary>
     private static PasteOutcome TryPaste(string text, IntPtr targetWindow, Func<(bool Whole, bool SentAny, bool PasteQueued)> send, Action keepAlive, Func<PasteHold> hold)
     {
-        if (text.Contains('\0'))
-        {
-            return PasteOutcome.RefusedBeforeErase;
-        }
-
-        // False when the clipboard can't be opened owned, is too large to copy, holds an uncapturable handle format, or failed publication.
-        if (!Clipboard.BorrowForText(text, out ClipboardSnapshot? saved) || saved is null)
+        // False when text contains NUL, clipboard can't be opened owned, is too large to copy, holds an uncapturable format, or failed publication.
+        if (!Clipboard.BorrowForText(text, out Clipboard.Snapshot? saved) || saved is null)
         {
             return PasteOutcome.RefusedBeforeErase;
         }
@@ -896,7 +890,7 @@ internal static class Injector
             // Taken right after our own write, and only while the clipboard is still ours: a copy someone made in between
             // would pass for ours, and the restore would put the user's old copy over it. That copy stays, as one made during
             // the settle would, and the snippet is typed.
-            if (!ClipboardLoan.TryCaptureSequence(() => Clipboard.SequenceNumber, () => Clipboard.IsOurs, out uint expectedSequence))
+            if (!Clipboard.TryCaptureSequence(static () => Clipboard.SequenceNumber, static () => Clipboard.IsOurs, out uint expectedSequence))
             {
                 InjectionDiagnostics.RecordClipboardRestoreSkipped();
                 return PasteOutcome.RefusedBeforeErase;
@@ -1037,7 +1031,7 @@ internal static class Injector
     /// clipboard after our own write: their newer data wins, and that's a skip, not a loss. A loss is reported once the
     /// guard is over.
     /// </summary>
-    private static void RestoreClipboard(ClipboardSnapshot saved, uint expectedSequence)
+    private static void RestoreClipboard(Clipboard.Snapshot saved, uint expectedSequence)
     {
         ClipboardRestore result = saved.Restore(expectedSequence);
         if (result == ClipboardRestore.Superseded)
@@ -1152,10 +1146,7 @@ internal static class Injector
     /// Ctrl+V into "paste special".
     /// </summary>
     private static int[] HeldModifiers(Func<int, short> getAsyncKeyState)
-    {
-        int[] modifiers = [Native.VK_LSHIFT, Native.VK_RSHIFT, Native.VK_LCONTROL, Native.VK_RCONTROL, Native.VK_LMENU, Native.VK_RMENU, Native.VK_LWIN, Native.VK_RWIN];
-        return Array.FindAll(modifiers, vk => (getAsyncKeyState(vk) & 0x8000) != 0);
-    }
+        => Array.FindAll(ModifierVks, vk => (getAsyncKeyState(vk) & 0x8000) != 0);
 
     /// <summary>Key-ups that let go of <paramref name="modifiers"/>, or key-downs that press them again.</summary>
     private static Native.INPUT[] Modifiers(int[] modifiers, bool up)
@@ -1237,7 +1228,7 @@ internal static class Injector
             return 0;
         }
 
-        return Native.SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<Native.INPUT>());
+        return Native.SendInput((uint)inputs.Length, inputs, InputSize);
     }
 
     private static Native.INPUT KeyDown(int vk) => new()

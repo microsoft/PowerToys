@@ -21,7 +21,7 @@ namespace Microsoft.PowerToys.TextExpander.UnitTests;
 [TestClass]
 public sealed class EngineLifecycleTests
 {
-    // Well past the second or so an engine takes to start and exit, and short of the 15 s after which one ends itself.
+    // Well past the second or so an engine takes to start and exit cleanly.
     private const int TimeoutMs = 10_000;
 
     [TestMethod]

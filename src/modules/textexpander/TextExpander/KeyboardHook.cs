@@ -685,7 +685,8 @@ internal sealed class KeyboardHook : IDisposable
             return false;
         }
 
-        bool wordMode = WordBoundary.Required;
+        EngineOptions options = EngineOptions.Current;
+        bool wordMode = options.RequireWordBoundary;
 
         // Normally this keystroke is the trigger's last character. In word mode it is the
         // terminator *after* a trigger that is already complete, so the match has to run against
@@ -745,7 +746,7 @@ internal sealed class KeyboardHook : IDisposable
             targetWindow,
             TypedText: typedText,
             InputGeneration: generation,
-            Terminator: wordMode && WordBoundary.KeepTerminator ? ch : null,
+            Terminator: wordMode && options.WordBoundaryKeepTerminator ? ch : null,
             SwallowedText: swallowedText,
             FocusedWindow: focusedWindow));
         return true;

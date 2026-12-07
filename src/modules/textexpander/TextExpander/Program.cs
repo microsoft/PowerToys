@@ -16,15 +16,12 @@ internal static class Program
     // Session-local, like the runner's instance mutex and the exit event: each signed-in session runs its own engine.
     private const string MutexName = @"Local\PowerToys.TextExpander.SingleInstance";
 
-    // Gives a settling paste (up to five seconds) and clipboard restore time to finish before shutdown;
-    // ModuleInterface waits DISABLE_EXIT_TIMEOUT_MS (5 s) on disable and DESTROY_EXIT_TIMEOUT_MS (1.5 s) on destroy.
-    private const int WorkerDrainTimeoutMs = 10_000;
+    // Aligned with ModuleInterface's DISABLE_EXIT_TIMEOUT_MS (5 s) and Windows' 5 s WM_ENDSESSION limit,
+    // leaving margin for message-window and PromptHost cleanup.
+    private const int WorkerDrainTimeoutMs = 4_500;
 
-    // How long an engine asked to stop by its host gets before it ends itself: the worker's drain, and then some.
-    private const int ExitDeadlineMs = WorkerDrainTimeoutMs + 5_000;
-
-    // How long, at most, the window a prompt was answered for gets to come back to the front.
-    private const int PromptRefocusTimeoutMs = 350;
+    // Hard anti-orphan backstop if the host asks this engine to stop and shutdown stalls.
+    private const int ExitDeadlineMs = 6_000;
 
     private static readonly uint RequestShutdownMessage =
         Native.RegisterWindowMessageW("PowerToys.TextExpander.RequestShutdown");
@@ -133,7 +130,8 @@ internal static class Program
 
             shutdown = new CancellationTokenSource();
             CancellationToken shutdownToken = shutdown.Token;
-            _worker = new Thread(() => ExpansionLoop(shutdownToken))
+            KeyboardHook activeHook = _hook;
+            _worker = new Thread(() => ExpansionWorker.Run(activeHook, shutdownToken))
             {
                 IsBackground = true,
                 Name = "PowerToys Text Expander",
@@ -206,30 +204,13 @@ internal static class Program
 
     private static void ApplyHostSettings(HostSettings.Values values)
     {
-        if (values.InjectionBackend is string backend)
-        {
-            Injector.Backend = InjectionPolicy.ParseBackend(backend, Injector.Backend);
-        }
-
-        if (values.ClipboardThresholdChars is int threshold && threshold >= 1)
-        {
-            Injector.ClipboardThresholdChars = threshold;
-        }
-
-        if (values.TreatRemapsAsTyping is bool treatAsTyping)
-        {
-            HostInputTags.AcceptRemappedInput = treatAsTyping;
-        }
-
-        if (values.RequireWordBoundary is bool requireBoundary)
-        {
-            WordBoundary.Required = requireBoundary;
-        }
-
-        if (values.WordBoundaryKeepsSpace is bool keepsSpace)
-        {
-            WordBoundary.KeepTerminator = keepsSpace;
-        }
+        EngineOptions defaults = EngineOptions.Default;
+        EngineOptions.Current = new EngineOptions(
+            Backend: values.InjectionBackend is string backend ? InjectionPolicy.ParseBackend(backend, defaults.Backend) : defaults.Backend,
+            ClipboardThresholdChars: values.ClipboardThresholdChars is int threshold && threshold >= 1 ? threshold : defaults.ClipboardThresholdChars,
+            AcceptRemappedInput: values.TreatRemapsAsTyping ?? defaults.AcceptRemappedInput,
+            RequireWordBoundary: values.RequireWordBoundary ?? defaults.RequireWordBoundary,
+            WordBoundaryKeepTerminator: values.WordBoundaryKeepsSpace ?? defaults.WordBoundaryKeepTerminator);
     }
 
     private static bool OnHostSettingsChanged()
@@ -252,7 +233,7 @@ internal static class Program
         if (store is not null)
         {
             SnippetPathResolution resolution = SnippetStore.ResolveConfiguredPathInfo(values.SnippetsPath, HostSettings.DataFolder(settings.FilePath));
-            _ = store.Configure(resolution.FilePath, resolution.IsDefault, values.CaseSensitive);
+            _ = store.Configure(resolution.FilePath, resolution.IsDefault, values.CaseSensitive ?? true);
         }
 
         return true;
@@ -270,7 +251,7 @@ internal static class Program
             LpszClassName = _windowClassName,
         };
 
-        if (Native.RegisterClassExW(ref windowClass) == 0 && Marshal.GetLastWin32Error() != 1410)
+        if (Native.RegisterClassExW(ref windowClass) == 0 && Marshal.GetLastWin32Error() != Native.ERROR_CLASS_ALREADY_EXISTS)
         {
             return IntPtr.Zero;
         }
@@ -353,410 +334,16 @@ internal static class Program
         }
     }
 
-    private static void ExpansionLoop(CancellationToken cancellationToken)
-    {
-        if (_hook is null || _store is null)
-        {
-            return;
-        }
-
-        try
-        {
-            foreach (PendingExpansion work in _hook.Pending.GetConsumingEnumerable(cancellationToken))
-            {
-                try
-                {
-                    Expand(work, cancellationToken);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch
-                {
-                }
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-        }
-    }
-
-    private static void Expand(PendingExpansion work, CancellationToken cancellationToken)
-        => Expand(_hook!, work, () => TryExpand(_hook!, work, cancellationToken: cancellationToken));
-
     /// <summary>
-    /// Runs <paramref name="tryExpand"/> for <paramref name="work"/>, then lets go of what the guard still holds for it.
-    /// Tests pass their own <paramref name="tryExpand"/>.
-    /// </summary>
-    internal static bool Expand(KeyboardHook hook, PendingExpansion work, Func<bool> tryExpand)
-    {
-        try
-        {
-            return tryExpand();
-        }
-        finally
-        {
-            // However the work ended, keys held since a prompt was answered or cancelled go back to their window, or are
-            // dropped if it isn't in front. So do keys held since the match, when no insertion took them over: the key
-            // the hook swallowed first, so what was typed stays as typed.
-            hook.Guard.Abandon();
-            hook.Guard.ReleaseAfterMatch(work.InputGeneration);
-        }
-    }
-
-    /// <summary>
-    /// Erases and types for <see cref="TryExpand"/>: <see cref="Injector.Replace"/>, or a test's fake. Its last parameter is
-    /// the key the hook swallowed, which goes back if a terminal can't be given the snippet.
+    /// Erases and types for <see cref="TryExpand"/>: <see cref="Injector.Replace"/>, or a test's fake.
     /// </summary>
     internal delegate bool ReplaceText(int backspaceCount, string text, IntPtr targetWindow, int cursorLeftUnits, InsertionGuard guard, long inputGeneration, Action<string, int>? inserted, int givenBack, bool fromClipboard, string swallowed);
 
-    /// <summary>
-    /// Expands or undoes <paramref name="work"/>. Tests pass a fake <paramref name="replace"/>, <paramref name="isKeyDown"/>,
-    /// <paramref name="ask"/>, <paramref name="choose"/>, <paramref name="readClipboard"/>, <paramref name="readHistory"/> and
-    /// <paramref name="notify"/>, so nothing is typed, read from the keyboard, the clipboard or clipboard history, asked,
-    /// chosen or shown.
-    /// </summary>
+    internal static bool Expand(KeyboardHook hook, PendingExpansion work, Func<bool> tryExpand)
+        => ExpansionWorker.Expand(hook, work, tryExpand);
+
     internal static bool TryExpand(KeyboardHook hook, PendingExpansion work, ReplaceText? replace = null, Func<int, bool>? isKeyDown = null, Func<PromptRequest, IntPtr, Action?, string?>? ask = null, Func<ClipboardChoice, IntPtr, Action?, string?>? choose = null, Func<string?>? readClipboard = null, Func<ClipboardHistory>? readHistory = null, Action<IntPtr, IReadOnlyList<ClipboardGap>>? notify = null, Action? forwardUndo = null, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        readClipboard ??= Clipboard.GetText;
-
-        // A key press or click after this was queued may have moved the caret, so the work is dropped rather than
-        // applied wherever the caret is now. The hook has the last word when the insertion starts.
-        bool InputUnchanged() => hook.InputGeneration == work.InputGeneration;
-
-        if (work.IsUndo)
-        {
-            void ForwardSwallowedUndo()
-            {
-                if (!InputUnchanged())
-                {
-                    return;
-                }
-
-                if (work.TargetWindow != IntPtr.Zero && Native.GetForegroundWindow() != work.TargetWindow)
-                {
-                    return;
-                }
-
-                if (forwardUndo is not null)
-                {
-                    forwardUndo();
-                    return;
-                }
-
-                // Unit tests supplying a fake replace without forwardUndo should never inject real global input.
-                if (replace is not null)
-                {
-                    return;
-                }
-
-                _ = Injector.ForwardUndoChord(work.TargetWindow, work.FocusedWindow, isKeyDown);
-            }
-
-            // Ctrl is normally still held from the Ctrl+Z that asked for this. Backspaces sent now
-            // would arrive as Ctrl+Backspace, which deletes whole words in most editors.
-            if (!Injector.WaitForModifierRelease(Injector.UndoModifierReleaseTimeoutMs, isKeyDown))
-            {
-                ForwardSwallowedUndo();
-                return false;
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-            if (work.TargetWindow != IntPtr.Zero && Native.GetForegroundWindow() != work.TargetWindow)
-            {
-                return false;
-            }
-
-            bool refusedBeforeEdit = false;
-            bool undone = ReplaceSnippet(
-                Injector.CountDeletableUnits(work.Replacement),
-                work.Trigger,
-                cursorLeft: 0,
-                givenBack: 0,
-                fromClipboard: false,
-                swallowed: string.Empty,
-                typedPrefix: string.Empty,
-                onUndoRefused: () => refusedBeforeEdit = true);
-            if (!undone && refusedBeforeEdit)
-            {
-                ForwardSwallowedUndo();
-            }
-
-            return undone;
-        }
-
-        // Before any prompt, so nobody answers questions for an expansion that can no longer happen.
-        if (!InputUnchanged() || (replace is null && !InputTarget.IsFocusedWindow(work.TargetWindow, work.FocusedWindow)))
-        {
-            return false;
-        }
-
-        IReadOnlyList<SnippetToken> tokens = SnippetTemplate.Parse(work.Replacement);
-        int promptCount = 0;
-        bool mayChoose = false;
-        bool picksCopy = false;
-        foreach (SnippetToken token in tokens)
-        {
-            if (token.Kind == SnippetTokenKind.Prompt)
-            {
-                promptCount++;
-            }
-            else if (token.Kind == SnippetTokenKind.Clipboard)
-            {
-                mayChoose |= token.Clipboard.MayAsk;
-                picksCopy |= token.Clipboard.PickCopy;
-            }
-        }
-
-        // Clipboard history is read now, while any questions are asked, so a choice doesn't wait for it: when no window
-        // turns out to be needed, keys typed during the wait would reach the app before anything holds them, and cancel the
-        // insertion.
-        if (readHistory is null && picksCopy)
-        {
-            Task<ClipboardHistory> history = ClipboardHistoryReader.StartRead();
-            readHistory = () => ClipboardHistoryReader.WaitForResult(history);
-        }
-
-        bool giveBack = false;
-        ExpandedSnippet? expanded = promptCount > 0 || mayChoose
-            ? ExpandWithPrompts(hook, tokens, promptCount, mayChoose, work.TargetWindow, work.InputGeneration, ask, choose, readClipboard, readHistory, isKeyDown, out giveBack, cancellationToken)
-            : Variables.ExpandWithPromptRequests(tokens, static _ => string.Empty, readClipboard, history: readHistory);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (expanded is null)
-        {
-            // A question was cancelled: nothing is erased or inserted, and the keystroke the hook swallowed goes back, so
-            // what was typed stays as typed. Not while a modifier is still down: it would leave the app in menu mode.
-            if (giveBack)
-            {
-                _ = ReplaceSnippet(0, work.SwallowedText, cursorLeft: 0, givenBack: work.SwallowedText.Length, fromClipboard: false, swallowed: string.Empty);
-            }
-
-            return false;
-        }
-
-        (string text, int cursor, _) = expanded.Value;
-        if (work.Terminator is char terminator)
-        {
-            text += terminator;
-        }
-
-        if (work.TargetWindow != IntPtr.Zero && Native.GetForegroundWindow() != work.TargetWindow)
-        {
-            return false;
-        }
-
-        // The marker comes from the snippet's own text only; a "$|$" typed into a prompt or
-        // copied to the clipboard stays as it is. One too far from the end stays at the end.
-        int cursorLeft = cursor < 0 ? 0 : Injector.CountDeletableUnits(text[cursor..]);
-        if (cursorLeft > Injector.MaxCaretMoves)
-        {
-            cursorLeft = 0;
-        }
-
-        // A physical key can produce text before the matched suffix. That text was swallowed too, so insert it once.
-        string typedText = work.TypedText ?? work.Trigger;
-        int swallowedMatchLength = typedText.Length - work.TypedPrefix.Length;
-        string literalPrefix = work.SwallowedText[..(work.SwallowedText.Length - swallowedMatchLength)];
-        text = literalPrefix + text;
-
-        // Keep only confirmed inserted text for Ctrl+Z, and never an answer or data read from the clipboard.
-        string restore = literalPrefix + typedText;
-        bool retainUndo = !Variables.UsesSensitiveRuntimeInput(work.Replacement);
-        Action<string, int>? record = retainUndo && replace is not null
-            ? (sentText, _) => hook.RecordExpansion(restore, sentText, work.TargetWindow, work.InputGeneration)
-            : null;
-        Action<NativeEdit.Undo>? recordNative = retainUndo
-            ? undo => hook.RecordExpansion(restore, undo.Text, work.TargetWindow, work.InputGeneration, focusedWindow: work.FocusedWindow, verified: undo)
-            : null;
-        string caretSuffix = cursorLeft > 0 ? text[(literalPrefix.Length + cursor)..] : string.Empty;
-        bool inserted = ReplaceSnippet(
-            Injector.CountDeletableUnits(work.TypedPrefix),
-            text,
-            cursorLeft,
-            givenBack: literalPrefix.Length + (work.Terminator is null ? 0 : 1),
-            fromClipboard: expanded.Value.HasClipboardText,
-            swallowed: work.SwallowedText,
-            typedPrefix: work.TypedPrefix,
-            caretSuffix: caretSuffix,
-            record: record,
-            recordNative: recordNative);
-
-        // A spot a clipboard variable left empty is told once it's all in and the keys held meanwhile went back, so the
-        // notice never comes between the snippet and them.
-        if (inserted && expanded.Value.Gaps.Count > 0)
-        {
-            (notify ?? ClipboardNotice.Show)(work.TargetWindow, expanded.Value.Gaps);
-        }
-
-        return inserted;
-
-        bool ReplaceSnippet(int backspaces, string input, int cursorLeft, int givenBack, bool fromClipboard, string swallowed, string? typedPrefix = null, string caretSuffix = "", Action<string, int>? record = null, Action<NativeEdit.Undo>? recordNative = null, Action? onUndoRefused = null)
-        {
-            if (replace is not null)
-            {
-                bool replaced = replace(backspaces, input, work.TargetWindow, cursorLeft, hook.Guard, work.InputGeneration, record, givenBack, fromClipboard, swallowed);
-                if (!replaced && work.IsUndo)
-                {
-                    onUndoRefused?.Invoke();
-                }
-
-                return replaced;
-            }
-
-            NativeEdit? editor = typedPrefix is null ? null : NativeEdit.ForWindow(work.FocusedWindow);
-            if (editor is { SingleLineOnly: true } && input.AsSpan().ContainsAny('\r', '\n'))
-            {
-                editor = null;
-            }
-
-            if (work.IsUndo && (editor is null || work.VerifiedUndo is null))
-            {
-                onUndoRefused?.Invoke();
-                return false;
-            }
-
-            NativeEdit.Operation? edit = editor is null ? null : new(editor, typedPrefix!, caretSuffix, work.VerifiedUndo, recordNative);
-            return Injector.Replace(backspaces, input, work.TargetWindow, work.FocusedWindow, cursorLeft, hook.Guard, work.InputGeneration, givenBack, fromClipboard, swallowed, edit, onUndoRefused);
-        }
-    }
-
-    /// <summary>
-    /// Asks the snippet's questions, one at a time, then the choices its clipboard variables ask for, and expands it. Null
-    /// if one is cancelled; <paramref name="giveBack"/> then says whether the keystroke the hook swallowed can go back.
-    /// Keys typed on after the trigger, which are held since its match (input generation <paramref name="generation"/>),
-    /// cancel it before a window opens: the window would take them. They go back as typed, after that keystroke.
-    /// </summary>
-    private static ExpandedSnippet? ExpandWithPrompts(KeyboardHook hook, IReadOnlyList<SnippetToken> tokens, int promptCount, bool mayChoose, IntPtr target, long generation, Func<PromptRequest, IntPtr, Action?, string?>? ask, Func<ClipboardChoice, IntPtr, Action?, string?>? choose, Func<string?> readClipboard, Func<ClipboardHistory>? readHistory, Func<int, bool>? isKeyDown, out bool giveBack, CancellationToken cancellationToken)
-    {
-        ask ??= (request, window, accepted) => PromptHost.Ask(request, window, accepted, cancellationToken);
-        choose ??= (choice, window, accepted) => PromptHost.Choose(choice, window, accepted, cancellationToken);
-
-        // Once the last window is answered, keys typed right away are held for the expansion, so they land after it. A
-        // clipboard choice may follow the questions, so then the last question doesn't hold; the choice says if it's last.
-        int prompts = promptCount;
-        bool cancelled = false;
-        bool released = false;
-        bool shown = false;
-        bool holding = false;
-        hook.SuspendFor(target);
-        ExpandedSnippet expanded;
-        try
-        {
-            expanded = Variables.ExpandWithPromptRequests(tokens, Answer, () => cancelled ? null : readClipboard(), Choose, () => cancelled || readHistory is null ? ClipboardHistory.NotRead : readHistory());
-
-            // A window was answered, but the choice expected after it didn't need one, as with a single match: hold from
-            // now, before keys reaching the app again can cancel the insertion.
-            if (!cancelled && shown && !holding)
-            {
-                Hold();
-            }
-        }
-        finally
-        {
-            hook.Suspended = false;
-        }
-
-        // Shutdown cancels the work itself, rather than returning a cancelled prompt to an app and taking focus back.
-        cancellationToken.ThrowIfCancellationRequested();
-
-        // Only once a window of ours took the front. A snippet that asked nothing, as with one match, never pulls the app
-        // back in front: if the user went elsewhere meanwhile, the expansion is dropped instead.
-        if (target != IntPtr.Zero && shown)
-        {
-            WindowFocus.Force(target);
-
-            // Types as soon as the window is in front again, instead of after a fixed 350 ms. If it doesn't come back,
-            // the keys held since the answer are dropped once the work ends.
-            WindowFocus.WaitUntilInFront(target, PromptRefocusTimeoutMs);
-        }
-
-        giveBack = cancelled && released;
-        return cancelled ? null : expanded;
-
-        void Hold()
-        {
-            if (!cancellationToken.IsCancellationRequested)
-            {
-                holding = true;
-                hook.Guard.Hold(target);
-            }
-        }
-
-        // Esc, Cancel or the close button cancels the whole snippet: nothing more is asked or chosen, nor is the clipboard
-        // read. Keys typed from then on are held too, so they land after the keystroke given back, but only once no
-        // modifier is down: Alt+F4's Alt, let go of while held, would go back after the insertion pressed it again,
-        // opening the app's menu. A modifier still down after a second means nothing goes back.
-        string? Answer(PromptRequest request)
-        {
-            if (cancelled || !WindowMayOpen())
-            {
-                return null;
-            }
-
-            shown = true;
-            string? answer = ask(request, target, --prompts == 0 && !mayChoose ? Hold : null);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (answer is null)
-            {
-                Cancel();
-            }
-
-            return answer;
-        }
-
-        string? Choose(ClipboardChoice choice)
-        {
-            if (cancelled || !WindowMayOpen())
-            {
-                return null;
-            }
-
-            shown = true;
-            string? chosen = choose(choice, target, choice.IsLast ? Hold : null);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (chosen is null)
-            {
-                Cancel();
-            }
-
-            return chosen;
-        }
-
-        // Keys typed on since the match would go to the window: the snippet is cancelled instead, and the keystroke the hook
-        // swallowed goes back with them held after it, as typed. No modifier needs letting go of: its key-up is held too.
-        // Nor is a window opened for an expansion that can no longer happen: a click may have moved the caret, or what
-        // was held since the match went back, the swallowed key first, once the insertion was too long coming.
-        bool WindowMayOpen()
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!hook.Guard.Unchanged(generation))
-            {
-                cancelled = true;
-                return false;
-            }
-
-            if (hook.Guard.ReleaseAfterMatchBeforeAWindow(generation))
-            {
-                return true;
-            }
-
-            cancelled = true;
-            released = true;
-            return false;
-        }
-
-        void Cancel()
-        {
-            cancelled = true;
-            released = Injector.WaitForModifierRelease(Injector.UndoModifierReleaseTimeoutMs, isKeyDown);
-            if (released)
-            {
-                hook.Guard.Hold(target);
-            }
-        }
-    }
+        => ExpansionWorker.TryExpand(hook, work, replace, isKeyDown, ask, choose, readClipboard, readHistory, notify, forwardUndo, cancellationToken);
 
     /// <summary>
     /// Writes the diagnostics file, which bug reports copy as it is: so where the snippets file is shows only as the

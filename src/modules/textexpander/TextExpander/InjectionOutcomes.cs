@@ -4,16 +4,6 @@
 
 namespace Microsoft.PowerToys.TextExpander;
 
-/// <summary>How the clipboard was opened for a paste or restore.</summary>
-internal enum ClipboardOpen
-{
-    /// <summary>Not opened at all.</summary>
-    Failed,
-
-    /// <summary>Opened against our own window, so it may be written to.</summary>
-    Owned,
-}
-
 /// <summary>What became of an attempted paste, and what the caller still owes.</summary>
 internal enum PasteOutcome
 {

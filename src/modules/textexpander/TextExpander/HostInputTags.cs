@@ -54,11 +54,9 @@ internal static class HostInputTags
     /// </summary>
     public static bool AcceptRemappedInput
     {
-        get => _acceptRemappedInput;
-        set => _acceptRemappedInput = value;
+        get => EngineOptions.Current.AcceptRemappedInput;
+        set => EngineOptions.Update(options => options with { AcceptRemappedInput = value });
     }
-
-    private static volatile bool _acceptRemappedInput = true;
 
     /// <summary>
     /// Tags the original matching key when a cancelled expansion gives it back. It has already passed downstream remaps,

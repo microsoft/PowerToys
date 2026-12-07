@@ -29,7 +29,7 @@ public sealed class ClipboardPolicyTests
         // Another app emptied the clipboard to copy between our write and the reading of its number, so the number was
         // theirs: taken for ours, it let the restore put the user's old copy over their new one.
         var asked = new List<string>();
-        bool captured = ClipboardLoan.TryCaptureSequence(
+        bool captured = Clipboard.TryCaptureSequence(
             () =>
             {
                 asked.Add("number");
@@ -47,7 +47,7 @@ public sealed class ClipboardPolicyTests
         Assert.AreEqual("number owner", string.Join(" ", asked), "The owner is asked after the number, so a copy made before it is caught.");
 
         Assert.IsFalse(
-            ClipboardLoan.TryCaptureSequence(() => 43, () => false, out uint lostSequence),
+            Clipboard.TryCaptureSequence(() => 43, () => false, out uint lostSequence),
             "Capture must refuse once someone else owns the clipboard.");
         Assert.AreEqual(0u, lostSequence);
     }
@@ -423,7 +423,7 @@ public sealed class ClipboardPolicyTests
         // No more than 32 MB in all: each format is told how much may still be copied.
         var budgets = new List<long>();
         uint[] two = [ClipboardFormats.CF_UNICODETEXT, ClipboardFormats.CF_LOCALE];
-        using (ClipboardSnapshot? taken = Clipboard.Capture(
+        using (Clipboard.Snapshot? taken = Clipboard.Capture(
             two,
             (_, budget) =>
             {

@@ -10,15 +10,11 @@ namespace Microsoft.PowerToys.TextExpander;
 /// </summary>
 internal static class WordBoundary
 {
-    // Volatile: flipped by the settings watcher, read by the hook on every keystroke.
-    private static volatile bool _required = true;
-    private static volatile bool _keepTerminator = true;
-
     /// <summary>Gets or sets a value indicating whether a trigger must be followed by a word terminator before it fires.</summary>
     public static bool Required
     {
-        get => _required;
-        set => _required = value;
+        get => EngineOptions.Current.RequireWordBoundary;
+        set => EngineOptions.Update(options => options with { RequireWordBoundary = value });
     }
 
     /// <summary>
@@ -27,8 +23,8 @@ internal static class WordBoundary
     /// </summary>
     public static bool KeepTerminator
     {
-        get => _keepTerminator;
-        set => _keepTerminator = value;
+        get => EngineOptions.Current.WordBoundaryKeepTerminator;
+        set => EngineOptions.Update(options => options with { WordBoundaryKeepTerminator = value });
     }
 
     /// <summary>

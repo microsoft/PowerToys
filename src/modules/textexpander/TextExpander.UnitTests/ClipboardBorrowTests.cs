@@ -18,7 +18,7 @@ public sealed class ClipboardBorrowTests
     public void Capture_ReadsEveryPlannedFormatInOrder()
     {
         var calls = new List<string>();
-        using ClipboardSnapshot? snapshot = Clipboard.Capture(
+        using Clipboard.Snapshot? snapshot = Clipboard.Capture(
             [ClipboardFormats.CF_UNICODETEXT, ClipboardFormats.CF_TEXT],
             (format, _) =>
             {
@@ -50,7 +50,7 @@ public sealed class ClipboardBorrowTests
             {
                 Assert.IsTrue(heldOpen, "Capture must run while the clipboard is open.");
                 calls.Add("capture");
-                return new ClipboardSnapshot([new ClipboardEntry(ClipboardFormats.CF_UNICODETEXT, original)]);
+                return new Clipboard.Snapshot([new ClipboardEntry(ClipboardFormats.CF_UNICODETEXT, original)]);
             },
             () =>
             {
@@ -71,7 +71,7 @@ public sealed class ClipboardBorrowTests
                 heldOpen = false;
                 calls.Add("close");
             },
-            out ClipboardSnapshot? snapshot);
+            out Clipboard.Snapshot? snapshot);
 
         using (snapshot)
         {
@@ -101,7 +101,7 @@ public sealed class ClipboardBorrowTests
             () => throw new AssertFailedException("Write must not run."),
             _ => throw new AssertFailedException("Rollback must not run."),
             () => closes++,
-            out ClipboardSnapshot? snapshot);
+            out Clipboard.Snapshot? snapshot);
 
         Assert.IsFalse(borrowed);
         Assert.IsNull(snapshot);
@@ -121,13 +121,13 @@ public sealed class ClipboardBorrowTests
             () =>
             {
                 captures++;
-                return new ClipboardSnapshot([]);
+                return new Clipboard.Snapshot([]);
             },
             () => throw new AssertFailedException("Empty must not run."),
             () => throw new AssertFailedException("Write must not run."),
             _ => throw new AssertFailedException("Rollback must not run."),
             () => closes++,
-            out ClipboardSnapshot? snapshot);
+            out Clipboard.Snapshot? snapshot);
 
         Assert.IsFalse(borrowed);
         Assert.IsNull(snapshot);
@@ -168,7 +168,7 @@ public sealed class ClipboardBorrowTests
                 heldOpen = false;
                 closes++;
             },
-            out ClipboardSnapshot? snapshot);
+            out Clipboard.Snapshot? snapshot);
 
         Assert.IsFalse(borrowed);
         Assert.IsNull(snapshot);
@@ -190,7 +190,7 @@ public sealed class ClipboardBorrowTests
         bool borrowed = Clipboard.BorrowForTextCore(
             "Snippet",
             () => true,
-            () => new ClipboardSnapshot([new ClipboardEntry(ClipboardFormats.CF_UNICODETEXT, capturedBytes)]),
+            () => new Clipboard.Snapshot([new ClipboardEntry(ClipboardFormats.CF_UNICODETEXT, capturedBytes)]),
             () => false,
             () =>
             {
@@ -199,7 +199,7 @@ public sealed class ClipboardBorrowTests
             },
             _ => rollbacks++,
             () => closes++,
-            out ClipboardSnapshot? snapshot);
+            out Clipboard.Snapshot? snapshot);
 
         Assert.IsFalse(borrowed);
         Assert.IsNull(snapshot);
@@ -229,7 +229,7 @@ public sealed class ClipboardBorrowTests
             () =>
             {
                 calls.Add("capture");
-                return new ClipboardSnapshot([new ClipboardEntry(ClipboardFormats.CF_UNICODETEXT, capturedBytes)]);
+                return new Clipboard.Snapshot([new ClipboardEntry(ClipboardFormats.CF_UNICODETEXT, capturedBytes)]);
             },
             () =>
             {
@@ -252,7 +252,7 @@ public sealed class ClipboardBorrowTests
                 heldOpen = false;
                 calls.Add("close");
             },
-            out ClipboardSnapshot? snapshot);
+            out Clipboard.Snapshot? snapshot);
 
         Assert.IsFalse(borrowed);
         Assert.IsNull(snapshot);

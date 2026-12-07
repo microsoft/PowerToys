@@ -16,7 +16,7 @@ public sealed class DiagnosticsTests
         try
         {
             Assert.IsNull(InjectionDiagnostics.LastOutcome);
-            Assert.IsNull(InjectionDiagnostics.LastOpen);
+            Assert.IsNull(InjectionDiagnostics.LastOpenOwned);
             string emptyReport = InjectionDiagnostics.BuildMachineReport(InjectionBackend.Auto, 5);
             StringAssert.Contains(emptyReport, "backend=Auto\n");
             StringAssert.Contains(emptyReport, "threshold=5\n");
@@ -26,10 +26,10 @@ public sealed class DiagnosticsTests
             Assert.IsFalse(emptyReport.Contains("typed_too_short=", StringComparison.Ordinal));
             Assert.IsFalse(emptyReport.Contains("opens_unowned=", StringComparison.Ordinal));
 
-            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Owned);
+            InjectionDiagnostics.RecordClipboardOpen(owned: true);
             InjectionDiagnostics.RecordOutcome(PasteOutcome.Pasted);
             Assert.AreEqual(PasteOutcome.Pasted, InjectionDiagnostics.LastOutcome);
-            Assert.AreEqual(ClipboardOpen.Owned, InjectionDiagnostics.LastOpen);
+            Assert.AreEqual(true, InjectionDiagnostics.LastOpenOwned);
             string pastedReport = InjectionDiagnostics.BuildMachineReport(InjectionBackend.Auto, 5);
             StringAssert.Contains(pastedReport, "last_outcome=Pasted\n");
             StringAssert.Contains(pastedReport, "last_open=Owned\n");
@@ -37,7 +37,7 @@ public sealed class DiagnosticsTests
             StringAssert.Contains(pastedReport, "opens_owned=1\n");
 
             InjectionDiagnostics.Reset();
-            InjectionDiagnostics.RecordClipboardOpen(ClipboardOpen.Failed);
+            InjectionDiagnostics.RecordClipboardOpen(owned: false);
             InjectionDiagnostics.RecordOutcome(PasteOutcome.RefusedBeforeErase);
             InjectionDiagnostics.RecordTypingSucceeded();
             InjectionDiagnostics.RecordClipboardRestoreSkipped();
