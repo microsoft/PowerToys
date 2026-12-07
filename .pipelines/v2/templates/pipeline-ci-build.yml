@@ -150,6 +150,15 @@ stages:
                   patterns: '**/tests/PowerScripts.Core.Tests/**'
                   targetPath: '$(Pipeline.Workspace)/PowerScriptsTests'
               - template: steps-ensure-dotnet-version.yml
+              - template: steps-ensure-nuget-version.yml
+              - pwsh: |
+                  nuget install python -Version 3.13.17 -ExcludeVersion -OutputDirectory PowerScriptsPython -NonInteractive `
+                    -Source https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-public/nuget/v3/index.json
+                  if ($LASTEXITCODE) { exit $LASTEXITCODE }
+                  & .\PowerScriptsPython\python\tools\python.exe -I --version
+                  exit $LASTEXITCODE
+                workingDirectory: $(Agent.TempDirectory)
+                displayName: Provision test-only Python for script templates
               - pwsh: |
                   $exe = '$(Pipeline.Workspace)\PowerScriptsTests\x64\Release\x64\Release\tests\PowerScripts.Core.Tests\PowerScripts.Core.Tests.exe'
                   & .\.pipelines\runUiTestAsUser.ps1 -TestExecutable $exe -ResultsDirectory '$(Common.TestResultsDirectory)\PowerScripts'
@@ -157,6 +166,7 @@ stages:
                 displayName: Run PowerScripts core tests without elevation
                 env:
                   DOTNET_ROOT_X64: $(DOTNET_ROOT)
+                  POWERSCRIPTS_TEST_PYTHON: $(Agent.TempDirectory)\PowerScriptsPython\python\tools\python.exe
               - task: PublishTestResults@2
                 condition: succeededOrFailed()
                 inputs:
