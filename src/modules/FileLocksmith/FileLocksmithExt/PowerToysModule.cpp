@@ -172,10 +172,6 @@ private:
         m_enabled = FileLocksmithSettingsInstance().GetEnabled();
         m_extended_only = FileLocksmithSettingsInstance().GetShowInExtendedContextMenu();
         UpdateRegistration(m_enabled);
-        if (!m_enabled || m_extended_only)
-        {
-            UpdateWin11PackageRegistration(false);
-        }
         Trace::EnableFileLocksmith(m_enabled);
     }
 

@@ -8,7 +8,9 @@
 #include <filesystem>
 #include <regex>
 #include <string>
+#include <string_view>
 #include <optional>
+#include <vector>
 #include <Shlwapi.h>
 #include <wrl/client.h>
 
@@ -272,13 +274,24 @@ namespace package
     namespace detail
     {
         template<typename PackageManagerT>
-        inline bool UnRegisterPackageImpl(const std::wstring& pkgDisplayName)
+        inline bool UnRegisterPackagesImpl(const std::vector<std::wstring>& pkgDisplayNames)
         {
-            if (pkgDisplayName.empty())
+            std::vector<std::wstring_view> targets;
+            targets.reserve(pkgDisplayNames.size());
+            for (const auto& name : pkgDisplayNames)
             {
-                return false;
+                if (!name.empty())
+                {
+                    targets.emplace_back(name);
+                }
             }
 
+            if (targets.empty())
+            {
+                return true;
+            }
+
+            bool allSucceeded = true;
             try
             {
                 PackageManagerT packageManager;
@@ -287,8 +300,16 @@ namespace package
                 for (auto const& package : packages)
                 {
                     const std::wstring packageFullName{ package.Id().FullName() };
+                    const bool matched = std::any_of(targets.begin(), targets.end(), [&packageFullName](std::wstring_view target) {
+                        return packageFullName.contains(target);
+                    });
 
-                    if (packageFullName.contains(pkgDisplayName))
+                    if (!matched)
+                    {
+                        continue;
+                    }
+
+                    try
                     {
                         auto deploymentOperation{ packageManager.RemovePackageAsync(packageFullName) };
                         deploymentOperation.get();
@@ -301,12 +322,12 @@ namespace package
                             auto errorText = deploymentResult.ErrorText();
 
                             Logger::error(L"Unregister {} package failed. ErrorCode: {}, ErrorText: {}", packageFullName, std::to_wstring(errorCode), errorText.c_str());
-                            return false;
+                            allSucceeded = false;
                         }
                         else if (deploymentOperation.Status() == AsyncStatus::Canceled)
                         {
                             Logger::error(L"Unregister {} package canceled.", packageFullName);
-                            return false;
+                            allSucceeded = false;
                         }
                         else if (deploymentOperation.Status() == AsyncStatus::Completed)
                         {
@@ -316,24 +337,48 @@ namespace package
                         {
                             Logger::debug(L"Unregister {} package started.", packageFullName);
                         }
-
-                        break;
+                    }
+                    catch (const winrt::hresult_error& e)
+                    {
+                        Logger::error(L"WinRT exception thrown while trying to unregister package {}: {} (0x{:08X})", packageFullName, e.message().c_str(), static_cast<uint32_t>(e.code().value));
+                        allSucceeded = false;
+                    }
+                    catch (const std::exception& e)
+                    {
+                        Logger::error("Exception thrown while trying to unregister package: {}", e.what());
+                        allSucceeded = false;
                     }
                 }
             }
             catch (const winrt::hresult_error& e)
             {
-                Logger::error(L"WinRT exception thrown while trying to unregister package {}: {} (0x{:08X})", pkgDisplayName, e.message().c_str(), static_cast<uint32_t>(e.code().value));
+                Logger::error(L"WinRT exception thrown while enumerating packages to unregister: {} (0x{:08X})", e.message().c_str(), static_cast<uint32_t>(e.code().value));
                 return false;
             }
             catch (const std::exception& e)
             {
-                Logger::error("Exception thrown while trying to unregister package: {}", e.what());
+                Logger::error("Exception thrown while trying to unregister packages: {}", e.what());
                 return false;
             }
 
-            return true;
+            return allSucceeded;
         }
+
+        template<typename PackageManagerT>
+        inline bool UnRegisterPackageImpl(const std::wstring& pkgDisplayName)
+        {
+            if (pkgDisplayName.empty())
+            {
+                return false;
+            }
+
+            return UnRegisterPackagesImpl<PackageManagerT>({ pkgDisplayName });
+        }
+    }
+
+    inline bool UnRegisterPackages(const std::vector<std::wstring>& pkgDisplayNames)
+    {
+        return detail::UnRegisterPackagesImpl<PackageManager>(pkgDisplayNames);
     }
 
     inline bool UnRegisterPackage(const std::wstring& pkgDisplayName)

@@ -354,10 +354,6 @@ public:
     {
         m_enabled = CSettingsInstance().GetEnabled();
         UpdateRegistration(m_enabled);
-        if (!m_enabled || CSettingsInstance().GetExtendedContextMenuOnly())
-        {
-            UpdateWin11PackageRegistration(false);
-        }
         Trace::EnablePowerRename(m_enabled);
     }
 

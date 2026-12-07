@@ -95,10 +95,6 @@ public:
         LoggerHelpers::init_logger(app_key, L"ModuleInterface", LogSettings::imageResizerLoggerName);
         m_enabled = CSettingsInstance().GetEnabled();
         UpdateRegistration(m_enabled);
-        if (!m_enabled)
-        {
-            UpdateWin11PackageRegistration(false);
-        }
     };
 
     // Destroy the powertoy and free memory

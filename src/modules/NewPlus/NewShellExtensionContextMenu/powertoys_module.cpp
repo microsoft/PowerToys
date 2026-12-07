@@ -189,10 +189,6 @@ private:
                 newplus::utilities::enable_built_in_new_via_registry();
             }
         }
-        else
-        {
-            newplus::utilities::unregister_msix_package();
-        }
     }
 };
 
