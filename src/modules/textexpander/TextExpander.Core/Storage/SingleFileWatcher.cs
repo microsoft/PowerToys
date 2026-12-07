@@ -22,7 +22,7 @@ namespace Microsoft.PowerToys.TextExpander.Storage
         // Windows NTFS lazy-flushes directory-entry LastWriteTime ~0.7-1.4s after a write closes, emitting a duplicate
         // Changed event with identical length and LastWriteTimeUtc. Keep same-stamp Changed events within this window
         // so back-to-back equal-length writes inside the ~15.6 ms Windows clock tick are never suppressed.
-        private static readonly TimeSpan StaleMetadataFlushThreshold = TimeSpan.FromMilliseconds(100);
+        private static readonly TimeSpan StaleMetadataFlushThreshold = TimeSpan.FromMilliseconds(25);
 
         private readonly string _filePath;
         private readonly string? _folder;

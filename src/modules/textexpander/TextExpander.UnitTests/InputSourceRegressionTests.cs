@@ -351,13 +351,15 @@ public sealed class InputSourceRegressionTests
 
     private static bool Expand(KeyboardHook hook, FakeTextBox box, PendingExpansion pending, Func<PromptRequest, IntPtr, Action?, string?>? ask = null, Action<int>? sleep = null)
     {
-        PendingExpansion work = pending with { TargetWindow = IntPtr.Zero };
+        PendingExpansion work = pending with { TargetWindow = IntPtr.Zero, FocusedWindow = IntPtr.Zero };
         Injector.Platform platform = box.CreatePlatform() with { Sleep = sleep ?? (_ => { }) };
+        NativeEdit nativeEdit = box.CreateNativeEdit();
         var callbacks = new ExpansionWorker.Callbacks
         {
             Replace = box.CreateReplace(platform),
             IsKeyDown = static _ => false,
             Ask = ask,
+            NativeEditorFor = _ => nativeEdit,
         };
         return ExpansionWorker.Expand(hook, work, () => ExpansionWorker.TryExpand(hook, work, callbacks));
     }

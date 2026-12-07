@@ -44,7 +44,7 @@ public sealed class InsertionOutcomeRegressionTests
             Injector.Backend = InjectionBackend.Typing;
             box.UserTypes("!x ");
             Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
-            work = work with { TargetWindow = IntPtr.Zero };
+            work = work with { TargetWindow = IntPtr.Zero, FocusedWindow = IntPtr.Zero };
             NativeEdit nativeEdit = box.CreateNativeEdit();
             var callbacks = new ExpansionWorker.Callbacks
             {

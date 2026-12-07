@@ -35,7 +35,9 @@ internal static partial class CaretAutomation
     private static IUIAutomation2? _automation;
 
     /// <summary>Gets what UI Automation finds in the focused element, or null when it can't tell in time.</summary>
-    public static CaretLocator.Focus? Find() => Worker.TryRun(Query, TimeoutMs, out CaretLocator.Focus? focus) ? focus : null;
+    public static CaretLocator.Focus? Find() => TryFind(out CaretLocator.Focus? focus) ? focus : null;
+
+    internal static bool TryFind(out CaretLocator.Focus? focus) => Worker.TryRun(Query, TimeoutMs, out focus);
 
     private static CaretLocator.Focus? Query()
     {

@@ -220,6 +220,23 @@ public sealed class CaretLocatorTests
         Assert.IsTrue(worker.TryRun(() => 7, 1_000, out int next) && next == 7, "And doesn't stop the worker.");
     }
 
+    [TestMethod]
+    public void CaretAutomationComQueryCompletesCleanly()
+    {
+        // Exercises the real [GeneratedComInterface] UI Automation client (CUIAutomation8, IUIAutomation2 timeouts,
+        // GetFocusedElement, bounds/TextPattern lookup, and ComObject release) on the MTA worker across repeated calls.
+        Assert.IsTrue(CaretAutomation.TryFind(out CaretLocator.Focus? first), "First UI Automation COM query threw or timed out.");
+        Assert.IsTrue(CaretAutomation.TryFind(out CaretLocator.Focus? second), "Repeated UI Automation COM query threw or timed out.");
+
+        foreach (CaretLocator.Focus? focus in new[] { first, second })
+        {
+            if (focus is { Element: Native.RECT bounds })
+            {
+                Assert.IsTrue(bounds.Right >= bounds.Left && bounds.Bottom >= bounds.Top);
+            }
+        }
+    }
+
     private static CaretLocator.Sources Fakes(List<string> asked, Native.RECT? system, CaretLocator.Focus? automation, Native.RECT? window, Native.POINT? pointer = null, Func<bool>? inFront = null)
         => new(
             _ =>

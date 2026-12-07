@@ -1293,7 +1293,7 @@ internal static class Injector
 
         public Func<IntPtr, bool> IsOpenByTarget { get; init; } = Clipboard.IsOpenByTarget;
 
-        public Func<long> Clock { get; init; } = static () => (long)System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalMilliseconds;
+        public Func<long> Clock { get; init; } = static () => (long)global::System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalMilliseconds;
 
         public Func<IntPtr, bool> IsWindowsTerminal { get; init; } = InputTarget.IsWindowsTerminal;
 
