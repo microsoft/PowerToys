@@ -45,35 +45,23 @@ public sealed class InsertionOutcomeRegressionTests
             box.UserTypes("!x ");
             Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
             work = work with { TargetWindow = IntPtr.Zero };
-            Program.ReplaceText replace = (erase, text, target, left, guard, generation, inserted, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
-                erase,
-                text,
-                target,
-                left,
-                _ => true,
-                guard,
-                generation,
-                () => new IntPtr(1),
-                box.Paste,
-                box.Dispatch,
-                getAsyncKeyState: _ => 0,
-                sleep: _ => { },
-                inserted: inserted,
-                givenBack: givenBack,
-                isWindowsTerminal: _ => terminal,
-                fromClipboard: fromClipboard,
-                isConsole: _ => false,
-                swallowed: swallowed);
+            NativeEdit nativeEdit = box.CreateNativeEdit();
+            var callbacks = new ExpansionWorker.Callbacks
+            {
+                Replace = box.CreateReplace(box.CreatePlatform() with { IsWindowsTerminal = _ => terminal }),
+                IsKeyDown = static _ => false,
+                NativeEditorFor = _ => nativeEdit,
+            };
 
-            Assert.IsTrue(Program.Expand(hook, work, () => Program.TryExpand(hook, work, replace)));
+            Assert.IsTrue(ExpansionWorker.Expand(hook, work, () => ExpansionWorker.TryExpand(hook, work, callbacks)));
             Assert.AreEqual("PREFIX " + expected, box.Text);
             Assert.AreEqual(box.Text.Length - expectedCursorLeft, box.Caret);
             Assert.IsTrue(hook.ProcessKey((uint)'Z', 0, ctrl: true, alt: false, shift: false, win: false));
             Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion undo));
-            Assert.AreEqual(expected, undo.Replacement);
+            Assert.AreEqual(NativeEdit.WithEditLineBreaks(expected), undo.Replacement);
             if (expectedCursorLeft == 0)
             {
-                Assert.IsTrue(Program.Expand(hook, undo, () => Program.TryExpand(hook, undo, replace, isKeyDown: _ => false)));
+                Assert.IsTrue(ExpansionWorker.Expand(hook, undo, () => ExpansionWorker.TryExpand(hook, undo, callbacks)));
                 Assert.AreEqual("PREFIX !x ", box.Text);
             }
         }
@@ -90,8 +78,6 @@ public sealed class InsertionOutcomeRegressionTests
         using var box = new FakeTextBox("PREFIX ");
         InjectionBackend backend = Injector.Backend;
         string? published = null;
-        string? recorded = null;
-        int recordedCursorLeft = -1;
         try
         {
             Injector.Backend = InjectionBackend.Clipboard;
@@ -100,30 +86,19 @@ public sealed class InsertionOutcomeRegressionTests
                 "ab\rcd",
                 IntPtr.Zero,
                 3,
-                _ => true,
                 box.Guard,
                 box.Hook.InputGeneration,
-                () => new IntPtr(1),
-                (text, target, send, keepAlive) =>
+                box.CreatePlatform() with
                 {
-                    published = text;
-                    return box.Paste(text, target, send, keepAlive);
-                },
-                box.Dispatch,
-                getAsyncKeyState: _ => 0,
-                sleep: _ => { },
-                inserted: (text, left) =>
-                {
-                    recorded = text;
-                    recordedCursorLeft = left;
-                },
-                isOpenByTarget: box.TookPaste,
-                isWindowsTerminal: _ => false,
-                isConsole: _ => false));
+                    TryPaste = (text, target, send, keepAlive) =>
+                    {
+                        published = text;
+                        return box.Paste(text, target, send, keepAlive);
+                    },
+                }));
 
             Assert.AreEqual("ab\rcd", published);
-            Assert.AreEqual("ab\rcd", recorded);
-            Assert.AreEqual(3, recordedCursorLeft);
+            Assert.AreEqual("PREFIX ab|\rcd", box.ToString());
         }
         finally
         {
@@ -157,17 +132,13 @@ public sealed class InsertionOutcomeRegressionTests
                 "SNIPPET",
                 IntPtr.Zero,
                 0,
-                _ => true,
                 box.Guard,
                 box.Hook.InputGeneration,
-                () => new IntPtr(1),
-                (text, target, send, keepAlive) => box.Paste(text, target, () => observed = send(), keepAlive),
-                Dispatch,
-                getAsyncKeyState: _ => 0,
-                sleep: _ => { },
-                isOpenByTarget: box.TookPaste,
-                isWindowsTerminal: _ => false,
-                isConsole: _ => false);
+                box.CreatePlatform() with
+                {
+                    TryPaste = (text, target, send, keepAlive) => box.Paste(text, target, () => observed = send(), keepAlive),
+                    Dispatch = Dispatch,
+                });
 
             Assert.AreEqual(acceptPaste, completed);
             Assert.IsTrue(observed.SentAny, "Erasing the trigger is input even when no paste was queued.");

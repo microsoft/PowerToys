@@ -90,15 +90,9 @@ public sealed class NativeEditInsertionTests
                 "expanded",
                 IntPtr.Zero,
                 0,
-                static _ => true,
                 box.Guard,
                 box.Hook.InputGeneration,
-                () => new IntPtr(1),
-                dispatch: box.Dispatch,
-                getAsyncKeyState: static _ => 0,
-                sleep: static _ => { },
-                isWindowsTerminal: static _ => false,
-                isConsole: static _ => false,
+                box.CreatePlatform(),
                 nativeEdit: new(unreadableClassicEdit, "!x", string.Empty, Undo: null, RecordUndo: null)));
             Assert.AreEqual("Prefix expanded|", box.ToString());
 
@@ -110,15 +104,9 @@ public sealed class NativeEditInsertionTests
                 "!x",
                 IntPtr.Zero,
                 0,
-                static _ => true,
                 box.Guard,
                 box.Hook.InputGeneration,
-                () => new IntPtr(1),
-                dispatch: box.Dispatch,
-                getAsyncKeyState: static _ => 0,
-                sleep: static _ => { },
-                isWindowsTerminal: static _ => false,
-                isConsole: static _ => false,
+                box.CreatePlatform(),
                 nativeEdit: new(unreadableClassicEdit, string.Empty, string.Empty, Undo: undo, RecordUndo: null),
                 onUndoRefused: () => undoRefused = true));
             Assert.IsTrue(undoRefused);
@@ -217,15 +205,13 @@ public sealed class NativeEditInsertionTests
                     text,
                     _window,
                     Injector.CountDeletableUnits(caretSuffix),
-                    static _ => true,
                     _guard,
                     0,
-                    () => _window,
-                    dispatch: Dispatch,
-                    getAsyncKeyState: static _ => 0,
-                    sleep: static _ => { },
-                    isWindowsTerminal: static _ => false,
-                    isConsole: static _ => false,
+                    FakeTextBox.HeadlessPlatform with
+                    {
+                        GetForegroundWindow = () => _window,
+                        Dispatch = Dispatch,
+                    },
                     nativeEdit: new(_edit, typedPrefix, caretSuffix, undo, recordUndo),
                     focusUnchanged: focusUnchanged,
                     onUndoRefused: onUndoRefused);
@@ -249,44 +235,43 @@ public sealed class NativeEditInsertionTests
                     text,
                     _window,
                     0,
-                    static _ => true,
                     _guard,
                     0,
-                    () => _window,
-                    tryPaste: (value, _, send, _) =>
+                    FakeTextBox.HeadlessPlatform with
                     {
-                        clipboard = value;
-                        var (whole, sentAny, _) = send();
-                        return !sentAny ? PasteOutcome.TargetLost : whole ? PasteOutcome.Pasted : PasteOutcome.FailedAfterErase;
-                    },
-                    dispatch: inputs =>
-                    {
-                        const uint wmChar = 0x0102;
-                        foreach (Native.INPUT input in inputs)
+                        GetForegroundWindow = () => _window,
+                        TryPaste = (value, _, send, _) =>
                         {
-                            Native.KBDLLHOOKSTRUCT key = FakeTextBox.ToHookEvent(input);
-                            if (_guard.Swallows(key) || (key.Flags & Native.LLKHF_UP) != 0)
+                            clipboard = value;
+                            var (whole, sentAny, _) = send();
+                            return !sentAny ? PasteOutcome.TargetLost : whole ? PasteOutcome.Pasted : PasteOutcome.FailedAfterErase;
+                        },
+                        Dispatch = inputs =>
+                        {
+                            const uint wmChar = 0x0102;
+                            foreach (Native.INPUT input in inputs)
                             {
-                                continue;
-                            }
-
-                            if (key.VkCode == Native.VK_V)
-                            {
-                                tookPaste = true;
-                                foreach (char ch in clipboard)
+                                Native.KBDLLHOOKSTRUCT key = FakeTextBox.ToHookEvent(input);
+                                if (_guard.Swallows(key) || (key.Flags & Native.LLKHF_UP) != 0)
                                 {
-                                    Send(wmChar, ch);
+                                    continue;
+                                }
+
+                                if (key.VkCode == Native.VK_V)
+                                {
+                                    tookPaste = true;
+                                    foreach (char ch in clipboard)
+                                    {
+                                        Send(wmChar, ch);
+                                    }
                                 }
                             }
-                        }
 
-                        return (uint)inputs.Length;
+                            return (uint)inputs.Length;
+                        },
+                        Sleep = sleep,
+                        IsOpenByTarget = _ => tookPaste,
                     },
-                    getAsyncKeyState: static _ => 0,
-                    sleep: sleep,
-                    isOpenByTarget: () => tookPaste,
-                    isWindowsTerminal: static _ => false,
-                    isConsole: static _ => false,
                     nativeEdit: new(_edit, typedPrefix, string.Empty, Undo: null, RecordUndo: null));
             }
             finally

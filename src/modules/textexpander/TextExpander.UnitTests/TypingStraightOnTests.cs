@@ -206,33 +206,19 @@ public sealed class TypingStraightOnTests
         }
     }
 
-    /// <summary>Runs the work the hook queued as Program does, typing into <paramref name="box"/>.</summary>
+    /// <summary>Runs the work the hook queued as the worker does, typing into <paramref name="box"/>.</summary>
     private static bool Expand(KeyboardHook hook, FakeTextBox box, Func<PromptRequest, IntPtr, Action?, string?>? ask = null, Func<Native.INPUT[], uint>? dispatch = null)
     {
         Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
         work = work with { TargetWindow = IntPtr.Zero };
-        Program.ReplaceText insert = (backspaces, text, target, left, guard, generation, inserted, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
-            backspaces,
-            text,
-            target,
-            left,
-            _ => true,
-            guard,
-            generation,
-            () => new IntPtr(1),
-            box.Paste,
-            dispatch ?? box.Dispatch,
-            getAsyncKeyState: _ => 0,
-            sleep: _ => { },
-            inserted: inserted,
-            givenBack: givenBack,
-            isOpenByTarget: box.TookPaste,
-            isWindowsTerminal: _ => false,
-            fromClipboard: fromClipboard,
-            isConsole: _ => false,
-            refusedInTerminal: (_, _) => Assert.Fail("No terminal refused anything."),
-            swallowed: swallowed);
-        return Program.Expand(hook, work, () => Program.TryExpand(hook, work, insert, isKeyDown: _ => false, ask: ask));
+        Injector.Platform platform = box.CreatePlatform() with { Dispatch = dispatch ?? box.Dispatch };
+        var callbacks = new ExpansionWorker.Callbacks
+        {
+            Replace = box.CreateReplace(platform),
+            IsKeyDown = static _ => false,
+            Ask = ask,
+        };
+        return ExpansionWorker.Expand(hook, work, () => ExpansionWorker.TryExpand(hook, work, callbacks));
     }
 
     /// <summary>Sends as another hook that swallows the engine's markers lets through: the box and our hook never see them.</summary>

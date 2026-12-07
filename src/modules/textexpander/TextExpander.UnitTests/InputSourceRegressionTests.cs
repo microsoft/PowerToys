@@ -352,27 +352,14 @@ public sealed class InputSourceRegressionTests
     private static bool Expand(KeyboardHook hook, FakeTextBox box, PendingExpansion pending, Func<PromptRequest, IntPtr, Action?, string?>? ask = null, Action<int>? sleep = null)
     {
         PendingExpansion work = pending with { TargetWindow = IntPtr.Zero };
-        Program.ReplaceText replace = (erase, text, target, left, guard, generation, inserted, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
-            erase,
-            text,
-            target,
-            left,
-            _ => true,
-            guard,
-            generation,
-            getForegroundWindow: () => new IntPtr(1),
-            tryPaste: box.Paste,
-            dispatch: box.Dispatch,
-            getAsyncKeyState: _ => 0,
-            sleep: sleep ?? (_ => { }),
-            inserted: inserted,
-            givenBack: givenBack,
-            isOpenByTarget: box.TookPaste,
-            isWindowsTerminal: _ => false,
-            fromClipboard: fromClipboard,
-            isConsole: _ => false,
-            swallowed: swallowed);
-        return Program.Expand(hook, work, () => Program.TryExpand(hook, work, replace, isKeyDown: _ => false, ask: ask));
+        Injector.Platform platform = box.CreatePlatform() with { Sleep = sleep ?? (_ => { }) };
+        var callbacks = new ExpansionWorker.Callbacks
+        {
+            Replace = box.CreateReplace(platform),
+            IsKeyDown = static _ => false,
+            Ask = ask,
+        };
+        return ExpansionWorker.Expand(hook, work, () => ExpansionWorker.TryExpand(hook, work, callbacks));
     }
 
     private static int TwoCharacters(uint vk, uint scan, Span<char> typed)

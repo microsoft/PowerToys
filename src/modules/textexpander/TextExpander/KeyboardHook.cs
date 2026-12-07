@@ -74,7 +74,7 @@ internal sealed class KeyboardHook : IDisposable
     // The window the expansion waiting on a prompt will type into, or zero when it isn't known.
     private volatile IntPtr _promptTarget;
 
-    private sealed record UndoEntry(string Trigger, string Replacement, IntPtr TargetWindow, IntPtr FocusedWindow, NativeEdit.Undo? Verified);
+    private sealed record UndoEntry(string Trigger, string Replacement, IntPtr TargetWindow, IntPtr FocusedWindow, NativeEdit.Undo Verified);
 
     internal sealed record TargetAuthorization(IntPtr Window, uint ProcessId, ForegroundCapture State);
 
@@ -597,10 +597,9 @@ internal sealed class KeyboardHook : IDisposable
             }
 
             if (undo is not null
-                && (undo.Verified is null
-                    ? undo.TargetWindow == IntPtr.Zero || Native.GetForegroundWindow() == undo.TargetWindow
-                    : undo.TargetWindow == targetWindow && undo.FocusedWindow == focusedWindow
-                        && InputTarget.IsFocusedWindow(targetWindow, focusedWindow)))
+                && undo.TargetWindow == targetWindow
+                && undo.FocusedWindow == focusedWindow
+                && (targetWindow == IntPtr.Zero || InputTarget.IsFocusedWindow(targetWindow, focusedWindow)))
             {
                 Pending.Add(new PendingExpansion(
                     undo.Trigger,
@@ -752,8 +751,9 @@ internal sealed class KeyboardHook : IDisposable
         return true;
     }
 
-    internal bool RecordExpansion(string trigger, string replacement, IntPtr targetWindow, long inputGeneration, IntPtr focusedWindow = default, NativeEdit.Undo? verified = null)
+    internal bool RecordExpansion(string trigger, string replacement, IntPtr targetWindow, long inputGeneration, NativeEdit.Undo verified, IntPtr focusedWindow = default)
     {
+        ArgumentNullException.ThrowIfNull(verified);
         lock (_undoLock)
         {
             if (inputGeneration != Volatile.Read(ref _inputGeneration))

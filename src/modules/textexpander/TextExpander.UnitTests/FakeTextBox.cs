@@ -313,6 +313,126 @@ internal sealed class FakeTextBox : IDisposable
         AfterKey?.Invoke(key);
     }
 
+    /// <summary>Safe non-Win32 platform defaults for unit tests that do not drive a <see cref="FakeTextBox"/>.</summary>
+    public static Injector.Platform HeadlessPlatform { get; } = new()
+    {
+        CanDrive = static _ => true,
+        GetForegroundWindow = static () => new IntPtr(1),
+        GetProcessId = static _ => 1,
+        Dispatch = static inputs => (uint)inputs.Length,
+        GetAsyncKeyState = static _ => 0,
+        Sleep = static _ => { },
+        IsOpenByTarget = static _ => false,
+        IsWindowsTerminal = static _ => false,
+        IsConsole = static _ => false,
+        RefusedInTerminal = static (_, _) => Assert.Fail("No terminal refused anything."),
+    };
+
+    /// <summary>Gets an <see cref="Injector.Platform"/> wired to this fake text box so no real Win32 input or clipboard runs.</summary>
+    public Injector.Platform CreatePlatform() => HeadlessPlatform with
+    {
+        TryPaste = Paste,
+        Dispatch = Dispatch,
+        IsOpenByTarget = _ => TookPaste(),
+    };
+
+    /// <summary>Gets an <see cref="ExpansionWorker.ReplaceText"/> that runs <see cref="Injector.ReplaceCore"/> against this box.</summary>
+    public ExpansionWorker.ReplaceText CreateReplace(Injector.Platform? platform = null)
+    {
+        Injector.Platform active = platform ?? CreatePlatform();
+        return (backspaces, text, target, left, guard, generation, givenBack, fromClipboard, swallowed, nativeEdit, onUndoRefused) => Injector.ReplaceCore(
+            backspaces,
+            text,
+            target,
+            left,
+            guard,
+            generation,
+            active,
+            givenBack: givenBack,
+            fromClipboard: fromClipboard,
+            swallowed: swallowed,
+            nativeEdit: nativeEdit,
+            onUndoRefused: onUndoRefused);
+    }
+
+    /// <summary>Gets an in-memory <see cref="NativeEdit"/> over this box's text (translating LF to Win32 Edit's CRLF).</summary>
+    public NativeEdit CreateNativeEdit()
+    {
+        int selectionStart = -1;
+        int selectionEnd = -1;
+
+        int ToEditOffset(int boxIndex)
+        {
+            int offset = 0;
+            for (int i = 0; i < boxIndex && i < Text.Length; i++)
+            {
+                offset += Text[i] == '\n' ? 2 : 1;
+            }
+
+            return offset;
+        }
+
+        int FromEditOffset(int editOffset)
+        {
+            int offset = 0;
+            for (int i = 0; i < Text.Length; i++)
+            {
+                if (offset >= editOffset)
+                {
+                    return i;
+                }
+
+                offset += Text[i] == '\n' ? 2 : 1;
+            }
+
+            return Text.Length;
+        }
+
+        return new NativeEdit(
+            read: () =>
+            {
+                string editText = NativeEdit.WithEditLineBreaks(Text);
+                if (selectionStart >= 0 && selectionEnd >= selectionStart && selectionEnd <= editText.Length)
+                {
+                    return new NativeEdit.Snapshot(editText, selectionStart, selectionEnd);
+                }
+
+                int pos = ToEditOffset(Caret);
+                return new NativeEdit.Snapshot(editText, pos, pos);
+            },
+            select: (start, end) =>
+            {
+                Caret = FromEditOffset(end);
+                if (start == end)
+                {
+                    selectionStart = -1;
+                    selectionEnd = -1;
+                }
+                else
+                {
+                    selectionStart = start;
+                    selectionEnd = end;
+                }
+
+                return true;
+            },
+            eraseSelection: () =>
+            {
+                int start = FromEditOffset(selectionStart);
+                int end = FromEditOffset(selectionEnd);
+                if (end > start)
+                {
+                    Text = Text.Remove(start, end - start);
+                }
+
+                Caret = start;
+                selectionStart = -1;
+                selectionEnd = -1;
+                return true;
+            },
+            singleLineOnly: false);
+    }
+
     /// <summary>Shows the caret as "|".</summary>
     public override string ToString() => Text.Insert(Caret, "|");
 

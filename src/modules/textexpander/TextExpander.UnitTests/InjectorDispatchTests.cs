@@ -234,7 +234,6 @@ public sealed class InjectorDispatchTests
     {
         InjectionBackend originalBackend = Injector.Backend;
         using var guard = new InsertionGuard(() => 0, _ => true) { MarkerWaitMs = 0 };
-        bool recorded = false;
         try
         {
             InjectionDiagnostics.Reset();
@@ -244,14 +243,12 @@ public sealed class InjectorDispatchTests
                 "replacement",
                 IntPtr.Zero,
                 2,
-                _ => true,
                 guard,
                 0,
-                () => new IntPtr(1),
-                dispatch: inputs => inputs.Length > 1 ? (uint)inputs.Length - 1 : (uint)inputs.Length,
-                getAsyncKeyState: _ => 0,
-                sleep: _ => { },
-                inserted: (_, _) => recorded = true));
+                FakeTextBox.HeadlessPlatform with
+                {
+                    Dispatch = inputs => inputs.Length > 1 ? (uint)inputs.Length - 1 : (uint)inputs.Length,
+                }));
             Assert.AreEqual(0, InjectionDiagnostics.Typed);
 
             Injector.Backend = InjectionBackend.Clipboard;
@@ -261,21 +258,20 @@ public sealed class InjectorDispatchTests
                 "replacement",
                 IntPtr.Zero,
                 0,
-                _ => true,
                 guard,
                 0,
-                () => new IntPtr(1),
-                (_, _, _, _) => PasteOutcome.FailedAfterErase,
-                inputs =>
+                FakeTextBox.HeadlessPlatform with
                 {
-                    typedFallback |= inputs[0].U.Ki.WVk != InsertionGuard.MarkerVk;
-                    return (uint)inputs.Length;
-                },
-                inserted: (_, _) => recorded = true));
+                    TryPaste = (_, _, _, _) => PasteOutcome.FailedAfterErase,
+                    Dispatch = inputs =>
+                    {
+                        typedFallback |= inputs[0].U.Ki.WVk != InsertionGuard.MarkerVk;
+                        return (uint)inputs.Length;
+                    },
+                }));
             Assert.IsFalse(typedFallback);
             Assert.AreEqual(0, InjectionDiagnostics.Typed);
             Assert.AreEqual(1, InjectionDiagnostics.Abandoned);
-            Assert.IsFalse(recorded, "No undo record for text that may not be there.");
         }
         finally
         {
@@ -299,20 +295,17 @@ public sealed class InjectorDispatchTests
                 "a\nb",
                 IntPtr.Zero,
                 0,
-                _ => true,
                 guard,
                 0,
-                () => new IntPtr(1),
-                dispatch: inputs =>
+                FakeTextBox.HeadlessPlatform with
                 {
-                    batches.Add(inputs);
-                    bool enterDown = inputs.Any(input => input.U.Ki.WVk == Native.VK_RETURN && (input.U.Ki.DwFlags & Native.KEYEVENTF_KEYUP) == 0);
-                    return enterDown ? (uint)inputs.Length - 1 : (uint)inputs.Length;
-                },
-                getAsyncKeyState: _ => 0,
-                sleep: _ => { },
-                isWindowsTerminal: _ => false,
-                isConsole: _ => false));
+                    Dispatch = inputs =>
+                    {
+                        batches.Add(inputs);
+                        bool enterDown = inputs.Any(input => input.U.Ki.WVk == Native.VK_RETURN && (input.U.Ki.DwFlags & Native.KEYEVENTF_KEYUP) == 0);
+                        return enterDown ? (uint)inputs.Length - 1 : (uint)inputs.Length;
+                    },
+                }));
 
             int cutOff = batches.FindIndex(batch => batch.Any(input => input.U.Ki.WVk == Native.VK_RETURN));
             Native.INPUT[] next = batches[cutOff + 1];
@@ -342,19 +335,17 @@ public sealed class InjectorDispatchTests
                 "\u000F\U0001F642",
                 IntPtr.Zero,
                 0,
-                _ => true,
                 guard,
                 0,
-                () => new IntPtr(1),
-                dispatch: inputs =>
+                FakeTextBox.HeadlessPlatform with
                 {
-                    batches.Add(inputs);
-                    return (uint)inputs.Length;
-                },
-                getAsyncKeyState: _ => 0,
-                sleep: _ => { },
-                isWindowsTerminal: _ => false,
-                isConsole: _ => true));
+                    Dispatch = inputs =>
+                    {
+                        batches.Add(inputs);
+                        return (uint)inputs.Length;
+                    },
+                    IsConsole = _ => true,
+                }));
 
             Native.INPUT[] pair = batches.Single(batch => batch.Any(input => (input.U.Ki.DwFlags & Native.KEYEVENTF_UNICODE) != 0));
             CollectionAssert.AreEqual(new ushort[] { 0xD83D, 0xD83D, 0xDE42, 0xDE42 }, pair.Select(input => input.U.Ki.WScan).ToArray());
@@ -405,19 +396,16 @@ public sealed class InjectorDispatchTests
                 "echo one\necho two\r\nthree\rfour ",
                 IntPtr.Zero,
                 0,
-                _ => true,
                 box.Guard,
                 box.Hook.InputGeneration,
-                () => new IntPtr(1),
-                (text, window, send, keepAlive) =>
+                box.CreatePlatform() with
                 {
-                    pasted.Add(text);
-                    return box.Paste(text, window, send, keepAlive);
+                    TryPaste = (text, window, send, keepAlive) =>
+                    {
+                        pasted.Add(text);
+                        return box.Paste(text, window, send, keepAlive);
+                    },
                 },
-                box.Dispatch,
-                getAsyncKeyState: _ => 0,
-                sleep: _ => { },
-                isOpenByTarget: box.TookPaste,
                 givenBack: 1));
         }
         finally
@@ -445,20 +433,18 @@ public sealed class InjectorDispatchTests
                 "abcd",
                 window,
                 0,
-                _ =>
-                {
-                    canDriveCalls++;
-                    return true;
-                },
                 box.Guard,
                 box.Hook.InputGeneration,
-                getForegroundWindow: () => window,
-                dispatch: box.Dispatch,
-                getAsyncKeyState: _ => 0,
-                sleep: _ => { },
-                isWindowsTerminal: _ => false,
-                isConsole: _ => false,
-                getProcessId: _ => pid));
+                box.CreatePlatform() with
+                {
+                    CanDrive = _ =>
+                    {
+                        canDriveCalls++;
+                        return true;
+                    },
+                    GetForegroundWindow = () => window,
+                    GetProcessId = _ => pid,
+                }));
             Assert.AreEqual(2, canDriveCalls, "Checked before PreBackspaceDelayMs and once after, then cached across all typed characters.");
             Assert.AreEqual("Before abcd|", box.ToString());
 
@@ -471,26 +457,25 @@ public sealed class InjectorDispatchTests
                 "abcd",
                 window,
                 0,
-                _ =>
-                {
-                    canDriveCalls++;
-                    return pid == 4242;
-                },
                 swapped.Guard,
                 swapped.Hook.InputGeneration,
-                getForegroundWindow: () => window,
-                dispatch: swapped.Dispatch,
-                getAsyncKeyState: _ => 0,
-                sleep: _ =>
+                swapped.CreatePlatform() with
                 {
-                    if (swapped.Text == "Before ab")
+                    CanDrive = _ =>
                     {
-                        pid = 9999;
-                    }
-                },
-                isWindowsTerminal: _ => false,
-                isConsole: _ => false,
-                getProcessId: _ => pid));
+                        canDriveCalls++;
+                        return pid == 4242;
+                    },
+                    GetForegroundWindow = () => window,
+                    GetProcessId = _ => pid,
+                    Sleep = _ =>
+                    {
+                        if (swapped.Text == "Before ab")
+                        {
+                            pid = 9999;
+                        }
+                    },
+                }));
             Assert.AreEqual(2, canDriveCalls, "Once for PID 4242 (cached) and once again when PID changed to 9999.");
             Assert.AreEqual("Before ab|", swapped.ToString());
         }
@@ -515,7 +500,16 @@ public sealed class InjectorDispatchTests
         {
             box.Batches.Clear();
             Injector.Backend = backend;
-            return Injector.ReplaceCore(erase, text, IntPtr.Zero, 0, _ => true, box.Guard, box.Hook.InputGeneration, foreground ?? (() => new IntPtr(1)), box.Paste, dispatch, getAsyncKeyState: keyState ?? (_ => 0), sleep: sleep ?? (_ => { }), isOpenByTarget: isOpenByTarget ?? box.TookPaste, clock: clock);
+            Injector.Platform platform = box.CreatePlatform() with
+            {
+                GetForegroundWindow = foreground ?? (() => new IntPtr(1)),
+                Dispatch = dispatch,
+                GetAsyncKeyState = keyState ?? (_ => 0),
+                Sleep = sleep ?? (_ => { }),
+                IsOpenByTarget = isOpenByTarget is null ? _ => box.TookPaste() : _ => isOpenByTarget(),
+                Clock = clock ?? Injector.Platform.System.Clock,
+            };
+            return Injector.ReplaceCore(erase, text, IntPtr.Zero, 0, box.Guard, box.Hook.InputGeneration, platform);
         }
         finally
         {

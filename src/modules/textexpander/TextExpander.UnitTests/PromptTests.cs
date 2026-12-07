@@ -312,27 +312,30 @@ public sealed class PromptTests
         int clipboardReads = 0;
         int insertions = 0;
 
-        Assert.ThrowsException<OperationCanceledException>(() => Program.TryExpand(
+        Assert.ThrowsException<OperationCanceledException>(() => ExpansionWorker.TryExpand(
             hook,
             work,
-            (_, _, _, _, _, _, _, _, _, _) =>
+            new ExpansionWorker.Callbacks
             {
-                insertions++;
-                return true;
+                Replace = (_, _, _, _, _, _, _, _, _, _, _) =>
+                {
+                    insertions++;
+                    return true;
+                },
+                IsKeyDown = static _ => false,
+                Ask = (_, _, _) =>
+                {
+                    questions++;
+                    shutdown.Cancel();
+                    return answer;
+                },
+                ReadClipboard = () =>
+                {
+                    clipboardReads++;
+                    return "copy";
+                },
             },
-            isKeyDown: _ => false,
-            ask: (_, _, _) =>
-            {
-                questions++;
-                shutdown.Cancel();
-                return answer;
-            },
-            readClipboard: () =>
-            {
-                clipboardReads++;
-                return "copy";
-            },
-            cancellationToken: shutdown.Token));
+            shutdown.Token));
 
         Assert.AreEqual(1, questions);
         Assert.AreEqual(0, clipboardReads);
@@ -351,23 +354,26 @@ public sealed class PromptTests
         int choices = 0;
         int insertions = 0;
 
-        Assert.ThrowsException<OperationCanceledException>(() => Program.TryExpand(
+        Assert.ThrowsException<OperationCanceledException>(() => ExpansionWorker.TryExpand(
             hook,
             work,
-            (_, _, _, _, _, _, _, _, _, _) =>
+            new ExpansionWorker.Callbacks
             {
-                insertions++;
-                return true;
+                Replace = (_, _, _, _, _, _, _, _, _, _, _) =>
+                {
+                    insertions++;
+                    return true;
+                },
+                IsKeyDown = static _ => false,
+                Choose = (_, _, _) =>
+                {
+                    choices++;
+                    shutdown.Cancel();
+                    return null;
+                },
+                ReadClipboard = static () => "a@example.com b@example.com",
             },
-            isKeyDown: _ => false,
-            choose: (_, _, _) =>
-            {
-                choices++;
-                shutdown.Cancel();
-                return null;
-            },
-            readClipboard: () => "a@example.com b@example.com",
-            cancellationToken: shutdown.Token));
+            shutdown.Token));
 
         Assert.AreEqual(1, choices);
         Assert.AreEqual(0, insertions);

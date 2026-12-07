@@ -385,10 +385,8 @@ public sealed class InsertionGuardTests
             }
         };
 
-        int recordedAt = -1;
-        Assert.IsTrue(Run(box, 6, "alex@contoso.com ", backend: InjectionBackend.Clipboard, inserted: (_, _) => recordedAt = box.Batches.Count));
+        Assert.IsTrue(Run(box, 6, "alex@contoso.com ", backend: InjectionBackend.Clipboard));
         Assert.AreEqual("Mark | BS | BS | BS | BS | BS | BS | Ctrl-down | V | Ctrl-up | Mark | LCtrl-down V LCtrl-up Mark", Calls(box));
-        Assert.AreEqual(10, recordedAt, "Kept before the end marker.");
         Assert.AreEqual("alex@contoso.com the user's|", box.ToString());
     }
 
@@ -615,11 +613,10 @@ public sealed class InsertionGuardTests
         // after it goes back where it put the caret.
         using var box = new FakeTextBox("PREFIX !d");
         bool clicked = false;
-        bool recorded = false;
         InjectionDiagnostics.Reset();
         try
         {
-            bool completed = Run(box, 2, "abc", inserted: (_, _) => recorded = true, sleep: _ =>
+            bool completed = Run(box, 2, "abc", sleep: _ =>
             {
                 if (!clicked && box.Text == "PREFIX a")
                 {
@@ -636,7 +633,6 @@ public sealed class InsertionGuardTests
             Assert.AreEqual(typeAfter ? "z|PREFIX a" : "|PREFIX a", box.ToString());
             Assert.AreEqual("Mark | BS | BS | a | Mark" + (typeAfter ? " | z Mark" : string.Empty), Calls(box));
             Assert.IsFalse(completed);
-            Assert.IsFalse(recorded, "No undo for text that isn't all there.");
             Assert.IsFalse(box.Guard.Cancelled, "Its window is still in front.");
             Assert.AreEqual(1, InjectionDiagnostics.TypingAbandoned, "Counted as cut short.");
         }
@@ -793,11 +789,10 @@ public sealed class InsertionGuardTests
     {
         long now = 0;
         bool queued = false;
-        bool recorded = false;
         using var box = new FakeTextBox("PREFIX ");
         box.Guard.Clock = () => now;
 
-        bool completed = Run(box, 0, "abc", inserted: (_, _) => recorded = true, sleep: _ =>
+        bool completed = Run(box, 0, "abc", sleep: _ =>
         {
             if (!queued)
             {
@@ -808,7 +803,6 @@ public sealed class InsertionGuardTests
         });
 
         Assert.IsFalse(completed);
-        Assert.IsFalse(recorded, "A partial insertion must not create an undo record.");
         Assert.AreEqual(expected, box.ToString());
     }
 
@@ -919,7 +913,6 @@ public sealed class InsertionGuardTests
     {
         // A click while held keys go back must stop the rest even though the same window is still in front.
         long now = 0;
-        bool recorded = false;
         using var box = new FakeTextBox(string.Empty);
         box.Guard.Clock = () => now;
         box.BeforeCall = calls =>
@@ -942,11 +935,10 @@ public sealed class InsertionGuardTests
         try
         {
             // The "a" takes the typing to the hold cap.
-            bool completed = Run(box, 0, "abc", inserted: (_, _) => recorded = true, sleep: _ => now = InsertionGuard.HoldCapMs);
+            bool completed = Run(box, 0, "abc", sleep: _ => now = InsertionGuard.HoldCapMs);
             Assert.AreEqual("u|a", box.ToString(), "The held key goes where the click put the caret, and nothing after it.");
             Assert.AreEqual("Mark | a | Mark | u Mark", Calls(box));
             Assert.IsFalse(completed);
-            Assert.IsFalse(recorded, "No undo for text that isn't all there.");
             Assert.AreEqual(0, InjectionDiagnostics.Typed, "Not counted as typed.");
             Assert.AreEqual(1, InjectionDiagnostics.TypingAbandoned, "Counted as cut short.");
         }
@@ -1464,13 +1456,21 @@ public sealed class InsertionGuardTests
 
     private static string Calls(FakeTextBox box) => string.Join(" | ", box.Batches.Select(FakeTextBox.Describe));
 
-    private static bool Run(FakeTextBox box, int erase, string text, int cursorLeft = 0, InjectionBackend backend = InjectionBackend.Typing, Func<int, short>? keys = null, Action<string, int>? inserted = null, Action<int>? sleep = null, Func<IntPtr>? foreground = null, IntPtr target = default, Func<Native.INPUT[], uint>? dispatch = null, Func<string, IntPtr, Func<(bool Whole, bool SentAny, bool PasteQueued)>, Action, PasteOutcome>? paste = null)
+    private static bool Run(FakeTextBox box, int erase, string text, int cursorLeft = 0, InjectionBackend backend = InjectionBackend.Typing, Func<int, short>? keys = null, Action<int>? sleep = null, Func<IntPtr>? foreground = null, IntPtr target = default, Func<Native.INPUT[], uint>? dispatch = null, Func<string, IntPtr, Func<(bool Whole, bool SentAny, bool PasteQueued)>, Action, PasteOutcome>? paste = null)
     {
         InjectionBackend original = Injector.Backend;
         try
         {
             Injector.Backend = backend;
-            return Injector.ReplaceCore(erase, text, target, cursorLeft, _ => true, box.Guard, box.Hook.InputGeneration, foreground ?? (() => new IntPtr(1)), paste ?? box.Paste, dispatch ?? box.Dispatch, getAsyncKeyState: keys ?? (_ => 0), sleep: sleep ?? (_ => { }), inserted: inserted, isOpenByTarget: box.TookPaste);
+            Injector.Platform platform = box.CreatePlatform() with
+            {
+                GetForegroundWindow = foreground ?? (() => new IntPtr(1)),
+                TryPaste = paste ?? box.Paste,
+                Dispatch = dispatch ?? box.Dispatch,
+                GetAsyncKeyState = keys ?? (_ => 0),
+                Sleep = sleep ?? (_ => { }),
+            };
+            return Injector.ReplaceCore(erase, text, target, cursorLeft, box.Guard, box.Hook.InputGeneration, platform);
         }
         finally
         {

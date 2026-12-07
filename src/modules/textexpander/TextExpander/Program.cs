@@ -336,17 +336,6 @@ internal static class Program
     }
 
     /// <summary>
-    /// Erases and types for <see cref="TryExpand"/>: <see cref="Injector.Replace"/>, or a test's fake.
-    /// </summary>
-    internal delegate bool ReplaceText(int backspaceCount, string text, IntPtr targetWindow, int cursorLeftUnits, InsertionGuard guard, long inputGeneration, Action<string, int>? inserted, int givenBack, bool fromClipboard, string swallowed);
-
-    internal static bool Expand(KeyboardHook hook, PendingExpansion work, Func<bool> tryExpand)
-        => ExpansionWorker.Expand(hook, work, tryExpand);
-
-    internal static bool TryExpand(KeyboardHook hook, PendingExpansion work, ReplaceText? replace = null, Func<int, bool>? isKeyDown = null, Func<PromptRequest, IntPtr, Action?, string?>? ask = null, Func<ClipboardChoice, IntPtr, Action?, string?>? choose = null, Func<string?>? readClipboard = null, Func<ClipboardHistory>? readHistory = null, Action<IntPtr, IReadOnlyList<ClipboardGap>>? notify = null, Action? forwardUndo = null, CancellationToken cancellationToken = default)
-        => ExpansionWorker.TryExpand(hook, work, replace, isKeyDown, ask, choose, readClipboard, readHistory, notify, forwardUndo, cancellationToken);
-
-    /// <summary>
     /// Writes the diagnostics file, which bug reports copy as it is: so where the snippets file is shows only as the
     /// default location or a custom one, never as a path. <paramref name="store"/> and <paramref name="path"/> are for tests.
     /// </summary>

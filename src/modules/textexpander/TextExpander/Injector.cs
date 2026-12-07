@@ -180,9 +180,9 @@ internal static class Injector
             text,
             targetWindow,
             cursorLeftUnits,
-            InputTarget.CanDrive,
             guard,
             inputGeneration,
+            Platform.System,
             givenBack: givenBack,
             fromClipboard: fromClipboard,
             swallowed: swallowed,
@@ -195,41 +195,30 @@ internal static class Injector
         string text,
         IntPtr targetWindow,
         int cursorLeftUnits,
-        Func<IntPtr, bool> canDrive,
         InsertionGuard guard,
         long inputGeneration,
-        Func<IntPtr>? getForegroundWindow = null,
-        Func<string, IntPtr, Func<(bool Whole, bool SentAny, bool PasteQueued)>, Action, PasteOutcome>? tryPaste = null,
-        Func<Native.INPUT[], uint>? dispatch = null,
-        Func<int, short>? getAsyncKeyState = null,
-        Action<int>? sleep = null,
-        Action<string, int>? inserted = null,
+        Platform? platform = null,
         int givenBack = 0,
-        Func<bool>? isOpenByTarget = null,
-        Func<long>? clock = null,
-        Func<IntPtr, bool>? isWindowsTerminal = null,
         bool fromClipboard = false,
-        Func<IntPtr, bool>? isConsole = null,
-        Action<IntPtr, bool>? refusedInTerminal = null,
         string swallowed = "",
         NativeEdit.Operation? nativeEdit = null,
         Func<bool>? focusUnchanged = null,
-        Action? onUndoRefused = null,
-        Func<IntPtr, uint>? getProcessId = null)
+        Action? onUndoRefused = null)
     {
-        ArgumentNullException.ThrowIfNull(canDrive);
-
-        getForegroundWindow ??= Native.GetForegroundWindow;
-        dispatch ??= Dispatch;
-        getAsyncKeyState ??= Native.GetAsyncKeyState;
-        sleep ??= Thread.Sleep;
-        isOpenByTarget ??= () => Clipboard.IsOpenByTarget(targetWindow);
-        clock ??= static () => (long)System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalMilliseconds;
-        isWindowsTerminal ??= InputTarget.IsWindowsTerminal;
-        isConsole ??= InputTarget.IsConsole;
-        refusedInTerminal ??= TerminalNotice.ShowRefusal;
+        platform ??= Platform.System;
         focusUnchanged ??= static () => true;
-        getProcessId ??= static hwnd => Native.GetWindowThreadProcessId(hwnd, out uint pid) == 0 ? 0 : pid;
+
+        Func<IntPtr, bool> canDrive = platform.CanDrive;
+        Func<IntPtr> getForegroundWindow = platform.GetForegroundWindow;
+        Func<IntPtr, uint> getProcessId = platform.GetProcessId;
+        Func<Native.INPUT[], uint> dispatch = platform.Dispatch;
+        Func<int, short> getAsyncKeyState = platform.GetAsyncKeyState;
+        Action<int> sleep = platform.Sleep;
+        Func<long> clock = platform.Clock;
+        Func<IntPtr, bool> isWindowsTerminal = platform.IsWindowsTerminal;
+        Func<IntPtr, bool> isConsole = platform.IsConsole;
+        Action<IntPtr, bool> refusedInTerminal = platform.RefusedInTerminal;
+        Func<bool> isOpenByTarget = () => platform.IsOpenByTarget(targetWindow);
 
         // Read once, as Settings can change it meanwhile: whether to paste and whether to type must agree.
         EngineOptions options = EngineOptions.Current;
@@ -237,7 +226,8 @@ internal static class Injector
 
         // How the paste's Ctrl hold went, for the settle that carries on from it.
         PasteHold hold = default;
-        tryPaste ??= (pasteText, window, send, keepAlive) => TryPaste(pasteText, window, send, keepAlive, () => hold);
+        Func<string, IntPtr, Func<(bool Whole, bool SentAny, bool PasteQueued)>, Action, PasteOutcome> tryPaste =
+            platform.TryPaste ?? ((pasteText, window, send, keepAlive) => TryPaste(pasteText, window, send, keepAlive, () => hold));
 
         // Cache process-integrity verification per unchanged (window, pid) for this expansion's hot loop.
         IntPtr verifiedWindow = IntPtr.Zero;
@@ -440,17 +430,10 @@ internal static class Injector
                 && EraseTrigger()
                 && (paste ? PasteChord() : TypeText(typed))
                 && (editBefore.HasValue || PlaceCaret(left));
-            if (done)
+            if (done && editBefore.HasValue)
             {
-                if (editBefore.HasValue)
-                {
-                    sentEditText = paste ? text : typed;
-                    sentEditPaste = paste;
-                }
-                else
-                {
-                    inserted?.Invoke(paste ? text : typed, left);
-                }
+                sentEditText = paste ? text : typed;
+                sentEditPaste = paste;
             }
 
             return done;
@@ -1288,4 +1271,34 @@ internal static class Injector
             },
         },
     };
+
+    /// <summary>Platform dependencies for <see cref="ReplaceCore"/>, defaulting to the live Win32 implementations.</summary>
+    internal sealed record Platform
+    {
+        public static Platform System { get; } = new();
+
+        public Func<IntPtr, bool> CanDrive { get; init; } = InputTarget.CanDrive;
+
+        public Func<IntPtr> GetForegroundWindow { get; init; } = Native.GetForegroundWindow;
+
+        public Func<IntPtr, uint> GetProcessId { get; init; } = static hwnd => Native.GetWindowThreadProcessId(hwnd, out uint pid) == 0 ? 0 : pid;
+
+        public Func<string, IntPtr, Func<(bool Whole, bool SentAny, bool PasteQueued)>, Action, PasteOutcome>? TryPaste { get; init; }
+
+        public Func<Native.INPUT[], uint> Dispatch { get; init; } = Injector.Dispatch;
+
+        public Func<int, short> GetAsyncKeyState { get; init; } = Native.GetAsyncKeyState;
+
+        public Action<int> Sleep { get; init; } = Thread.Sleep;
+
+        public Func<IntPtr, bool> IsOpenByTarget { get; init; } = Clipboard.IsOpenByTarget;
+
+        public Func<long> Clock { get; init; } = static () => (long)System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalMilliseconds;
+
+        public Func<IntPtr, bool> IsWindowsTerminal { get; init; } = InputTarget.IsWindowsTerminal;
+
+        public Func<IntPtr, bool> IsConsole { get; init; } = InputTarget.IsConsole;
+
+        public Action<IntPtr, bool> RefusedInTerminal { get; init; } = TerminalNotice.ShowRefusal;
+    }
 }

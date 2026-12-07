@@ -32,7 +32,7 @@ public sealed class InputAndUndoPolicyTests
         using ScratchDirectory scratch = ScratchDirectory.Create();
         using var store = new SnippetStore(Path.Combine(scratch.Path, "snippets.json"));
         using var hook = new KeyboardHook(store);
-        hook.RecordExpansion("!mysig", "Best regards", IntPtr.Zero, hook.InputGeneration);
+        hook.RecordExpansion("!mysig", "Best regards", IntPtr.Zero, hook.InputGeneration, VerifiedUndo("Best regards"));
 
         // The low-level hook sees each modifier as its own key-down before Z, first without and
         // then (on auto-repeat) with the modifier reported as held.
@@ -57,13 +57,13 @@ public sealed class InputAndUndoPolicyTests
         using var store = new SnippetStore(Path.Combine(scratch.Path, "snippets.json"));
         using var hook = new KeyboardHook(store);
 
-        hook.RecordExpansion("!mysig", "Best regards", IntPtr.Zero, hook.InputGeneration);
+        hook.RecordExpansion("!mysig", "Best regards", IntPtr.Zero, hook.InputGeneration, VerifiedUndo("Best regards"));
         Assert.IsFalse(hook.ProcessKey(Native.VK_RSHIFT, 0, ctrl: false, alt: false, shift: false, win: false));
         Assert.IsFalse(hook.ProcessKey(Native.VK_RCONTROL, 0, ctrl: false, alt: false, shift: false, win: false));
         Assert.IsTrue(hook.ProcessKey(Native.VK_Z, 0, ctrl: true, alt: false, shift: false, win: false));
         Assert.IsTrue(hook.Pending.TryTake(out _));
 
-        hook.RecordExpansion("!mysig", "Best regards", IntPtr.Zero, hook.InputGeneration);
+        hook.RecordExpansion("!mysig", "Best regards", IntPtr.Zero, hook.InputGeneration, VerifiedUndo("Best regards"));
         Assert.IsFalse(hook.ProcessKey(Native.VK_RETURN, 0, ctrl: false, alt: false, shift: false, win: false));
         Assert.IsFalse(hook.ProcessKey(Native.VK_LCONTROL, 0, ctrl: false, alt: false, shift: false, win: false));
         Assert.IsFalse(hook.ProcessKey(Native.VK_Z, 0, ctrl: true, alt: false, shift: false, win: false));
@@ -79,7 +79,7 @@ public sealed class InputAndUndoPolicyTests
 
         long staleGeneration = hook.InputGeneration;
         Assert.IsFalse(hook.ProcessKey(Native.VK_PACKET, 'x', ctrl: false, alt: false, shift: false, win: false));
-        Assert.IsFalse(hook.RecordExpansion("!old", "old replacement", IntPtr.Zero, staleGeneration));
+        Assert.IsFalse(hook.RecordExpansion("!old", "old replacement", IntPtr.Zero, staleGeneration, VerifiedUndo("old replacement")));
         Assert.IsFalse(hook.ProcessKey(Native.VK_Z, 0, ctrl: true, alt: false, shift: false, win: false));
         Assert.AreEqual(0, hook.Pending.Count);
     }
@@ -175,7 +175,7 @@ public sealed class InputAndUndoPolicyTests
         using ScratchDirectory scratch = ScratchDirectory.Create();
         using var store = new SnippetStore(Path.Combine(scratch.Path, "snippets.json"));
         using var hook = new KeyboardHook(store);
-        hook.RecordExpansion("!mysig", "Best regards", IntPtr.Zero, hook.InputGeneration);
+        hook.RecordExpansion("!mysig", "Best regards", IntPtr.Zero, hook.InputGeneration, VerifiedUndo("Best regards"));
 
         Assert.IsFalse(hook.ProcessKey(Native.VK_Z, 0, ctrl: true, alt: false, shift: true, win: false));
         Assert.IsFalse(hook.ProcessKey(Native.VK_Z, 0, ctrl: true, alt: true, shift: false, win: false));
@@ -376,12 +376,14 @@ public sealed class InputAndUndoPolicyTests
                 "typing route",
                 new IntPtr(10),
                 0,
-                _ => ++typingAuthorizationChecks == 1,
                 guard,
                 0,
-                () => new IntPtr(10),
-                dispatch: Send,
-                sleep: _ => { }));
+                FakeTextBox.HeadlessPlatform with
+                {
+                    CanDrive = _ => ++typingAuthorizationChecks == 1,
+                    GetForegroundWindow = () => new IntPtr(10),
+                    Dispatch = Send,
+                }));
             Assert.AreEqual(2, typingAuthorizationChecks);
             Assert.AreEqual(0, sends);
 
@@ -393,28 +395,31 @@ public sealed class InputAndUndoPolicyTests
                 "clipboard route",
                 new IntPtr(10),
                 0,
-                _ => ++clipboardAuthorizationChecks == 1,
                 guard,
                 0,
-                () => new IntPtr(10),
-                (_, _, _, _) =>
+                FakeTextBox.HeadlessPlatform with
                 {
-                    pasteAttempts++;
-                    return PasteOutcome.RefusedBeforeErase;
-                },
-                Send,
-                sleep: _ => { }));
+                    CanDrive = _ => ++clipboardAuthorizationChecks == 1,
+                    GetForegroundWindow = () => new IntPtr(10),
+                    TryPaste = (_, _, _, _) =>
+                    {
+                        pasteAttempts++;
+                        return PasteOutcome.RefusedBeforeErase;
+                    },
+                    Dispatch = Send,
+                }));
             Assert.AreEqual(0, pasteAttempts, "Refused before the clipboard is borrowed.");
             Assert.AreEqual(2, clipboardAuthorizationChecks);
             Assert.AreEqual(0, sends);
 
             // Undo uses Replace as well, so it must pass the same authorization gate.
+            Injector.Platform denied = FakeTextBox.HeadlessPlatform with { CanDrive = static _ => false };
             Injector.Backend = InjectionBackend.Typing;
-            Assert.IsFalse(Injector.ReplaceCore(5, "original replacement", IntPtr.Zero, 0, _ => false, guard, 0));
+            Assert.IsFalse(Injector.ReplaceCore(5, "original replacement", IntPtr.Zero, 0, guard, 0, denied));
 
             // Empty replacements can still erase a trigger or move the cursor.
-            Assert.IsFalse(Injector.ReplaceCore(3, string.Empty, IntPtr.Zero, 0, _ => false, guard, 0));
-            Assert.IsFalse(Injector.ReplaceCore(0, string.Empty, IntPtr.Zero, 4, _ => false, guard, 0));
+            Assert.IsFalse(Injector.ReplaceCore(3, string.Empty, IntPtr.Zero, 0, guard, 0, denied));
+            Assert.IsFalse(Injector.ReplaceCore(0, string.Empty, IntPtr.Zero, 4, guard, 0, denied));
         }
         finally
         {
@@ -515,16 +520,16 @@ public sealed class InputAndUndoPolicyTests
                 "EXPANDED ",
                 IntPtr.Zero,
                 0,
-                _ => true,
                 hook.Guard,
                 work.InputGeneration,
-                () => new IntPtr(1),
-                (_, _, _, _) =>
+                box.CreatePlatform() with
                 {
-                    pasted = true;
-                    return PasteOutcome.Pasted;
-                },
-                box.Dispatch));
+                    TryPaste = (_, _, _, _) =>
+                    {
+                        pasted = true;
+                        return PasteOutcome.Pasted;
+                    },
+                }));
             Assert.IsFalse(pasted);
         }
         finally
@@ -552,15 +557,9 @@ public sealed class InputAndUndoPolicyTests
                 "Ab XYZ ",
                 IntPtr.Zero,
                 4,
-                _ => true,
                 box.Guard,
                 box.Hook.InputGeneration,
-                () => new IntPtr(1),
-                box.Paste,
-                box.Dispatch,
-                getAsyncKeyState: _ => 0,
-                sleep: _ => { },
-                isOpenByTarget: box.TookPaste));
+                box.CreatePlatform()));
         }
         finally
         {
@@ -580,26 +579,33 @@ public sealed class InputAndUndoPolicyTests
         using ScratchDirectory scratch = ScratchDirectory.Create();
         using SnippetStore store = LoadStore(scratch, "!abc=EXPANDED");
         using var hook = new KeyboardHook(store);
+        using var box = new FakeTextBox(string.Empty, hook);
+        NativeEdit nativeEdit = box.CreateNativeEdit();
         var calls = new List<string>();
-        Program.ReplaceText replace = (backspaces, text, _, left, guard, generation, inserted, givenBack, fromClipboard, swallowed) =>
+        var callbacks = new ExpansionWorker.Callbacks
         {
-            calls.Add($"{backspaces} \"{text}\" {guard == hook.Guard} {generation} {inserted is not null} {givenBack} {fromClipboard} [{swallowed}]");
-            inserted?.Invoke(text, left);
-            return true;
+            NativeEditorFor = _ => nativeEdit,
+            IsKeyDown = static _ => false,
+            Replace = (backspaces, text, _, _, guard, generation, givenBack, fromClipboard, swallowed, edit, _) =>
+            {
+                calls.Add($"{backspaces} \"{text}\" {guard == hook.Guard} {generation} {edit?.RecordUndo is not null} {givenBack} {fromClipboard} [{swallowed}]");
+                edit?.RecordUndo?.Invoke(VerifiedUndo(text));
+                return true;
+            },
         };
 
         Assert.IsTrue(Type(hook, "!abc "));
         Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
-        Assert.IsTrue(Program.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, replace));
+        Assert.IsTrue(ExpansionWorker.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, callbacks));
 
         Assert.IsTrue(hook.ProcessKey(Native.VK_Z, 0, ctrl: true, alt: false, shift: false, win: false));
         Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion undo));
-        Assert.IsTrue(Program.TryExpand(hook, undo, replace, isKeyDown: _ => false));
+        Assert.IsTrue(ExpansionWorker.TryExpand(hook, undo, callbacks));
 
         Assert.IsTrue(Type(hook, "!abc "));
         Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion late));
         Assert.IsFalse(hook.ProcessKey(Native.VK_LEFT, 0, ctrl: false, alt: false, shift: false, win: false));
-        Assert.IsFalse(Program.TryExpand(hook, late with { TargetWindow = IntPtr.Zero }, replace));
+        Assert.IsFalse(ExpansionWorker.TryExpand(hook, late with { TargetWindow = IntPtr.Zero }, callbacks));
 
         Assert.AreEqual($"4 \"EXPANDED \" True {work.InputGeneration} True 1 False [ ], 9 \"!abc \" True {undo.InputGeneration} False 0 False []", string.Join(", ", calls), "Only the space added after the expansion is given back.");
     }
@@ -614,16 +620,22 @@ public sealed class InputAndUndoPolicyTests
         using var store = new SnippetStore(path);
         Assert.AreEqual(1, store.Load().Count);
         using var hook = new KeyboardHook(store);
+        using var box = new FakeTextBox(string.Empty, hook);
+        NativeEdit nativeEdit = box.CreateNativeEdit();
         var calls = new List<string>();
-        Program.ReplaceText replace = (_, _, _, left, _, _, inserted, _, _, _) =>
+        var callbacks = new ExpansionWorker.Callbacks
         {
-            calls.Add($"{left} {inserted is not null}");
-            return true;
+            NativeEditorFor = _ => nativeEdit,
+            Replace = (_, _, _, left, _, _, _, _, _, edit, _) =>
+            {
+                calls.Add($"{left} {edit?.RecordUndo is not null}");
+                return true;
+            },
         };
 
         Assert.IsTrue(Type(hook, "!far "));
         Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
-        Assert.IsTrue(Program.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, replace));
+        Assert.IsTrue(ExpansionWorker.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, callbacks));
         Assert.AreEqual("0 True", calls.Single());
     }
 
@@ -648,11 +660,15 @@ public sealed class InputAndUndoPolicyTests
         {
             Injector.Backend = InjectionBackend.Auto;
             Injector.ClipboardThresholdChars = 5;
-            Assert.IsTrue(Program.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, Into(box, (text, window, send, keepAlive) =>
+            var callbacks = new ExpansionWorker.Callbacks
             {
-                usedClipboard = true;
-                return box.Paste(text, window, send, keepAlive);
-            })));
+                Replace = Into(box, (text, window, send, keepAlive) =>
+                {
+                    usedClipboard = true;
+                    return box.Paste(text, window, send, keepAlive);
+                }),
+            };
+            Assert.IsTrue(ExpansionWorker.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, callbacks));
         }
         finally
         {
@@ -690,7 +706,7 @@ public sealed class InputAndUndoPolicyTests
         {
             Injector.Backend = InjectionPolicy.ParseBackend(insertion, InjectionBackend.Auto);
             Injector.ClipboardThresholdChars = 5;
-            Program.ReplaceText insert = Into(
+            ExpansionWorker.ReplaceText insert = Into(
                 box,
                 (text, window, send, keepAlive) =>
                 {
@@ -702,7 +718,7 @@ public sealed class InputAndUndoPolicyTests
                     asked.Add(window);
                     return true;
                 });
-            Assert.IsTrue(Program.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, insert, isKeyDown: _ => false, ask: (_, _, _) => "Ada"));
+            Assert.IsTrue(ExpansionWorker.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, new ExpansionWorker.Callbacks { Replace = insert, IsKeyDown = static _ => false, Ask = static (_, _, _) => "Ada" }));
         }
         finally
         {
@@ -727,7 +743,7 @@ public sealed class InputAndUndoPolicyTests
         Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
 
         bool usedClipboard = false;
-        Program.ReplaceText insert = Into(
+        ExpansionWorker.ReplaceText insert = Into(
             box,
             (text, window, send, keepAlive) =>
             {
@@ -735,7 +751,7 @@ public sealed class InputAndUndoPolicyTests
                 return box.Paste(text, window, send, keepAlive);
             },
             isWindowsTerminal: _ => true);
-        Assert.IsTrue(Program.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, insert, isKeyDown: _ => false, readClipboard: () => "Write to you@example.com\u000F"));
+        Assert.IsTrue(ExpansionWorker.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, new ExpansionWorker.Callbacks { Replace = insert, IsKeyDown = static _ => false, ReadClipboard = static () => "Write to you@example.com\u000F" }));
 
         Assert.IsTrue(usedClipboard);
         Assert.AreEqual("Before Reply to you@example.com |", box.ToString());
@@ -755,14 +771,14 @@ public sealed class InputAndUndoPolicyTests
         try
         {
             Injector.Backend = InjectionBackend.Typing;
-            Program.ReplaceText insert = Into(box, isWindowsTerminal: _ => windowsTerminal, isConsole: _ => console);
-            Assert.IsTrue(insert(0, "echo \u001B[2Jhi\u000F\u007F\u0085 there", IntPtr.Zero, 0, box.Guard, hook.InputGeneration, null, 0, fromClipboard: false, swallowed: string.Empty));
+            ExpansionWorker.ReplaceText insert = Into(box, isWindowsTerminal: _ => windowsTerminal, isConsole: _ => console);
+            Assert.IsTrue(insert(0, "echo \u001B[2Jhi\u000F\u007F\u0085 there", IntPtr.Zero, 0, box.Guard, hook.InputGeneration, 0, fromClipboard: false, swallowed: string.Empty, nativeEdit: null, onUndoRefused: null));
             Assert.AreEqual("Before echo [2Jhi there|", box.ToString());
 
             // Anywhere else, the snippet goes in as written.
             box = new FakeTextBox("Before ", hook);
             insert = Into(box);
-            Assert.IsTrue(insert(0, "a\u000Fb", IntPtr.Zero, 0, box.Guard, hook.InputGeneration, null, 0, fromClipboard: false, swallowed: string.Empty));
+            Assert.IsTrue(insert(0, "a\u000Fb", IntPtr.Zero, 0, box.Guard, hook.InputGeneration, 0, fromClipboard: false, swallowed: string.Empty, nativeEdit: null, onUndoRefused: null));
             Assert.AreEqual("Before a\u000Fb|", box.ToString());
         }
         finally
@@ -787,13 +803,13 @@ public sealed class InputAndUndoPolicyTests
         Assert.AreEqual("Before !abc|", box.ToString(), "The hook swallowed the space.");
 
         var refused = new List<(IntPtr Window, bool AlwaysType)>();
-        Program.ReplaceText insert = Into(
+        ExpansionWorker.ReplaceText insert = Into(
             box,
             (_, _, _, _) => PasteOutcome.RefusedBeforeErase,
             isWindowsTerminal: _ => windowsTerminal,
             isConsole: _ => console,
             refused: (window, alwaysType) => refused.Add((window, alwaysType)));
-        Assert.IsFalse(Program.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, insert, isKeyDown: _ => false));
+        Assert.IsFalse(ExpansionWorker.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, new ExpansionWorker.Callbacks { Replace = insert, IsKeyDown = static _ => false }));
 
         Assert.AreEqual("Before !abc |", box.ToString());
         CollectionAssert.AreEqual(new[] { (new IntPtr(1), false) }, refused, "The notice says the clipboard couldn't be used.");
@@ -805,7 +821,7 @@ public sealed class InputAndUndoPolicyTests
         try
         {
             Injector.Backend = InjectionBackend.Clipboard;
-            Assert.IsTrue(insert(0, "git status", IntPtr.Zero, 0, box.Guard, hook.InputGeneration, null, 0, fromClipboard: false, swallowed: string.Empty));
+            Assert.IsTrue(insert(0, "git status", IntPtr.Zero, 0, box.Guard, hook.InputGeneration, 0, fromClipboard: false, swallowed: string.Empty, nativeEdit: null, onUndoRefused: null));
         }
         finally
         {
@@ -839,12 +855,12 @@ public sealed class InputAndUndoPolicyTests
             Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
 
             var refused = new List<(IntPtr Window, bool AlwaysType)>();
-            Program.ReplaceText insert = Into(
+            ExpansionWorker.ReplaceText insert = Into(
                 box,
                 (_, _, _, _) => PasteOutcome.RefusedBeforeErase,
                 isWindowsTerminal: _ => true,
                 refused: (window, alwaysType) => refused.Add((window, alwaysType)));
-            Assert.IsFalse(Program.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, insert, isKeyDown: _ => false));
+            Assert.IsFalse(ExpansionWorker.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, new ExpansionWorker.Callbacks { Replace = insert, IsKeyDown = static _ => false }));
             Assert.AreEqual(expected, box.ToString());
             Assert.AreEqual(1, refused.Count, "The notice says why.");
         }
@@ -881,7 +897,7 @@ public sealed class InputAndUndoPolicyTests
             try
             {
                 Injector.Backend = InjectionPolicy.ParseBackend(insertion, InjectionBackend.Auto);
-                Program.ReplaceText insert = Into(
+                ExpansionWorker.ReplaceText insert = Into(
                     box,
                     (text, window, send, keepAlive) =>
                     {
@@ -891,7 +907,7 @@ public sealed class InputAndUndoPolicyTests
                     isWindowsTerminal: _ => windowsTerminal,
                     isConsole: _ => console,
                     refused: (window, alwaysType) => refused.Add((window, alwaysType)));
-                Assert.AreEqual(!refusal, Program.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, insert, isKeyDown: _ => false, readClipboard: () => "Write to you@example.com"));
+                Assert.AreEqual(!refusal, ExpansionWorker.TryExpand(hook, work with { TargetWindow = IntPtr.Zero }, new ExpansionWorker.Callbacks { Replace = insert, IsKeyDown = static _ => false, ReadClipboard = static () => "Write to you@example.com" }));
             }
             finally
             {
@@ -1013,7 +1029,7 @@ public sealed class InputAndUndoPolicyTests
         using SnippetStore store = LoadStore(scratch, "!hello=Hi " + question + ", thanks for reaching out! {{prompt:Team}}");
         using var hook = new KeyboardHook(store);
         var box = new FakeTextBox("Before ", hook);
-        Program.ReplaceText insert = Into(box);
+        ExpansionWorker.ReplaceText insert = Into(box);
         var asked = new List<string>();
         var calls = new List<string>();
 
@@ -1027,22 +1043,25 @@ public sealed class InputAndUndoPolicyTests
             Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
             Assert.AreEqual("Before " + typed[..^1] + "|", box.ToString(), "The hook swallowed the last keystroke.");
 
-            Assert.IsFalse(Program.TryExpand(
+            Assert.IsFalse(ExpansionWorker.TryExpand(
                 hook,
                 work with { TargetWindow = IntPtr.Zero },
-                (backspaces, text, target, left, guard, generation, inserted, givenBack, fromClipboard, swallowed) =>
+                new ExpansionWorker.Callbacks
                 {
-                    calls.Add($"{backspaces} \"{text}\" {inserted is null} {givenBack}");
+                    Replace = (backspaces, text, target, left, guard, generation, givenBack, fromClipboard, swallowed, nativeEdit, onUndoRefused) =>
+                    {
+                        calls.Add($"{backspaces} \"{text}\" {nativeEdit?.RecordUndo is null} {givenBack}");
 
-                    // Typed right after Esc: held, so it lands after the keystroke given back.
-                    box.UserTypes("x");
-                    return insert(backspaces, text, target, left, guard, generation, inserted, givenBack, fromClipboard, swallowed);
-                },
-                isKeyDown: _ => false,
-                ask: (request, _, _) =>
-                {
-                    asked.Add(request.Label);
-                    return null;
+                        // Typed right after Esc: held, so it lands after the keystroke given back.
+                        box.UserTypes("x");
+                        return insert(backspaces, text, target, left, guard, generation, givenBack, fromClipboard, swallowed, nativeEdit, onUndoRefused);
+                    },
+                    IsKeyDown = static _ => false,
+                    Ask = (request, _, _) =>
+                    {
+                        asked.Add(request.Label);
+                        return null;
+                    },
                 }));
         }
         finally
@@ -1069,12 +1088,15 @@ public sealed class InputAndUndoPolicyTests
         Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
         int calls = 0;
 
-        Assert.IsFalse(Program.TryExpand(
+        Assert.IsFalse(ExpansionWorker.TryExpand(
             hook,
             work with { TargetWindow = IntPtr.Zero },
-            (_, _, _, _, _, _, _, _, _, _) => ++calls > 0,
-            isKeyDown: vk => vk == Native.VK_MENU,
-            ask: (_, _, _) => null));
+            new ExpansionWorker.Callbacks
+            {
+                Replace = (_, _, _, _, _, _, _, _, _, _, _) => ++calls > 0,
+                IsKeyDown = static vk => vk == Native.VK_MENU,
+                Ask = static (_, _, _) => null,
+            }));
 
         Assert.AreEqual(0, calls, "Nothing goes back while Alt is down.");
         Assert.AreEqual("Before !hello|", box.ToString());
@@ -1309,20 +1331,26 @@ public sealed class InputAndUndoPolicyTests
             WordBoundary.KeepTerminator = true;
             Assert.IsTrue(Type(hook, typed));
             Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion work));
-            expanded = Program.TryExpand(
+            using var box = new FakeTextBox(string.Empty, hook);
+            NativeEdit nativeEdit = box.CreateNativeEdit();
+            expanded = ExpansionWorker.TryExpand(
                 hook,
                 work with { TargetWindow = IntPtr.Zero },
-                (backspaces, text, _, _, _, _, inserted, givenBack, _, _) =>
+                new ExpansionWorker.Callbacks
                 {
-                    calls.Add($"{backspaces} \"{text}\" undo:{inserted is not null} back:{givenBack}");
-                    return inserts;
-                },
-                isKeyDown: _ => false,
-                ask: ask,
-                choose: choose,
-                readClipboard: () => copied,
-                readHistory: history ?? (() => ClipboardHistory.TurnedOff),
-                notify: (_, gaps) => calls.Add("notice " + string.Join(",", gaps.Select(gap => $"{gap.Part}:{gap.Reason}"))));
+                    NativeEditorFor = _ => nativeEdit,
+                    Replace = (backspaces, text, _, _, _, _, givenBack, _, _, edit, _) =>
+                    {
+                        calls.Add($"{backspaces} \"{text}\" undo:{edit?.RecordUndo is not null} back:{givenBack}");
+                        return inserts;
+                    },
+                    IsKeyDown = static _ => false,
+                    Ask = ask,
+                    Choose = choose,
+                    ReadClipboard = () => copied,
+                    ReadHistory = history ?? (() => ClipboardHistory.TurnedOff),
+                    Notify = (_, gaps) => calls.Add("notice " + string.Join(",", gaps.Select(gap => $"{gap.Part}:{gap.Reason}"))),
+                });
         }
         finally
         {
@@ -1388,17 +1416,17 @@ public sealed class InputAndUndoPolicyTests
                 "replacement",
                 IntPtr.Zero,
                 0,
-                _ => true,
                 guard,
                 0,
-                () => new IntPtr(1),
-                dispatch: inputs =>
+                FakeTextBox.HeadlessPlatform with
                 {
-                    sends++;
-                    return (uint)inputs.Length;
-                },
-                getAsyncKeyState: _ => 0,
-                sleep: _ => generation++));
+                    Dispatch = inputs =>
+                    {
+                        sends++;
+                        return (uint)inputs.Length;
+                    },
+                    Sleep = _ => generation++,
+                }));
             Assert.AreEqual(1, generation, "A key pressed during the pause before backspacing.");
             Assert.AreEqual(0, sends);
         }
@@ -1461,7 +1489,7 @@ public sealed class InputAndUndoPolicyTests
         Assert.AreEqual(typed, work.TypedText);
 
         // The worker keeps what was typed for undo, and Ctrl+Z types it back.
-        Assert.IsTrue(hook.RecordExpansion(work.TypedText ?? work.Trigger, "EXPANDED", IntPtr.Zero, work.InputGeneration));
+        Assert.IsTrue(hook.RecordExpansion(work.TypedText ?? work.Trigger, "EXPANDED", IntPtr.Zero, work.InputGeneration, VerifiedUndo("EXPANDED")));
         Assert.IsFalse(hook.ProcessKey(Native.VK_LCONTROL, 0, ctrl: false, alt: false, shift: false, win: false));
         Assert.IsTrue(hook.ProcessKey(Native.VK_Z, 0, ctrl: true, alt: false, shift: false, win: false));
         Assert.IsTrue(hook.Pending.TryTake(out PendingExpansion undo));
@@ -1474,35 +1502,56 @@ public sealed class InputAndUndoPolicyTests
         using ScratchDirectory scratch = ScratchDirectory.Create();
         using SnippetStore store = LoadStore(scratch, "!abc=EXPANDED");
         using var hook = new KeyboardHook(store);
-        var undo = new PendingExpansion("!abc ", string.Empty, "EXPANDED ", IntPtr.Zero, IsUndo: true, InputGeneration: hook.InputGeneration);
+        using var box = new FakeTextBox("MODIFIED", hook);
+        NativeEdit nativeEdit = box.CreateNativeEdit();
+        var undo = new PendingExpansion(
+            "!abc ",
+            string.Empty,
+            "EXPANDED ",
+            IntPtr.Zero,
+            IsUndo: true,
+            InputGeneration: hook.InputGeneration,
+            VerifiedUndo: VerifiedUndo("EXPANDED "));
 
-        // Verification failure before editing forwards Ctrl+Z to the app.
+        // Verification failure before editing (document hash mismatch) forwards Ctrl+Z to the app.
         int forwarded = 0;
-        Assert.IsFalse(Program.TryExpand(
+        Assert.IsFalse(ExpansionWorker.TryExpand(
             hook,
             undo,
-            replace: (_, _, _, _, _, _, _, _, _, _) => false,
-            isKeyDown: _ => false,
-            forwardUndo: () => forwarded++));
+            new ExpansionWorker.Callbacks
+            {
+                NativeEditorFor = _ => nativeEdit,
+                Replace = box.CreateReplace(),
+                IsKeyDown = static _ => false,
+                ForwardUndo = () => forwarded++,
+            }));
         Assert.AreEqual(1, forwarded);
 
         // Modifier-release timeout forwards Ctrl+Z instead of silently dropping it.
-        Assert.IsFalse(Program.TryExpand(
+        Assert.IsFalse(ExpansionWorker.TryExpand(
             hook,
             undo,
-            replace: (_, _, _, _, _, _, _, _, _, _) => true,
-            isKeyDown: vk => vk == Native.VK_CONTROL,
-            forwardUndo: () => forwarded++));
+            new ExpansionWorker.Callbacks
+            {
+                NativeEditorFor = _ => nativeEdit,
+                Replace = (_, _, _, _, _, _, _, _, _, _, _) => true,
+                IsKeyDown = static vk => vk == Native.VK_CONTROL,
+                ForwardUndo = () => forwarded++,
+            }));
         Assert.AreEqual(2, forwarded);
 
         // New user input since Ctrl+Z prevents forwarding a delayed Ctrl+Z.
         hook.Click();
-        Assert.IsFalse(Program.TryExpand(
+        Assert.IsFalse(ExpansionWorker.TryExpand(
             hook,
             undo,
-            replace: (_, _, _, _, _, _, _, _, _, _) => false,
-            isKeyDown: _ => false,
-            forwardUndo: () => forwarded++));
+            new ExpansionWorker.Callbacks
+            {
+                NativeEditorFor = _ => nativeEdit,
+                Replace = box.CreateReplace(),
+                IsKeyDown = static _ => false,
+                ForwardUndo = () => forwarded++,
+            }));
         Assert.AreEqual(2, forwarded);
     }
 
@@ -1604,6 +1653,8 @@ public sealed class InputAndUndoPolicyTests
         return store;
     }
 
+    private static NativeEdit.Undo VerifiedUndo(string text) => new(0, text.Length, text, NativeEdit.Hash(text));
+
     /// <summary>Runs the injector's typing path against <paramref name="box"/> instead of the real input queue.</summary>
     private static bool ReplaceIn(FakeTextBox box, int eraseCount, string text, int cursorLeft = 0, long generation = 0)
     {
@@ -1611,18 +1662,7 @@ public sealed class InputAndUndoPolicyTests
         try
         {
             Injector.Backend = InjectionBackend.Typing;
-            return Injector.ReplaceCore(
-                eraseCount,
-                text,
-                IntPtr.Zero,
-                cursorLeft,
-                _ => true,
-                box.Guard,
-                generation,
-                () => new IntPtr(1),
-                dispatch: box.Dispatch,
-                getAsyncKeyState: _ => 0,
-                sleep: _ => { });
+            return Injector.ReplaceCore(eraseCount, text, IntPtr.Zero, cursorLeft, box.Guard, generation, box.CreatePlatform());
         }
         finally
         {
@@ -1631,31 +1671,17 @@ public sealed class InputAndUndoPolicyTests
     }
 
     /// <summary>
-    /// Runs <see cref="Program.TryExpand"/>'s insertions through the injector into <paramref name="box"/>, pasting with
+    /// Runs <see cref="ExpansionWorker.TryExpand"/>'s insertions through the injector into <paramref name="box"/>, pasting with
     /// <paramref name="paste"/> or the box's own Ctrl+V, in a Windows Terminal window when <paramref name="isWindowsTerminal"/>
     /// says so, or a console window when <paramref name="isConsole"/> does, telling <paramref name="refused"/> about a
     /// snippet a terminal didn't get, and whether that was under Always type.
     /// </summary>
-    private static Program.ReplaceText Into(FakeTextBox box, Func<string, IntPtr, Func<(bool Whole, bool SentAny, bool PasteQueued)>, Action, PasteOutcome>? paste = null, Func<IntPtr, bool>? isWindowsTerminal = null, Func<IntPtr, bool>? isConsole = null, Action<IntPtr, bool>? refused = null)
-        => (backspaces, text, target, left, guard, generation, inserted, givenBack, fromClipboard, swallowed) => Injector.ReplaceCore(
-            backspaces,
-            text,
-            target,
-            left,
-            _ => true,
-            guard,
-            generation,
-            () => new IntPtr(1),
-            paste ?? box.Paste,
-            box.Dispatch,
-            getAsyncKeyState: _ => 0,
-            sleep: _ => { },
-            inserted: inserted,
-            givenBack: givenBack,
-            isOpenByTarget: box.TookPaste,
-            isWindowsTerminal: isWindowsTerminal ?? (_ => false),
-            fromClipboard: fromClipboard,
-            isConsole: isConsole ?? (_ => false),
-            refusedInTerminal: refused ?? ((_, _) => Assert.Fail("No terminal refused anything.")),
-            swallowed: swallowed);
+    private static ExpansionWorker.ReplaceText Into(FakeTextBox box, Func<string, IntPtr, Func<(bool Whole, bool SentAny, bool PasteQueued)>, Action, PasteOutcome>? paste = null, Func<IntPtr, bool>? isWindowsTerminal = null, Func<IntPtr, bool>? isConsole = null, Action<IntPtr, bool>? refused = null)
+        => box.CreateReplace(box.CreatePlatform() with
+        {
+            TryPaste = paste ?? box.Paste,
+            IsWindowsTerminal = isWindowsTerminal ?? (_ => false),
+            IsConsole = isConsole ?? (_ => false),
+            RefusedInTerminal = refused ?? ((_, _) => Assert.Fail("No terminal refused anything.")),
+        });
 }

@@ -14,6 +14,22 @@ internal static class ExpansionWorker
     private const int PromptRefocusTimeoutMs = 350;
 
     /// <summary>
+    /// Erases and types for <see cref="TryExpand"/>: <see cref="Injector.Replace"/>, or a test's fake.
+    /// </summary>
+    internal delegate bool ReplaceText(
+        int backspaceCount,
+        string text,
+        IntPtr targetWindow,
+        int cursorLeftUnits,
+        InsertionGuard guard,
+        long inputGeneration,
+        int givenBack,
+        bool fromClipboard,
+        string swallowed,
+        NativeEdit.Operation? nativeEdit,
+        Action? onUndoRefused);
+
+    /// <summary>
     /// Runs the worker loop until <paramref name="cancellationToken"/> is cancelled or <see cref="KeyboardHook.Pending"/> completes.
     /// </summary>
     internal static void Run(KeyboardHook hook, CancellationToken cancellationToken)
@@ -24,7 +40,7 @@ internal static class ExpansionWorker
             {
                 try
                 {
-                    Expand(hook, work, () => TryExpand(hook, work, cancellationToken: cancellationToken));
+                    Expand(hook, work, () => TryExpand(hook, work, Callbacks.Production, cancellationToken));
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -61,24 +77,18 @@ internal static class ExpansionWorker
     }
 
     /// <summary>
-    /// Expands or undoes <paramref name="work"/>. Tests pass fake callbacks so nothing is typed, read from the
+    /// Expands or undoes <paramref name="work"/>. Tests pass <see cref="Callbacks"/> so nothing is typed, read from the
     /// keyboard, clipboard or clipboard history, asked, chosen or shown.
     /// </summary>
     internal static bool TryExpand(
         KeyboardHook hook,
         PendingExpansion work,
-        Program.ReplaceText? replace = null,
-        Func<int, bool>? isKeyDown = null,
-        Func<PromptRequest, IntPtr, Action?, string?>? ask = null,
-        Func<ClipboardChoice, IntPtr, Action?, string?>? choose = null,
-        Func<string?>? readClipboard = null,
-        Func<ClipboardHistory>? readHistory = null,
-        Action<IntPtr, IReadOnlyList<ClipboardGap>>? notify = null,
-        Action? forwardUndo = null,
+        Callbacks? callbacks = null,
         CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        readClipboard ??= Clipboard.GetText;
+        callbacks ??= Callbacks.Production;
+        Func<string?> readClipboard = callbacks.ReadClipboard ?? Clipboard.GetText;
 
         // A key press or click after this was queued may have moved the caret, so the work is dropped rather than
         // applied wherever the caret is now. The hook has the last word when the insertion starts.
@@ -98,24 +108,18 @@ internal static class ExpansionWorker
                     return;
                 }
 
-                if (forwardUndo is not null)
+                if (callbacks.ForwardUndo is { } customForward)
                 {
-                    forwardUndo();
+                    customForward();
                     return;
                 }
 
-                // Unit tests supplying a fake replace without forwardUndo should never inject real global input.
-                if (replace is not null)
-                {
-                    return;
-                }
-
-                _ = Injector.ForwardUndoChord(work.TargetWindow, work.FocusedWindow, isKeyDown);
+                _ = Injector.ForwardUndoChord(work.TargetWindow, work.FocusedWindow, callbacks.IsKeyDown);
             }
 
             // Ctrl is normally still held from the Ctrl+Z that asked for this. Backspaces sent now
             // would arrive as Ctrl+Backspace, which deletes whole words in most editors.
-            if (!Injector.WaitForModifierRelease(Injector.UndoModifierReleaseTimeoutMs, isKeyDown))
+            if (!Injector.WaitForModifierRelease(Injector.UndoModifierReleaseTimeoutMs, callbacks.IsKeyDown))
             {
                 ForwardSwallowedUndo();
                 return false;
@@ -146,7 +150,7 @@ internal static class ExpansionWorker
         }
 
         // Before any prompt, so nobody answers questions for an expansion that can no longer happen.
-        if (!InputUnchanged() || (replace is null && !InputTarget.IsFocusedWindow(work.TargetWindow, work.FocusedWindow)))
+        if (!InputUnchanged() || (callbacks.Replace is null && !InputTarget.IsFocusedWindow(work.TargetWindow, work.FocusedWindow)))
         {
             return false;
         }
@@ -171,6 +175,7 @@ internal static class ExpansionWorker
         // Clipboard history is read now, while any questions are asked, so a choice doesn't wait for it: when no window
         // turns out to be needed, keys typed during the wait would reach the app before anything holds them, and cancel the
         // insertion.
+        Func<ClipboardHistory>? readHistory = callbacks.ReadHistory;
         if (readHistory is null && picksCopy)
         {
             Task<ClipboardHistory> history = ClipboardHistoryReader.StartRead();
@@ -179,7 +184,7 @@ internal static class ExpansionWorker
 
         bool giveBack = false;
         ExpandedSnippet? expanded = promptCount > 0 || mayChoose
-            ? ExpandWithPrompts(hook, tokens, promptCount, mayChoose, work.TargetWindow, work.InputGeneration, ask, choose, readClipboard, readHistory, isKeyDown, out giveBack, cancellationToken)
+            ? ExpandWithPrompts(hook, tokens, promptCount, mayChoose, work.TargetWindow, work.InputGeneration, callbacks.Ask, callbacks.Choose, readClipboard, readHistory, callbacks.IsKeyDown, out giveBack, cancellationToken)
             : Variables.ExpandWithPromptRequests(tokens, static _ => string.Empty, readClipboard, history: readHistory);
         cancellationToken.ThrowIfCancellationRequested();
         if (expanded is null)
@@ -219,14 +224,11 @@ internal static class ExpansionWorker
         string literalPrefix = work.SwallowedText[..(work.SwallowedText.Length - swallowedMatchLength)];
         text = literalPrefix + text;
 
-        // Keep only confirmed inserted text for Ctrl+Z, and never an answer or data read from the clipboard.
+        // Keep only verified native-edit insertions for Ctrl+Z, and never an answer or data read from the clipboard.
         string restore = literalPrefix + typedText;
         bool retainUndo = promptCount == 0 && !work.Replacement.Contains("{{clipboard", StringComparison.Ordinal);
-        Action<string, int>? record = retainUndo && replace is not null
-            ? (sentText, _) => hook.RecordExpansion(restore, sentText, work.TargetWindow, work.InputGeneration)
-            : null;
         Action<NativeEdit.Undo>? recordNative = retainUndo
-            ? undo => hook.RecordExpansion(restore, undo.Text, work.TargetWindow, work.InputGeneration, focusedWindow: work.FocusedWindow, verified: undo)
+            ? undo => hook.RecordExpansion(restore, undo.Text, work.TargetWindow, work.InputGeneration, undo, work.FocusedWindow)
             : null;
         string caretSuffix = cursorLeft > 0 ? text[(literalPrefix.Length + cursor)..] : string.Empty;
         bool inserted = ReplaceSnippet(
@@ -238,32 +240,20 @@ internal static class ExpansionWorker
             swallowed: work.SwallowedText,
             typedPrefix: work.TypedPrefix,
             caretSuffix: caretSuffix,
-            record: record,
             recordNative: recordNative);
 
         // A spot a clipboard variable left empty is told once it's all in and the keys held meanwhile went back, so the
         // notice never comes between the snippet and them.
         if (inserted && expanded.Value.Gaps.Count > 0)
         {
-            (notify ?? ClipboardNotice.Show)(work.TargetWindow, expanded.Value.Gaps);
+            (callbacks.Notify ?? ClipboardNotice.Show)(work.TargetWindow, expanded.Value.Gaps);
         }
 
         return inserted;
 
-        bool ReplaceSnippet(int backspaces, string input, int cursorLeft, int givenBack, bool fromClipboard, string swallowed, string? typedPrefix = null, string caretSuffix = "", Action<string, int>? record = null, Action<NativeEdit.Undo>? recordNative = null, Action? onUndoRefused = null)
+        bool ReplaceSnippet(int backspaces, string input, int cursorLeft, int givenBack, bool fromClipboard, string swallowed, string? typedPrefix = null, string caretSuffix = "", Action<NativeEdit.Undo>? recordNative = null, Action? onUndoRefused = null)
         {
-            if (replace is not null)
-            {
-                bool replaced = replace(backspaces, input, work.TargetWindow, cursorLeft, hook.Guard, work.InputGeneration, record, givenBack, fromClipboard, swallowed);
-                if (!replaced && work.IsUndo)
-                {
-                    onUndoRefused?.Invoke();
-                }
-
-                return replaced;
-            }
-
-            NativeEdit? editor = typedPrefix is null ? null : NativeEdit.ForWindow(work.FocusedWindow);
+            NativeEdit? editor = typedPrefix is null ? null : (callbacks.NativeEditorFor ?? NativeEdit.ForWindow)(work.FocusedWindow);
             if (editor is { SingleLineOnly: true } && input.AsSpan().ContainsAny('\r', '\n'))
             {
                 editor = null;
@@ -276,6 +266,11 @@ internal static class ExpansionWorker
             }
 
             NativeEdit.Operation? edit = editor is null ? null : new(editor, typedPrefix!, caretSuffix, work.VerifiedUndo, recordNative);
+            if (callbacks.Replace is { } customReplace)
+            {
+                return customReplace(backspaces, input, work.TargetWindow, cursorLeft, hook.Guard, work.InputGeneration, givenBack, fromClipboard, swallowed, edit, onUndoRefused);
+            }
+
             return Injector.Replace(backspaces, input, work.TargetWindow, work.FocusedWindow, cursorLeft, hook.Guard, work.InputGeneration, givenBack, fromClipboard, swallowed, edit, onUndoRefused);
         }
     }
@@ -413,5 +408,29 @@ internal static class ExpansionWorker
                 hook.Guard.Hold(target);
             }
         }
+    }
+
+    /// <summary>Dependencies for <see cref="TryExpand"/>, defaulting to the live engine implementations.</summary>
+    internal sealed record Callbacks
+    {
+        public static Callbacks Production { get; } = new();
+
+        public ReplaceText? Replace { get; init; }
+
+        public Func<int, bool>? IsKeyDown { get; init; }
+
+        public Func<PromptRequest, IntPtr, Action?, string?>? Ask { get; init; }
+
+        public Func<ClipboardChoice, IntPtr, Action?, string?>? Choose { get; init; }
+
+        public Func<string?>? ReadClipboard { get; init; }
+
+        public Func<ClipboardHistory>? ReadHistory { get; init; }
+
+        public Action<IntPtr, IReadOnlyList<ClipboardGap>>? Notify { get; init; }
+
+        public Action? ForwardUndo { get; init; }
+
+        public Func<IntPtr, NativeEdit?>? NativeEditorFor { get; init; }
     }
 }
