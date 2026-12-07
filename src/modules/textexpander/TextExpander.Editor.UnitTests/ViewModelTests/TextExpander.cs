@@ -485,9 +485,9 @@ namespace ViewModelTests
             Assert.IsFalse(CanFireAlongside("!si", SigTrigger, wordMode: false), "!sig could no longer fire.");
             Assert.IsTrue(CanFireAlongside("x!sig", SigTrigger, wordMode: false), "The longer match wins at the last key.");
 
-            Assert.AreEqual("!2sig", TextExpanderViewModel.SuggestCopyTrigger("!sig", SigTrigger, wordMode: false));
-            Assert.AreEqual("2btw", TextExpanderViewModel.SuggestCopyTrigger("btw", BtwTrigger, wordMode: false));
-            Assert.AreEqual("2!!", TextExpanderViewModel.SuggestCopyTrigger("!!", SymbolTrigger, wordMode: false));
+            Assert.AreEqual("!2sig", TextExpanderTriggerSuggester.SuggestCopyTrigger("!sig", SigTrigger, wordMode: false));
+            Assert.AreEqual("2btw", TextExpanderTriggerSuggester.SuggestCopyTrigger("btw", BtwTrigger, wordMode: false));
+            Assert.AreEqual("2!!", TextExpanderTriggerSuggester.SuggestCopyTrigger("!!", SymbolTrigger, wordMode: false));
         }
 
         [TestMethod]
@@ -495,8 +495,8 @@ namespace ViewModelTests
         {
             // FUZZ-4: with "a" and "ab", typing any "2ab" completes "a" first, unless the engine
             // waits for the whole word; then 2ab works.
-            Assert.AreEqual(string.Empty, TextExpanderViewModel.SuggestCopyTrigger("ab", AAndAb, wordMode: false));
-            Assert.AreEqual("2ab", TextExpanderViewModel.SuggestCopyTrigger("ab", AAndAb, wordMode: true));
+            Assert.AreEqual(string.Empty, TextExpanderTriggerSuggester.SuggestCopyTrigger("ab", AAndAb, wordMode: false));
+            Assert.AreEqual("2ab", TextExpanderTriggerSuggester.SuggestCopyTrigger("ab", AAndAb, wordMode: true));
 
             // In word mode, a copy that a longer trigger continues with a letter doesn't fire inside it.
             Assert.IsTrue(CanFireAlongside("!2sig", SigAndLongerCopy, wordMode: true));
@@ -504,26 +504,26 @@ namespace ViewModelTests
             Assert.IsFalse(CanFireAlongside("!2sig", SigAndHyphenatedCopy, wordMode: true), "A hyphen ends a word, so !2sig fires there.");
 
             // Counting on from a copy number, past numbers that are taken.
-            Assert.AreEqual("!3sample", TextExpanderViewModel.SuggestCopyTrigger("!2sample", SampleAndCopy, wordMode: false));
-            Assert.AreEqual("!4sample", TextExpanderViewModel.SuggestCopyTrigger("!2sample", SampleAndTwoCopies, wordMode: false));
-            Assert.AreEqual("!2sample", TextExpanderViewModel.SuggestCopyTrigger("!999sample", LastCopy, wordMode: false), "After 999 it starts again from 2.");
-            Assert.AreEqual("!2007bond", TextExpanderViewModel.SuggestCopyTrigger("!007bond", Bond, wordMode: false), "A leading zero isn't a copy number.");
+            Assert.AreEqual("!3sample", TextExpanderTriggerSuggester.SuggestCopyTrigger("!2sample", SampleAndCopy, wordMode: false));
+            Assert.AreEqual("!4sample", TextExpanderTriggerSuggester.SuggestCopyTrigger("!2sample", SampleAndTwoCopies, wordMode: false));
+            Assert.AreEqual("!2sample", TextExpanderTriggerSuggester.SuggestCopyTrigger("!999sample", LastCopy, wordMode: false), "After 999 it starts again from 2.");
+            Assert.AreEqual("!2007bond", TextExpanderTriggerSuggester.SuggestCopyTrigger("!007bond", Bond, wordMode: false), "A leading zero isn't a copy number.");
         }
 
         [TestMethod]
         public void ACopyIsNotSuggestedWhereItWouldFireInsideALongerTrigger()
         {
             // !2sig would fire inside !2sigs as it's typed, unless the engine waits for the whole word, which a hyphen ends.
-            Assert.AreEqual("!3sig", TextExpanderViewModel.SuggestCopyTrigger("!sig", SigAndLongerCopy, wordMode: false));
-            Assert.AreEqual("!2sig", TextExpanderViewModel.SuggestCopyTrigger("!sig", SigAndLongerCopy, wordMode: true));
-            Assert.AreEqual("!3sig", TextExpanderViewModel.SuggestCopyTrigger("!sig", SigAndHyphenatedCopy, wordMode: true));
+            Assert.AreEqual("!3sig", TextExpanderTriggerSuggester.SuggestCopyTrigger("!sig", SigAndLongerCopy, wordMode: false));
+            Assert.AreEqual("!2sig", TextExpanderTriggerSuggester.SuggestCopyTrigger("!sig", SigAndLongerCopy, wordMode: true));
+            Assert.AreEqual("!3sig", TextExpanderTriggerSuggester.SuggestCopyTrigger("!sig", SigAndHyphenatedCopy, wordMode: true));
 
             // Every suggestion is one that adding to the triggers shows can fire alongside them.
             foreach (string[] triggers in new[] { SigTrigger, SigAndLongerCopy, SigAndHyphenatedCopy, AAndAb, SampleAndTwoCopies })
             {
                 foreach (bool wordMode in new[] { false, true })
                 {
-                    string suggestion = TextExpanderViewModel.SuggestCopyTrigger(triggers[0], triggers, wordMode);
+                    string suggestion = TextExpanderTriggerSuggester.SuggestCopyTrigger(triggers[0], triggers, wordMode);
                     Assert.IsTrue(suggestion.Length == 0 || CanFireAlongside(suggestion, triggers, wordMode), suggestion);
                 }
             }
@@ -538,7 +538,7 @@ namespace ViewModelTests
             triggers.Add("s");
             var clock = System.Diagnostics.Stopwatch.StartNew();
 
-            string suggestion = TextExpanderViewModel.SuggestCopyTrigger("!snip_00000", triggers, wordMode: false);
+            string suggestion = TextExpanderTriggerSuggester.SuggestCopyTrigger("!snip_00000", triggers, wordMode: false);
 
             clock.Stop();
             Assert.AreEqual(string.Empty, suggestion);
