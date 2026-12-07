@@ -17,7 +17,7 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
 | --- | --- |
 | `src/modules/textexpander/TextExpanderModuleInterface` | `PowerToys.TextExpanderModuleInterface.dll`, the runner's module, which starts and stops the engine. |
 | `src/modules/textexpander/TextExpander` | The engine, `WinUI3Apps\PowerToys.TextExpander.exe`. |
-| `src/modules/textexpander/TextExpander.Core` | Shared rules: `SnippetFile`, `SnippetTemplate`, `Variables`, `TriggerIndex`, `WordBoundaryRules`, `TextExpanderTriggerReach`, `SnippetPathResolution`, `TextExpanderStarter`, the clipboard rules `ClipboardFormats`, `ClipboardPrivacy`, `ClipboardLoan` and `ClipboardEntry`, and `InjectionPolicy`, which decides between pasting and typing. |
+| `src/modules/textexpander/TextExpander.Core` | Shared rules: `SnippetFile`, `SnippetTemplate`, `Variables`, `TriggerIndex`, `WordBoundaryRules`, `SnippetPathResolution`, `TextExpanderStarter`, `ControlCharacters`, and `ClipboardParts`/`ClipboardVariable` value parsing. |
 | `src/modules/textexpander/TextExpander.Editor` | The editor, `WinUI3Apps\PowerToys.TextExpander.Editor.exe`. |
 | `src/settings-ui/Settings.UI/SettingsXAML/Views/TextExpanderPage.xaml`, `src/settings-ui/Settings.UI/ViewModels/TextExpanderViewModel.cs` | The Settings page. |
 | `src/settings-ui/Settings.UI.Library/TextExpanderSettings.cs`, `TextExpanderProperties.cs`, `TextExpanderSettingsUtils.cs` | The `settings.json` schema and guarded `settings.json` access. |
@@ -333,8 +333,10 @@ The file looks like `{"version": 1, "snippets": [{"trigger": "!mysig", "replacem
 
 ### Where the file lives
 
-- The default is `snippets.json` in the settings folder. The bug report tool excludes
-  `TextExpander\snippets.json` and masks `properties/snippets_path` in `TextExpander\settings.json`.
+- The default is `snippets.json` in the settings folder. The bug report tool allow-lists only
+  `TextExpander\settings.json` (with `properties/snippets_path` masked), `TextExpander\diagnostics.txt`,
+  `TextExpander\Editor\Logs`, and `TextExpander\ModuleInterface\Logs`, excluding snippets, backups,
+  temporary files, and `settings.json.lock`.
 - `snippets_path` holds a standard Windows full file path, with any name. `SnippetPathResolution`
   trims outer whitespace and expands environment variables only when the trimmed path is not already
   fully qualified. A blank or relative value means the default.
@@ -380,7 +382,7 @@ Rules a change must keep:
 - A trigger can't be empty, contain a line break or control character, have outer spaces, or repeat
   another. Save stays off while a problem shows.
 - **Never expands** marks a row whose trigger a later row repeats, or that another trigger fires
-  first. `TextExpanderTriggerReach` uses the engine's matcher and word rules.
+  first. `TriggerIndex.FindBlocker` uses the engine's matcher and word rules.
 - **Ask a question…** opens `PromptFlyout` (aligned with `ClipboardFlyout`, using standard WinUI
   `ShouldConstrainToRootBounds="True"` placement and direct commit on Add/Update/Enter/valid
   light-dismiss without transient drafts or a window preview mockup). It inserts `{{prompt:…}}`;

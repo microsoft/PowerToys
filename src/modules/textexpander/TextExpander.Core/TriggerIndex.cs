@@ -132,6 +132,9 @@ public sealed class TriggerIndex
 
         var root = new Node();
         Dictionary<string, int>? keys = caseSensitive ? null : new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, int>.AlternateLookup<ReadOnlySpan<char>> lookup = keys is not null
+            ? keys.GetAlternateLookup<ReadOnlySpan<char>>()
+            : default;
         int max = 0;
 
         foreach (string trigger in triggers)
@@ -148,7 +151,7 @@ public sealed class TriggerIndex
                 end -= character.Length;
 
                 int key = character[0];
-                if (keys is not null && !keys.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(character, out key))
+                if (keys is not null && !lookup.TryGetValue(character, out key))
                 {
                     key = keys.Count;
                     keys.Add(character.ToString(), key);
@@ -165,7 +168,7 @@ public sealed class TriggerIndex
             }
         }
 
-        return max == 0 && caseSensitive ? Empty : new TriggerIndex(root, max, keys);
+        return max == 0 ? Empty : new TriggerIndex(root, max, keys);
     }
 
     /// <summary>
@@ -208,6 +211,49 @@ public sealed class TriggerIndex
         }
 
         return best;
+    }
+
+    /// <summary>
+    /// Finds the trigger that fires first while <paramref name="trigger"/> is being typed, and
+    /// the character whose typing fires it, or null when <paramref name="trigger"/> can be
+    /// reached.
+    /// </summary>
+    public (string Trigger, char Next)? FindBlocker(string trigger, bool wordMode)
+        => FindBlocker(trigger, wordMode, out _);
+
+    /// <summary>
+    /// Finds the trigger that fires first while <paramref name="trigger"/> is being typed, as
+    /// <see cref="FindBlocker(string, bool)"/> does, and where in <paramref name="trigger"/> it
+    /// starts, or -1. The triggers in <paramref name="added"/>, if any, count as this index's
+    /// triggers too. Allocates nothing unless it finds one.
+    /// </summary>
+    public (string Trigger, char Next)? FindBlocker(string trigger, bool wordMode, out int start, TriggerIndex? added = null)
+    {
+        ArgumentNullException.ThrowIfNull(trigger);
+
+        for (int typed = 1; typed < trigger.Length; typed++)
+        {
+            // With the word wait, only a space, punctuation other than '_', or a symbol lets anything fire.
+            if (wordMode && !WordBoundaryRules.IsTerminator(trigger[typed]))
+            {
+                continue;
+            }
+
+            string? fired = MatchLongestSuffix(trigger.AsSpan(0, typed), wordMode);
+            if (added?.MatchLongestSuffix(trigger.AsSpan(0, typed), wordMode) is { } longer && longer.Length > (fired?.Length ?? 0))
+            {
+                fired = longer;
+            }
+
+            if (fired is not null)
+            {
+                start = typed - fired.Length;
+                return (trigger.Substring(start, fired.Length), trigger[typed]);
+            }
+        }
+
+        start = -1;
+        return null;
     }
 
     /// <summary>

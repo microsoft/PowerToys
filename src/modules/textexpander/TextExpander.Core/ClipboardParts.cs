@@ -89,9 +89,10 @@ public static class ClipboardParts
         }
         else
         {
+            NumberFormat format = NumberFormat.Of(culture);
             List<(int Start, int End)> notNumbers = [.. FindLinks(text), .. FindEmails(text), .. Matches(DateTimePattern, text)];
-            List<(int Start, int End)> phones = FindPhones(text, culture, new Mask(notNumbers));
-            spans = part == ClipboardPart.Phone ? phones : FindNumbers(text, culture, new Mask([.. notNumbers, .. phones]));
+            List<(int Start, int End)> phones = FindPhones(text, format, new Mask(notNumbers));
+            spans = part == ClipboardPart.Phone ? phones : FindNumbers(text, format, new Mask([.. notNumbers, .. phones]));
         }
 
         // An email address is the same however it's capitalized; a link's path and anything else may not be. Each different
@@ -499,9 +500,8 @@ public static class ClipboardParts
     /// or 01 23 45 67 89. Digits all together are a number, unless a + leads them. So are digits grouped as the region
     /// groups thousands, such as 1 234 567 in France, and two groups with a dot between, such as 3.14159265.
     /// </summary>
-    private static List<(int Start, int End)> FindPhones(string text, CultureInfo culture, Mask mask)
+    private static List<(int Start, int End)> FindPhones(string text, NumberFormat format, Mask mask)
     {
-        NumberFormat format = NumberFormat.Of(culture);
         var spans = new List<(int Start, int End)>();
         var groups = new List<(int Start, int End)>();
         var separators = new List<char>();
@@ -607,7 +607,7 @@ public static class ClipboardParts
             bool isPhone = digits >= MinPhoneDigits && digits <= MaxPhoneDigits
                 && (plus || brackets || separators.Count > 0)
                 && CanEndPhoneBefore(text, end)
-                && (plus || brackets || (!IsDate(groups, separators) && !IsGroupedNumber(groups, separators, format)
+                && (plus || brackets || (!IsGroupedNumber(groups, separators, format)
                     && !(groups.Count == 2 && separators[0] == '.')));
             if (isPhone)
             {
@@ -678,20 +678,6 @@ public static class ClipboardParts
     private static bool IsPhoneSeparator(char character)
         => character is ' ' or '\u00A0' or '\u202F' or '-' or '\u2010' or '\u2011' or '.' or '/';
 
-    /// <summary>Gets a value indicating whether three groups with one separator are a date, such as 2026-11-02 or 02.11.2026.</summary>
-    private static bool IsDate(List<(int Start, int End)> groups, List<char> separators)
-    {
-        if (groups.Count != 3 || separators.Count != 2 || separators[0] != separators[1] || separators[0] is not ('/' or '.' or '-'))
-        {
-            return false;
-        }
-
-        int first = groups[0].End - groups[0].Start;
-        int second = groups[1].End - groups[1].Start;
-        int third = groups[2].End - groups[2].Start;
-        return second <= 2 && ((first == 4 && third <= 2) || (first <= 2 && third is 2 or 4));
-    }
-
     /// <summary>
     /// Gets a value indicating whether the groups are a number written in groups, such as 1.234.567 or, where
     /// the region groups with spaces, 1 234 567: one separator throughout, and groups of the region's sizes or of three.
@@ -710,7 +696,7 @@ public static class ClipboardParts
             return false;
         }
 
-        int[] sizes = regionGroups ? format.GroupSizes : [3];
+        int[] sizes = regionGroups ? format.GroupSizes : NumberFormat.DefaultGroupSizes;
         return HasGrouping(groups, groups.Count, sizes);
     }
 
@@ -719,9 +705,8 @@ public static class ClipboardParts
     /// them, or a dot or comma as the decimal separator. Digits after a letter, as in ID123, aren't one. Digits that are
     /// none of those, such as 1.2.3, are a number each.
     /// </summary>
-    private static List<(int Start, int End)> FindNumbers(string text, CultureInfo culture, Mask mask)
+    private static List<(int Start, int End)> FindNumbers(string text, NumberFormat format, Mask mask)
     {
-        NumberFormat format = NumberFormat.Of(culture);
         var spans = new List<(int Start, int End)>();
         var groups = new List<(int Start, int End)>();
         var separators = new List<char>();
@@ -768,8 +753,8 @@ public static class ClipboardParts
             // The region's way, then a dot or a comma as the decimal separator with the other between groups, so a number
             // written elsewhere's way is one too, wherever the region puts its decimal separator.
             if (IsNumber(groups, separators, format.DecimalSeparator, format, format.GroupSizes)
-                || IsNumber(groups, separators, '.', other: null, [3])
-                || IsNumber(groups, separators, ',', other: null, [3]))
+                || IsNumber(groups, separators, '.', other: null, NumberFormat.DefaultGroupSizes)
+                || IsNumber(groups, separators, ',', other: null, NumberFormat.DefaultGroupSizes))
             {
                 spans.Add((index, position));
             }
@@ -852,8 +837,9 @@ public static class ClipboardParts
     /// space, any space between digits groups, since people type an ordinary one; an apostrophe groups where a typographic
     /// one does.
     /// </summary>
-    private sealed class NumberFormat
+    private readonly struct NumberFormat
     {
+        public static readonly int[] DefaultGroupSizes = [3];
         private readonly char _group;
         private readonly bool _spaceGroups;
 
@@ -862,7 +848,7 @@ public static class ClipboardParts
             DecimalSeparator = info.NumberDecimalSeparator is { Length: 1 } decimalSeparator ? decimalSeparator[0] : '.';
             _group = info.NumberGroupSeparator is { Length: 1 } group ? group[0] : '\0';
             _spaceGroups = char.IsWhiteSpace(_group);
-            GroupSizes = info.NumberGroupSizes.Length > 0 ? info.NumberGroupSizes : [3];
+            GroupSizes = info.NumberGroupSizes.Length > 0 ? info.NumberGroupSizes : DefaultGroupSizes;
         }
 
         public char DecimalSeparator { get; }

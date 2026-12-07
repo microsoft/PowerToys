@@ -31,7 +31,6 @@
     <Compile Include="..\TextExpander.Core\ClipboardVariable.cs" Link="ClipboardVariable.cs" />
     <Compile Include="..\TextExpander.Core\ControlCharacters.cs" Link="ControlCharacters.cs" />
     <Compile Include="..\TextExpander.Core\ExpandedSnippet.cs" Link="ExpandedSnippet.cs" />
-    <Compile Include="..\TextExpander.Core\InjectionPolicy.cs" Link="InjectionPolicy.cs" />
     <Compile Include="..\TextExpander.Core\PromptRequest.cs" Link="PromptRequest.cs" />
     <Compile Include="..\TextExpander.Core\SnippetFile.cs" Link="SnippetFile.cs" />
     <Compile Include="..\TextExpander.Core\SnippetFileFormatException.cs" Link="SnippetFileFormatException.cs" />

@@ -969,7 +969,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                     continue;
                 }
 
-                if (TextExpanderTriggerReach.FindBlocker(candidate, takenIndex, wordMode, out int blockedAt) is not null)
+                if (takenIndex.FindBlocker(candidate, wordMode, out int blockedAt) is not null)
                 {
                     if (blockedAt >= prefix.Length + number.Length)
                     {
@@ -1001,7 +1001,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
             {
                 if (other.Length > candidate.Length
                     && other.Contains(candidate, comparison)
-                    && TextExpanderTriggerReach.FindBlocker(other, taken, wordMode, out _, added) is { } blocker
+                    && taken.FindBlocker(other, wordMode, out _, added) is { } blocker
                     && string.Equals(blocker.Trigger, candidate, comparison))
                 {
                     return true;

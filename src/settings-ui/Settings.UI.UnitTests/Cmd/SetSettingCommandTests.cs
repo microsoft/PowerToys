@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.IO;
 using System.IO.Abstractions.TestingHelpers;
+using System.Text.Json;
 
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -69,5 +71,39 @@ public class SetSettingCommandTests
     public void SetIgnoredSettingThrows(string settingName, string settingValue)
     {
         Assert.Throws<ArgumentException>(() => Execute(settingName, settingValue, settingsUtils));
+        Assert.IsFalse(settingsUtils.SettingsExists(TextExpanderSettings.ModuleName));
+    }
+
+    [TestMethod]
+    public void SetTextExpanderSettingUsesAtomicLockedStoreAndPreservesSnippetsPath()
+    {
+        var fileSystem = new MockFileSystem();
+        var utils = new SettingsUtils(fileSystem);
+        var store = new TextExpanderSettingsUtils(fileSystem);
+        store.UpdateSnippetsPath(@"C:\Snippets\work.json");
+
+        Execute("TextExpander.CaseSensitive", "false", utils);
+
+        TextExpanderSettings loaded = store.GetSettingsOrDefaultReadOnly();
+        Assert.IsFalse(loaded.Properties.CaseSensitive);
+        Assert.AreEqual(@"C:\Snippets\work.json", loaded.Properties.SnippetsPath);
+        string settingsDir = Path.GetDirectoryName(store.GetSettingsFilePath());
+        Assert.AreEqual(0, fileSystem.Directory.GetFiles(settingsDir, "*.tmp").Length);
+    }
+
+    [TestMethod]
+    public void SetTextExpanderSettingPreservesCorruptFileAndThrowsWhenRequested()
+    {
+        var fileSystem = new MockFileSystem();
+        var utils = new SettingsUtils(fileSystem);
+        string path = utils.GetSettingsFilePath(TextExpanderSettings.ModuleName);
+        fileSystem.Directory.CreateDirectory(Path.GetDirectoryName(path));
+        fileSystem.File.WriteAllText(path, "{");
+
+        Assert.Throws<JsonException>(() => ExecuteAndThrowOnSaveFailure("TextExpander.CaseSensitive", "false", utils));
+        Assert.AreEqual("{", fileSystem.File.ReadAllText(path));
+
+        Execute("TextExpander.CaseSensitive", "false", utils);
+        Assert.AreEqual("{", fileSystem.File.ReadAllText(path));
     }
 }

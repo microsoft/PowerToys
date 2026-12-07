@@ -97,12 +97,12 @@ public sealed class MatchingAndBoundaryTests
         }
 
         TriggerIndex triggers = TriggerIndex.Build(store.Current.Map.Keys);
-        Assert.AreEqual(expected is not null ? (expected, ' ') : null, TextExpanderTriggerReach.FindBlocker(typed, triggers, wordMode: true));
+        Assert.AreEqual(expected is not null ? (expected, ' ') : null, triggers.FindBlocker(typed, wordMode: true));
 
         // The editor also checks a proposed trigger in a separate index before adding it to the set.
         TriggerIndex existing = TriggerIndex.Build(["call"]);
         TriggerIndex added = includeLonger ? TriggerIndex.Build(["on call"]) : TriggerIndex.Empty;
-        Assert.AreEqual(expected is not null ? (expected, ' ') : null, TextExpanderTriggerReach.FindBlocker(typed, existing, wordMode: true, out _, added));
+        Assert.AreEqual(expected is not null ? (expected, ' ') : null, existing.FindBlocker(typed, wordMode: true, out _, added));
     }
 
     [TestMethod]
@@ -140,8 +140,8 @@ public sealed class MatchingAndBoundaryTests
 
         // The editor's "Never expands" check follows the same rule.
         TriggerIndex triggers = TriggerIndex.Build(["addr", "addr_line"]);
-        Assert.IsNull(TextExpanderTriggerReach.FindBlocker("addr_line", triggers, wordMode: true));
-        Assert.AreEqual(("addr", '_'), TextExpanderTriggerReach.FindBlocker("addr_line", triggers, wordMode: false), "Without the wait, addr fires as it's typed.");
+        Assert.IsNull(triggers.FindBlocker("addr_line", wordMode: true));
+        Assert.AreEqual(("addr", '_'), triggers.FindBlocker("addr_line", wordMode: false), "Without the wait, addr fires as it's typed.");
     }
 
     [TestMethod]
@@ -219,7 +219,7 @@ public sealed class MatchingAndBoundaryTests
                 Assert.AreEqual(expands ? trigger : null, expansion.Trigger, Hex(typed));
 
                 // The editor's "Never expands" check follows the same rule.
-                Assert.AreEqual(expands ? (trigger, ' ') : null, TextExpanderTriggerReach.FindBlocker(typed, triggers, wordMode: true), Hex(typed));
+                Assert.AreEqual(expands ? (trigger, ' ') : null, triggers.FindBlocker(typed, wordMode: true), Hex(typed));
             }
         }
         finally

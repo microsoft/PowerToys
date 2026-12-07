@@ -13,6 +13,8 @@ namespace Microsoft.PowerToys.TextExpander.Editor.UnitTests;
 /// <summary>The markup and resources that markup tests read, since the pages can't be built in a unit test.</summary>
 internal static class RepositoryFiles
 {
+    public const string CoreProject = @"src\modules\textexpander\TextExpander.Core\TextExpander.Core.csproj";
+    public const string EngineProject = @"src\modules\textexpander\TextExpander\TextExpander.csproj";
     public const string EditorPage = @"src\modules\textexpander\TextExpander.Editor\TextExpanderEditorXAML\Views\TextExpanderPage.xaml";
     public const string EditorProject = @"src\modules\textexpander\TextExpander.Editor\TextExpander.Editor.csproj";
     public const string EditorResources = @"src\modules\textexpander\TextExpander.Editor\Strings\en-us\Resources.resw";

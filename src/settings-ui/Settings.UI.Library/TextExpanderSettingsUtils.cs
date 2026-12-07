@@ -20,7 +20,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
     {
         private const int MaxPublishAttempts = 5;
         private const int MaxReadAttempts = 5;
-        private static readonly TimeSpan DefaultLockTimeout = TimeSpan.FromSeconds(10);
+        internal static readonly TimeSpan DefaultLockTimeout = TimeSpan.FromSeconds(2);
         private static readonly TimeSpan LockRetryDelay = TimeSpan.FromMilliseconds(25);
         private static readonly TimeSpan PublishRetryDelay = TimeSpan.FromMilliseconds(25);
         private static readonly TimeSpan ReadRetryDelay = TimeSpan.FromMilliseconds(25);
@@ -53,11 +53,6 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             return _settingsFilePathOverride ?? _settingsPath.GetSettingsPath(moduleName, SettingsUtils.DefaultFileName);
         }
 
-        public bool SettingsExists(string moduleName = TextExpanderSettings.ModuleName)
-        {
-            return _fileSystem.File.Exists(GetSettingsFilePath(moduleName));
-        }
-
         public virtual TextExpanderSettings GetSettingsOrDefaultReadOnly()
         {
             return ReadSettings(GetSettingsFilePath(TextExpanderSettings.ModuleName));
@@ -76,7 +71,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             return UpdateSettings(properties => properties.SnippetsPath = snippetsPath);
         }
 
-        protected virtual void PublishStagedSettingsFile(string stagingPath, string settingsPath)
+        private void PublishStagedSettingsFile(string stagingPath, string settingsPath)
         {
             for (int attempt = 0; ; attempt++)
             {
@@ -103,8 +98,22 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                         return new TextExpanderSettings();
                     }
 
-                    string json = _fileSystem.File.ReadAllText(settingsPath).Trim('\0');
-                    TextExpanderSettings? settings = JsonSerializer.Deserialize(json, SettingsSerializationContext.Default.TextExpanderSettings);
+                    string json;
+                    using (FileSystemStream stream = _fileSystem.File.Open(settingsPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    using (var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
+                    {
+                        json = reader.ReadToEnd().Trim('\0');
+                    }
+
+                    using JsonDocument document = JsonDocument.Parse(json);
+                    if (document.RootElement.ValueKind != JsonValueKind.Object
+                        || !document.RootElement.TryGetProperty("properties", out JsonElement propertiesElement)
+                        || propertiesElement.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new JsonException("Text Expander settings must contain a 'properties' object.");
+                    }
+
+                    TextExpanderSettings? settings = document.Deserialize(SettingsSerializationContext.Default.TextExpanderSettings);
                     if (settings?.Properties is null)
                     {
                         throw new JsonException("Text Expander settings and their properties cannot be null.");
@@ -174,7 +183,6 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 using (FileSystemStream stream = _fileSystem.File.Open(stagingPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     stream.Write(payload, 0, payload.Length);
-                    stream.Flush(flushToDisk: true);
                 }
 
                 PublishStagedSettingsFile(stagingPath, settingsPath);

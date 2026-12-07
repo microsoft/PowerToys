@@ -60,19 +60,6 @@
   </Target>
 
   <ItemGroup>
-    <None Remove="app.ico" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Content Include="app.ico">
-      <Link>PowerToys.TextExpander.ico</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-  </ItemGroup>
-
-  <ItemGroup>
-    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
-      <_Parameter1>PowerToys.TextExpander.UnitTests</_Parameter1>
-    </AssemblyAttribute>
+    <InternalsVisibleTo Include="PowerToys.TextExpander.UnitTests" />
   </ItemGroup>
 </Project>

@@ -42,19 +42,15 @@ public static class Variables
 
     /// <summary>
     /// Expands a snippet at <paramref name="now"/>, writing dates and times and reading numbers for <paramref name="culture"/>.
-    /// <paramref name="findParts"/>, when given, stands in for <see cref="ClipboardParts.Find"/> on the clipboard's text, so
-    /// a caller expanding the same copy many times, as for a preview of each match, can keep what it found.
     /// </summary>
-    internal static ExpandedSnippet ExpandWithPromptRequests(string text, Func<PromptRequest, string?> prompt, Func<string?>? clipboard, DateTime now, CultureInfo culture, Func<ClipboardChoice, string?>? choose = null, Func<ClipboardHistory>? history = null, Func<string?, ClipboardPart, CultureInfo, IReadOnlyList<string>>? findParts = null)
-        => ExpandWithPromptRequests(SnippetTemplate.Parse(text), prompt, clipboard, now, culture, choose, history, findParts);
+    internal static ExpandedSnippet ExpandWithPromptRequests(string text, Func<PromptRequest, string?> prompt, Func<string?>? clipboard, DateTime now, CultureInfo culture, Func<ClipboardChoice, string?>? choose = null, Func<ClipboardHistory>? history = null)
+        => ExpandWithPromptRequests(SnippetTemplate.Parse(text), prompt, clipboard, now, culture, choose, history);
 
     /// <summary>
     /// Expands pre-parsed <paramref name="tokens"/> at <paramref name="now"/>, writing dates and times and reading numbers
-    /// for <paramref name="culture"/>. <paramref name="findParts"/>, when given, stands in for
-    /// <see cref="ClipboardParts.Find"/> on the clipboard's text, so a caller expanding the same copy many times, as for a
-    /// preview of each match, can keep what it found.
+    /// for <paramref name="culture"/>.
     /// </summary>
-    internal static ExpandedSnippet ExpandWithPromptRequests(IReadOnlyList<SnippetToken> tokens, Func<PromptRequest, string?> prompt, Func<string?>? clipboard, DateTime now, CultureInfo culture, Func<ClipboardChoice, string?>? choose = null, Func<ClipboardHistory>? history = null, Func<string?, ClipboardPart, CultureInfo, IReadOnlyList<string>>? findParts = null)
+    internal static ExpandedSnippet ExpandWithPromptRequests(IReadOnlyList<SnippetToken> tokens, Func<PromptRequest, string?> prompt, Func<string?>? clipboard, DateTime now, CultureInfo culture, Func<ClipboardChoice, string?>? choose = null, Func<ClipboardHistory>? history = null)
     {
         ArgumentNullException.ThrowIfNull(tokens);
         ArgumentNullException.ThrowIfNull(prompt);
@@ -73,7 +69,7 @@ public static class Variables
             };
         }
 
-        IReadOnlyList<ClipboardGap> gaps = ResolveClipboard(tokens, values, clipboard, choose, history, culture, findParts ?? ClipboardParts.Find);
+        IReadOnlyList<ClipboardGap> gaps = ResolveClipboard(tokens, values, clipboard, choose, history, culture);
 
         var result = new StringBuilder();
         int cursor = -1;
@@ -114,13 +110,13 @@ public static class Variables
     /// Works out what each clipboard variable inserts, from options gathered for all of them first, so the last window to
     /// show knows it's last: keys typed once it's answered are meant for after the snippet. A cancelled choice ends it.
     /// </summary>
-    private static IReadOnlyList<ClipboardGap> ResolveClipboard(IReadOnlyList<SnippetToken> tokens, string?[] values, Func<string?>? clipboard, Func<ClipboardChoice, string?>? choose, Func<ClipboardHistory>? history, CultureInfo culture, Func<string?, ClipboardPart, CultureInfo, IReadOnlyList<string>> findParts)
+    private static IReadOnlyList<ClipboardGap> ResolveClipboard(IReadOnlyList<SnippetToken> tokens, string?[] values, Func<string?>? clipboard, Func<ClipboardChoice, string?>? choose, Func<ClipboardHistory>? history, CultureInfo culture)
     {
-        IReadOnlyList<string>?[]? options = null;
-        var reasons = new ClipboardGapReason[tokens.Count];
+        (IReadOnlyList<string>? Options, ClipboardGapReason Reason)[]? resolved = null;
         string? copied = null;
         bool readClipboard = false;
         ClipboardHistory? copies = null;
+        int lastChoice = -1;
         for (int index = 0; index < tokens.Count; index++)
         {
             if (tokens[index].Kind != SnippetTokenKind.Clipboard)
@@ -128,43 +124,45 @@ public static class Variables
                 continue;
             }
 
-            options ??= new IReadOnlyList<string>?[tokens.Count];
+            resolved ??= new (IReadOnlyList<string>?, ClipboardGapReason)[tokens.Count];
             ClipboardVariable variable = tokens[index].Clipboard;
+            IReadOnlyList<string> options;
+            ClipboardGapReason reason;
             if (variable.PickCopy)
             {
                 copies ??= history?.Invoke() ?? ClipboardHistory.NotRead;
-                (options[index], reasons[index]) = FromHistory(copies, variable.Part, culture);
-                continue;
+                (options, reason) = FromHistory(copies, variable.Part, culture);
             }
-
-            if (!readClipboard)
+            else
             {
-                // Without the control characters a copy can carry unseen (see ControlCharacters).
-                copied = clipboard?.Invoke() is { } read ? ControlCharacters.Remove(read) : null;
-                readClipboard = true;
+                if (!readClipboard)
+                {
+                    // Without the control characters a copy can carry unseen (see ControlCharacters).
+                    copied = clipboard?.Invoke() is { } read ? ControlCharacters.Remove(read) : null;
+                    readClipboard = true;
+                }
+
+                IReadOnlyList<string> found = ClipboardParts.Find(copied, variable.Part, culture);
+                options = found.Count > ClipboardChoice.MaxOptions ? found.Take(ClipboardChoice.MaxOptions).ToList() : found;
+                reason = ClipboardGapReason.NotFound;
             }
 
-            IReadOnlyList<string> found = findParts(copied, variable.Part, culture);
-            options[index] = found.Count > ClipboardChoice.MaxOptions ? found.Take(ClipboardChoice.MaxOptions).ToList() : found;
-            reasons[index] = ClipboardGapReason.NotFound;
+            resolved[index] = (options, reason);
+            if (choose is not null && options.Count > 1)
+            {
+                lastChoice = index;
+            }
         }
 
-        if (options is null)
+        if (resolved is null)
         {
-            return Array.Empty<ClipboardGap>();
-        }
-
-        // asks[i]: whether a window may show for a variable at i or after it.
-        var asks = new bool[tokens.Count + 1];
-        for (int index = tokens.Count - 1; index >= 0; index--)
-        {
-            asks[index] = (choose is not null && options[index] is { Count: > 1 }) || asks[index + 1];
+            return [];
         }
 
         var gaps = new List<ClipboardGap>();
         for (int index = 0; index < tokens.Count; index++)
         {
-            if (options[index] is not { } found)
+            if (resolved[index].Options is not { } found)
             {
                 continue;
             }
@@ -172,7 +170,7 @@ public static class Variables
             ClipboardVariable variable = tokens[index].Clipboard;
             if (found.Count == 0)
             {
-                gaps.Add(new ClipboardGap(variable.Part, reasons[index]));
+                gaps.Add(new ClipboardGap(variable.Part, resolved[index].Reason));
                 continue;
             }
 
@@ -182,7 +180,7 @@ public static class Variables
                 continue;
             }
 
-            values[index] = choose(new ClipboardChoice(variable.Part, variable.PickCopy, found, IsLast: !asks[index + 1]));
+            values[index] = choose(new ClipboardChoice(variable.Part, variable.PickCopy, found, IsLast: index == lastChoice));
             if (values[index] is null)
             {
                 break;

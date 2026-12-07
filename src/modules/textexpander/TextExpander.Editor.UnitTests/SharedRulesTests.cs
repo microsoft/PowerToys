@@ -73,7 +73,7 @@ public sealed class SharedRulesTests
                         }
                     }
 
-                    Assert.AreEqual(expected, TextExpanderTriggerReach.FindBlocker(candidate, runtime, wordMode), $"{candidate}, caseSensitive={caseSensitive}, wordMode={wordMode}");
+                    Assert.AreEqual(expected, runtime.FindBlocker(candidate, wordMode), $"{candidate}, caseSensitive={caseSensitive}, wordMode={wordMode}");
                 }
             }
         }

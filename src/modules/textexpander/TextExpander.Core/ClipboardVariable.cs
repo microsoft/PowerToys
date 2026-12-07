@@ -4,8 +4,6 @@
 
 #nullable enable
 
-using System.Text;
-
 namespace Microsoft.PowerToys.TextExpander;
 
 /// <summary>What a clipboard variable inserts from its copy: all of it, or only one kind of part found in it.</summary>
@@ -38,26 +36,12 @@ public enum ClipboardPart
 public readonly record struct ClipboardVariable(bool PickCopy = false, ClipboardPart Part = ClipboardPart.All)
 {
     internal const string Name = "clipboard";
-    internal const string PickName = "pick";
-    private const string Prefix = "{{" + Name;
-    private const string PickSegment = ":" + PickName;
-    private const string Suffix = "}}";
 
     /// <summary>
     /// Gets a value indicating whether the snippet may show a window to choose when it runs: a part may have two or more
     /// matches, and clipboard history two or more copies.
     /// </summary>
     public bool MayAsk => PickCopy || Part != ClipboardPart.All;
-
-    /// <summary>Gets the name a part has in a snippet, such as <c>email</c>, or null for the whole copy.</summary>
-    public static string? PartName(ClipboardPart part) => part switch
-    {
-        ClipboardPart.Email => "email",
-        ClipboardPart.Link => "link",
-        ClipboardPart.Phone => "phone",
-        ClipboardPart.Number => "number",
-        _ => null,
-    };
 
     /// <summary>
     /// Reads <paramref name="token"/> as one whole clipboard variable, such as <c>{{clipboard:pick:link}}</c>. Anything
@@ -72,69 +56,56 @@ public readonly record struct ClipboardVariable(bool PickCopy = false, Clipboard
     /// </summary>
     public static bool TryParse(ReadOnlySpan<char> token, out ClipboardVariable variable)
     {
-        variable = default;
-        if (token.Length < Prefix.Length + Suffix.Length
-            || !token.StartsWith(Prefix, StringComparison.Ordinal)
-            || !token.EndsWith(Suffix, StringComparison.Ordinal))
+        switch (token)
         {
-            return false;
-        }
-
-        ReadOnlySpan<char> rest = token[Prefix.Length..^Suffix.Length];
-        bool pickCopy = rest.StartsWith(PickSegment, StringComparison.Ordinal)
-            && (rest.Length == PickSegment.Length || rest[PickSegment.Length] == ':');
-        if (pickCopy)
-        {
-            rest = rest[PickSegment.Length..];
-        }
-
-        ClipboardPart part;
-        switch (rest)
-        {
-            case "":
-                part = ClipboardPart.All;
-                break;
-            case ":email":
-                part = ClipboardPart.Email;
-                break;
-            case ":link":
-                part = ClipboardPart.Link;
-                break;
-            case ":phone":
-                part = ClipboardPart.Phone;
-                break;
-            case ":number":
-                part = ClipboardPart.Number;
-                break;
+            case "{{clipboard}}":
+                variable = new(false, ClipboardPart.All);
+                return true;
+            case "{{clipboard:email}}":
+                variable = new(false, ClipboardPart.Email);
+                return true;
+            case "{{clipboard:link}}":
+                variable = new(false, ClipboardPart.Link);
+                return true;
+            case "{{clipboard:phone}}":
+                variable = new(false, ClipboardPart.Phone);
+                return true;
+            case "{{clipboard:number}}":
+                variable = new(false, ClipboardPart.Number);
+                return true;
+            case "{{clipboard:pick}}":
+                variable = new(true, ClipboardPart.All);
+                return true;
+            case "{{clipboard:pick:email}}":
+                variable = new(true, ClipboardPart.Email);
+                return true;
+            case "{{clipboard:pick:link}}":
+                variable = new(true, ClipboardPart.Link);
+                return true;
+            case "{{clipboard:pick:phone}}":
+                variable = new(true, ClipboardPart.Phone);
+                return true;
+            case "{{clipboard:pick:number}}":
+                variable = new(true, ClipboardPart.Number);
+                return true;
             default:
+                variable = default;
                 return false;
         }
-
-        variable = new ClipboardVariable(pickCopy, part);
-        return true;
     }
 
     /// <summary>Gets the variable as a snippet writes it, such as <c>{{clipboard:pick:link}}</c>.</summary>
-    public string ToToken()
+    public string ToToken() => (PickCopy, Part) switch
     {
-        var token = new StringBuilder("{{").Append(Name);
-        if (PickCopy)
-        {
-            token.Append(':').Append(PickName);
-        }
-
-        if (PartName(Part) is { } part)
-        {
-            token.Append(':').Append(part);
-        }
-
-        return token.Append("}}").ToString();
-    }
-
-    /// <summary>
-    /// Reads a token the template pattern matched, such as <c>{{clipboard:pick:link}}</c>: after the name, where the copy
-    /// comes from, then the part, each after a colon. The pattern already checked how it's written.
-    /// </summary>
-    internal static ClipboardVariable FromToken(ReadOnlySpan<char> token)
-        => TryParse(token, out ClipboardVariable variable) ? variable : default;
+        (false, ClipboardPart.Email) => "{{clipboard:email}}",
+        (false, ClipboardPart.Link) => "{{clipboard:link}}",
+        (false, ClipboardPart.Phone) => "{{clipboard:phone}}",
+        (false, ClipboardPart.Number) => "{{clipboard:number}}",
+        (false, _) => "{{clipboard}}",
+        (true, ClipboardPart.Email) => "{{clipboard:pick:email}}",
+        (true, ClipboardPart.Link) => "{{clipboard:pick:link}}",
+        (true, ClipboardPart.Phone) => "{{clipboard:pick:phone}}",
+        (true, ClipboardPart.Number) => "{{clipboard:pick:number}}",
+        (true, _) => "{{clipboard:pick}}",
+    };
 }

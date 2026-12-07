@@ -40,12 +40,6 @@
     <ProjectReference Include="..\..\..\common\ManagedCommon\ManagedCommon.csproj" />
     <ProjectReference Include="..\..\..\settings-ui\Settings.UI.Library\Settings.UI.Library.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <Content Include="..\TextExpander\app.ico">
-      <Link>PowerToys.TextExpander.ico</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
-  </ItemGroup>
   <Target Name="CopyPRIFileToOutputDir" AfterTargets="Build">
     <ItemGroup>
       <PRIFile Include="$(OutDir)**\PowerToys.TextExpander.Editor.pri" />

@@ -14,7 +14,7 @@ public readonly record struct ExpandedSnippet(string Text, int Cursor, IReadOnly
 {
     /// <summary>
     /// Gets a value indicating whether a clipboard variable put text in, which came from a copy rather than the snippet, so
-    /// Windows Terminal gets it as a paste it can filter (see <see cref="InjectionPolicy.ShouldUseClipboard"/>).
+    /// Windows Terminal gets it as a paste it can filter (see <c>InjectionPolicy.ShouldUseClipboard</c>).
     /// </summary>
     public bool HasClipboardText { get; init; }
 }

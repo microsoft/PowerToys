@@ -283,16 +283,19 @@ namespace Microsoft.PowerToys.TextExpander
                 return false;
             }
 
-            if (!string.Equals(trigger, trigger.Trim(), StringComparison.Ordinal))
+            if (char.IsWhiteSpace(trigger[0]) || char.IsWhiteSpace(trigger[^1]))
             {
                 problem = SnippetProblem.TriggerHasOuterSpace;
                 return false;
             }
 
-            if (trigger.Any(char.IsControl))
+            foreach (char c in trigger)
             {
-                problem = SnippetProblem.TriggerHasControlCharacter;
-                return false;
+                if (char.IsControl(c))
+                {
+                    problem = SnippetProblem.TriggerHasControlCharacter;
+                    return false;
+                }
             }
 
             problem = SnippetProblem.None;

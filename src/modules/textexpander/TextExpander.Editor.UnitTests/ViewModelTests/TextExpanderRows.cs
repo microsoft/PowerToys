@@ -215,21 +215,21 @@ namespace ViewModelTests
                 .ToArray();
             TriggerIndex triggers = TriggerIndex.Build(allTriggers);
             string[] longTriggers = allTriggers.Where(trigger => trigger.Length > 200).ToArray();
-            _ = TextExpanderTriggerReach.FindBlocker("warm up", triggers, wordMode: false);
+            _ = triggers.FindBlocker("warm up", wordMode: false);
 
             long before = GC.GetAllocatedBytesForCurrentThread();
             foreach (string trigger in longTriggers)
             {
-                Assert.IsNull(TextExpanderTriggerReach.FindBlocker(trigger, triggers, wordMode: false));
-                Assert.IsNull(TextExpanderTriggerReach.FindBlocker(trigger, triggers, wordMode: true));
+                Assert.IsNull(triggers.FindBlocker(trigger, wordMode: false));
+                Assert.IsNull(triggers.FindBlocker(trigger, wordMode: true));
             }
 
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             Assert.IsTrue(allocated < 16 * 1024, $"{allocated} bytes");
 
             // Still finds the trigger the engine would fire: the longest one ending at the space.
-            Assert.AreEqual(("xxx", ' '), TextExpanderTriggerReach.FindBlocker("-xxx yz", triggers, wordMode: true));
-            Assert.AreEqual(("x", 'x'), TextExpanderTriggerReach.FindBlocker("axxxyz", triggers, wordMode: false), "Without the wait, x fires as soon as it's typed.");
+            Assert.AreEqual(("xxx", ' '), triggers.FindBlocker("-xxx yz", wordMode: true));
+            Assert.AreEqual(("x", 'x'), triggers.FindBlocker("axxxyz", wordMode: false), "Without the wait, x fires as soon as it's typed.");
         }
 
         [TestMethod]

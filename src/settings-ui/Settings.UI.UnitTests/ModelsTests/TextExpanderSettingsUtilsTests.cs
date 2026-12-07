@@ -31,11 +31,11 @@ namespace Settings.UI.UnitTests.ModelsTests
             string expectedPath = settingsUtils.GetSettingsFilePath(TextExpanderSettings.ModuleName);
             Assert.AreEqual(expectedPath, store.GetSettingsFilePath(TextExpanderSettings.ModuleName));
             Assert.AreEqual(expectedPath, store.GetSettingsFilePath());
-            Assert.IsFalse(store.SettingsExists());
+            Assert.IsFalse(fileSystem.File.Exists(expectedPath));
 
             store.UpdateOptions(properties => properties.CaseSensitive = false);
 
-            Assert.IsTrue(store.SettingsExists());
+            Assert.IsTrue(fileSystem.File.Exists(expectedPath));
         }
 
         [TestMethod]
@@ -96,31 +96,39 @@ namespace Settings.UI.UnitTests.ModelsTests
         [DataRow(true)]
         public void UpdateOptionsCleansUpStagingFileWhenPublicationFails(bool existing)
         {
-            var fileSystem = new MockFileSystem();
-            var store = new FailingPublishStore(fileSystem);
+            var inner = new MockFileSystem();
+            string? lastStagedContents = null;
+            IFileSystem fileSystem = CreateInterceptedFileSystem(
+                inner,
+                onMove: (source, _, _) =>
+                {
+                    lastStagedContents = inner.File.ReadAllText(source);
+                    throw new IOException("Injected atomic publish failure.");
+                });
+            var store = new TextExpanderSettingsUtils(fileSystem);
             string settingsPath = store.GetSettingsFilePath(TextExpanderSettings.ModuleName);
             string original = new TextExpanderSettings().ToJsonString();
             if (existing)
             {
-                WriteExisting(fileSystem, settingsPath, original);
+                WriteExisting(inner, settingsPath, original);
             }
 
             IOException error = Assert.Throws<IOException>(
                 () => store.UpdateOptions(properties => properties.CaseSensitive = false));
 
             Assert.AreEqual("Injected atomic publish failure.", error.Message);
-            Assert.IsNotNull(store.LastStagedContents);
-            StringAssert.Contains(store.LastStagedContents, "\"case_sensitive\":false");
+            Assert.IsNotNull(lastStagedContents);
+            StringAssert.Contains(lastStagedContents, "\"case_sensitive\":false");
             if (existing)
             {
-                Assert.AreEqual(original, fileSystem.File.ReadAllText(settingsPath));
+                Assert.AreEqual(original, inner.File.ReadAllText(settingsPath));
             }
             else
             {
-                Assert.IsFalse(fileSystem.File.Exists(settingsPath));
+                Assert.IsFalse(inner.File.Exists(settingsPath));
             }
 
-            Assert.AreEqual(0, StagingFilesBeside(fileSystem, settingsPath).Length);
+            Assert.AreEqual(0, StagingFilesBeside(inner, settingsPath).Length);
         }
 
         [TestMethod]
@@ -237,6 +245,8 @@ namespace Settings.UI.UnitTests.ModelsTests
 
         [TestMethod]
         [DataRow("{")]
+        [DataRow("{}")]
+        [DataRow("{\"name\":\"TextExpander\"}")]
         [DataRow("null")]
         [DataRow("{\"properties\":null}")]
         [DataRow("{\"properties\":{\"snippets_path\":{\"value\":\"C:\\\\Snippets\"}}}")]
@@ -298,10 +308,11 @@ namespace Settings.UI.UnitTests.ModelsTests
             int readAttempts = 0;
             IFileSystem fileSystem = CreateInterceptedFileSystem(
                 inner,
-                onReadAllText: path =>
+                onOpenRead: (path, mode, access, share) =>
                 {
+                    Assert.AreEqual(FileShare.ReadWrite | FileShare.Delete, share);
                     readAttempts++;
-                    return inner.File.ReadAllText(path);
+                    return inner.File.Open(path, mode, access, share);
                 });
 
             var store = new TextExpanderSettingsUtils(fileSystem);
@@ -319,14 +330,15 @@ namespace Settings.UI.UnitTests.ModelsTests
             int readAttempts = 0;
             IFileSystem fileSystem = CreateInterceptedFileSystem(
                 inner,
-                onReadAllText: path =>
+                onOpenRead: (path, mode, access, share) =>
                 {
+                    Assert.AreEqual(FileShare.ReadWrite | FileShare.Delete, share);
                     if (++readAttempts == 1)
                     {
                         throw new IOException("Transient sharing violation.");
                     }
 
-                    return inner.File.ReadAllText(path);
+                    return inner.File.Open(path, mode, access, share);
                 });
 
             var store = new TextExpanderSettingsUtils(fileSystem);
@@ -352,16 +364,19 @@ namespace Settings.UI.UnitTests.ModelsTests
 
         private static IFileSystem CreateInterceptedFileSystem(
             MockFileSystem inner,
-            Func<string, string>? onReadAllText = null,
+            Func<string, FileMode, FileAccess, FileShare, FileSystemStream>? onOpenRead = null,
             Action<string, string, bool>? onMove = null)
         {
             var file = new Mock<IFile>();
             file.Setup(f => f.Exists(It.IsAny<string>()))
                 .Returns((string path) => inner.File.Exists(path));
             file.Setup(f => f.Open(It.IsAny<string>(), It.IsAny<FileMode>(), It.IsAny<FileAccess>(), It.IsAny<FileShare>()))
-                .Returns((string path, FileMode mode, FileAccess access, FileShare share) => inner.File.Open(path, mode, access, share));
+                .Returns((string path, FileMode mode, FileAccess access, FileShare share) =>
+                    access == FileAccess.Read && onOpenRead != null
+                        ? onOpenRead(path, mode, access, share)
+                        : inner.File.Open(path, mode, access, share));
             file.Setup(f => f.ReadAllText(It.IsAny<string>()))
-                .Returns((string path) => onReadAllText != null ? onReadAllText(path) : inner.File.ReadAllText(path));
+                .Returns((string path) => inner.File.ReadAllText(path));
             file.Setup(f => f.Delete(It.IsAny<string>()))
                 .Callback((string path) => inner.File.Delete(path));
             file.Setup(f => f.Move(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool>()))
@@ -407,25 +422,6 @@ namespace Settings.UI.UnitTests.ModelsTests
             public void Dispose()
             {
                 _root.Delete(recursive: true);
-            }
-        }
-
-        private sealed class FailingPublishStore : TextExpanderSettingsUtils
-        {
-            private readonly MockFileSystem _fileSystem;
-
-            public FailingPublishStore(MockFileSystem fileSystem)
-                : base(fileSystem)
-            {
-                _fileSystem = fileSystem;
-            }
-
-            public string? LastStagedContents { get; private set; }
-
-            protected override void PublishStagedSettingsFile(string stagingPath, string settingsPath)
-            {
-                LastStagedContents = _fileSystem.File.ReadAllText(stagingPath);
-                throw new IOException("Injected atomic publish failure.");
             }
         }
     }

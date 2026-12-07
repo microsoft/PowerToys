@@ -150,10 +150,14 @@ namespace ViewModelTests
         [TestMethod]
         public void EditorCopiesAndLoadsPowerToysTextExpanderIcon()
         {
-            XDocument project = Xml(EditorProject);
-            XElement iconContent = project.Descendants().Single(element => element.Name.LocalName == "Content" && (string)element.Attribute("Include") == @"..\TextExpander\app.ico");
-            Assert.AreEqual("PowerToys.TextExpander.ico", iconContent.Elements().Single(element => element.Name.LocalName == "Link").Value);
-            Assert.AreEqual("PreserveNewest", iconContent.Elements().Single(element => element.Name.LocalName == "CopyToOutputDirectory").Value);
+            XDocument coreProject = Xml(CoreProject);
+            XElement copyTask = coreProject.Descendants().Single(element => element.Name.LocalName == "Copy" && (string)element.Attribute("SourceFiles") == @"..\TextExpander\app.ico");
+            Assert.AreEqual(@"$(OutDir)PowerToys.TextExpander.ico", (string)copyTask.Attribute("DestinationFiles"));
+            Assert.AreEqual("true", (string)copyTask.Attribute("SkipUnchangedFiles"));
+
+            // Neither executable project may copy app.ico into the shared WinUI3Apps folder concurrently.
+            Assert.IsFalse(Xml(EngineProject).Descendants().Any(element => element.Name.LocalName == "Content" && ((string)element.Attribute("Include") ?? string.Empty).EndsWith("app.ico", StringComparison.OrdinalIgnoreCase)));
+            Assert.IsFalse(Xml(EditorProject).Descendants().Any(element => element.Name.LocalName == "Content" && ((string)element.Attribute("Include") ?? string.Empty).EndsWith("app.ico", StringComparison.OrdinalIgnoreCase)));
 
             string app = Text(EditorApp);
             string page = Text(EditorPage + ".cs");

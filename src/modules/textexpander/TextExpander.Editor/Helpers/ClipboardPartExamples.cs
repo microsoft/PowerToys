@@ -4,9 +4,12 @@
 
 #nullable enable
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using Microsoft.PowerToys.TextExpander;
 
-namespace Microsoft.PowerToys.TextExpander;
+namespace Microsoft.PowerToys.TextExpander.Editor.Helpers;
 
 /// <summary>
 /// Examples of what each part of a copy is and isn't, by the same rules as <see cref="ClipboardParts.Find"/>, which the

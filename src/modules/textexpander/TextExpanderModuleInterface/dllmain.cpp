@@ -1,7 +1,6 @@
 #include "pch.h"
 
 #include "trace.h"
-#include "TextExpanderConstants.h"
 
 #include <interface/powertoy_module_interface.h>
 #include <common/SettingsAPI/settings_helpers.h>
@@ -11,7 +10,6 @@
 #include <common/utils/elevation.h>
 #include <common/utils/logger_helper.h>
 #include <common/utils/process_path.h>
-#include <common/utils/resources.h>
 #include <common/utils/winapi_error.h>
 
 #include <chrono>
@@ -21,6 +19,8 @@
 #include <string>
 #include <system_error>
 #include <thread>
+
+extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 BOOL APIENTRY DllMain(HMODULE /*hModule*/, DWORD ul_reason_for_call, LPVOID /*lpReserved*/)
 {
@@ -67,7 +67,7 @@ static std::wstring settings_argument()
 {
     try
     {
-        std::wstring path = PTSettingsHelper::get_module_save_file_location(TextExpanderConstants::ModuleKey);
+        std::wstring path = PTSettingsHelper::get_module_save_file_location(MODULE_NAME);
         if (!path.empty())
         {
             // Quoted: the path is under a user profile, which routinely contains spaces.
@@ -84,8 +84,6 @@ static std::wstring settings_argument()
 
 class TextExpander : public PowertoyModuleIface
 {
-    std::wstring app_key;
-
 private:
     enum class LaunchResult
     {
@@ -98,18 +96,10 @@ private:
     mutable std::mutex m_state_mutex;
     std::condition_variable m_retry_cv;
     bool m_enabled{ false };
-    bool m_retry_pending{ false };
     bool m_retry_cancelled{ false };
     wil::unique_handle m_job;
     wil::unique_process_information m_process_info;
     std::thread m_retry_thread;
-
-    // Checks whether the tracked engine process handle still refers to a live process.
-    // Caller must hold m_state_mutex.
-    bool is_process_running() const
-    {
-        return m_process_info.hProcess != nullptr && WaitForSingleObject(m_process_info.hProcess, 0) == WAIT_TIMEOUT;
-    }
 
     /// <summary>
     /// The engine's absolute path, anchored to the directory holding this DLL.
@@ -313,60 +303,41 @@ private:
     {
         for (int attempt = 1; attempt <= SHELL_RETRY_MAX_ATTEMPTS; ++attempt)
         {
+            std::unique_lock lock(m_state_mutex);
+            if (m_retry_cv.wait_for(lock, SHELL_RETRY_INTERVAL, [this] { return m_retry_cancelled; }))
             {
-                std::unique_lock lock(m_state_mutex);
-                if (m_retry_cv.wait_for(lock, SHELL_RETRY_INTERVAL, [this] { return m_retry_cancelled; }))
-                {
-                    m_retry_pending = false;
-                    return;
-                }
+                return;
+            }
+
+            if (m_retry_cancelled || !m_enabled)
+            {
+                return;
             }
 
             if (!GetShellWindow())
             {
+                lock.unlock();
                 Logger::trace(L"PowerToys Text Expander waiting for desktop shell (attempt {}/{})", attempt, SHELL_RETRY_MAX_ATTEMPTS);
                 continue;
             }
 
-            bool launched = false;
+            const LaunchResult result = launch_process_locked();
+            if (result == LaunchResult::Succeeded)
             {
-                std::scoped_lock lock(m_state_mutex);
-                if (m_retry_cancelled || !m_enabled)
-                {
-                    m_retry_pending = false;
-                    return;
-                }
-
-                if (is_process_running())
-                {
-                    m_retry_pending = false;
-                    return;
-                }
-
-                const LaunchResult result = launch_process_locked();
-                if (result == LaunchResult::Succeeded)
-                {
-                    m_retry_pending = false;
-                    launched = true;
-                }
-                else if (result == LaunchResult::Failed)
-                {
-                    m_retry_pending = false;
-                    m_enabled = false;
-                    return;
-                }
+                lock.unlock();
+                Trace::EnableTextExpander(true);
+                return;
             }
 
-            if (launched)
+            if (result == LaunchResult::Failed)
             {
-                Trace::EnableTextExpander(true);
+                m_enabled = false;
                 return;
             }
         }
 
         std::scoped_lock lock(m_state_mutex);
-        m_retry_pending = false;
-        if (!m_retry_cancelled && !is_process_running())
+        if (!m_retry_cancelled)
         {
             m_enabled = false;
             Logger::error(L"PowerToys Text Expander could not find the desktop shell after {} attempts; engine not started.", SHELL_RETRY_MAX_ATTEMPTS);
@@ -380,7 +351,6 @@ private:
         {
             std::scoped_lock lock(m_state_mutex);
             m_retry_cancelled = true;
-            m_retry_pending = false;
             retry_thread = std::move(m_retry_thread);
             m_retry_cv.notify_one();
         }
@@ -429,8 +399,7 @@ private:
 public:
     TextExpander()
     {
-        app_key = TextExpanderConstants::ModuleKey;
-        LoggerHelpers::init_logger(app_key, L"ModuleInterface", "TextExpander");
+        LoggerHelpers::init_logger(MODULE_NAME, L"ModuleInterface", "TextExpander");
         Logger::info("TextExpander object is constructing");
     }
 
@@ -459,7 +428,7 @@ public:
 
     virtual const wchar_t* get_key() override
     {
-        return app_key.c_str();
+        return MODULE_NAME;
     }
 
     virtual powertoys_gpo::gpo_rule_configured_t gpo_policy_enabled_configuration() override
@@ -467,73 +436,66 @@ public:
         return powertoys_gpo::getConfiguredTextExpanderEnabledValue();
     }
 
-    virtual void set_config(const wchar_t* config) override
+    // Settings UI and the snippet editor write TextExpander\settings.json directly under
+    // TextExpanderSettingsUtils's cross-process lock; the engine watches that file live.
+    virtual void set_config(const wchar_t* /*config*/) override
     {
-        try
-        {
-            PowerToysSettings::PowerToyValues values =
-                PowerToysSettings::PowerToyValues::from_json_string(config, get_key());
-
-            values.save_to_settings_file();
-        }
-        catch (std::exception&)
-        {
-            // Improper JSON.
-        }
     }
 
     virtual void enable() override
     {
+        std::unique_lock lock(m_state_mutex);
+        if (m_enabled)
         {
-            std::scoped_lock lock(m_state_mutex);
-            if (m_enabled && (is_process_running() || m_retry_pending))
+            return;
+        }
+
+        // Reap any previously finished retry thread without holding m_state_mutex across join().
+        if (m_retry_thread.joinable())
+        {
+            m_retry_cancelled = true;
+            std::thread previous_retry = std::move(m_retry_thread);
+            m_retry_cv.notify_one();
+            lock.unlock();
+            previous_retry.join();
+            lock.lock();
+            if (m_enabled)
             {
                 return;
             }
         }
-
-        // Reap any previously finished retry thread before launching or starting a new one.
-        cancel_retry_thread();
 
         bool start_retry = false;
         bool launched = false;
+        const LaunchResult result = launch_process_locked();
+        if (result == LaunchResult::Succeeded)
         {
-            std::scoped_lock lock(m_state_mutex);
-            if (m_enabled && (is_process_running() || m_retry_pending))
+            m_enabled = true;
+            launched = true;
+        }
+        else if (result == LaunchResult::ShellUnavailable)
+        {
+            // Keep m_enabled true while the bounded retry waits for Explorer at elevated logon,
+            // so Runner does not prematurely persist TextExpander as disabled.
+            m_enabled = true;
+            m_retry_cancelled = false;
+            try
             {
-                return;
+                m_retry_thread = std::thread(&TextExpander::retry_shell_launch, this);
+                start_retry = true;
             }
-
-            const LaunchResult result = launch_process_locked();
-            if (result == LaunchResult::Succeeded)
+            catch (const std::system_error& ex)
             {
-                m_enabled = true;
-                launched = true;
-            }
-            else if (result == LaunchResult::ShellUnavailable)
-            {
-                // Keep m_enabled true while the bounded retry waits for Explorer at elevated logon,
-                // so Runner does not prematurely persist TextExpander as disabled.
-                m_enabled = true;
-                m_retry_pending = true;
-                m_retry_cancelled = false;
-                try
-                {
-                    m_retry_thread = std::thread(&TextExpander::retry_shell_launch, this);
-                    start_retry = true;
-                }
-                catch (const std::system_error& ex)
-                {
-                    Logger::error("PowerToys Text Expander failed to start shell retry thread: {}", ex.what());
-                    m_retry_pending = false;
-                    m_enabled = false;
-                }
-            }
-            else
-            {
+                Logger::error("PowerToys Text Expander failed to start shell retry thread: {}", ex.what());
                 m_enabled = false;
             }
         }
+        else
+        {
+            m_enabled = false;
+        }
+
+        lock.unlock();
 
         if (start_retry)
         {

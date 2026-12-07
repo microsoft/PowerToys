@@ -53,9 +53,9 @@ public sealed class TriggerCasingTests
         string longer = Upper + ".x";
         TriggerIndex triggers = TriggerIndex.Build([Lower, longer], caseSensitive: false);
         (string Trigger, char Next)? expected = (Upper, '.');
-        Assert.AreEqual(expected, TextExpanderTriggerReach.FindBlocker(longer, triggers, wordMode: true));
-        Assert.AreEqual(expected, TextExpanderTriggerReach.FindBlocker(longer, triggers, wordMode: false));
+        Assert.AreEqual(expected, triggers.FindBlocker(longer, wordMode: true));
+        Assert.AreEqual(expected, triggers.FindBlocker(longer, wordMode: false));
 
-        Assert.IsNull(TextExpanderTriggerReach.FindBlocker(longer, TriggerIndex.Build([Lower, longer]), wordMode: false));
+        Assert.IsNull(TriggerIndex.Build([Lower, longer]).FindBlocker(longer, wordMode: false));
     }
 }

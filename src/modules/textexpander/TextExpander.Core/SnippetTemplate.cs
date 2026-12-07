@@ -4,7 +4,6 @@
 
 #nullable enable
 
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Microsoft.PowerToys.TextExpander;
@@ -12,13 +11,11 @@ namespace Microsoft.PowerToys.TextExpander;
 internal static class SnippetTemplate
 {
     // {{clipboard}}, or with :pick one of the recent copies in clipboard history; then, for only part of it, which kind. Its
-    // groups don't capture, since every group costs every match an allocation; ClipboardVariable.FromToken reads the token.
+    // groups don't capture, since every group costs every match an allocation; ClipboardVariable.TryParse reads the token.
     private const string ValuePatternText = @"\{\{(?:(?<fixed>date|time|datetime|isodate)|date:(?<format>[^}]*)|prompt(?<optional>\?)?:(?<label>[^}]*)|clipboard(?::pick)?(?::(?:email|link|phone|number))?)\}\}";
 
     // Without backtracking, a text full of unclosed "{{prompt:" takes linear time, not quadratic. The regex source
-    // generator can't build that engine, so these are constructed.
-    private static readonly Regex ValuePattern = new(ValuePatternText, RegexOptions.NonBacktracking);
-
+    // generator can't build that engine, so this is constructed once.
     private static readonly Regex VariablePattern = new(@"\$\|\$|" + ValuePatternText, RegexOptions.NonBacktracking);
 
     internal static IReadOnlyList<(int Start, int End)> FindVariables(string text)
@@ -27,7 +24,7 @@ internal static class SnippetTemplate
         bool cursorPlaced = false;
         foreach (Match match in VariablePattern.Matches(text))
         {
-            if (match.Value == Variables.CursorMarker)
+            if (match.ValueSpan.SequenceEqual(Variables.CursorMarker))
             {
                 if (cursorPlaced)
                 {
@@ -48,12 +45,27 @@ internal static class SnippetTemplate
         var tokens = new List<SnippetToken>();
         bool cursorPlaced = false;
         int last = 0;
-        foreach (Match match in ValuePattern.Matches(text))
+        foreach (Match match in VariablePattern.Matches(text))
         {
-            AddLiteral(text.AsSpan(last, match.Index - last), tokens, ref cursorPlaced);
+            if (match.ValueSpan.SequenceEqual(Variables.CursorMarker))
+            {
+                if (cursorPlaced)
+                {
+                    continue;
+                }
+
+                AddLiteral(text.AsSpan(last, match.Index - last), tokens);
+                tokens.Add(new(SnippetTokenKind.Cursor));
+                cursorPlaced = true;
+                last = match.Index + match.Length;
+                continue;
+            }
+
+            AddLiteral(text.AsSpan(last, match.Index - last), tokens);
             if (match.ValueSpan.StartsWith("{{" + ClipboardVariable.Name, StringComparison.Ordinal))
             {
-                tokens.Add(new(SnippetTokenKind.Clipboard, Clipboard: ClipboardVariable.FromToken(match.ValueSpan)));
+                _ = ClipboardVariable.TryParse(match.ValueSpan, out ClipboardVariable clipboard);
+                tokens.Add(new(SnippetTokenKind.Clipboard, Clipboard: clipboard));
             }
             else if (match.Groups["label"].Success)
             {
@@ -73,61 +85,28 @@ internal static class SnippetTemplate
             last = match.Index + match.Length;
         }
 
-        AddLiteral(text.AsSpan(last), tokens, ref cursorPlaced);
+        AddLiteral(text.AsSpan(last), tokens);
         return tokens;
     }
 
-    private static void AddLiteral(ReadOnlySpan<char> text, List<SnippetToken> tokens, ref bool cursorPlaced)
+    private static void AddLiteral(ReadOnlySpan<char> text, List<SnippetToken> tokens)
     {
-        var literal = new StringBuilder();
         while (!text.IsEmpty)
         {
-            // Plain text goes in whole, up to the next character that can start a token.
-            int next = text.IndexOfAny("\n\t$");
+            int next = text.IndexOfAny('\n', '\t');
             if (next < 0)
             {
-                literal.Append(text);
-                break;
+                tokens.Add(new(SnippetTokenKind.Text, text.ToString()));
+                return;
             }
 
-            literal.Append(text[..next]);
-            text = text[next..];
-            SnippetTokenKind? kind = null;
-            int length = 1;
-            char character = text[0];
-            if (character is '\n' or '\t')
+            if (next > 0)
             {
-                kind = character == '\n' ? SnippetTokenKind.LineBreak : SnippetTokenKind.Tab;
-            }
-            else if (!cursorPlaced && text.StartsWith(Variables.CursorMarker, StringComparison.Ordinal))
-            {
-                kind = SnippetTokenKind.Cursor;
-                length = Variables.CursorMarker.Length;
-                cursorPlaced = true;
+                tokens.Add(new(SnippetTokenKind.Text, text[..next].ToString()));
             }
 
-            if (kind is { } tokenKind)
-            {
-                FlushLiteral(literal, tokens);
-                tokens.Add(new(tokenKind));
-            }
-            else
-            {
-                literal.Append(character);
-            }
-
-            text = text[length..];
-        }
-
-        FlushLiteral(literal, tokens);
-    }
-
-    private static void FlushLiteral(StringBuilder literal, List<SnippetToken> tokens)
-    {
-        if (literal.Length > 0)
-        {
-            tokens.Add(new(SnippetTokenKind.Text, literal.ToString()));
-            literal.Clear();
+            tokens.Add(new(text[next] == '\n' ? SnippetTokenKind.LineBreak : SnippetTokenKind.Tab));
+            text = text[(next + 1)..];
         }
     }
 }

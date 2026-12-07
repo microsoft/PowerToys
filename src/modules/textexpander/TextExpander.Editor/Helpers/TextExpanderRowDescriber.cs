@@ -217,7 +217,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
                 return Format(resource("TextExpander_Row_NeverExpandsDuplicate"), trigger);
             }
 
-            if (TextExpanderTriggerReach.FindBlocker(trigger, triggers, wordMode) is not { } blocker)
+            if (triggers.FindBlocker(trigger, wordMode) is not { } blocker)
             {
                 return null;
             }
@@ -230,7 +230,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             }
 
             // Say whether waiting for space or punctuation would let it through.
-            return TextExpanderTriggerReach.FindBlocker(trigger, triggers, wordMode: true) == null
+            return triggers.FindBlocker(trigger, wordMode: true) == null
                 ? Format(resource("TextExpander_Row_NeverExpandsFiresFirstWordWait"), blocker.Trigger)
                 : Format(resource("TextExpander_Row_NeverExpandsFiresFirst"), blocker.Trigger);
         }

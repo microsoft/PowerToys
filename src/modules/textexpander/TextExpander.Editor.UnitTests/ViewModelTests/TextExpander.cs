@@ -686,13 +686,13 @@ namespace ViewModelTests
         {
             var takenSet = new HashSet<string>(triggers, StringComparer.Ordinal);
             TriggerIndex takenIndex = TriggerIndex.Build(takenSet);
-            if (takenSet.Contains(candidate) || TextExpanderTriggerReach.FindBlocker(candidate, takenIndex, wordMode) is not null)
+            if (takenSet.Contains(candidate) || takenIndex.FindBlocker(candidate, wordMode) is not null)
             {
                 return false;
             }
 
             TriggerIndex withCandidate = TriggerIndex.Build(triggers.Append(candidate));
-            return !triggers.Any(other => other.Length > candidate.Length && TextExpanderTriggerReach.FindBlocker(other, withCandidate, wordMode)?.Trigger == candidate);
+            return !triggers.Any(other => other.Length > candidate.Length && withCandidate.FindBlocker(other, wordMode)?.Trigger == candidate);
         }
 
         private TextExpanderViewModel CreateViewModel(bool isElevated = false, TextExpanderSettings settings = null, TextExpanderSettings latest = null, string snippets = null)

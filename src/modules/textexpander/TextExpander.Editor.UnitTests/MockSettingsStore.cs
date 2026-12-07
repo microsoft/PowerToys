@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.IO;
 using System.IO.Abstractions.TestingHelpers;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -9,8 +10,7 @@ using Microsoft.PowerToys.Settings.UI.Library;
 namespace Microsoft.PowerToys.TextExpander.Editor.UnitTests;
 
 /// <summary>
-/// Text Expander's settings storage on a mock file system, with hooks to observe staged writes
-/// and inject atomic publication failures.
+/// Text Expander's settings storage on a mock file system, tracking how many saves are published.
 /// </summary>
 internal sealed class MockSettingsStore : TextExpanderSettingsUtils
 {
@@ -27,14 +27,9 @@ internal sealed class MockSettingsStore : TextExpanderSettingsUtils
 
     public MockFileSystem FileSystem { get; }
 
-    /// <summary>Gets or sets a value indicating whether publishing a staged save throws before replacing the file.</summary>
-    public bool FailPublication { get; set; }
-
     public int PublishCount { get; private set; }
 
-    public string StagedContents { get; private set; }
-
-    /// <summary>Writes the settings file as it was before the test, without the injected save faults.</summary>
+    /// <summary>Writes the settings file as it was before the test.</summary>
     public void WriteExistingSettings(string json)
     {
         string path = GetSettingsFilePath(TextExpanderSettings.ModuleName);
@@ -42,15 +37,15 @@ internal sealed class MockSettingsStore : TextExpanderSettingsUtils
         FileSystem.File.WriteAllText(path, json);
     }
 
-    protected override void PublishStagedSettingsFile(string stagingPath, string settingsPath)
+    public override TextExpanderSettings UpdateOptions(Action<TextExpanderProperties> update)
     {
         PublishCount++;
-        StagedContents = FileSystem.File.ReadAllText(stagingPath);
-        if (FailPublication)
-        {
-            throw new IOException("Injected atomic settings publication failure.");
-        }
+        return base.UpdateOptions(update);
+    }
 
-        base.PublishStagedSettingsFile(stagingPath, settingsPath);
+    public override TextExpanderSettings UpdateSnippetsPath(string snippetsPath)
+    {
+        PublishCount++;
+        return base.UpdateSnippetsPath(snippetsPath);
     }
 }

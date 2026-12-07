@@ -4,7 +4,9 @@
 
 #nullable enable
 
-namespace Microsoft.PowerToys.TextExpander;
+using Microsoft.PowerToys.TextExpander;
+
+namespace Microsoft.PowerToys.TextExpander.Editor.Helpers;
 
 /// <summary>An example of text that counts as a part of a copy, or that doesn't, as the editor shows by each part.</summary>
 /// <param name="Text">The example, with numbers written the region's way.</param>

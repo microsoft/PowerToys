@@ -3,8 +3,11 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.IO;
 using System.Reflection;
+using System.Text.Json;
 
+using ManagedCommon;
 using Settings.UI.Library.Attributes;
 
 namespace Microsoft.PowerToys.Settings.UI.Library;
@@ -41,6 +44,12 @@ public sealed class SetSettingCommandLineCommand
 
         var (moduleName, propertyName) = ParseSettingName(settingName);
 
+        if (string.Equals(moduleName, TextExpanderSettings.ModuleName, StringComparison.Ordinal))
+        {
+            ExecuteTextExpanderSetting(propertyName, settingValue, settingsUtils, throwOnSaveFailure);
+            return;
+        }
+
         var settingsConfig = CommandLineUtils.GetSettingsConfigFor(moduleName, settingsUtils, settingsLibraryAssembly);
 
         var propertyInfo = CommandLineUtils.GetSettingPropertyInfo(propertyName, settingsConfig);
@@ -67,6 +76,42 @@ public sealed class SetSettingCommandLineCommand
         else
         {
             settingsUtils.SaveSettings(settingsConfig.ToJsonString(), settingsConfig.GetModuleName());
+        }
+    }
+
+    private static void ExecuteTextExpanderSetting(string propertyName, string settingValue, SettingsUtils settingsUtils, bool throwOnSaveFailure)
+    {
+        PropertyInfo propertyInfo = typeof(TextExpanderProperties).GetProperty(propertyName);
+        if (propertyInfo == null)
+        {
+            throw new ArgumentException($"Property '{propertyName}' wasn't found");
+        }
+
+        if (propertyInfo.GetCustomAttribute<CmdConfigureIgnoreAttribute>() != null ||
+            propertyInfo.PropertyType.GetCustomAttribute<CmdConfigureIgnoreAttribute>() != null)
+        {
+            throw new ArgumentException($"Property '{propertyName}' is explicitly ignored");
+        }
+
+        object propertyValue = ICmdLineRepresentable.ParseFor(propertyInfo.PropertyType, settingValue);
+        var textExpanderSettingsUtils = new TextExpanderSettingsUtils(
+            settingsUtils.FileSystem,
+            settingsUtils.GetSettingsFilePath(TextExpanderSettings.ModuleName),
+            TextExpanderSettingsUtils.DefaultLockTimeout);
+
+        if (throwOnSaveFailure)
+        {
+            textExpanderSettingsUtils.UpdateOptions(properties => propertyInfo.SetValue(properties, propertyValue));
+            return;
+        }
+
+        try
+        {
+            textExpanderSettingsUtils.UpdateOptions(properties => propertyInfo.SetValue(properties, propertyValue));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            Logger.LogError($"Exception encountered while saving {TextExpanderSettings.ModuleName} settings.", ex);
         }
     }
 }

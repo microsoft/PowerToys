@@ -21,6 +21,7 @@ public sealed class TextExpanderViewModel : Observable
 {
     private const int MinClipboardThresholdChars = 1;
     private const int MaxClipboardThresholdChars = 1000;
+    private static readonly string[] InjectionBackends = ["auto", "clipboard", "type"];
 
     private readonly TextExpanderSettingsUtils _settingsUtils;
     private readonly ISettingsRepository<GeneralSettings> _repository;
@@ -63,36 +64,19 @@ public sealed class TextExpanderViewModel : Observable
     public bool HasEditorLaunchError
     {
         get => _hasEditorLaunchError;
-        private set
-        {
-            _hasEditorLaunchError = value;
-            OnPropertyChanged();
-        }
+        private set => Set(ref _hasEditorLaunchError, value);
     }
 
     public bool HasSettingsSaveError
     {
         get => _hasSettingsSaveError;
-        private set
-        {
-            _hasSettingsSaveError = value;
-            OnPropertyChanged();
-        }
+        private set => Set(ref _hasSettingsSaveError, value);
     }
 
     public bool HasSettingsReadError
     {
         get => _hasSettingsReadError;
-        private set
-        {
-            if (_hasSettingsReadError == value)
-            {
-                return;
-            }
-
-            _hasSettingsReadError = value;
-            OnPropertyChanged();
-        }
+        private set => Set(ref _hasSettingsReadError, value);
     }
 
     public bool IsEnabled
@@ -114,15 +98,23 @@ public sealed class TextExpanderViewModel : Observable
 
     public int InjectionBackendIndex
     {
-        get => (_settings.Properties.InjectionBackend ?? string.Empty).Trim().ToLowerInvariant() switch
+        get
         {
-            "clipboard" => 1,
-            "type" => 2,
-            _ => 0,
-        };
+            ReadOnlySpan<char> backend = (_settings.Properties.InjectionBackend ?? string.Empty).AsSpan().Trim();
+            for (int index = 1; index < InjectionBackends.Length; index++)
+            {
+                if (backend.Equals(InjectionBackends[index], StringComparison.OrdinalIgnoreCase))
+                {
+                    return index;
+                }
+            }
+
+            return 0;
+        }
+
         set
         {
-            if (value is < 0 or > 2)
+            if (value < 0 || value >= InjectionBackends.Length)
             {
                 OnPropertyChanged(nameof(InjectionBackendIndex));
                 return;
@@ -133,7 +125,7 @@ public sealed class TextExpanderViewModel : Observable
                 return;
             }
 
-            string backend = value switch { 1 => "clipboard", 2 => "type", _ => "auto" };
+            string backend = InjectionBackends[value];
             UpdateOptions(properties => properties.InjectionBackend = backend);
             OnPropertyChanged(nameof(IsClipboardThresholdEnabled));
         }
@@ -146,7 +138,7 @@ public sealed class TextExpanderViewModel : Observable
         get => Math.Clamp(_settings.Properties.ClipboardThresholdChars, MinClipboardThresholdChars, MaxClipboardThresholdChars);
         set
         {
-            if (double.IsNaN(value) || double.IsInfinity(value))
+            if (!double.IsFinite(value))
             {
                 OnPropertyChanged();
                 return;
