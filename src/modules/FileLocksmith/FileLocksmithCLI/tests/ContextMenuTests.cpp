@@ -6,7 +6,6 @@
 
 #include <atomic>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <string>
 #include <utility>
@@ -63,25 +62,65 @@ namespace FileLocksmithCLIUnitTests
             return count;
         }
 
-        void SetFileWriteTime(const std::wstring& path, const FILETIME& writeTime)
+        struct ScopedFileHandle
         {
-            HANDLE hFile = CreateFileW(
+            HANDLE handle = INVALID_HANDLE_VALUE;
+
+            explicit ScopedFileHandle(HANDLE value) noexcept :
+                handle(value)
+            {
+            }
+
+            ~ScopedFileHandle() noexcept
+            {
+                Reset();
+            }
+
+            ScopedFileHandle(const ScopedFileHandle&) = delete;
+            ScopedFileHandle& operator=(const ScopedFileHandle&) = delete;
+
+            bool IsValid() const noexcept
+            {
+                return handle != INVALID_HANDLE_VALUE && handle != nullptr;
+            }
+
+            void Reset() noexcept
+            {
+                if (IsValid())
+                {
+                    CloseHandle(handle);
+                    handle = INVALID_HANDLE_VALUE;
+                }
+            }
+        };
+
+        bool TrySetFileWriteTime(const std::wstring& path, const FILETIME& writeTime) noexcept
+        {
+            ScopedFileHandle file(CreateFileW(
                 path.c_str(),
                 FILE_WRITE_ATTRIBUTES,
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                 nullptr,
                 OPEN_EXISTING,
                 FILE_ATTRIBUTE_NORMAL,
-                nullptr);
-            Assert::IsTrue(hFile != INVALID_HANDLE_VALUE);
-            Assert::IsTrue(SetFileTime(hFile, nullptr, nullptr, &writeTime) == TRUE);
-            CloseHandle(hFile);
+                nullptr));
+            if (!file.IsValid())
+            {
+                return false;
+            }
+            return SetFileTime(file.handle, nullptr, nullptr, &writeTime) == TRUE;
+        }
+
+        void SetFileWriteTime(const std::wstring& path, const FILETIME& writeTime)
+        {
+            Assert::IsTrue(TrySetFileWriteTime(path, writeTime));
         }
 
         struct FileBackup
         {
             std::wstring path;
             bool existed = false;
+            bool backupReady = false;
             std::vector<char> bytes;
             FILETIME lastWriteTime{};
 
@@ -89,34 +128,104 @@ namespace FileLocksmithCLIUnitTests
                 path(std::move(filePath))
             {
                 WIN32_FILE_ATTRIBUTE_DATA attr{};
-                if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &attr))
+                if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &attr))
                 {
-                    existed = true;
-                    lastWriteTime = attr.ftLastWriteTime;
-                    std::ifstream stream(path, std::ios::binary);
-                    if (stream)
-                    {
-                        bytes.assign(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
-                    }
+                    const DWORD err = GetLastError();
+                    Assert::IsTrue(
+                        err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND,
+                        L"Failed to query existing settings file attributes.");
+                    existed = false;
+                    backupReady = true;
+                    return;
                 }
+
+                ScopedFileHandle file(CreateFileW(
+                    path.c_str(),
+                    GENERIC_READ,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    nullptr,
+                    OPEN_EXISTING,
+                    FILE_ATTRIBUTE_NORMAL,
+                    nullptr));
+                Assert::IsTrue(file.IsValid(), L"Failed to open existing settings file for backup.");
+
+                BY_HANDLE_FILE_INFORMATION info{};
+                Assert::IsTrue(
+                    GetFileInformationByHandle(file.handle, &info) == TRUE,
+                    L"Failed to query existing settings file metadata.");
+                lastWriteTime = info.ftLastWriteTime;
+
+                ULARGE_INTEGER fileSize{};
+                fileSize.HighPart = info.nFileSizeHigh;
+                fileSize.LowPart = info.nFileSizeLow;
+                constexpr ULONGLONG kMaxBackupSize = 64ULL * 1024ULL * 1024ULL;
+                Assert::IsTrue(fileSize.QuadPart <= kMaxBackupSize, L"Unexpectedly large settings file.");
+
+                const auto expectedSize = static_cast<size_t>(fileSize.QuadPart);
+                bytes.resize(expectedSize);
+                constexpr size_t kChunkSize = 1024U * 1024U;
+                size_t totalRead = 0;
+                while (totalRead < expectedSize)
+                {
+                    const size_t remaining = expectedSize - totalRead;
+                    const DWORD chunk = static_cast<DWORD>(remaining > kChunkSize ? kChunkSize : remaining);
+                    DWORD bytesRead = 0;
+                    Assert::IsTrue(
+                        ReadFile(file.handle, bytes.data() + totalRead, chunk, &bytesRead, nullptr) == TRUE,
+                        L"Failed to read existing settings file for backup.");
+                    Assert::IsTrue(bytesRead > 0, L"Unexpected EOF while reading existing settings file for backup.");
+                    totalRead += bytesRead;
+                }
+                Assert::AreEqual(expectedSize, totalRead);
+
+                existed = true;
+                backupReady = true;
             }
 
-            void Restore() const
+            void Restore() const noexcept
             {
+                if (!backupReady)
+                {
+                    return;
+                }
+
                 if (existed)
                 {
-                    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
-                    if (stream && !bytes.empty())
+                    ScopedFileHandle file(CreateFileW(
+                        path.c_str(),
+                        GENERIC_WRITE,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        nullptr,
+                        CREATE_ALWAYS,
+                        FILE_ATTRIBUTE_NORMAL,
+                        nullptr));
+                    if (file.IsValid())
                     {
-                        stream.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+                        constexpr size_t kChunkSize = 1024U * 1024U;
+                        size_t totalWritten = 0;
+                        bool writeOk = true;
+                        while (totalWritten < bytes.size())
+                        {
+                            const size_t remaining = bytes.size() - totalWritten;
+                            const DWORD chunk = static_cast<DWORD>(remaining > kChunkSize ? kChunkSize : remaining);
+                            DWORD bytesWritten = 0;
+                            if (!WriteFile(file.handle, bytes.data() + totalWritten, chunk, &bytesWritten, nullptr) || bytesWritten == 0)
+                            {
+                                writeOk = false;
+                                break;
+                            }
+                            totalWritten += bytesWritten;
+                        }
+                        file.Reset();
+                        if (writeOk)
+                        {
+                            TrySetFileWriteTime(path, lastWriteTime);
+                        }
                     }
-                    stream.close();
-                    SetFileWriteTime(path, lastWriteTime);
                 }
                 else
                 {
-                    std::error_code ec;
-                    std::filesystem::remove(path, ec);
+                    DeleteFileW(path.c_str());
                 }
             }
         };
@@ -136,7 +245,7 @@ namespace FileLocksmithCLIUnitTests
                 }
             }
 
-            ~ScopedFileLocksmithSettings()
+            ~ScopedFileLocksmithSettings() noexcept
             {
                 m_moduleBackup.Restore();
                 m_generalBackup.Restore();
@@ -147,6 +256,8 @@ namespace FileLocksmithCLIUnitTests
 
             void Write(bool enabled, bool showInExtendedContextMenu)
             {
+                Assert::IsTrue(m_generalBackup.backupReady && m_moduleBackup.backupReady);
+
                 json::JsonObject generalJson;
                 if (m_originalGeneralJson.has_value())
                 {
@@ -213,18 +324,25 @@ namespace FileLocksmithCLIUnitTests
             explicit ScopedComDll(const std::filesystem::path& dllPath)
             {
                 Assert::IsTrue(std::filesystem::exists(dllPath), dllPath.c_str());
-                m_module = LoadLibraryW(dllPath.c_str());
-                Assert::IsNotNull(m_module, dllPath.c_str());
+                HMODULE module = LoadLibraryW(dllPath.c_str());
+                Assert::IsNotNull(module, dllPath.c_str());
 
-                m_getClassObject = reinterpret_cast<DllGetClassObjectFn>(GetProcAddress(m_module, "DllGetClassObject"));
-                m_canUnloadNow = reinterpret_cast<DllCanUnloadNowFn>(GetProcAddress(m_module, "DllCanUnloadNow"));
-                Assert::IsNotNull(m_getClassObject);
-                Assert::IsNotNull(m_canUnloadNow);
+                const auto getClassObject = reinterpret_cast<DllGetClassObjectFn>(GetProcAddress(module, "DllGetClassObject"));
+                const auto canUnloadNow = reinterpret_cast<DllCanUnloadNowFn>(GetProcAddress(module, "DllCanUnloadNow"));
+                if (!getClassObject || !canUnloadNow)
+                {
+                    FreeLibrary(module);
+                    Assert::Fail(L"Failed to resolve COM exports from DLL.");
+                }
+
+                m_module = module;
+                m_getClassObject = getClassObject;
+                m_canUnloadNow = canUnloadNow;
             }
 
-            ~ScopedComDll()
+            ~ScopedComDll() noexcept
             {
-                Unload();
+                TryUnload();
             }
 
             ScopedComDll(const ScopedComDll&) = delete;
@@ -238,18 +356,24 @@ namespace FileLocksmithCLIUnitTests
                 return factory;
             }
 
-            HRESULT CanUnloadNow() const
+            HRESULT CanUnloadNow() const noexcept
             {
                 return m_canUnloadNow();
             }
 
+            bool TryUnload() noexcept
+            {
+                if (!m_module)
+                {
+                    return true;
+                }
+                const HMODULE module = std::exchange(m_module, nullptr);
+                return FreeLibrary(module) == TRUE;
+            }
+
             void Unload()
             {
-                if (m_module)
-                {
-                    Assert::IsTrue(FreeLibrary(m_module) == TRUE);
-                    m_module = nullptr;
-                }
+                Assert::IsTrue(TryUnload());
             }
 
         private:
@@ -538,82 +662,70 @@ namespace FileLocksmithCLIUnitTests
             ScopedFileLocksmithSettings settingsGuard;
             settingsGuard.Write(/*enabled*/ true, /*showInExtendedContextMenu*/ false);
 
-            const auto measureSession = [&](int cycles) {
-                const DWORD gdiBeforeLoad = GetCurrentGdiObjectCount();
-                DWORD gdiAfterWarmup = 0;
-                DWORD gdiAfterCycles = 0;
-                {
-                    ScopedComDll dll(GetWinUI3AppsDir() / L"PowerToys.FileLocksmithExt.dll");
-                    {
-                        ComPtr<IClassFactory> factory = dll.GetClassFactory(CLSID_FileLocksmithExplorerCommand);
-                        ComPtr<IDataObject> mockData;
-                        mockData.Attach(new MockDataObject());
+            const auto runMenuCycle = [](IClassFactory* factory, IDataObject* dataObj) {
+                ComPtr<IShellExtInit> shellExtInit;
+                Assert::AreEqual(S_OK, factory->CreateInstance(nullptr, IID_PPV_ARGS(&shellExtInit)));
+                Assert::AreEqual(S_OK, shellExtInit->Initialize(nullptr, dataObj, nullptr));
 
-                        auto runMenuCycle = [&]() -> HBITMAP {
-                            ComPtr<IShellExtInit> shellExtInit;
-                            Assert::AreEqual(S_OK, factory->CreateInstance(nullptr, IID_PPV_ARGS(&shellExtInit)));
-                            Assert::AreEqual(S_OK, shellExtInit->Initialize(nullptr, mockData.Get(), nullptr));
+                ComPtr<IContextMenu> contextMenu;
+                Assert::AreEqual(S_OK, shellExtInit.As(&contextMenu));
 
-                            ComPtr<IContextMenu> contextMenu;
-                            Assert::AreEqual(S_OK, shellExtInit.As(&contextMenu));
+                ScopedMenu menu;
+                const HRESULT hr = contextMenu->QueryContextMenu(menu.handle, 0, 1, 100, CMF_NORMAL);
+                Assert::AreEqual(MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_NULL, 1), hr);
+                Assert::AreEqual(1, GetMenuItemCount(menu.handle));
 
-                            ScopedMenu menu;
-                            const HRESULT hr = contextMenu->QueryContextMenu(menu.handle, 0, 1, 100, CMF_NORMAL);
-                            Assert::AreEqual(MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_NULL, 1), hr);
-                            Assert::AreEqual(1, GetMenuItemCount(menu.handle));
-
-                            wchar_t captionBuffer[128]{};
-                            MENUITEMINFOW mii{};
-                            mii.cbSize = sizeof(mii);
-                            mii.fMask = MIIM_BITMAP | MIIM_STRING;
-                            mii.dwTypeData = captionBuffer;
-                            mii.cch = ARRAYSIZE(captionBuffer);
-                            Assert::IsTrue(GetMenuItemInfoW(menu.handle, 0, TRUE, &mii) == TRUE);
-                            Assert::IsTrue(wcslen(captionBuffer) > 0);
-                            return mii.hbmpItem;
-                        };
-
-                        // Warm-up cycle initializes the single process-cached icon bitmap.
-                        const HBITMAP cachedBitmap = runMenuCycle();
-                        Assert::IsNotNull(cachedBitmap);
-
-                        gdiAfterWarmup = GetCurrentGdiObjectCount();
-
-                        // N CreateInstance + Initialize + QueryContextMenu + Release cycles must leak 0 GDI handles
-                        // and reuse the cached HBITMAP instead of recreating it per click.
-                        for (int i = 0; i < cycles; ++i)
-                        {
-                            const HBITMAP cycleBitmap = runMenuCycle();
-                            Assert::AreEqual(reinterpret_cast<uintptr_t>(cachedBitmap), reinterpret_cast<uintptr_t>(cycleBitmap));
-                        }
-
-                        gdiAfterCycles = GetCurrentGdiObjectCount();
-                        Assert::AreEqual(gdiAfterWarmup, gdiAfterCycles);
-                    }
-
-                    Assert::AreEqual(S_OK, dll.CanUnloadNow());
-                    dll.Unload();
-                }
-
-                // Verify DLL actually detached (no unexpected module pins).
-                Assert::IsNull(GetModuleHandleW(L"PowerToys.FileLocksmithExt.dll"));
-
-                const DWORD gdiAfterUnload = GetCurrentGdiObjectCount();
-                std::wstring msg = L"GDI counts: beforeLoad=" + std::to_wstring(gdiBeforeLoad) +
-                    L", afterWarmup=" + std::to_wstring(gdiAfterWarmup) +
-                    L", afterCycles=" + std::to_wstring(gdiAfterCycles) +
-                    L", afterUnload=" + std::to_wstring(gdiAfterUnload);
-                Logger::WriteMessage(msg.c_str());
-
-                return std::pair<DWORD, DWORD>{ gdiBeforeLoad, gdiAfterUnload };
+                wchar_t captionBuffer[128]{};
+                MENUITEMINFOW mii{};
+                mii.cbSize = sizeof(mii);
+                mii.fMask = MIIM_BITMAP | MIIM_STRING;
+                mii.dwTypeData = captionBuffer;
+                mii.cch = ARRAYSIZE(captionBuffer);
+                Assert::IsTrue(GetMenuItemInfoW(menu.handle, 0, TRUE, &mii) == TRUE);
+                Assert::IsNotNull(mii.hbmpItem);
+                Assert::IsTrue(wcslen(captionBuffer) > 0);
             };
 
-            // First session warms up any one-time OS GDI/USER32 subsystem allocations (e.g., DrawIconEx/GetDC).
-            measureSession(1);
+            DWORD gdiBeforeCycles = 0;
+            DWORD gdiAfter100Cycles = 0;
+            {
+                ScopedComDll dll(GetWinUI3AppsDir() / L"PowerToys.FileLocksmithExt.dll");
+                {
+                    ComPtr<IClassFactory> factory = dll.GetClassFactory(CLSID_FileLocksmithExplorerCommand);
+                    ComPtr<IDataObject> mockData;
+                    mockData.Attach(new MockDataObject());
 
-            // Second session verifies zero GDI leaks across 100 full cycles AND clean release on DLL unload.
-            const auto [gdiBeforeLoad, gdiAfterUnload] = measureSession(100);
-            Assert::AreEqual(gdiBeforeLoad, gdiAfterUnload);
+                    // Warm-up cycle settles any one-time OS GDI/USER32 subsystem allocations (e.g., DrawIconEx/GetDC).
+                    runMenuCycle(factory.Get(), mockData.Get());
+
+                    // Baseline while DLL stays loaded after the warm-up ExplorerCommand has been released.
+                    gdiBeforeCycles = GetCurrentGdiObjectCount();
+
+                    // 100 CreateInstance + Initialize + QueryContextMenu + Release cycles must leak 0 GDI handles
+                    // because ~ExplorerCommand() frees its per-instance m_hbmpIcon.
+                    for (int i = 0; i < 100; ++i)
+                    {
+                        runMenuCycle(factory.Get(), mockData.Get());
+                    }
+
+                    gdiAfter100Cycles = GetCurrentGdiObjectCount();
+                    Assert::AreEqual(gdiBeforeCycles, gdiAfter100Cycles);
+                }
+
+                Assert::AreEqual(S_OK, dll.CanUnloadNow());
+                dll.Unload();
+            }
+
+            // Verify DLL actually detached and no GDI handles were leaked.
+            Assert::IsNull(GetModuleHandleW(L"PowerToys.FileLocksmithExt.dll"));
+
+            const DWORD gdiAfterUnload = GetCurrentGdiObjectCount();
+            Assert::AreEqual(gdiBeforeCycles, gdiAfterUnload);
+
+            std::wstring msg = L"GDI counts: beforeCycles=" + std::to_wstring(gdiBeforeCycles) +
+                L", after100Cycles=" + std::to_wstring(gdiAfter100Cycles) +
+                L", afterUnload=" + std::to_wstring(gdiAfterUnload);
+            Logger::WriteMessage(msg.c_str());
         }
 
         TEST_METHOD(ExtDll_GetTitleAndGetIcon_CachedAcrossInstances)

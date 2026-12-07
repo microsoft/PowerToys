@@ -27,8 +27,6 @@ namespace
     }
 }
 
-std::atomic<HBITMAP> ExplorerCommand::s_hbmpIcon{ nullptr };
-
 // Implementations of inherited IUnknown methods
 
 IFACEMETHODIMP ExplorerCommand::QueryInterface(REFIID riid, void** ppv)
@@ -144,10 +142,19 @@ IFACEMETHODIMP ExplorerCommand::QueryContextMenu(HMENU hmenu, UINT indexMenu, UI
     mii.dwTypeData = menuName.data();
     mii.fState = MFS_ENABLED;
 
-    if (HBITMAP hbmpIcon = GetIconBitmap())
+    if (m_hbmpIcon == nullptr)
+    {
+        if (HICON hIcon = static_cast<HICON>(LoadImage(globals::instance, MAKEINTRESOURCE(IDI_FILELOCKSMITH), IMAGE_ICON, 16, 16, 0)))
+        {
+            m_hbmpIcon = CreateBitmapFromIcon(hIcon);
+            DestroyIcon(hIcon);
+        }
+    }
+
+    if (m_hbmpIcon != nullptr)
     {
         mii.fMask |= MIIM_BITMAP;
-        mii.hbmpItem = hbmpIcon;
+        mii.hbmpItem = m_hbmpIcon;
     }
 
     if (!InsertMenuItem(hmenu, indexMenu, TRUE, &mii))
@@ -255,45 +262,12 @@ ExplorerCommand::ExplorerCommand()
 
 ExplorerCommand::~ExplorerCommand()
 {
+    if (m_hbmpIcon != nullptr)
+    {
+        DeleteObject(m_hbmpIcon);
+        m_hbmpIcon = nullptr;
+    }
     --globals::ref_count;
-}
-
-HBITMAP ExplorerCommand::GetIconBitmap()
-{
-    if (HBITMAP cached = s_hbmpIcon.load(std::memory_order_acquire))
-    {
-        return cached;
-    }
-
-    HICON hIcon = static_cast<HICON>(LoadImage(globals::instance, MAKEINTRESOURCE(IDI_FILELOCKSMITH), IMAGE_ICON, 16, 16, 0));
-    if (!hIcon)
-    {
-        return nullptr;
-    }
-
-    HBITMAP newBitmap = CreateBitmapFromIcon(hIcon);
-    DestroyIcon(hIcon);
-    if (!newBitmap)
-    {
-        return nullptr;
-    }
-
-    HBITMAP expected = nullptr;
-    if (!s_hbmpIcon.compare_exchange_strong(expected, newBitmap, std::memory_order_acq_rel, std::memory_order_acquire))
-    {
-        DeleteObject(newBitmap);
-        return expected;
-    }
-
-    return newBitmap;
-}
-
-void ExplorerCommand::ReleaseCachedIconBitmap()
-{
-    if (HBITMAP cached = s_hbmpIcon.exchange(nullptr, std::memory_order_acq_rel))
-    {
-        DeleteObject(cached);
-    }
 }
 
 HRESULT ExplorerCommand::LaunchUI(CMINVOKECOMMANDINFO* pici, ipc::Writer* writer)

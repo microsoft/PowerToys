@@ -37,9 +37,6 @@ public:
     // Static member to create an instance
     static HRESULT s_CreateInstance(IUnknown* pUnkOuter, REFIID riid, void** ppvObject);
 
-    // Release process-cached GDI resources on dynamic DLL unload
-    static void ReleaseCachedIconBitmap();
-
     // Constructor
     ExplorerCommand();
 
@@ -47,8 +44,7 @@ public:
     ~ExplorerCommand();
 
 private:
-    static HBITMAP GetIconBitmap();
-    static std::atomic<HBITMAP> s_hbmpIcon;
+    HBITMAP m_hbmpIcon = nullptr;
 
     // Helpers
     HRESULT LaunchUI(CMINVOKECOMMANDINFO* pici, ipc::Writer* writer);
