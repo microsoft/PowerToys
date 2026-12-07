@@ -102,7 +102,7 @@ private:
     CLSID m_clsid;
 };
 
-BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD dwReason, void* lpReserved)
+BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD dwReason, void*)
 {
     switch (dwReason)
     {
@@ -112,10 +112,6 @@ BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD dwReason, void* lpReserved)
         break;
 
     case DLL_PROCESS_DETACH:
-        if (lpReserved == nullptr)
-        {
-            CPowerRenameMenu::ClearCachedMenuIcon();
-        }
         Trace::UnregisterProvider();
         break;
     }

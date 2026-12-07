@@ -64,12 +64,12 @@ public:
     virtual HRESULT __stdcall EnumSubCommands(IEnumExplorerCommand** ppEnum) override;
 
     static HRESULT s_CreateInstance(_In_opt_ IUnknown* punkOuter, _In_ REFIID riid, _Outptr_ void** ppv);
-    static void ClearCachedMenuIcon();
 
 private:
     ~CPowerRenameMenu();
 
     std::atomic<long> m_refCount = 1;
+    HBITMAP m_hbmpIcon = nullptr;
     CComPtr<IDataObject> m_spdo;
 
     Shared::Trace::ETWTrace m_etwTrace{ L"PowerRenameExt" };

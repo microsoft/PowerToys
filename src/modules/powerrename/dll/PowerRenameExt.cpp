@@ -15,37 +15,10 @@ extern HINSTANCE g_hInst;
 
 namespace
 {
-    SRWLOCK g_iconLock = SRWLOCK_INIT;
-    std::atomic<HBITMAP> g_hbmpIcon{ nullptr };
-
     const std::wstring& get_context_menu_caption()
     {
         static const std::wstring caption = GET_RESOURCE_STRING_FALLBACK(IDS_POWERRENAME_CONTEXT_MENU_ENTRY, L"Rename with PowerRename");
         return caption;
-    }
-
-    HBITMAP GetCachedMenuIconBitmap()
-    {
-        HBITMAP hbmp = g_hbmpIcon.load(std::memory_order_acquire);
-        if (hbmp != nullptr)
-        {
-            return hbmp;
-        }
-
-        AcquireSRWLockExclusive(&g_iconLock);
-        hbmp = g_hbmpIcon.load(std::memory_order_relaxed);
-        if (hbmp == nullptr)
-        {
-            HICON hIcon = static_cast<HICON>(LoadImage(g_hInst, MAKEINTRESOURCE(IDI_RENAME), IMAGE_ICON, 16, 16, 0));
-            if (hIcon)
-            {
-                hbmp = CreateBitmapFromIcon(hIcon);
-                DestroyIcon(hIcon);
-                g_hbmpIcon.store(hbmp, std::memory_order_release);
-            }
-        }
-        ReleaseSRWLockExclusive(&g_iconLock);
-        return hbmp;
     }
 }
 
@@ -63,16 +36,12 @@ CPowerRenameMenu::CPowerRenameMenu()
 CPowerRenameMenu::~CPowerRenameMenu()
 {
     m_spdo = nullptr;
-    ModuleRelease();
-}
-
-void CPowerRenameMenu::ClearCachedMenuIcon()
-{
-    HBITMAP hbmp = g_hbmpIcon.exchange(nullptr, std::memory_order_acq_rel);
-    if (hbmp != nullptr)
+    if (m_hbmpIcon != nullptr)
     {
-        DeleteObject(hbmp);
+        DeleteObject(m_hbmpIcon);
+        m_hbmpIcon = nullptr;
     }
+    ModuleRelease();
 }
 
 HRESULT CPowerRenameMenu::s_CreateInstance(_In_opt_ IUnknown*, _In_ REFIID riid, _Outptr_ void** ppv)
@@ -143,11 +112,19 @@ HRESULT CPowerRenameMenu::QueryContextMenu(HMENU hMenu, UINT index, UINT uIDFirs
 
     if (CSettingsInstance().GetShowIconOnMenu())
     {
-        HBITMAP hbmpIcon = GetCachedMenuIconBitmap();
-        if (hbmpIcon != nullptr)
+        if (m_hbmpIcon == nullptr)
+        {
+            HICON hIcon = static_cast<HICON>(LoadImage(g_hInst, MAKEINTRESOURCE(IDI_RENAME), IMAGE_ICON, 16, 16, 0));
+            if (hIcon)
+            {
+                m_hbmpIcon = CreateBitmapFromIcon(hIcon);
+                DestroyIcon(hIcon);
+            }
+        }
+        if (m_hbmpIcon != nullptr)
         {
             mii.fMask |= MIIM_BITMAP;
-            mii.hbmpItem = hbmpIcon;
+            mii.hbmpItem = m_hbmpIcon;
         }
     }
 
