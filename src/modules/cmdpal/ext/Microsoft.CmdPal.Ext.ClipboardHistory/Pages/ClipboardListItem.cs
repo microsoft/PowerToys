@@ -19,6 +19,8 @@ namespace Microsoft.CmdPal.Ext.ClipboardHistory.Models;
 
 internal sealed partial class ClipboardListItem : ListItem
 {
+    private const int ImagePreviewMaxHeight = 200;
+
     private static readonly IClipboardMetadataProvider[] MetadataProviders =
     [
         new ImageMetadataProvider(),
@@ -49,7 +51,7 @@ internal sealed partial class ClipboardListItem : ListItem
         _settingsManager = settingsManager;
         _settingsManager.Settings.SettingsChanged += SettingsOnSettingsChanged;
 
-        _lazyDetails = new(() => CreateDetails());
+        _lazyDetails = new(() => CreateDetails(item));
 
         var deleteConfirmationCommand = new ConfirmableCommand
         {
@@ -196,15 +198,15 @@ internal sealed partial class ClipboardListItem : ListItem
         return [.. commands];
     }
 
-    private Details CreateDetails()
+    internal static Details CreateDetails(ClipboardItem item)
     {
         List<IDetailsElement> metadata = [];
 
         foreach (var provider in MetadataProviders)
         {
-            if (provider.CanHandle(_item))
+            if (provider.CanHandle(item))
             {
-                var details = provider.GetDetails(_item);
+                var details = provider.GetDetails(item);
                 if (details.Any())
                 {
                     metadata.Add(new DetailsElement
@@ -226,30 +228,30 @@ internal sealed partial class ClipboardListItem : ListItem
         metadata.Add(new DetailsElement
         {
             Key = Properties.Resources.metadata_copied_key,
-            Data = new DetailsLink(_item.Timestamp.DateTime.ToString(DateTimeFormatInfo.CurrentInfo)),
+            Data = new DetailsLink(item.Timestamp.DateTime.ToString(DateTimeFormatInfo.CurrentInfo)),
         });
 
-        if (_item.IsImage)
+        if (item.IsImage)
         {
             return new Details
             {
-                Title = _item.GetDataType(),
-                Body = DetailsMarkdownHelper.BuildImageBody(_item.ImagePath, Properties.Resources.clipboard_item_image_title),
+                Title = item.GetDataType(),
+                Content = [new ImageContent(new IconInfo(new IconData(item.ImageData))) { MaxHeight = ImagePreviewMaxHeight }],
                 Metadata = [.. metadata],
             };
         }
 
-        if (_item.IsText)
+        if (item.IsText)
         {
             return new Details
             {
-                Title = _item.GetDataType(),
-                Body = DetailsMarkdownHelper.BuildTextBody(_item.Content),
+                Title = item.GetDataType(),
+                Body = DetailsMarkdownHelper.BuildTextBody(item.Content),
                 Metadata = [.. metadata],
             };
         }
 
-        return new Details { Title = _item.GetDataType() };
+        return new Details { Title = item.GetDataType() };
     }
 
     private static List<string> StripLeadingWhitespace(IEnumerable<string> lines)
