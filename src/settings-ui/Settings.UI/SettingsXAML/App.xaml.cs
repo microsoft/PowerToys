@@ -194,7 +194,7 @@ namespace Microsoft.PowerToys.Settings.UI
             try
             {
                 var requestedSettings = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(File.ReadAllText(ipcFileName), SourceGenerationContextContext.Default.DictionaryStringListString);
-                File.WriteAllText(ipcFileName, GetSettingCommandLineCommand.Execute(requestedSettings));
+                File.WriteAllText(ipcFileName, GetSettingCommandLineCommand.Execute(requestedSettings, SettingsUtils.Default));
             }
             catch (Exception ex)
             {

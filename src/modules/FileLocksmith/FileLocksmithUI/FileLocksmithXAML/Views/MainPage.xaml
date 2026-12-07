@@ -113,15 +113,12 @@
                                         <FontIcon
                                             Foreground="{ThemeResource InfoBarWarningSeverityIconBackground}"
                                             Glyph="&#xE7BA;"
-                                            Visibility="{x:Bind user, Mode=OneTime, Converter={StaticResource userToSystemWarningVisibilityConverter}}">
+                                            Visibility="{x:Bind userSid, Mode=OneTime, Converter={StaticResource userToSystemWarningVisibilityConverter}}">
                                             <ToolTipService.ToolTip>
                                                 <TextBlock x:Uid="ProcessIsSystemUserWarning" TextWrapping="Wrap" />
                                             </ToolTipService.ToolTip>
                                         </FontIcon>
-                                        <Button
-                                            MinWidth="128"
-                                            Command="{Binding Path=DataContext.EndTaskCommand, ElementName=ProcessesListView}"
-                                            CommandParameter="{Binding}">
+                                        <Button MinWidth="128" Click="EndTask_Click">
                                             <StackPanel Orientation="Horizontal" Spacing="8">
                                                 <FontIcon FontSize="16" Glyph="&#xf140;" />
                                                 <TextBlock x:Uid="EndTask" />
@@ -196,6 +193,27 @@
                     x:Name="ProcessFilesListDialogTextBlock"
                     x:Uid="ProcessFilesListDialogTextBlock"
                     IsTextSelectionEnabled="True" />
+            </ScrollViewer>
+        </ContentDialog>
+        <ContentDialog
+            x:Name="EndTaskConfirmDialog"
+            x:Uid="EndTaskConfirmDialog"
+            DefaultButton="Close"
+            Opened="EndTaskConfirmDialog_Opened">
+            <ScrollViewer x:Name="EndTaskConfirmScrollViewer" VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="12">
+                    <TextBlock
+                        x:Name="EndTaskConfirmProcessName"
+                        Style="{ThemeResource BodyStrongTextBlockStyle}"
+                        TextWrapping="Wrap" />
+                    <TextBlock x:Name="EndTaskConfirmMessage" TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="EndTaskConfirmSystemWarning"
+                        x:Uid="ProcessIsSystemUserWarning"
+                        Foreground="{ThemeResource InfoBarWarningSeverityIconBackground}"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                </StackPanel>
             </ScrollViewer>
         </ContentDialog>
     </Grid>

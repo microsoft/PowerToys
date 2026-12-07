@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ManagedCommon;
+using Microsoft.PowerToys.Settings.UI.Library;
 using PowerToys.FileLocksmithLib.Interop;
 
 namespace PowerToys.FileLocksmithUI.ViewModels
@@ -145,7 +146,24 @@ namespace PowerToys.FileLocksmithUI.ViewModels
             }
         }
 
-        [RelayCommand]
+        /// <summary>
+        /// Reads the setting that skips confirmation for processes you own (confirmOnlyForOthers) from the module settings file on a background thread.
+        /// Returns false (always ask) if the file can't be read.
+        /// </summary>
+        public async Task<bool> ReadConfirmOnlyForOthersAsync()
+        {
+            try
+            {
+                // Read only: the window never writes this file.
+                return await Task.Run(() => SettingsUtils.Default.GetSettingsOrDefaultReadOnly<FileLocksmithLocalProperties>(FileLocksmithSettings.ModuleName, FileLocksmithSettingsAdapter.FileName).ConfirmOnlyForOthers);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Couldn't read File Locksmith settings. End task will ask for confirmation.", ex);
+                return false;
+            }
+        }
+
         public void EndTask(ProcessResult selectedProcess)
         {
             try
