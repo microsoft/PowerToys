@@ -842,6 +842,23 @@ public partial class CachedIconSourceProviderTests
 
     [TestMethod]
     [Timeout(5_000)]
+    public async Task UnboundProviderForwardsPreviewAndOriginalModes()
+    {
+        var loader = new ControllableIconLoader();
+        var provider = new IconSourceProvider(loader, Size.Empty, isPriority: true);
+        var icon = CreateIcon("https://example.com/image.jpg");
+
+        foreach (var mode in new[] { ImageDecodeMode.Preview, ImageDecodeMode.Original })
+        {
+            var load = provider.GetIconSource(icon, 2.0, decodeMode: mode);
+            Assert.AreEqual(mode, loader.LastDecodeMode);
+            loader.CompleteNext(null);
+            await load;
+        }
+    }
+
+    [TestMethod]
+    [Timeout(5_000)]
     public async Task UncachedProviderFaultsRejectedLoad()
     {
         var loader = new ControllableIconLoader { AcceptLoads = false };
@@ -1050,6 +1067,8 @@ public partial class CachedIconSourceProviderTests
 
         public IconLoadDemand? LastDemand { get; private set; }
 
+        public ImageDecodeMode LastDecodeMode { get; private set; }
+
         public ShellIconLocationCache ShellIconLocations { get; } = new();
 
         public bool TryLoadGlyph(
@@ -1074,11 +1093,14 @@ public partial class CachedIconSourceProviderTests
             TaskCompletionSource<IconSource?> tcs,
             IconLoadPriority priority,
             IconLoadMeasurement? diagnostics = null,
-            IconLoadDemand? demand = null)
+            IconLoadDemand? demand = null,
+            ImagePreviewDecode? previewDecode = null,
+            ImageDecodeMode decodeMode = ImageDecodeMode.Icon)
         {
             _ = theme;
             Interlocked.Increment(ref _enqueueCount);
             LastDemand = demand;
+            LastDecodeMode = decodeMode;
             if (!AcceptLoads)
             {
                 return false;

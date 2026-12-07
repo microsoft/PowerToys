@@ -38,6 +38,8 @@ public class SourceRequestedEventArgs(object? key, ElementTheme requestedTheme, 
 
     public double Scale => scale;
 
+    internal ImageDecodeMode DecodeMode { get; init; }
+
     internal IconRequestMeasurement Diagnostics { get; set; }
 
     internal void SetIntermediateSourceReporter(Func<IconSource, Action<bool>?, bool> reporter) =>

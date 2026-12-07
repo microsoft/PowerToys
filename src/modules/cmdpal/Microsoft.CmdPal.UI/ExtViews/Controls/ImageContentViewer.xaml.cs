@@ -24,6 +24,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Graphics.Imaging;
+using Windows.Storage;
 using Windows.Storage.Streams;
 using Windows.System;
 using Windows.UI.ViewManagement;
@@ -55,6 +56,8 @@ public sealed partial class ImageContentViewer : UserControl
     private bool _zoomButtonHovered;
     private bool _previewHovered;
     private bool _zoomButtonOnDemand;
+    private Size _availableSize;
+    private ImagePreviewDecode? _previewDecode;
 
     public bool UniformFitEnabled
     {
@@ -71,6 +74,7 @@ public sealed partial class ImageContentViewer : UserControl
     public ImageContentViewer()
     {
         InitializeComponent();
+        Image.DecodeMode = ImageDecodeMode.Preview;
         _targetZoomButtonWidth = OpenZoomOverlayButton.Width;
         _zoomButtonToolTip = ToolTipService.GetToolTip(OpenZoomOverlayButton);
         Image.SourceRequestCompleted += Image_SourceRequestCompleted;
@@ -137,6 +141,11 @@ public sealed partial class ImageContentViewer : UserControl
         ApplyMaxDimensions();
         UpdateBorderMaxHeight();
         ApplyImage();
+        if (_previewDecode is not null)
+        {
+            ScheduleResizeUpdate();
+        }
+
         LayoutOverlayButton();
     }
 
@@ -178,6 +187,15 @@ public sealed partial class ImageContentViewer : UserControl
     {
         UpdateBorderMaxHeight();
         LayoutOverlayButton();
+
+        if (_previewDecode is { } decode && XamlRoot is { } root)
+        {
+            var bounds = GetPreviewDecodeBounds(root.Size);
+            if (decode.NeedsRefresh(bounds, root.RasterizationScale))
+            {
+                Image.RefreshSourceForSizeChange();
+            }
+        }
     }
 
     private void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -197,6 +215,7 @@ public sealed partial class ImageContentViewer : UserControl
         {
             ApplyMaxDimensions();
             UpdateBorderMaxHeight();
+            ScheduleResizeUpdate();
             LayoutOverlayButton();
         }
     }
@@ -219,12 +238,87 @@ public sealed partial class ImageContentViewer : UserControl
             PreviewLayout.MinHeight = PreviewLayout.ActualHeight;
         }
 
+        _previewDecode = null;
         Image.SourceKey = sourceKey;
     }
 
     private void Image_SourceRequestCompleted(object? sender, EventArgs e)
     {
         PreviewLayout.MinHeight = 0;
+        if (_previewDecode is { } decode)
+        {
+            decode.Complete(Image.Source is ImageIconSource { ImageSource: BitmapImage });
+            ScheduleResizeUpdate();
+        }
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (!_availableSize.Equals(availableSize))
+        {
+            _availableSize = availableSize;
+            if (_previewDecode is not null)
+            {
+                ScheduleResizeUpdate();
+            }
+        }
+
+        return base.MeasureOverride(availableSize);
+    }
+
+    private void Image_SourceRequested(IconBox sender, SourceRequestedEventArgs args)
+    {
+        if (!CanDecodeToBounds(args.Key as IconInfoViewModel, args.Theme))
+        {
+            _previewDecode = null;
+            IconProvider.SourceRequestedPreview(args);
+            return;
+        }
+
+        var bounds = GetPreviewDecodeBounds(XamlRoot?.Size ?? Size.Empty);
+        var decode = new ImagePreviewDecode(bounds);
+        _previewDecode = decode;
+        if (!bounds.IsEmpty)
+        {
+            IconProvider.SourceRequestedPreview(args, decode);
+        }
+    }
+
+    private Size GetPreviewDecodeBounds(Size viewportSize) => ImagePreviewDecode.GetBounds(
+        _availableSize,
+        new Size(FitViewbox.MaxWidth, ImageBorder.MaxHeight),
+        viewportSize);
+
+    // Bitmap streams and files decode to the preview bounds; the zoom viewer loads them at full size.
+    private static bool CanDecodeToBounds(IconInfoViewModel? image, ElementTheme theme)
+    {
+        var data = image?.IconForTheme(theme == ElementTheme.Light);
+        return string.IsNullOrEmpty(data?.Icon)
+            ? data?.Data?.Unsafe is not null
+            : ImagePreviewDecode.TryGetBitmapFilePath(data.Icon, out _);
+    }
+
+    // The preview may be decoded below native size, so copies come from the source.
+    private static async Task<RandomAccessStreamReference?> GetOriginalBitmapAsync(IconInfoViewModel? image, ElementTheme theme)
+    {
+        if (image?.IconForTheme(theme == ElementTheme.Light) is not { } data)
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrEmpty(data.Icon))
+        {
+            return ImagePreviewDecode.TryGetBitmapFilePath(data.Icon, out var path)
+                ? RandomAccessStreamReference.CreateFromFile(await StorageFile.GetFileFromPathAsync(path))
+                : null;
+        }
+
+        return data.Data?.Unsafe switch
+        {
+            null => null,
+            RandomAccessStreamReference reference => reference,
+            { } reference => RandomAccessStreamReference.CreateFromStream(await reference.OpenReadAsync()),
+        };
     }
 
     private void ApplyMaxDimensions()
@@ -245,6 +339,15 @@ public sealed partial class ImageContentViewer : UserControl
 
         try
         {
+            if (await GetOriginalBitmapAsync(ViewModel?.Image, ActualTheme) is { } originalBitmap)
+            {
+                var originalPackage = new DataPackage();
+                originalPackage.SetBitmap(originalBitmap);
+                Clipboard.SetContent(originalPackage);
+                SendCopiedImageToast();
+                return;
+            }
+
             var renderTarget = new RenderTargetBitmap();
             await renderTarget.RenderAsync(this.Image);
 
