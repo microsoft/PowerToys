@@ -1616,6 +1616,8 @@ static void RenderResizeGeometryOverlay()
     ReleaseDC(nullptr, screenDC);
 }
 
+static bool OverlayShowsResize();
+
 static void RepositionResizeOverlay(int x, int y, int width, int height, HCURSOR cursor)
 {
     EnsureResizeOverlayWindows();
@@ -1638,7 +1640,7 @@ static void RepositionResizeOverlay(int x, int y, int width, int height, HCURSOR
         return;
     }
 
-    if (g_interaction.action == InteractionAction::Resize)
+    if (OverlayShowsResize())
     {
         if (g_hOverlay)
         {
@@ -2126,7 +2128,7 @@ static void ObserveTargetUpdate()
     // ahead of it looks out of step.)
     if (haveCurrentRect &&
         g_interaction.phase == InteractionPhase::Active &&
-        g_interaction.action == InteractionAction::Resize &&
+        OverlayShowsResize() &&
         g_interaction.target == g_targetUpdate.target)
     {
         RepositionOverlay(current.left, current.top, current.right - current.left, current.bottom - current.top);
@@ -3177,8 +3179,14 @@ public:
 private:
     static void ApplyRect(const RECT& rect, bool isFinal)
     {
+        // The frame follows the window as it applies each size (see
+        // ObserveTargetUpdate), not ahead of it.
         RequestTargetUpdate(g_interaction.target, rect, InteractionAction::Resize, isFinal);
-        RepositionOverlay(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+        ObserveTargetUpdate();
+        if (isFinal)
+        {
+            RepositionOverlay(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+        }
     }
 };
 static TouchpadMoveHost g_touchpadHost;
@@ -3401,8 +3409,14 @@ public:
 private:
     static void ApplyRect(const RECT& rect, bool isFinal)
     {
+        // The frame follows the window as it applies each size (see
+        // ObserveTargetUpdate), not ahead of it.
         RequestTargetUpdate(g_interaction.target, rect, InteractionAction::Resize, isFinal);
-        RepositionOverlay(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+        ObserveTargetUpdate();
+        if (isFinal)
+        {
+            RepositionOverlay(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+        }
     }
 
     POINT m_lastPoint{};
