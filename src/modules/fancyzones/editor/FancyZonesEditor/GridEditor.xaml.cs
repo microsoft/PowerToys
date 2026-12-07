@@ -371,10 +371,16 @@ namespace FancyZonesEditor
         private double _dragX;
         private double _dragY;
 
+        // Set only for pointer drags; keyboard moves call Resizer_DragDelta directly.
+        private bool _resizerPointerDrag;
+        private bool _resizerBlockedHapticPlayed;
+
         private void Resizer_DragStarted(object sender, System.Windows.Controls.Primitives.DragStartedEventArgs e)
         {
             _dragX = 0;
             _dragY = 0;
+            _resizerPointerDrag = true;
+            _resizerBlockedHapticPlayed = false;
         }
 
         private void Resizer_DragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
@@ -448,17 +454,28 @@ namespace FancyZonesEditor
                         PlaceResizer(resizerThumb);
                     }
                 }
+
+                _resizerBlockedHapticPlayed = false;
             }
             else
             {
                 // Undo changes
                 _dragX -= e.HorizontalChange;
                 _dragY -= e.VerticalChange;
+
+                if (_resizerPointerDrag && !_resizerBlockedHapticPlayed)
+                {
+                    _resizerBlockedHapticPlayed = true;
+                    HapticFeedback.TryPlay(HapticWaveform.Collide);
+                }
             }
         }
 
         private void Resizer_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
         {
+            _resizerPointerDrag = false;
+            _resizerBlockedHapticPlayed = false;
+
             GridResizer resizer = (GridResizer)sender;
             int resizerIndex = AdornerLayer.Children.IndexOf(resizer);
             if (resizerIndex == -1)
