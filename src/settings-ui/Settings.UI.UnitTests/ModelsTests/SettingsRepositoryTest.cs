@@ -312,6 +312,11 @@ namespace CommonLibTest
                 message = repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString());
                 using var afterModuleStatus = System.Text.Json.JsonDocument.Parse(message);
                 Assert.IsFalse(afterModuleStatus.RootElement.GetProperty("general").TryGetProperty("enabled", out _));
+
+                repository.PrepareGeneralSettingsMessage("{\"general\":{\"enabled\":{\"MouseJump\":true}}}");
+                message = repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString());
+                using var afterPartialGeneral = System.Text.Json.JsonDocument.Parse(message);
+                Assert.IsFalse(afterPartialGeneral.RootElement.GetProperty("general").TryGetProperty("enabled", out _));
             }
             finally
             {
@@ -321,6 +326,157 @@ namespace CommonLibTest
         }
 
         public class OutgoingGeneralSettingsFixture : GeneralSettings
+        {
+        }
+
+        [TestMethod]
+        public void ReloadDoesNotMarkDelayedModuleDisableAsSent()
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, "artifacts", "cli-repository-" + Guid.NewGuid()));
+            var path = Path.Combine(directory.FullName, "settings.json");
+            var original = new DelayedReloadSettings();
+            original.Enabled.MouseWithoutBorders = true;
+            var latest = new DelayedReloadSettings();
+            latest.Enabled.MouseWithoutBorders = true;
+            latest.Enabled.KeyboardManager = false;
+            var settingsUtils = CreateSettingsUtils(path, original, () => latest);
+            using var repository = SettingsRepository<DelayedReloadSettings>.GetInstance(settingsUtils.Object);
+            repository.StopWatching();
+            try
+            {
+                Assert.AreSame(original, repository.SettingsConfig);
+                original.Enabled.MouseWithoutBorders = false;
+                Assert.IsTrue(repository.ReloadSettings());
+                Assert.IsTrue(repository.ReloadSettings(), "Repeated unrelated saves must not acknowledge a delayed disable.");
+
+                var message = repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString());
+                using var pending = System.Text.Json.JsonDocument.Parse(message);
+                var modules = pending.RootElement.GetProperty("general").GetProperty("enabled");
+                Assert.AreEqual(1, System.Linq.Enumerable.Count(modules.EnumerateObject()));
+                Assert.IsFalse(modules.GetProperty("MouseWithoutBorders").GetBoolean());
+
+                latest.Enabled.MouseWithoutBorders = false;
+                Assert.IsTrue(repository.ReloadSettings());
+                latest.Enabled.MouseWithoutBorders = true;
+                Assert.IsTrue(repository.ReloadSettings());
+                Assert.IsTrue(original.Enabled.MouseWithoutBorders, "Acknowledged edits must permit later external changes.");
+                message = repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString());
+                using var refreshed = System.Text.Json.JsonDocument.Parse(message);
+                Assert.IsFalse(refreshed.RootElement.GetProperty("general").TryGetProperty("enabled", out _));
+            }
+            finally
+            {
+                repository.Dispose();
+                directory.Delete(recursive: true);
+            }
+        }
+
+        [TestMethod]
+        public void SingleModuleMessageDoesNotMarkOtherPendingEditsAsSent()
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, "artifacts", "cli-repository-" + Guid.NewGuid()));
+            var path = Path.Combine(directory.FullName, "settings.json");
+            var original = new DelayedModuleSettings();
+            original.Enabled.MouseWithoutBorders = true;
+            var settingsUtils = CreateSettingsUtils(path, original, () => new DelayedModuleSettings());
+            using var repository = SettingsRepository<DelayedModuleSettings>.GetInstance(settingsUtils.Object);
+            repository.StopWatching();
+            try
+            {
+                Assert.AreSame(original, repository.SettingsConfig);
+                original.Enabled.MouseWithoutBorders = false;
+                original.Enabled.MouseJump = true;
+                const string singleModuleMessage = "{\"module_status\":{\"MouseJump\":true}}";
+                Assert.AreEqual(singleModuleMessage, repository.PrepareGeneralSettingsMessage(singleModuleMessage));
+
+                var message = repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString());
+                using var pending = System.Text.Json.JsonDocument.Parse(message);
+                var modules = pending.RootElement.GetProperty("general").GetProperty("enabled");
+                Assert.AreEqual(1, System.Linq.Enumerable.Count(modules.EnumerateObject()));
+                Assert.IsFalse(modules.GetProperty("MouseWithoutBorders").GetBoolean());
+            }
+            finally
+            {
+                repository.Dispose();
+                directory.Delete(recursive: true);
+            }
+        }
+
+        [TestMethod]
+        public void SingleModuleMessageTracksPayloadWithoutChangingDiskSnapshot()
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, "artifacts", "cli-repository-" + Guid.NewGuid()));
+            var path = Path.Combine(directory.FullName, "settings.json");
+            var original = new ModulePayloadSettings();
+            var latest = new ModulePayloadSettings();
+            latest.Enabled.MouseJump = true;
+            var settingsUtils = CreateSettingsUtils(path, original, () => latest);
+            using var repository = SettingsRepository<ModulePayloadSettings>.GetInstance(settingsUtils.Object);
+            repository.StopWatching();
+            try
+            {
+                Assert.AreSame(original, repository.SettingsConfig);
+                repository.PrepareGeneralSettingsMessage("{\"module_status\":{\"MouseJump\":true}}");
+                var message = repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString());
+                using var reverted = System.Text.Json.JsonDocument.Parse(message);
+                Assert.IsFalse(
+                    reverted.RootElement.GetProperty("general").GetProperty("enabled").GetProperty("MouseJump").GetBoolean(),
+                    "The baseline must reflect the transmitted value, not the current cached value.");
+
+                Assert.IsTrue(repository.ReloadSettings());
+                Assert.IsTrue(original.Enabled.MouseJump, "Sending a message must not mutate the previous disk snapshot.");
+            }
+            finally
+            {
+                repository.Dispose();
+                directory.Delete(recursive: true);
+            }
+        }
+
+        [TestMethod]
+        public void ReloadPreservesUnsentRevertWhileEarlierToggleIsAcknowledged()
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, "artifacts", "cli-repository-" + Guid.NewGuid()));
+            var path = Path.Combine(directory.FullName, "settings.json");
+            var original = new RevertedModuleSettings();
+            var latest = new RevertedModuleSettings();
+            latest.Enabled.MouseJump = true;
+            var settingsUtils = CreateSettingsUtils(path, original, () => latest);
+            using var repository = SettingsRepository<RevertedModuleSettings>.GetInstance(settingsUtils.Object);
+            repository.StopWatching();
+            try
+            {
+                Assert.AreSame(original, repository.SettingsConfig);
+                original.Enabled.MouseJump = true;
+                repository.PrepareGeneralSettingsMessage("{\"module_status\":{\"MouseJump\":true}}");
+                original.Enabled.MouseJump = false;
+
+                Assert.IsTrue(repository.ReloadSettings());
+                Assert.IsFalse(original.Enabled.MouseJump, "Acknowledging an earlier toggle must not overwrite an unsent revert.");
+                var message = repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString());
+                using var reverted = System.Text.Json.JsonDocument.Parse(message);
+                Assert.IsFalse(reverted.RootElement.GetProperty("general").GetProperty("enabled").GetProperty("MouseJump").GetBoolean());
+            }
+            finally
+            {
+                repository.Dispose();
+                directory.Delete(recursive: true);
+            }
+        }
+
+        public class DelayedReloadSettings : GeneralSettings
+        {
+        }
+
+        public class DelayedModuleSettings : GeneralSettings
+        {
+        }
+
+        public class ModulePayloadSettings : GeneralSettings
+        {
+        }
+
+        public class RevertedModuleSettings : GeneralSettings
         {
         }
 

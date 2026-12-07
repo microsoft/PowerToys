@@ -155,7 +155,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             return JsonSerializer.SerializeToNode(this, SettingsSerializationContext.Default.GeneralSettings).AsObject();
         }
 
-        internal void UpdateFrom(GeneralSettings settings, bool preserveRuntimeState = false, JsonObject previous = null)
+        internal void UpdateFrom(GeneralSettings settings, bool preserveRuntimeState = false, JsonObject previous = null, JsonObject previousEnabled = null)
         {
             var current = previous != null ? ToJsonObject() : null;
 
@@ -174,8 +174,10 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                         Enabled.AddEnabledModuleChangeNotification(null);
                         foreach (var module in SettingsSerializationContext.Default.EnabledModules.Properties)
                         {
-                            if (module.Get != null && module.Set != null &&
-                                (previous == null || JsonNode.DeepEquals(current["enabled"]?[module.Name], previous["enabled"]?[module.Name])))
+                            var pendingEdit = previous != null &&
+                                (!JsonNode.DeepEquals(current["enabled"]?[module.Name], previous["enabled"]?[module.Name]) ||
+                                (previousEnabled != null && !JsonNode.DeepEquals(current["enabled"]?[module.Name], previousEnabled[module.Name])));
+                            if (module.Get != null && module.Set != null && !pendingEdit)
                             {
                                 module.Set(Enabled, module.Get(settings.Enabled));
                             }

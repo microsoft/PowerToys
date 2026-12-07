@@ -154,9 +154,30 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 if (settingsConfig is GeneralSettings current && updated is GeneralSettings general)
                 {
                     var observed = general.ToJsonObject();
-                    current.UpdateFrom(general, preserveRuntimeState: true, previous: _lastReadGeneralSettings);
+                    var currentEnabled = current.ToJsonObject()["enabled"]?.AsObject();
+                    var outgoingEnabled = _lastSentEnabled?.DeepClone().AsObject();
+                    if (outgoingEnabled != null && observed["enabled"] is JsonObject observedEnabled)
+                    {
+                        foreach (var module in observedEnabled)
+                        {
+                            var currentValue = currentEnabled?[module.Key];
+                            var previousValue = _lastReadGeneralSettings?["enabled"]?[module.Key];
+                            var unedited = JsonNode.DeepEquals(currentValue, previousValue) &&
+                                JsonNode.DeepEquals(currentValue, _lastSentEnabled[module.Key]);
+                            var persistedEdit = JsonNode.DeepEquals(currentValue, module.Value) &&
+                                !JsonNode.DeepEquals(module.Value, previousValue);
+
+                            // New persistence acknowledges an edit; unchanged disk data cannot acknowledge an unsent revert.
+                            if (unedited || persistedEdit)
+                            {
+                                outgoingEnabled[module.Key] = module.Value?.DeepClone();
+                            }
+                        }
+                    }
+
+                    current.UpdateFrom(general, preserveRuntimeState: true, previous: _lastReadGeneralSettings, previousEnabled: _lastSentEnabled);
                     _lastReadGeneralSettings = observed;
-                    _lastSentEnabled = current.ToJsonObject()["enabled"]?.AsObject();
+                    _lastSentEnabled = outgoingEnabled ?? observed["enabled"]?.DeepClone().AsObject();
                 }
                 else
                 {
@@ -183,7 +204,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     if (settingsConfig is GeneralSettings general)
                     {
                         _lastReadGeneralSettings = general.ToJsonObject();
-                        _lastSentEnabled = _lastReadGeneralSettings["enabled"]?.AsObject();
+                        _lastSentEnabled = _lastReadGeneralSettings["enabled"]?.DeepClone().AsObject();
                     }
                 }
 
@@ -208,7 +229,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     if (value is GeneralSettings general)
                     {
                         _lastReadGeneralSettings = general.ToJsonObject();
-                        _lastSentEnabled = _lastReadGeneralSettings["enabled"]?.AsObject();
+                        _lastSentEnabled = _lastReadGeneralSettings["enabled"]?.DeepClone().AsObject();
                     }
                 }
             }
@@ -216,7 +237,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         public string PrepareGeneralSettingsMessage(string message)
         {
-            if (settingsConfig is not GeneralSettings current || _lastSentEnabled == null)
+            if (settingsConfig is not GeneralSettings || _lastSentEnabled == null)
             {
                 return message;
             }
@@ -228,9 +249,15 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     return message;
                 }
 
-                if (root["module_status"] is JsonObject)
+                if (root["module_status"] is JsonObject moduleStatus)
                 {
-                    _lastSentEnabled = current.ToJsonObject()["enabled"]?.AsObject();
+                    var sentEnabled = _lastSentEnabled.DeepClone().AsObject();
+                    foreach (var module in moduleStatus)
+                    {
+                        sentEnabled[module.Key] = module.Value?.DeepClone();
+                    }
+
+                    _lastSentEnabled = sentEnabled;
                     return message;
                 }
 
@@ -241,15 +268,17 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 }
 
                 var changes = new JsonObject();
+                var outgoingEnabled = _lastSentEnabled.DeepClone().AsObject();
                 foreach (var module in enabled)
                 {
                     if (!JsonNode.DeepEquals(module.Value, _lastSentEnabled[module.Key]))
                     {
                         changes[module.Key] = module.Value?.DeepClone();
+                        outgoingEnabled[module.Key] = module.Value?.DeepClone();
                     }
                 }
 
-                _lastSentEnabled = enabled.DeepClone().AsObject();
+                _lastSentEnabled = outgoingEnabled;
 
                 // General-page edits must not replay unrelated cached module states.
                 general.Remove("enabled");
