@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Generated Files/resource.h"
 #include "ImageResizerExt_i.h"
+#include "ContextMenuHandler.h"
 #include "dllmain.h"
 
 #include <ImageResizerConstants.h>
@@ -28,6 +29,10 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE hInstance, DWORD dwReason, LPVOID lpRes
         Trace::RegisterProvider();
         break;
     case DLL_PROCESS_DETACH:
+        if (lpReserved == nullptr)
+        {
+            CContextMenuHandler::CleanupCachedIcon();
+        }
         Trace::UnregisterProvider();
         break;
     }

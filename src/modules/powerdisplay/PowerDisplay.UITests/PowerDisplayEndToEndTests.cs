@@ -126,8 +126,12 @@ public sealed partial class PowerDisplayEndToEndTests : UITestBase
         virtualMonitors?.Reset();
         WindowControl.TryCloseByApp(ProcessName, window => window.Title == "Power Display");
 
-        NavigateToModule();
-        SetEnabled(true);
+        if (Session is not null)
+        {
+            NavigateToModule();
+            SetEnabled(true);
+        }
+
         ShellMenu.Dismiss();
     }
 
@@ -474,12 +478,30 @@ public sealed partial class PowerDisplayEndToEndTests : UITestBase
                 timeoutMS: 150_000);
             Assert.IsNotNull(window, "The shell-launched Runner did not open Settings. Verify VBScript and the .vbs file association, and inspect Runner startup logs.");
 
-            // Let the transient WinUI startup HWND settle before the base class binds its session.
-            var settings = Session.FromProcess(window.ProcessId.ToString(CultureInfo.InvariantCulture));
+            // Let the transient WinUI startup HWND settle before the base class binds its session,
+            // and maximize Settings so a narrow restored placement cannot collapse NavigationView
+            // and hide InputOutputNavItem from UI Automation.
+            var processId = window.ProcessId.ToString(CultureInfo.InvariantCulture);
+            var settings = Session.FromProcess(processId);
             var remainingMS = (int)Math.Max(0, 150_000 - startup.ElapsedMilliseconds);
             Assert.IsTrue(
                 remainingMS > 0 && WaitHelper.WaitForStable(
-                    () => settings.WaitForElement(By.AccessibilityId("InputOutputNavItem"), 1_000),
+                    () =>
+                    {
+                        var current = WindowsFinder.ListByApp(processId)
+                            .FirstOrDefault(candidate => candidate.Title.Contains("PowerToys", StringComparison.OrdinalIgnoreCase));
+                        var hwnd = current?.Hwnd ?? window.WindowHandle;
+                        if (hwnd != 0)
+                        {
+                            var handle = new IntPtr(hwnd);
+                            if (!WindowHelper.IsWindowMaximized(handle))
+                            {
+                                WindowHelper.MaximizeWindow(handle);
+                            }
+                        }
+
+                        return settings.WaitForElement(By.AccessibilityId("InputOutputNavItem"), 1_000);
+                    },
                     ready => ready,
                     remainingMS,
                     2).Succeeded,

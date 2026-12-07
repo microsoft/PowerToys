@@ -2,7 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-extern alias PowerToysSettings;
+extern alias SettingsApp;
 
 using System;
 using System.Collections.Generic;
@@ -19,7 +19,7 @@ using Microsoft.PowerToys.Settings.UI.ViewModels;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Settings.UI.Library.Attributes;
-using GpoRuleConfigured = PowerToysSettings::PowerToys.GPOWrapper.GpoRuleConfigured;
+using GpoRuleConfigured = SettingsApp::PowerToys.GPOWrapper.GpoRuleConfigured;
 
 namespace ViewModelTests;
 

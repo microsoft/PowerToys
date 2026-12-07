@@ -46,18 +46,33 @@ namespace
 
 CSettings::CSettings()
 {
-    generalJsonFilePath = PTSettingsHelper::get_powertoys_general_save_file_location();
-    std::wstring oldSavePath = PTSettingsHelper::get_module_save_folder_location(ImageResizerConstants::ModuleOldSaveFolderKey);
-    std::wstring savePath = PTSettingsHelper::get_module_save_folder_location(ImageResizerConstants::ModuleSaveFolderKey);
-    std::error_code ec;
-    if (std::filesystem::exists(oldSavePath, ec))
+    const std::wstring rootSavePath = PTSettingsHelper::get_root_save_folder_location();
+    generalJsonFilePath = rootSavePath + L"\\settings.json";
+    const std::wstring savePath = rootSavePath + L"\\" + ImageResizerConstants::ModuleSaveFolderKey;
+    jsonFilePath = savePath + std::wstring(c_imageResizerDataFilePath);
+
+    // Fast path: when image-resizer-settings.json already exists, skip legacy folder/registry
+    // migration and skip parsing the empty marker file.
+    if (GetFileAttributesW(jsonFilePath.c_str()) == INVALID_FILE_ATTRIBUTES)
     {
-        std::filesystem::copy(oldSavePath, savePath, std::filesystem::copy_options::recursive, ec);
-        std::filesystem::remove_all(oldSavePath, ec);
+        const std::wstring oldSavePath = rootSavePath + L"\\" + ImageResizerConstants::ModuleOldSaveFolderKey;
+        std::error_code ec;
+        if (GetFileAttributesW(oldSavePath.c_str()) != INVALID_FILE_ATTRIBUTES)
+        {
+            std::filesystem::create_directories(savePath, ec);
+            std::filesystem::copy(oldSavePath, savePath, std::filesystem::copy_options::recursive | std::filesystem::copy_options::skip_existing, ec);
+            std::filesystem::remove_all(oldSavePath, ec);
+        }
+
+        if (GetFileAttributesW(jsonFilePath.c_str()) == INVALID_FILE_ATTRIBUTES)
+        {
+            std::filesystem::create_directories(savePath, ec);
+            MigrateFromRegistry();
+            Save();
+        }
     }
 
-    jsonFilePath = savePath + std::wstring(c_imageResizerDataFilePath);
-    Load();
+    RefreshEnabledState();
 }
 
 void CSettings::Save()
@@ -70,8 +85,10 @@ void CSettings::Save()
 
 void CSettings::Load()
 {
-    if (!std::filesystem::exists(jsonFilePath))
+    if (GetFileAttributesW(jsonFilePath.c_str()) == INVALID_FILE_ATTRIBUTES)
     {
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(jsonFilePath).parent_path(), ec);
         MigrateFromRegistry();
 
         Save();
@@ -126,18 +143,8 @@ void CSettings::MigrateFromRegistry()
 
 void CSettings::ParseJson()
 {
-    auto json = json::from_file(jsonFilePath);
-    if (json)
-    {
-        const json::JsonObject& jsonSettings = json.value();
-        try
-        {
-            // NB: add any new settings here
-        }
-        catch (const winrt::hresult_error&)
-        {
-        }
-    }
+    // NB: image-resizer-settings.json currently stores no settings (only acts as a migration marker).
+    // Avoid reading and JSON-parsing an empty file until settings are added here.
     GetSystemTimeAsFileTime(&lastLoadedTime);
 }
 

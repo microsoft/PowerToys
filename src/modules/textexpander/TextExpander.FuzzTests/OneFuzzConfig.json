@@ -8,7 +8,7 @@
         "class": "TextExpander.FuzzTests.FuzzTests",
         "method": "FuzzSnippetFile",
         "FuzzingTargetBinaries": [
-          "PowerToys.TextExpander.Core.dll"
+          "TextExpander.FuzzTests.dll"
         ]
       },
       "adoTemplate": {
@@ -30,8 +30,6 @@
       "jobDependencies": [
         "TextExpander.FuzzTests.dll",
         "TextExpander.FuzzTests.pdb",
-        "PowerToys.TextExpander.Core.dll",
-        "PowerToys.TextExpander.Core.pdb",
         "Microsoft.Windows.SDK.NET.dll",
         "WinRT.Runtime.dll"
       ],
@@ -44,7 +42,7 @@
         "class": "TextExpander.FuzzTests.FuzzTests",
         "method": "FuzzExpandSnippet",
         "FuzzingTargetBinaries": [
-          "PowerToys.TextExpander.Core.dll"
+          "TextExpander.FuzzTests.dll"
         ]
       },
       "adoTemplate": {
@@ -66,8 +64,6 @@
       "jobDependencies": [
         "TextExpander.FuzzTests.dll",
         "TextExpander.FuzzTests.pdb",
-        "PowerToys.TextExpander.Core.dll",
-        "PowerToys.TextExpander.Core.pdb",
         "Microsoft.Windows.SDK.NET.dll",
         "WinRT.Runtime.dll"
       ],
@@ -80,7 +76,7 @@
         "class": "TextExpander.FuzzTests.FuzzTests",
         "method": "FuzzClipboardParts",
         "FuzzingTargetBinaries": [
-          "PowerToys.TextExpander.Core.dll"
+          "TextExpander.FuzzTests.dll"
         ]
       },
       "adoTemplate": {
@@ -102,8 +98,6 @@
       "jobDependencies": [
         "TextExpander.FuzzTests.dll",
         "TextExpander.FuzzTests.pdb",
-        "PowerToys.TextExpander.Core.dll",
-        "PowerToys.TextExpander.Core.pdb",
         "Microsoft.Windows.SDK.NET.dll",
         "WinRT.Runtime.dll"
       ],

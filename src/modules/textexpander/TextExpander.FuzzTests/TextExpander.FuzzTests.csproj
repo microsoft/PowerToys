@@ -24,7 +24,24 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\TextExpander.Core\TextExpander.Core.csproj" />
+    <Compile Include="..\TextExpander.Core\ClipboardChoice.cs" Link="ClipboardChoice.cs" />
+    <Compile Include="..\TextExpander.Core\ClipboardGap.cs" Link="ClipboardGap.cs" />
+    <Compile Include="..\TextExpander.Core\ClipboardHistory.cs" Link="ClipboardHistory.cs" />
+    <Compile Include="..\TextExpander.Core\ClipboardParts.cs" Link="ClipboardParts.cs" />
+    <Compile Include="..\TextExpander.Core\ClipboardVariable.cs" Link="ClipboardVariable.cs" />
+    <Compile Include="..\TextExpander.Core\ControlCharacters.cs" Link="ControlCharacters.cs" />
+    <Compile Include="..\TextExpander.Core\ExpandedSnippet.cs" Link="ExpandedSnippet.cs" />
+    <Compile Include="..\TextExpander.Core\InjectionPolicy.cs" Link="InjectionPolicy.cs" />
+    <Compile Include="..\TextExpander.Core\PromptRequest.cs" Link="PromptRequest.cs" />
+    <Compile Include="..\TextExpander.Core\SnippetFile.cs" Link="SnippetFile.cs" />
+    <Compile Include="..\TextExpander.Core\SnippetFileFormatException.cs" Link="SnippetFileFormatException.cs" />
+    <Compile Include="..\TextExpander.Core\SnippetProblem.cs" Link="SnippetProblem.cs" />
+    <Compile Include="..\TextExpander.Core\SnippetTemplate.cs" Link="SnippetTemplate.cs" />
+    <Compile Include="..\TextExpander.Core\SnippetToken.cs" Link="SnippetToken.cs" />
+    <Compile Include="..\TextExpander.Core\SnippetTokenKind.cs" Link="SnippetTokenKind.cs" />
+    <Compile Include="..\TextExpander.Core\TriggerIndex.cs" Link="TriggerIndex.cs" />
+    <Compile Include="..\TextExpander.Core\Variables.cs" Link="Variables.cs" />
+    <Compile Include="..\TextExpander.Core\WordBoundaryRules.cs" Link="WordBoundaryRules.cs" />
   </ItemGroup>
 
   <ItemGroup>
