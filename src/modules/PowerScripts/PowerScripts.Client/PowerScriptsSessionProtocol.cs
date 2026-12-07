@@ -72,7 +72,10 @@ public static class PowerScriptsSessionProtocol
     }
 
     /// <summary>Serializes the existing CLI exit status and output streams.</summary>
-    public static byte[] CreateResponse(int exitCode, string stdout, string stderr)
+    public static byte[] CreateResponse(int exitCode, string stdout, string stderr) => CreateResponse(exitCode, stdout, stderr, false);
+
+    /// <summary>A retiring Host flushes one final result before exiting; the request must not be replayed.</summary>
+    public static byte[] CreateResponse(int exitCode, string stdout, string stderr, bool retireSession)
     {
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer))
@@ -81,6 +84,11 @@ public static class PowerScriptsSessionProtocol
             writer.WriteNumber("exitCode", exitCode);
             writer.WriteString("stdout", stdout);
             writer.WriteString("stderr", stderr);
+            if (retireSession)
+            {
+                writer.WriteBoolean("retireSession", true);
+            }
+
             writer.WriteEndObject();
         }
 

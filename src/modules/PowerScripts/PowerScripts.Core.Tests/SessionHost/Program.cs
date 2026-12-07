@@ -42,7 +42,9 @@ if (rootIndex >= 0)
     SettingsStore.Current = new FileSettingsStore(Path.Combine(root, ".test-settings"));
     Environment.SetEnvironmentVariable(ModuleState.IgnoreEnabledEnvironmentVariable, "1");
     var entry = Assembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, "PowerScripts.Host.dll")).EntryPoint!;
-    return (int)entry.Invoke(null, new object[] { args })!;
+
+    // A leading --root configures this test shim, not the real Host's session arguments.
+    return (int)entry.Invoke(null, new object[] { rootIndex == 0 ? args[2..] : args })!;
 }
 
 using var input = Console.OpenStandardInput();

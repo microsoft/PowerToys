@@ -13,7 +13,7 @@ namespace PowerScripts.Host;
 
 internal static class HostSession
 {
-    internal static int Run(Func<string[], int> invoke, int? ownerProcessId = null, long? stopEventHandle = null)
+    internal static int Run(int? ownerProcessId = null, long? stopEventHandle = null)
     {
         using var owner = ownerProcessId is { } processId ? Process.GetProcessById(processId) : null;
         if (owner is not null)
@@ -31,7 +31,7 @@ internal static class HostSession
             ThreadPool.RegisterWaitForSingleObject(stopEvent, (_, _) => Stop(), null, Timeout.Infinite, executeOnlyOnce: true);
         try
         {
-            return RunRequests(invoke);
+            return RunRequests();
         }
         finally
         {
@@ -65,7 +65,7 @@ internal static class HostSession
         private static extern bool SetHandleInformation(SafeWaitHandle handle, uint mask, uint flags);
     }
 
-    private static int RunRequests(Func<string[], int> invoke)
+    private static int RunRequests()
     {
         using var input = System.Console.OpenStandardInput();
         using var output = System.Console.OpenStandardOutput();
@@ -79,6 +79,7 @@ internal static class HostSession
             using var stdout = new StringWriter(CultureInfo.InvariantCulture);
             using var stderr = new StringWriter(CultureInfo.InvariantCulture);
             int exitCode;
+            var retireSession = false;
             using (HostConsole.Capture(payload.ValueKind == JsonValueKind.Null ? string.Empty : payload.GetString()!, stdout, stderr))
             {
                 // Execution retains the ordinary trust/consent path. Administrative verbs remain
@@ -87,7 +88,7 @@ internal static class HostSession
                     (arguments[0] is "list" or "run" or "transform" ||
                         (arguments.Length == 2 && arguments[0] == "consumers" && arguments[1] == "list")))
                 {
-                    exitCode = invoke(arguments);
+                    exitCode = Program.Invoke(arguments, out retireSession);
                 }
                 else
                 {
@@ -98,7 +99,11 @@ internal static class HostSession
 
             PowerScriptsSessionProtocol.WriteAsync(
                 output,
-                PowerScriptsSessionProtocol.CreateResponse(exitCode, stdout.ToString(), stderr.ToString())).GetAwaiter().GetResult();
+                PowerScriptsSessionProtocol.CreateResponse(exitCode, stdout.ToString(), stderr.ToString(), retireSession)).GetAwaiter().GetResult();
+            if (retireSession)
+            {
+                break;
+            }
         }
 
         return 0;

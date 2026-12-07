@@ -235,8 +235,11 @@ do not present it as a confirmed cancellation. If process liveness cannot be ins
 The store serializes cross-process updates and uses atomic replacement. History I/O/corruption
 errors are surfaced, never disguised as empty history. A failure to create a run record prevents
 execution; a completion-write failure reports that execution may already have happened. Do not
-automatically retry a failed invocation. Activity is separate from security-bearing config/trust
-storage and must remain so when that storage moves to the protected-settings broker.
+automatically retry a failed invocation. On a completion-write failure, a reusable Host flushes its
+final response with `retireSession: true` and exits. Return that result to the caller; start a fresh
+Host for the next request. Ordinary command failures do not retire the Host. Activity is separate
+from security-bearing config/trust storage and must remain so when that storage moves to the
+protected-settings broker.
 
 Default `list` discovery (JSON or text, with or without I/O filters) omits Python scripts when
 Settings has Python execution disabled. Windows and WSL modes both enable Python discovery. Consumers should re-enumerate

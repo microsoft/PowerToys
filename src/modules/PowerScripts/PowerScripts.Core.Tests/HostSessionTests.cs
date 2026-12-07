@@ -7,6 +7,9 @@ using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PowerScripts.Client;
+using PowerScripts.Core.Activity;
+using PowerScripts.Core.Security;
+using PowerScripts.Core.Storage;
 
 namespace PowerScripts.Core.Tests;
 
@@ -145,6 +148,62 @@ public sealed class HostSessionTests
     }
 
     [TestMethod]
+    public async Task CompletionWriteFailureRetiresOnlyThatHostWithoutReplayingTheTransform()
+    {
+        var root = Directory.CreateTempSubdirectory("ps-session-activity-");
+        var settings = Path.Combine(root.FullName, ".test-settings");
+        var history = Path.Combine(settings, "activity.json");
+        var calls = Path.Combine(root.FullName, "calls.txt");
+        using var pool = CreatePool(root.FullName);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            const string scriptBody = """
+                param([string]$Text)
+                [IO.File]::AppendAllText((Join-Path $PSScriptRoot 'calls.txt'), "$Text`n")
+                if ($Text -eq 'first') { (Get-Item -LiteralPath (Join-Path $PSScriptRoot '.test-settings\activity.json')).IsReadOnly = $true }
+                Write-Output $Text
+                """;
+            const string descriptor = """
+                {"name":"record","description":"Record one call","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false},"outputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false}}
+                """;
+            var script = Path.Combine(root.FullName, "record.ps1");
+            File.WriteAllText(script, scriptBody);
+            File.WriteAllText(script + ".tool.json", descriptor);
+            new MxcSettings { Enabled = false, RiskAccepted = true }.Save(new FileSettingsStore(settings));
+            using var admin = new PowerScriptsClient("test-harness", HostCliTests.IsolatedHostPath, root.FullName);
+            Assert.IsTrue(admin.TrustApprove("record"));
+
+            string[] arguments = ["transform", "record", "--consumer", "test-harness", "--no-consent", "--root", root.FullName];
+            var first = await pool.InvokeAsync(arguments, """{"text":"first"}""", timeout.Token);
+            Assert.AreEqual(PowerScriptsProtocol.ExitCode.Error, first.ExitCode, first.StdErr);
+            StringAssert.Contains(first.StdErr, "do not retry automatically");
+            var activity = new ActivityStore(settings);
+            var interrupted = activity.List().Single();
+            Assert.AreEqual(ActivityStatus.Interrupted, interrupted.Status);
+            Assert.IsNull(interrupted.ExitCode);
+
+            File.SetAttributes(history, FileAttributes.Normal);
+            var second = await pool.InvokeAsync(arguments, """{"text":"second"}""", timeout.Token);
+            Assert.AreEqual(PowerScriptsProtocol.ExitCode.Ok, second.ExitCode, second.StdErr);
+            var completed = activity.List().Single(record => record.Id != interrupted.Id);
+            Assert.AreEqual(ActivityStatus.Succeeded, completed.Status);
+            Assert.AreNotEqual((interrupted.HostProcessId, interrupted.HostStartTimeUtcTicks), (completed.HostProcessId, completed.HostStartTimeUtcTicks));
+            Assert.AreEqual("first\nsecond\n", File.ReadAllText(calls));
+        }
+        finally
+        {
+            pool.Dispose();
+            if (File.Exists(history))
+            {
+                File.SetAttributes(history, FileAttributes.Normal);
+            }
+
+            root.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task ExecutionPoolDoesNotSerializeOrCrossCancelIndependentRuns()
     {
         var root = Path.Combine(Path.GetTempPath(), "ps-parallel-" + Guid.NewGuid().ToString("N"));
@@ -181,14 +240,23 @@ public sealed class HostSessionTests
         }
     }
 
-    private static PowerScriptsHostPool CreatePool() => new(() => new ProcessStartInfo(
-        Path.Combine(AppContext.BaseDirectory, "session-host", "SessionHost.exe"))
+    private static PowerScriptsHostPool CreatePool(string? root = null) => new(() =>
     {
-        UseShellExecute = false,
-        CreateNoWindow = true,
-        RedirectStandardInput = true,
-        RedirectStandardOutput = true,
-        RedirectStandardError = true,
+        var start = new ProcessStartInfo(HostCliTests.IsolatedHostPath)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        if (root is not null)
+        {
+            start.ArgumentList.Add("--root");
+            start.ArgumentList.Add(root);
+        }
+
+        return start;
     });
 
     [TestMethod]

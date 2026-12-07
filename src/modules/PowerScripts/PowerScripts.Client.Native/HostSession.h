@@ -124,6 +124,8 @@ namespace PowerScripts
             }
         }
 
+        bool CanReuse() const noexcept { return static_cast<bool>(m_input); }
+
         HostResult Invoke(const std::vector<std::wstring>& arguments)
         {
             using namespace winrt::Windows::Data::Json;
@@ -154,6 +156,12 @@ namespace PowerScripts
             const auto result = JsonObject::Parse(winrt::to_hstring(response));
             const auto code = result.GetNamedNumber(L"exitCode");
             THROW_HR_IF(E_INVALIDARG, !std::isfinite(code) || std::trunc(code) != code || code < (std::numeric_limits<int>::min)() || code > (std::numeric_limits<int>::max)());
+            if (result.GetNamedBoolean(L"retireSession", false))
+            {
+                // This was the final response. Allow normal exit before the destructor's stop signal.
+                m_input.reset();
+                WaitForSingleObject(m_process.get(), 5000);
+            }
             return { static_cast<int>(code), std::wstring{ result.GetNamedString(L"stderr") }, std::wstring{ result.GetNamedString(L"stdout") } };
         }
 
@@ -291,7 +299,7 @@ namespace PowerScripts
             const auto result = session->Invoke(arguments);
             {
                 std::scoped_lock lock(m_gate);
-                if (m_idle.size() < 2)
+                if (session->CanReuse() && m_idle.size() < 2)
                 {
                     m_idle.push_back(std::move(session));
                 }
