@@ -13,6 +13,7 @@ param(
     [string]$shout = "false"
 )
 
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $message = "$greeting, $name!"
 if ($shout -eq "true") {
     $message = $message.ToUpper()

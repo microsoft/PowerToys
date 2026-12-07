@@ -6,6 +6,7 @@ param(
     [string[]]$Files
 )
 
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $ErrorActionPreference = 'Stop'
 if (-not $Files -or $Files.Count -eq 0) {
     if ($env:POWERSCRIPTS_FILES) {

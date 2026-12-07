@@ -7,6 +7,7 @@ param(
     [string]$file
 )
 
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $item = Get-Item -LiteralPath $file -ErrorAction Stop
 $message = @"
 Name: $($item.Name)

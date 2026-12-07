@@ -14,6 +14,8 @@ param(
     [string[]]$Files
 )
 
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+
 # PowerScripts passes the selection both as -Files and via the POWERSCRIPTS_FILES environment
 # variable (newline-separated). Fall back to the latter when the array is empty.
 if (-not $Files -or $Files.Count -eq 0) {
@@ -84,7 +86,7 @@ foreach ($f in $Files) {
     else {
         # Not on a mapped network drive: fall back to the local path so the action is still useful.
         $clipboardLines.Add($path)
-        $reportLines.Add("$path  (not on a mapped network drive — copied as-is)")
+        $reportLines.Add("$path  (not on a mapped network drive - copied as-is)")
     }
 }
 
