@@ -182,7 +182,13 @@ static int g_segmentedRegionWidth = 0;
 static int g_segmentedRegionHeight = 0;
 static int g_segmentedRegionRadius = 0;
 static int g_segmentedRegionThickness = 0;
+static int g_segmentedRegionOffsetX = 0;
+static int g_segmentedRegionOffsetY = 0;
 static bool g_segmentedRegionsValid = false;
+static RECT g_resizeCoverRect{}; // screen rect the fill and border windows cover while resizing
+static bool g_resizeCoverActive = false;
+static HRGN g_resizeFillPaintedRgn = nullptr; // parts of the cover surfaces already painted
+static HRGN g_resizeBorderPaintedRgn = nullptr;
 
 // Current target window rect for overlay info display
 static int g_overlayInfoX = 0, g_overlayInfoY = 0;
@@ -572,6 +578,8 @@ enum class ModifierReplay
 };
 
 static void StopInteraction();
+static void UnwatchTargetLocation();
+static void ExitTargetSizeMove();
 static void FlushPendingClickOnModifierRelease();
 static UINT ReplayCapturedModifier(ModifierReplay replay);
 static void MarkButtonUpForSwallow(MouseButton button);
@@ -1268,7 +1276,10 @@ static void EnsureResizeOverlayWindows()
     }
 }
 
-static bool SetResizeOverlayRegions(int width, int height)
+// offsetX/offsetY place the regions inside the overlay windows: 0 when the
+// windows follow the target, the target's position in the cover rect while
+// resizing (see RepositionResizeOverlayCovered).
+static bool SetResizeOverlayRegions(int width, int height, int offsetX = 0, int offsetY = 0)
 {
     const int radius = (std::min)(g_overlayCornerRadius, (std::min)(width, height) / 2);
     const int thickness = (std::min)(g_overlayBorderThickness, (std::min)(width, height) / 2);
@@ -1276,7 +1287,9 @@ static bool SetResizeOverlayRegions(int width, int height)
         width == g_segmentedRegionWidth &&
         height == g_segmentedRegionHeight &&
         radius == g_segmentedRegionRadius &&
-        thickness == g_segmentedRegionThickness)
+        thickness == g_segmentedRegionThickness &&
+        offsetX == g_segmentedRegionOffsetX &&
+        offsetY == g_segmentedRegionOffsetY)
     {
         return true;
     }
@@ -1335,6 +1348,12 @@ static bool SetResizeOverlayRegions(int width, int height)
         DeleteObject(inner);
     }
 
+    if (offsetX != 0 || offsetY != 0)
+    {
+        OffsetRgn(fillRegion, offsetX, offsetY);
+        OffsetRgn(outer, offsetX, offsetY);
+    }
+
     if (!SetWindowRgn(g_hResizeFillOverlay, fillRegion, FALSE))
     {
         DeleteObject(fillRegion);
@@ -1351,7 +1370,140 @@ static bool SetResizeOverlayRegions(int width, int height)
     g_segmentedRegionHeight = height;
     g_segmentedRegionRadius = radius;
     g_segmentedRegionThickness = thickness;
+    g_segmentedRegionOffsetX = offsetX;
+    g_segmentedRegionOffsetY = offsetY;
     g_segmentedRegionsValid = true;
+    return true;
+}
+
+// While resizing, the fill and border windows keep one position and size (the
+// monitor, the "cover rect") and only their regions follow the target. Resizing
+// two large layered windows on every frame reallocates their surfaces, which held
+// the mouse hook for 10+ ms per frame on large windows and made the cursor lag.
+// Their content is a solid color, so only the parts a region has not covered
+// before need painting.
+static void ResetResizeCover()
+{
+    g_resizeCoverActive = false;
+    if (g_resizeFillPaintedRgn)
+    {
+        DeleteObject(g_resizeFillPaintedRgn);
+        g_resizeFillPaintedRgn = nullptr;
+    }
+    if (g_resizeBorderPaintedRgn)
+    {
+        DeleteObject(g_resizeBorderPaintedRgn);
+        g_resizeBorderPaintedRgn = nullptr;
+    }
+}
+
+static void PaintUncoveredRegion(HWND hwnd, HRGN& painted)
+{
+    HRGN current = CreateRectRgn(0, 0, 0, 0);
+    if (!current || GetWindowRgn(hwnd, current) == ERROR)
+    {
+        if (current)
+        {
+            DeleteObject(current);
+        }
+        RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+        return;
+    }
+
+    if (!painted)
+    {
+        RedrawWindow(hwnd, nullptr, current, RDW_INVALIDATE | RDW_UPDATENOW);
+        painted = current;
+        return;
+    }
+
+    HRGN missing = CreateRectRgn(0, 0, 0, 0);
+    if (!missing)
+    {
+        RedrawWindow(hwnd, nullptr, current, RDW_INVALIDATE | RDW_UPDATENOW);
+    }
+    else
+    {
+        if (CombineRgn(missing, current, painted, RGN_DIFF) > NULLREGION)
+        {
+            RedrawWindow(hwnd, nullptr, missing, RDW_INVALIDATE | RDW_UPDATENOW);
+        }
+        DeleteObject(missing);
+    }
+    CombineRgn(painted, painted, current, RGN_OR);
+    DeleteObject(current);
+}
+
+static bool RepositionResizeOverlayCovered(int visibleX, int visibleY, int visibleWidth, int visibleHeight)
+{
+    const RECT visible{ visibleX, visibleY, visibleX + visibleWidth, visibleY + visibleHeight };
+    const bool insideCover =
+        g_resizeCoverActive &&
+        visible.left >= g_resizeCoverRect.left &&
+        visible.top >= g_resizeCoverRect.top &&
+        visible.right <= g_resizeCoverRect.right &&
+        visible.bottom <= g_resizeCoverRect.bottom;
+
+    RECT cover = g_resizeCoverRect;
+    if (!insideCover)
+    {
+        MONITORINFO monitorInfo{ sizeof(monitorInfo) };
+        if (!GetMonitorInfoW(MonitorFromRect(&visible, MONITOR_DEFAULTTONEAREST), &monitorInfo))
+        {
+            return false;
+        }
+
+        cover = monitorInfo.rcMonitor;
+        if (g_resizeCoverActive)
+        {
+            UnionRect(&cover, &cover, &g_resizeCoverRect);
+        }
+        UnionRect(&cover, &cover, &visible);
+
+        const RECT virtualScreen{
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN) + GetSystemMetrics(SM_CYVIRTUALSCREEN)
+        };
+        if (!IntersectRect(&cover, &cover, &virtualScreen))
+        {
+            return false;
+        }
+    }
+
+    // Regions first, so the windows never show at the size of the cover rect.
+    if (!SetResizeOverlayRegions(visibleWidth, visibleHeight, visible.left - cover.left, visible.top - cover.top))
+    {
+        return false;
+    }
+
+    if (!insideCover)
+    {
+        PERF_SCOPE(ResizeLayout);
+        const UINT flags = SWP_NOACTIVATE | SWP_SHOWWINDOW | (g_segmentedOverlayVisible ? SWP_NOZORDER : 0);
+        const HWND insertAfter = g_segmentedOverlayVisible ? nullptr : HWND_TOPMOST;
+        const int coverWidth = cover.right - cover.left;
+        const int coverHeight = cover.bottom - cover.top;
+        if (!SetWindowPos(g_hResizeFillOverlay, insertAfter, cover.left, cover.top, coverWidth, coverHeight, flags) ||
+            !SetWindowPos(g_hResizeBorderOverlay, insertAfter, cover.left, cover.top, coverWidth, coverHeight, flags))
+        {
+            g_segmentedRegionsValid = false;
+            return false;
+        }
+
+        // A new surface: nothing on it is painted yet.
+        ResetResizeCover();
+        g_resizeCoverRect = cover;
+        g_resizeCoverActive = true;
+        g_segmentedOverlayVisible = true;
+    }
+
+    {
+        PERF_SCOPE(ResizeBorderPaint);
+        PaintUncoveredRegion(g_hResizeFillOverlay, g_resizeFillPaintedRgn);
+        PaintUncoveredRegion(g_hResizeBorderOverlay, g_resizeBorderPaintedRgn);
+    }
     return true;
 }
 
@@ -1484,6 +1636,35 @@ static void RepositionResizeOverlay(int x, int y, int width, int height, HCURSOR
     if (visibleWidth <= 0 || visibleHeight <= 0)
     {
         return;
+    }
+
+    if (g_interaction.action == InteractionAction::Resize)
+    {
+        if (g_hOverlay)
+        {
+            ShowWindow(g_hOverlay, SW_HIDE);
+        }
+        SetClassLongPtrW(g_hResizeFillOverlay, GCLP_HCURSOR, reinterpret_cast<LONG_PTR>(cursor));
+        SetClassLongPtrW(g_hResizeBorderOverlay, GCLP_HCURSOR, reinterpret_cast<LONG_PTR>(cursor));
+        if (g_hResizeGeometryOverlay)
+        {
+            SetClassLongPtrW(g_hResizeGeometryOverlay, GCLP_HCURSOR, reinterpret_cast<LONG_PTR>(cursor));
+        }
+        SetCursor(cursor);
+
+        if (RepositionResizeOverlayCovered(visibleX, visibleY, visibleWidth, visibleHeight))
+        {
+            RenderResizeGeometryOverlay();
+            return;
+        }
+    }
+
+    // The windows follow the target from here on.
+    if (g_resizeCoverActive)
+    {
+        ResetResizeCover();
+        g_resizeFillPainted = false;
+        g_segmentedRegionsValid = false;
     }
 
     const int currentRadius = (std::min)(g_overlayCornerRadius, (std::min)(visibleWidth, visibleHeight) / 2);
@@ -1736,6 +1917,16 @@ static void RepositionOverlay(int x, int y, int w, int h)
 
 static void HideOverlay()
 {
+    if (g_resizeCoverActive)
+    {
+        // Give back the monitor-sized surfaces until the next resize.
+        ResetResizeCover();
+        g_resizeFillPainted = false;
+        g_segmentedRegionsValid = false;
+        const UINT flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW;
+        SetWindowPos(g_hResizeFillOverlay, nullptr, 0, 0, 1, 1, flags);
+        SetWindowPos(g_hResizeBorderOverlay, nullptr, 0, 0, 1, 1, flags);
+    }
     g_segmentedOverlayVisible = false;
     g_resizeGeometryVisible = false;
     if (g_hOverlay)
@@ -1761,6 +1952,7 @@ static void StopInteraction()
     const bool wasActive = g_interaction.phase == InteractionPhase::Active;
     const bool wasIdle = g_interaction.phase == InteractionPhase::Idle;
     const InteractionAction action = g_interaction.action;
+    UnwatchTargetLocation();
     if (wasActive)
     {
         FinalizeTargetUpdate();
@@ -1769,6 +1961,7 @@ static void StopInteraction()
     {
         g_targetUpdate = {};
     }
+    ExitTargetSizeMove();
     g_interaction = {};
     HideOverlay();
 #ifdef GRABANDMOVE_PERF_DIAGNOSTICS
@@ -1842,7 +2035,12 @@ static HCURSOR CursorForHandle(ResizeHandle handle)
     }
 }
 
-static constexpr ULONGLONG TARGET_UPDATE_TIMEOUT_MS = THROTTLE_INTERVAL_MS * 2;
+// How long to wait for the target to apply an update before sending the next one.
+// SWP_ASYNCWINDOWPOS requests queue up in the target's thread: an app that needs
+// 30-40 ms to lay out a new size (File Explorer on a large window) fell behind a
+// shorter wait, and the window kept resizing for up to half a second after the
+// cursor stopped. The wait only guards against a target that stopped responding.
+static constexpr ULONGLONG TARGET_UPDATE_TIMEOUT_MS = 100;
 
 static bool SubmitTargetUpdate(
     HWND target,
@@ -1920,6 +2118,66 @@ static void ObserveTargetUpdate()
         const InteractionAction action = g_targetUpdate.pendingAction;
         g_targetUpdate.hasPending = false;
         SubmitTargetUpdate(target, desired, action);
+    }
+
+    // Resize: the frame is drawn where the window is now, not where the cursor
+    // asked it to be, so the frame and the window change size together. (The
+    // target can take tens of milliseconds to apply a new size; a frame drawn
+    // ahead of it looks out of step.)
+    if (haveCurrentRect &&
+        g_interaction.phase == InteractionPhase::Active &&
+        g_interaction.action == InteractionAction::Resize &&
+        g_interaction.target == g_targetUpdate.target)
+    {
+        RepositionOverlay(current.left, current.top, current.right - current.left, current.bottom - current.top);
+    }
+}
+
+// While resizing, a short timer looks at the target's rect, so the frame follows
+// the window and the next update goes out without waiting for the next mouse
+// move. (A location-change WinEvent hook did this before, but it also reports
+// every accessible object inside the window: Chromium and Electron apps send
+// thousands of them while they lay out a new size, which held this thread up
+// for seconds, input included.)
+static constexpr UINT_PTR TARGET_WATCH_TIMER_ID = 0x7472;
+static constexpr UINT TARGET_WATCH_TIMER_MS = 8;
+static bool g_targetWatchTimerOn = false;
+
+static void UnwatchTargetLocation()
+{
+    if (g_targetWatchTimerOn)
+    {
+        KillTimer(g_hMsgWnd, TARGET_WATCH_TIMER_ID);
+        g_targetWatchTimerOn = false;
+    }
+}
+
+static void WatchTargetLocation(HWND)
+{
+    if (!g_targetWatchTimerOn && g_hMsgWnd && SetTimer(g_hMsgWnd, TARGET_WATCH_TIMER_ID, TARGET_WATCH_TIMER_MS, nullptr))
+    {
+        g_targetWatchTimerOn = true;
+    }
+}
+
+// Tell the target a resize runs, as Windows does when its frame is dragged:
+// apps such as Chromium and Electron ones lay out and paint faster in this mode.
+static HWND g_sizeMoveTarget = nullptr;
+
+static void EnterTargetSizeMove(HWND hwnd)
+{
+    if (hwnd && hwnd != g_sizeMoveTarget && PostMessageW(hwnd, WM_ENTERSIZEMOVE, 0, 0))
+    {
+        g_sizeMoveTarget = hwnd;
+    }
+}
+
+static void ExitTargetSizeMove()
+{
+    if (g_sizeMoveTarget)
+    {
+        PostMessageW(g_sizeMoveTarget, WM_EXITSIZEMOVE, 0, 0);
+        g_sizeMoveTarget = nullptr;
     }
 }
 
@@ -2074,6 +2332,12 @@ static bool BeginInteraction(InteractionAction action, MouseButton button, HWND 
 
     g_modifierSession.consumed = true;
     g_modifierSession.disposition = ModifierHoldDisposition::Activated;
+
+    if (action == InteractionAction::Resize)
+    {
+        WatchTargetLocation(hwnd);
+        EnterTargetSizeMove(hwnd);
+    }
 
     PrepareOverlayMetrics(hwnd);
     ShowOverlay(
@@ -2845,6 +3109,9 @@ public:
         *current = g_interaction.windowRect;
         OffsetRect(current, cursor.x - g_interaction.startPoint.x, cursor.y - g_interaction.startPoint.y);
         g_interaction.scaling = true;
+        // A pinch resizes: follow the window and tell it, as for a resize.
+        WatchTargetLocation(g_interaction.target);
+        EnterTargetSizeMove(g_interaction.target);
         return true;
     }
 
@@ -3083,6 +3350,9 @@ public:
         *current = g_interaction.windowRect;
         OffsetRect(current, dx, dy);
         g_interaction.scaling = true;
+        // A pinch resizes: follow the window and tell it, as for a resize.
+        WatchTargetLocation(g_interaction.target);
+        EnterTargetSizeMove(g_interaction.target);
         return true;
     }
 
@@ -3546,17 +3816,13 @@ static void HandleDragResize(POINT pt)
     g_interaction.windowRect = nr;
     g_interaction.lastPoint = pt;
 
-    int w = nr.right - nr.left;
-    int h = nr.bottom - nr.top;
-
-    // Move target + overlay (separate SetWindowPos – DeferWindowPos doesn't
-    // work reliably for cross-process target windows)
+    // Resize the target only: the frame follows once the target has the new
+    // size (ObserveTargetUpdate), so the two stay in step.
     RequestTargetUpdate(
         g_interaction.target,
         nr,
         InteractionAction::Resize,
         false);
-    RepositionOverlay(nr.left, nr.top, w, h);
 }
 
 static void ApplyPendingSettings()
@@ -3630,6 +3896,11 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         if (wParam == TOUCHPAD_TIMER_ID)
         {
             OnTouchpadTimer();
+            return 0;
+        }
+        if (wParam == TARGET_WATCH_TIMER_ID)
+        {
+            ObserveTargetUpdate();
             return 0;
         }
         break;
