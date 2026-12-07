@@ -165,28 +165,38 @@ namespace ViewModelTests
         }
 
         [TestMethod]
-        public void AReplaceThatLeavesNoFileKeepsTheSavedSnippets()
+        public void AFileArrivingImmediatelyBeforeTheMoveIsNeverReplaced()
         {
-            string current = Write(_local, Current, SnippetJson.Of("!a=one"));
+            string current = Write(_local, Current, SnippetJson.Of("!loaded=Loaded"));
             TextExpanderViewModel model = CreateViewModel();
-            Assert.IsNull(model.SaveSnippet(null, "!b", "two"));
+            File.Delete(current);
+            byte[] arriving = SnippetFile.Read(SnippetJson.Bytes("!arriving=Arriving")).ToBytes();
+            _environment.BeforeMove = (_, target, _) => File.WriteAllBytes(target, arriving);
 
-            // ERROR_UNABLE_TO_MOVE_REPLACEMENT (1176) with no backup: the file is gone and the saved snippets keep their
-            // temporary name, so they're moved into place.
-            _environment.FailReplace = target => File.Delete(target);
-            Assert.IsNotNull(model.SaveSnippet(null, "!c", "three"));
-            Assert.AreEqual("!a=one | !b=two | !c=three", SnippetJson.Listed(current));
-            Assert.AreEqual(0, Directory.GetFiles(_local, "*.tmp-*").Length);
+            Assert.IsNotNull(model.SaveSnippet(null, "!local", "Local"));
 
-            // When that move fails too, they stay where they are.
-            model.LoadSnippets();
-            _environment.FailReplace = target =>
-            {
-                File.Delete(target);
-                Directory.CreateDirectory(target);
-            };
-            Assert.IsNotNull(model.SaveSnippet(null, "!d", "four"));
-            Assert.AreEqual("!a=one | !b=two | !c=three | !d=four", SnippetJson.Listed(Directory.GetFiles(_local, Current + ".tmp-*").Single()));
+            CollectionAssert.AreEqual(arriving, File.ReadAllBytes(current));
+            CollectionAssert.AreEquivalent(new[] { current }, Directory.GetFiles(_local));
+        }
+
+        [TestMethod]
+        public void CanonicalSavesWriteNoBackupsAndIgnoreTheirOwnWatcherEvents()
+        {
+            string current = Path.Combine(_local, Current);
+            File.WriteAllBytes(current, SnippetFile.Read(SnippetJson.Bytes("!loaded=Loaded")).ToBytes());
+            TextExpanderViewModel model = CreateViewModel();
+            model.Dispatch = action => action();
+
+            Assert.IsNull(model.SaveSnippet(null, "!one", "One"));
+            Assert.IsNull(model.SaveSnippet(null, "!two", "Two"));
+            int revision = model.SnippetRevision;
+            _environment.NotifyFilesChanged();
+            _environment.NotifyFilesChanged();
+
+            Assert.AreEqual(revision, model.SnippetRevision);
+            Assert.IsFalse(model.HasSnippetError);
+            Assert.AreEqual("!loaded=Loaded | !one=One | !two=Two", SnippetJson.Listed(current));
+            CollectionAssert.AreEquivalent(new[] { current }, Directory.GetFiles(_local), "Normal canonical saves must not accumulate backups.");
         }
 
         [TestMethod]
@@ -853,7 +863,7 @@ namespace ViewModelTests
             Assert.AreEqual(initialRevision, model.SnippetRevision);
 
             Write(folder, Current, SnippetJson.Of("!arrived=Arrived"));
-            Assert.IsTrue(SpinWait.SpinUntil(() => !queued.IsEmpty, TimeSpan.FromSeconds(5)), "TextExpanderFileWatcher must detect when the file appears.");
+            Assert.IsTrue(SpinWait.SpinUntil(() => !queued.IsEmpty, TimeSpan.FromSeconds(5)), "SingleFileWatcher must detect when the file appears.");
             RunQueuedReads(queued);
 
             Assert.IsFalse(model.HasSnippetError);
@@ -915,7 +925,7 @@ namespace ViewModelTests
                 expandEnvironmentVariables: value => value,
                 watchFile: _environment.WatchFile,
                 openFile: openFile,
-                replaceFile: _environment.ReplaceFile);
+                moveFile: _environment.MoveFile);
 
         private static string Write(string folder, string name, string content)
         {
@@ -943,25 +953,22 @@ namespace ViewModelTests
 
             public string SettingsWatchFolder { get; set; }
 
-            /// <summary>Gets or sets what a replace does instead, given its target, before it fails.</summary>
-            public Action<string> FailReplace { get; set; }
+            /// <summary>Gets or sets an optional hook called right before moving a staged temp file into place.</summary>
+            public Action<string, string, bool> BeforeMove { get; set; }
 
-            public void ReplaceFile(string source, string destination, string backup)
+            public void MoveFile(string source, string destination, bool overwrite)
             {
-                if (FailReplace != null)
-                {
-                    FailReplace(Guard(destination));
-                    throw new IOException("Unable to move the replacement file to the file to be replaced.", unchecked((int)0x80070498));
-                }
-
-                File.Replace(Guard(source), Guard(destination), backup == null ? null : Guard(backup), ignoreMetadataErrors: true);
+                string guardedSource = Guard(source);
+                string guardedDestination = Guard(destination);
+                BeforeMove?.Invoke(guardedSource, guardedDestination, overwrite);
+                File.Move(guardedSource, guardedDestination, overwrite);
             }
 
             public IDisposable WatchFile(string folder, string fileName, Action changed, Func<bool> needsRetry)
             {
                 if (PollFiles)
                 {
-                    return new TextExpanderFileWatcher(Guard(folder), fileName, changed, needsRetry, TimeSpan.FromMilliseconds(20));
+                    return new SingleFileWatcher(Path.Combine(Guard(folder), fileName), changed, needsRetry, TimeSpan.FromMilliseconds(20));
                 }
 
                 // This watch only keeps a callback; a settings watch must not access the user's actual folder.

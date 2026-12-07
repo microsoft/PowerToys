@@ -595,7 +595,7 @@ namespace ViewModelTests
             Assert.AreEqual(blockedMessage, model.OpenSnippetsFile());
             Assert.IsNull(model.SuggestDuplicateTrigger(0));
 
-            Assert.AreEqual(blockedMessage, model.MoveSnippetsTo(Path.Combine(otherFolder, "moved.json"), TextExpanderFileConflictChoice.ReplaceFile, out _));
+            Assert.AreEqual(blockedMessage, model.MoveSnippetsTo(Path.Combine(otherFolder, "moved.json"), out _));
             Assert.AreEqual(blockedMessage, model.UseSnippetsFile(_path, out _));
             Assert.AreEqual(_path, model.SnippetsPath);
             Assert.IsFalse(Directory.Exists(otherFolder));

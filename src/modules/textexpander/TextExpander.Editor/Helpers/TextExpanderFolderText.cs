@@ -94,20 +94,31 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
         }
 
         /// <summary>
+        /// Gets the Win32 error code carried in an <see cref="IOException"/> HRESULT under <c>FACILITY_WIN32</c>.
+        /// </summary>
+        internal static bool TryGetWin32Error(Exception error, out int code)
+        {
+            if (error is IOException && (error.HResult & FacilityMask) == Win32Facility)
+            {
+                code = error.HResult & 0xFFFF;
+                return true;
+            }
+
+            code = 0;
+            return false;
+        }
+
+        /// <summary>
         /// Gets a value indicating whether <paramref name="error"/> means a folder isn't there or can't be reached yet,
         /// rather than that a file in it couldn't be used.
         /// </summary>
         public static bool IsUnreachable(Exception error)
         {
-            if (error is not IOException || (error.HResult & FacilityMask) != Win32Facility)
-            {
-                return false;
-            }
-
             // Path not found (3), drive not found (15), device not ready (21), network path not found (53), network
             // device or name no longer available (55, 64), network name not found (67), network location unreachable
             // (1231), and the cloud file provider, such as OneDrive, not running (362) or exited (404).
-            return (error.HResult & 0xFFFF) is 3 or 15 or 21 or 53 or 55 or 64 or 67 or 362 or 404 or 1231;
+            return TryGetWin32Error(error, out int code)
+                && code is 3 or 15 or 21 or 53 or 55 or 64 or 67 or 362 or 404 or 1231;
         }
     }
 }

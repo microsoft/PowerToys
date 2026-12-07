@@ -440,7 +440,7 @@ internal sealed class SnippetStore : IDisposable
         }
 
         // Mount before reading so any concurrent write sets _dirty and re-arms debounce.
-        FileSystemWatcher created = CreateWatcher(filePath, dir);
+        FileSystemWatcher created = CreateWatcher(filePath);
         FileSystemWatcher? toDispose;
         bool mounted = false;
         lock (_stateLock)
@@ -496,52 +496,33 @@ internal sealed class SnippetStore : IDisposable
         return BuildSnapshot(Parse(bytes, target.CaseSensitive), target.CaseSensitive);
     }
 
-    private FileSystemWatcher CreateWatcher(string filePath, string dir)
+    private FileSystemWatcher CreateWatcher(string filePath)
     {
-        FileSystemWatcher? watcher = null;
         try
         {
-            string fileName = Path.GetFileName(filePath);
-            watcher = new FileSystemWatcher(dir)
-            {
-                Filter = "*",
-                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
-                IncludeSubdirectories = false,
-            };
-
-            FileSystemWatcher captured = watcher;
-            void OnPathEvent(object sender, FileSystemEventArgs e)
-            {
-                _ = sender;
-                if (SamePath(fileName, e.Name) || (e is RenamedEventArgs renamed && SamePath(fileName, renamed.OldName)))
+            return SingleFileWatcher.CreateNativeWatcher(
+                filePath,
+                watcher =>
                 {
                     lock (_stateLock)
                     {
-                        if (!_disposed && ReferenceEquals(_watcher, captured))
+                        if (!_disposed && ReferenceEquals(_watcher, watcher))
                         {
                             MarkDirtyLocked(_debounceDelay);
                         }
                     }
-                }
-            }
-
-            watcher.Changed += OnPathEvent;
-            watcher.Created += OnPathEvent;
-            watcher.Deleted += OnPathEvent;
-            watcher.Renamed += OnPathEvent;
-            watcher.Error += (_, e) => OnWatcherError(captured, e.GetException());
-
-            lock (_stateLock)
-            {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-            }
-
-            watcher.EnableRaisingEvents = true;
-            return watcher;
+                },
+                OnWatcherError,
+                beforeEnable: () =>
+                {
+                    lock (_stateLock)
+                    {
+                        ObjectDisposedException.ThrowIf(_disposed, this);
+                    }
+                });
         }
         catch (Exception ex) when (IsLoadError(ex) || ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            watcher?.Dispose();
             _log($"Text Expander could not watch '{filePath}': {ex.Message}");
             throw;
         }

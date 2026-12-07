@@ -16,7 +16,6 @@ using Microsoft.PowerToys.TextExpander.Editor.ViewModels;
 using Microsoft.PowerToys.TextExpander.Storage;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
-using Choice = Microsoft.PowerToys.TextExpander.Editor.ViewModels.TextExpanderFileConflictChoice;
 
 namespace ViewModelTests
 {
@@ -293,7 +292,7 @@ namespace ViewModelTests
             TextExpanderViewModel model = CreateViewModel(null);
 
             Assert.IsFalse(model.FileHasSnippets(target));
-            Assert.IsNull(model.MoveSnippetsTo(target, Choice.ReplaceFile, out string status));
+            Assert.IsNull(model.MoveSnippetsTo(target, out string status));
 
             Assert.AreEqual("Your 2 snippets are now saved in OneDrive.", status);
             CollectionAssert.AreEqual(bytes, File.ReadAllBytes(target), "The file is copied as it is.");
@@ -313,7 +312,7 @@ namespace ViewModelTests
             foreach (string same in new[] { file, file.ToUpperInvariant() })
             {
                 Assert.IsFalse(model.FileHasSnippets(same), "There's nothing to ask about.");
-                Assert.IsNull(model.MoveSnippetsTo(same, Choice.ReplaceFile, out string status));
+                Assert.IsNull(model.MoveSnippetsTo(same, out string status));
                 Assert.IsNull(status, "Nor anything to say.");
             }
 
@@ -333,13 +332,13 @@ namespace ViewModelTests
 
             // A file without snippets is replaced without the question, after it's backed up.
             Assert.IsFalse(model.FileHasSnippets(empty));
-            Assert.IsNull(model.MoveSnippetsTo(empty, Choice.ReplaceFile, out string status));
+            Assert.IsNull(model.MoveSnippetsTo(empty, out string status));
             Assert.AreEqual("Your 2 snippets are now saved in Snippets. The database you replaced was backed up.", status);
             Assert.AreEqual(none, File.ReadAllText(Directory.GetFiles(Synced, "work.json.backup-*").Single()));
 
             // One with snippets gets the question; Replace them backs it up, then writes these snippets.
             Assert.IsTrue(model.FileHasSnippets(shared));
-            Assert.IsNull(model.MoveSnippetsTo(shared, Choice.ReplaceFile, out _));
+            Assert.IsNull(model.MoveSnippetsTo(shared, out _));
             Assert.AreEqual(SnippetJson.Of("!old=Old"), File.ReadAllText(Directory.GetFiles(Synced, "shared.json.backup-*").Single()));
             Assert.AreEqual(TwoSnippets, File.ReadAllText(shared));
             Assert.AreEqual(shared, model.SnippetsPath);
@@ -354,7 +353,7 @@ namespace ViewModelTests
             TextExpanderViewModel model = CreateViewModel(null);
 
             Assert.IsTrue(model.FileHasSnippets(shared));
-            Assert.IsNull(model.MoveSnippetsTo(shared, Choice.UseFile, out string status));
+            Assert.IsNull(model.UseSnippetsFile(shared, out string status));
 
             Assert.AreEqual("Now using the 2 snippets in OneDrive.", status);
             Assert.AreEqual(TwoSnippets, File.ReadAllText(shared));
@@ -372,7 +371,7 @@ namespace ViewModelTests
             Directory.CreateDirectory(Synced);
             string target = Path.Combine(Synced, "work.json");
 
-            Assert.AreEqual(Resource("TextExpander_FileChangedBeforeSave"), model.MoveSnippetsTo(target, Choice.ReplaceFile, out string status));
+            Assert.AreEqual(Resource("TextExpander_FileChangedBeforeSave"), model.MoveSnippetsTo(target, out string status));
 
             Assert.IsNull(status);
             Assert.IsFalse(File.Exists(target));
@@ -412,7 +411,7 @@ namespace ViewModelTests
             var store = new MockSettingsStore();
             using var model = CreateViewModelWithStore(store);
 
-            Assert.IsNull(move ? model.MoveSnippetsTo(picked, Choice.ReplaceFile, out _) : model.UseSnippetsFile(picked, out _));
+            Assert.IsNull(move ? model.MoveSnippetsTo(picked, out _) : model.UseSnippetsFile(picked, out _));
 
             string configured = store.GetSettingsOrDefaultReadOnly().Properties.SnippetsPath;
             Assert.AreEqual(picked, configured);

@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Text.Json;
+using Microsoft.PowerToys.TextExpander.Storage;
 
 namespace Microsoft.PowerToys.TextExpander;
 
@@ -25,14 +26,18 @@ internal sealed class HostSettings : IDisposable
     /// </summary>
     internal const int MaxRetries = 4;
 
+    private static readonly TimeSpan RecoveryPollInterval = TimeSpan.FromSeconds(30);
+
     private readonly string _path;
     private readonly object _debounceLock = new();
-    private FileSystemWatcher? _watcher;
+    private readonly object _reloadLock = new();
+    private SingleFileWatcher? _watcher;
     private Timer? _debounce;
     private Func<bool>? _onChanged;
 
     // Guarded by _debounceLock.
     private int _retries;
+    private bool _changedBeforeCallback;
     private bool _disposed;
 
     public string FilePath => _path;
@@ -174,6 +179,43 @@ internal sealed class HostSettings : IDisposable
     }
 
     /// <summary>
+    /// Starts watching the settings file before the initial <see cref="Read"/> so changes that arrive during startup
+    /// are recorded without invoking any callback until <see cref="StartWatching"/> attaches one.
+    /// </summary>
+    public void ArmWatch()
+    {
+        SingleFileWatcher? created = null;
+        lock (_debounceLock)
+        {
+            if (_disposed || _watcher is not null)
+            {
+                return;
+            }
+        }
+
+        created = new SingleFileWatcher(
+            _path,
+            OnFileEvent,
+            pollInterval: RecoveryPollInterval,
+            debounceDelay: TimeSpan.Zero);
+
+        bool kept = false;
+        lock (_debounceLock)
+        {
+            if (!_disposed && _watcher is null)
+            {
+                _watcher = created;
+                kept = true;
+            }
+        }
+
+        if (!kept)
+        {
+            created.Dispose();
+        }
+    }
+
+    /// <summary>
     /// Watches the file so a change in the Settings app takes effect without restarting the
     /// module. <paramref name="onChanged"/> runs on a timer thread, and returns false when it couldn't read the file:
     /// it's then called again, up to <see cref="MaxRetries"/> more times, before waiting for the next change. With
@@ -182,43 +224,46 @@ internal sealed class HostSettings : IDisposable
     public void StartWatching(Func<bool> onChanged, bool readAgain = false)
     {
         ArgumentNullException.ThrowIfNull(onChanged);
-        _onChanged = onChanged;
 
-        string? dir = Path.GetDirectoryName(_path);
-        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+        bool changedDuringStartup;
+        lock (_debounceLock)
         {
-            return;
-        }
-
-        try
-        {
-            _watcher = new FileSystemWatcher(dir)
+            if (_disposed)
             {
-                // Watch the directory rather than the file: the Settings app saves by writing a
-                // temporary file and renaming over the original, which destroys a file-level watch.
-                Filter = Path.GetFileName(_path),
-                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
-                IncludeSubdirectories = false,
-            };
+                return;
+            }
 
-            _watcher.Changed += OnFileEvent;
-            _watcher.Created += OnFileEvent;
-            _watcher.Renamed += OnFileEvent;
-            _watcher.EnableRaisingEvents = true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            // Settings that only apply at startup are much better than refusing to start.
-            _watcher = null;
+            _onChanged = onChanged;
+            changedDuringStartup = _changedBeforeCallback;
+            _changedBeforeCallback = false;
         }
 
-        if (readAgain && File.Exists(_path))
+        ArmWatch();
+
+        if (changedDuringStartup || (readAgain && File.Exists(_path)))
         {
             _ = ScheduleReload(retry: false);
         }
     }
 
-    private void OnFileEvent(object sender, FileSystemEventArgs e) => ScheduleReload(retry: false);
+    private void OnFileEvent()
+    {
+        lock (_debounceLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (_onChanged is null)
+            {
+                _changedBeforeCallback = true;
+                return;
+            }
+        }
+
+        _ = ScheduleReload(retry: false);
+    }
 
     /// <returns>False when the retries are used up.</returns>
     private bool ScheduleReload(bool retry)
@@ -242,17 +287,23 @@ internal sealed class HostSettings : IDisposable
     {
         // Keep the read and its whole application together: a later callback must not finish before an older one
         // repoints the snippets store using the settings it already read.
-        lock (_debounceLock)
+        lock (_reloadLock)
         {
-            if (_disposed)
+            Func<bool>? callback;
+            lock (_debounceLock)
             {
-                return;
+                if (_disposed)
+                {
+                    return;
+                }
+
+                callback = _onChanged;
             }
 
             bool read;
             try
             {
-                read = _onChanged?.Invoke() ?? true;
+                read = callback?.Invoke() ?? true;
             }
             catch
             {
@@ -271,14 +322,19 @@ internal sealed class HostSettings : IDisposable
 
     public void Dispose()
     {
-        _watcher?.Dispose();
-        _watcher = null;
+        SingleFileWatcher? watcher;
+        Timer? debounce;
         lock (_debounceLock)
         {
             _disposed = true;
-            _debounce?.Dispose();
+            watcher = _watcher;
+            _watcher = null;
+            debounce = _debounce;
             _debounce = null;
         }
+
+        watcher?.Dispose();
+        debounce?.Dispose();
     }
 
     /// <summary>

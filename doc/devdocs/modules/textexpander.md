@@ -358,16 +358,17 @@ The file looks like `{"version": 1, "snippets": [{"trigger": "!mysig", "replacem
   callbacks) to coordinate state and its `FileSystemWatcher`, and uses a timer to coalesce changes
   (250 ms), retry failed loads up to 4 times, and poll every 30 s while the library or watcher is
   unavailable.
-- The editor watches the file and settings and polls every 2 s with coalesced UI dispatches. It
-  retries on an unchanged file stamp only for transient sharing/lock/truncation read failures — a
-  missing or unreachable custom file stays idle until `TextExpanderFileWatcher` observes it arrive. The
-  editor keeps its snippets if the file bytes match.
+- The editor watches the file and settings through `SingleFileWatcher` with coalesced UI dispatches,
+  stopping background polling while the directory `FileSystemWatcher` is healthy on a local volume and
+  polling every 2 s only when the watcher is unavailable, the path is a UNC share, or a transient
+  sharing/lock/truncation read failure requested a retry. A missing or unreachable custom file stays
+  idle until `SingleFileWatcher` observes it arrive. The editor keeps its snippets if the file bytes match.
 - Only the editor writes the file, apart from the starter. If the file no longer matches the bytes it
   loaded, it reloads and refuses the save. It never merges.
-- It writes `<file>.tmp-<GUID>`, then uses `File.Replace` or a create-only move, removing `.tmp-*`
-  best-effort on failure only when the target file still exists and cleaning up verified canonical
-  `.backup-*` files best-effort. It keeps `<file>.backup-<yyyyMMdd-HHmmss>-<GUID>` when Move
-  replaces a file, when a save conflicts, or when a first save would lose comments or layout.
+- It writes and flushes `<file>.tmp-<GUID>`, then publishes it with `File.Move(temp, target, overwrite)`
+  (with `overwrite: false` when creating a new file or rebuilding a missing default file) and cleans up
+  `.tmp-*` on failure. It keeps `<file>.backup-<yyyyMMdd-HHmmss>-<GUID>` when Move replaces a file or
+  when a first save of a hand-edited file would lose comments or layout.
 
 ## Snippet editor
 

@@ -909,7 +909,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         private void ReloadSnippets_Click(object sender, RoutedEventArgs e)
         {
             SnippetFolderFlyout.Hide();
-            bool hadMessage = ViewModel.HasSnippetMessage;
+            bool hadError = ViewModel.HasSnippetError;
             ViewModel.ReloadSnippets();
             if (ViewModel.IsWaitingForSnippetsFile)
             {
@@ -923,7 +923,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                     ResourceLoaderInstance.ResourceLoader.GetString("TextExpander_SnippetFolder_Reloaded"),
                     "textExpanderSnippetFileReloaded");
             }
-            else if (hadMessage)
+            else if (hadError)
             {
                 // The error bar announces itself only as it opens, and a failed Retry leaves it open.
                 Announce(SnippetErrorBar, ViewModel.SnippetError, "textExpanderSnippetError");
@@ -1423,19 +1423,23 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                     return;
                 }
 
-                TextExpanderFileConflictChoice choice = TextExpanderFileConflictChoice.ReplaceFile;
+                bool useExisting = false;
                 if (ViewModel.FileHasSnippets(path))
                 {
-                    TextExpanderFileConflictChoice? selected = await ConfirmFileHasSnippetsAsync(path);
-                    if (!selected.HasValue)
+                    ContentDialogResult selected = await ConfirmFileHasSnippetsAsync(path);
+                    if (selected == ContentDialogResult.Primary)
+                    {
+                        useExisting = true;
+                    }
+                    else if (selected != ContentDialogResult.Secondary)
                     {
                         return;
                     }
-
-                    choice = selected.Value;
                 }
 
-                string error = ViewModel.MoveSnippetsTo(path, choice, out string status);
+                string error = useExisting
+                    ? ViewModel.UseSnippetsFile(path, out string status)
+                    : ViewModel.MoveSnippetsTo(path, out status);
                 if (error != null)
                 {
                     await ShowStorageErrorAsync(error);
@@ -1518,12 +1522,12 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             });
         }
 
-        /// <summary>Asks whether to use the snippets already in the file at <paramref name="path"/> or replace them; null for Cancel, the default. Caller must hold <see cref="RunExclusiveDialogAsync"/>.</summary>
-        private async Task<TextExpanderFileConflictChoice?> ConfirmFileHasSnippetsAsync(string path)
+        /// <summary>Asks whether to use the snippets already in the file at <paramref name="path"/> (Primary) or replace them (Secondary); None for Cancel, the default. Caller must hold <see cref="RunExclusiveDialogAsync"/>.</summary>
+        private async Task<ContentDialogResult> ConfirmFileHasSnippetsAsync(string path)
         {
             if (XamlRoot == null)
             {
-                return null;
+                return ContentDialogResult.None;
             }
 
             var resources = ResourceLoaderInstance.ResourceLoader;
@@ -1542,12 +1546,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 DefaultButton = ContentDialogButton.Close,
             };
 
-            return await confirm.ShowAsync() switch
-            {
-                ContentDialogResult.Primary => TextExpanderFileConflictChoice.UseFile,
-                ContentDialogResult.Secondary => TextExpanderFileConflictChoice.ReplaceFile,
-                _ => null,
-            };
+            return await confirm.ShowAsync();
         }
 
         private static Microsoft.UI.WindowId EditorWindowId()

@@ -254,6 +254,51 @@ public sealed class HostSettingsTests
     }
 
     [TestMethod]
+    public void ArmWatchCatchesStartupChangesWithoutRedundantReads()
+    {
+        using ScratchDirectory scratch = ScratchDirectory.Create();
+        string file = Path.Combine(scratch.Path, "settings.json");
+        File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":5}}");
+
+        // No change after ArmWatch + Read -> StartWatching(readAgain: false) performs no redundant second read.
+        using (HostSettings unchanged = HostSettings.Create([$"--settings:{file}"])!)
+        {
+            unchanged.ArmWatch();
+            Assert.AreEqual(5, unchanged.Read()?.ClipboardThresholdChars);
+            int callbacks = 0;
+            unchanged.StartWatching(
+                () =>
+                {
+                    Interlocked.Increment(ref callbacks);
+                    return true;
+                },
+                readAgain: false);
+            Thread.Sleep(HostSettings.DebounceMs * 2);
+            Assert.AreEqual(0, Volatile.Read(ref callbacks), "An armed watch should not re-read when settings did not change during startup.");
+        }
+
+        // Change arriving after ArmWatch + Read -> StartWatching(readAgain: false) delivers it without needing readAgain.
+        using (HostSettings changed = HostSettings.Create([$"--settings:{file}"])!)
+        {
+            changed.ArmWatch();
+            Assert.AreEqual(5, changed.Read()?.ClipboardThresholdChars);
+            File.WriteAllText(file, "{\"properties\":{\"clipboard_threshold_chars\":42}}");
+            using var appliedEvent = new ManualResetEventSlim(false);
+            HostSettings.Values? applied = null;
+            changed.StartWatching(
+                () =>
+                {
+                    applied = changed.Read();
+                    appliedEvent.Set();
+                    return applied is not null;
+                },
+                readAgain: false);
+            Assert.IsTrue(appliedEvent.Wait(TimeSpan.FromSeconds(5)), "A settings edit during startup must be delivered once watching attaches.");
+            Assert.AreEqual(42, applied?.ClipboardThresholdChars);
+        }
+    }
+
+    [TestMethod]
     [DoNotParallelize]
     public void StartWatchingReadAgainSkipsMissingSettingsFileWithoutLogging()
     {

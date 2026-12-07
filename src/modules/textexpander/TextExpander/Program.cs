@@ -97,6 +97,7 @@ internal static class Program
             }
 
             _hostSettings = HostSettings.Create(args);
+            _hostSettings?.ArmWatch();
 
             // One read for both the snippets library and the options. Settings that can't be read here, not written yet or
             // broken, mean the defaults, since no library is in use yet to keep; they're read again shortly, and on each change.
@@ -118,8 +119,8 @@ internal static class Program
 
             ConfigureInjection(settings);
 
-            // Settings can change while the initial library loads, even when the first settings read succeeded.
-            _hostSettings?.StartWatching(OnHostSettingsChanged, readAgain: true);
+            // ArmWatch already observed any edit arriving while the snippet library loaded; only force a re-read when the initial read failed.
+            _hostSettings?.StartWatching(OnHostSettingsChanged, readAgain: settings is null);
 
             _hook = new KeyboardHook(_store);
             if (!_hook.Install())

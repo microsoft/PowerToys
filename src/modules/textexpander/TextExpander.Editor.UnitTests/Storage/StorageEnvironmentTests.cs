@@ -5,7 +5,7 @@
 using System;
 using System.IO;
 using System.Threading;
-using Microsoft.PowerToys.TextExpander.Editor.Helpers;
+using Microsoft.PowerToys.TextExpander.Storage;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.PowerToys.TextExpander.Editor.UnitTests;
@@ -24,7 +24,7 @@ public sealed class StorageEnvironmentTests
         string folder = Path.Combine(root.Path, "snippets");
         string file = Path.Combine(folder, SnippetPathResolution.DefaultFileName);
         int calls = 0;
-        using IDisposable watch = new TextExpanderFileWatcher(folder, SnippetPathResolution.DefaultFileName, () => Interlocked.Increment(ref calls), pollInterval: PollInterval);
+        using IDisposable watch = new SingleFileWatcher(file, () => Interlocked.Increment(ref calls), pollInterval: PollInterval);
 
         Thread.Sleep(PollInterval * 10);
         Assert.AreEqual(0, Volatile.Read(ref calls), "Nothing changed, so there is nothing to read.");
