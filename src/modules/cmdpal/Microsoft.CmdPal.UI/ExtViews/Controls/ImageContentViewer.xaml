@@ -11,6 +11,7 @@
     <Grid Padding="12,8,8,8">
         <Border
             x:Name="ImageBorder"
+            MaxWidth="{x:Bind ViewModel.MaxWidth, Mode=OneWay, FallbackValue=Infinity}"
             HorizontalAlignment="Stretch"
             VerticalAlignment="Stretch"
             BorderThickness="1">
@@ -23,8 +24,8 @@
                     CornerRadius="8">
                     <Viewbox
                         x:Name="FitViewbox"
-                        MaxWidth="{x:Bind ViewModel.MaxWidth, Mode=OneWay}"
-                        MaxHeight="{x:Bind ViewModel.MaxHeight, Mode=OneWay}"
+                        MaxWidth="{x:Bind ViewModel.MaxWidth, Mode=OneWay, FallbackValue=Infinity}"
+                        MaxHeight="{x:Bind ViewModel.MaxHeight, Mode=OneWay, FallbackValue=Infinity}"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
                         SizeChanged="FitViewbox_SizeChanged"
@@ -34,7 +35,7 @@
                             AutomationProperties.AccessibilityView="Raw"
                             DiagnosticScope="Content"
                             RequestSite="Image"
-                            SourceKey="{x:Bind ViewModel.Image, Mode=OneWay}"
+                            SourceKey="{x:Bind ViewModel.Image, Mode=OneWay, FallbackValue={x:Null}}"
                             SourceRequested="{x:Bind help:IconProvider.SourceRequestedOriginal}" />
                     </Viewbox>
                 </Border>

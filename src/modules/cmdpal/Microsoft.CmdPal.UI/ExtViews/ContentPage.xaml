@@ -85,7 +85,7 @@
 
             <DataTemplate x:Key="ImageContentTemplate" x:DataType="viewModels:ContentImageViewModel">
                 <Grid Margin="0,4,4,4" Padding="12,8,8,8">
-                    <extViews:ImageContentViewer DataContext="{x:Bind}" />
+                    <extViews:ImageContentViewer ViewModel="{x:Bind}" />
                 </Grid>
             </DataTemplate>
 

@@ -35,6 +35,9 @@ public sealed partial class ImageContentViewer : UserControl
     public static readonly DependencyProperty UniformFitEnabledProperty = DependencyProperty.Register(
         nameof(UniformFitEnabled), typeof(bool), typeof(ImageContentViewer), new PropertyMetadata(true));
 
+    public static readonly DependencyProperty ViewModelProperty = DependencyProperty.Register(
+        nameof(ViewModel), typeof(ContentImageViewModel), typeof(ImageContentViewer), new PropertyMetadata(null));
+
     private DispatcherQueueTimer? _resizeDebounceTimer;
     private Microsoft.UI.Xaml.Controls.Page? _parentPage;
 
@@ -46,26 +49,20 @@ public sealed partial class ImageContentViewer : UserControl
 
     public ContentImageViewModel? ViewModel
     {
-        get => (ContentImageViewModel?)DataContext;
-        set => DataContext = value;
+        get => (ContentImageViewModel?)GetValue(ViewModelProperty);
+        set => SetValue(ViewModelProperty, value);
     }
 
     public ImageContentViewer()
     {
         InitializeComponent();
+        FitViewbox.RegisterPropertyChangedCallback(MaxHeightProperty, (_, _) => UpdateBorderMaxHeight());
         Loaded += ImageContentViewer_Loaded;
         Unloaded += ImageContentViewer_Unloaded;
     }
 
     private void ImageContentViewer_Loaded(object sender, RoutedEventArgs e)
     {
-        ApplyImage();
-        ApplyMaxDimensions();
-        if (ViewModel is not null)
-        {
-            ViewModel.PropertyChanged += ViewModel_PropertyChanged;
-        }
-
         // Debounce timer for resize
         var dq = DispatcherQueue.GetForCurrentThread();
         _resizeDebounceTimer = dq.CreateTimer();
@@ -78,25 +75,14 @@ public sealed partial class ImageContentViewer : UserControl
         if (_parentPage is not null)
         {
             _parentPage.SizeChanged += ParentPage_SizeChanged;
-            UpdateBorderMaxHeight();
-        }
-        else
-        {
-            // Fallback to this control's ActualHeight
-            UpdateBorderMaxHeight(useSelf: true);
         }
 
-        // Initial overlay layout
+        UpdateBorderMaxHeight();
         LayoutOverlayButton();
     }
 
     private void ImageContentViewer_Unloaded(object sender, RoutedEventArgs e)
     {
-        if (ViewModel is not null)
-        {
-            ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
-        }
-
         if (_resizeDebounceTimer is not null)
         {
             _resizeDebounceTimer.Tick -= ResizeDebounceTimer_Tick;
@@ -120,38 +106,6 @@ public sealed partial class ImageContentViewer : UserControl
     {
         UpdateBorderMaxHeight();
         LayoutOverlayButton();
-    }
-
-    private void ViewModel_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        var name = e.PropertyName;
-        if (name == nameof(ContentImageViewModel.Image))
-        {
-            ApplyImage();
-            LayoutOverlayButton();
-        }
-        else if (name is nameof(ContentImageViewModel.MaxWidth) or nameof(ContentImageViewModel.MaxHeight))
-        {
-            ApplyMaxDimensions();
-            UpdateBorderMaxHeight();
-            LayoutOverlayButton();
-        }
-    }
-
-    private void ApplyImage()
-    {
-        Image.SourceKey = ViewModel?.Image;
-    }
-
-    private void ApplyMaxDimensions()
-    {
-        // Apply optional max dimensions from the view model to the content container.
-        if (ViewModel is null)
-        {
-            return;
-        }
-
-        ImageBorder.MaxWidth = ViewModel.MaxWidth;
     }
 
     private async void CopyImage_Click(object sender, RoutedEventArgs e)
@@ -331,25 +285,11 @@ public sealed partial class ImageContentViewer : UserControl
         return null;
     }
 
-    private void UpdateBorderMaxHeight(bool useSelf = false)
+    private void UpdateBorderMaxHeight()
     {
-        var height = useSelf ? ActualHeight : (_parentPage?.ActualHeight ?? ActualHeight);
-        if (height > 0)
-        {
-            var pageLimit = Math.Max(0, height - MaxHeightSafetyPadding);
-            if (ViewModel?.MaxHeight is double vmHeight and > 0)
-            {
-                ImageBorder.MaxHeight = Math.Min(pageLimit, vmHeight);
-            }
-            else
-            {
-                ImageBorder.MaxHeight = pageLimit;
-            }
-        }
-        else if (ViewModel?.MaxHeight is double vmHeight2 and > 0)
-        {
-            ImageBorder.MaxHeight = vmHeight2; // fallback if page height not ready
-        }
+        var height = _parentPage?.ActualHeight ?? ActualHeight;
+        var pageLimit = height > 0 ? Math.Max(0, height - MaxHeightSafetyPadding) : double.PositiveInfinity;
+        ImageBorder.MaxHeight = Math.Min(pageLimit, FitViewbox.MaxHeight);
     }
 
     private void LayoutOverlayButton()
