@@ -233,6 +233,35 @@ public sealed class ConsumerSettingsTests
     }
 
     [TestMethod]
+    public void SavingConsumerPreferenceWhileConfigIsOpenPreservesBothSnapshots()
+    {
+        var directory = Directory.CreateTempSubdirectory("powerscripts-config-");
+        try
+        {
+            var store = new FileSettingsStore(directory.FullName);
+            const string original = """{"scriptsRoot":"keep"}""";
+            store.WriteBlob(PowerScriptsPaths.ConfigFileName, original);
+            using var reader = new StreamReader(new FileStream(
+                Path.Combine(directory.FullName, PowerScriptsPaths.ConfigFileName),
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read | FileShare.Delete));
+
+            var settings = new ConsumerSettings(store, (_, _) => null, () => true, () => false);
+            settings.Set("file-explorer", true);
+
+            Assert.AreEqual(original, reader.ReadToEnd());
+            var saved = JsonNode.Parse(store.ReadBlob(PowerScriptsPaths.ConfigFileName)!)!;
+            Assert.AreEqual("keep", (string?)saved["scriptsRoot"]);
+            Assert.AreEqual(true, (bool?)saved["consumers"]?["file-explorer"]);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task ConcurrentEditorFolderAndConsumerSavesPreserveBothChoices()
     {
         var directory = Directory.CreateTempSubdirectory("powerscripts-config-");
