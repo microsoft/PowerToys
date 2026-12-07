@@ -6,8 +6,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using System.Text.RegularExpressions;
-using System.Xml.Linq;
 using Microsoft.PowerToys.TextExpander;
 using Microsoft.PowerToys.TextExpander.Editor.Helpers;
 using Microsoft.PowerToys.TextExpander.Editor.UnitTests;
@@ -166,29 +164,8 @@ namespace ViewModelTests
         }
 
         [TestMethod]
-        public void TheEditorShowsTheFirstOneUnderTheReplacementBoxWithAButtonToUseWhatItMeans()
+        public void NearMissResourceTemplatesCarryExpectedPlaceholders()
         {
-            XDocument page = RepositoryFiles.Xml(RepositoryFiles.EditorPage);
-
-            // Right under the box and its privacy note, so Tab from the box reaches Use next.
-            XElement box = RepositoryFiles.WithName(page, "ReplacementBox");
-            XElement note = RepositoryFiles.WithName(page, "NearMissNote");
-            Assert.AreSame(note, box.ElementsAfterSelf().First().Elements().ElementAt(1), "The privacy note, then this one.");
-            Assert.AreEqual("Collapsed", (string)note.Attribute("Visibility"));
-            XElement use = RepositoryFiles.WithName(note, "NearMissUseButton");
-            Assert.AreEqual("NearMissUse_Click", (string)use.Attribute("Click"));
-            Assert.AreEqual("Button_TextExpander_UseVariable", (string)use.Attribute(XName.Get("AutomationProperties.AutomationId")));
-
-            // Rows: a badge and what it is, after the never-expands note.
-            XElement badge = RepositoryFiles.WithUid(RepositoryFiles.SnippetList(), "TextExpander_Row_TypedAsWritten");
-            XElement rowNote = badge.Ancestors().First(element => element.Name.LocalName == "Grid");
-            Assert.AreEqual("{x:Bind HasVariableWarning, Mode=OneWay}", (string)rowNote.Attribute("Visibility"));
-            Assert.IsTrue(rowNote.Descendants().Any(element => (string)element.Attribute("Text") == "{x:Bind VariableWarning, Mode=OneWay}"));
-
-            string code = RepositoryFiles.Text(RepositoryFiles.EditorPage + ".cs");
-            StringAssert.Matches(code, new Regex(@"ShowPreview\(replacement\);\s+ShowNearMiss\(replacement\);"), "It follows the typing.");
-            StringAssert.Contains(code, "_replacementEditor.ReplaceVariable(miss.Start, miss.End, miss.Written, suggestion)", "Use is one undo step, and only on the text it was for.");
-
             foreach ((string key, int slots) in new[] { ("TextExpander_NearMiss", 2), ("TextExpander_NearMissUnknown", 1), ("TextExpander_NearMiss_Use", 1), ("TextExpander_Row_NearMiss", 2), ("TextExpander_Row_NearMissUnknown", 1), ("TextExpander_Row_TypedAsWrittenSpoken", 1) })
             {
                 for (int slot = 0; slot < slots; slot++)

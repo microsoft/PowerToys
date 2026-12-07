@@ -589,6 +589,31 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void EditorInitializationPreservesWordBoundaryKeepsSpaceWithoutWritingSettings(bool isElevated)
+        {
+            string snippetsFile = Write(_local, Current, SnippetJson.Of("!test=Test"));
+            TextExpanderSettings saved = EditorSettings.For(snippetsFile);
+            saved.Properties.WordBoundaryKeepsSpace = false;
+            saved.Properties.CaseSensitive = false;
+            string initialJson = saved.ToJsonString();
+            var store = new MockSettingsStore();
+            store.WriteExistingSettings(initialJson);
+            string settingsPath = store.GetSettingsFilePath(TextExpanderSettings.ModuleName);
+
+            using var editor = new TextExpanderViewModel(store, isElevated, key => key);
+
+            TextExpanderSettings actual = store.GetSettingsOrDefaultReadOnly();
+            Assert.AreEqual(0, store.PublishCount, "Opening the editor must not rewrite settings.json.");
+            Assert.AreEqual(initialJson, store.FileSystem.File.ReadAllText(settingsPath));
+            Assert.IsFalse(actual.Properties.WordBoundaryKeepsSpace);
+            Assert.IsFalse(actual.Properties.CaseSensitive);
+            Assert.IsFalse(editor.CaseSensitive);
+            Assert.AreEqual(snippetsFile, actual.Properties.SnippetsPath);
+        }
+
+        [TestMethod]
         public void UnreadableStartupSettingsArePreservedAndRetryLoadsTheConfiguredLibrary()
         {
             Write(_local, Current, SnippetJson.Of("!default=Default"));

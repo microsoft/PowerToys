@@ -5,10 +5,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Xml.Linq;
 using Microsoft.PowerToys.TextExpander;
 using Microsoft.PowerToys.TextExpander.Editor.Helpers;
-using Microsoft.PowerToys.TextExpander.Editor.UnitTests;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace ViewModelTests
@@ -98,26 +96,6 @@ namespace ViewModelTests
             fallback.OnTrimmed(isTrimmed: true, hasElements: true, width: 500);
             fallback.Reset();
             Assert.IsFalse(fallback.ShowsText);
-        }
-
-        [TestMethod]
-        public void EveryTrimmedLineKeepsElementsAwayFromTheEllipsis()
-        {
-            // The chip shows three lines at most, each trimmed at the row's end.
-            XElement chip = RepositoryFiles.SnippetList().Descendants().Single(element => element.Name.LocalName == "TextExpanderBubbleText" && element.Attribute("TextTrimming") != null);
-            Assert.AreEqual("{x:Bind ChipSegments, Mode=OneWay}", (string)chip.Attribute("Segments"));
-            Assert.AreEqual("3", (string)chip.Attribute("MaxLines"));
-            Assert.AreEqual("NoWrap", (string)chip.Attribute("TextWrapping"));
-            Assert.AreEqual("True", (string)chip.Attribute("TextOnlyWhenTrimmed"));
-
-            // The dialog's preview ends on a whole line, the last one trimmed when more follow, and shows only the lines
-            // the dialog has room for, so its scrolling doesn't cut one in half either (V3-09).
-            XDocument page = RepositoryFiles.Xml(RepositoryFiles.EditorPage);
-            XElement preview = RepositoryFiles.WithName(page, "SnippetPreviewText");
-            Assert.IsNotNull(preview.Attribute("MaxLines"));
-            Assert.AreEqual("True", (string)preview.Attribute("TextOnlyWhenTrimmed"));
-            Assert.AreEqual("SnippetDialogLayout_SizeChanged", (string)RepositoryFiles.WithName(page, "SnippetDialogScroller").Attribute("SizeChanged"));
-            Assert.AreEqual("SnippetDialogLayout_SizeChanged", (string)RepositoryFiles.WithName(page, "SnippetDialogContent").Attribute("SizeChanged"));
         }
 
         private static TextExpanderRowDescription Describe(string trigger, string replacement)

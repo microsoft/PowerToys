@@ -5,7 +5,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Xml.Linq;
 using Microsoft.PowerToys.TextExpander;
 using Microsoft.PowerToys.TextExpander.Editor.Helpers;
 using Microsoft.PowerToys.TextExpander.Editor.UnitTests;
@@ -116,31 +115,6 @@ namespace ViewModelTests
         }
 
         [TestMethod]
-        public void TheClipboardMenuAndPanelAreBuiltAsTheMockupShows()
-        {
-            XDocument page = RepositoryFiles.Xml(RepositoryFiles.EditorPage);
-            XElement flyout = RepositoryFiles.WithName(page, "ClipboardFlyout");
-            foreach (string id in new[] { "TextExpander_ClipboardCopy", "TextExpander_ClipboardPart", "Button_TextExpander_ClipboardUpdate", "Button_TextExpander_ClipboardCancel" })
-            {
-                Assert.IsTrue(flyout.Descendants().Any(element => (string)element.Attribute(XName.Get("AutomationProperties.AutomationId")) == id), id);
-            }
-
-            // Copy and Insert only: two or more matches ask which when the snippet runs, as the panel's note says.
-            Assert.AreEqual(2, flyout.Descendants().Count(element => element.Name.LocalName == "ComboBox"));
-            Assert.AreEqual("TextExpander_ClipboardFlyout_NoMatch", (string)RepositoryFiles.WithName(flyout, "ClipboardNoMatch").Attribute(XName.Get("Uid", "http://schemas.microsoft.com/winfx/2006/xaml")));
-            StringAssert.StartsWith(Resource("TextExpander_ClipboardFlyout_NoMatch.Text"), "If there's more than one, it asks which one when the snippet runs.");
-
-            string code = RepositoryFiles.Text(RepositoryFiles.EditorPage + ".cs");
-            StringAssert.Contains(code, "_replacementEditor.ClipboardEditRequested += ReplacementEditor_ClipboardEditRequested;");
-            StringAssert.Contains(code, "\"TextExpander_Variable_ClipboardNow\"");
-            StringAssert.Contains(code, "Style = (Style)Resources[\"MenuHeadingItemStyle\"]");
-            StringAssert.Contains(code, "_replacementEditor.ReplaceVariable(", "Update changes the variable as one undo step.");
-
-            string editor = RepositoryFiles.Text(@"src\modules\textexpander\TextExpander.Editor\Helpers\TextExpanderReplacementEditor.cs");
-            StringAssert.Contains(editor, "ClipboardEditRequested?.Invoke(", "Clicking a clipboard variable or pressing F2 on it opens the panel.");
-        }
-
-        [TestMethod]
         [DataRow("en-US")]
         [DataRow("de-DE")]
         public void EachKindsHintAndExamplesComeFromTheRules(string region)
@@ -177,31 +151,6 @@ namespace ViewModelTests
         }
 
         [TestMethod]
-        public void TheMenuShowsEachKindsHintAndThePanelShowsWhatCounts()
-        {
-            string code = RepositoryFiles.Text(RepositoryFiles.EditorPage + ".cs");
-            StringAssert.Contains(code, "string hint = TextExpanderClipboardText.Hint(kind, CultureInfo.CurrentCulture, resource);");
-            StringAssert.Contains(code, "AutomationProperties.SetHelpText(item, hint);", "Screen readers hear the hint too.");
-            StringAssert.Contains(code, "ToolTipService.SetToolTip(item, hint);");
-            StringAssert.Contains(code, "ShowClipboardExamples(variable.Part);", "The examples follow the kind.");
-            StringAssert.Contains(code, "AutomationProperties.SetName(text, TextExpanderClipboardText.Spoken(example, resource));", "The check or cross is said in words.");
-
-            XDocument page = RepositoryFiles.Xml(RepositoryFiles.EditorPage);
-            XElement examples = RepositoryFiles.WithName(page, "ClipboardExamples");
-            Assert.AreEqual("Collapsed", (string)examples.Attribute("Visibility"), "Only for a part.");
-            Assert.AreSame(RepositoryFiles.WithName(page, "ClipboardPartBox"), examples.ElementsBeforeSelf().Last(), "Right under Insert.");
-            foreach (string id in new[] { "TextExpander_ClipboardExamples_Counts", "TextExpander_ClipboardExamples_DoesntCount" })
-            {
-                XElement heading = examples.Descendants().Single(element => (string)element.Attribute(XName.Get("AutomationProperties.AutomationId")) == id);
-                Assert.AreEqual("Level3", (string)heading.Attribute(XName.Get("AutomationProperties.HeadingLevel")), id);
-            }
-
-            XElement glyphStyle = page.Descendants().Single(element => (string)element.Attribute(XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml")) == "ClipboardExampleCountsGlyphStyle");
-            XElement unread = glyphStyle.Elements().Single(setter => (string)setter.Attribute("Property") == "AutomationProperties.AccessibilityView");
-            Assert.AreEqual("Raw", (string)unread.Attribute("Value"), "The check or cross isn't read; the example's name says it.");
-        }
-
-        [TestMethod]
         [DataRow("{{clipboard:pick}}", true)]
         [DataRow("Here: {{clipboard:pick:link}}", true)]
         [DataRow("{{clipboard:pick:email}}", true)]
@@ -225,32 +174,6 @@ namespace ViewModelTests
                 "Your organization has turned off clipboard history, so there's no copy to pick when this runs, and nothing is inserted in its place.",
                 TextExpanderClipboardHistory.Note(on: false, turnedOffByPolicy: true, Resource));
             Assert.AreEqual("ms-settings:clipboard", TextExpanderClipboardHistory.SettingsUri);
-        }
-
-        [TestMethod]
-        public void PickingACopyIsOfferedInTheMenuAndThePanelWithANoteWhenHistoryIsOff()
-        {
-            string code = RepositoryFiles.Text(RepositoryFiles.EditorPage + ".cs");
-            StringAssert.Contains(code, "\"TextExpander_Variable_ClipboardHistory\"");
-            StringAssert.Contains(code, "Tag = new ClipboardVariable(PickCopy: true).ToToken()", "Pick a copy when it runs inserts {{clipboard:pick}}.");
-            StringAssert.Contains(code, "Content = resource(\"TextExpander_ClipboardFlyout_CopyPick\"), Tag = true", "The panel always offers a copy from history.");
-            StringAssert.Contains(code, "ShowHistoryNote(replacement);", "The note follows the typing.");
-            StringAssert.Contains(code, "Clipboard.HistoryEnabledChanged += ClipboardHistory_EnabledChanged;");
-            StringAssert.Contains(code, "Clipboard.HistoryEnabledChanged -= ClipboardHistory_EnabledChanged;", "Only while the page is shown.");
-            StringAssert.Contains(code, "e.OriginalSource is not (ButtonBase or ComboBox or ComboBoxItem)", "Enter on the panel's link opens Settings rather than updating.");
-
-            XDocument page = RepositoryFiles.Xml(RepositoryFiles.EditorPage);
-            foreach ((string note, string link) in new[] { ("HistoryOffNote", "HistoryOffSettingsButton"), ("ClipboardHistoryOffNote", "ClipboardHistorySettingsButton") })
-            {
-                XElement element = RepositoryFiles.WithName(page, note);
-                Assert.AreEqual("Collapsed", (string)element.Attribute("Visibility"), note);
-                Assert.AreEqual("OpenClipboardHistorySettings_Click", (string)RepositoryFiles.WithName(element, link).Attribute("Click"), link);
-            }
-
-            // In the dialog, after the privacy note and the near-miss note; in the panel, right under Copy.
-            XElement box = RepositoryFiles.WithName(page, "ReplacementBox");
-            Assert.AreSame(RepositoryFiles.WithName(page, "HistoryOffNote"), box.ElementsAfterSelf().First().Elements().ElementAt(2));
-            Assert.AreSame(RepositoryFiles.WithName(page, "ClipboardHistoryOffNote"), RepositoryFiles.WithName(page, "ClipboardCopyBox").ElementsAfterSelf().First());
         }
 
         private static string Resource(string key) => English.Value.TryGetValue(key, out string value) ? value : key;

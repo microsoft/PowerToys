@@ -472,6 +472,15 @@ namespace ViewModelTests
             Assert.IsFalse(TextExpanderEditorColors.UnderlinesVariables(light));
         }
 
+        [TestMethod]
+        public void SnippetDialogContentWidthStaysWithinFrameBounds()
+        {
+            Assert.AreEqual(758, TextExpanderSnippetDialogSize.MaxContentWidth);
+            Assert.AreEqual(758, TextExpanderSnippetDialogSize.ContentWidth(1920));
+            Assert.AreEqual(504, TextExpanderSnippetDialogSize.ContentWidth(600));
+            Assert.AreEqual(320, TextExpanderSnippetDialogSize.ContentWidth(300));
+        }
+
         private static Color Rgb(byte r, byte g, byte b, byte alpha = 255) => new() { A = alpha, R = r, G = g, B = b };
 
         private static (int Start, int End) Range(string text, string part)

@@ -61,6 +61,37 @@ namespace Settings.UI.UnitTests.ModelsTests
         }
 
         [TestMethod]
+        public void UpdateOptionsPreservesUnchangedFlatOptions()
+        {
+            using var folder = new TempSettingsFolder();
+            const string json = """
+                {
+                    "properties": {
+                        "snippets_path": "C:\\Snippets",
+                        "injection_backend": "type",
+                        "clipboard_threshold_chars": 18,
+                        "case_sensitive": false,
+                        "require_word_boundary": true,
+                        "treat_remaps_as_typing": false,
+                        "word_boundary_keeps_space": false
+                    }
+                }
+                """;
+            File.WriteAllText(folder.SettingsPath, json);
+            TextExpanderSettingsUtils store = folder.CreateStore();
+
+            TextExpanderSettings updated = store.UpdateOptions(properties => properties.RequireWordBoundary = false);
+
+            Assert.AreEqual(@"C:\Snippets", updated.Properties.SnippetsPath);
+            Assert.AreEqual("type", updated.Properties.InjectionBackend);
+            Assert.AreEqual(18, updated.Properties.ClipboardThresholdChars);
+            Assert.IsFalse(updated.Properties.CaseSensitive);
+            Assert.IsFalse(updated.Properties.RequireWordBoundary);
+            Assert.IsFalse(updated.Properties.TreatRemapsAsTyping);
+            Assert.IsFalse(updated.Properties.WordBoundaryKeepsSpace);
+        }
+
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public void UpdateOptionsCleansUpStagingFileWhenPublicationFails(bool existing)
@@ -209,6 +240,7 @@ namespace Settings.UI.UnitTests.ModelsTests
         [DataRow("null")]
         [DataRow("{\"properties\":null}")]
         [DataRow("{\"properties\":{\"snippets_path\":{\"value\":\"C:\\\\Snippets\"}}}")]
+        [DataRow("{\"properties\":{\"snippets_path\":\"\\ud800\"}}")]
         public void UpdateOptionsAndUpdateSnippetsPathPreserveCorruptFile(string corruptJson)
         {
             using var folder = new TempSettingsFolder();

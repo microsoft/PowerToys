@@ -21,8 +21,6 @@ internal static class RepositoryFiles
 
     public static XName Uid { get; } = XName.Get("Uid", "http://schemas.microsoft.com/winfx/2006/xaml");
 
-    public static XName Name { get; } = XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml");
-
     public static XDocument Xml(string relativePath) => XDocument.Load(Find(relativePath));
 
     public static string Text(string relativePath) => File.ReadAllText(Find(relativePath));
@@ -33,12 +31,6 @@ internal static class RepositoryFiles
     public static XElement SnippetList()
         => Xml(EditorPage).Descendants().Single(element => element.Name.LocalName == "ListView"
             && ((string)element.Attribute("ItemsSource") ?? string.Empty).Contains("FilteredSnippets", StringComparison.Ordinal));
-
-    public static XElement WithUid(XContainer container, string uid)
-        => container.Descendants().Single(element => (string)element.Attribute(Uid) == uid);
-
-    public static XElement WithName(XContainer container, string name)
-        => container.Descendants().Single(element => (string)element.Attribute(Name) == name);
 
     private static string Find(string relativePath)
     {

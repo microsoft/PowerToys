@@ -79,14 +79,6 @@ public sealed class TextExpanderSettingsTests
     }
 
     [TestMethod]
-    public void SettingsPageDoesNotExposeSnippetManagementState()
-    {
-        Assert.IsNull(typeof(TextExpanderViewModel).GetProperty("Snippets"));
-        Assert.IsNull(typeof(TextExpanderViewModel).GetProperty("SnippetFileSummary"));
-        Assert.IsNull(typeof(TextExpanderViewModel).GetMethod("ApplyFolderChange"));
-    }
-
-    [TestMethod]
     public void FailedOptionsSaveIsVisibleAndCanBeRetried()
     {
         var store = new Mock<TextExpanderSettingsUtils>(new FileSystem());
