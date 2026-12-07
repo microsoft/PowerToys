@@ -50,6 +50,27 @@ public sealed class ActivityTests
     }
 
     [TestMethod]
+    public void CompletionPublishesNewHistoryWhileAReaderKeepsItsRunningSnapshot()
+    {
+        var store = new ActivityStore(_directory);
+        var run = store.Start("script-id", "Name", "test-harness");
+        using var snapshot = new FileStream(
+            Path.Combine(_directory, "activity.json"),
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read | FileShare.Delete);
+
+        store.Complete(run, 0);
+
+        var original = JsonSerializer.Deserialize<ActivityRecord[]>(snapshot, ActivityStore.JsonOptions)!.Single();
+        Assert.AreEqual(run.Id, original.Id);
+        Assert.AreEqual(ActivityStatus.Running, original.Status);
+        var completed = store.List().Single();
+        Assert.AreEqual(run.Id, completed.Id);
+        Assert.AreEqual(ActivityStatus.Succeeded, completed.Status);
+    }
+
+    [TestMethod]
     public void ClearPreservesRunningInvocationsAndTheirSubsequentCompletion()
     {
         var store = new ActivityStore(_directory);
