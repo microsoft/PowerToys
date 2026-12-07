@@ -13,11 +13,27 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             ShouldAbsorbAlt = new BoolProperty(true);
             DoNotActivateOnGameMode = new BoolProperty(true);
             ShowGeometry = new BoolProperty(false);
+            TouchpadMove = new BoolProperty(false);
+            TouchpadPinch = new BoolProperty(true);
+            TouchMove = new BoolProperty(false);
+            TouchPinch = new BoolProperty(true);
             UseAltResize = new BoolProperty(true);
             ExcludedApps = new StringProperty();
             ExcludedAppsForModifier = new StringProperty();
             ModifierKey = new IntProperty(0); // 0 = Alt, 1 = Win
         }
+
+        [JsonPropertyName("touchpadMove")]
+        public BoolProperty TouchpadMove { get; set; }
+
+        [JsonPropertyName("touchpadPinch")]
+        public BoolProperty TouchpadPinch { get; set; }
+
+        [JsonPropertyName("touchMove")]
+        public BoolProperty TouchMove { get; set; }
+
+        [JsonPropertyName("touchPinch")]
+        public BoolProperty TouchPinch { get; set; }
 
         [JsonPropertyName("modifierKey")]
         public IntProperty ModifierKey { get; set; }

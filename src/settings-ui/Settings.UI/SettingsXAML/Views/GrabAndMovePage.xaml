@@ -59,6 +59,28 @@
                     <tkcontrols:SettingsCard x:Uid="GrabAndMove_ShowGeometry" HeaderIcon="{ui:FontIcon Glyph=&#xE809;}">
                         <ToggleSwitch IsOn="{x:Bind ViewModel.ShowGeometry, Mode=TwoWay}" />
                     </tkcontrols:SettingsCard>
+                    <tkcontrols:SettingsExpander
+                        x:Uid="GrabAndMove_TouchpadMove"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xEFA5;}"
+                        IsExpanded="True">
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.TouchpadMove, Mode=TwoWay}" />
+                        <tkcontrols:SettingsExpander.Items>
+                            <tkcontrols:SettingsCard x:Uid="GrabAndMove_TouchpadPinch" IsEnabled="{x:Bind ViewModel.TouchpadMove, Mode=OneWay}">
+                                <ToggleSwitch IsOn="{x:Bind ViewModel.TouchpadPinch, Mode=TwoWay}" />
+                            </tkcontrols:SettingsCard>
+                        </tkcontrols:SettingsExpander.Items>
+                    </tkcontrols:SettingsExpander>
+                    <tkcontrols:SettingsExpander
+                        x:Uid="GrabAndMove_TouchMove"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xED5F;}"
+                        IsExpanded="True">
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.TouchMove, Mode=TwoWay}" />
+                        <tkcontrols:SettingsExpander.Items>
+                            <tkcontrols:SettingsCard x:Uid="GrabAndMove_TouchPinch" IsEnabled="{x:Bind ViewModel.TouchMove, Mode=OneWay}">
+                                <ToggleSwitch IsOn="{x:Bind ViewModel.TouchPinch, Mode=TwoWay}" />
+                            </tkcontrols:SettingsCard>
+                        </tkcontrols:SettingsExpander.Items>
+                    </tkcontrols:SettingsExpander>
                 </controls:SettingsGroup>
 
                 <controls:SettingsGroup x:Uid="ExcludedApps" IsEnabled="{x:Bind ViewModel.IsEnabled, Mode=OneWay}">
