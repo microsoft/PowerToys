@@ -249,6 +249,12 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             // Reads the newest settings, so reload events that are still queued become no-ops.
             var latest = PowerOcrSettingsConfig;
             var previous = _lastAppliedSettings;
+            if (latest.Properties is null)
+            {
+                // A hand-edited or DSC "properties": null would crash every getter, so keep the shown properties in memory.
+                latest.Properties = previous.Properties;
+            }
+
             if (ReferenceEquals(previous, latest))
             {
                 return;

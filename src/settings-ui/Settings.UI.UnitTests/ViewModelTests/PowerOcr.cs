@@ -246,6 +246,32 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        public void ReloadWithNullPropertiesKeepsShownSettings()
+        {
+            var saved = new List<string>();
+            var ipcMessages = new List<string>();
+            var current = CreateSettings(PowerOcrCaptureMode.Table);
+            var shown = current.Properties.ActivationShortcut;
+            var repository = CreateRepository(() => current);
+            using var viewModel = CreateViewModel(null, RecordSaves(saved), RecordIpc(ipcMessages), repository);
+            var changed = new List<string>();
+            viewModel.PropertyChanged += (s, e) => changed.Add(e.PropertyName);
+
+            // A hand-edited or DSC "properties": null in settings.json.
+            current = new PowerOcrSettings { Properties = null };
+            repository.Raise(r => r.SettingsChanged += null, current);
+
+            Assert.AreEqual(2, viewModel.DefaultCaptureMode);
+            Assert.AreSame(shown, viewModel.ActivationShortcut);
+            Assert.IsNotNull(current.Properties);
+            CollectionAssert.AllItemsAreNotNull(viewModel.GetAllHotkeySettings()[PowerOcrSettings.ModuleName]);
+            CollectionAssert.DoesNotContain(changed, nameof(PowerOcrViewModel.DefaultCaptureMode));
+            CollectionAssert.DoesNotContain(changed, nameof(PowerOcrViewModel.ActivationShortcut));
+            Assert.AreEqual(0, saved.Count);
+            Assert.AreEqual(0, ipcMessages.Count);
+        }
+
+        [TestMethod]
         public void ReloadWithDifferentShortcutRebindsWithoutCarryingConflictState()
         {
             // No conflict manager runs in unit tests, so RequestAllConflicts() is not observed here.
