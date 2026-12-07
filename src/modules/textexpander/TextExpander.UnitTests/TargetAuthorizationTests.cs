@@ -301,4 +301,42 @@ public sealed class TargetAuthorizationTests
         Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(new IntPtr(12), 22, isModifier: false));
         Assert.IsTrue(hook.InputGeneration > before, "A non-modifier key in a new window still advances InputGeneration.");
     }
+
+    [TestMethod]
+    public void RecycledWindowHandleForANewProcessIsReauthorized()
+    {
+        using ScratchDirectory scratch = ScratchDirectory.Create();
+        using var store = new SnippetStore(Path.Combine(scratch.Path, "snippets.json"));
+        IntPtr recycledWindow = new(404);
+        uint activePid = 100;
+        bool allowCurrent = false;
+        int requests = 0;
+
+        KeyboardHook? hook = null;
+        hook = new KeyboardHook(store)
+        {
+            GetForeground = () => recycledWindow,
+            ProcessIdFor = _ => activePid,
+            CanDriveWindow = (_, _) => allowCurrent,
+            RequestAuthorization = window =>
+            {
+                requests++;
+                hook!.RefreshTargetAuthorization(window, asynchronous: false);
+            },
+        };
+
+        using (hook)
+        {
+            hook.RefreshTargetAuthorization(recycledWindow, asynchronous: false);
+            Assert.AreEqual(KeyboardHook.ForegroundCapture.Refused, hook.CaptureForWindow(recycledWindow, activePid));
+            Assert.AreEqual(0, requests);
+
+            // Windows recycles the HWND for a brand-new medium-IL process.
+            activePid = 200;
+            allowCurrent = true;
+            Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(recycledWindow, activePid));
+            Assert.AreEqual(1, requests);
+            Assert.AreEqual(KeyboardHook.ForegroundCapture.Authorized, hook.CaptureForWindow(recycledWindow, activePid));
+        }
+    }
 }

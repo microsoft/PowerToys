@@ -207,12 +207,12 @@ public sealed class InputAndUndoPolicyTests
     [TestMethod]
     public void HookOnlyCapturesKeysForCurrentAuthorizedWindowAndProcess()
     {
-        var authorized = new KeyboardHook.TargetAuthorization(new IntPtr(10), 20, CanDrive: true);
+        var authorized = new KeyboardHook.TargetAuthorization(new IntPtr(10), 20, KeyboardHook.ForegroundCapture.Authorized);
 
         Assert.IsTrue(KeyboardHook.IsAuthorizedForeground(new IntPtr(10), 20, authorized));
         Assert.IsFalse(KeyboardHook.IsAuthorizedForeground(new IntPtr(11), 20, authorized));
         Assert.IsFalse(KeyboardHook.IsAuthorizedForeground(new IntPtr(10), 21, authorized));
-        Assert.IsFalse(KeyboardHook.IsAuthorizedForeground(new IntPtr(10), 20, authorized with { CanDrive = false }));
+        Assert.IsFalse(KeyboardHook.IsAuthorizedForeground(new IntPtr(10), 20, authorized with { State = KeyboardHook.ForegroundCapture.Refused }));
         Assert.IsFalse(KeyboardHook.IsAuthorizedForeground(IntPtr.Zero, 0, authorized));
     }
 
@@ -221,13 +221,16 @@ public sealed class InputAndUndoPolicyTests
     {
         // The foreground event checked the window being left (10): AttachThreadInput activation,
         // as when a prompt hands focus back, reports the change before GetForegroundWindow does.
-        var stale = new KeyboardHook.TargetAuthorization(new IntPtr(10), 20, CanDrive: true);
+        var stale = new KeyboardHook.TargetAuthorization(new IntPtr(10), 20, KeyboardHook.ForegroundCapture.Authorized);
+        var pending11 = new KeyboardHook.TargetAuthorization(new IntPtr(11), 21, KeyboardHook.ForegroundCapture.Pending);
+        var pending12 = new KeyboardHook.TargetAuthorization(new IntPtr(12), 22, KeyboardHook.ForegroundCapture.Pending);
 
-        Assert.IsTrue(KeyboardHook.NeedsAuthorization(new IntPtr(11), stale, IntPtr.Zero), "The window actually in front gets checked.");
-        Assert.IsFalse(KeyboardHook.NeedsAuthorization(new IntPtr(11), stale, new IntPtr(11)), "Once, not on every key while the check runs.");
-        Assert.IsTrue(KeyboardHook.NeedsAuthorization(new IntPtr(11), stale, new IntPtr(12)), "An older request doesn't hold it up.");
-        Assert.IsFalse(KeyboardHook.NeedsAuthorization(new IntPtr(10), stale with { CanDrive = false }, IntPtr.Zero), "A refused window isn't asked about again.");
-        Assert.IsFalse(KeyboardHook.NeedsAuthorization(IntPtr.Zero, stale, IntPtr.Zero));
+        Assert.IsTrue(KeyboardHook.NeedsAuthorization(new IntPtr(11), 21, stale), "The window actually in front gets checked.");
+        Assert.IsFalse(KeyboardHook.NeedsAuthorization(new IntPtr(11), 21, pending11), "Once, not on every key while the check runs.");
+        Assert.IsTrue(KeyboardHook.NeedsAuthorization(new IntPtr(11), 21, pending12), "An older request doesn't hold it up.");
+        Assert.IsFalse(KeyboardHook.NeedsAuthorization(new IntPtr(10), 20, stale with { State = KeyboardHook.ForegroundCapture.Refused }), "A refused window isn't asked about again.");
+        Assert.IsTrue(KeyboardHook.NeedsAuthorization(new IntPtr(10), 99, stale with { State = KeyboardHook.ForegroundCapture.Refused }), "A recycled handle belonging to a new process is re-checked.");
+        Assert.IsFalse(KeyboardHook.NeedsAuthorization(IntPtr.Zero, 0, stale));
     }
 
     [TestMethod]
@@ -282,13 +285,15 @@ public sealed class InputAndUndoPolicyTests
     {
         // Windows Terminal raises the foreground event for a new window before showing it, so the event checked the
         // window being left (10), and the first key typed in the new one (11) asked for its check.
-        var left = new KeyboardHook.TargetAuthorization(new IntPtr(10), 20, CanDrive: true);
+        var authorized = new KeyboardHook.TargetAuthorization(new IntPtr(10), 20, KeyboardHook.ForegroundCapture.Authorized);
+        var pending = new KeyboardHook.TargetAuthorization(new IntPtr(11), 21, KeyboardHook.ForegroundCapture.Pending);
+        var refused = new KeyboardHook.TargetAuthorization(new IntPtr(10), 20, KeyboardHook.ForegroundCapture.Refused);
 
-        Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, KeyboardHook.CaptureFor(new IntPtr(11), 21, left, new IntPtr(11)));
-        Assert.AreEqual(KeyboardHook.ForegroundCapture.Authorized, KeyboardHook.CaptureFor(new IntPtr(10), 20, left, new IntPtr(11)));
-        Assert.AreEqual(KeyboardHook.ForegroundCapture.Refused, KeyboardHook.CaptureFor(new IntPtr(10), 20, left with { CanDrive = false }, new IntPtr(10)), "A refused window drops its keys.");
-        Assert.AreEqual(KeyboardHook.ForegroundCapture.Refused, KeyboardHook.CaptureFor(new IntPtr(11), 21, left, IntPtr.Zero), "Only a window being checked keeps them.");
-        Assert.AreEqual(KeyboardHook.ForegroundCapture.Refused, KeyboardHook.CaptureFor(IntPtr.Zero, 0, left, IntPtr.Zero));
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, KeyboardHook.CaptureFor(new IntPtr(11), 21, pending));
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Authorized, KeyboardHook.CaptureFor(new IntPtr(10), 20, authorized));
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Refused, KeyboardHook.CaptureFor(new IntPtr(10), 20, refused), "A refused window drops its keys.");
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Refused, KeyboardHook.CaptureFor(new IntPtr(11), 21, authorized), "Only a window matching the current authorization keeps keys.");
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Refused, KeyboardHook.CaptureFor(IntPtr.Zero, 0, authorized));
     }
 
     [TestMethod]
@@ -458,7 +463,6 @@ public sealed class InputAndUndoPolicyTests
         Assert.IsFalse(InputTarget.IsPowerToysSettingsImage(null));
 
         // Reads a real process's image path, the way the foreground check does.
-        Assert.IsFalse(InputTarget.IsPowerToysSettings((uint)Environment.ProcessId));
         Assert.IsFalse(InputTarget.CanExpandInProcess(0));
         Assert.AreEqual(InputTarget.ApplyIntegrityCeiling(), InputTarget.CanExpandInProcess((uint)Environment.ProcessId));
     }

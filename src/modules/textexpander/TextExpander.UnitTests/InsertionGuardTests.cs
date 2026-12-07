@@ -160,11 +160,11 @@ public sealed class InsertionGuardTests
         {
             if (!typedOn)
             {
-                // In the gap between timeout detaching its keys and their first dispatch.
+                // Fail-open: once expiry detaches its keys, fresh typing passes straight through without a second hold queue.
                 typedOn = true;
                 Take(FakeTextBox.UserKey('b', up: false));
                 Take(FakeTextBox.UserKey('b', up: true));
-                Assert.AreEqual(0, delivered.Count);
+                Assert.AreEqual(1, delivered.Count);
             }
 
             return true;
@@ -189,7 +189,7 @@ public sealed class InsertionGuardTests
 
         Assert.IsTrue(typedOn);
         Take(FakeTextBox.UserKey('c', up: false));
-        Assert.AreEqual(sinceMatch ? "xabc" : "abc", new string(delivered.ToArray()));
+        Assert.AreEqual(sinceMatch ? "bxac" : "bac", new string(delivered.ToArray()));
 
         void Take(Native.KBDLLHOOKSTRUCT key)
         {

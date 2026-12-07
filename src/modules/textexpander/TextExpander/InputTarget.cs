@@ -16,8 +16,8 @@ internal static class InputTarget
     /// <summary>Windows' medium integrity RID (<c>SECURITY_MANDATORY_MEDIUM_RID</c>).</summary>
     internal const uint MediumIntegrity = 0x2000;
 
-    private static uint? _ourIntegrity;
-    private static bool _ourIntegrityRead;
+    private static readonly Lazy<uint?> CachedOwnIntegrity = new(static () => GetIntegrityLevel(Native.GetCurrentProcess()));
+    private static readonly uint GuiThreadInfoSize = (uint)Marshal.SizeOf<Native.GUITHREADINFO>();
 
     /// <summary>
     /// Gets the highest integrity level this engine may drive. It cannot be promoted by
@@ -52,30 +52,6 @@ internal static class InputTarget
     /// </summary>
     public static bool CanExpandInProcess(uint processId)
         => InspectProcess(processId, rejectPowerToysSettings: true);
-
-    /// <summary>
-    /// True when <paramref name="processId"/> is PowerToys Settings or the snippet editor, where Text Expander must not
-    /// expand: a trigger typed into the snippet editor would replace the very text being written.
-    /// Asked once per foreground change, never per key. False when the process can't be inspected;
-    /// <see cref="CanDrive"/> already refuses those.
-    /// </summary>
-    public static bool IsPowerToysSettings(uint processId)
-    {
-        IntPtr process = Native.OpenProcess(Native.PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
-        if (process == IntPtr.Zero)
-        {
-            return false;
-        }
-
-        try
-        {
-            return IsPowerToysSettingsHandle(process);
-        }
-        finally
-        {
-            Native.CloseHandle(process);
-        }
-    }
 
     private static bool InspectProcess(uint processId, bool rejectPowerToysSettings)
     {
@@ -120,23 +96,53 @@ internal static class InputTarget
         }
     }
 
-    private static bool IsPowerToysSettingsHandle(IntPtr process)
+    private static unsafe bool IsPowerToysSettingsHandle(IntPtr process)
     {
-        char[] path = new char[1024];
+        Span<char> path = stackalloc char[1024];
         uint length = (uint)path.Length;
-        return Native.QueryFullProcessImageNameW(process, 0, path, ref length)
-            && IsPowerToysSettingsImage(new string(path, 0, (int)length));
+        fixed (char* ptr = path)
+        {
+            if (!Native.QueryFullProcessImageNameW(process, 0, ptr, ref length))
+            {
+                return false;
+            }
+        }
+
+        return IsPowerToysSettingsImage(path[..(int)length]);
     }
 
     /// <summary>True when <paramref name="imagePath"/> belongs to Settings or the snippet editor.</summary>
     internal static bool IsPowerToysSettingsImage(string? imagePath)
-        => !string.IsNullOrEmpty(imagePath)
-            && (string.Equals(Path.GetFileName(imagePath), "PowerToys.Settings.exe", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(Path.GetFileName(imagePath), "PowerToys.TextExpander.Editor.exe", StringComparison.OrdinalIgnoreCase));
+        => !string.IsNullOrEmpty(imagePath) && IsPowerToysSettingsImage(imagePath.AsSpan());
+
+    internal static bool IsPowerToysSettingsImage(ReadOnlySpan<char> imagePath)
+    {
+        if (imagePath.IsEmpty)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> fileName = Path.GetFileName(imagePath);
+        return fileName.Equals("PowerToys.Settings.exe", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals("PowerToys.TextExpander.Editor.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static unsafe int GetClassName(IntPtr window, Span<char> buffer)
+    {
+        if (window == IntPtr.Zero || buffer.IsEmpty)
+        {
+            return 0;
+        }
+
+        fixed (char* ptr = buffer)
+        {
+            return Native.GetClassNameW(window, ptr, buffer.Length);
+        }
+    }
 
     internal static IntPtr FocusedWindow(uint thread)
     {
-        var info = new Native.GUITHREADINFO { CbSize = (uint)Marshal.SizeOf<Native.GUITHREADINFO>() };
+        var info = new Native.GUITHREADINFO { CbSize = GuiThreadInfoSize };
         return thread != 0 && Native.GetGUIThreadInfo(thread, ref info) ? info.HwndFocus : IntPtr.Zero;
     }
 
@@ -152,15 +158,9 @@ internal static class InputTarget
     /// </summary>
     public static bool IsWindowsTerminal(IntPtr window)
     {
-        if (window == IntPtr.Zero)
-        {
-            return false;
-        }
-
-        // One longer than the class name, so a longer name that starts with it doesn't match.
-        char[] name = new char[InjectionPolicy.WindowsTerminalClass.Length + 2];
-        int written = Native.GetClassNameW(window, name, name.Length);
-        return written > 0 && InjectionPolicy.IsWindowsTerminalClass(new string(name, 0, written));
+        Span<char> name = stackalloc char[InjectionPolicy.WindowsTerminalClass.Length + 2];
+        int written = GetClassName(window, name);
+        return written > 0 && name[..written].Equals(InjectionPolicy.WindowsTerminalClass, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -169,28 +169,13 @@ internal static class InputTarget
     /// </summary>
     public static bool IsConsole(IntPtr window)
     {
-        if (window == IntPtr.Zero)
-        {
-            return false;
-        }
-
-        char[] name = new char[InjectionPolicy.ConsoleWindowClass.Length + 2];
-        int written = Native.GetClassNameW(window, name, name.Length);
-        return written > 0 && InjectionPolicy.IsConsoleClass(new string(name, 0, written));
+        Span<char> name = stackalloc char[InjectionPolicy.ConsoleWindowClass.Length + 2];
+        int written = GetClassName(window, name);
+        return written > 0 && name[..written].Equals(InjectionPolicy.ConsoleWindowClass, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Our own integrity level, read once: it can't change while the process runs.</summary>
-    private static uint? OurIntegrityLevel()
-    {
-        if (!_ourIntegrityRead)
-        {
-            // A pseudo-handle that must not be closed.
-            _ourIntegrity = GetIntegrityLevel(Native.GetCurrentProcess());
-            _ourIntegrityRead = true;
-        }
-
-        return _ourIntegrity;
-    }
+    private static uint? OurIntegrityLevel() => CachedOwnIntegrity.Value;
 
     /// <summary>
     /// Reads a process's integrity level as the last sub-authority of its mandatory label SID,

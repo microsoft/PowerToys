@@ -194,7 +194,7 @@ public sealed class NoticeBubbleTests
         Native.EnumWindows(
             (window, context) =>
             {
-                int length = Native.GetClassNameW(window, name, name.Length);
+                int length = InputTarget.GetClassName(window, name);
                 _ = Native.GetWindowThreadProcessId(window, out uint process);
                 found = process == (uint)Environment.ProcessId && new string(name, 0, Math.Max(0, length)) == NoticeBubble.WindowClassName;
                 return !found;

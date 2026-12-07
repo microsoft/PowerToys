@@ -53,9 +53,9 @@ internal sealed class NativeEdit(Func<NativeEdit.Snapshot?> read, Func<int, int,
             return null;
         }
 
-        char[] className = new char[64];
-        int length = Native.GetClassNameW(window, className, className.Length);
-        ReadOnlySpan<char> name = className.AsSpan(0, length);
+        Span<char> className = stackalloc char[64];
+        int length = InputTarget.GetClassName(window, className);
+        ReadOnlySpan<char> name = className[..length];
         bool plainEdit = name.Equals("Edit", StringComparison.OrdinalIgnoreCase)
             || name.StartsWith("WindowsForms10.EDIT.", StringComparison.OrdinalIgnoreCase);
         bool richEdit = name.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase)

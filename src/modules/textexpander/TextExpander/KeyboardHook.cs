@@ -39,16 +39,15 @@ internal sealed class KeyboardHook : IDisposable
 
     // These delegates must be kept alive for the lifetime of the hooks. If they are collected
     // the callback address becomes invalid and the process crashes.
+    private static readonly TargetAuthorization EmptyAuthorization = new(IntPtr.Zero, 0, ForegroundCapture.Refused);
+
     private readonly Native.HookProc _hookProc;
     private readonly Native.HookProc _mouseHookProc;
     private readonly Native.WinEventProc _winEventProc;
     private readonly object _bufferLock = new();
     private readonly object _undoLock = new();
     private readonly SnippetStore _store;
-    private TargetAuthorization _targetAuthorization = new(IntPtr.Zero, 0, false);
-
-    // The window the hook last asked to have checked, so it asks once per window rather than per key.
-    private IntPtr _requestedAuthorizationWindow;
+    private TargetAuthorization _targetAuthorization = EmptyAuthorization;
 
     private IntPtr _hookHandle;
     private IntPtr _mouseHookHandle;
@@ -77,7 +76,7 @@ internal sealed class KeyboardHook : IDisposable
 
     private sealed record UndoEntry(string Trigger, string Replacement, IntPtr TargetWindow, IntPtr FocusedWindow, NativeEdit.Undo? Verified);
 
-    internal sealed record TargetAuthorization(IntPtr Window, uint ProcessId, bool CanDrive);
+    internal sealed record TargetAuthorization(IntPtr Window, uint ProcessId, ForegroundCapture State);
 
     /// <summary>What the hook does with a key, from the check of the window in front (<see cref="CaptureFor"/>).</summary>
     internal enum ForegroundCapture
@@ -447,6 +446,22 @@ internal sealed class KeyboardHook : IDisposable
     /// <summary>Returns true when the keystroke should be swallowed because it completed a trigger.</summary>
     private bool HandleKey(Native.KBDLLHOOKSTRUCT data)
     {
+        if (IsModifierKey(data.VkCode))
+        {
+            return false;
+        }
+
+        if (_store.Current.MaxTriggerLength == 0 && Volatile.Read(ref _undo) is null)
+        {
+            ClearUndo();
+            if (Volatile.Read(ref _count) > 0 || Volatile.Read(ref _afterDeadKey))
+            {
+                ResetBuffer();
+            }
+
+            return false;
+        }
+
         lock (_bufferLock)
         {
             return _disposed ? false : HandleKeyLocked(data);
@@ -534,6 +549,11 @@ internal sealed class KeyboardHook : IDisposable
 
     private bool ProcessKeyLocked(uint vk, uint scanCode, bool ctrl, bool alt, bool shift, bool win, bool mayExpand, Native.KBDLLHOOKSTRUCT? key, IntPtr targetWindow = default, IntPtr focusedWindow = default, uint thread = 0, scoped Span<byte> keyboardState = default)
     {
+        if (IsModifierKey(vk))
+        {
+            return false;
+        }
+
         if (vk == Native.VK_BACK)
         {
             ClearUndo();
@@ -609,6 +629,11 @@ internal sealed class KeyboardHook : IDisposable
         SnippetStore.Snapshot snapshot = _store.Current;
         if (snapshot.MaxTriggerLength == 0)
         {
+            if (_count > 0 || _afterDeadKey)
+            {
+                ClearBufferLocked();
+            }
+
             return false;
         }
 
@@ -688,7 +713,7 @@ internal sealed class KeyboardHook : IDisposable
 
         // Typed before the window in front passed its check, which can't be known on this thread.
         // The trigger stays as typed, as in a window that was refused.
-        if (!mayExpand || (key.HasValue && CaptureForeground is null && !InputTarget.IsFocusedWindow(targetWindow, focusedWindow)))
+        if (!mayExpand)
         {
             ClearBufferLocked();
             return false;
@@ -849,7 +874,7 @@ internal sealed class KeyboardHook : IDisposable
 
     private static bool IsDown(int vk) => (Native.GetAsyncKeyState(vk) & 0x8000) != 0;
 
-    private static unsafe bool IsEditClassWindow(IntPtr focus)
+    private static bool IsEditClassWindow(IntPtr focus)
     {
         if (focus == IntPtr.Zero)
         {
@@ -857,12 +882,7 @@ internal sealed class KeyboardHook : IDisposable
         }
 
         Span<char> className = stackalloc char[64];
-        int length;
-        fixed (char* classNamePointer = className)
-        {
-            length = Native.GetClassNameW(focus, classNamePointer, className.Length);
-        }
-
+        int length = InputTarget.GetClassName(focus, className);
         return length > 0 && IsEditControlClass(className[..length]);
     }
 
@@ -966,17 +986,24 @@ internal sealed class KeyboardHook : IDisposable
     /// </summary>
     internal ForegroundCapture CaptureForWindow(IntPtr foreground, uint foregroundProcessId, bool isModifier = false)
     {
-        TargetAuthorization authorization = Volatile.Read(ref _targetAuthorization);
-        if (NeedsAuthorization(foreground, authorization, Volatile.Read(ref _requestedAuthorizationWindow)))
+        while (true)
         {
-            // Whatever was typed before went into another window.
-            ResetBuffer();
-            ClearOrDiscardUndo(isModifier);
-            Volatile.Write(ref _requestedAuthorizationWindow, foreground);
-            RequestAuthorization(foreground);
-        }
+            TargetAuthorization current = Volatile.Read(ref _targetAuthorization);
+            if (!NeedsAuthorization(foreground, foregroundProcessId, current))
+            {
+                return CaptureFor(foreground, foregroundProcessId, current);
+            }
 
-        return CaptureFor(foreground, foregroundProcessId, authorization, Volatile.Read(ref _requestedAuthorizationWindow));
+            var pending = new TargetAuthorization(foreground, foregroundProcessId, ForegroundCapture.Pending);
+            if (Interlocked.CompareExchange(ref _targetAuthorization, pending, current) == current)
+            {
+                // Whatever was typed before went into another window or a recycled handle's prior process.
+                ResetBuffer();
+                ClearOrDiscardUndo(isModifier);
+                RequestAuthorization(foreground);
+                return ForegroundCapture.Pending;
+            }
+        }
     }
 
     internal void RefreshTargetAuthorization(
@@ -992,33 +1019,26 @@ internal sealed class KeyboardHook : IDisposable
 
         if (window == IntPtr.Zero)
         {
-            Volatile.Write(ref _requestedAuthorizationWindow, IntPtr.Zero);
-            Volatile.Write(ref _targetAuthorization, new TargetAuthorization(IntPtr.Zero, 0, false));
+            Volatile.Write(ref _targetAuthorization, EmptyAuthorization);
             return;
         }
 
         uint processId = processIdFor(window);
         if (processId == 0)
         {
-            Volatile.Write(ref _requestedAuthorizationWindow, IntPtr.Zero);
-            Volatile.Write(ref _targetAuthorization, new TargetAuthorization(IntPtr.Zero, 0, false));
+            Volatile.Write(ref _targetAuthorization, EmptyAuthorization);
             return;
         }
 
         // Preserve an already-completed authorization (allowed or denied) for the same window and process so a duplicate
         // foreground event does not drop the window back to Pending or re-inspect it.
         TargetAuthorization current = Volatile.Read(ref _targetAuthorization);
-        if (current.Window == window && current.ProcessId == processId)
+        if (current.Window == window && current.ProcessId == processId && current.State != ForegroundCapture.Pending)
         {
-            Volatile.Write(ref _requestedAuthorizationWindow, window);
             return;
         }
 
-        var pending = new TargetAuthorization(IntPtr.Zero, 0, false);
-
-        // Publish _requestedAuthorizationWindow before writing pending so CaptureForWindow never observes pending with
-        // an empty requested window and spawns a duplicate check.
-        Volatile.Write(ref _requestedAuthorizationWindow, window);
+        var pending = new TargetAuthorization(window, processId, ForegroundCapture.Pending);
         Volatile.Write(ref _targetAuthorization, pending);
 
         void CheckAuthorization()
@@ -1030,19 +1050,17 @@ internal sealed class KeyboardHook : IDisposable
                 return;
             }
 
-            if (getForegroundWindow() != window)
+            if (getForegroundWindow() != window || processIdFor(window) != processId)
             {
-                // Left while it was checked. Should it come back without a foreground event, a key there asks again.
-                _ = Interlocked.CompareExchange(ref _requestedAuthorizationWindow, IntPtr.Zero, window);
+                // Left while it was checked, or its process changed. Clear pending so a later key asks again.
+                _ = Interlocked.CompareExchange(ref _targetAuthorization, EmptyAuthorization, pending);
                 return;
             }
 
-            if (processIdFor(window) == processId)
-            {
-                // A new request can begin after the check above. Only this request's own pending state may be
-                // replaced, so an older result cannot overwrite a newer check, even for the same window and process.
-                _ = Interlocked.CompareExchange(ref _targetAuthorization, new TargetAuthorization(window, processId, canDrive), pending);
-            }
+            // A new request can begin after the check above. Only this request's own pending state may be
+            // replaced, so an older result cannot overwrite a newer check, even for the same window and process.
+            ForegroundCapture result = canDrive ? ForegroundCapture.Authorized : ForegroundCapture.Refused;
+            _ = Interlocked.CompareExchange(ref _targetAuthorization, new TargetAuthorization(window, processId, result), pending);
         }
 
         if (asynchronous)
@@ -1056,44 +1074,49 @@ internal sealed class KeyboardHook : IDisposable
     }
 
     internal static bool IsAuthorizedForeground(IntPtr foregroundWindow, uint foregroundProcessId, TargetAuthorization authorization)
+        => CaptureFor(foregroundWindow, foregroundProcessId, authorization) == ForegroundCapture.Authorized;
+
+    /// <summary>
+    /// What the hook does with a key typed in <paramref name="foregroundWindow"/>: drops it in a window that was refused,
+    /// keeps it without expanding anything while the window's check runs, and expands only in a window that passed.
+    /// </summary>
+    internal static ForegroundCapture CaptureFor(IntPtr foregroundWindow, uint foregroundProcessId, TargetAuthorization authorization)
         => foregroundWindow != IntPtr.Zero
             && foregroundProcessId != 0
             && authorization.Window == foregroundWindow
             && authorization.ProcessId == foregroundProcessId
-            && authorization.CanDrive;
+            ? authorization.State
+            : ForegroundCapture.Refused;
 
-    /// <summary>
-    /// What the hook does with a key typed in <paramref name="foregroundWindow"/>: drops it in a window that was refused,
-    /// keeps it without expanding anything while the window's check runs (<paramref name="requestedWindow"/>), and
-    /// expands only in a window that passed.
-    /// </summary>
-    internal static ForegroundCapture CaptureFor(IntPtr foregroundWindow, uint foregroundProcessId, TargetAuthorization authorization, IntPtr requestedWindow)
+    /// <summary>Whether <paramref name="target"/> is in front and our input reaches it, fast-pathing via cached authorization.</summary>
+    private bool TargetInFront(IntPtr target)
     {
-        if (IsAuthorizedForeground(foregroundWindow, foregroundProcessId, authorization))
+        if (target == IntPtr.Zero || Native.GetForegroundWindow() != target)
         {
-            return ForegroundCapture.Authorized;
+            return false;
         }
 
-        return foregroundWindow != IntPtr.Zero
-            && foregroundProcessId != 0
-            && authorization.Window != foregroundWindow
-            && requestedWindow == foregroundWindow
-            ? ForegroundCapture.Pending
-            : ForegroundCapture.Refused;
+        TargetAuthorization authorization = Volatile.Read(ref _targetAuthorization);
+        if (authorization.Window == target
+            && authorization.State == ForegroundCapture.Authorized
+            && Native.GetWindowThreadProcessId(target, out uint processId) != 0
+            && authorization.ProcessId == processId)
+        {
+            return true;
+        }
+
+        return InputTarget.CanDrive(target);
     }
 
-    /// <summary>Whether <paramref name="target"/> is in front and our input reaches it, checked as the worker does.</summary>
-    private static bool TargetInFront(IntPtr target)
-        => target != IntPtr.Zero && Native.GetForegroundWindow() == target && InputTarget.CanDrive(target);
-
     /// <summary>
-    /// Gets a value indicating whether the window in front has never been checked and isn't being
-    /// checked already. A window that was checked and refused is not asked about again.
+    /// Gets a value indicating whether the window and process in front have never been checked and aren't being
+    /// checked already. A window+process pair that was checked and refused is not asked about again, while a
+    /// recycled HWND belonging to a different process is re-checked.
     /// </summary>
-    internal static bool NeedsAuthorization(IntPtr foregroundWindow, TargetAuthorization authorization, IntPtr requestedWindow)
+    internal static bool NeedsAuthorization(IntPtr foregroundWindow, uint foregroundProcessId, TargetAuthorization authorization)
         => foregroundWindow != IntPtr.Zero
-            && authorization.Window != foregroundWindow
-            && requestedWindow != foregroundWindow;
+            && foregroundProcessId != 0
+            && (authorization.Window != foregroundWindow || authorization.ProcessId != foregroundProcessId);
 
     public void Dispose()
     {
