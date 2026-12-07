@@ -6990,6 +6990,30 @@ Text uses the current drawing color.</value>
   <data name="GrabAndMove_ShowGeometry.Description" xml:space="preserve">
     <value>Display the window position and size on the overlay during drag and resize operations</value>
   </data>
+  <data name="GrabAndMove_TouchpadMove.Header" xml:space="preserve">
+    <value>Move windows with the touchpad</value>
+  </data>
+  <data name="GrabAndMove_TouchpadMove.Description" xml:space="preserve">
+    <value>Hold the modifier key, put a finger on the touchpad and slide to move the window under the cursor, without pressing the touchpad</value>
+  </data>
+  <data name="GrabAndMove_TouchpadPinch.Header" xml:space="preserve">
+    <value>Resize with two fingers</value>
+  </data>
+  <data name="GrabAndMove_TouchpadPinch.Description" xml:space="preserve">
+    <value>Hold the modifier key and spread two fingers apart on the touchpad to make the window under the cursor larger, bring them together to make it smaller. While the modifier key is held, two fingers do not scroll or zoom</value>
+  </data>
+  <data name="GrabAndMove_TouchMove.Header" xml:space="preserve">
+    <value>Move windows with touch</value>
+  </data>
+  <data name="GrabAndMove_TouchMove.Description" xml:space="preserve">
+    <value>Hold the modifier key and drag a window with one finger on a touch screen. While the modifier key is held, Grab And Move captures touch input on top of all windows</value>
+  </data>
+  <data name="GrabAndMove_TouchPinch.Header" xml:space="preserve">
+    <value>Resize with two fingers</value>
+  </data>
+  <data name="GrabAndMove_TouchPinch.Description" xml:space="preserve">
+    <value>Spread two fingers apart to make the window larger, bring them together to make it smaller</value>
+  </data>
   <data name="GrabAndMove_UseAltResize.Header" xml:space="preserve">
     <value>Resize windows with the modifier key + right-click</value>
     <comment>Hold the modifier key and right-click, then drag from the nearest edge or corner to resize the window</comment>
