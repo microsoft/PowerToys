@@ -106,13 +106,14 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
 - Questions come first, then `{{clipboard}}` reads the clipboard once. Values are literal: a `$|$` in
   an answer stays text.
 - `{{prompt:…}}` needs an answer, and `{{prompt?:…}}` accepts a blank one.
-- `PromptHost` shows the WinUI 3 prompt on its own thread through a single-start lock-guarded
-  bootstrapper. If the WinUI prompt host is unavailable, `PromptDialog.Show` displays a localized
+- `PromptHost` shows a single lazily-created reusable WinUI 3 `PromptWindow` (switching between
+  question and clipboard-choice panels) on its own thread through a single-start bootstrapper. If
+  the WinUI prompt host is unavailable, `PromptHost.Ask` / `PromptHost.Choose` displays a localized
   pure-Win32 `NoticeBubble` and cancels the expansion. Meanwhile the hook is suspended, and only keys
-  or clicks in the target window drop the work. Both `PromptWindow` and `ClipboardChoiceWindow`
-  invoke acceptance before hiding/closing, clear their input/items before closing, complete their
-  task only after close finishes (avoiding focus-return races), and debounce/cancel the delayed
-  title-bar GC.
+  or clicks in the target window drop the work. On completion, `PromptWindow` invokes acceptance
+  before hiding, clears `IsAlwaysOnTop` and hides before clearing input/undo history/options, and
+  completes its task only after hiding finishes (avoiding focus-return races and eliminating
+  window-destruction leaks/GC pauses).
 - The question and choice windows open on the target window's screen. When that window reaches onto
   another screen, they open on the caret's instead, as the notice does (`PromptScreen`). The caret is
   looked for only then, since finding it can take up to 400 ms. Without one, it's the screen most of
@@ -425,9 +426,9 @@ Accessibility contracts, checked by `TextExpanderPageMarkup` and `TextExpanderRo
 
 - Main thread (STA): the message window, the clipboard owner and all hook callbacks.
 - Worker (`PowerToys Text Expander`): prompts, variables, the clipboard and `SendInput`.
-- Prompt thread (`PowerToys Text Expander prompt`): WinUI 3 prompts, started on first use. A closing window
-  puts its title bar back to the system's and drops its content, and the engine collects once it has gone:
-  Windows App SDK otherwise keeps each closed window's title bar (microsoft/microsoft-ui-xaml#12210).
+- Prompt thread (`PowerToys Text Expander prompt`): hosts one reusable hidden WinUI 3 `PromptWindow`,
+  started on first use and closed cleanly during engine shutdown (avoiding repeated window teardown
+  and microsoft/microsoft-ui-xaml#12210 title-bar leaks).
 - Notice threads (`PowerToys Text Expander notice` and `PowerToys Text Expander caret`, MTA): the
   notice window, and the UI Automation caret lookup.
 - Thread pool and timers: foreground checks, file events, retries and guard expiry.

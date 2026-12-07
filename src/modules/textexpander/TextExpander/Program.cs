@@ -150,6 +150,7 @@ internal static class Program
             _hook = null;
             _worker?.Join(WorkerDrainTimeoutMs);
             _worker = null;
+            PromptHost.Shutdown();
             shutdown?.Dispose();
 
             _hostLink?.Dispose();
@@ -495,22 +496,24 @@ internal static class Program
         IReadOnlyList<SnippetToken> tokens = SnippetTemplate.Parse(work.Replacement);
         int promptCount = 0;
         bool mayChoose = false;
+        bool picksCopy = false;
         foreach (SnippetToken token in tokens)
         {
             if (token.Kind == SnippetTokenKind.Prompt)
             {
                 promptCount++;
             }
-            else if (token.Kind == SnippetTokenKind.Clipboard && token.Clipboard.MayAsk)
+            else if (token.Kind == SnippetTokenKind.Clipboard)
             {
-                mayChoose = true;
+                mayChoose |= token.Clipboard.MayAsk;
+                picksCopy |= token.Clipboard.PickCopy;
             }
         }
 
         // Clipboard history is read now, while any questions are asked, so a choice doesn't wait for it: when no window
         // turns out to be needed, keys typed during the wait would reach the app before anything holds them, and cancel the
         // insertion.
-        if (readHistory is null && ClipboardChoiceDialog.PicksCopy(tokens))
+        if (readHistory is null && picksCopy)
         {
             Task<ClipboardHistory> history = ClipboardHistoryReader.StartRead();
             readHistory = () => ClipboardHistoryReader.WaitForResult(history);
@@ -627,8 +630,8 @@ internal static class Program
     /// </summary>
     private static ExpandedSnippet? ExpandWithPrompts(KeyboardHook hook, IReadOnlyList<SnippetToken> tokens, int promptCount, bool mayChoose, IntPtr target, long generation, Func<PromptRequest, IntPtr, Action?, string?>? ask, Func<ClipboardChoice, IntPtr, Action?, string?>? choose, Func<string?> readClipboard, Func<ClipboardHistory>? readHistory, Func<int, bool>? isKeyDown, out bool giveBack, CancellationToken cancellationToken)
     {
-        ask ??= (request, window, accepted) => PromptDialog.Show(request, window, accepted, cancellationToken);
-        choose ??= (choice, window, accepted) => ClipboardChoiceDialog.Show(choice, window, accepted, cancellationToken);
+        ask ??= (request, window, accepted) => PromptHost.Ask(request, window, accepted, cancellationToken);
+        choose ??= (choice, window, accepted) => PromptHost.Choose(choice, window, accepted, cancellationToken);
 
         // Once the last window is answered, keys typed right away are held for the expansion, so they land after it. A
         // clipboard choice may follow the questions, so then the last question doesn't hold; the choice says if it's last.

@@ -62,8 +62,8 @@ public sealed class PromptTests
         var choice = new ClipboardChoice(ClipboardPart.All, FromHistory: true, ["one", "two"], IsLast: true);
         int accepted = 0;
 
-        Assert.ThrowsException<OperationCanceledException>(() => PromptDialog.Show(request, IntPtr.Zero, () => accepted++, shutdown.Token));
-        Assert.ThrowsException<OperationCanceledException>(() => ClipboardChoiceDialog.Show(choice, IntPtr.Zero, () => accepted++, shutdown.Token));
+        Assert.ThrowsException<OperationCanceledException>(() => PromptHost.Ask(request, IntPtr.Zero, () => accepted++, shutdown.Token));
+        Assert.ThrowsException<OperationCanceledException>(() => PromptHost.Choose(choice, IntPtr.Zero, () => accepted++, shutdown.Token));
         Assert.AreEqual(0, accepted);
     }
 
@@ -378,12 +378,12 @@ public sealed class PromptTests
     [DoNotParallelize]
     public void ClipboardHistoryIsReadAheadOnlyForASnippetThatPicksFromItAndWaitedForAtMostAWhile()
     {
-        Assert.IsTrue(ClipboardChoiceDialog.PicksCopy(SnippetTemplate.Parse("{{clipboard:pick}}")));
-        Assert.IsTrue(ClipboardChoiceDialog.PicksCopy(SnippetTemplate.Parse("Hi {{prompt:Name}}, see {{clipboard:pick:link}}")));
-        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy(SnippetTemplate.Parse("{{clipboard:link}}")), "That takes from what's on the clipboard now.");
-        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy(SnippetTemplate.Parse("{{clipboard:link:pick}}")), "Not a variable: it stays as typed.");
-        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy(SnippetTemplate.Parse("{{Clipboard:pick}}")), "Typed as written.");
-        Assert.IsFalse(ClipboardChoiceDialog.PicksCopy(SnippetTemplate.Parse("{{date:'{{clipboard:pick}}'}}")), "Part of a date format.");
+        Assert.IsTrue(SnippetTemplate.PicksFromClipboardHistory(SnippetTemplate.Parse("{{clipboard:pick}}")));
+        Assert.IsTrue(SnippetTemplate.PicksFromClipboardHistory(SnippetTemplate.Parse("Hi {{prompt:Name}}, see {{clipboard:pick:link}}")));
+        Assert.IsFalse(SnippetTemplate.PicksFromClipboardHistory(SnippetTemplate.Parse("{{clipboard:link}}")), "That takes from what's on the clipboard now.");
+        Assert.IsFalse(SnippetTemplate.PicksFromClipboardHistory(SnippetTemplate.Parse("{{clipboard:link:pick}}")), "Not a variable: it stays as typed.");
+        Assert.IsFalse(SnippetTemplate.PicksFromClipboardHistory(SnippetTemplate.Parse("{{Clipboard:pick}}")), "Typed as written.");
+        Assert.IsFalse(SnippetTemplate.PicksFromClipboardHistory(SnippetTemplate.Parse("{{date:'{{clipboard:pick}}'}}")), "Part of a date format.");
 
         var read = new ClipboardHistory(ClipboardHistoryState.Read, ["you@example.com"]);
         Assert.AreSame(read, ClipboardHistoryReader.WaitForResult(Task.FromResult(read)));

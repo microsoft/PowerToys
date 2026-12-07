@@ -89,6 +89,19 @@ internal static class SnippetTemplate
         return tokens;
     }
 
+    internal static bool PicksFromClipboardHistory(IReadOnlyList<SnippetToken> tokens)
+    {
+        foreach (SnippetToken token in tokens)
+        {
+            if (token.Kind == SnippetTokenKind.Clipboard && token.Clipboard.PickCopy)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static void AddLiteral(ReadOnlySpan<char> text, List<SnippetToken> tokens)
     {
         while (!text.IsEmpty)

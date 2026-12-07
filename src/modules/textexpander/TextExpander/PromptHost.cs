@@ -9,16 +9,55 @@ using Microsoft.UI.Xaml;
 namespace Microsoft.PowerToys.TextExpander;
 
 /// <summary>
-/// Runs the {{prompt}} window's XAML on a thread of its own, started the first time a snippet asks
-/// for something, so an engine that never prompts never loads XAML. It is never the keyboard hook's
-/// thread: the hook keeps answering Windows while a prompt is open. The expansion worker waits here
-/// for each answer, so prompts are asked one at a time, in order.
+/// Runs the prompt and clipboard-choice WinUI 3 window on a lazily-started STA thread of its own, so an engine
+/// that never prompts never loads XAML. It is never the keyboard hook's thread: the hook keeps answering Windows
+/// while a window is open. The expansion worker waits here for each answer, so prompts are asked one at a time.
 /// </summary>
 internal static class PromptHost
 {
     private const int StartTimeoutMs = 10_000;
+    private const int ShutdownTimeoutMs = 500;
 
     private static readonly Starter<DispatcherQueue> Host = new(StartPromptThread, TimeSpan.FromMilliseconds(StartTimeoutMs));
+
+    // Owned and touched exclusively on the prompt STA thread.
+    private static PromptWindow? _window;
+
+    /// <summary>
+    /// Asks <paramref name="request"/> in the prompt window, or shows a pure-Win32 notice at the caret if the
+    /// WinUI prompt host couldn't open. Returns null when cancelled or unavailable.
+    /// </summary>
+    public static string? Ask(PromptRequest request, IntPtr target, Action? accepted = null, CancellationToken cancellationToken = default)
+    {
+        if (TryAsk(request, target, accepted, out string? answer, cancellationToken))
+        {
+            return answer;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        ShowUnavailableNotice(target);
+        return null;
+    }
+
+    /// <summary>
+    /// Asks for <paramref name="choice"/> in the choice window, or shows a pure-Win32 notice at the caret if the
+    /// WinUI prompt host couldn't open. Returns null when cancelled or unavailable.
+    /// </summary>
+    public static string? Choose(ClipboardChoice choice, IntPtr target, Action? accepted = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(choice);
+        cancellationToken.ThrowIfCancellationRequested();
+        Debug.Assert(choice.Options.Count >= 2, "Core asks for a choice only when two or more options exist.");
+
+        if (TryChoose(choice, target, accepted, out string? chosen, cancellationToken))
+        {
+            return chosen;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        ShowUnavailableNotice(target);
+        return null;
+    }
 
     /// <summary>
     /// Asks <paramref name="request"/> in the prompt window. Returns false when the window can't be
@@ -28,8 +67,8 @@ internal static class PromptHost
         => TryShow(
             (onAccepted, onDone) =>
             {
-                var window = new PromptWindow(request, target, onAccepted, onDone);
-                window.Open();
+                PromptWindow window = _window ??= new PromptWindow();
+                window.ShowPrompt(request, target, onAccepted, onDone);
                 return window.Cancel;
             },
             accepted,
@@ -44,8 +83,8 @@ internal static class PromptHost
         => TryShow(
             (onAccepted, onDone) =>
             {
-                var window = new ClipboardChoiceWindow(choice, target, onAccepted, onDone);
-                window.Open();
+                PromptWindow window = _window ??= new PromptWindow();
+                window.ShowChoice(choice, target, onAccepted, onDone);
                 return window.Cancel;
             },
             accepted,
@@ -53,9 +92,46 @@ internal static class PromptHost
             cancellationToken);
 
     /// <summary>
+    /// Closes the reusable prompt window and exits the prompt WinUI loop during engine shutdown, only if the
+    /// prompt host was ever started.
+    /// </summary>
+    public static void Shutdown()
+    {
+        if (!Host.TryGetReady(out DispatcherQueue? dispatcher) || dispatcher is null)
+        {
+            return;
+        }
+
+        using var done = new ManualResetEventSlim();
+        if (dispatcher.TryEnqueue(() =>
+        {
+            try
+            {
+                PromptWindow? window = _window;
+                _window = null;
+                window?.DestroyForShutdown();
+                Application.Current?.Exit();
+            }
+            finally
+            {
+                done.Set();
+            }
+        }))
+        {
+            _ = done.Wait(ShutdownTimeoutMs);
+        }
+    }
+
+    internal static void ShowUnavailableNotice(IntPtr target)
+        => NoticeBubble.Show(
+            target,
+            EngineText.Get("Notice_Heading_PromptUnavailable", "Couldn't open the prompt window"),
+            EngineText.Get("Notice_PromptUnavailable", "Text Expander couldn't open the prompt window, so the trigger was left as you typed it."));
+
+    /// <summary>
     /// Opens a window on the prompt thread with <paramref name="open"/>, which receives a callback to run before
-    /// closing when accepted and a callback to call once after closing with the result, and returns an action that
-    /// closes the open window on cancellation.
+    /// hiding when accepted and a callback to call once after hiding with the result, and returns an action that
+    /// cancels the open window on cancellation.
     /// </summary>
     private static bool TryShow(Func<Action, Action<string?>, Action?> open, Action? accepted, out string? answer, CancellationToken cancellationToken)
     {
@@ -71,7 +147,7 @@ internal static class PromptHost
 
     /// <summary>
     /// Dispatches <paramref name="open"/> onto the prompt thread via <paramref name="enqueue"/> and waits for the
-    /// result. If <paramref name="cancellationToken"/> fires while the window is open, dispatches its close action
+    /// result. If <paramref name="cancellationToken"/> fires while the window is open, dispatches its cancel action
     /// so an orphaned topmost window never stays on screen. Exposed for unit tests.
     /// </summary>
     internal static bool TryShowOnDispatcher(
@@ -149,19 +225,10 @@ internal static class PromptHost
 
         using (cancellationToken.Register(DispatchCancel))
         {
-            try
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                (bool opened, string? result) = done.Task.WaitAsync(cancellationToken).GetAwaiter().GetResult();
-                cancellationToken.ThrowIfCancellationRequested();
-                answer = result;
-                return opened;
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                DispatchCancel();
-                throw;
-            }
+            (bool opened, string? result) = done.Task.WaitAsync(cancellationToken).GetAwaiter().GetResult();
+            cancellationToken.ThrowIfCancellationRequested();
+            answer = result;
+            return opened;
         }
     }
 
@@ -205,49 +272,55 @@ internal static class PromptHost
     internal sealed class Starter<T>
         where T : class
     {
-        private readonly object _lock = new();
-        private readonly Action<TaskCompletionSource<T?>> _launch;
+        private readonly Lazy<Task<T?>> _start;
         private readonly TimeSpan _timeout;
-        private TaskCompletionSource<T?>? _ready;
-        private volatile bool _timedOut;
+        private int _timedOut;
 
         public Starter(Action<TaskCompletionSource<T?>> launch, TimeSpan timeout)
         {
-            _launch = launch;
             _timeout = timeout;
-        }
-
-        public T? EnsureStarted(CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            Task<T?> readyTask;
-            lock (_lock)
-            {
-                if (_ready is null)
+            _start = new Lazy<Task<T?>>(
+                () =>
                 {
                     var tcs = new TaskCompletionSource<T?>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    _ready = tcs;
                     try
                     {
-                        _launch(tcs);
+                        launch(tcs);
                     }
                     catch (Exception ex)
                     {
                         Trace.TraceWarning($"Text Expander couldn't launch its prompt thread ({ex.GetType().Name}, 0x{ex.HResult:X8}).");
                         tcs.TrySetResult(null);
                     }
-                }
 
-                readyTask = _ready.Task;
+                    return tcs.Task;
+                },
+                LazyThreadSafetyMode.ExecutionAndPublication);
+        }
+
+        public bool TryGetReady(out T? value)
+        {
+            if (_start.IsValueCreated && _start.Value.IsCompletedSuccessfully)
+            {
+                value = _start.Value.Result;
+                return value is not null;
             }
 
+            value = null;
+            return false;
+        }
+
+        public T? EnsureStarted(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            Task<T?> readyTask = _start.Value;
             if (readyTask.IsCompleted)
             {
                 return readyTask.GetAwaiter().GetResult();
             }
 
-            if (_timedOut)
+            if (Volatile.Read(ref _timedOut) != 0)
             {
                 return null;
             }
@@ -258,7 +331,7 @@ internal static class PromptHost
             }
             catch (TimeoutException)
             {
-                _timedOut = true;
+                Volatile.Write(ref _timedOut, 1);
                 Trace.TraceWarning($"Text Expander's prompt host timed out after {(int)_timeout.TotalMilliseconds} ms.");
                 return null;
             }

@@ -330,13 +330,6 @@ internal static class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool SetForegroundWindow(IntPtr hWnd);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    public static extern IntPtr LoadImageW(IntPtr hInst, string name, uint type, int cx, int cy, uint load);
-
-    public const uint IMAGE_ICON = 1;
-    public const uint LR_LOADFROMFILE = 0x0010;
-    public const uint LR_DEFAULTSIZE = 0x0040;
-
     // ── DPI, for placing the prompt window on the right screen ──
     public const uint MONITOR_DEFAULTTONEAREST = 2;
     public const int MDT_EFFECTIVE_DPI = 0;
@@ -624,8 +617,13 @@ internal static class Native
     // The window's visible frame, without the resize border Windows 10 and later leave invisible around it.
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
 
+    public const int DWMWA_CLOAK = 13;
+
     [DllImport("dwmapi.dll")]
     public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
 
     // ── System appearance, for the notice ──
     public const uint SPI_GETHIGHCONTRAST = 0x0042;
