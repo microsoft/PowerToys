@@ -11,8 +11,7 @@ public static class MxcPolicyResolver
         settings ??= new MxcSettings();
         var disabled = MxcPolicies.Normalize(settings.DisabledPolicies);
         var access = settings.Access?.Clone() ?? new();
-        var platformDefaultOff = settings.UsesPlatformDefault && !settings.Enabled && disabled.Count == 0 && !access.HasGrants;
-        if ((!settings.Enabled || disabled.Count > 0 || access.HasGrants) && !platformDefaultOff && !settings.RiskAccepted)
+        if ((!settings.Enabled || disabled.Count > 0 || access.HasGrants) && !settings.RiskAccepted)
         {
             return new MxcEffectivePolicy { Access = access.WithoutGrants() };
         }

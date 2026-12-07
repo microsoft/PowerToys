@@ -382,11 +382,11 @@ All scripts use the global `mxc` configuration:
 { "mxc": { "enabled": true, "disabledPolicies": [], "riskAccepted": false } }
 ```
 
-Without a saved preference, Windows builds below 26100 and machines confirmed
-unsupported by the probe default MXC off. On newer builds a missing executor,
-timeout, or unreadable probe result keeps isolation required. If isolation
-cannot be provided, the script does not run. Global weakening requires
-explicit `riskAccepted: true`; otherwise all restrictions remain enabled.
+Without a saved preference, the sandbox is required on every Windows version.
+If it is unavailable (including on builds below 26100), approving a script does
+not let it run outside the sandbox. To run without isolation, turn off **Run
+scripts in sandbox environment** in PowerScripts settings and confirm the warning.
+Accepting an exception for an individual restriction does not turn off the sandbox.
 There are no per-script exceptions.
 
 The five restrictions are filesystem (read-only source and inputs; writable

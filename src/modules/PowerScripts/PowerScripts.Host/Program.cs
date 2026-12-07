@@ -407,7 +407,7 @@ internal static class Program
                 new
             {
                 support.IsSupported,
-                support.DefaultEnabled,
+                DefaultEnabled = MxcSettings.DefaultEnabled,
                 support.Reason,
                 support.WindowsBuild,
                 support.ExecutorPath,

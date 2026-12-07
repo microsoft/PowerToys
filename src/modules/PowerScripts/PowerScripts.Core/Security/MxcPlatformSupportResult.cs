@@ -11,9 +11,6 @@ public sealed class MxcPlatformSupportResult
 
     public bool IsSupported => Status == MxcSupportStatus.Supported;
 
-    // A failed probe is not permission to run outside containment.
-    public bool DefaultEnabled => Status != MxcSupportStatus.Unsupported;
-
     public string Reason { get; init; } = string.Empty;
 
     public int WindowsBuild { get; init; }

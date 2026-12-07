@@ -5,11 +5,11 @@
 The security review selected a hybrid of the two proposals:
 
 - Scripts remain in a user-selected folder.
-- On Windows 11 24H2 or newer, execution uses Microsoft eXecution Container (MXC) by default when
-  `wxc-exec --probe` reports support, with filesystem, network, UI, system-settings, and least-privilege restrictions
-  enabled. Confirmed unsupported hosts default MXC off and surface the reason to the user.
-  A missing executor, timeout, or unreadable probe result keeps isolation required; it never
-  silently authorizes direct execution.
+- Execution requires Microsoft eXecution Container (MXC) by default, with filesystem, network,
+  UI, system-settings, and least-privilege restrictions enabled. Windows sandbox execution
+  requires Windows 11 24H2 or newer. An unsupported host, missing executor, timeout, or unreadable
+  probe result never authorizes direct execution. Only explicitly turning off the sandbox
+  and accepting that risk permits approved scripts to run without isolation.
 - The scripts folder and selected inputs are read-only inside MXC. Windows execution limits writes
   to a per-run workspace. Managed Linux uses a shared writable workspace root with a distinct
   working directory for each invocation.

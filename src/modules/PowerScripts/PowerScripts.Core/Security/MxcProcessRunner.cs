@@ -51,6 +51,13 @@ public static class MxcProcessRunner
         Func<MxcSettings, string?>? executorResolver = null,
         Func<string>? runDirectoryFactory = null)
     {
+        if (settings.PlatformSupport is { Status: MxcSupportStatus.Unsupported } support)
+        {
+            var message = $"The script sandbox is required but unavailable. {support.Reason} " +
+                "To run without sandbox protection, turn it off in PowerScripts settings and confirm the warning.";
+            return new ProcessRunResult(UnavailableExitCode, string.Empty, message);
+        }
+
         executorResolver ??= ResolveExecutor;
         var executorPath = executorResolver(settings);
         if (string.IsNullOrWhiteSpace(executorPath))
