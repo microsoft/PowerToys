@@ -619,6 +619,49 @@ public sealed class DdcCiControllerVerifiedWriteTests
         Assert.IsFalse((await read2).IsValid);
     }
 
+    [TestMethod]
+    public async Task DisposeAndConcurrentCancelAndDrainHandles_BothWaitForInFlightNativeCall()
+    {
+        var store = new RecordingKnownGoodStore();
+        var nativeEntered = new ManualResetEventSlim(false);
+        var releaseNative = new ManualResetEventSlim(false);
+        var nativeFinished = 0;
+
+        var writer = new BlockingWriter(() =>
+        {
+            nativeEntered.Set();
+            releaseNative.Wait(TimeSpan.FromSeconds(5));
+            Interlocked.Exchange(ref nativeFinished, 1);
+            return VcpWriteAttempt.Success();
+        });
+
+        var controller = new DdcCiController(store, new RecordingVcpReader(), NoDelay, writer)
+        {
+            MaxCompatibilityMode = false,
+        };
+
+        var writeTask = controller.SetBrightnessAsync(CreateMonitor(), 50);
+        Assert.IsTrue(nativeEntered.Wait(TimeSpan.FromSeconds(5)));
+
+        // Start Dispose first so it owns the drain, then call CancelAndDrainHandles concurrently.
+        // Because Dispose keeps entries in _handleQueues until drain finishes, CancelAndDrainHandles
+        // must also block on _drainCompleted rather than returning early.
+        var disposeTask = Task.Run(() => controller.Dispose());
+        Assert.IsFalse(disposeTask.Wait(TimeSpan.FromMilliseconds(50)));
+
+        var cancelDrainTask = Task.Run(() => controller.CancelAndDrainHandles(new[] { ValidHandle }));
+        Assert.IsFalse(cancelDrainTask.Wait(TimeSpan.FromMilliseconds(50)));
+        Assert.AreEqual(0, Volatile.Read(ref nativeFinished));
+
+        releaseNative.Set();
+        await Task.WhenAll(writeTask, disposeTask, cancelDrainTask).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(1, Volatile.Read(ref nativeFinished));
+
+        var result = await writeTask;
+        Assert.IsFalse(result.IsSuccess);
+        Assert.IsFalse(result.IsSuperseded);
+    }
+
     private static Task NoDelay(TimeSpan delay, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

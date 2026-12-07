@@ -957,7 +957,8 @@ namespace PowerDisplay.Common.Drivers.DDC
                     {
                         write = await handleState.RunExclusiveAsync(
                             () => _vcpWriter.Write(monitor.Handle, vcpCode, (uint)value),
-                            effectiveToken).ConfigureAwait(false);
+                            effectiveToken,
+                            ticket).ConfigureAwait(false);
                     }
                     catch (Exception ex) when (
                         ex is not OperationCanceledException &&
@@ -998,7 +999,8 @@ namespace PowerDisplay.Common.Drivers.DDC
                     {
                         write = await handleState.RunExclusiveAsync(
                             () => _vcpWriter.Write(monitor.Handle, vcpCode, (uint)value),
-                            effectiveToken).ConfigureAwait(false);
+                            effectiveToken,
+                            ticket).ConfigureAwait(false);
                     }
                     catch (Exception ex) when (
                         ex is not OperationCanceledException &&
@@ -1047,6 +1049,7 @@ namespace PowerDisplay.Common.Drivers.DDC
                         monitor.Handle,
                         vcpCode,
                         (uint)value,
+                        ticket,
                         effectiveToken).ConfigureAwait(false);
 
                     if (ticket.IsTornDown)
@@ -1157,6 +1160,7 @@ namespace PowerDisplay.Common.Drivers.DDC
             IntPtr handle,
             byte vcpCode,
             uint expectedValue,
+            WriteTicket ticket,
             CancellationToken cancellationToken)
         {
             int? lastError = null;
@@ -1170,7 +1174,8 @@ namespace PowerDisplay.Common.Drivers.DDC
                 {
                     read = await handleState.RunExclusiveAsync(
                         () => _vcpReader.Read(handle, vcpCode),
-                        cancellationToken).ConfigureAwait(false);
+                        cancellationToken,
+                        ticket).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (
                     ex is not OperationCanceledException &&
@@ -1262,19 +1267,25 @@ namespace PowerDisplay.Common.Drivers.DDC
                         var tickets = state.BeginTearDown();
                         pendingDrains.Add((state, tickets));
                     }
-                    else
+                    else if (!_disposed)
                     {
                         // Insert a pre-torn-down tombstone so concurrent calls using the stale
                         // Monitor object cannot create a live HandleWriteState while
-                        // DestroyPhysicalMonitor is running.
+                        // DestroyPhysicalMonitor is running. Skipped when _disposed is already true.
                         _handleQueues[handle] = HandleWriteState.CreateTornDown();
                     }
                 }
             }
 
+            // Cancel all handles immediately before draining so no handle waits behind another.
             foreach (var (state, tickets) in pendingDrains)
             {
-                state.FinishTearDownAndDrain(tickets);
+                state.CancelTearDown(tickets);
+            }
+
+            foreach (var (state, tickets) in pendingDrains)
+            {
+                state.DrainTearDown(tickets != null);
             }
         }
 
@@ -1353,7 +1364,7 @@ namespace PowerDisplay.Common.Drivers.DDC
                 return;
             }
 
-            List<HandleWriteState> statesToDrain;
+            List<(HandleWriteState State, List<WriteTicket>? Tickets)> pendingDrains;
             lock (_lifecycleLock)
             {
                 if (_disposed)
@@ -1362,13 +1373,31 @@ namespace PowerDisplay.Common.Drivers.DDC
                 }
 
                 _disposed = true;
-                statesToDrain = _handleQueues.Values.ToList();
-                _handleQueues.Clear();
+                pendingDrains = new List<(HandleWriteState, List<WriteTicket>?)>(_handleQueues.Count);
+
+                // Keep entries in _handleQueues until draining finishes so a concurrent
+                // UpdateHandleMap -> CancelAndDrainHandles still finds the in-flight state and
+                // waits on _drainCompleted before calling DestroyPhysicalMonitor.
+                foreach (var state in _handleQueues.Values)
+                {
+                    pendingDrains.Add((state, state.BeginTearDown()));
+                }
             }
 
-            foreach (var state in statesToDrain)
+            // Cancel all handles immediately before draining them.
+            foreach (var (state, tickets) in pendingDrains)
             {
-                state.TearDownAndDrain();
+                state.CancelTearDown(tickets);
+            }
+
+            foreach (var (state, tickets) in pendingDrains)
+            {
+                state.DrainTearDown(tickets != null);
+            }
+
+            lock (_lifecycleLock)
+            {
+                _handleQueues.Clear();
             }
 
             _handleManager?.Dispose();
@@ -1529,12 +1558,15 @@ namespace PowerDisplay.Common.Drivers.DDC
                 ticket.RequestDispose();
             }
 
-            public async Task<T> RunExclusiveAsync<T>(Func<T> nativeCall, CancellationToken token)
+            public async Task<T> RunExclusiveAsync<T>(
+                Func<T> nativeCall,
+                CancellationToken token,
+                WriteTicket? ticket = null)
             {
                 CancellationToken teardownToken;
                 lock (_sync)
                 {
-                    if (_tornDown)
+                    if (_tornDown || (ticket != null && (ticket.IsSuperseded || ticket.IsTornDown)))
                     {
                         throw new OperationCanceledException();
                     }
@@ -1561,7 +1593,7 @@ namespace PowerDisplay.Common.Drivers.DDC
                     await _busLock.WaitAsync(waitToken).ConfigureAwait(false);
                     try
                     {
-                        if (_tornDown)
+                        if (_tornDown || (ticket != null && (ticket.IsSuperseded || ticket.IsTornDown)))
                         {
                             throw new OperationCanceledException();
                         }
@@ -1591,7 +1623,7 @@ namespace PowerDisplay.Common.Drivers.DDC
             /// <summary>
             /// Marks the handle torn down under <see cref="_sync"/> and returns the active tickets
             /// to cancel if this caller won the teardown transition; returns <c>null</c> if another
-            /// caller already initiated teardown (in which case <see cref="FinishTearDownAndDrain"/>
+            /// caller already initiated teardown (in which case <see cref="DrainTearDown"/>
             /// still waits for that caller's drain to complete).
             /// </summary>
             public List<WriteTicket>? BeginTearDown()
@@ -1603,21 +1635,39 @@ namespace PowerDisplay.Common.Drivers.DDC
                         return null;
                     }
 
-                    _tornDown = true;
                     var ticketsToCancel = new List<WriteTicket>(_latestByVcp.Values);
                     foreach (var ticket in ticketsToCancel)
                     {
                         ticket.MarkTornDown();
                     }
 
+                    // Set _tornDown AFTER marking every active ticket so any writer observing
+                    // _tornDown == true outside _sync also observes ticket.IsTornDown == true.
+                    _tornDown = true;
                     _latestByVcp.Clear();
                     return ticketsToCancel;
                 }
             }
 
-            public void FinishTearDownAndDrain(List<WriteTicket>? ticketsToCancel)
+            public void CancelTearDown(List<WriteTicket>? ticketsToCancel)
             {
                 if (ticketsToCancel == null)
+                {
+                    return;
+                }
+
+                // Cancel outside _sync so inline Task.Delay / WaitAsync continuations cannot
+                // re-enter _sync or race with ticket disposal.
+                _teardownCts.Cancel();
+                foreach (var ticket in ticketsToCancel)
+                {
+                    ticket.CancelOutsideLock();
+                }
+            }
+
+            public void DrainTearDown(bool isOwner)
+            {
+                if (!isOwner)
                 {
                     // Another caller (e.g. CancelAndDrainHandles vs. Dispose) already started
                     // teardown; wait for its drain to finish so DestroyPhysicalMonitor cannot race
@@ -1628,14 +1678,6 @@ namespace PowerDisplay.Common.Drivers.DDC
 
                 try
                 {
-                    // Cancel outside _sync so inline Task.Delay / WaitAsync continuations cannot
-                    // re-enter _sync or race with ticket disposal.
-                    _teardownCts.Cancel();
-                    foreach (var ticket in ticketsToCancel)
-                    {
-                        ticket.CancelOutsideLock();
-                    }
-
                     // Wait until every active reader and writer has unwound past _busLock.Release()
                     // and linkedCts.Dispose() before disposing the synchronization primitives.
                     _drainedEvent.Wait();
@@ -1650,7 +1692,8 @@ namespace PowerDisplay.Common.Drivers.DDC
             public void TearDownAndDrain()
             {
                 var tickets = BeginTearDown();
-                FinishTearDownAndDrain(tickets);
+                CancelTearDown(tickets);
+                DrainTearDown(tickets != null);
             }
 
             public void Dispose()
