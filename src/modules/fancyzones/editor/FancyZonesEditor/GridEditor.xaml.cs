@@ -455,7 +455,12 @@ namespace FancyZonesEditor
                     }
                 }
 
-                _resizerBlockedHapticPlayed = false;
+                // Rearm only after accepted movement along the resize axis.
+                double axisChange = resizer.Orientation == Orientation.Vertical ? e.HorizontalChange : e.VerticalChange;
+                if (axisChange != 0)
+                {
+                    _resizerBlockedHapticPlayed = false;
+                }
             }
             else
             {

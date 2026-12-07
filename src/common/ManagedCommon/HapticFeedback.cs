@@ -47,15 +47,19 @@ namespace ManagedCommon
     {
         private const string InputHapticsManagerTypeName = "Windows.Devices.Haptics.InputHapticsManager";
 
-        private static readonly Lazy<bool> SupportedValue = new(QuerySupported, LazyThreadSafetyMode.PublicationOnly);
+        private static readonly Lazy<bool> ApiAvailableValue = new(QueryApiAvailable, LazyThreadSafetyMode.PublicationOnly);
 
         private static int _loggedFailure;
 
         /// <summary>
-        /// Gets a value indicating whether the OS supports haptic input feedback.
+        /// Gets a value indicating whether the OS provides the haptic input feedback API.
         /// </summary>
+        /// <remarks>
+        /// This does not check for a connected haptic device, because devices can be connected
+        /// or removed while the app runs. <see cref="TryPlay"/> checks that on every call.
+        /// </remarks>
         [SupportedOSPlatformGuard("windows10.0.26100.0")]
-        public static bool IsSupported => SupportedValue.Value;
+        public static bool IsSupported => ApiAvailableValue.Value;
 
         /// <summary>
         /// Plays a waveform on the input device that most recently delivered input to the calling thread.
@@ -70,6 +74,11 @@ namespace ManagedCommon
 
             try
             {
+                if (!InputHapticsManager.IsSupported())
+                {
+                    return false;
+                }
+
                 return InputHapticsManager.GetForCurrentThread()?.TrySendHapticWaveform(ToKnownWaveform(waveform), 0) ?? false;
             }
             catch (Exception ex)
@@ -111,13 +120,12 @@ namespace ManagedCommon
             _ => throw new ArgumentOutOfRangeException(nameof(waveform)),
         };
 
-        private static bool QuerySupported()
+        private static bool QueryApiAvailable()
         {
             try
             {
                 return OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100)
-                    && ApiInformation.IsTypePresent(InputHapticsManagerTypeName)
-                    && InputHapticsManager.IsSupported();
+                    && ApiInformation.IsTypePresent(InputHapticsManagerTypeName);
             }
             catch (Exception ex)
             {

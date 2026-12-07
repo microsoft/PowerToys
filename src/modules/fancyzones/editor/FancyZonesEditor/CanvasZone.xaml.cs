@@ -226,7 +226,7 @@ namespace FancyZonesEditor
                 }
 
                 Position = Math.Max(Math.Min(MaxValue, Position), MinValue);
-                SnappedPosition = snapId != -1 && Position == Snaps[snapId] ? Position : null;
+                SnappedPosition = Snaps.Contains(Position) ? Position : null;
             }
         }
 
