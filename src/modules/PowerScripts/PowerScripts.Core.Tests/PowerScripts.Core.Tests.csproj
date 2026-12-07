@@ -1,6 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <UsePowerToysWindowsTargeting>false</UsePowerToysWindowsTargeting>
     <RootNamespace>PowerScripts.Core.Tests</RootNamespace>
     <AssemblyName>PowerScripts.Core.Tests</AssemblyName>
@@ -9,6 +8,16 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <Import Project="$(RepoRoot)src\Common.Dotnet.props" />
+  <PropertyGroup>
+    <TargetFramework>$(CoreTargetFramework)</TargetFramework>
+  </PropertyGroup>
+  <!-- The CI desktop job executes the complete suite as a standard user. -->
+  <PropertyGroup Condition="'$(PowerScriptsTestsOnDesktop)' == 'true'">
+    <TestingPlatformDisableCustomTestTarget>true</TestingPlatformDisableCustomTestTarget>
+    <OutputPath>$(RepoRoot)$(Platform)\$(Configuration)\tests\$(MSBuildProjectName)\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+  </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="MSTest" />
@@ -21,7 +30,7 @@
     <ProjectReference Include="SessionHost\SessionHost.csproj" ReferenceOutputAssembly="false" OutputItemType="SessionHostTargetPath" />
 
     <!-- Stage this build's Host and its native runtime next to the isolated test entry point.
-         Do not reference the Windows-specific Host assembly from the net10.0 test project. -->
+         Do not reference the Windows-specific Host assembly from the portable test project. -->
     <ProjectReference Include="..\PowerScripts.Host\PowerScripts.Host.csproj"
                       OutputItemType="RealHostTargetPath"
                       ReferenceOutputAssembly="false"

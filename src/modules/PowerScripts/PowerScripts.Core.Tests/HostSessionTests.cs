@@ -13,6 +13,8 @@ namespace PowerScripts.Core.Tests;
 [TestClass]
 public sealed class HostSessionTests
 {
+    private static string HostPath => Path.Combine(AppContext.BaseDirectory, "session-host", PowerScriptsProtocol.HostExeName);
+
     [TestMethod]
     public async Task SessionReloadsDescriptorsAndCannotApproveTrust()
     {
@@ -23,7 +25,7 @@ public sealed class HostSessionTests
         var descriptor = entry + ".tool.json";
         File.WriteAllText(descriptor, """{"name":"session_sample","description":"Original","inputSchema":{"type":"object","properties":{},"required":[],"additionalProperties":false},"outputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false}}""");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var start = new ProcessStartInfo(PowerScriptsClient.ResolveHostPath() ?? throw new FileNotFoundException("Host missing."))
+        var start = new ProcessStartInfo(HostPath)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -103,7 +105,7 @@ public sealed class HostSessionTests
     [TestMethod]
     public async Task ReusableClientSerializesRequestsAndSurvivesCommandFailure()
     {
-        using var client = new PowerScriptsClient("test-harness", reuseHost: true);
+        using var client = new PowerScriptsClient("test-harness", reuseHost: true, hostPath: HostPath);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var lists = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => client.ListAsync(timeout.Token)));
         CollectionAssert.AreEqual(lists[0].Select(script => script.Id).ToArray(), lists[1].Select(script => script.Id).ToArray());
@@ -202,7 +204,7 @@ public sealed class HostSessionTests
             RedirectStandardError = true,
         };
         using var controller = Process.Start(controllerStart) ?? throw new InvalidOperationException("Controller did not start.");
-        var start = new ProcessStartInfo(PowerScriptsClient.ResolveHostPath() ?? throw new FileNotFoundException("Host missing."))
+        var start = new ProcessStartInfo(HostPath)
         {
             UseShellExecute = false,
             CreateNoWindow = true,

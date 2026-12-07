@@ -9,7 +9,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Xml.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PowerScripts.Client;
 using PowerScripts.Core;
@@ -641,28 +640,22 @@ public class HostCliTests
     public void Host_Bundles_Pinned_Mxc_Without_User_Configuration()
     {
         var hostDirectory = Path.GetDirectoryName(_hostPath)!;
-        var moduleDirectory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (moduleDirectory is not null && !File.Exists(Path.Combine(moduleDirectory.FullName, "Mxc.Runtime.targets")))
-        {
-            moduleDirectory = moduleDirectory.Parent;
-        }
-
-        Assert.IsNotNull(moduleDirectory, "The tests must run from the PowerScripts project to verify its pinned runtime.");
-        var metadata = XDocument.Load(Path.Combine(moduleDirectory.FullName, "Mxc.Runtime.targets"));
-        var version = metadata.Root!.Element("PropertyGroup")!.Element("MxcVersion")!.Value;
         using var hostStream = File.OpenRead(_hostPath);
         using var hostImage = new PEReader(hostStream);
-        var architecture = hostImage.PEHeaders.CoffHeader.Machine == Machine.Arm64 ? "arm64" : "x64";
-        var runtimeDirectory = Path.Combine(moduleDirectory.FullName, "PowerScripts.Host", "obj", "mxc", version, architecture);
-        foreach (var name in new[] { "wxc-exec.exe", "plm.exe" })
+
+        // Hashes from the pinned MXC 0.8.0 archive, independent of the machine that built the test payload.
+        var arm64 = hostImage.PEHeaders.CoffHeader.Machine == Machine.Arm64;
+        foreach (var (name, hash) in new[]
+        {
+            ("wxc-exec.exe", arm64 ? "DDE1C592270E9A659B01DCCAD70362DA7B99FEC114885FA4D625507AA775A503" : "6049C64723AF1173C3739DC6CD6B2F33F6C021BB2832C4216233CBA7F71AEE9A"),
+            ("plm.exe", arm64 ? "F8060C7D463479F6E64DA7F1E082553113CA0A9C1C39347AE513ECA4A0439DFD" : "F0DDECB7A1097E5108A14FCFC609DEA692733D77F9F8E2435B05085B0B7B25F0"),
+        })
         {
             var deployed = Path.Combine(hostDirectory, name);
             Assert.IsTrue(File.Exists(deployed), $"The Host is missing its automatic MXC dependency: {name}");
-            CollectionAssert.AreEqual(
-                SHA256.HashData(File.ReadAllBytes(Path.Combine(runtimeDirectory, name))),
-                SHA256.HashData(File.ReadAllBytes(deployed)),
-                $"The bundled {name} differs from the pinned runtime, possibly due to stale output timestamps.");
             using var stream = File.OpenRead(deployed);
+            Assert.AreEqual(hash, Convert.ToHexString(SHA256.HashData(stream)), $"The bundled {name} differs from the pinned runtime.");
+            stream.Position = 0;
             using var image = new PEReader(stream);
             Assert.AreEqual(hostImage.PEHeaders.CoffHeader.Machine, image.PEHeaders.CoffHeader.Machine);
         }
