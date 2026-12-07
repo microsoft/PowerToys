@@ -223,6 +223,107 @@ namespace CommonLibTest
             return settingsUtils;
         }
 
+        [TestMethod]
+        public void ReloadPreservesPendingEditsUntilPersistedAndThenAcceptsExternalChanges()
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, "artifacts", "cli-repository-" + Guid.NewGuid()));
+            var path = Path.Combine(directory.FullName, "settings.json");
+            var original = new PendingGeneralSettings();
+            var latest = new PendingGeneralSettings { Theme = "light" };
+            latest.Enabled.KeyboardManager = false;
+            var settingsUtils = CreateSettingsUtils(path, original, () => latest);
+            using var repository = SettingsRepository<PendingGeneralSettings>.GetInstance(settingsUtils.Object);
+            repository.StopWatching();
+            try
+            {
+                Assert.AreSame(original, repository.SettingsConfig);
+                original.Theme = "dark";
+                original.Enabled.MouseJump = true;
+                var enabled = original.Enabled;
+                var shortcut = original.QuickAccessShortcut;
+                shortcut.Code = 65;
+
+                Assert.IsTrue(repository.ReloadSettings());
+
+                Assert.AreEqual("dark", original.Theme, "An external reload must not replace an unacknowledged local edit.");
+                Assert.IsTrue(original.Enabled.MouseJump);
+                Assert.IsFalse(original.Enabled.KeyboardManager, "Unrelated external module changes must still refresh.");
+                Assert.AreSame(enabled, original.Enabled);
+                Assert.AreSame(shortcut, original.QuickAccessShortcut, "A pending object edit must retain its viewmodel reference.");
+
+                latest = new PendingGeneralSettings { Theme = "dark" };
+                latest.Enabled.MouseJump = true;
+                latest.Enabled.KeyboardManager = false;
+                latest.QuickAccessShortcut.Code = 65;
+                Assert.IsTrue(repository.ReloadSettings(), "Runner persistence acknowledges the pending edits.");
+
+                latest = new PendingGeneralSettings { Theme = "light" };
+                latest.Enabled.MouseJump = false;
+                Assert.IsTrue(repository.ReloadSettings());
+                Assert.AreEqual("light", original.Theme);
+                Assert.IsFalse(original.Enabled.MouseJump, "Acknowledged edits must not block later CLI changes.");
+                Assert.AreSame(original, repository.SettingsConfig);
+            }
+            finally
+            {
+                repository.Dispose();
+                directory.Delete(recursive: true);
+            }
+        }
+
+        public class PendingGeneralSettings : GeneralSettings
+        {
+        }
+
+        [TestMethod]
+        public void OutgoingGeneralMessageDoesNotReplayUneditedModuleStates()
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, "artifacts", "cli-repository-" + Guid.NewGuid()));
+            var path = Path.Combine(directory.FullName, "settings.json");
+            var original = new OutgoingGeneralSettingsFixture();
+            var settingsUtils = CreateSettingsUtils(path, original, () => new OutgoingGeneralSettingsFixture());
+            using var repository = SettingsRepository<OutgoingGeneralSettingsFixture>.GetInstance(settingsUtils.Object);
+            repository.StopWatching();
+            try
+            {
+                Assert.AreSame(original, repository.SettingsConfig);
+                original.Enabled.MouseJump = true;
+                var message = repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString());
+                using var first = System.Text.Json.JsonDocument.Parse(message);
+                var modules = first.RootElement.GetProperty("general").GetProperty("enabled");
+                Assert.AreEqual(1, System.Linq.Enumerable.Count(modules.EnumerateObject()));
+                Assert.IsTrue(modules.GetProperty("MouseJump").GetBoolean());
+
+                // A later general-page edit must not replay the still-cached module list.
+                original.Theme = "dark";
+                message = repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString());
+                using var second = System.Text.Json.JsonDocument.Parse(message);
+                Assert.IsFalse(second.RootElement.GetProperty("general").TryGetProperty("enabled", out _));
+                Assert.AreEqual("dark", second.RootElement.GetProperty("general").GetProperty("theme").GetString());
+
+                // A user reverting an in-flight toggle must still send the new intent.
+                original.Enabled.MouseJump = false;
+                message = repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString());
+                using var reverted = System.Text.Json.JsonDocument.Parse(message);
+                Assert.IsFalse(reverted.RootElement.GetProperty("general").GetProperty("enabled").GetProperty("MouseJump").GetBoolean());
+
+                original.Enabled.MouseJump = true;
+                repository.PrepareGeneralSettingsMessage("{\"module_status\":{\"MouseJump\":true}}");
+                message = repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString());
+                using var afterModuleStatus = System.Text.Json.JsonDocument.Parse(message);
+                Assert.IsFalse(afterModuleStatus.RootElement.GetProperty("general").TryGetProperty("enabled", out _));
+            }
+            finally
+            {
+                repository.Dispose();
+                directory.Delete(recursive: true);
+            }
+        }
+
+        public class OutgoingGeneralSettingsFixture : GeneralSettings
+        {
+        }
+
         public class QueuedGeneralSettings : GeneralSettings
         {
         }

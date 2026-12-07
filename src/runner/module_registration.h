@@ -26,6 +26,12 @@ struct ModuleRegistration
     std::wstring_view dllPath;
     DefaultEnabled defaultEnabled;
     powertoys_gpo::gpo_rule_configured_t (*gpoPolicy)() = nullptr;
+    std::wstring_view settingsKey{};
+
+    std::wstring_view settings_key() const
+    {
+        return settingsKey.empty() ? key : settingsKey;
+    }
 
     bool enabled_by_default() const;
 
@@ -61,11 +67,12 @@ struct ModuleRegistration
             if (json::has(settings, L"enabled", json::JsonValueType::Object))
             {
                 const auto enabled = settings.GetNamedObject(L"enabled");
-                if (json::has(enabled, key, json::JsonValueType::Boolean))
+                const auto preferenceKey = enabled.HasKey(settings_key()) ? settings_key() : key;
+                if (json::has(enabled, preferenceKey, json::JsonValueType::Boolean))
                 {
-                    return apply_policy(enabled.GetNamedBoolean(key));
+                    return apply_policy(enabled.GetNamedBoolean(preferenceKey));
                 }
-                if (!enabled.HasKey(key))
+                if (!enabled.HasKey(preferenceKey))
                 {
                     return apply_policy(enabled_by_default());
                 }
@@ -73,5 +80,21 @@ struct ModuleRegistration
             Logger::warn(L"Invalid enabled setting for {}; using module default", key);
         }
         return apply_policy(enabled_by_default());
+    }
+
+    bool update_saved_state(json::JsonObject& enabled, bool state) const
+    {
+        const auto preferenceKey = settings_key();
+        const bool legacy = preferenceKey != key && enabled.HasKey(key);
+        const bool changed = !json::has(enabled, preferenceKey, json::JsonValueType::Boolean) || enabled.GetNamedBoolean(preferenceKey, !state) != state;
+        if (legacy)
+        {
+            enabled.Remove(key);
+        }
+        if (changed)
+        {
+            enabled.SetNamedValue(preferenceKey, json::value(state));
+        }
+        return legacy || changed;
     }
 };

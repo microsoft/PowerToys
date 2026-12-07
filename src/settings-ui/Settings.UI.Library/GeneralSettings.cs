@@ -4,6 +4,7 @@
 
 using System;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 using ManagedCommon;
@@ -149,8 +150,15 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             };
         }
 
-        internal void UpdateFrom(GeneralSettings settings, bool preserveRuntimeState = false)
+        internal JsonObject ToJsonObject()
         {
+            return JsonSerializer.SerializeToNode(this, SettingsSerializationContext.Default.GeneralSettings).AsObject();
+        }
+
+        internal void UpdateFrom(GeneralSettings settings, bool preserveRuntimeState = false, JsonObject previous = null)
+        {
+            var current = previous != null ? ToJsonObject() : null;
+
             // Use the existing schema so future settings also refresh shared viewmodel state.
             foreach (var property in SettingsSerializationContext.Default.GeneralSettings.Properties)
             {
@@ -161,6 +169,27 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
                 if (property.Get != null && property.Set != null)
                 {
+                    if (property.Name == "enabled" && Enabled != null && settings.Enabled != null)
+                    {
+                        Enabled.AddEnabledModuleChangeNotification(null);
+                        foreach (var module in SettingsSerializationContext.Default.EnabledModules.Properties)
+                        {
+                            if (module.Get != null && module.Set != null &&
+                                (previous == null || JsonNode.DeepEquals(current["enabled"]?[module.Name], previous["enabled"]?[module.Name])))
+                            {
+                                module.Set(Enabled, module.Get(settings.Enabled));
+                            }
+                        }
+
+                        continue;
+                    }
+
+                    if (previous != null && !JsonNode.DeepEquals(current[property.Name], previous[property.Name]))
+                    {
+                        // Preserve the actual edited object, not a deserialized copy of its value.
+                        continue;
+                    }
+
                     property.Set(this, property.Get(settings));
                 }
             }

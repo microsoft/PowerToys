@@ -1270,9 +1270,13 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         internal void RefreshSettingsOnExternalChange()
         {
-            EnableDataDiagnostics = DataDiagnosticsSettings.GetEnabledValue();
+            _enableDataDiagnostics = DataDiagnosticsSettings.GetEnabledValue();
+            if (!_enableDataDiagnostics)
+            {
+                EnableViewDataDiagnostics = false;
+            }
 
-            NotifyPropertyChanged(nameof(EnableDataDiagnostics));
+            OnPropertyChanged(nameof(EnableDataDiagnostics));
         }
 
         // Per retention policy

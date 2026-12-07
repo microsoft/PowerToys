@@ -23,6 +23,8 @@ PowerToys provides a comprehensive settings system that allows users to configur
 Run `WinUI3Apps\PowerToys.Settings.Cli.exe enable FancyZones` or
 `WinUI3Apps\PowerToys.Settings.Cli.exe disable FancyZones`. Module names are
 case-insensitive CLR names reported by `list` (for example, `ImageResizer`).
+Runner resolves saved preference names to its runtime catalog: `PowerPreview`
+controls `File Explorer`, while its saved key remains `File Explorer Preview`.
 
 PowerToys from the same installation must be running. Other installations and
 sessions are ignored during discovery. The CLI sends a single-module request to its
@@ -45,6 +47,10 @@ configuration-only toggles. An open Settings UI receives a
 refresh notification and watches the saved file, including atomic replacements.
 Reloads run on the UI dispatcher and read the latest saved data there instead
 of applying stale queued snapshots; runtime-only fields and callbacks are retained.
+Local edits are merged per setting and module until matching persistence is
+observed. External-refresh notifications do not send settings back to Runner,
+and UI messages include only edited module states rather than replaying the
+cached enabled-module list.
 UI notification failure does not change a successful apply/save acknowledgement.
 Startup, shutdown, incompatible
 instances, persistence failures and missing acknowledgements are also errors.

@@ -148,7 +148,12 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 
         public static int SendDefaultIPCMessage(string msg)
         {
-            DefaultSndMSGCallback?.Invoke(msg);
+            if (DefaultSndMSGCallback != null)
+            {
+                var repository = SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default);
+                DefaultSndMSGCallback(repository.PrepareGeneralSettingsMessage(msg));
+            }
+
             return 0;
         }
 

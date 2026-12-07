@@ -4,6 +4,8 @@
 
 using System;
 using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
@@ -22,6 +24,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         private static SettingsRepository<T> settingsRepository;
 
         private T settingsConfig;
+        private JsonObject _lastReadGeneralSettings;
+        private JsonObject _lastSentEnabled;
 
         private FileSystemWatcher _watcher;
 
@@ -149,7 +153,10 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 var updated = _settingsUtils.GetSettings<T>(settingsItem.GetModuleName());
                 if (settingsConfig is GeneralSettings current && updated is GeneralSettings general)
                 {
-                    current.UpdateFrom(general, preserveRuntimeState: true);
+                    var observed = general.ToJsonObject();
+                    current.UpdateFrom(general, preserveRuntimeState: true, previous: _lastReadGeneralSettings);
+                    _lastReadGeneralSettings = observed;
+                    _lastSentEnabled = current.ToJsonObject()["enabled"]?.AsObject();
                 }
                 else
                 {
@@ -173,6 +180,11 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 {
                     T settingsItem = new T();
                     settingsConfig = _settingsUtils.GetSettingsOrDefault<T>(settingsItem.GetModuleName());
+                    if (settingsConfig is GeneralSettings general)
+                    {
+                        _lastReadGeneralSettings = general.ToJsonObject();
+                        _lastSentEnabled = _lastReadGeneralSettings["enabled"]?.AsObject();
+                    }
                 }
 
                 return settingsConfig;
@@ -192,7 +204,65 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     {
                         settingsConfig = value;
                     }
+
+                    if (value is GeneralSettings general)
+                    {
+                        _lastReadGeneralSettings = general.ToJsonObject();
+                        _lastSentEnabled = _lastReadGeneralSettings["enabled"]?.AsObject();
+                    }
                 }
+            }
+        }
+
+        public string PrepareGeneralSettingsMessage(string message)
+        {
+            if (settingsConfig is not GeneralSettings current || _lastSentEnabled == null)
+            {
+                return message;
+            }
+
+            try
+            {
+                if (JsonNode.Parse(message) is not JsonObject root)
+                {
+                    return message;
+                }
+
+                if (root["module_status"] is JsonObject)
+                {
+                    _lastSentEnabled = current.ToJsonObject()["enabled"]?.AsObject();
+                    return message;
+                }
+
+                if (root["general"] is not JsonObject general ||
+                    general["enabled"] is not JsonObject enabled)
+                {
+                    return message;
+                }
+
+                var changes = new JsonObject();
+                foreach (var module in enabled)
+                {
+                    if (!JsonNode.DeepEquals(module.Value, _lastSentEnabled[module.Key]))
+                    {
+                        changes[module.Key] = module.Value?.DeepClone();
+                    }
+                }
+
+                _lastSentEnabled = enabled.DeepClone().AsObject();
+
+                // General-page edits must not replay unrelated cached module states.
+                general.Remove("enabled");
+                if (changes.Count > 0)
+                {
+                    general["enabled"] = changes;
+                }
+
+                return root.ToJsonString();
+            }
+            catch (JsonException)
+            {
+                return message;
             }
         }
 

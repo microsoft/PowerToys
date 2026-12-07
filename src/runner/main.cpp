@@ -66,7 +66,7 @@ namespace
     // Every module Runner can load. Keep keys, defaults and policy callbacks in sync with the module interfaces.
     constexpr ModuleRegistration knownModules[] = {
         { L"FancyZones", L"PowerToys.FancyZonesModuleInterface.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredFancyZonesEnabledValue },
-        { L"File Explorer", L"PowerToys.powerpreview.dll", DefaultEnabled::Yes },
+        { L"File Explorer", L"PowerToys.powerpreview.dll", DefaultEnabled::Yes, nullptr, L"File Explorer Preview" },
         { L"Image Resizer", L"WinUI3Apps\\PowerToys.ImageResizerExt.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredImageResizerEnabledValue },
         { L"Keyboard Manager", L"PowerToys.KeyboardManager.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredKeyboardManagerEnabledValue },
         { L"PowerToys Run", L"PowerToys.Launcher.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredPowerLauncherEnabledValue },

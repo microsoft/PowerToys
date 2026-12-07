@@ -165,6 +165,48 @@ namespace RunnerUnitTests
             Assert::AreEqual(1, factoryCalls);
         }
 
+        TEST_METHOD (PreferenceAliasLoadsAndDisablesOneRuntimeModule)
+        {
+            testCatalog[0].settingsKey = L"DeferredPreference";
+            bool enabled = false;
+            Assert::IsNull(get_module_for_enabled_state(L"DeferredPreference", enabled));
+            Assert::AreEqual(0, factoryCalls);
+            enabled = true;
+            auto* module = get_module_for_enabled_state(L"DeferredPreference", enabled);
+            Assert::IsNotNull(module);
+            (*module)->enable();
+            Assert::IsTrue(module == get_module_for_enabled_state(L"DeferredTestModule", enabled));
+            enabled = false;
+            Assert::IsTrue(module == get_module_for_enabled_state(L"DeferredPreference", enabled));
+            (*module)->disable();
+            Assert::IsFalse((*module)->is_enabled());
+            Assert::AreEqual(1, factoryCalls);
+            Assert::IsTrue(modules().contains(L"DeferredTestModule"));
+            Assert::IsFalse(modules().contains(L"DeferredPreference"));
+        }
+
+        TEST_METHOD (PreferenceAliasControlsStartupInsteadOfLegacyRuntimeKey)
+        {
+            testCatalog[0].settingsKey = L"DeferredPreference";
+            const auto settings = json::JsonObject::Parse(L"{\"enabled\":{\"DeferredPreference\":true,\"DeferredTestModule\":false}}");
+            Assert::IsTrue(testCatalog[0].is_enabled(settings));
+        }
+
+        TEST_METHOD (PreferenceAliasSavesOneKeyAndPreservesOtherModules)
+        {
+            testCatalog[0].settingsKey = L"DeferredPreference";
+            auto enabled = json::JsonObject::Parse(L"{\"DeferredTestModule\":true,\"DeferredPreference\":false,\"OtherModule\":true}");
+            Assert::IsTrue(testCatalog[0].update_saved_state(enabled, true));
+            Assert::IsTrue(enabled.GetNamedBoolean(L"DeferredPreference"));
+            Assert::IsFalse(enabled.HasKey(L"DeferredTestModule"));
+            Assert::IsTrue(enabled.GetNamedBoolean(L"OtherModule"));
+            Assert::IsFalse(testCatalog[0].update_saved_state(enabled, true));
+            Assert::IsTrue(testCatalog[0].update_saved_state(enabled, false));
+            auto settings = json::JsonObject{};
+            settings.SetNamedValue(L"enabled", enabled);
+            Assert::IsFalse(testCatalog[0].is_enabled(settings), L"A saved disable must survive the next Runner startup.");
+        }
+
         TEST_METHOD (PolicyForcedDisabledDoesNotLoadOnEnableRequest)
         {
             testCatalog[0].gpoPolicy = [] { return powertoys_gpo::gpo_rule_configured_disabled; };
