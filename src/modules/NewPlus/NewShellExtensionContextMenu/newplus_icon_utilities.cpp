@@ -21,6 +21,7 @@ namespace
 
     std::mutex g_icon_cache_mutex;
     std::unordered_map<std::wstring, std::wstring> g_ext_icon_cache;
+    std::unordered_set<std::wstring> g_dynamic_per_file_extensions;
     std::unordered_map<std::wstring, std::wstring> g_path_icon_cache;
     std::unordered_map<std::wstring, custom_folder_icon_entry> g_custom_folder_icon_cache;
     std::wstring g_standard_folder_icon;
@@ -153,7 +154,7 @@ namespace
     HICON extract_default_icon(const wchar_t* association)
     {
         const std::wstring icon_resource = query_default_icon(association);
-        if (icon_resource.empty())
+        if (icon_resource.empty() || is_per_file_default_icon_spec(icon_resource))
         {
             return nullptr;
         }
@@ -186,10 +187,55 @@ namespace
     }
 }
 
+bool is_per_file_default_icon_spec(std::wstring_view icon_spec) noexcept
+{
+    auto trim = [](std::wstring_view sv) noexcept {
+        while (!sv.empty() && (sv.front() == L' ' || sv.front() == L'\t' || sv.front() == L'\r' || sv.front() == L'\n'))
+        {
+            sv.remove_prefix(1);
+        }
+        while (!sv.empty() && (sv.back() == L' ' || sv.back() == L'\t' || sv.back() == L'\r' || sv.back() == L'\n'))
+        {
+            sv.remove_suffix(1);
+        }
+        return sv;
+    };
+
+    icon_spec = trim(icon_spec);
+    if (icon_spec.empty())
+    {
+        return false;
+    }
+
+    std::wstring_view path_part = icon_spec;
+    if (path_part.front() == L'"')
+    {
+        const size_t close_quote = path_part.find(L'"', 1);
+        if (close_quote != std::wstring_view::npos)
+        {
+            const std::wstring_view trailing = trim(path_part.substr(close_quote + 1));
+            if (!trailing.empty() && trailing.front() != L',')
+            {
+                return false;
+            }
+            path_part = path_part.substr(1, close_quote - 1);
+        }
+    }
+
+    if (const size_t comma = path_part.find(L','); comma != std::wstring_view::npos)
+    {
+        path_part = path_part.substr(0, comma);
+    }
+
+    path_part = trim(path_part);
+    return path_part == L"%1";
+}
+
 void clear_icon_cache()
 {
     std::lock_guard<std::mutex> cache_lock(g_icon_cache_mutex);
     g_ext_icon_cache.clear();
+    g_dynamic_per_file_extensions.clear();
     g_path_icon_cache.clear();
     g_custom_folder_icon_cache.clear();
     g_standard_folder_icon.clear();
@@ -205,37 +251,71 @@ std::wstring get_explorer_icon(const std::filesystem::path& path, bool is_direct
     {
         const std::wstring lower_ext = to_lower_extension(path.extension().wstring());
 
-        if (!is_per_file_icon_extension(lower_ext))
+        bool force_per_file = is_per_file_icon_extension(lower_ext);
+        bool skip_default_icon_fallback = false;
+        if (!force_per_file)
         {
+            std::lock_guard<std::mutex> cache_lock(g_icon_cache_mutex);
+            if (g_dynamic_per_file_extensions.contains(lower_ext))
             {
-                std::lock_guard<std::mutex> cache_lock(g_icon_cache_mutex);
-                const auto it = g_ext_icon_cache.find(lower_ext);
-                if (it != g_ext_icon_cache.end())
-                {
-                    return it->second;
-                }
+                force_per_file = true;
+                skip_default_icon_fallback = true;
             }
+            else if (const auto it = g_ext_icon_cache.find(lower_ext); it != g_ext_icon_cache.end())
+            {
+                return it->second;
+            }
+        }
 
+        if (!force_per_file)
+        {
             // Query DefaultIcon by extension first (fast registry lookup, zero disk access),
             // falling back to SHGetFileInfoW with SHGFI_USEFILEATTRIBUTES if no DefaultIcon is registered.
             std::wstring icon_resource = query_default_icon(lower_ext.c_str());
-            if (icon_resource.empty())
+            if (is_per_file_default_icon_spec(icon_resource))
             {
-                SHFILEINFOW shell_file_info{};
-                SHGetFileInfoW(lower_ext.c_str(), FILE_ATTRIBUTE_NORMAL, &shell_file_info, sizeof(shell_file_info), SHGFI_ICONLOCATION | SHGFI_USEFILEATTRIBUTES);
-                icon_resource = format_shgfi_icon_location(shell_file_info);
+                // "%1" means the ProgID delegates icon lookup to each file (e.g. a Shell IconHandler).
+                // Record this extension as per-file and fall through to the full-path lookup below.
+                {
+                    std::lock_guard<std::mutex> cache_lock(g_icon_cache_mutex);
+                    g_dynamic_per_file_extensions.insert(lower_ext);
+                }
+                force_per_file = true;
+                skip_default_icon_fallback = true;
             }
-
-            if (!icon_resource.empty())
+            else
             {
-                std::lock_guard<std::mutex> cache_lock(g_icon_cache_mutex);
-                g_ext_icon_cache[lower_ext] = icon_resource;
-            }
+                if (icon_resource.empty())
+                {
+                    SHFILEINFOW shell_file_info{};
+                    SHGetFileInfoW(lower_ext.c_str(), FILE_ATTRIBUTE_NORMAL, &shell_file_info, sizeof(shell_file_info), SHGFI_ICONLOCATION | SHGFI_USEFILEATTRIBUTES);
+                    icon_resource = format_shgfi_icon_location(shell_file_info);
+                }
 
-            return icon_resource;
+                if (is_per_file_default_icon_spec(icon_resource))
+                {
+                    {
+                        std::lock_guard<std::mutex> cache_lock(g_icon_cache_mutex);
+                        g_dynamic_per_file_extensions.insert(lower_ext);
+                    }
+                    force_per_file = true;
+                    skip_default_icon_fallback = true;
+                }
+                else
+                {
+                    if (!icon_resource.empty())
+                    {
+                        std::lock_guard<std::mutex> cache_lock(g_icon_cache_mutex);
+                        g_ext_icon_cache[lower_ext] = icon_resource;
+                    }
+
+                    return icon_resource;
+                }
+            }
         }
 
-        // Per-file-icon types (.exe, .lnk, .ico, etc.) and extensionless files: cache by full path.
+        // Per-file-icon types (.exe, .lnk, .ico, etc., IconHandler "%1" extensions, and extensionless files):
+        // cache by full path.
         const std::wstring key = path.wstring();
         {
             std::lock_guard<std::mutex> cache_lock(g_icon_cache_mutex);
@@ -249,9 +329,18 @@ std::wstring get_explorer_icon(const std::filesystem::path& path, bool is_direct
         SHFILEINFOW shell_file_info{};
         SHGetFileInfoW(key.c_str(), 0, &shell_file_info, sizeof(shell_file_info), SHGFI_ICONLOCATION);
         std::wstring icon_resource = format_shgfi_icon_location(shell_file_info);
-        if (icon_resource.empty())
+        if (icon_resource.empty() && !skip_default_icon_fallback)
         {
-            icon_resource = query_default_icon(lower_ext.c_str());
+            std::wstring default_icon = query_default_icon(lower_ext.c_str());
+            if (!is_per_file_default_icon_spec(default_icon))
+            {
+                icon_resource = std::move(default_icon);
+            }
+        }
+
+        if (is_per_file_default_icon_spec(icon_resource))
+        {
+            return {};
         }
 
         if (!icon_resource.empty())
@@ -284,7 +373,8 @@ std::wstring get_explorer_icon(const std::filesystem::path& path, bool is_direct
         if (folder_attrs != INVALID_FILE_ATTRIBUTES &&
             (folder_attrs & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_SYSTEM)) != 0)
         {
-            if (is_mtime_safe_to_cache(desktop_ini_attr.ftLastWriteTime))
+            const bool mtime_cacheable = is_mtime_safe_to_cache(desktop_ini_attr.ftLastWriteTime);
+            if (mtime_cacheable)
             {
                 std::lock_guard<std::mutex> cache_lock(g_icon_cache_mutex);
                 const auto it = g_custom_folder_icon_cache.find(filepath);
@@ -304,10 +394,16 @@ std::wstring get_explorer_icon(const std::filesystem::path& path, bool is_direct
                 icon_resource = get_standard_folder_icon(filepath);
             }
 
-            if (!icon_resource.empty())
             {
                 std::lock_guard<std::mutex> cache_lock(g_icon_cache_mutex);
-                g_custom_folder_icon_cache[filepath] = { desktop_ini_attr.ftLastWriteTime, icon_resource };
+                if (mtime_cacheable && !icon_resource.empty())
+                {
+                    g_custom_folder_icon_cache[filepath] = { desktop_ini_attr.ftLastWriteTime, icon_resource };
+                }
+                else
+                {
+                    g_custom_folder_icon_cache.erase(filepath);
+                }
             }
 
             return icon_resource;

@@ -183,10 +183,20 @@ void template_folder::rescan_template_folder(bool create_if_missing)
 
     {
         std::lock_guard<std::mutex> lock(g_template_folder_cache_mutex);
-        g_template_folder_cache.folder_path = folder_key;
-        g_template_folder_cache.last_write_time = folder_attr.ftLastWriteTime;
-        g_template_folder_cache.templates = scanned;
-        g_template_folder_cache.valid = true;
+        if (mtime_cacheable)
+        {
+            g_template_folder_cache.folder_path = folder_key;
+            g_template_folder_cache.last_write_time = folder_attr.ftLastWriteTime;
+            g_template_folder_cache.templates = scanned;
+            g_template_folder_cache.valid = true;
+        }
+        else if (g_template_folder_cache.valid && g_template_folder_cache.folder_path == folder_key)
+        {
+            g_template_folder_cache.valid = false;
+            g_template_folder_cache.folder_path.clear();
+            g_template_folder_cache.last_write_time = {};
+            g_template_folder_cache.templates.clear();
+        }
     }
 
     list_of_templates = std::move(scanned);

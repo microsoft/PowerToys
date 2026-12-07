@@ -97,6 +97,33 @@ namespace newplus_unit_tests
         out.flush();
     }
 
+    FILETIME GetFileLastWriteTime(const std::filesystem::path& target_path)
+    {
+        WIN32_FILE_ATTRIBUTE_DATA attr{};
+        if (GetFileAttributesExW(target_path.c_str(), GetFileExInfoStandard, &attr))
+        {
+            return attr.ftLastWriteTime;
+        }
+        return {};
+    }
+
+    void SetFileLastWriteTime(const std::filesystem::path& target_path, const FILETIME& mtime)
+    {
+        WIN32_FILE_ATTRIBUTE_DATA attr{};
+        if (!GetFileAttributesExW(target_path.c_str(), GetFileExInfoStandard, &attr))
+        {
+            return;
+        }
+
+        const DWORD flags = (attr.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ? FILE_FLAG_BACKUP_SEMANTICS : FILE_ATTRIBUTE_NORMAL;
+        HANDLE h = CreateFileW(target_path.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, flags, nullptr);
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            SetFileTime(h, nullptr, nullptr, &mtime);
+            CloseHandle(h);
+        }
+    }
+
     void ShiftFileTime(const std::filesystem::path& target_path, LONGLONG delta_100ns)
     {
         WIN32_FILE_ATTRIBUTE_DATA attr{};
@@ -114,12 +141,6 @@ namespace newplus_unit_tests
         updated.dwLowDateTime = uli.LowPart;
         updated.dwHighDateTime = uli.HighPart;
 
-        const DWORD flags = (attr.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ? FILE_FLAG_BACKUP_SEMANTICS : FILE_ATTRIBUTE_NORMAL;
-        HANDLE h = CreateFileW(target_path.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, flags, nullptr);
-        if (h != INVALID_HANDLE_VALUE)
-        {
-            SetFileTime(h, nullptr, nullptr, &updated);
-            CloseHandle(h);
-        }
+        SetFileLastWriteTime(target_path, updated);
     }
 }

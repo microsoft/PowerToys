@@ -51,5 +51,7 @@ namespace newplus_unit_tests
     };
 
     void WriteTextFile(const std::filesystem::path& file_path, const std::string& content);
+    FILETIME GetFileLastWriteTime(const std::filesystem::path& target_path);
+    void SetFileLastWriteTime(const std::filesystem::path& target_path, const FILETIME& mtime);
     void ShiftFileTime(const std::filesystem::path& target_path, LONGLONG delta_100ns);
 }

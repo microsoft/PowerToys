@@ -103,6 +103,64 @@ namespace NewPlusUnitTests
             Assert::AreEqual(std::wstring(L"02. Gamma.txt"), fifth.get_template_item(0)->path.filename().wstring());
         }
 
+        TEST_METHOD(RacyMtimeScanDoesNotPoisonCacheAndInvalidatesStaleEntry)
+        {
+            ScopedTempDir temp(L"newplus_tf_racy");
+            template_folder::clear_cache();
+
+            const auto file_a = temp.path() / L"01. Alpha.txt";
+            WriteTextFile(file_a, "alpha");
+
+            // Pin mtime to "now" so the scan runs inside the 50 ms racy-mtime window.
+            FILETIME racy_mtime{};
+            GetSystemTimeAsFileTime(&racy_mtime);
+            SetFileLastWriteTime(temp.path(), racy_mtime);
+
+            template_folder racy_scan(temp.path());
+            racy_scan.rescan_template_folder();
+            Assert::AreEqual(static_cast<size_t>(1), racy_scan.list_of_templates.size());
+
+            // Add another file and restore the exact same mtime to simulate a same-tick NTFS edit.
+            const auto file_b = temp.path() / L"02. Beta.txt";
+            WriteTextFile(file_b, "beta");
+            SetFileLastWriteTime(temp.path(), racy_mtime);
+
+            // Wait past the 50 ms racy-mtime guard; mtime is unchanged, so a poisoned cache would return 1 item.
+            Sleep(75);
+
+            template_folder after_window(temp.path());
+            after_window.rescan_template_folder();
+            Assert::AreEqual(static_cast<size_t>(2), after_window.list_of_templates.size());
+            Assert::AreEqual(std::wstring(L"02. Beta.txt"), after_window.get_template_item(1)->path.filename().wstring());
+
+            // Now that mtime is outside the racy window, the cache should be populated and reused.
+            const auto* cached_ptr = after_window.get_template_item(0).get();
+            template_folder cached_hit(temp.path());
+            cached_hit.rescan_template_folder();
+            Assert::IsTrue(cached_ptr == cached_hit.get_template_item(0).get());
+
+            // Verify a racy scan also invalidates any previously cached entry for the same folder.
+            ShiftFileTime(temp.path(), -20'000'000LL);
+            const FILETIME old_mtime = GetFileLastWriteTime(temp.path());
+            template_folder populated(temp.path());
+            populated.rescan_template_folder();
+            Assert::AreEqual(static_cast<size_t>(2), populated.list_of_templates.size());
+
+            std::filesystem::remove(file_b);
+            GetSystemTimeAsFileTime(&racy_mtime);
+            SetFileLastWriteTime(temp.path(), racy_mtime);
+            template_folder racy_invalidation(temp.path());
+            racy_invalidation.rescan_template_folder();
+            Assert::AreEqual(static_cast<size_t>(1), racy_invalidation.list_of_templates.size());
+
+            // Even if the folder mtime matches old_mtime again, the stale 2-item cache entry must be gone.
+            SetFileLastWriteTime(temp.path(), old_mtime);
+            template_folder post_invalidation(temp.path());
+            post_invalidation.rescan_template_folder();
+            Assert::AreEqual(static_cast<size_t>(1), post_invalidation.list_of_templates.size());
+            Assert::AreEqual(std::wstring(L"01. Alpha.txt"), post_invalidation.get_template_item(0)->path.filename().wstring());
+        }
+
         TEST_METHOD(MissingFolderCreationIsConditional)
         {
             ScopedTempDir temp(L"newplus_tf_missing");
