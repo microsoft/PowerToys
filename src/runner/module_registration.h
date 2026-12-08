@@ -29,7 +29,6 @@ struct ModuleRegistration
     std::wstring_view dllPath;
     DefaultEnabled defaultEnabled;
     powertoys_gpo::gpo_rule_configured_t (*gpoPolicy)() = nullptr;
-    std::wstring_view win11ContextMenuPackageName{};
 
     bool enabled_by_default() const;
 
@@ -80,6 +79,27 @@ struct ModuleRegistration
     }
 };
 
+constexpr std::wstring_view win11_context_menu_package_name(std::wstring_view key) noexcept
+{
+    if (key == L"Image Resizer")
+    {
+        return L"ImageResizerContextMenu";
+    }
+    if (key == L"PowerRename")
+    {
+        return L"PowerRenameContextMenu";
+    }
+    if (key == L"File Locksmith")
+    {
+        return L"FileLocksmithContextMenu";
+    }
+    if (key == L"NewPlus")
+    {
+        return L"NewPlusContextMenu";
+    }
+    return {};
+}
+
 struct StartupModulePlan
 {
     std::vector<const ModuleRegistration*> enabledModules;
@@ -97,9 +117,9 @@ inline StartupModulePlan plan_startup_modules(
         {
             plan.enabledModules.push_back(&registration);
         }
-        else if (!registration.win11ContextMenuPackageName.empty())
+        else if (const auto packageName = win11_context_menu_package_name(registration.key); !packageName.empty())
         {
-            plan.disabledWin11ContextMenuPackages.emplace_back(registration.win11ContextMenuPackageName);
+            plan.disabledWin11ContextMenuPackages.emplace_back(packageName);
         }
     }
     return plan;
