@@ -52,6 +52,12 @@
     <Content Include="TestPortrait.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <Content Include="..\ImageResizerContextMenu\AppxManifest.xml" Link="ContextMenuAppxManifest.xml">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\dll\RuntimeRegistration.h" Link="RuntimeRegistration.h">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Moq" />

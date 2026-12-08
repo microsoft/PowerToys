@@ -1,7 +1,14 @@
 #include "pch.h"
 #include "Helpers.h"
+#include "Settings.h"
 #include "MetadataPatternExtractor.h"
 #include "MetadataTypes.h"
+
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <shobjidl.h>
+#include <vector>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -828,6 +835,484 @@ namespace HelpersTests
 
             Assert::IsTrue(SUCCEEDED(hr));
             Assert::AreEqual(L"file_15EER", result);
+        }
+    };
+
+    namespace
+    {
+        struct ComTrackingCounters
+        {
+            std::atomic<int> itemsCreated{ 0 };
+            std::atomic<int> itemsDestroyed{ 0 };
+            std::atomic<int> itemOutstandingRefs{ 0 };
+            std::atomic<int> enumsCreated{ 0 };
+            std::atomic<int> enumsDestroyed{ 0 };
+            std::atomic<int> enumOutstandingRefs{ 0 };
+            std::atomic<int> getAttributesCalls{ 0 };
+        };
+
+        class TrackingShellItem final : public IShellItem
+        {
+        public:
+            TrackingShellItem(SFGAOF attrs, ComTrackingCounters& counters) :
+                m_attrs(attrs),
+                m_counters(counters)
+            {
+                ++m_counters.itemsCreated;
+                ++m_counters.itemOutstandingRefs;
+            }
+
+            ~TrackingShellItem()
+            {
+                ++m_counters.itemsDestroyed;
+            }
+
+            IFACEMETHODIMP QueryInterface(REFIID riid, void** ppv) override
+            {
+                if (!ppv)
+                {
+                    return E_POINTER;
+                }
+                if (riid == IID_IUnknown || riid == IID_IShellItem)
+                {
+                    *ppv = static_cast<IShellItem*>(this);
+                    AddRef();
+                    return S_OK;
+                }
+                *ppv = nullptr;
+                return E_NOINTERFACE;
+            }
+
+            IFACEMETHODIMP_(ULONG) AddRef() override
+            {
+                ++m_counters.itemOutstandingRefs;
+                return static_cast<ULONG>(++m_refCount);
+            }
+
+            IFACEMETHODIMP_(ULONG) Release() override
+            {
+                --m_counters.itemOutstandingRefs;
+                long ref = --m_refCount;
+                if (ref == 0)
+                {
+                    delete this;
+                }
+                return static_cast<ULONG>(ref);
+            }
+
+            IFACEMETHODIMP BindToHandler(IBindCtx*, REFGUID, REFIID, void**) override { return E_NOTIMPL; }
+            IFACEMETHODIMP GetParent(IShellItem**) override { return E_NOTIMPL; }
+            IFACEMETHODIMP GetDisplayName(SIGDN, LPWSTR*) override { return E_NOTIMPL; }
+
+            IFACEMETHODIMP GetAttributes(SFGAOF sfgaoMask, SFGAOF* psfgaoAttribs) override
+            {
+                ++m_counters.getAttributesCalls;
+                if (!psfgaoAttribs)
+                {
+                    return E_POINTER;
+                }
+                *psfgaoAttribs = m_attrs & sfgaoMask;
+                return (*psfgaoAttribs == sfgaoMask) ? S_OK : S_FALSE;
+            }
+
+            IFACEMETHODIMP Compare(IShellItem*, SICHINTF, int*) override { return E_NOTIMPL; }
+
+        private:
+            std::atomic<long> m_refCount{ 1 };
+            SFGAOF m_attrs;
+            ComTrackingCounters& m_counters;
+        };
+
+        class TrackingEnumShellItems final : public IEnumShellItems
+        {
+        public:
+            TrackingEnumShellItems(std::vector<SFGAOF> itemAttrs, ComTrackingCounters& counters) :
+                m_itemAttrs(std::move(itemAttrs)),
+                m_counters(counters)
+            {
+                ++m_counters.enumsCreated;
+                ++m_counters.enumOutstandingRefs;
+            }
+
+            ~TrackingEnumShellItems()
+            {
+                ++m_counters.enumsDestroyed;
+            }
+
+            IFACEMETHODIMP QueryInterface(REFIID riid, void** ppv) override
+            {
+                if (!ppv)
+                {
+                    return E_POINTER;
+                }
+                if (riid == IID_IUnknown || riid == IID_IEnumShellItems)
+                {
+                    *ppv = static_cast<IEnumShellItems*>(this);
+                    AddRef();
+                    return S_OK;
+                }
+                *ppv = nullptr;
+                return E_NOINTERFACE;
+            }
+
+            IFACEMETHODIMP_(ULONG) AddRef() override
+            {
+                ++m_counters.enumOutstandingRefs;
+                return static_cast<ULONG>(++m_refCount);
+            }
+
+            IFACEMETHODIMP_(ULONG) Release() override
+            {
+                --m_counters.enumOutstandingRefs;
+                long ref = --m_refCount;
+                if (ref == 0)
+                {
+                    delete this;
+                }
+                return static_cast<ULONG>(ref);
+            }
+
+            IFACEMETHODIMP Next(ULONG celt, IShellItem** rgelt, ULONG* pceltFetched) override
+            {
+                if (!rgelt)
+                {
+                    return E_POINTER;
+                }
+                ULONG fetched = 0;
+                while (fetched < celt && m_index < m_itemAttrs.size())
+                {
+                    rgelt[fetched] = new TrackingShellItem(m_itemAttrs[m_index++], m_counters);
+                    ++fetched;
+                }
+                if (pceltFetched)
+                {
+                    *pceltFetched = fetched;
+                }
+                return (fetched == celt) ? S_OK : S_FALSE;
+            }
+
+            IFACEMETHODIMP Skip(ULONG celt) override
+            {
+                m_index = std::min(m_index + celt, m_itemAttrs.size());
+                return (m_index < m_itemAttrs.size()) ? S_OK : S_FALSE;
+            }
+
+            IFACEMETHODIMP Reset() override
+            {
+                m_index = 0;
+                return S_OK;
+            }
+
+            IFACEMETHODIMP Clone(IEnumShellItems**) override { return E_NOTIMPL; }
+
+        private:
+            std::atomic<long> m_refCount{ 1 };
+            std::vector<SFGAOF> m_itemAttrs;
+            size_t m_index{ 0 };
+            ComTrackingCounters& m_counters;
+        };
+
+        class TrackingShellItemArray final : public IShellItemArray
+        {
+        public:
+            TrackingShellItemArray(std::vector<SFGAOF> itemAttrs, ComTrackingCounters& counters) :
+                m_itemAttrs(std::move(itemAttrs)),
+                m_counters(counters)
+            {
+            }
+
+            IFACEMETHODIMP QueryInterface(REFIID riid, void** ppv) override
+            {
+                if (!ppv)
+                {
+                    return E_POINTER;
+                }
+                if (riid == IID_IUnknown || riid == IID_IShellItemArray)
+                {
+                    *ppv = static_cast<IShellItemArray*>(this);
+                    AddRef();
+                    return S_OK;
+                }
+                *ppv = nullptr;
+                return E_NOINTERFACE;
+            }
+
+            IFACEMETHODIMP_(ULONG) AddRef() override { return static_cast<ULONG>(++m_refCount); }
+
+            IFACEMETHODIMP_(ULONG) Release() override
+            {
+                long ref = --m_refCount;
+                if (ref == 0)
+                {
+                    delete this;
+                }
+                return static_cast<ULONG>(ref);
+            }
+
+            IFACEMETHODIMP BindToHandler(IBindCtx*, REFGUID, REFIID, void**) override { return E_NOTIMPL; }
+            IFACEMETHODIMP GetPropertyStore(GETPROPERTYSTOREFLAGS, REFIID, void**) override { return E_NOTIMPL; }
+            IFACEMETHODIMP GetPropertyDescriptionList(REFPROPERTYKEY, REFIID, void**) override { return E_NOTIMPL; }
+            IFACEMETHODIMP GetAttributes(SIATTRIBFLAGS, SFGAOF, SFGAOF*) override { return E_NOTIMPL; }
+
+            IFACEMETHODIMP GetCount(DWORD* pdwNumItems) override
+            {
+                if (!pdwNumItems)
+                {
+                    return E_POINTER;
+                }
+                *pdwNumItems = static_cast<DWORD>(m_itemAttrs.size());
+                return S_OK;
+            }
+
+            IFACEMETHODIMP GetItemAt(DWORD dwIndex, IShellItem** ppsi) override
+            {
+                if (!ppsi)
+                {
+                    return E_POINTER;
+                }
+                if (dwIndex >= m_itemAttrs.size())
+                {
+                    *ppsi = nullptr;
+                    return E_INVALIDARG;
+                }
+                *ppsi = new TrackingShellItem(m_itemAttrs[dwIndex], m_counters);
+                return S_OK;
+            }
+
+            IFACEMETHODIMP EnumItems(IEnumShellItems** ppenumShellItems) override
+            {
+                if (!ppenumShellItems)
+                {
+                    return E_POINTER;
+                }
+                *ppenumShellItems = new TrackingEnumShellItems(m_itemAttrs, m_counters);
+                return S_OK;
+            }
+
+        private:
+            std::atomic<long> m_refCount{ 1 };
+            std::vector<SFGAOF> m_itemAttrs;
+            ComTrackingCounters& m_counters;
+        };
+
+        struct ScopedTempDir
+        {
+            std::filesystem::path dir;
+
+            explicit ScopedTempDir(const wchar_t* prefix)
+            {
+                dir = std::filesystem::temp_directory_path() /
+                      (std::wstring(prefix) + L"_" + std::to_wstring(GetCurrentProcessId()) + L"_" + CreateGuidStringWithoutBrackets());
+                std::filesystem::create_directories(dir);
+            }
+
+            ~ScopedTempDir()
+            {
+                std::error_code ec;
+                std::filesystem::remove_all(dir, ec);
+            }
+        };
+
+        void WriteTextFile(const std::filesystem::path& path, const std::string& content)
+        {
+            std::ofstream out(path, std::ios::binary | std::ios::trunc);
+            Assert::IsTrue(out.is_open());
+            out << content;
+            out.close();
+        }
+    }
+
+    TEST_CLASS(ShellItemRenamableTests)
+    {
+    public:
+        TEST_METHOD(ShellItemArray_FirstItemRenamable_ReturnsTrueAndZeroLeaks)
+        {
+            ComTrackingCounters counters;
+            CComPtr<IShellItemArray> arr;
+            arr.Attach(new TrackingShellItemArray({ SFGAO_CANRENAME, 0, SFGAO_CANRENAME }, counters));
+
+            Assert::IsTrue(ShellItemArrayContainsRenamableItem(arr));
+            Assert::AreEqual(1, counters.enumsCreated.load());
+            Assert::AreEqual(1, counters.enumsDestroyed.load());
+            Assert::AreEqual(0, counters.enumOutstandingRefs.load());
+            Assert::AreEqual(1, counters.itemsCreated.load());
+            Assert::AreEqual(1, counters.itemsDestroyed.load());
+            Assert::AreEqual(0, counters.itemOutstandingRefs.load());
+        }
+
+        TEST_METHOD(ShellItemArray_LaterItemRenamable_ReturnsTrueAndZeroLeaks)
+        {
+            ComTrackingCounters counters;
+            CComPtr<IShellItemArray> arr;
+            arr.Attach(new TrackingShellItemArray({ 0, SFGAO_READONLY, SFGAO_CANRENAME, 0 }, counters));
+
+            Assert::IsTrue(ShellItemArrayContainsRenamableItem(arr));
+            Assert::AreEqual(1, counters.enumsCreated.load());
+            Assert::AreEqual(1, counters.enumsDestroyed.load());
+            Assert::AreEqual(0, counters.enumOutstandingRefs.load());
+            Assert::AreEqual(3, counters.itemsCreated.load());
+            Assert::AreEqual(3, counters.itemsDestroyed.load());
+            Assert::AreEqual(0, counters.itemOutstandingRefs.load());
+        }
+
+        TEST_METHOD(ShellItemArray_NoItemRenamable_ReturnsFalseAndZeroLeaks)
+        {
+            ComTrackingCounters counters;
+            CComPtr<IShellItemArray> arr;
+            arr.Attach(new TrackingShellItemArray({ 0, SFGAO_READONLY, SFGAO_FOLDER }, counters));
+
+            Assert::IsFalse(ShellItemArrayContainsRenamableItem(arr));
+            Assert::AreEqual(1, counters.enumsCreated.load());
+            Assert::AreEqual(1, counters.enumsDestroyed.load());
+            Assert::AreEqual(0, counters.enumOutstandingRefs.load());
+            Assert::AreEqual(3, counters.itemsCreated.load());
+            Assert::AreEqual(3, counters.itemsDestroyed.load());
+            Assert::AreEqual(0, counters.itemOutstandingRefs.load());
+        }
+
+        TEST_METHOD(ShellItemArray_EmptyOrNull_ReturnsFalseAndZeroLeaks)
+        {
+            Assert::IsFalse(ShellItemArrayContainsRenamableItem(nullptr));
+
+            ComTrackingCounters counters;
+            CComPtr<IShellItemArray> arr;
+            arr.Attach(new TrackingShellItemArray({}, counters));
+
+            Assert::IsFalse(ShellItemArrayContainsRenamableItem(arr));
+            Assert::AreEqual(1, counters.enumsCreated.load());
+            Assert::AreEqual(1, counters.enumsDestroyed.load());
+            Assert::AreEqual(0, counters.enumOutstandingRefs.load());
+            Assert::AreEqual(0, counters.itemsCreated.load());
+            Assert::AreEqual(0, counters.itemsDestroyed.load());
+            Assert::AreEqual(0, counters.itemOutstandingRefs.load());
+        }
+
+        TEST_METHOD(DataObjectContainsRenamableItem_MultipleItems_ZeroLeaks)
+        {
+            ComTrackingCounters counters;
+            CComPtr<IShellItemArray> arr;
+            arr.Attach(new TrackingShellItemArray({ 0, SFGAO_READONLY, SFGAO_CANRENAME }, counters));
+
+            Assert::IsTrue(DataObjectContainsRenamableItem(arr));
+            Assert::AreEqual(1, counters.enumsCreated.load());
+            Assert::AreEqual(1, counters.enumsDestroyed.load());
+            Assert::AreEqual(0, counters.enumOutstandingRefs.load());
+            Assert::AreEqual(3, counters.itemsCreated.load());
+            Assert::AreEqual(3, counters.itemsDestroyed.load());
+            Assert::AreEqual(0, counters.itemOutstandingRefs.load());
+
+            ComTrackingCounters noMatchCounters;
+            CComPtr<IShellItemArray> nonRenamableArr;
+            nonRenamableArr.Attach(new TrackingShellItemArray({ 0, SFGAO_READONLY }, noMatchCounters));
+
+            Assert::IsFalse(DataObjectContainsRenamableItem(nonRenamableArr));
+            Assert::AreEqual(1, noMatchCounters.enumsCreated.load());
+            Assert::AreEqual(1, noMatchCounters.enumsDestroyed.load());
+            Assert::AreEqual(0, noMatchCounters.enumOutstandingRefs.load());
+            Assert::AreEqual(2, noMatchCounters.itemsCreated.load());
+            Assert::AreEqual(2, noMatchCounters.itemsDestroyed.load());
+            Assert::AreEqual(0, noMatchCounters.itemOutstandingRefs.load());
+        }
+    };
+
+    TEST_CLASS(SettingsLazyFlagsTests)
+    {
+    public:
+        TEST_METHOD(ConstructorDefersFlagsReadUntilGetFlags)
+        {
+            ScopedTempDir temp(L"PRSettingsLazy");
+            auto generalPath = temp.dir / L"settings.json";
+            auto moduleDir = temp.dir / L"PowerRename";
+            std::filesystem::create_directories(moduleDir);
+            auto moduleJsonPath = moduleDir / L"power-rename-settings.json";
+            auto flagsPath = moduleDir / L"power-rename-ui-flags";
+
+            WriteTextFile(generalPath, R"({"enabled":{"PowerRename":true}})");
+            WriteTextFile(moduleJsonPath, R"({"ShowIcon":true,"ExtendedContextMenuOnly":false,"PersistState":true,"MRUEnabled":true,"MaxMRUSize":10,"UseBoostLib":false})");
+            WriteTextFile(flagsPath, "123");
+
+            // Hold an exclusive lock on the flags file during CSettings construction to prove it is not opened.
+            HANDLE exclusiveHandle = CreateFileW(
+                flagsPath.c_str(),
+                GENERIC_READ | GENERIC_WRITE,
+                0,
+                nullptr,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                nullptr);
+            Assert::IsTrue(exclusiveHandle != INVALID_HANDLE_VALUE);
+
+            CSettings settings(generalPath.wstring(), moduleDir.wstring());
+            Assert::IsTrue(settings.GetShowIconOnMenu());
+            Assert::IsFalse(settings.GetExtendedContextMenuOnly());
+
+            CloseHandle(exclusiveHandle);
+
+            // Overwrite flags after construction, before first GetFlags() call.
+            WriteTextFile(flagsPath, "456");
+            Assert::AreEqual(456u, settings.GetFlags());
+
+            // Subsequent GetFlags() returns cached value without re-reading disk.
+            WriteTextFile(flagsPath, "789");
+            Assert::AreEqual(456u, settings.GetFlags());
+        }
+
+        TEST_METHOD(LoadDefersFlagsReadUntilNextGetFlags)
+        {
+            ScopedTempDir temp(L"PRSettingsReload");
+            auto generalPath = temp.dir / L"settings.json";
+            auto moduleDir = temp.dir / L"PowerRename";
+            std::filesystem::create_directories(moduleDir);
+            auto moduleJsonPath = moduleDir / L"power-rename-settings.json";
+            auto flagsPath = moduleDir / L"power-rename-ui-flags";
+
+            WriteTextFile(generalPath, R"({"enabled":{"PowerRename":true}})");
+            WriteTextFile(moduleJsonPath, R"({"ShowIcon":true,"ExtendedContextMenuOnly":false,"PersistState":true,"MRUEnabled":true,"MaxMRUSize":10,"UseBoostLib":false})");
+            WriteTextFile(flagsPath, "111");
+
+            CSettings settings(generalPath.wstring(), moduleDir.wstring());
+            Assert::AreEqual(111u, settings.GetFlags());
+
+            WriteTextFile(flagsPath, "222");
+            settings.Load();
+
+            // Overwrite again before GetFlags(): if Load() deferred reading, GetFlags() sees 333.
+            WriteTextFile(flagsPath, "333");
+            Assert::AreEqual(333u, settings.GetFlags());
+        }
+
+        TEST_METHOD(SetFlagsRoundTripsWithoutPriorGetFlags)
+        {
+            ScopedTempDir temp(L"PRSettingsRoundTrip");
+            auto generalPath = temp.dir / L"settings.json";
+            auto moduleDir = temp.dir / L"PowerRename";
+            std::filesystem::create_directories(moduleDir);
+            auto moduleJsonPath = moduleDir / L"power-rename-settings.json";
+
+            WriteTextFile(generalPath, R"({"enabled":{"PowerRename":true}})");
+            WriteTextFile(moduleJsonPath, R"({"ShowIcon":true,"ExtendedContextMenuOnly":false,"PersistState":true,"MRUEnabled":true,"MaxMRUSize":10,"UseBoostLib":false})");
+
+            CSettings writer(generalPath.wstring(), moduleDir.wstring());
+            writer.SetFlags(0x2A5u);
+            Assert::AreEqual(0x2A5u, writer.GetFlags());
+
+            CSettings reader(generalPath.wstring(), moduleDir.wstring());
+            Assert::AreEqual(0x2A5u, reader.GetFlags());
+        }
+
+        TEST_METHOD(MissingFlagsFileDefaultsToZero)
+        {
+            ScopedTempDir temp(L"PRSettingsMissingFlags");
+            auto generalPath = temp.dir / L"settings.json";
+            auto moduleDir = temp.dir / L"PowerRename";
+            std::filesystem::create_directories(moduleDir);
+            auto moduleJsonPath = moduleDir / L"power-rename-settings.json";
+
+            WriteTextFile(generalPath, R"({"enabled":{"PowerRename":true}})");
+            WriteTextFile(moduleJsonPath, R"({"ShowIcon":true,"ExtendedContextMenuOnly":false,"PersistState":true,"MRUEnabled":true,"MaxMRUSize":10,"UseBoostLib":false})");
+
+            CSettings settings(generalPath.wstring(), moduleDir.wstring());
+            Assert::AreEqual(0u, settings.GetFlags());
         }
     };
 }

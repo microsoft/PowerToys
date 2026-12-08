@@ -6,7 +6,10 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 #include <common/logger/logger.h>
 #include <common/utils/gpo.h>
 #include <common/utils/json.h>
@@ -130,3 +133,49 @@ struct ModuleRegistration
         return legacy || changed;
     }
 };
+
+constexpr std::wstring_view win11_context_menu_package_name(std::wstring_view key) noexcept
+{
+    if (key == L"Image Resizer")
+    {
+        return L"ImageResizerContextMenu";
+    }
+    if (key == L"PowerRename")
+    {
+        return L"PowerRenameContextMenu";
+    }
+    if (key == L"File Locksmith")
+    {
+        return L"FileLocksmithContextMenu";
+    }
+    if (key == L"NewPlus")
+    {
+        return L"NewPlusContextMenu";
+    }
+    return {};
+}
+
+struct StartupModulePlan
+{
+    std::vector<const ModuleRegistration*> enabledModules;
+    std::vector<std::wstring> disabledWin11ContextMenuPackages;
+};
+
+inline StartupModulePlan plan_startup_modules(
+    std::span<const ModuleRegistration> registrations,
+    const json::JsonObject& settings)
+{
+    StartupModulePlan plan;
+    for (const auto& registration : registrations)
+    {
+        if (registration.is_enabled(settings))
+        {
+            plan.enabledModules.push_back(&registration);
+        }
+        else if (const auto packageName = win11_context_menu_package_name(registration.key); !packageName.empty())
+        {
+            plan.disabledWin11ContextMenuPackages.emplace_back(packageName);
+        }
+    }
+    return plan;
+}

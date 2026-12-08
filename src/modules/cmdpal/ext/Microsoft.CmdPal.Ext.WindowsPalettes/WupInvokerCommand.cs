@@ -13,8 +13,8 @@ namespace Microsoft.CmdPal.Ext.WindowsPalettes;
 internal sealed partial class WupInvokerCommand : InvokableCommand
 {
     private readonly PaletteItemView _item;
-    private readonly PaletteQuery? _query;
     private readonly WupAnalyticsSession? _analytics;
+    private PaletteQuery? _query;
 
     internal WupInvokerCommand(
         PaletteItemView item,
@@ -30,6 +30,8 @@ internal sealed partial class WupInvokerCommand : InvokableCommand
         Icon = WupIconAdapter.Create(item.Icon);
     }
 
+    internal void UpdateQuery(PaletteQuery? query) => Volatile.Write(ref _query, query);
+
     public override ICommandResult Invoke()
     {
         _analytics?.RecordSelection(_item);
@@ -43,7 +45,7 @@ internal sealed partial class WupInvokerCommand : InvokableCommand
                 return WupUnsupportedInvokerCommand.CreateResult(_item, systemInvoker.Kind);
             }
 
-            invoker?.Invoke(_query);
+            invoker?.Invoke(Volatile.Read(ref _query));
         }
         catch (Exception ex)
         {

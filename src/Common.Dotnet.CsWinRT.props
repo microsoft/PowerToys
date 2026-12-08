@@ -19,7 +19,7 @@
   </PropertyGroup>
 
   <!-- This may need to be removed on future CsWinRT upgrades-->
-  <Target Name="RemoveCsWinRTPackageAnalyzer" BeforeTargets="CoreCompile">
+  <Target Name="RemoveCsWinRTPackageAnalyzer" BeforeTargets="CoreCompile" Condition="'$(RemoveCsWinRTPackageAnalyzer)' != 'false'">
     <ItemGroup>
       <Analyzer Remove="@(Analyzer)" Condition="%(Analyzer.NuGetPackageId) == 'Microsoft.Windows.CsWinRT'" />
     </ItemGroup>

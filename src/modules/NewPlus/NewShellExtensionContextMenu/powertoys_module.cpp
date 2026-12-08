@@ -126,6 +126,7 @@ public:
     virtual void disable() override
     {
         Logger::info("New+ disabled via Settings UI");
+        newplus::utilities::unregister_msix_package();
         Disable(true);
     }
 
