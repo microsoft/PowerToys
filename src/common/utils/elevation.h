@@ -17,6 +17,8 @@
 #include <string>
 #include <filesystem>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <vector>
 #include <wil/resource.h>
 
