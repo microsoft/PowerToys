@@ -14,6 +14,7 @@
 #include "trace.h"
 #include "ai_detection.h"
 #include <common/utils/elevation.h>
+#include <common/utils/package.h>
 #include <common/version/version.h>
 #include <common/utils/resources.h>
 
@@ -597,13 +598,10 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
 void start_enabled_powertoys()
 {
     const auto general_settings = load_general_settings();
-    for (const auto& registration : known_modules())
+    const auto startup_plan = plan_startup_modules(known_modules(), general_settings);
+    for (const auto* registration : startup_plan.enabledModules)
     {
-        if (!registration.is_enabled(general_settings))
-        {
-            continue;
-        }
-        const std::wstring name{ registration.key };
+        const std::wstring name{ registration->key };
         if (auto* loaded = load_known_module(name))
         {
             auto& powertoy = *loaded;
@@ -613,5 +611,10 @@ void start_enabled_powertoys()
             hkmng.EnableHotkeyByModule(name);
             powertoy.UpdateHotkeyEx();
         }
+    }
+
+    if (!startup_plan.disabledWin11ContextMenuPackages.empty() && package::IsWin11OrGreater())
+    {
+        package::UnRegisterPackages(startup_plan.disabledWin11ContextMenuPackages);
     }
 }

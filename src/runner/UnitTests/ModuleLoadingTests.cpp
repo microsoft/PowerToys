@@ -182,6 +182,24 @@ namespace RunnerUnitTests
             Assert::IsTrue(enabled);
             Assert::AreEqual(1, factoryCalls);
         }
+
+        TEST_METHOD (StartupPlanCollectsDisabledContextMenuPackageWithoutLoadingDll)
+        {
+            testCatalog[0].key = L"NewPlus";
+
+            const auto disabledPlan = plan_startup_modules(known_modules(), json::JsonObject{});
+            Assert::IsTrue(disabledPlan.enabledModules.empty());
+            Assert::AreEqual(static_cast<size_t>(1), disabledPlan.disabledWin11ContextMenuPackages.size());
+            Assert::AreEqual(std::wstring{ L"NewPlusContextMenu" }, disabledPlan.disabledWin11ContextMenuPackages[0]);
+            Assert::IsTrue(modules().empty());
+            Assert::AreEqual(0, factoryCalls);
+
+            const auto enabledPlan = plan_startup_modules(known_modules(), json::JsonObject::Parse(L"{\"enabled\":{\"NewPlus\":true}}"));
+            Assert::AreEqual(static_cast<size_t>(1), enabledPlan.enabledModules.size());
+            Assert::IsTrue(enabledPlan.disabledWin11ContextMenuPackages.empty());
+            Assert::IsTrue(modules().empty());
+            Assert::AreEqual(0, factoryCalls);
+        }
     };
     TEST_CLASS (ModuleRegistrationTests)
     {
@@ -265,6 +283,39 @@ namespace RunnerUnitTests
             const ModuleRegistration forcedOff{ L"Module", L"unused.dll", DefaultEnabled::No, [] { return powertoys_gpo::gpo_rule_configured_disabled; } };
             Assert::IsTrue(notConfigured.unloaded_state(true));
             Assert::IsFalse(forcedOff.unloaded_state(true));
+        }
+
+        TEST_METHOD (StartupPlanCollectsOnlyDisabledContextMenuPackages)
+        {
+            const ModuleRegistration catalog[] = {
+                { L"PowerRename", L"unused.dll", DefaultEnabled::Yes },
+                { L"File Locksmith", L"unused.dll", DefaultEnabled::Yes },
+                { L"Image Resizer", L"unused.dll", DefaultEnabled::Yes, [] { return powertoys_gpo::gpo_rule_configured_disabled; } },
+                { L"NewPlus", L"unused.dll", DefaultEnabled::No },
+                { L"DisabledOther", L"unused.dll", DefaultEnabled::No },
+            };
+
+            const auto settings = json::JsonObject::Parse(
+                L"{\"enabled\":{\"PowerRename\":true,\"File Locksmith\":false,\"Image Resizer\":true}}");
+            const auto plan = plan_startup_modules(catalog, settings);
+
+            Assert::AreEqual(static_cast<size_t>(1), plan.enabledModules.size());
+            Assert::IsTrue(plan.enabledModules[0]->key == L"PowerRename");
+
+            Assert::AreEqual(static_cast<size_t>(3), plan.disabledWin11ContextMenuPackages.size());
+            Assert::AreEqual(std::wstring{ L"FileLocksmithContextMenu" }, plan.disabledWin11ContextMenuPackages[0]);
+            Assert::AreEqual(std::wstring{ L"ImageResizerContextMenu" }, plan.disabledWin11ContextMenuPackages[1]);
+            Assert::AreEqual(std::wstring{ L"NewPlusContextMenu" }, plan.disabledWin11ContextMenuPackages[2]);
+
+            const auto allDisabled = plan_startup_modules(
+                catalog,
+                json::JsonObject::Parse(L"{\"enabled\":{\"PowerRename\":false,\"File Locksmith\":false,\"Image Resizer\":false,\"NewPlus\":false}}"));
+            Assert::IsTrue(allDisabled.enabledModules.empty());
+            Assert::AreEqual(static_cast<size_t>(4), allDisabled.disabledWin11ContextMenuPackages.size());
+            Assert::AreEqual(std::wstring{ L"PowerRenameContextMenu" }, allDisabled.disabledWin11ContextMenuPackages[0]);
+            Assert::AreEqual(std::wstring{ L"FileLocksmithContextMenu" }, allDisabled.disabledWin11ContextMenuPackages[1]);
+            Assert::AreEqual(std::wstring{ L"ImageResizerContextMenu" }, allDisabled.disabledWin11ContextMenuPackages[2]);
+            Assert::AreEqual(std::wstring{ L"NewPlusContextMenu" }, allDisabled.disabledWin11ContextMenuPackages[3]);
         }
 
     private:
