@@ -102,6 +102,27 @@ KBM uses two sets of settings files.
     - Both contain semi-colon separated virtual key codes. For `remapKeys`, `originalKeys` must have only one key code, whereas for `remapShortcuts` it must have at least two key codes.
     - `inProcess` sub-key was added in `remapKeys` because there was a possibility of adding the registry based remapping approach (used by [SharpKeys](https://github.com/randyrants/sharpkeys)), so that would be under a separate sub-key while `inProcess` would be for keyboard hook based remaps. This was deprioritized as there weren't enough requests for it.
     - `remapShortcuts` is split into `global` and `appSpecific`, where `global` remaps would apply to all applications, whereas `appSpecific` would apply on when the `targetApp` is in focus. `targetApp` must be the process name of the app (with or without its extension), e.g. `msedge` or `msedge.exe` for Microsoft Edge.
+- `remapKeys` can also hold an optional list `inProcessSequence`: one key sends a fixed sequence of keys. The list is written by hand; there is no editor UI for it.
+
+        "remapKeys":
+        {
+            "inProcess": [],
+            "inProcessSequence":
+            [
+                {
+                    "originalKeys":"112",
+                    "newRemapKeys":"65;66"
+                }
+            ]
+        }
+
+    - `originalKeys` is the one key that is pressed, `newRemapKeys` the keys that are sent. Here `;` means one key after another: each key is pressed and released before the next one (F1 types `a`, then `b`), unlike a shortcut under `inProcess`, where the keys are held together.
+    - Every key code is a complete decimal number: no sign, space or hex prefix.
+    - Accepted as `originalKeys`: 1-254 except 231 (`VK_PACKET`), and the codes with the numpad-origin bit that the hook reports for numpad keys (see `Helpers::EncodeKeyNumpadOrigin`). 16, 17, 18 (Shift, Ctrl, Alt without a side) and 260 (Win) stand for the left and the right key. Anything else is refused, 255 and 256 included.
+    - Accepted in `newRemapKeys`: 1-254, 256 (Disabled, which sends nothing) and 260 (Win, sent as Left Win). Anything else is refused, an empty element (`"27;;26"`, a `;` at the end) included. The number of keys has no limit.
+    - A refused entry, an entry with an empty `newRemapKeys`, and a second entry for the same key are skipped with a warning in the log; the other entries and the other remaps are still loaded. A value of `inProcessSequence` that is not a list is ignored with a warning. The warning for a refused entry gives its place in the list, and its `originalKeys` only when that is an accepted key code.
+    - The editors and the DSC `profile` resource do not show the list. When they save the profile, they write the list back as it was in the file, skipped entries included.
+    - The bug report keeps the number of entries, the member names of each entry, and `originalKeys` when it is an accepted key code. Every other value in the list is replaced by `<private_data>`, because a sequence of letter keys can spell out text (see `HideKeyboardManagerKeySequenceList` in `tools/BugReportTool/BugReportTool/ReportPrivateData.cpp`).
 
 ## Loading settings
 KBM settings are loaded only on the C++ side only at start up, in the [constructor](https://github.com/microsoft/PowerToys/blob/b80578b1b9a4b24c9945bddac33c771204280107/src/modules/keyboardmanager/dll/dllmain.cpp#L67-L68). The settings file may get modified from the KBM UI on applying new remappings, but the file is not read again. The files are read from the PowerToys Settings process whenever a change is made to the file (using a FileWatcher) or whenever the KBM page is opened. The settings are updated only when the user presses the OK button from either of the Remap Keys or Remap Shortcuts windows. This is described in more detail [keyboardmanagerui: OK and Cancel button](keyboardmanagerui.md#ok-and-cancel-button).
