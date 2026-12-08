@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -25,6 +26,12 @@ namespace Peek.FilePreviewer.Previewers.SqlitePreviewer
 {
     public partial class SqlitePreviewer : ObservableObject, ISqlitePreviewer
     {
+        private const int SqliteBusy = 5;
+        private const int SqliteLocked = 6;
+        private const int SqliteReadOnly = 8;
+        private const int SqliteCantOpen = 14;
+        private const int SqliteProtocol = 15;
+
         [ObservableProperty]
         private PreviewState _state;
 
@@ -54,7 +61,7 @@ namespace Peek.FilePreviewer.Previewers.SqlitePreviewer
 
             try
             {
-                using var stream = System.IO.File.OpenRead(item.Path);
+                using var stream = new FileStream(item.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 var buffer = new byte[16];
                 int bytesRead = stream.Read(buffer, 0, 16);
                 if (bytesRead == 16)
@@ -81,60 +88,63 @@ namespace Peek.FilePreviewer.Previewers.SqlitePreviewer
         {
             State = PreviewState.Loading;
 
-            var connectionString = new SqliteConnectionStringBuilder
-            {
-                DataSource = Item.Path,
-                Mode = SqliteOpenMode.ReadOnly,
-            }.ToString();
-
-            using var connection = new SqliteConnection(connectionString);
-            await connection.OpenAsync(cancellationToken);
-
-            var tableNames = new List<string>();
-            using (var cmd = connection.CreateCommand())
-            {
-                cmd.CommandText = @"SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' ORDER BY name;";
-                using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
-                while (await reader.ReadAsync(cancellationToken))
+            var tables = await ExecuteReadOnlyAsync(
+                async connection =>
                 {
-                    tableNames.Add(reader.GetString(0));
-                }
-            }
-
-            foreach (var tableName in tableNames)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                var tableInfo = new SqliteTableInfo { Name = tableName };
-
-                using (var cmd = connection.CreateCommand())
-                {
-                    cmd.CommandText = $"PRAGMA table_info({SqliteHelpers.QuoteIdentifier(tableName)});";
-                    using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
-                    while (await reader.ReadAsync(cancellationToken))
+                    var tableNames = new List<string>();
+                    using (var cmd = connection.CreateCommand())
                     {
-                        tableInfo.Columns.Add(new SqliteColumnInfo
+                        cmd.CommandText = @"SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\_%' ESCAPE '\' ORDER BY name;";
+                        using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+                        while (await reader.ReadAsync(cancellationToken))
                         {
-                            Name = reader.GetString(1),
-                            Type = reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
-                            IsNotNull = reader.GetInt32(3) == 1,
-                            IsPrimaryKey = reader.GetInt32(5) > 0,
-                        });
+                            tableNames.Add(reader.GetString(0));
+                        }
                     }
-                }
 
-                using (var cmd = connection.CreateCommand())
+                    var result = new List<SqliteTableInfo>(tableNames.Count);
+                    foreach (var tableName in tableNames)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+
+                        var tableInfo = new SqliteTableInfo { Name = tableName };
+
+                        using (var cmd = connection.CreateCommand())
+                        {
+                            cmd.CommandText = $"PRAGMA table_info({SqliteHelpers.QuoteIdentifier(tableName)});";
+                            using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+                            while (await reader.ReadAsync(cancellationToken))
+                            {
+                                tableInfo.Columns.Add(new SqliteColumnInfo
+                                {
+                                    Name = reader.GetString(1),
+                                    Type = reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
+                                    IsNotNull = reader.GetInt32(3) == 1,
+                                    IsPrimaryKey = reader.GetInt32(5) > 0,
+                                });
+                            }
+                        }
+
+                        SqliteHelpers.AssignBindingKeys(tableInfo.Columns);
+                        result.Add(tableInfo);
+                    }
+
+                    return result;
+                },
+                cancellationToken);
+
+            await Dispatcher.RunOnUiThread(() =>
+            {
+                foreach (var tableInfo in tables)
                 {
-                    SqliteHelpers.AssignBindingKeys(tableInfo.Columns);
+                    Tables.Add(tableInfo);
                 }
-
-                await Dispatcher.RunOnUiThread(() => Tables.Add(tableInfo));
-            }
+            });
 
             TableCountText = string.Format(
                 CultureInfo.CurrentCulture,
                 ResourceLoaderInstance.ResourceLoader.GetString("Sqlite_Table_Count"),
-                tableNames.Count);
+                tables.Count);
 
             State = PreviewState.Loaded;
         }
@@ -146,54 +156,57 @@ namespace Peek.FilePreviewer.Previewers.SqlitePreviewer
                 return;
             }
 
-            var connectionString = new SqliteConnectionStringBuilder
-            {
-                DataSource = Item.Path,
-                Mode = SqliteOpenMode.ReadOnly,
-            }.ToString();
-
-            using var connection = new SqliteConnection(connectionString);
-            await connection.OpenAsync(cancellationToken);
-
-            using (var cmd = connection.CreateCommand())
-            {
-                cmd.CommandText = $"SELECT COUNT(*) FROM {SqliteHelpers.QuoteIdentifier(tableInfo.Name)};";
-                tableInfo.RowCount = (long)(await cmd.ExecuteScalarAsync(cancellationToken) ?? 0L);
-            }
-
-            using (var cmd = connection.CreateCommand())
-            {
-                cmd.CommandText = $"SELECT * FROM {SqliteHelpers.QuoteIdentifier(tableInfo.Name)} LIMIT 200;";
-                using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
-                while (await reader.ReadAsync(cancellationToken))
+            var (rowCount, rows) = await ExecuteReadOnlyAsync(
+                async connection =>
                 {
-                    var ordinalByName = new Dictionary<string, int>(reader.FieldCount, StringComparer.Ordinal);
-                    for (int i = 0; i < reader.FieldCount; i++)
+                    long count;
+                    using (var cmd = connection.CreateCommand())
                     {
-                        ordinalByName[reader.GetName(i)] = i;
+                        cmd.CommandText = $"SELECT COUNT(*) FROM {SqliteHelpers.QuoteIdentifier(tableInfo.Name)};";
+                        count = (long)(await cmd.ExecuteScalarAsync(cancellationToken) ?? 0L);
                     }
 
-                    var row = new Dictionary<string, string?>(tableInfo.Columns.Count, StringComparer.Ordinal);
-                    foreach (var col in tableInfo.Columns)
+                    var fetchedRows = new List<Dictionary<string, string?>>();
+                    using (var cmd = connection.CreateCommand())
                     {
-                        if (!ordinalByName.TryGetValue(col.Name, out int i) || reader.IsDBNull(i))
+                        cmd.CommandText = $"SELECT * FROM {SqliteHelpers.QuoteIdentifier(tableInfo.Name)} LIMIT 200;";
+                        using var reader = await cmd.ExecuteReaderAsync(cancellationToken);
+                        while (await reader.ReadAsync(cancellationToken))
                         {
-                            row[col.BindingKey] = null;
-                        }
-                        else if (reader.GetFieldType(i) == typeof(byte[]))
-                        {
-                            using var blobStream = reader.GetStream(i);
-                            row[col.BindingKey] = string.Format(CultureInfo.CurrentCulture, ResourceLoaderInstance.ResourceLoader.GetString("Sqlite_Blob_Value"), blobStream.Length);
-                        }
-                        else
-                        {
-                            row[col.BindingKey] = reader.GetValue(i)?.ToString();
+                            var ordinalByName = new Dictionary<string, int>(reader.FieldCount, StringComparer.Ordinal);
+                            for (int i = 0; i < reader.FieldCount; i++)
+                            {
+                                ordinalByName[reader.GetName(i)] = i;
+                            }
+
+                            var row = new Dictionary<string, string?>(tableInfo.Columns.Count, StringComparer.Ordinal);
+                            foreach (var col in tableInfo.Columns)
+                            {
+                                if (!ordinalByName.TryGetValue(col.Name, out int i) || reader.IsDBNull(i))
+                                {
+                                    row[col.BindingKey] = null;
+                                }
+                                else if (reader.GetFieldType(i) == typeof(byte[]))
+                                {
+                                    using var blobStream = reader.GetStream(i);
+                                    row[col.BindingKey] = string.Format(CultureInfo.CurrentCulture, ResourceLoaderInstance.ResourceLoader.GetString("Sqlite_Blob_Value"), blobStream.Length);
+                                }
+                                else
+                                {
+                                    row[col.BindingKey] = reader.GetValue(i)?.ToString();
+                                }
+                            }
+
+                            fetchedRows.Add(row);
                         }
                     }
 
-                    tableInfo.Rows.Add(row);
-                }
-            }
+                    return (count, fetchedRows);
+                },
+                cancellationToken);
+
+            tableInfo.RowCount = rowCount;
+            tableInfo.Rows.AddRange(rows);
         }
 
         public async Task CopyAsync()
@@ -208,6 +221,40 @@ namespace Peek.FilePreviewer.Previewers.SqlitePreviewer
         public void Dispose()
         {
             GC.SuppressFinalize(this);
+        }
+
+        private static string BuildConnectionString(string path, bool immutable)
+        {
+            return new SqliteConnectionStringBuilder
+            {
+                DataSource = immutable
+                    ? $"{new Uri(Path.GetFullPath(path)).AbsoluteUri}?immutable=1"
+                    : path,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false,
+                DefaultTimeout = 2,
+            }.ToString();
+        }
+
+        private static bool ShouldFallbackToImmutable(SqliteException ex)
+        {
+            return ex.SqliteErrorCode is SqliteBusy or SqliteLocked or SqliteReadOnly or SqliteCantOpen or SqliteProtocol;
+        }
+
+        private async Task<T> ExecuteReadOnlyAsync<T>(Func<SqliteConnection, Task<T>> operation, CancellationToken cancellationToken)
+        {
+            try
+            {
+                using var connection = new SqliteConnection(BuildConnectionString(Item.Path, immutable: false));
+                await connection.OpenAsync(cancellationToken);
+                return await operation(connection);
+            }
+            catch (SqliteException ex) when (!cancellationToken.IsCancellationRequested && ShouldFallbackToImmutable(ex))
+            {
+                using var connection = new SqliteConnection(BuildConnectionString(Item.Path, immutable: true));
+                await connection.OpenAsync(cancellationToken);
+                return await operation(connection);
+            }
         }
     }
 }
