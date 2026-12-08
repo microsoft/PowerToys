@@ -559,6 +559,31 @@ public class HostCliTests
         Assert.AreEqual("array", byId["py_named"].GetProperty("inputSchema").GetProperty("properties").GetProperty("files").GetProperty("type").GetString());
     }
 
+    [TestMethod]
+    [DoNotParallelize]
+    public void DisabledConsumerDiscoveryDoesNotResolveTheRegistryRoot()
+    {
+        var previous = SettingsStore.Current;
+        try
+        {
+            SettingsStore.Current = new FileSettingsStore(Path.Combine(_root, "settings"));
+            PowerScriptsPaths.SaveEnabled(true);
+            new ConsumerSettings().Set("advanced-paste", false);
+            const string invalidRoot = "invalid\0root";
+            var (exit, json) = RunHostInProcess("list", "--json", "--consumer", "advanced-paste", "--root", invalidRoot);
+            Assert.AreEqual(0, exit);
+            Assert.AreEqual("[]", json.Trim());
+            Assert.AreEqual(1, RunHostInProcess("list", "--input", "unknown", "--consumer", "advanced-paste", "--root", invalidRoot).Exit);
+
+            new ConsumerSettings().Set("advanced-paste", true);
+            Assert.AreEqual(2, RunHostInProcess("list", "--json", "--consumer", "advanced-paste", "--root", invalidRoot).Exit);
+        }
+        finally
+        {
+            SettingsStore.Current = previous;
+        }
+    }
+
     [DataTestMethod]
     [DataRow(null, false)]
     [DataRow("Disabled", false)]

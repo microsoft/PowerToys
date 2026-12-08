@@ -5,18 +5,54 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using AdvancedPaste.Models;
 using AdvancedPaste.Services;
 using AdvancedPaste.ViewModels;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PowerScripts.Client;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace AdvancedPaste.UnitTests.ServicesTests;
 
 [TestClass]
 public sealed class PowerScriptsServiceTests
 {
+    [TestMethod]
+    [DataRow(nameof(StandardDataFormats.Text))]
+    [DataRow(nameof(StandardDataFormats.Html))]
+    [DataRow(nameof(StandardDataFormats.StorageItems))]
+    [DataRow(nameof(StandardDataFormats.Bitmap))]
+    public async Task TransformCancelsWithoutWaitingForDelayedClipboardProvider(string format)
+    {
+        var package = new DataPackage();
+        var requested = new TaskCompletionSource<DataProviderDeferral>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var formatId = format switch
+        {
+            nameof(StandardDataFormats.Text) => StandardDataFormats.Text,
+            nameof(StandardDataFormats.Html) => StandardDataFormats.Html,
+            nameof(StandardDataFormats.StorageItems) => StandardDataFormats.StorageItems,
+            _ => StandardDataFormats.Bitmap,
+        };
+        package.SetDataProvider(formatId, request => requested.SetResult(request.GetDeferral()));
+        var script = formatId == StandardDataFormats.Bitmap
+            ? MediaScript("image", """{"type":"object","properties":{"mimeType":{"enum":["image/png"]}}}""")
+            : new PowerScriptInfo { Input = PowerScriptIO.Text, Output = PowerScriptIO.Text };
+        using var cancellation = new CancellationTokenSource();
+        var transform = PowerScriptsService.TransformAsync(script, package.GetView(), null, cancellation.Token);
+        var deferral = await requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            cancellation.Cancel();
+            await Assert.ThrowsAsync<OperationCanceledException>(() => transform.WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            deferral.Complete();
+        }
+    }
+
     [TestMethod]
     public async Task ReopeningDuringDiscoveryCoalescesShowsAndPublishesOnlyTheLatestCatalogue()
     {

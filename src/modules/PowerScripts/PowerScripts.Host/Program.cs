@@ -232,12 +232,15 @@ internal static class Program
                 return 0;
             }
 
-            var registry = new ScriptRegistry(root);
-            registry.Load();
+            if (args[0].Equals("list", StringComparison.OrdinalIgnoreCase))
+            {
+                return RunList(root, options);
+            }
+
+            var registry = LoadRegistry(root);
 
             return args[0].ToLowerInvariant() switch
             {
-                "list" => RunList(registry, options),
                 "run" => RunTracked(registry, positional, options, () => RunScript(registry, positional, options), out retireSession),
                 "transform" => RunTracked(registry, positional, options, () => RunTransform(registry, positional, options), out retireSession),
                 "mxc-support" => RunMxcSupport(options.ContainsKey("json")),
@@ -253,7 +256,14 @@ internal static class Program
         }
     }
 
-    private static int RunList(ScriptRegistry registry, IReadOnlyDictionary<string, List<string>> options)
+    private static ScriptRegistry LoadRegistry(string? root)
+    {
+        var registry = new ScriptRegistry(root);
+        registry.Load();
+        return registry;
+    }
+
+    private static int RunList(string? root, IReadOnlyDictionary<string, List<string>> options)
     {
         foreach (var option in options.Keys)
         {
@@ -295,6 +305,7 @@ internal static class Program
             }
         }
 
+        var registry = LoadRegistry(root);
         var catalogue = options.ContainsKey("include-unconfigured")
             ? registry.Scripts.Concat(registry.UnconfiguredScripts)
             : registry.Scripts;

@@ -136,9 +136,19 @@ public sealed class PowerScriptsAdapterIntegrationTests : IDisposable
         var output = (await PowerScriptsService.TransformAsync(script, input.GetView(), null, CancellationToken.None, _client)).GetView();
         var items = await output.GetStorageItemsAsync();
         Assert.AreEqual(1, items.Count);
-        CollectionAssert.AreEqual(await File.ReadAllBytesAsync(inputPath), await File.ReadAllBytesAsync(items[0].Path));
-        File.Delete(items[0].Path);
-        Directory.Delete(Path.GetDirectoryName(items[0].Path));
+        var directory = new DirectoryInfo(Path.GetDirectoryName(items[0].Path));
+        try
+        {
+            await output.TryCleanupAfterDelayAsync(TimeSpan.Zero);
+            CollectionAssert.AreEqual(await File.ReadAllBytesAsync(inputPath), await File.ReadAllBytesAsync(items[0].Path));
+            Assert.IsTrue(File.Exists(Path.Combine(directory.FullName, ".powertoys-advanced-paste-owned")));
+        }
+        finally
+        {
+            File.Delete(items[0].Path);
+            AdvancedPasteTempFileManager.RemoveOwnershipMarkerIfDirectoryWillBeEmpty(directory);
+            directory.Delete();
+        }
     }
 
     [TestMethod]
@@ -260,7 +270,9 @@ public sealed class PowerScriptsAdapterIntegrationTests : IDisposable
                 File.Delete(file.Path);
             }
 
-            Directory.Delete(Path.GetDirectoryName(files[0].Path));
+            var directory = new DirectoryInfo(Path.GetDirectoryName(files[0].Path));
+            AdvancedPasteTempFileManager.RemoveOwnershipMarkerIfDirectoryWillBeEmpty(directory);
+            directory.Delete();
         }
     }
 
@@ -357,7 +369,9 @@ public sealed class PowerScriptsAdapterIntegrationTests : IDisposable
             finally
             {
                 File.Delete(files[0].Path);
-                Directory.Delete(Path.GetDirectoryName(files[0].Path));
+                var directory = new DirectoryInfo(Path.GetDirectoryName(files[0].Path));
+                AdvancedPasteTempFileManager.RemoveOwnershipMarkerIfDirectoryWillBeEmpty(directory);
+                directory.Delete();
             }
         }
         else
