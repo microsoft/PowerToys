@@ -36,6 +36,9 @@ public class PowerToysFallbackResultSourceTests
     [TestMethod]
     [DataRow("Color", true)]
     [DataRow("sample", true)]
+    [DataRow("cp", true)]
+    [DataRow("co lor", false)]
+    [DataRow("sam ple", false)]
     [DataRow("zzzzzzzz", false)]
     [DataRow("", false)]
     [DataRow("   ", false)]
@@ -124,16 +127,16 @@ public class PowerToysFallbackResultSourceTests
     {
         var source = new PowerToysFallbackResultSource(
             [
-                new ListItem(new NoOpCommand { Id = "weak" }) { Title = "Color Picker", Subtitle = "Color Picker" },
+                new ListItem(new NoOpCommand { Id = "weak" }) { Title = "xColor", Subtitle = "xColor" },
                 new ListItem(new NoOpCommand { Id = "medium" })
                 {
-                    Title = swapTitleAndSubtitle ? "Color Picker" : "Colorful",
-                    Subtitle = swapTitleAndSubtitle ? "Colorful" : "Color Picker",
+                    Title = swapTitleAndSubtitle ? "xColor" : "A Color",
+                    Subtitle = swapTitleAndSubtitle ? "A Color" : "xColor",
                 },
                 new ListItem(new NoOpCommand { Id = "strong" })
                 {
-                    Title = swapTitleAndSubtitle ? "Color" : "Color Picker",
-                    Subtitle = swapTitleAndSubtitle ? "Color Picker" : "Color",
+                    Title = swapTitleAndSubtitle ? "Color" : "xColor",
+                    Subtitle = swapTitleAndSubtitle ? "xColor" : "Color",
                 },
             ]);
 
@@ -172,9 +175,9 @@ public class PowerToysFallbackResultSourceTests
         Assert.IsTrue(second.HasMoreItems);
         Assert.IsFalse(last.HasMoreItems);
         Assert.AreSame(first.Items[0], last.Items[0]);
-        Assert.AreEqual("awake-settings", last.Items[0].Command.Id);
+        Assert.AreEqual("awake-status", last.Items[0].Command.Id);
         Assert.AreEqual("awake-off", last.Items[1].Command.Id);
-        Assert.AreEqual("awake-status", last.Items[2].Command.Id);
+        Assert.AreEqual("awake-settings", last.Items[2].Command.Id);
         Assert.AreEqual("Awake", last.Query);
         Assert.AreEqual("first", last.QueryId);
         Assert.IsEmpty(empty.Items);

@@ -49,9 +49,9 @@ internal sealed partial class PowerToysFallbackResultSource : FallbackResultsIte
                 continue;
             }
 
-            var titleMatch = Common.Search.FuzzSearch.StringMatcher.FuzzyMatch(args.Query, item.Title);
-            var subtitleMatch = Common.Search.FuzzSearch.StringMatcher.FuzzyMatch(args.Query, item.Subtitle);
-            var score = Math.Max(titleMatch.Success ? titleMatch.Score : 0, subtitleMatch.Success ? subtitleMatch.Score : 0);
+            var titleScore = FuzzyStringMatcher.ScoreFuzzy(args.Query, item.Title);
+            var subtitleScore = FuzzyStringMatcher.ScoreFuzzy(args.Query, item.Subtitle);
+            var score = Math.Max(titleScore, subtitleScore);
             if (score > 0)
             {
                 matches.Add((new ListItem(command)
