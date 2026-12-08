@@ -153,6 +153,61 @@ namespace RunnerUnitTests
             Assert::AreEqual(static_cast<DWORD>(WAIT_OBJECT_0), WaitForSingleObject(request.completed.get(), 0));
         }
 
+        TEST_METHOD (AbandonedPipeConnectionDoesNotStopListener)
+        {
+            const auto name = L"\\\\.\\pipe\\PowerToysSettingsCliTest_" + std::to_wstring(GetCurrentProcessId()) + L"_" + std::to_wstring(GetTickCount64());
+            wil::unique_hfile pipe{ CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_REJECT_REMOTE_CLIENTS, 1, 4096, 4096, 0, nullptr) };
+            wil::unique_event stop{ CreateEventW(nullptr, TRUE, FALSE, nullptr) };
+            wil::unique_event ready{ CreateEventW(nullptr, TRUE, FALSE, nullptr) };
+            Assert::IsTrue(pipe.is_valid() && stop.is_valid() && ready.is_valid(), L"Create isolated pipe and events.");
+
+            wil::unique_hfile abandoned{ CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr) };
+            Assert::IsTrue(abandoned.is_valid(), L"Connect the client that will abandon the pipe.");
+            abandoned.reset();
+
+            for (int attempt = 0; attempt < 3; ++attempt)
+            {
+                OVERLAPPED operation{};
+                operation.hEvent = ready.get();
+                ResetEvent(ready.get());
+                const BOOL connected = settings_cli::connect_pipe(pipe.get(), operation, stop.get());
+                const DWORD error = connected ? ERROR_SUCCESS : GetLastError();
+                auto cancel = wil::scope_exit([&] {
+                    if (error == ERROR_IO_PENDING)
+                    {
+                        CancelIoEx(pipe.get(), &operation);
+                        DWORD transferred = 0;
+                        GetOverlappedResult(pipe.get(), &operation, &transferred, TRUE);
+                    }
+                });
+                Assert::IsFalse(connected != FALSE, L"Accept should wait for a replacement client.");
+                Assert::AreEqual(static_cast<DWORD>(ERROR_IO_PENDING), error, L"An abandoned client must leave the listener accepting connections.");
+
+                wil::unique_hfile client{ CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr) };
+                Assert::IsTrue(client.is_valid(), L"A replacement client can connect.");
+                Assert::AreEqual(static_cast<DWORD>(WAIT_OBJECT_0), WaitForSingleObject(ready.get(), 5000));
+                DWORD transferred = 0;
+                const BOOL accepted = GetOverlappedResult(pipe.get(), &operation, &transferred, FALSE);
+                Assert::IsTrue(accepted != FALSE, (L"Complete the replacement accept, error " + std::to_wstring(GetLastError())).c_str());
+                client.reset();
+                Assert::IsTrue(DisconnectNamedPipe(pipe.get()) != FALSE, L"Release the replacement client.");
+            }
+
+            SetEvent(stop.get());
+            OVERLAPPED operation{};
+            operation.hEvent = ready.get();
+            const BOOL connected = settings_cli::connect_pipe(pipe.get(), operation, stop.get());
+            const DWORD error = connected ? ERROR_SUCCESS : GetLastError();
+            if (error == ERROR_IO_PENDING)
+            {
+                CancelIoEx(pipe.get(), &operation);
+                DWORD transferred = 0;
+                GetOverlappedResult(pipe.get(), &operation, &transferred, TRUE);
+            }
+            Assert::IsFalse(connected != FALSE, L"A stopped listener cannot accept a connection.");
+            Assert::AreEqual(static_cast<DWORD>(ERROR_OPERATION_ABORTED), error, L"Shutdown must not start another accept.");
+        }
+
     private:
         std::filesystem::path m_directory;
         std::wstring m_path;

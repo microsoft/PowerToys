@@ -122,7 +122,7 @@ namespace
             OVERLAPPED operation{};
             operation.hEvent = io_event.get();
             DWORD transferred = 0;
-            const BOOL connected = ConnectNamedPipe(cli_pipe.get(), &operation);
+            const BOOL connected = settings_cli::connect_pipe(cli_pipe.get(), operation, cli_stop_event.get());
             if (!connected && GetLastError() != ERROR_PIPE_CONNECTED &&
                 !wait_cli_io(cli_pipe.get(), operation, connected, transferred, INFINITE))
             {

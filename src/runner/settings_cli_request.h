@@ -12,6 +12,24 @@
 
 namespace settings_cli
 {
+    inline BOOL connect_pipe(HANDLE pipe, OVERLAPPED& operation, HANDLE stop_event)
+    {
+        while (WaitForSingleObject(stop_event, 0) == WAIT_TIMEOUT)
+        {
+            const BOOL connected = ConnectNamedPipe(pipe, &operation);
+            if (connected || GetLastError() != ERROR_NO_DATA)
+            {
+                return connected;
+            }
+            // A client closed before the accept was posted. Keep the secured
+            // instance alive and accept another client instead of stopping.
+            DisconnectNamedPipe(pipe);
+            ResetEvent(operation.hEvent);
+        }
+        SetLastError(ERROR_OPERATION_ABORTED);
+        return FALSE;
+    }
+
     struct Request
     {
         std::wstring message;
