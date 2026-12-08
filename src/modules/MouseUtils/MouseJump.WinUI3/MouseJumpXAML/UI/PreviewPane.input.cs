@@ -80,8 +80,9 @@ internal sealed partial class PreviewPane
                     height: clickedDisplayArea.Height - 1))
             .Truncate();
 
-        // play on the input thread so the pulse goes to the device that clicked
-        HapticFeedback.TryPlay(HapticWaveform.Click);
+        // play on the input thread so the pulse goes to the device that clicked. Click would be
+        // masked by the physical button press, so confirm the jump with a distinct waveform.
+        HapticFeedback.TryPlay(HapticWaveform.Success);
 
         this.NavigateTo?.Invoke(
             this, new NavigateToEventArgs(clickedEntry.DeviceLayout.DeviceInfo, clickedLocation));
