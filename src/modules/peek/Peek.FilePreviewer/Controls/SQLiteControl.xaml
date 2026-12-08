@@ -33,25 +33,23 @@
         </DataTemplate>
 
         <DataTemplate x:Key="ColumnNodeTemplate">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-                <CheckBox
-                    MinWidth="0"
-                    MinHeight="0"
-                    Padding="0"
-                    VerticalAlignment="Center"
-                    AutomationProperties.Name="{Binding Content.Name}"
-                    IsChecked="{Binding Content.Column.IsIncluded, Mode=TwoWay}"
-                    Tag="{Binding Content.Column}"
-                    Click="ColumnCheckBox_Changed" />
+            <CheckBox
+                MinWidth="0"
+                MinHeight="0"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch"
+                VerticalAlignment="Center"
+                IsChecked="{Binding Content.Column.IsIncluded, Mode=TwoWay}"
+                Tag="{Binding Content.Column}"
+                Click="ColumnCheckBox_Changed">
                 <TextBlock
-                    VerticalAlignment="Center"
                     Text="{Binding Content.Name}"
                     TextTrimming="CharacterEllipsis">
                     <ToolTipService.ToolTip>
                         <ToolTip Content="{Binding Content.Name}" />
                     </ToolTipService.ToolTip>
                 </TextBlock>
-            </StackPanel>
+            </CheckBox>
         </DataTemplate>
 
         <local:SqliteTreeNodeTemplateSelector
@@ -177,7 +175,7 @@
                 VerticalAlignment="Center"
                 Spacing="16"
                 Visibility="Collapsed">
-                <FontIcon Glyph="&#xE14E;" FontSize="48" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <FontIcon Glyph="&#xED1A;" FontSize="48" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <TextBlock x:Uid="Sqlite_NoColumnsSelected" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
 
@@ -216,7 +214,7 @@
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 Spacing="16">
-                <FontIcon Glyph="&#xE14E;" FontSize="48" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <FontIcon Glyph="&#xE8B3;" FontSize="48" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <TextBlock x:Uid="Sqlite_NoTableSelected" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
         </Grid>

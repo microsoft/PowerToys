@@ -121,7 +121,7 @@ namespace Peek.FilePreviewer.Controls
         {
             var tableNode = new TreeViewNode
             {
-                Content = new SqliteTreeNode { Name = table.Name, Glyph = "\uE14E", Table = table, },
+                Content = new SqliteTreeNode { Name = table.Name, Glyph = "\uE8B3", Table = table, },
             };
             foreach (var col in table.Columns)
             {
@@ -207,29 +207,31 @@ namespace Peek.FilePreviewer.Controls
 
         private void ColumnCheckBox_Changed(object sender, RoutedEventArgs e)
         {
-            if (sender is CheckBox checkBox && checkBox.Tag is SqliteColumnInfo column)
+            if (sender is not CheckBox checkBox || checkBox.Tag is not SqliteColumnInfo column)
             {
-                column.IsIncluded = checkBox.IsChecked == true;
-                if (_currentTable?.Columns.Contains(column) == true)
+                return;
+            }
+
+            column.IsIncluded = checkBox.IsChecked == true;
+
+            if (_currentTable == null || !_currentTable.Columns.Contains(column))
+            {
+                return;
+            }
+
+            var gridColumn = TableDataGrid.Columns.FirstOrDefault(c => ReferenceEquals(c.Tag, column));
+            gridColumn?.Visibility = column.IsIncluded ? Visibility.Visible : Visibility.Collapsed;
+
+            foreach (var col in TableDataGrid.Columns)
+            {
+                if (col.Width.IsStar)
                 {
-                    var gridColumn = TableDataGrid.Columns.FirstOrDefault(c => ReferenceEquals(c.Tag, column));
-                    if (gridColumn != null)
-                    {
-                        gridColumn.Visibility = column.IsIncluded ? Visibility.Visible : Visibility.Collapsed;
-                    }
-
-                    foreach (var col in TableDataGrid.Columns)
-                    {
-                        if (col.Width.IsStar)
-                        {
-                            col.Width = new DataGridLength(1, DataGridLengthUnitType.Auto);
-                        }
-                    }
-
-                    _lastColumnAutoWidth = double.NaN;
-                    UpdateDataGridVisibility();
+                    col.Width = new DataGridLength(1, DataGridLengthUnitType.Auto);
                 }
             }
+
+            _lastColumnAutoWidth = double.NaN;
+            UpdateDataGridVisibility();
         }
 
         private void UpdateDataGridVisibility()
