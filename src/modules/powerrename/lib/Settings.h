@@ -7,6 +7,7 @@ class CSettings
 {
 public:
     CSettings();
+    CSettings(const std::wstring& generalJsonPath, const std::wstring& moduleFolderPath);
 
     inline bool GetEnabled()
     {
@@ -82,12 +83,17 @@ public:
 
     inline unsigned int GetFlags() const
     {
+        if (!flagsLoaded)
+        {
+            ReadFlags();
+        }
         return settings.flags;
     }
 
     inline void SetFlags(unsigned int flags)
     {
         settings.flags = flags;
+        flagsLoaded = true;
         WriteFlags();
     }
 
@@ -104,7 +110,7 @@ private:
         bool useBoostLib{ false }; // Disabled by default.
         bool MRUEnabled{ true };
         unsigned int maxMRUSize{ 10 };
-        unsigned int flags{ 0 };
+        mutable unsigned int flags{ 0 };
     };
 
     void Reload();
@@ -112,10 +118,11 @@ private:
     void MigrateFromRegistry();
     void ParseJson();
 
-    void ReadFlags();
+    void ReadFlags() const;
     void WriteFlags();
 
     Settings settings;
+    mutable bool flagsLoaded{ false };
     std::wstring generalJsonFilePath;
     std::wstring moduleJsonFilePath;
     std::wstring UIFlagsFilePath;
