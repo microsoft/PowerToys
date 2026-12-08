@@ -16,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.System;
 
 namespace Microsoft.CmdPal.UI.Dock;
@@ -26,6 +27,7 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _detailsTimer;
     private IListInteractionSource? _listInteractionSource;
     private PageViewModel? _subscribedPage;
+    private (FrameworkElement Element, Control FocusTarget, Action<bool> Dismiss)? _pageOverlay;
     private bool _isLoaded;
     private bool _isDisposed;
 
@@ -54,15 +56,21 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
         FiltersDropDown.FocusSearchRequested += FiltersDropDown_FocusSearchRequested;
         AddHandler(PreviewKeyDownEvent, new KeyEventHandler(OnPreviewKeyDown), false);
         AddHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown), false);
+        GettingFocus += OnGettingFocus;
         Loaded += OnLoaded;
     }
 
-    internal bool HasOpenTransientUi => PageCommandBar.HasOpenTransientUi;
+    internal bool HasOpenTransientUi => _pageOverlay is not null || PageCommandBar.HasOpenTransientUi;
 
     bool ISearchBarHost.CanFocusSearchBar => !_isDisposed && IsLoaded && XamlRoot is not null;
 
     internal void FocusSearch()
     {
+        if (_pageOverlay is not null)
+        {
+            return;
+        }
+
         if (CurrentPage?.HasSearchBox == true)
         {
             SearchBox.FocusActiveControl();
@@ -76,11 +84,82 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         _isLoaded = true;
+        UpdateDetailsMaxHeight();
         UpdatePageLevelState(useTransitions: false);
         if (!ReferenceEquals(_subscribedPage, CurrentPage))
         {
             UpdateCurrentPage();
         }
+    }
+
+    internal bool TryShowPageOverlay(FrameworkElement overlay, Control focusTarget, Action<bool> dismiss)
+    {
+        if (_isDisposed || _pageOverlay is not null)
+        {
+            return false;
+        }
+
+        overlay.Width = PageOverlay.ActualWidth;
+        overlay.Height = PageOverlay.ActualHeight;
+        _pageOverlay = (overlay, focusTarget, dismiss);
+        PageOverlay.Children.Add(overlay);
+        return true;
+    }
+
+    internal void HidePageOverlay(FrameworkElement overlay)
+    {
+        if (_pageOverlay is { } current && ReferenceEquals(current.Element, overlay))
+        {
+            _pageOverlay = null;
+            PageOverlay.Children.Remove(overlay);
+        }
+    }
+
+    private void PageOverlay_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_pageOverlay is { } overlay)
+        {
+            overlay.Element.Width = e.NewSize.Width;
+            overlay.Element.Height = e.NewSize.Height;
+        }
+    }
+
+    private void OnGettingFocus(UIElement sender, GettingFocusEventArgs e)
+    {
+        if (_pageOverlay is { } overlay && !IsInPageOverlay(e.NewFocusedElement) &&
+            !e.TrySetNewFocusedElement(overlay.FocusTarget))
+        {
+            e.TryCancel();
+        }
+    }
+
+    private bool IsInPageOverlay(DependencyObject? element)
+    {
+        for (var ancestor = element; ancestor is not null; ancestor = VisualTreeHelper.GetParent(ancestor))
+        {
+            if (ReferenceEquals(ancestor, PageOverlay))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void PageChrome_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateDetailsMaxHeight();
+    }
+
+    private void UpdateDetailsMaxHeight()
+    {
+        var chromeHeight = PageHeader.ActualHeight
+                           + PageCommandBar.ActualHeight
+                           + PageBody.BorderThickness.Top
+                           + PageBody.BorderThickness.Bottom
+                           + DetailsContent.Margin.Top
+                           + DetailsContent.Margin.Bottom;
+        DetailsContent.MaxHeight = Math.Max(0, PageLayout.MaxHeight - chromeHeight);
     }
 
     private void Navigation_PropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -180,6 +259,7 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
 
     private void DetachCurrentContent()
     {
+        _pageOverlay?.Dismiss(false);
         PageCommandBar.CloseContextMenu();
         FiltersDropDown.CloseDropDown();
         AttachInteractionTarget(null);
@@ -230,8 +310,28 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
     private void PageInteractions_DetailsChanged(object? sender, PageDetailsChangedEventArgs e)
     {
         var sourcePage = _pageInteractions.CurrentPage;
-        if (e.Details is null)
+        if (DispatcherQueue.HasThreadAccess)
         {
+            ApplyChange();
+        }
+        else if (!DispatcherQueue.TryEnqueue(ApplyChange))
+        {
+            Logger.LogError("Failed to enqueue dock page details update");
+        }
+
+        void ApplyChange()
+        {
+            if (_isDisposed || !ReferenceEquals(sourcePage, _pageInteractions.CurrentPage))
+            {
+                return;
+            }
+
+            if (e.Details is { } details)
+            {
+                ShowDetails(sourcePage, details);
+                return;
+            }
+
             _detailsTimer.Debounce(
                 () =>
                 {
@@ -242,10 +342,7 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
                 },
                 interval: TimeSpan.FromMilliseconds(150),
                 immediate: false);
-            return;
         }
-
-        ShowDetails(sourcePage, e.Details);
     }
 
     private void ShowDetails(PageViewModel? sourcePage, DetailsViewModel details)
@@ -258,17 +355,6 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
 
         void ApplyDetails()
         {
-            // immediate=true runs synchronously, so we may not be on the UI thread yet.
-            if (!DispatcherQueue.HasThreadAccess)
-            {
-                if (!DispatcherQueue.TryEnqueue(ApplyDetails))
-                {
-                    Logger.LogError("Failed to enqueue show details action on UI thread");
-                }
-
-                return;
-            }
-
             if (_isDisposed || !ReferenceEquals(sourcePage, _pageInteractions.CurrentPage))
             {
                 return;
@@ -276,6 +362,11 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
 
             try
             {
+                if (!ReferenceEquals(DetailsView.Details, details))
+                {
+                    _pageOverlay?.Dismiss(false);
+                }
+
                 DetailsContent.ChangeView(null, 0, null, true);
                 DetailsContent.Width = GetDetailsWidth(details.Size);
                 DetailsView.SourcePage = sourcePage;
@@ -291,6 +382,11 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
 
     private void HideDetails()
     {
+        if (DetailsContent.Visibility == Visibility.Visible)
+        {
+            _pageOverlay?.Dismiss(false);
+        }
+
         DetailsContent.Visibility = Visibility.Collapsed;
         DetailsView.Details = null;
         DetailsView.SourcePage = null;
@@ -333,6 +429,24 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
 
     private void OnPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (_pageOverlay is { } overlay)
+        {
+            if (!IsInPageOverlay(e.OriginalSource as DependencyObject))
+            {
+                e.Handled = true;
+                if (e.Key == VirtualKey.Escape)
+                {
+                    overlay.Dismiss(true);
+                }
+                else
+                {
+                    overlay.FocusTarget.Focus(FocusState.Programmatic);
+                }
+            }
+
+            return;
+        }
+
         var modifiers = KeyModifiers.GetCurrent();
         if (e.Key == VirtualKey.Left && modifiers.OnlyAlt)
         {
@@ -362,6 +476,11 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (_pageOverlay is not null)
+        {
+            return;
+        }
+
         var modifiers = KeyModifiers.GetCurrent();
         if (e.Key == VirtualKey.Escape)
         {
@@ -425,6 +544,7 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
         _isDisposed = true;
         _isLoaded = false;
         Loaded -= OnLoaded;
+        GettingFocus -= OnGettingFocus;
         Navigation.PropertyChanged -= Navigation_PropertyChanged;
         SearchBox.BackRequested -= SearchBox_BackRequested;
         SearchBox.NavigationRequested -= SearchBox_NavigationRequested;
