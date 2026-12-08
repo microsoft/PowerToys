@@ -56,6 +56,8 @@ public partial class IconBox : ContentControl
     /// </summary>
     public IconRequestSite RequestSite { get; set; }
 
+    internal ImageDecodeMode DecodeMode { get; set; }
+
     /// <summary>
     /// Gets or sets an optional static developer-authored label that distinguishes placements within a <see cref="RequestSite"/>.
     /// Do not bind this property to item or user data.
@@ -370,6 +372,11 @@ public partial class IconBox : ContentControl
     {
         MarkRefreshPending(reason);
         Refresh();
+    }
+
+    internal void RefreshSourceForSizeChange()
+    {
+        RequestRefresh(IconRequestReason.SizeChanged);
     }
 
     private void Refresh()
@@ -765,6 +772,7 @@ public partial class IconBox : ContentControl
                 : default;
             var requestArgs = new SourceRequestedEventArgs(sourceKey, iconBox._lastTheme, scale)
             {
+                DecodeMode = iconBox.DecodeMode,
                 Diagnostics = diagnostics,
             };
             eventArgs = requestArgs;
