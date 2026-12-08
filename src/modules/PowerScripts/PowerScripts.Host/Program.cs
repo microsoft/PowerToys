@@ -40,8 +40,11 @@ internal static class Program
     };
 
     [STAThread]
-    private static int Main(string[] args)
+    private static int Main(string[] args) => Invoke(args, out _);
+
+    internal static int Invoke(string[] args, out bool retireSession)
     {
+        retireSession = false;
         try
         {
             Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
@@ -88,7 +91,7 @@ internal static class Program
             {
                 if (args.Length == 1)
                 {
-                    return HostSession.Run(Main);
+                    return HostSession.Run();
                 }
 
                 if (args.Length is 3 or 5 && args[1] == "--owner" &&
@@ -96,12 +99,12 @@ internal static class Program
                 {
                     if (args.Length == 3)
                     {
-                        return HostSession.Run(Main, owner);
+                        return HostSession.Run(owner);
                     }
 
                     if (args[3] == "--stop-event" && long.TryParse(args[4], out var stopEvent) && stopEvent > 0)
                     {
-                        return HostSession.Run(Main, owner, stopEvent);
+                        return HostSession.Run(owner, stopEvent);
                     }
                 }
 
@@ -229,14 +232,17 @@ internal static class Program
                 return 0;
             }
 
-            var registry = new ScriptRegistry(root);
-            registry.Load();
+            if (args[0].Equals("list", StringComparison.OrdinalIgnoreCase))
+            {
+                return RunList(root, options);
+            }
+
+            var registry = LoadRegistry(root);
 
             return args[0].ToLowerInvariant() switch
             {
-                "list" => RunList(registry, options),
-                "run" => RunTracked(registry, positional, options, () => RunScript(registry, positional, options)),
-                "transform" => RunTracked(registry, positional, options, () => RunTransform(registry, positional, options)),
+                "run" => RunTracked(registry, positional, options, () => RunScript(registry, positional, options), out retireSession),
+                "transform" => RunTracked(registry, positional, options, () => RunTransform(registry, positional, options), out retireSession),
                 "mxc-support" => RunMxcSupport(options.ContainsKey("json")),
                 "trust" => RunTrust(registry, positional),
                 "-h" or "--help" or "help" => PrintUsage(),
@@ -250,7 +256,14 @@ internal static class Program
         }
     }
 
-    private static int RunList(ScriptRegistry registry, IReadOnlyDictionary<string, List<string>> options)
+    private static ScriptRegistry LoadRegistry(string? root)
+    {
+        var registry = new ScriptRegistry(root);
+        registry.Load();
+        return registry;
+    }
+
+    private static int RunList(string? root, IReadOnlyDictionary<string, List<string>> options)
     {
         foreach (var option in options.Keys)
         {
@@ -292,6 +305,7 @@ internal static class Program
             }
         }
 
+        var registry = LoadRegistry(root);
         var catalogue = options.ContainsKey("include-unconfigured")
             ? registry.Scripts.Concat(registry.UnconfiguredScripts)
             : registry.Scripts;
@@ -407,7 +421,7 @@ internal static class Program
                 new
             {
                 support.IsSupported,
-                support.DefaultEnabled,
+                DefaultEnabled = MxcSettings.DefaultEnabled,
                 support.Reason,
                 support.WindowsBuild,
                 support.ExecutorPath,
@@ -448,8 +462,10 @@ internal static class Program
         ScriptRegistry registry,
         IReadOnlyList<string> positional,
         IReadOnlyDictionary<string, List<string>> options,
-        Func<int> execute)
+        Func<int> execute,
+        out bool retireSession)
     {
+        retireSession = false;
         if (!options.TryGetValue("consumer", out var consumers) ||
             consumers.Count != 1 || !PowerScriptConsumer.IsValid(consumers[0]))
         {
@@ -492,6 +508,8 @@ internal static class Program
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or TimeoutException)
         {
+            // Activity uses this process's lifetime to distinguish Running from Interrupted.
+            retireSession = true;
             throw new IOException("Unable to persist PowerScripts Activity completion. The invocation may already have executed; do not retry automatically.", exception);
         }
 

@@ -80,7 +80,7 @@ public sealed class ActivityStore
         catch (Exception ex) when (ex is JsonException or InvalidDataException)
         {
             // Only an explicit clear may recover corrupt history. Keep one diagnostic copy.
-            File.Move(_path, _path + ".corrupt", overwrite: true);
+            MoveOrReplace(_path, _path + ".corrupt");
             return true;
         }
 
@@ -144,11 +144,24 @@ public sealed class ActivityStore
         try
         {
             File.WriteAllText(temporaryPath, JsonSerializer.Serialize(records, JsonOptions));
-            File.Move(temporaryPath, _path, overwrite: true);
+            MoveOrReplace(temporaryPath, _path);
         }
         finally
         {
             File.Delete(temporaryPath);
+        }
+    }
+
+    private static void MoveOrReplace(string source, string destination)
+    {
+        if (File.Exists(destination))
+        {
+            // Replace preserves the snapshot held by readers that share delete access on Windows.
+            File.Replace(source, destination, destinationBackupFileName: null);
+        }
+        else
+        {
+            File.Move(source, destination);
         }
     }
 

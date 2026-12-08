@@ -787,17 +787,31 @@ namespace ViewModelTests
         }
 
         [TestMethod]
-        public void MxcUnspecifiedPreferenceFollowsPlatformSupport()
+        [DoNotParallelize]
+        public async Task TurningOffSandboxRequiresConfirmationAndCanBeReversed()
         {
-            Assert.IsTrue(PowerScriptsViewModel.ResolveMxcEnabled(null, true));
-            Assert.IsFalse(PowerScriptsViewModel.ResolveMxcEnabled(null, false));
-        }
+            var directory = Directory.CreateTempSubdirectory("PowerScripts-settings-");
+            var previous = SettingsStore.Current;
+            try
+            {
+                SettingsStore.Current = new FileSettingsStore(directory.FullName);
+                var vm = CreateViewModel();
+                Assert.IsTrue(vm.IsMxcEnabled);
+                Assert.IsFalse(await vm.TrySetMxcEnabledAsync(false, false));
+                Assert.IsNull(PowerScriptsConfig.Read()["mxc"]);
 
-        [TestMethod]
-        public void MxcExplicitPreferenceOverridesPlatformDefault()
-        {
-            Assert.IsTrue(PowerScriptsViewModel.ResolveMxcEnabled(true, false));
-            Assert.IsFalse(PowerScriptsViewModel.ResolveMxcEnabled(false, true));
+                Assert.IsTrue(await vm.TrySetMxcEnabledAsync(false, true));
+                var reloaded = CreateViewModel();
+                Assert.IsFalse(reloaded.IsMxcEnabled);
+                Assert.IsTrue(await reloaded.TrySetMxcEnabledAsync(true, false));
+                Assert.IsTrue(CreateViewModel().IsMxcEnabled);
+                Assert.IsFalse(PowerScriptsConfig.Read()["mxc"]["riskAccepted"].GetValue<bool>());
+            }
+            finally
+            {
+                SettingsStore.Current = previous;
+                directory.Delete(true);
+            }
         }
     }
 }

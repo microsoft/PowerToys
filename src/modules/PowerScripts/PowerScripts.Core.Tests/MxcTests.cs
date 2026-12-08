@@ -89,20 +89,31 @@ public class MxcTests
     }
 
     [TestMethod]
-    public void Unsupported_Platform_Defaults_Mxc_Off_Without_Risk_Acceptance()
+    [DataRow(null)]
+    [DataRow("""{"mxc":{"riskAccepted":true,"disabledPolicies":["network"]}}""")]
+    [DataRow("""{"mxc":{"enabled":"invalid","riskAccepted":true}}""")]
+    public void UnsupportedPlatformRefusesWindowsExecutionWithoutExplicitOptOut(string? config)
     {
+        var store = new FileSettingsStore(_root);
+        if (config is not null)
+        {
+            store.WriteBlob(PowerScriptsPaths.ConfigFileName, config);
+        }
+
         var settings = MxcSettings.Load(
-            new FileSettingsStore(_root),
+            store,
             _ => new MxcPlatformSupportResult
             {
                 Status = MxcSupportStatus.Unsupported,
                 Reason = "unsupported test host",
             });
 
-        Assert.IsFalse(settings.Enabled);
+        Assert.IsTrue(settings.Enabled);
         Assert.IsTrue(settings.UsesPlatformDefault);
-        Assert.AreEqual("unsupported test host", settings.PlatformSupport?.Reason);
-        Assert.IsFalse(MxcPolicyResolver.Resolve(settings).Enabled);
+        Assert.IsTrue(MxcPolicyResolver.Resolve(settings).Enabled);
+        var result = ProcessRunner.Run(new ProcessStartInfo("must-not-start.exe"), new ProcessExecutionContext(), mxcSettings: settings);
+        Assert.AreEqual(ProcessRunner.UnsupportedIsolationExitCode, result.ExitCode);
+        StringAssert.Contains(result.StdErr, "unsupported test host");
     }
 
     [TestMethod]
@@ -123,13 +134,17 @@ public class MxcTests
         Assert.IsFalse(document.RootElement.GetProperty("mxc").TryGetProperty("enabled", out _));
 
         var reloaded = MxcSettings.Load(store, _ => unsupported);
-        Assert.IsFalse(reloaded.Enabled);
+        Assert.IsTrue(reloaded.Enabled);
         Assert.IsTrue(reloaded.UsesPlatformDefault);
-        Assert.IsFalse(MxcPolicyResolver.Resolve(reloaded).Enabled);
+        Assert.IsTrue(MxcPolicyResolver.Resolve(reloaded).Enabled);
 
-        reloaded.Enabled = true;
+        reloaded.Enabled = false;
         reloaded.Save(store);
-        Assert.IsTrue(MxcSettings.Load(store, _ => unsupported).Enabled);
+        Assert.IsTrue(MxcPolicyResolver.Resolve(MxcSettings.Load(store, _ => unsupported)).Enabled);
+
+        reloaded.RiskAccepted = true;
+        reloaded.Save(store);
+        Assert.IsFalse(MxcPolicyResolver.Resolve(MxcSettings.Load(store, _ => unsupported)).Enabled);
     }
 
     [TestMethod]

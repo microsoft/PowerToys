@@ -22,7 +22,7 @@ if (-not $Files -or $Files.Count -eq 0) {
 foreach ($f in $Files) {
     $path = $f.Trim()
     if (-not $path) { continue }
-    $text = Get-Content -LiteralPath $path -Raw
+    $text = Get-Content -LiteralPath $path -Raw -Encoding UTF8
     # Light Markdown stripping: headings, emphasis markers, inline code backticks.
     $text = $text -replace '(?m)^\s{0,3}#{1,6}\s*', ''
     $text = $text -replace '(\*\*|__|\*|_|`)', ''

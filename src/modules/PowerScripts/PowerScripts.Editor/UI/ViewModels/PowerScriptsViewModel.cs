@@ -19,6 +19,7 @@ using Microsoft.PowerToys.Settings.UI.Library.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 using PowerScripts.Client;
 using PowerScripts.Core;
+using PowerScripts.Core.Security;
 using PowerScripts.Core.Storage;
 using PowerScripts.UI.Helpers;
 
@@ -38,10 +39,8 @@ namespace PowerScripts.UI.ViewModels
         private int _pythonModeIndex;
         private string _pythonInterpreterPath;
         private string _wslDistribution;
-        private bool _isMxcEnabled = true;
+        private bool _isMxcEnabled = MxcSettings.DefaultEnabled;
         private bool _isMxcSupported;
-        private bool _mxcUsesPlatformDefault = true;
-        private bool _mxcPlatformDefaultEnabled = true;
         private string _mxcSupportMessage = GetResourceString("PowerScripts_MxcSupportChecking");
         private List<string> _mxcDisabledPolicies = new();
         private Task _wslDiscovery;
@@ -274,8 +273,6 @@ namespace PowerScripts.UI.ViewModels
 
         public bool IsMxcUnsupported => !_isMxcSupported;
 
-        public bool CanChangeMxcEnabled => _isMxcSupported || _isMxcEnabled;
-
         public string MxcSupportMessage => _mxcSupportMessage;
 
         public bool IsMxcFilesystemRestrictionEnabled => IsGlobalMxcPolicyEnabled(PowerScriptListItem.FilesystemPolicy);
@@ -380,9 +377,6 @@ namespace PowerScripts.UI.ViewModels
 
         public static bool RequiresMxcRiskAcceptance(bool? enabled, IEnumerable<string> disabledPolicies) =>
             enabled == false || PowerScriptListItem.NormalizeMxcPolicies(disabledPolicies).Count > 0;
-
-        public static bool ResolveMxcEnabled(bool? explicitPreference, bool isPlatformSupported) =>
-            explicitPreference ?? isPlatformSupported;
 
         private static bool IsScriptRuntimeEnabled(PowerScriptListItem script, bool pythonEnabled) =>
             pythonEnabled || !string.Equals(script.Runtime, "python", StringComparison.OrdinalIgnoreCase);
@@ -524,8 +518,7 @@ namespace PowerScripts.UI.ViewModels
 
         private void ApplyMxcSettings(MxcConfigurationSnapshot settings)
         {
-            _mxcUsesPlatformDefault = !settings.Enabled.HasValue;
-            _isMxcEnabled = settings.Enabled ?? _mxcPlatformDefaultEnabled;
+            _isMxcEnabled = settings.Enabled ?? MxcSettings.DefaultEnabled;
             _mxcDisabledPolicies = settings.DisabledPolicies;
             _mxcAccess = settings.Access;
         }
@@ -634,21 +627,11 @@ namespace PowerScripts.UI.ViewModels
 
         private void ApplyMxcPlatformSupport(MxcSupportSnapshot support)
         {
-            _mxcPlatformDefaultEnabled = support.DefaultEnabled;
             _isMxcSupported = support.IsSupported;
             _mxcSupportMessage = support.Reason;
 
-            if (_mxcUsesPlatformDefault)
-            {
-                _isMxcEnabled = support.DefaultEnabled;
-                OnPropertyChanged(nameof(IsMxcEnabled));
-                NotifyPythonEnvironmentChanged();
-                RefreshScriptMxcStates();
-            }
-
             OnPropertyChanged(nameof(IsMxcSupported));
             OnPropertyChanged(nameof(IsMxcUnsupported));
-            OnPropertyChanged(nameof(CanChangeMxcEnabled));
             OnPropertyChanged(nameof(MxcSupportMessage));
         }
 
@@ -878,8 +861,6 @@ namespace PowerScripts.UI.ViewModels
         private sealed class MxcSupportSnapshot
         {
             public bool IsSupported { get; set; }
-
-            public bool DefaultEnabled { get; set; } = true;
 
             public string Reason { get; set; } = string.Empty;
         }

@@ -29,6 +29,8 @@
       "powershell",
       "-NoProfile",
       "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
       "-File",
       "word_count.ps1"
     ]

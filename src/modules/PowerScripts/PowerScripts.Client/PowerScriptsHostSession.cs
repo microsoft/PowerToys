@@ -48,6 +48,11 @@ internal sealed class PowerScriptsHostSession(Func<ProcessStartInfo> createStart
                 ?? throw new EndOfStreamException("The PowerScripts Host session exited before returning a result.");
             using var document = JsonDocument.Parse(response);
             var root = document.RootElement;
+            if (root.TryGetProperty("retireSession", out var retire) && retire.GetBoolean())
+            {
+                StopProcess(retiring: true);
+            }
+
             return (
                 root.GetProperty("exitCode").GetInt32(),
                 root.GetProperty("stdout").GetString() ?? throw new JsonException("Missing Host stdout."),
@@ -81,7 +86,7 @@ internal sealed class PowerScriptsHostSession(Func<ProcessStartInfo> createStart
         StopProcess();
     }
 
-    private void StopProcess()
+    private void StopProcess(bool retiring = false)
     {
         Process? process;
         lock (_processLock)
@@ -94,7 +99,7 @@ internal sealed class PowerScriptsHostSession(Func<ProcessStartInfo> createStart
         {
             using (process)
             {
-                if (!process.HasExited)
+                if (!process.HasExited && !(retiring && process.WaitForExit(5000)))
                 {
                     process.Kill(entireProcessTree: true);
                 }

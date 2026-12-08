@@ -2,10 +2,17 @@
 # descriptor (an MCP Tool). A "system" PowerScript (no file input): assign it to a hotkey in
 # Keyboard Manager. Sends the system "Volume Up" media key a few times.
 
-$wsh = New-Object -ComObject WScript.Shell
+Add-Type -Namespace PowerScripts -Name MediaKeys -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "keybd_event", ExactSpelling = true)]
+public static extern void KeyEvent(byte key, byte scanCode, uint flags, System.UIntPtr extraInfo);
+'@
+
+$volumeUp = 0xAF
+$extendedKey = 0x01
+$keyUp = 0x02
 for ($i = 0; $i -lt 4; $i++) {
-    # 0xAF (175) is the Volume Up virtual key.
-    $wsh.SendKeys([char]175)
+    [PowerScripts.MediaKeys]::KeyEvent($volumeUp, 0, $extendedKey, [UIntPtr]::Zero)
+    [PowerScripts.MediaKeys]::KeyEvent($volumeUp, 0, ($extendedKey -bor $keyUp), [UIntPtr]::Zero)
     Start-Sleep -Milliseconds 40
 }
 

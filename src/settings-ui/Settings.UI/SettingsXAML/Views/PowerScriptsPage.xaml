@@ -91,7 +91,6 @@
                             <ToggleSwitch
                                 x:Uid="PowerScripts_MxcEnabledToggle"
                                 AutomationProperties.AutomationId="PowerScriptsMxcEnabledToggle"
-                                IsEnabled="{x:Bind ViewModel.CanChangeMxcEnabled, Mode=OneWay}"
                                 IsOn="{x:Bind ViewModel.IsMxcEnabled, Mode=OneWay}"
                                 Toggled="MxcEnabledToggle_Toggled"
                                 ToolTipService.ToolTip="{x:Bind ViewModel.MxcSupportMessage, Mode=OneWay}" />

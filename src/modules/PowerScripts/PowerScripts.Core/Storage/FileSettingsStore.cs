@@ -66,13 +66,14 @@ public sealed class FileSettingsStore : ISettingsStore
 
         try
         {
-            var contents = update(ReadCurrent(path));
+            var current = ReadCurrent(path);
+            var contents = update(current);
             if (contents is null)
             {
                 return false;
             }
 
-            WriteAtomically(path, contents);
+            WriteAtomically(path, contents, replaceExisting: current is not null);
             return true;
         }
         finally
@@ -95,14 +96,22 @@ public sealed class FileSettingsStore : ISettingsStore
         }
     }
 
-    private void WriteAtomically(string path, string contents)
+    private void WriteAtomically(string path, string contents, bool replaceExisting)
     {
         Directory.CreateDirectory(_baseDirectory);
         var temporaryPath = Path.Combine(_baseDirectory, Path.GetRandomFileName());
         try
         {
             File.WriteAllText(temporaryPath, contents);
-            File.Move(temporaryPath, path, overwrite: true);
+            if (replaceExisting)
+            {
+                // Unlike an overwriting move, Replace lets readers finish on their open snapshot.
+                File.Replace(temporaryPath, path, destinationBackupFileName: null);
+            }
+            else
+            {
+                File.Move(temporaryPath, path);
+            }
         }
         finally
         {

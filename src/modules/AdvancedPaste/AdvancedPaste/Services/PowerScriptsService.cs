@@ -199,7 +199,7 @@ internal static class PowerScriptsService
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
-        var snapshot = await PowerScriptClipboard.ReadAsync(clipboard);
+        var snapshot = await PowerScriptClipboard.ReadAsync(clipboard, token);
         if (!CanUseClipboard(script, snapshot))
         {
             throw Failure("PowerScriptsClipboardChanged");
@@ -209,7 +209,7 @@ internal static class PowerScriptsService
         switch (script.Input)
         {
             case PowerScriptIO.Text:
-                input.Text = await clipboard.GetTextOrHtmlTextAsync();
+                input.Text = await clipboard.GetTextOrHtmlTextAsync(token);
                 break;
             case PowerScriptIO.Files:
                 input.FilePaths = snapshot.Files;
@@ -251,7 +251,7 @@ internal static class PowerScriptsService
             var files = new List<StorageFile>();
             foreach (var path in paths)
             {
-                files.Add(await StorageFile.GetFileFromPathAsync(path));
+                files.Add(await StorageFile.GetFileFromPathAsync(path).AsTask(token));
             }
 
             var output = new DataPackage();
@@ -312,19 +312,20 @@ internal static class PowerScriptsService
         }
         else
         {
-            using var bitmapReference = await (await clipboard.GetBitmapAsync()).OpenReadAsync();
-            var decoder = await BitmapDecoder.CreateAsync(bitmapReference);
+            var reference = await clipboard.GetBitmapAsync().AsTask(token).WaitAsync(token);
+            using var bitmapReference = await reference.OpenReadAsync().AsTask(token);
+            var decoder = await BitmapDecoder.CreateAsync(bitmapReference).AsTask(token);
             if ((long)decoder.PixelWidth * decoder.PixelHeight * 4 > 128 * 1024 * 1024)
             {
                 throw Failure("PowerScriptsMediaTooLarge");
             }
 
-            using var bitmap = await decoder.GetSoftwareBitmapAsync();
+            using var bitmap = await decoder.GetSoftwareBitmapAsync().AsTask(token);
             using var encoded = new InMemoryRandomAccessStream();
             var png = contract.MimeTypes.Contains("image/png", StringComparer.Ordinal);
-            var encoder = await BitmapEncoder.CreateAsync(png ? BitmapEncoder.PngEncoderId : BitmapEncoder.JpegEncoderId, encoded);
+            var encoder = await BitmapEncoder.CreateAsync(png ? BitmapEncoder.PngEncoderId : BitmapEncoder.JpegEncoderId, encoded).AsTask(token);
             encoder.SetSoftwareBitmap(bitmap);
-            await encoder.FlushAsync();
+            await encoder.FlushAsync().AsTask(token);
             if (encoded.Size > PowerScriptMedia.MaxItemBytes)
             {
                 throw Failure("PowerScriptsMediaTooLarge");
@@ -340,7 +341,7 @@ internal static class PowerScriptsService
 
     private static async Task<DataPackage> CreateMediaFilesAsync(PowerScriptMedia media, CancellationToken token)
     {
-        var directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "PowerToys", "AdvancedPaste", Guid.NewGuid().ToString("N")));
+        var directory = AdvancedPasteTempFileManager.CreateDirectory();
         var paths = new List<string>();
         try
         {
@@ -365,29 +366,22 @@ internal static class PowerScriptsService
             var files = new List<StorageFile>();
             foreach (var path in paths)
             {
-                files.Add(await StorageFile.GetFileFromPathAsync(path));
+                files.Add(await StorageFile.GetFileFromPathAsync(path).AsTask(token));
             }
 
             var output = new DataPackage();
             output.SetStorageItems(files);
             output.Properties[PreserveFilesProperty] = true;
-            _ = CleanupMediaFilesAsync(directory.FullName, paths);
             return output;
         }
         catch
         {
-            CleanupMediaFiles(directory.FullName, paths);
+            CleanupMediaFiles(directory, paths);
             throw;
         }
     }
 
-    private static async Task CleanupMediaFilesAsync(string directory, IReadOnlyList<string> paths)
-    {
-        await Task.Delay(TimeSpan.FromHours(24));
-        CleanupMediaFiles(directory, paths);
-    }
-
-    private static void CleanupMediaFiles(string directory, IReadOnlyList<string> paths)
+    private static void CleanupMediaFiles(DirectoryInfo directory, IReadOnlyList<string> paths)
     {
         try
         {
@@ -396,7 +390,8 @@ internal static class PowerScriptsService
                 File.Delete(path);
             }
 
-            Directory.Delete(directory);
+            AdvancedPasteTempFileManager.RemoveOwnershipMarkerIfDirectoryWillBeEmpty(directory);
+            directory.Delete();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

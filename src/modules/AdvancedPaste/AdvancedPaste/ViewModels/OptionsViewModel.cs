@@ -56,6 +56,7 @@ namespace AdvancedPaste.ViewModels
         private IReadOnlyList<PowerScriptInfo> _powerScripts = [];
         private PowerScriptClipboard _powerScriptClipboard = PowerScriptClipboard.Empty;
         private DataPackage _pendingPowerScriptResult;
+        private DateTime _nextTempCleanupUtc;
 
         public DataPackageView ClipboardData { get; set; }
 
@@ -524,9 +525,11 @@ namespace AdvancedPaste.ViewModels
 
             try
             {
-                ClipboardData = Clipboard.GetContent();
-                AvailableClipboardFormats = ClipboardData != null ? await ClipboardData.GetAvailableFormatsAsync() : ClipboardFormat.None;
-                var snapshot = await PowerScriptClipboard.ReadAsync(ClipboardData);
+                var sequence = NativeMethods.GetClipboardSequenceNumber();
+                var clipboard = Clipboard.GetContent();
+                ClipboardData = clipboard;
+                AvailableClipboardFormats = clipboard != null ? await clipboard.GetAvailableFormatsAsync() : ClipboardFormat.None;
+                var snapshot = await PowerScriptClipboard.ReadAsync(clipboard);
                 if (snapshot.HasText != _powerScriptClipboard.HasText || snapshot.HasBitmap != _powerScriptClipboard.HasBitmap ||
                     !snapshot.Files.SequenceEqual(_powerScriptClipboard.Files, StringComparer.OrdinalIgnoreCase))
                 {
@@ -536,6 +539,22 @@ namespace AdvancedPaste.ViewModels
                 }
 
                 await UpdateClipboardPreviewAsync();
+
+                // Skip ambiguous storage items (e.g. mixed files and folders) and unpublished results.
+                if (DateTime.UtcNow >= _nextTempCleanupUtc && clipboard != null && _pendingPowerScriptResult is null &&
+                    (!clipboard.Contains(StandardDataFormats.StorageItems) || (snapshot.Files.Count > 0 && snapshot.Files.All(System.IO.Path.IsPathFullyQualified))) &&
+                    sequence == NativeMethods.GetClipboardSequenceNumber())
+                {
+                    _nextTempCleanupUtc = DateTime.UtcNow.AddDays(1);
+                    try
+                    {
+                        await Task.Run(() => AdvancedPasteTempFileManager.CleanupStaleDirectories(TimeSpan.FromDays(1), snapshot.Files));
+                    }
+                    catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+                    {
+                        Logger.LogDebug($"Unable to enumerate Advanced Paste temporary files: {ex.Message}");
+                    }
+                }
             }
             catch (Exception ex) when (ex is COMException or InvalidOperationException)
             {

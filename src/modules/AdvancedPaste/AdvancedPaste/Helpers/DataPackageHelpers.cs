@@ -178,15 +178,15 @@ internal static class DataPackageHelpers
     internal static async Task<string> GetTextOrEmptyAsync(this DataPackageView dataPackageView) =>
         dataPackageView.Contains(StandardDataFormats.Text) ? await dataPackageView.GetTextAsync() : string.Empty;
 
-    internal static async Task<string> GetTextOrHtmlTextAsync(this DataPackageView dataPackageView)
+    internal static async Task<string> GetTextOrHtmlTextAsync(this DataPackageView dataPackageView, CancellationToken cancellationToken = default)
     {
         if (dataPackageView.Contains(StandardDataFormats.Text))
         {
-            return await dataPackageView.GetTextAsync();
+            return await dataPackageView.GetTextAsync().AsTask(cancellationToken).WaitAsync(cancellationToken);
         }
         else if (dataPackageView.Contains(StandardDataFormats.Html))
         {
-            return await GetHtmlTextAsync(dataPackageView);
+            return await GetHtmlTextAsync(dataPackageView, cancellationToken);
         }
         else
         {
@@ -202,12 +202,12 @@ internal static class DataPackageHelpers
         {
             if (dataPackageView.Contains(StandardDataFormats.Text))
             {
-                return await dataPackageView.GetTextAsync();
+                return await dataPackageView.GetTextAsync().AsTask(cancellationToken).WaitAsync(cancellationToken);
             }
 
             if (dataPackageView.Contains(StandardDataFormats.Html))
             {
-                return await GetHtmlTextAsync(dataPackageView);
+                return await GetHtmlTextAsync(dataPackageView, cancellationToken);
             }
 
             if (dataPackageView.Contains(StandardDataFormats.Bitmap))
@@ -233,9 +233,9 @@ internal static class DataPackageHelpers
         return new PasteActionException(message, innerException ?? new InvalidOperationException("Clipboard does not contain text content."));
     }
 
-    private static async Task<string> GetHtmlTextAsync(DataPackageView dataPackageView)
+    private static async Task<string> GetHtmlTextAsync(DataPackageView dataPackageView, CancellationToken cancellationToken = default)
     {
-        var html = await dataPackageView.GetHtmlFormatAsync();
+        var html = await dataPackageView.GetHtmlFormatAsync().AsTask(cancellationToken).WaitAsync(cancellationToken);
         var fragment = HtmlFormatHelper.GetStaticFragment(html);
         return HtmlToTextHelper.ToPlainText(fragment);
     }

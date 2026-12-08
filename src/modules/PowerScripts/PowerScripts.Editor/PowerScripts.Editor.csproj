@@ -18,6 +18,10 @@
     <SettingsSource>$(RepoRoot)src\settings-ui\Settings.UI\</SettingsSource>
   </PropertyGroup>
   <ItemGroup>
+    <Page Remove="PowerScriptsEditorXAML\App.xaml" />
+    <ApplicationDefinition Include="PowerScriptsEditorXAML\App.xaml" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
     <PackageReference Include="CommunityToolkit.WinUI.Animations" />

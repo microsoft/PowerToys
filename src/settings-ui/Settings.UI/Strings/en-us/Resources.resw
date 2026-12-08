@@ -7042,7 +7042,7 @@ Text uses the current drawing color.</value>
     <value>Run scripts in sandbox environment</value>
   </data>
   <data name="PowerScripts_MxcEnabled.Description" xml:space="preserve">
-    <value>Limit what scripts can read, change or connect to. Example: run a text formatter without internet access. Rules apply to all scripts; On means the protection is active.</value>
+    <value>Limit what scripts can read, change or connect to. When this is on, scripts won't run if the sandbox is unavailable.</value>
   </data>
   <data name="PowerScripts_MxcEnabledToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Run scripts in sandbox environment</value>

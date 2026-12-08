@@ -235,8 +235,11 @@ do not present it as a confirmed cancellation. If process liveness cannot be ins
 The store serializes cross-process updates and uses atomic replacement. History I/O/corruption
 errors are surfaced, never disguised as empty history. A failure to create a run record prevents
 execution; a completion-write failure reports that execution may already have happened. Do not
-automatically retry a failed invocation. Activity is separate from security-bearing config/trust
-storage and must remain so when that storage moves to the protected-settings broker.
+automatically retry a failed invocation. On a completion-write failure, a reusable Host flushes its
+final response with `retireSession: true` and exits. Return that result to the caller; start a fresh
+Host for the next request. Ordinary command failures do not retire the Host. Activity is separate
+from security-bearing config/trust storage and must remain so when that storage moves to the
+protected-settings broker.
 
 Default `list` discovery (JSON or text, with or without I/O filters) omits Python scripts when
 Settings has Python execution disabled. Windows and WSL modes both enable Python discovery. Consumers should re-enumerate
@@ -405,7 +408,7 @@ custom, older or partial builds.
 | `PowerScripts.Core\ConsumerSettings.cs` | Add the ID to `KnownConsumers`, explicitly choose its saved-preference default, and map its parent utility's policy name in `Get`. Update first-edit migration in `Set` when needed; preserve unknown preferences. |
 | `PowerScripts.Client\PowerScriptConsumerGuidance.cs` | Describe the adapter's supported primary input/output intersection for creation guidance. This is not an execution gate. |
 | `PowerScripts.Editor\UI\ViewModels\PowerScriptsViewModel.Consumers.cs` | Add the consumer item, snapshot mapping, catalogue refresh and compatibility presentation. These collections are explicitly registered, not generated from the ID. |
-| `PowerScripts.Editor\Views\ConsumerModulesPage.xaml` and `.xaml.cs` | Add the localized integration card and ID-to-item toggle handling, preserving managed/disabled states and actionable failures. |
+| `PowerScripts.Editor\PowerScriptsEditorXAML\Views\ConsumerModulesPage.xaml` and `.xaml.cs` | Add the localized integration card and ID-to-item toggle handling, preserving managed/disabled states and actionable failures. |
 | `src\gpo\assets\PowerToys.admx` and `en-US\PowerToys.adml` (repository-relative) | Add the integration policy under `PowerScripts\Consumers`; use the same ID and the existing 0/1 registry contract. |
 | Adapter project, `PowerToys.slnx`, installer and `.pipelines\ESRPSigning_core.json` (repository-relative) | Reference the headless client, register build/deployment and sign any new product payload. Do not ship a UI switch without its adapter. |
 | `AgentSkills\powertoys-powerscripts\references\consumers.md` | Record actual I/O, parameter UI, setup, result ownership, timeout/cancellation and availability. |

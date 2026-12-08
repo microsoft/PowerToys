@@ -12,18 +12,19 @@ namespace PowerScripts.Core.Security;
 
 /// <summary>
 /// PowerScripts' MXC configuration, stored below the module <c>config.json</c> key <c>mxc</c>.
-/// When no explicit enabled preference exists, MXC follows platform support: on for supported hosts
-/// and off on confirmed unsupported hosts. Probe failures keep isolation enabled.
+/// Isolation is required by default, including on hosts where the sandbox is unavailable.
 /// </summary>
 public sealed class MxcSettings
 {
+    public const bool DefaultEnabled = true;
+
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
-    private bool _enabled = true;
+    private bool _enabled = DefaultEnabled;
 
     [JsonPropertyName("enabled")]
     public bool Enabled
@@ -56,8 +57,7 @@ public sealed class MxcSettings
     public SandboxAccessSettings Access { get; set; } = new();
 
     /// <summary>
-    /// Loads settings. A missing enabled preference follows the current host's MXC support probe.
-    /// Explicit settings continue to require accepted risk before weakening isolation.
+    /// Loads settings. Without an explicit preference, the probe reports availability, not consent.
     /// </summary>
     public static MxcSettings Load(
         ISettingsStore? store = null,
@@ -131,10 +131,8 @@ public sealed class MxcSettings
         MxcSettings settings,
         Func<MxcSettings, MxcPlatformSupportResult> supportProbe)
     {
-        var support = supportProbe(settings);
-        settings.Enabled = support.DefaultEnabled;
         settings.UsesPlatformDefault = true;
-        settings.PlatformSupport = support;
+        settings.PlatformSupport = supportProbe(settings);
         return settings;
     }
 
