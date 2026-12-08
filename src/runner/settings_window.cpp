@@ -663,7 +663,7 @@ BOOL run_settings_non_elevated(LPCWSTR executable_path, LPWSTR executable_args, 
     return process_created;
 }
 
-void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::optional<std::wstring> settings_window)
+void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::optional<std::wstring> settings_window, const std::wstring& settings_theme, bool isElevated, bool isAdmin)
 {
     wil::unique_process_information process_info;
     wil::unique_handle hToken;
@@ -707,22 +707,10 @@ void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::op
     // Arg 4: process pid.
     DWORD powertoys_pid = GetCurrentProcessId();
 
-    GeneralSettings save_settings = get_general_settings();
-
-    // Arg 5: settings theme.
-    const std::wstring settings_theme_setting{ save_settings.theme };
-    std::wstring settings_theme = L"system";
-    if (settings_theme_setting == L"dark" || (settings_theme_setting == L"system" && WindowsColors::is_dark_mode()))
-    {
-        settings_theme = L"dark";
-    }
-
     // Arg 6: elevated status
-    bool isElevated{ save_settings.isElevated };
     std::wstring settings_elevatedStatus = isElevated ? L"true" : L"false";
 
     // Arg 7: is user an admin
-    bool isAdmin{ save_settings.isAdmin };
     std::wstring settings_isUserAnAdmin = isAdmin ? L"true" : L"false";
 
     // Arg 8: should oobe window be shown
@@ -735,17 +723,6 @@ void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::op
     std::wstring settings_containsSettingsWindow = settings_window.has_value() ? L"true" : L"false";
 
     // Args 11, .... : Optional arguments depending on the options presented before. All by the same value.
-
-    // create general settings file to initialize the settings file with installation configurations like :
-    // 1. Run on start up.
-    if (save_settings.isDataLoadedSuccessfully)
-    {
-        PTSettingsHelper::save_general_settings(save_settings.to_json());
-    }
-    else
-    {
-        Logger::warn(L"run_settings_window: Skipping save due to transient read error on settings.json.");
-    }
 
     std::wstring executable_args = fmt::format(L"\"{}\" {} {} {} {} {} {} {} {} {}",
                                                executable_path,
@@ -938,11 +915,28 @@ namespace
         }
 
         // Claim the launch before creating the worker so concurrent requests cannot
-        // create multiple Settings processes. Do not wait on the Runner thread.
+        // create multiple Settings processes. Process creation/waiting stays off-thread.
         try
         {
-            std::thread([show_oobe_window, show_scoobe_window, page = std::move(page)]() {
-                run_settings_window(show_oobe_window, show_scoobe_window, page);
+            // Snapshot and initialize on the Runner thread, serialized with CLI/UI
+            // updates. The worker must not write an older snapshot after a toggle.
+            auto settings = get_general_settings();
+            if (settings.isDataLoadedSuccessfully)
+            {
+                PTSettingsHelper::save_general_settings(settings.to_json());
+            }
+            else
+            {
+                Logger::warn(L"launch_settings_window: Skipping save due to transient read error on settings.json.");
+            }
+            std::wstring settings_theme = L"system";
+            if (settings.theme == L"dark" || (settings.theme == L"system" && WindowsColors::is_dark_mode()))
+            {
+                settings_theme = L"dark";
+            }
+
+            std::thread([show_oobe_window, show_scoobe_window, page = std::move(page), settings_theme = std::move(settings_theme), isElevated = settings.isElevated, isAdmin = settings.isAdmin]() {
+                run_settings_window(show_oobe_window, show_scoobe_window, page, settings_theme, isElevated, isAdmin);
             }).detach();
             return true;
         }
