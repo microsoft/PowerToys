@@ -13,7 +13,7 @@
 
 namespace general_settings
 {
-    inline void save_to_file_atomic(const std::wstring& path, const std::string& contents, decltype(&WriteFile) write_file = WriteFile)
+    inline void save_to_file_atomic(const std::wstring& path, const std::string& contents, decltype(&WriteFile) write_file = WriteFile, decltype(&CreateFileW) create_file = CreateFileW)
     {
         static std::atomic_ulong sequence{ 0 };
         const auto temporary = path + L".cli." + std::to_wstring(GetCurrentProcessId()) + L"." +
@@ -32,7 +32,15 @@ namespace general_settings
                 DeleteFileW(temporary.c_str());
             }
         });
-        wil::unique_hfile file{ CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, exists ? &attributes : nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr) };
+        wil::unique_hfile file{ create_file(temporary.c_str(), GENERIC_WRITE, 0, exists ? &attributes : nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr) };
+        if (!file && exists && GetLastError() == ERROR_INVALID_OWNER)
+        {
+            // An elevated run can leave an Administrators-owned file. A medium
+            // token can preserve its ACL/label but cannot assign that owner.
+            THROW_IF_WIN32_ERROR(GetNamedSecurityInfoW(path.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION, nullptr, nullptr, nullptr, nullptr, security.put()));
+            attributes.lpSecurityDescriptor = security.get();
+            file.reset(create_file(temporary.c_str(), GENERIC_WRITE, 0, &attributes, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+        }
         THROW_LAST_ERROR_IF(!file);
         created = true;
 

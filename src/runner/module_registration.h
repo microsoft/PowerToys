@@ -35,8 +35,40 @@ struct ModuleRegistration
 
     bool enabled_by_default() const;
 
+    bool has_required_preview_handler() const
+    {
+        if (key != L"File Explorer")
+        {
+            return false;
+        }
+        for (const auto policy : { powertoys_gpo::getConfiguredSvgPreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredMarkdownPreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredMonacoPreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredPdfPreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredGcodePreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredBgcodePreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredSvgThumbnailsEnabledValue,
+                                   powertoys_gpo::getConfiguredPdfThumbnailsEnabledValue,
+                                   powertoys_gpo::getConfiguredGcodeThumbnailsEnabledValue,
+                                   powertoys_gpo::getConfiguredBgcodeThumbnailsEnabledValue,
+                                   powertoys_gpo::getConfiguredStlThumbnailsEnabledValue,
+                                   powertoys_gpo::getConfiguredQoiPreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredQoiThumbnailsEnabledValue })
+        {
+            if (policy() == powertoys_gpo::gpo_rule_configured_enabled)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool apply_policy(bool preferredState) const
     {
+        if (has_required_preview_handler())
+        {
+            return true;
+        }
         const auto rule = gpoPolicy ? gpoPolicy() : powertoys_gpo::gpo_rule_configured_not_configured;
         if (rule == powertoys_gpo::gpo_rule_configured_enabled || rule == powertoys_gpo::gpo_rule_configured_disabled)
         {

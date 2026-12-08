@@ -165,6 +165,15 @@ namespace RunnerUnitTests
             Assert::AreEqual(1, factoryCalls);
         }
 
+        TEST_METHOD (ScriptedLoadFailureReturnsWithoutInteractiveDialog)
+        {
+            testCatalog[0].dllPath = L"PowerToys.Nonexistent.CliTest.dll";
+            bool enabled = true;
+            Assert::IsNull(get_module_for_enabled_state(L"DeferredTestModule", enabled, false));
+            Assert::IsTrue(modules().empty());
+            Assert::AreEqual(0, factoryCalls);
+        }
+
         TEST_METHOD (PreferenceAliasLoadsAndDisablesOneRuntimeModule)
         {
             testCatalog[0].key = L"File Explorer";
@@ -223,6 +232,55 @@ namespace RunnerUnitTests
             Assert::IsNotNull(get_module_for_enabled_state(L"DeferredTestModule", enabled));
             Assert::IsTrue(enabled);
             Assert::AreEqual(1, factoryCalls);
+        }
+
+        TEST_METHOD (RequiredPreviewHandlerPolicyOverridesAggregateDisableAtStartupAndRuntime)
+        {
+            const auto root = L"Software\\PowerToysCliPolicyTests-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
+            wil::unique_hkey user;
+            wil::unique_hkey machine;
+            Assert::AreEqual(static_cast<LSTATUS>(ERROR_SUCCESS), RegCreateKeyExW(HKEY_CURRENT_USER, (root + L"\\User").c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, user.put(), nullptr));
+            auto cleanup = wil::scope_exit([&] {
+                RegOverridePredefKey(HKEY_LOCAL_MACHINE, nullptr);
+                RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);
+                user.reset();
+                machine.reset();
+                RegDeleteTreeW(HKEY_CURRENT_USER, root.c_str());
+            });
+            Assert::AreEqual(static_cast<LSTATUS>(ERROR_SUCCESS), RegCreateKeyExW(HKEY_CURRENT_USER, (root + L"\\Machine").c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, machine.put(), nullptr));
+            Assert::AreEqual(static_cast<LSTATUS>(ERROR_SUCCESS), RegOverridePredefKey(HKEY_CURRENT_USER, user.get()));
+            Assert::AreEqual(static_cast<LSTATUS>(ERROR_SUCCESS), RegOverridePredefKey(HKEY_LOCAL_MACHINE, machine.get()));
+            wil::unique_hkey policies;
+            Assert::AreEqual(static_cast<LSTATUS>(ERROR_SUCCESS), RegCreateKeyExW(HKEY_CURRENT_USER, powertoys_gpo::POLICIES_PATH.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, policies.put(), nullptr));
+            testCatalog[0].key = L"File Explorer";
+            const auto disabled = json::JsonObject::Parse(L"{\"enabled\":{\"File Explorer Preview\":false}}");
+            Assert::IsFalse(testCatalog[0].is_enabled(disabled));
+            for (const auto& policy : { powertoys_gpo::POLICY_CONFIGURE_ENABLED_SVG_PREVIEW,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_MARKDOWN_PREVIEW,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_MONACO_PREVIEW,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_PDF_PREVIEW,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_GCODE_PREVIEW,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_BGCODE_PREVIEW,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_SVG_THUMBNAILS,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_PDF_THUMBNAILS,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_GCODE_THUMBNAILS,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_BGCODE_THUMBNAILS,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_STL_THUMBNAILS,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_QOI_PREVIEW,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_QOI_THUMBNAILS })
+            {
+                const DWORD enabled = 1;
+                Assert::AreEqual(static_cast<LSTATUS>(ERROR_SUCCESS), RegSetValueExW(policies.get(), policy.c_str(), 0, REG_DWORD, reinterpret_cast<const BYTE*>(&enabled), sizeof(enabled)));
+                Assert::IsTrue(testCatalog[0].has_required_preview_handler());
+                Assert::IsTrue(testCatalog[0].is_enabled(disabled), L"Required handlers must still be loaded with a saved aggregate disable.");
+                bool target = false;
+                Assert::IsNotNull(get_module_for_enabled_state(L"File Explorer Preview", target));
+                Assert::IsTrue(target);
+                const DWORD disabledValue = 0;
+                Assert::AreEqual(static_cast<LSTATUS>(ERROR_SUCCESS), RegSetValueExW(policies.get(), policy.c_str(), 0, REG_DWORD, reinterpret_cast<const BYTE*>(&disabledValue), sizeof(disabledValue)));
+                Assert::IsFalse(testCatalog[0].has_required_preview_handler());
+            }
+            Assert::IsFalse(testCatalog[0].apply_policy(false));
         }
     };
     TEST_CLASS (ModuleRegistrationTests)

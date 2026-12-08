@@ -71,12 +71,12 @@ namespace CommonLibTest
         [TestMethod]
         public void GeneralSettingsRefreshPreservesViewModelReferenceAndNotifications()
         {
-            var mockSettingsUtils = ISettingsUtilsMocks.GetStubSettingsUtils<GeneralSettings>();
-            var repository = SettingsRepository<GeneralSettings>.GetInstance(mockSettingsUtils.Object);
+            var mockSettingsUtils = ISettingsUtilsMocks.GetStubSettingsUtils<ReferenceGeneralSettings>();
+            using var repository = SettingsRepository<ReferenceGeneralSettings>.GetInstance(mockSettingsUtils.Object);
             var original = repository.SettingsConfig;
             var notifications = 0;
             original.AddEnabledModuleChangeNotification(() => notifications++);
-            var updated = new GeneralSettings { Theme = "dark", DashboardSortOrder = DashboardSortOrder.ByStatus };
+            var updated = new ReferenceGeneralSettings { Theme = "dark", DashboardSortOrder = DashboardSortOrder.ByStatus };
             updated.Enabled.FancyZones = false;
 
             repository.SettingsConfig = updated;
@@ -87,6 +87,10 @@ namespace CommonLibTest
             Assert.AreEqual(DashboardSortOrder.ByStatus, original.DashboardSortOrder);
             original.Enabled.FancyZones = true;
             Assert.AreEqual(1, notifications);
+        }
+
+        public class ReferenceGeneralSettings : GeneralSettings
+        {
         }
 
         [TestMethod]
@@ -387,7 +391,8 @@ namespace CommonLibTest
                 original.Enabled.MouseWithoutBorders = false;
                 original.Enabled.MouseJump = true;
                 const string singleModuleMessage = "{\"module_status\":{\"MouseJump\":true}}";
-                Assert.AreEqual(singleModuleMessage, repository.PrepareGeneralSettingsMessage(singleModuleMessage));
+                using var sent = System.Text.Json.JsonDocument.Parse(repository.PrepareGeneralSettingsMessage(singleModuleMessage));
+                Assert.IsTrue(sent.RootElement.GetProperty("module_status").GetProperty("MouseJump").GetBoolean());
 
                 var message = repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString());
                 using var pending = System.Text.Json.JsonDocument.Parse(message);
@@ -465,6 +470,209 @@ namespace CommonLibTest
         }
 
         public class DelayedReloadSettings : GeneralSettings
+        {
+        }
+
+        [TestMethod]
+        public void RunnerAcknowledgementReleasesEditsSupersededBeforeAnyReload()
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, "artifacts", "cli-repository-" + Guid.NewGuid()));
+            var original = new SupersededSettings();
+            var latest = new SupersededSettings();
+            var settingsUtils = CreateSettingsUtils(Path.Combine(directory.FullName, "settings.json"), original, () => latest);
+            using var repository = SettingsRepository<SupersededSettings>.GetInstance(settingsUtils.Object);
+            repository.StopWatching();
+            try
+            {
+                Assert.AreSame(original, repository.SettingsConfig);
+                original.Enabled.MouseJump = true;
+                original.Theme = "dark";
+                using var sent = System.Text.Json.JsonDocument.Parse(repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString()));
+                var requestId = sent.RootElement.GetProperty("settings_request_id").GetString();
+
+                // Runner saves the UI edit, then CLI supersedes it before a single watcher callback.
+                Assert.IsTrue(repository.ReloadSettings());
+                Assert.IsTrue(original.Enabled.MouseJump, "An in-flight edit remains pending until Runner processes it.");
+                Assert.IsTrue(repository.AcknowledgeGeneralSettingsMessage(requestId));
+                Assert.IsTrue(repository.ReloadSettings());
+                Assert.IsFalse(original.Enabled.MouseJump);
+                Assert.AreEqual("system", original.Theme);
+                Assert.IsTrue(repository.ReloadSettings());
+                Assert.IsFalse(original.Enabled.MouseJump, "The UI must not stay pinned on subsequent reloads.");
+                Assert.IsFalse(repository.AcknowledgeGeneralSettingsMessage(requestId), "Ignore duplicate acknowledgements.");
+            }
+            finally
+            {
+                repository.Dispose();
+                directory.Delete(recursive: true);
+            }
+        }
+
+        [TestMethod]
+        public void RunnerAcknowledgementRetainsNewerUnsentModuleAndGeneralReverts()
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, "artifacts", "cli-repository-" + Guid.NewGuid()));
+            var original = new UnsentSettings();
+            var latest = new UnsentSettings { Theme = "dark" };
+            latest.Enabled.MouseJump = true;
+            var settingsUtils = CreateSettingsUtils(Path.Combine(directory.FullName, "settings.json"), original, () => latest);
+            using var repository = SettingsRepository<UnsentSettings>.GetInstance(settingsUtils.Object);
+            repository.StopWatching();
+            try
+            {
+                Assert.AreSame(original, repository.SettingsConfig);
+                original.Enabled.MouseJump = true;
+                original.Theme = "dark";
+                using var sent = System.Text.Json.JsonDocument.Parse(repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString()));
+                original.Enabled.MouseJump = false;
+                original.Theme = "system";
+                Assert.IsTrue(repository.AcknowledgeGeneralSettingsMessage(sent.RootElement.GetProperty("settings_request_id").GetString()));
+                Assert.IsTrue(repository.ReloadSettings());
+                Assert.IsFalse(original.Enabled.MouseJump);
+                Assert.AreEqual("system", original.Theme);
+
+                using var revert = System.Text.Json.JsonDocument.Parse(repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString()));
+                latest = new UnsentSettings();
+                Assert.IsTrue(repository.AcknowledgeGeneralSettingsMessage(revert.RootElement.GetProperty("settings_request_id").GetString()));
+                Assert.IsTrue(repository.ReloadSettings());
+                latest.Enabled.MouseJump = true;
+                latest.Theme = "light";
+                Assert.IsTrue(repository.ReloadSettings());
+                Assert.IsTrue(original.Enabled.MouseJump);
+                Assert.AreEqual("light", original.Theme);
+            }
+            finally
+            {
+                repository.Dispose();
+                directory.Delete(recursive: true);
+            }
+        }
+
+        [TestMethod]
+        public void LateRunnerAcknowledgementDoesNotRepinAnAlreadyObservedExternalChange()
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, "artifacts", "cli-repository-" + Guid.NewGuid()));
+            var original = new LateAcknowledgementSettings();
+            var latest = new LateAcknowledgementSettings();
+            latest.Enabled.MouseJump = true;
+            var settingsUtils = CreateSettingsUtils(Path.Combine(directory.FullName, "settings.json"), original, () => latest);
+            using var repository = SettingsRepository<LateAcknowledgementSettings>.GetInstance(settingsUtils.Object);
+            repository.StopWatching();
+            try
+            {
+                Assert.AreSame(original, repository.SettingsConfig);
+                original.Enabled.MouseJump = true;
+                using var sent = System.Text.Json.JsonDocument.Parse(repository.PrepareGeneralSettingsMessage("{\"module_status\":{\"MouseJump\":true}}"));
+                Assert.IsTrue(repository.ReloadSettings());
+                latest.Enabled.MouseJump = false;
+                Assert.IsTrue(repository.ReloadSettings());
+                Assert.IsFalse(original.Enabled.MouseJump);
+                Assert.IsTrue(repository.AcknowledgeGeneralSettingsMessage(sent.RootElement.GetProperty("settings_request_id").GetString()));
+                Assert.IsTrue(repository.ReloadSettings());
+                Assert.IsFalse(original.Enabled.MouseJump);
+            }
+            finally
+            {
+                repository.Dispose();
+                directory.Delete(recursive: true);
+            }
+        }
+
+        public class SupersededSettings : GeneralSettings
+        {
+        }
+
+        [TestMethod]
+        public void EarlierAcknowledgementsCannotReleaseALaterSendWithTheSameValue()
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, "artifacts", "cli-repository-" + Guid.NewGuid()));
+            var original = new RepeatedValueSettings();
+            var latest = new RepeatedValueSettings();
+            var settingsUtils = CreateSettingsUtils(Path.Combine(directory.FullName, "settings.json"), original, () => latest);
+            using var repository = SettingsRepository<RepeatedValueSettings>.GetInstance(settingsUtils.Object);
+            repository.StopWatching();
+            try
+            {
+                Assert.AreSame(original, repository.SettingsConfig);
+                var requests = new List<string>();
+                foreach (var enabled in new[] { true, false, true })
+                {
+                    original.Enabled.MouseJump = enabled;
+                    original.Theme = enabled ? "dark" : "system";
+                    using var sent = System.Text.Json.JsonDocument.Parse(repository.PrepareGeneralSettingsMessage(new OutGoingGeneralSettings(original).ToString()));
+                    requests.Add(sent.RootElement.GetProperty("settings_request_id").GetString());
+                }
+
+                foreach (var requestId in requests.GetRange(0, 2))
+                {
+                    Assert.IsTrue(repository.AcknowledgeGeneralSettingsMessage(requestId));
+                    Assert.IsTrue(repository.ReloadSettings());
+                    Assert.IsTrue(original.Enabled.MouseJump, "Earlier completion must not release the third send, even with the same value.");
+                    Assert.AreEqual("dark", original.Theme);
+                }
+
+                latest.Enabled.MouseJump = true;
+                latest.Theme = "dark";
+                Assert.IsTrue(repository.AcknowledgeGeneralSettingsMessage(requests[2]));
+                Assert.IsTrue(repository.ReloadSettings());
+                latest.Enabled.MouseJump = false;
+                latest.Theme = "light";
+                Assert.IsTrue(repository.ReloadSettings());
+                Assert.IsFalse(original.Enabled.MouseJump);
+                Assert.AreEqual("light", original.Theme);
+            }
+            finally
+            {
+                repository.Dispose();
+                directory.Delete(recursive: true);
+            }
+        }
+
+        public class RepeatedValueSettings : GeneralSettings
+        {
+        }
+
+        [TestMethod]
+        public void QuickAccessSortMessageDoesNotSendCachedModulesAndReleasesCompletedSortEdits()
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, "artifacts", "cli-repository-" + Guid.NewGuid()));
+            var original = new QuickAccessSortSettings();
+            var latest = new QuickAccessSortSettings();
+            latest.Enabled.KeyboardManager = false;
+            var settingsUtils = CreateSettingsUtils(Path.Combine(directory.FullName, "settings.json"), original, () => latest);
+            using var repository = SettingsRepository<QuickAccessSortSettings>.GetInstance(settingsUtils.Object);
+            repository.StopWatching();
+            try
+            {
+                Assert.AreSame(original, repository.SettingsConfig);
+                original.DashboardSortOrder = DashboardSortOrder.ByStatus;
+                using var sent = System.Text.Json.JsonDocument.Parse(repository.PrepareGeneralSettingsMessage("{\"quick_access_sort_order\":1}"));
+                Assert.IsFalse(sent.RootElement.TryGetProperty("general", out _), "Do not serialize the cached enabled states with a sort change.");
+                Assert.IsFalse(sent.RootElement.TryGetProperty("module_status", out _));
+                var notifications = 0;
+                repository.SettingsChanged += _ => notifications++;
+                Assert.IsTrue(repository.AcknowledgeGeneralSettingsMessage(sent.RootElement.GetProperty("settings_request_id").GetString()));
+                Assert.IsTrue(repository.ReloadSettingsAndNotify());
+                Assert.AreEqual(DashboardSortOrder.Alphabetical, original.DashboardSortOrder, "A later Settings sort must win even if the intermediate Quick Access save was not observed.");
+                Assert.IsFalse(original.Enabled.KeyboardManager);
+                Assert.AreEqual(1, notifications);
+            }
+            finally
+            {
+                repository.Dispose();
+                directory.Delete(recursive: true);
+            }
+        }
+
+        public class QuickAccessSortSettings : GeneralSettings
+        {
+        }
+
+        public class UnsentSettings : GeneralSettings
+        {
+        }
+
+        public class LateAcknowledgementSettings : GeneralSettings
         {
         }
 

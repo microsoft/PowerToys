@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -23,9 +24,13 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         private static SettingsRepository<T> settingsRepository;
 
+        private readonly Dictionary<string, JsonObject> _pendingGeneralMessages = new();
+        private readonly Dictionary<string, string> _lastSentGeneralRequests = new();
+
         private T settingsConfig;
         private JsonObject _lastReadGeneralSettings;
         private JsonObject _lastSentEnabled;
+        private JsonObject _lastSentGeneralSettings;
 
         private FileSystemWatcher _watcher;
 
@@ -109,9 +114,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             for (int i = 0; i < 5; i++)
             {
                 Thread.Sleep(100);
-                if (ReloadSettings())
+                if (ReloadSettingsAndNotify())
                 {
-                    SettingsChanged?.Invoke(SettingsConfig);
                     return;
                 }
             }
@@ -134,15 +138,22 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
                 // Read at dispatch time, not on the worker: queued snapshots can
                 // otherwise overwrite a newer CLI toggle or a local UI edit.
-                if (ReloadSettings())
-                {
-                    SettingsChanged?.Invoke(SettingsConfig);
-                }
-                else if (attempt < 4)
+                if (!ReloadSettingsAndNotify() && attempt < 4)
                 {
                     ThreadPool.QueueUserWorkItem(_ => ReloadOnDispatcher(attempt + 1));
                 }
             });
+        }
+
+        public bool ReloadSettingsAndNotify()
+        {
+            if (!ReloadSettings())
+            {
+                return false;
+            }
+
+            SettingsChanged?.Invoke(SettingsConfig);
+            return true;
         }
 
         public bool ReloadSettings()
@@ -154,8 +165,32 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 if (settingsConfig is GeneralSettings current && updated is GeneralSettings general)
                 {
                     var observed = general.ToJsonObject();
-                    var currentEnabled = current.ToJsonObject()["enabled"]?.AsObject();
+                    var currentSettings = current.ToJsonObject();
+                    var currentEnabled = currentSettings["enabled"]?.AsObject();
                     var outgoingEnabled = _lastSentEnabled?.DeepClone().AsObject();
+                    var outgoingGeneral = _lastSentGeneralSettings?.DeepClone().AsObject();
+                    if (outgoingGeneral != null)
+                    {
+                        foreach (var property in observed)
+                        {
+                            if (property.Key == "enabled")
+                            {
+                                continue;
+                            }
+
+                            var currentValue = currentSettings[property.Key];
+                            var previousValue = _lastReadGeneralSettings?[property.Key];
+                            var unedited = JsonNode.DeepEquals(currentValue, previousValue) &&
+                                JsonNode.DeepEquals(currentValue, _lastSentGeneralSettings[property.Key]);
+                            var persistedEdit = JsonNode.DeepEquals(currentValue, property.Value) &&
+                                !JsonNode.DeepEquals(property.Value, previousValue);
+                            if (unedited || persistedEdit)
+                            {
+                                outgoingGeneral[property.Key] = property.Value?.DeepClone();
+                            }
+                        }
+                    }
+
                     if (outgoingEnabled != null && observed["enabled"] is JsonObject observedEnabled)
                     {
                         foreach (var module in observedEnabled)
@@ -175,9 +210,10 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                         }
                     }
 
-                    current.UpdateFrom(general, preserveRuntimeState: true, previous: _lastReadGeneralSettings, previousEnabled: _lastSentEnabled);
+                    current.UpdateFrom(general, preserveRuntimeState: true, previous: _lastReadGeneralSettings, previousEnabled: _lastSentEnabled, previousSent: _lastSentGeneralSettings);
                     _lastReadGeneralSettings = observed;
                     _lastSentEnabled = outgoingEnabled ?? observed["enabled"]?.DeepClone().AsObject();
+                    _lastSentGeneralSettings = outgoingGeneral ?? observed.DeepClone().AsObject();
                 }
                 else
                 {
@@ -205,6 +241,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     {
                         _lastReadGeneralSettings = general.ToJsonObject();
                         _lastSentEnabled = _lastReadGeneralSettings["enabled"]?.DeepClone().AsObject();
+                        _lastSentGeneralSettings = _lastReadGeneralSettings.DeepClone().AsObject();
                     }
                 }
 
@@ -230,6 +267,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     {
                         _lastReadGeneralSettings = general.ToJsonObject();
                         _lastSentEnabled = _lastReadGeneralSettings["enabled"]?.DeepClone().AsObject();
+                        _lastSentGeneralSettings = _lastReadGeneralSettings.DeepClone().AsObject();
                     }
                 }
             }
@@ -249,6 +287,13 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     return message;
                 }
 
+                if (root["quick_access_sort_order"] is JsonNode sortOrder)
+                {
+                    var update = new JsonObject { ["dashboard_sort_order"] = sortOrder.DeepClone() };
+                    _lastSentGeneralSettings["dashboard_sort_order"] = sortOrder.DeepClone();
+                    return TrackGeneralSettingsMessage(root, update);
+                }
+
                 if (root["module_status"] is JsonObject moduleStatus)
                 {
                     var sentEnabled = _lastSentEnabled.DeepClone().AsObject();
@@ -258,23 +303,25 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     }
 
                     _lastSentEnabled = sentEnabled;
-                    return message;
+                    return TrackGeneralSettingsMessage(root, new JsonObject { ["enabled"] = moduleStatus.DeepClone() });
                 }
 
-                if (root["general"] is not JsonObject general ||
-                    general["enabled"] is not JsonObject enabled)
+                if (root["general"] is not JsonObject general)
                 {
                     return message;
                 }
 
                 var changes = new JsonObject();
                 var outgoingEnabled = _lastSentEnabled.DeepClone().AsObject();
-                foreach (var module in enabled)
+                if (general["enabled"] is JsonObject enabled)
                 {
-                    if (!JsonNode.DeepEquals(module.Value, _lastSentEnabled[module.Key]))
+                    foreach (var module in enabled)
                     {
-                        changes[module.Key] = module.Value?.DeepClone();
-                        outgoingEnabled[module.Key] = module.Value?.DeepClone();
+                        if (!JsonNode.DeepEquals(module.Value, _lastSentEnabled[module.Key]))
+                        {
+                            changes[module.Key] = module.Value?.DeepClone();
+                            outgoingEnabled[module.Key] = module.Value?.DeepClone();
+                        }
                     }
                 }
 
@@ -287,12 +334,75 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     general["enabled"] = changes;
                 }
 
-                return root.ToJsonString();
+                foreach (var property in general)
+                {
+                    if (property.Key != "enabled")
+                    {
+                        _lastSentGeneralSettings[property.Key] = property.Value?.DeepClone();
+                    }
+                }
+
+                return TrackGeneralSettingsMessage(root, general);
             }
             catch (JsonException)
             {
                 return message;
             }
+        }
+
+        private string TrackGeneralSettingsMessage(JsonObject root, JsonObject general)
+        {
+            var requestId = Guid.NewGuid().ToString();
+            _pendingGeneralMessages.Add(requestId, general.DeepClone().AsObject());
+            foreach (var property in general)
+            {
+                if (property.Key == "enabled" && property.Value is JsonObject enabled)
+                {
+                    foreach (var module in enabled)
+                    {
+                        _lastSentGeneralRequests["enabled/" + module.Key] = requestId;
+                    }
+                }
+                else
+                {
+                    _lastSentGeneralRequests[property.Key] = requestId;
+                }
+            }
+
+            root["settings_request_id"] = requestId;
+            return root.ToJsonString();
+        }
+
+        public bool AcknowledgeGeneralSettingsMessage(string requestId)
+        {
+            if (!_pendingGeneralMessages.Remove(requestId, out var applied) || _lastReadGeneralSettings == null)
+            {
+                return false;
+            }
+
+            foreach (var property in applied)
+            {
+                // Only advance the baseline for this send, never a later send or
+                // an external value already observed by the watcher.
+                if (property.Key == "enabled" && property.Value is JsonObject enabled)
+                {
+                    foreach (var module in enabled)
+                    {
+                        if (_lastSentGeneralRequests.GetValueOrDefault("enabled/" + module.Key) == requestId &&
+                            JsonNode.DeepEquals(_lastSentEnabled[module.Key], module.Value))
+                        {
+                            _lastReadGeneralSettings["enabled"][module.Key] = module.Value?.DeepClone();
+                        }
+                    }
+                }
+                else if (_lastSentGeneralRequests.GetValueOrDefault(property.Key) == requestId &&
+                    JsonNode.DeepEquals(_lastSentGeneralSettings[property.Key], property.Value))
+                {
+                    _lastReadGeneralSettings[property.Key] = property.Value?.DeepClone();
+                }
+            }
+
+            return true;
         }
 
         public void StopWatching()

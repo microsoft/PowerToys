@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -23,6 +24,7 @@ internal static class RunnerModuleStateClient
     {
         using var ownProcess = Process.GetCurrentProcess();
         var runnerPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "PowerToys.exe"));
+        var candidates = new List<int>();
         foreach (var runner in Process.GetProcessesByName("PowerToys"))
         {
             using (runner)
@@ -32,12 +34,16 @@ internal static class RunnerModuleStateClient
                     continue;
                 }
 
-                Send(runner.Id, ownProcess.SessionId, moduleName, enabled);
-                return;
+                candidates.Add(runner.Id);
             }
         }
 
-        throw new InvalidOperationException("Start PowerToys from this installation before enabling or disabling a module.");
+        if (candidates.Count == 0)
+        {
+            throw new InvalidOperationException("Start PowerToys from this installation before enabling or disabling a module.");
+        }
+
+        Send(candidates, ownProcess.SessionId, moduleName, enabled);
     }
 
     internal static bool IsMatchingRunner(Process runner, int sessionId, string expectedPath)
@@ -66,15 +72,17 @@ internal static class RunnerModuleStateClient
         }
     }
 
-    private static void Send(int runnerPid, int sessionId, string moduleName, bool enabled)
+    private static void Send(IReadOnlyList<int> candidates, int sessionId, string moduleName, bool enabled)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         try
         {
-            using var pipe = Connect(runnerPid, timeout.Token);
+            var connection = Connect(candidates, timeout.Token);
+            using var pipe = connection.Pipe;
+            var runnerPid = connection.RunnerPid;
             using var identity = WindowsIdentity.GetCurrent();
             var userSid = identity.User?.Value ?? throw new InvalidOperationException("Cannot determine the current user.");
-            if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var serverPid) || serverPid != runnerPid ||
+            if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var serverPid) || serverPid != (uint)runnerPid ||
                 !NamedPipePeerVerification.TryVerifyServer(pipe, "PowerToys.exe", userSid, sessionId, false, out _))
             {
                 throw new InvalidOperationException("The running PowerToys instance is not from this installation or could not be authenticated.");
@@ -134,34 +142,38 @@ internal static class RunnerModuleStateClient
         }
     }
 
-    private static NamedPipeClientStream Connect(int runnerPid, CancellationToken cancellationToken)
+    internal static (NamedPipeClientStream Pipe, int RunnerPid) Connect(IReadOnlyList<int> candidates, CancellationToken cancellationToken)
     {
-        var pipeName = $@"\\.\pipe\powertoys_settings_cli_{runnerPid}";
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // GENERIC_WRITE includes FILE_CREATE_PIPE_INSTANCE. Request only data,
-            // attribute and synchronization rights, with an identification-only token.
-            var handle = CreateFile(pipeName, 0x100183, 0, IntPtr.Zero, 3, 0x40110000, IntPtr.Zero);
-            if (!handle.IsInvalid)
+            foreach (var runnerPid in candidates)
             {
-                try
-                {
-                    return new NamedPipeClientStream(PipeDirection.InOut, true, handle);
-                }
-                catch
-                {
-                    handle.Dispose();
-                    throw;
-                }
-            }
+                var pipeName = $@"\\.\pipe\powertoys_settings_cli_{runnerPid}";
 
-            var error = Marshal.GetLastWin32Error();
-            handle.Dispose();
-            if (error != 2 && error != 231)
-            {
-                throw new IOException("Could not connect to the running PowerToys instance.", new Win32Exception(error));
+                // GENERIC_WRITE includes FILE_CREATE_PIPE_INSTANCE. Request only data,
+                // attribute and synchronization rights, with an identification-only token.
+                var handle = CreateFile(pipeName, 0x100183, 0, IntPtr.Zero, 3, 0x40110000, IntPtr.Zero);
+                if (!handle.IsInvalid)
+                {
+                    try
+                    {
+                        return (new NamedPipeClientStream(PipeDirection.InOut, true, handle), runnerPid);
+                    }
+                    catch
+                    {
+                        handle.Dispose();
+                        throw;
+                    }
+                }
+
+                var error = Marshal.GetLastWin32Error();
+                handle.Dispose();
+                if (error != 2 && error != 231)
+                {
+                    throw new IOException("Could not connect to the running PowerToys instance.", new Win32Exception(error));
+                }
             }
 
             cancellationToken.WaitHandle.WaitOne(50);

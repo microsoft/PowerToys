@@ -70,6 +70,30 @@ namespace RunnerUnitTests
             AssertNoTemporaryFiles();
         }
 
+        TEST_METHOD (AtomicSaveRetriesUnassignableOwnerWithoutDroppingAclOrLabel)
+        {
+            WriteOriginal();
+            const auto before = ReadSecurity();
+            const auto create = [](LPCWSTR name, DWORD access, DWORD sharing, LPSECURITY_ATTRIBUTES attributes, DWORD disposition, DWORD flags, HANDLE templateFile) -> HANDLE {
+                PSID owner = nullptr;
+                BOOL defaulted = FALSE;
+                Assert::IsTrue(GetSecurityDescriptorOwner(attributes->lpSecurityDescriptor, &owner, &defaulted) != FALSE);
+                if (owner)
+                {
+                    SetLastError(ERROR_INVALID_OWNER);
+                    return INVALID_HANDLE_VALUE;
+                }
+                PSID group = nullptr;
+                Assert::IsTrue(GetSecurityDescriptorGroup(attributes->lpSecurityDescriptor, &group, &defaulted) != FALSE);
+                Assert::IsNull(group);
+                return CreateFileW(name, access, sharing, attributes, disposition, flags, templateFile);
+            };
+            general_settings::save_to_file_atomic(m_path, "{}", WriteFile, create);
+            Assert::AreEqual(std::string("{}"), ReadContents());
+            Assert::AreEqual(before, ReadSecurity(), L"Fallback must retain the destination DACL and integrity label.");
+            AssertNoTemporaryFiles();
+        }
+
         TEST_METHOD (PartialWriteLeavesOriginalBytesAndCleansTemporaryFile)
         {
             WriteOriginal();

@@ -155,7 +155,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             return JsonSerializer.SerializeToNode(this, SettingsSerializationContext.Default.GeneralSettings).AsObject();
         }
 
-        internal void UpdateFrom(GeneralSettings settings, bool preserveRuntimeState = false, JsonObject previous = null, JsonObject previousEnabled = null)
+        internal void UpdateFrom(GeneralSettings settings, bool preserveRuntimeState = false, JsonObject previous = null, JsonObject previousEnabled = null, JsonObject previousSent = null)
         {
             var current = previous != null ? ToJsonObject() : null;
 
@@ -186,7 +186,9 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                         continue;
                     }
 
-                    if (previous != null && !JsonNode.DeepEquals(current[property.Name], previous[property.Name]))
+                    if (previous != null &&
+                        (!JsonNode.DeepEquals(current[property.Name], previous[property.Name]) ||
+                        (previousSent != null && !JsonNode.DeepEquals(current[property.Name], previousSent[property.Name]))))
                     {
                         // Preserve the actual edited object, not a deserialized copy of its value.
                         continue;

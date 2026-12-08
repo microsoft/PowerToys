@@ -302,11 +302,15 @@ void apply_module_status_update(const json::JsonObject& module_config, bool save
             throw std::runtime_error("Module is controlled by Group Policy and cannot be modified.");
         }
     }
+    if (strict && !target_enabled && registration->has_required_preview_handler())
+    {
+        throw std::runtime_error("A File Explorer handler is enabled by Group Policy; the module cannot be disabled.");
+    }
     if (strict && save && !load_general_settings_checked().has_value())
     {
         throw std::runtime_error("Cannot read settings.json; no module state was changed.");
     }
-    if (auto* loaded = get_module_for_enabled_state(name, target_enabled))
+    if (auto* loaded = get_module_for_enabled_state(name, target_enabled, !strict))
     {
         PowertoyModule& powertoy = *loaded;
         const bool module_inst_enabled = powertoy->is_enabled();

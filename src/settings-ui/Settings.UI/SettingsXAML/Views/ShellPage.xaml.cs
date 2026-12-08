@@ -353,6 +353,19 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         {
             if (json != null)
             {
+                if (json.TryGetValue("settings_applied", out var applied) && applied.ValueType == JsonValueType.String)
+                {
+                    var requestId = applied.GetString();
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        var repository = SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default);
+                        if (repository.AcknowledgeGeneralSettingsMessage(requestId) && repository.ReloadSettings())
+                        {
+                            SignalGeneralDataUpdate();
+                        }
+                    });
+                }
+
                 if (json.TryGetValue("cli_general", out var general) && general.ValueType == JsonValueType.Object)
                 {
                     DispatcherQueue.TryEnqueue(() =>

@@ -6,8 +6,10 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Abstractions.TestingHelpers;
+using System.IO.Pipes;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -225,6 +227,27 @@ public class SettingsCliTests
     {
         using var process = new Process();
         Assert.IsFalse(RunnerModuleStateClient.IsMatchingRunner(process, Process.GetCurrentProcess().SessionId, "PowerToys.exe"));
+    }
+
+    [TestMethod]
+    public void TestRunnerDiscoveryProbesPastSpecialModeProcessesWithoutWaitingForTheirPipe()
+    {
+        var available = Random.Shared.Next(1_000_000, int.MaxValue - 1);
+        using var server = new NamedPipeServerStream($"powertoys_settings_cli_{available}", PipeDirection.InOut, 1, PipeTransmissionMode.Message, PipeOptions.Asynchronous);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        var connected = server.WaitForConnectionAsync(timeout.Token);
+        var connection = RunnerModuleStateClient.Connect(new[] { available + 1, available }, timeout.Token);
+        using var client = connection.Pipe;
+        connected.GetAwaiter().GetResult();
+        Assert.AreEqual(available, connection.RunnerPid);
+    }
+
+    [TestMethod]
+    public void TestRunnerDiscoveryTimesOutWhenNoCandidateHasAPipe()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        Assert.ThrowsException<OperationCanceledException>(() =>
+            RunnerModuleStateClient.Connect(new[] { -1, -2 }, timeout.Token));
     }
 
     [DataTestMethod]

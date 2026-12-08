@@ -32,6 +32,7 @@
 #include "settings_window_startup.h"
 #include "settings_cli_request.h"
 #include "bug_report.h"
+#include "quick_access_host.h"
 
 #define BUFSIZE 1024
 
@@ -414,6 +415,23 @@ void dispatch_received_json(const std::wstring& json_to_parse)
 
     Logger::info(L"dispatch_received_json: received message");
 
+    const auto acknowledge_settings = [&] {
+        if (!json::has(j, L"settings_request_id", json::JsonValueType::String))
+        {
+            return;
+        }
+        json::JsonObject response;
+        response.SetNamedValue(L"settings_applied", j.GetNamedValue(L"settings_request_id"));
+        const std::wstring message{ response.Stringify() };
+        // Each UI accepts only its own outstanding request IDs.
+        {
+            std::unique_lock lock{ ipc_mutex };
+            if (current_settings_ipc)
+                current_settings_ipc->send(message);
+        }
+        QuickAccessHost::send(message);
+    };
+
     for (const auto& base_element : j)
     {
         const auto name = base_element.Key();
@@ -422,18 +440,21 @@ void dispatch_received_json(const std::wstring& json_to_parse)
         if (name == L"general")
         {
             apply_general_settings(value.GetObjectW());
-            // const std::wstring settings_string{ get_all_settings().Stringify().c_str() };
-            // {
-            //     std::unique_lock lock{ ipc_mutex };
-            //     if (current_settings_ipc)
-            //         current_settings_ipc->send(settings_string);
-            // }
+            acknowledge_settings();
         }
         else if (name == L"module_status")
         {
             // Handle single module enable/disable update
             // Expected format: {"module_status": {"ModuleName": true/false}}
             apply_module_status_update(value.GetObjectW());
+            acknowledge_settings();
+        }
+        else if (name == L"quick_access_sort_order")
+        {
+            auto general = get_general_settings().to_json();
+            general.SetNamedValue(L"dashboard_sort_order", value);
+            apply_general_settings(general);
+            acknowledge_settings();
         }
         else if (name == L"powertoys")
         {
