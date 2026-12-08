@@ -3,6 +3,7 @@
 #include <shellapi.h>
 #include <shobjidl.h>
 #include "KeyboardEventHandlers.h"
+#include "ElevatedShortcutLaunch.h"
 
 #include <common/interop/shared_constants.h>
 #include <common/utils/elevation.h>
@@ -771,8 +772,8 @@ namespace KeyboardEventHandlers
 
                     if (isRunProgram)
                     {
-                        auto threadFunction = [it]() {
-                            CreateOrShowProcessForShortcut(std::get<Shortcut>(it->second.targetShortcut));
+                        auto threadFunction = [shortcut = std::get<Shortcut>(it->second.targetShortcut)]() {
+                            CreateOrShowProcessForShortcut(shortcut);
                         };
 
                         std::thread myThread(threadFunction);
@@ -1791,8 +1792,30 @@ namespace KeyboardEventHandlers
 
             if (shortcut.elevationLevel == Shortcut::ElevationLevel::Elevated)
             {
-                newProcessHandle = run_elevated(*launchPath, *expandedArgs, currentDirPtr, (shortcut.startWindowType == Shortcut::StartWindowType::Normal));
+                if (!shortcut.elevatedProgramApproval)
+                {
+                    Logger::error(L"Keyboard Manager could not identify the configured elevated shortcut.");
+                    return;
+                }
+                ElevatedShortcutApproval::Attempt attempt(shortcut.elevatedProgramApproval);
+                if (!attempt.TryAuthorizeDispatch(
+                        [&] { return ElevatedShortcutLaunch::Confirm(*launchPath, *expandedArgs, currentDir); },
+                        ElevatedShortcutLaunch::RequestWindowsElevationIfAlreadyElevated))
+                {
+                    return;
+                }
+                DWORD launchError{};
+                newProcessHandle = run_elevated(*launchPath, *expandedArgs, currentDirPtr, (shortcut.startWindowType == Shortcut::StartWindowType::Normal), &launchError);
+                if (launchError == ERROR_CANCELLED)
+                {
+                    attempt.ForgetRememberedApproval();
+                    return;
+                }
                 processStarted = newProcessHandle != nullptr;
+                if (processStarted)
+                {
+                    attempt.RememberSuccessfulLaunch();
+                }
             }
             else if (shortcut.elevationLevel == Shortcut::ElevationLevel::NonElevated)
             {
