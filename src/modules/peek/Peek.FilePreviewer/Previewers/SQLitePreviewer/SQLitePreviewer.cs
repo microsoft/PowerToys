@@ -135,6 +135,7 @@ namespace Peek.FilePreviewer.Previewers.SqlitePreviewer
 
             await Dispatcher.RunOnUiThread(() =>
             {
+                Tables.Clear();
                 foreach (var tableInfo in tables)
                 {
                     Tables.Add(tableInfo);
@@ -241,6 +242,9 @@ namespace Peek.FilePreviewer.Previewers.SqlitePreviewer
             return ex.SqliteErrorCode is SqliteBusy or SqliteLocked or SqliteReadOnly or SqliteCantOpen or SqliteProtocol;
         }
 
+        // Try standard read-only access first so committed WAL changes are visible.
+        // If blocked by an exclusive lock or read-only directory/WAL error, fall back
+        // to an immutable snapshot (which skips locking and ignores uncheckpointed -wal frames).
         private async Task<T> ExecuteReadOnlyAsync<T>(Func<SqliteConnection, Task<T>> operation, CancellationToken cancellationToken)
         {
             try

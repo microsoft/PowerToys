@@ -50,6 +50,10 @@ namespace Peek.FilePreviewer.Controls
 
         private SqliteTableInfo? _currentTable;
 
+        private Action? _cancelTableDataLoad;
+
+        private bool _disposed;
+
         public ObservableCollection<SqliteTableInfo>? Tables
         {
             get => (ObservableCollection<SqliteTableInfo>?)GetValue(TablesProperty);
@@ -134,38 +138,49 @@ namespace Peek.FilePreviewer.Controls
             TableTreeView.RootNodes.Add(tableNode);
         }
 
-        private System.Threading.CancellationTokenSource? _loadTableDataCts;
-
         private async void TableTreeView_ItemInvoked(TreeView sender, TreeViewItemInvokedEventArgs args)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             if (args.InvokedItem is TreeViewNode { Content: SqliteTreeNode { Table: SqliteTableInfo table } })
             {
-                _loadTableDataCts?.Cancel();
-                _loadTableDataCts?.Dispose();
-                _loadTableDataCts = new System.Threading.CancellationTokenSource();
-                var token = _loadTableDataCts.Token;
+                _cancelTableDataLoad?.Invoke();
+
+                using var cts = new System.Threading.CancellationTokenSource();
+                Action cancelCurrentLoad = cts.Cancel;
+                _cancelTableDataLoad = cancelCurrentLoad;
+                var token = cts.Token;
 
                 var previewer = Previewer;
-                if (previewer != null)
+                try
                 {
-                    try
+                    if (previewer != null)
                     {
                         await System.Threading.Tasks.Task.Run(() => previewer.LoadTableDataAsync(table, token), token);
                     }
-                    catch (System.OperationCanceledException)
+
+                    if (!_disposed && !token.IsCancellationRequested)
                     {
-                        return;
-                    }
-                    catch (Microsoft.Data.Sqlite.SqliteException)
-                    {
-                        // A malformed / locked / unsupported table would otherwise crash Peek from this async void handler.
-                        return;
+                        ShowTableData(table);
                     }
                 }
-
-                if (!token.IsCancellationRequested)
+                catch (System.OperationCanceledException)
                 {
-                    ShowTableData(table);
+                    // Superseded by a newer selection, file switch, or control disposal.
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException)
+                {
+                    // A malformed / locked / unsupported table would otherwise crash Peek from this async void handler.
+                }
+                finally
+                {
+                    if (ReferenceEquals(_cancelTableDataLoad, cancelCurrentLoad))
+                    {
+                        _cancelTableDataLoad = null;
+                    }
                 }
             }
         }
@@ -255,7 +270,7 @@ namespace Peek.FilePreviewer.Controls
 
         private void AdjustLastColumnWidth()
         {
-            if (TableDataGrid.ActualWidth <= 0)
+            if (_disposed || TableDataGrid.ActualWidth <= 0)
             {
                 return;
             }
@@ -316,6 +331,8 @@ namespace Peek.FilePreviewer.Controls
 
         private void ClearDataView()
         {
+            _cancelTableDataLoad?.Invoke();
+            _cancelTableDataLoad = null;
             _lastColumnAutoWidth = double.NaN;
             TableDataGrid.Columns.Clear();
             TableDataGrid.ItemsSource = null;
@@ -328,7 +345,9 @@ namespace Peek.FilePreviewer.Controls
 
         public void Dispose()
         {
-            _loadTableDataCts?.Dispose();
+            _disposed = true;
+            _cancelTableDataLoad?.Invoke();
+            _cancelTableDataLoad = null;
         }
 
         public sealed class SqliteTreeNode
