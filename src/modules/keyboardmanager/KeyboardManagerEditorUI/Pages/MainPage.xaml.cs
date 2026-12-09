@@ -288,12 +288,18 @@ namespace KeyboardManagerEditorUI.Pages
         private void UpdateServiceBannerVisibility()
         {
             ServiceDownBanner.Visibility = IsServiceRunning ? Visibility.Collapsed : Visibility.Visible;
+            MainContentControl.IsEnabled = IsServiceRunning;
         }
 
         #region Dialog Show Methods
 
         private async void NewRemappingBtn_Click(object sender, RoutedEventArgs e)
         {
+            if (!IsServiceRunning)
+            {
+                return;
+            }
+
             _isEditMode = false;
             _editingItem = null;
             UnifiedMappingControl.Reset();
@@ -303,7 +309,7 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void RemappingsList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (e.ClickedItem is not Remapping remapping)
+            if (!IsServiceRunning || e.ClickedItem is not Remapping remapping)
             {
                 return;
             }
@@ -330,7 +336,7 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void DisabledList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (e.ClickedItem is not Remapping disabledMapping)
+            if (!IsServiceRunning || e.ClickedItem is not Remapping disabledMapping)
             {
                 return;
             }
@@ -356,7 +362,7 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void TextMappingsList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (e.ClickedItem is not TextMapping textMapping)
+            if (!IsServiceRunning || e.ClickedItem is not TextMapping textMapping)
             {
                 return;
             }
@@ -382,7 +388,7 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void ProgramShortcutsList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (e.ClickedItem is not ProgramShortcut programShortcut)
+            if (!IsServiceRunning || e.ClickedItem is not ProgramShortcut programShortcut)
             {
                 return;
             }
@@ -420,7 +426,7 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void UrlShortcutsList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (e.ClickedItem is not URLShortcut urlShortcut)
+            if (!IsServiceRunning || e.ClickedItem is not URLShortcut urlShortcut)
             {
                 return;
             }
@@ -493,6 +499,16 @@ namespace KeyboardManagerEditorUI.Pages
         private void RemappingDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
         {
             UnifiedMappingControl.HideValidationMessage();
+
+            CheckServiceStatus();
+            if (!IsServiceRunning)
+            {
+                UnifiedMappingControl.ShowValidationError(
+                    ResourceHelper.GetString("ServiceDownBanner/Title"),
+                    ResourceHelper.GetString("ServiceDownBanner/Message"));
+                args.Cancel = true;
+                return;
+            }
 
             if (_mappingService == null)
             {
@@ -837,12 +853,18 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void DeleteMapping_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is not MenuFlyoutItem menuFlyoutItem || _mappingService == null)
+            if (!IsServiceRunning || sender is not MenuFlyoutItem menuFlyoutItem || _mappingService == null)
             {
                 return;
             }
 
             if (await DeleteConfirmationDialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            CheckServiceStatus();
+            if (!IsServiceRunning)
             {
                 return;
             }
@@ -911,6 +933,13 @@ namespace KeyboardManagerEditorUI.Pages
             // state — making unrelated mappings silently turn OFF.
             if (toggleSwitch.IsOn == shortcut.IsActive)
             {
+                return;
+            }
+
+            CheckServiceStatus();
+            if (!IsServiceRunning)
+            {
+                RestoreToggleState(toggleSwitch, shortcut.IsActive);
                 return;
             }
 
@@ -1570,7 +1599,7 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void DeleteSelectedBtn_Click(object sender, RoutedEventArgs e)
         {
-            if (_mappingService == null || SelectedCount == 0)
+            if (!IsServiceRunning || _mappingService == null || SelectedCount == 0)
             {
                 return;
             }
@@ -1579,6 +1608,12 @@ namespace KeyboardManagerEditorUI.Pages
             BulkDeleteConfirmationText.Text = string.Format(CultureInfo.CurrentCulture, _bulkDeleteConfirmationFormat, SelectedCount);
 
             if (await BulkDeleteConfirmationDialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            CheckServiceStatus();
+            if (!IsServiceRunning)
             {
                 return;
             }

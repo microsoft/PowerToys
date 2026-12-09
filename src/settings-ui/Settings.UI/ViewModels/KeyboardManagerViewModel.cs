@@ -22,6 +22,7 @@ using Microsoft.PowerToys.Settings.UI.Library.ViewModels.Commands;
 using Microsoft.PowerToys.Settings.UI.SerializationContext;
 using Microsoft.PowerToys.Settings.Utilities;
 using Microsoft.PowerToys.Telemetry;
+using PowerToys.Interop;
 
 namespace Microsoft.PowerToys.Settings.UI.ViewModels
 {
@@ -351,31 +352,43 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        internal static bool TrySignalOpenNewEditorEvent(string eventName)
+        {
+            if (string.IsNullOrEmpty(eventName) ||
+                !EventWaitHandle.TryOpenExisting(eventName, out var openEditorEvent))
+            {
+                return false;
+            }
+
+            using (openEditorEvent)
+            {
+                // ASFW_ANY (-1) allows the runner or an existing editor process to take foreground focus.
+                NativeMethods.AllowSetForegroundWindow(-1);
+                openEditorEvent.Set();
+            }
+
+            return true;
+        }
+
         private void OpenNewEditor()
         {
             try
             {
-                if (editor != null && editor.HasExited)
+                if (TrySignalOpenNewEditorEvent(Constants.OpenNewKeyboardManagerEvent()))
                 {
-                    Logger.LogInfo($"Previous instance of {ModuleName} editor exited");
-                    editor = null;
-                }
-
-                if (editor != null)
-                {
-                    Logger.LogInfo($"The {ModuleName} editor instance {editor.Id} exists. Bringing the process to the front");
-                    BringProcessToFront(editor);
+                    Logger.LogInfo($"Signaled runner to open {ModuleName} new editor");
+                    PowerToysTelemetry.Log.WriteEvent(new ModuleLaunchedFromSettingsEvent("KeyboardManagerWinUI"));
                     return;
                 }
 
                 string path = Path.Combine(Environment.CurrentDirectory, KeyboardManagerEditorUIPath);
-                Logger.LogInfo($"Starting {ModuleName} new editor from {path}");
+                Logger.LogWarning($"Runner event for {ModuleName} new editor was not found; falling back to launching {path} directly");
 
                 System.Environment.SetEnvironmentVariable("MICROSOFT_WINDOWSAPPRUNTIME_BASE_DIRECTORY", null);
                 ProcessStartInfo startInfo = new ProcessStartInfo(path);
                 startInfo.UseShellExecute = true; // LOAD BEARING
                 startInfo.Arguments = $"{Environment.ProcessId}";
-                editor = Process.Start(startInfo);
+                using var process = Process.Start(startInfo);
                 PowerToysTelemetry.Log.WriteEvent(new ModuleLaunchedFromSettingsEvent("KeyboardManagerWinUI"));
             }
             catch (Exception e)

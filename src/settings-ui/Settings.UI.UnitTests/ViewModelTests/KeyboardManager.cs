@@ -2,7 +2,9 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.Collections.Generic;
+using System.Threading;
 
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
@@ -192,6 +194,28 @@ namespace ViewModelTests
             Assert.AreEqual(expectedResult.Count, result.Count);
             Assert.IsTrue(expectedResult[0].Compare(result[0]));
             Assert.IsTrue(expectedResult[1].Compare(result[1]));
+        }
+
+        [TestMethod]
+        public void TrySignalOpenNewEditorEvent_ShouldSignalExistingEventAndReturnTrue()
+        {
+            string eventName = $@"Local\PowerToys_KbmViewModel_Test_{Guid.NewGuid():N}";
+            using var waitHandle = new EventWaitHandle(false, EventResetMode.AutoReset, eventName);
+
+            bool signaled = KeyboardManagerViewModel.TrySignalOpenNewEditorEvent(eventName);
+
+            Assert.IsTrue(signaled);
+            Assert.IsTrue(waitHandle.WaitOne(0));
+        }
+
+        [TestMethod]
+        public void TrySignalOpenNewEditorEvent_ShouldReturnFalseWhenEventDoesNotExist()
+        {
+            string eventName = $@"Local\PowerToys_KbmViewModel_Test_{Guid.NewGuid():N}";
+
+            bool signaled = KeyboardManagerViewModel.TrySignalOpenNewEditorEvent(eventName);
+
+            Assert.IsFalse(signaled);
         }
     }
 }
