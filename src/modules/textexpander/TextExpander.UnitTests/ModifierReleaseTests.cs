@@ -530,6 +530,148 @@ public sealed class ModifierReleaseTests
         }
     }
 
+    [TestMethod]
+    public void RefusedTerminalExpansionDoesNotEmitUnpairedModifiersAndGiveBackReleasesHeldModifiers()
+    {
+        InjectionBackend backend = Injector.Backend;
+        try
+        {
+            Injector.Backend = InjectionBackend.Typing;
+
+            // Refused before erase with empty swallowed text: modifiers are never released, so EndGuard must not replay them.
+            using (var box = new FakeTextBox("PREFIX"))
+            {
+                Injector.Platform platform = box.CreatePlatform() with
+                {
+                    GetAsyncKeyState = vk => vk == Native.VK_LCONTROL ? unchecked((short)0x8000) : (short)0,
+                    IsWindowsTerminal = _ => true,
+                    RefusedInTerminal = (_, _) => { },
+                };
+
+                bool inserted = Injector.ReplaceCore(
+                    backspaceCount: 2,
+                    text: "line1\nline2",
+                    targetWindow: IntPtr.Zero,
+                    cursorLeftUnits: 0,
+                    guard: box.Guard,
+                    inputGeneration: box.Hook.InputGeneration,
+                    platform: platform,
+                    fromClipboard: true,
+                    swallowed: string.Empty);
+
+                Assert.IsFalse(inserted);
+                bool anyModifierSent = box.Batches.SelectMany(batch => batch).Any(i => i.U.Ki.WVk == Native.VK_LCONTROL);
+                Assert.IsFalse(anyModifierSent, "Refusal before erase must not inject unpaired modifier key-downs.");
+            }
+
+            // Refused before erase with swallowed AltGr character: GiveBack must release held AltGr before typing and restore after.
+            using (var box = new FakeTextBox("PREFIX"))
+            {
+                bool altGrDown = true;
+                Injector.Platform platform = box.CreatePlatform() with
+                {
+                    GetAsyncKeyState = vk => altGrDown && vk is Native.VK_LCONTROL or Native.VK_RMENU ? unchecked((short)0x8000) : (short)0,
+                    IsWindowsTerminal = _ => true,
+                    RefusedInTerminal = (_, _) => { },
+                };
+
+                bool inserted = Injector.ReplaceCore(
+                    backspaceCount: 2,
+                    text: "line1\nline2",
+                    targetWindow: IntPtr.Zero,
+                    cursorLeftUnits: 0,
+                    guard: box.Guard,
+                    inputGeneration: box.Hook.InputGeneration,
+                    platform: platform,
+                    fromClipboard: true,
+                    swallowed: "@");
+
+                Assert.IsFalse(inserted);
+                Assert.AreEqual("PREFIX@", box.Text);
+
+                List<Native.KEYBDINPUT> flat = [.. box.Batches.SelectMany(batch => batch).Select(i => i.U.Ki)];
+                int lctrlUp = flat.FindIndex(k => k.WVk == Native.VK_LCONTROL && (k.DwFlags & Native.KEYEVENTF_KEYUP) != 0);
+                int raltUp = flat.FindIndex(k => k.WVk == Native.VK_RMENU && (k.DwFlags & Native.KEYEVENTF_KEYUP) != 0);
+                int atDown = flat.FindIndex(k => (k.DwFlags & Native.KEYEVENTF_UNICODE) != 0 && k.WScan == '@');
+                int lctrlDown = flat.FindIndex(atDown + 1, k => k.WVk == Native.VK_LCONTROL && (k.DwFlags & Native.KEYEVENTF_KEYUP) == 0);
+                int raltDown = flat.FindIndex(atDown + 1, k => k.WVk == Native.VK_RMENU && (k.DwFlags & Native.KEYEVENTF_KEYUP) == 0);
+
+                Assert.IsTrue(lctrlUp >= 0 && lctrlUp < atDown, "GiveBack must release LControl before sending Unicode text.");
+                Assert.IsTrue(raltUp >= 0 && raltUp < atDown, "GiveBack must release RMenu before sending Unicode text.");
+                Assert.IsTrue(lctrlDown > atDown && raltDown > atDown, "EndGuard must restore released modifiers after GiveBack.");
+            }
+        }
+        finally
+        {
+            Injector.Backend = backend;
+        }
+    }
+
+    [TestMethod]
+    public void FailedSecondaryStartDoesNotReplayPreviousRoundsModifiers()
+    {
+        InjectionBackend backend = Injector.Backend;
+        try
+        {
+            Injector.Backend = InjectionBackend.Typing;
+            using var box = new FakeTextBox("PREFIX");
+            bool shiftHeld = true;
+            long now = 0;
+            int guardRound = 0;
+            box.Hook.Guard.Clock = () => now;
+
+            Injector.Platform platform = box.CreatePlatform() with
+            {
+                GetAsyncKeyState = vk => shiftHeld && vk == Native.VK_LSHIFT ? unchecked((short)0x8000) : (short)0,
+                Sleep = _ =>
+                {
+                    // Advance past HoldCapMs on the first typed character so TypeText calls EndGuard(false),
+                    // then release Shift so a failed secondary Start() in PlaceCaret must never re-press it.
+                    if (now == 0)
+                    {
+                        now = InsertionGuard.HoldCapMs + 10;
+                    }
+                },
+                Dispatch = inputs =>
+                {
+                    if (inputs.Length == 1 && inputs[0].U.Ki.WVk == InsertionGuard.MarkerVk)
+                    {
+                        guardRound++;
+                        if (guardRound == 3)
+                        {
+                            // Second Start() marker (after round 1 start + round 2 end): simulate another key arriving
+                            // ahead of the start marker so AwaitStart() returns false while Shift is already released.
+                            shiftHeld = false;
+                            box.Hook.Guard.Drop();
+                            return box.Dispatch(inputs);
+                        }
+                    }
+
+                    return box.Dispatch(inputs);
+                },
+            };
+
+            bool inserted = Injector.ReplaceCore(
+                backspaceCount: 0,
+                text: "ab",
+                targetWindow: IntPtr.Zero,
+                cursorLeftUnits: 1,
+                guard: box.Guard,
+                inputGeneration: box.Hook.InputGeneration,
+                platform: platform);
+
+            Assert.IsFalse(inserted);
+            List<Native.KEYBDINPUT> shiftEvents = [.. box.Batches.SelectMany(b => b).Select(i => i.U.Ki).Where(k => k.WVk == Native.VK_LSHIFT)];
+            int ups = shiftEvents.Count(k => (k.DwFlags & Native.KEYEVENTF_KEYUP) != 0);
+            int downs = shiftEvents.Count(k => (k.DwFlags & Native.KEYEVENTF_KEYUP) == 0);
+            Assert.AreEqual(ups, downs, "A failed secondary Start() must never replay stale pressAgain from an earlier guard round.");
+        }
+        finally
+        {
+            Injector.Backend = backend;
+        }
+    }
+
     private static Native.KBDLLHOOKSTRUCT Vk(int vk, bool up = false) => FakeTextBox.UserVk(vk, up);
 
     private sealed class Harness : IDisposable

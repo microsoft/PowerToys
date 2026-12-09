@@ -198,15 +198,8 @@ public sealed partial class PromptWindow : Window
         AppWindow.MoveAndResize(CenteredRect(width, height));
     }
 
-    private async Task FinalizeShowAsync(int generation)
+    private void FitHeightToContent(bool center)
     {
-        if (generation != _showGeneration || _finishing || generation == _finalizedGeneration)
-        {
-            return;
-        }
-
-        _finalizedGeneration = generation;
-
         Root.UpdateLayout();
 
         // Measure against the real client width rather than XamlRoot.Size.Width, which can still reflect
@@ -218,37 +211,64 @@ public sealed partial class PromptWindow : Window
 
         SizeInt32 window = AppWindow.Size;
         int height = PromptWindowSize.WindowPixels(window.Height, client.Bottom - client.Top, Root.DesiredSize.Height, scale, _workArea.Height);
-        if (height != window.Height)
-        {
-            AppWindow.MoveAndResize(CenteredRect(window.Width, height));
-        }
-
-        if (_mode == WindowMode.Choice)
-        {
-            Root.UpdateLayout();
-            if (Options.SelectedItem is not null)
-            {
-                Options.ScrollIntoView(Options.SelectedItem);
-            }
-        }
-
-        try
-        {
-            await ElementCompositionPreview.GetElementVisual(Root).Compositor.RequestCommitAsync();
-        }
-        catch (Exception ex) when (ex is COMException or ObjectDisposedException or InvalidOperationException)
-        {
-            // Fall through and reveal the window even if the compositor commit notification is unavailable.
-        }
-
-        if (generation != _showGeneration || _finishing)
+        if (height == window.Height)
         {
             return;
         }
 
-        SetCloak(false);
-        WindowFocus.Force(_handle);
-        FocusActiveControl();
+        if (center)
+        {
+            AppWindow.MoveAndResize(CenteredRect(window.Width, height));
+        }
+        else
+        {
+            PointInt32 pos = AppWindow.Position;
+            int maxY = _workArea.Y + _workArea.Height - height;
+            int y = Math.Clamp(pos.Y, _workArea.Y, Math.Max(_workArea.Y, maxY));
+            AppWindow.MoveAndResize(new RectInt32(pos.X, y, window.Width, height));
+        }
+    }
+
+    private async Task FinalizeShowAsync(int generation)
+    {
+        if (generation != _showGeneration || _finishing || generation == _finalizedGeneration)
+        {
+            return;
+        }
+
+        _finalizedGeneration = generation;
+
+        try
+        {
+            FitHeightToContent(center: true);
+
+            if (_mode == WindowMode.Choice)
+            {
+                Root.UpdateLayout();
+                if (Options.SelectedItem is not null)
+                {
+                    Options.ScrollIntoView(Options.SelectedItem);
+                }
+            }
+
+            try
+            {
+                await ElementCompositionPreview.GetElementVisual(Root).Compositor.RequestCommitAsync();
+            }
+            catch (Exception ex) when (ex is COMException or ObjectDisposedException or InvalidOperationException)
+            {
+                // Fall through and reveal the window even if the compositor commit notification is unavailable.
+            }
+        }
+        finally
+        {
+            if (generation == _showGeneration && !_finishing)
+            {
+                SetCloak(false);
+                WindowFocus.Force(_handle);
+                FocusActiveControl();
+            }
+        }
     }
 
     private void FocusActiveControl()
@@ -343,9 +363,10 @@ public sealed partial class PromptWindow : Window
 
         bool valid = PromptText.HasRequiredAnswer(_request, Answer.Text);
         PrimaryButton.IsEnabled = valid;
-        if (valid)
+        if (valid && AnswerError.Visibility != Visibility.Collapsed)
         {
             AnswerError.Visibility = Visibility.Collapsed;
+            FitHeightToContent(center: false);
         }
     }
 
@@ -355,7 +376,13 @@ public sealed partial class PromptWindow : Window
         {
             if (!PromptText.HasRequiredAnswer(_request, Answer.Text))
             {
+                bool wasCollapsed = AnswerError.Visibility != Visibility.Visible;
                 AnswerError.Visibility = Visibility.Visible;
+                if (wasCollapsed)
+                {
+                    FitHeightToContent(center: false);
+                }
+
                 AutomationPeer? peer = FrameworkElementAutomationPeer.FromElement(AnswerError)
                     ?? FrameworkElementAutomationPeer.CreatePeerForElement(AnswerError);
                 peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);

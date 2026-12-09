@@ -281,6 +281,7 @@ internal static class Injector
         Native.INPUT marker = default;
         int[] modifiers = [];
         Native.INPUT[] pressAgain = [];
+        bool modifiersReleased = false;
 
         // Asked again right before anything goes out.
         if (Ready(useCache: true) && Start())
@@ -387,6 +388,10 @@ internal static class Injector
         // holds: any pressed since is held.
         bool Start()
         {
+            modifiers = [];
+            pressAgain = [];
+            modifiersReleased = false;
+
             marker = InsertionGuard.Marker(guard.Begin(inputGeneration, targetWindow != IntPtr.Zero ? targetWindow : getForegroundWindow()));
             if (!DispatchExactly(dispatch, [marker]))
             {
@@ -401,8 +406,34 @@ internal static class Injector
             }
 
             modifiers = HeldModifiers(getAsyncKeyState);
-            pressAgain = Modifiers(modifiers, up: false);
             return true;
+        }
+
+        void RecordReleasedModifiers(int[] releasedModifiers, uint dispatchedCount)
+        {
+            int released = Math.Min((int)dispatchedCount, releasedModifiers.Length);
+            if (released > 0)
+            {
+                pressAgain = Modifiers(releasedModifiers[..released], up: false);
+                modifiersReleased = true;
+            }
+        }
+
+        bool ReleaseHeldModifiers()
+        {
+            if (modifiersReleased || modifiers.Length == 0)
+            {
+                return true;
+            }
+
+            if (!OnTarget())
+            {
+                return false;
+            }
+
+            bool whole = Send(Modifiers(modifiers, up: true), out uint count);
+            RecordReleasedModifiers(modifiers, count);
+            return whole;
         }
 
         // The erase, Ctrl+V or the text, the caret moves, and the undo record. A slow clipboard borrow can outlast the
@@ -441,9 +472,14 @@ internal static class Injector
 
         // Only the key the hook swallowed, with nothing erased: the trigger's last character, or the space after it.
         bool GiveBack()
-            => (guard.Renew() || (!guard.Cancelled && Start()))
+        {
+            string returned = terminal ? ControlCharacters.Remove(swallowed) : swallowed;
+            return returned.Length > 0
+                && (guard.Renew() || (!guard.Cancelled && Start()))
                 && guard.Unchanged(inputGeneration)
-                && TypeText(terminal ? ControlCharacters.Remove(swallowed) : swallowed);
+                && ReleaseHeldModifiers()
+                && TypeText(returned);
+        }
 
         // A key per call, paced like typing: Windows 11 Notepad dropped a Backspace now and then from an erase sent in one
         // call, leaving the trigger's first character in front of the snippet. A longer erase, such as undoing a long
@@ -471,7 +507,7 @@ internal static class Injector
                     }
                 }
 
-                return SendChunks(Modifiers(modifiers, up: true));
+                return ReleaseHeldModifiers();
             }
 
             if (editRefused)
@@ -487,7 +523,8 @@ internal static class Injector
                     sentPhysicalErase = true;
                 }
 
-                return SendChunks(Erase(modifiers, backspaceCount));
+                int[] toRelease = modifiersReleased ? [] : modifiers;
+                return SendChunks(Erase(toRelease, backspaceCount), toRelease);
             }
 
             sentPhysicalErase = true;
@@ -499,7 +536,20 @@ internal static class Injector
                 }
 
                 Native.INPUT[] press = [KeyDown(Native.VK_BACK), KeyUp(Native.VK_BACK)];
-                if (!OnTarget() || !Send(i == 0 ? [.. Modifiers(modifiers, up: true), .. press] : press))
+                int[] toRelease = i == 0 && !modifiersReleased ? modifiers : [];
+                Native.INPUT[] batch = toRelease.Length > 0 ? [.. Modifiers(toRelease, up: true), .. press] : press;
+                if (!OnTarget())
+                {
+                    return false;
+                }
+
+                bool whole = Send(batch, out uint count);
+                if (toRelease.Length > 0)
+                {
+                    RecordReleasedModifiers(toRelease, count);
+                }
+
+                if (!whole)
                 {
                     return false;
                 }
@@ -591,14 +641,9 @@ internal static class Injector
 
                     if (caret != insertedEnd)
                     {
-                        if (!guarded)
+                        if (!guarded && !Start())
                         {
-                            if (!Start())
-                            {
-                                return;
-                            }
-
-                            pressAgain = [];
+                            return;
                         }
 
                         if (!OnTarget() || !edit.Editor.Select(caret, caret)
@@ -633,7 +678,7 @@ internal static class Injector
                 return true;
             }
 
-            if (!guarded && (!OnTarget() || !Start() || !SendChunks(Modifiers(modifiers, up: true))))
+            if (!guarded && (!OnTarget() || !Start() || !ReleaseHeldModifiers()))
             {
                 return false;
             }
@@ -644,10 +689,14 @@ internal static class Injector
         // The end marker, after the paste's settle and restore: the keys held meanwhile go back after it all.
         bool EndGuard(bool matchReturnedKeys = true)
         {
+            Native.INPUT[] restore = pressAgain;
+            modifiers = [];
+            pressAgain = [];
+            modifiersReleased = false;
             if (guarded)
             {
                 guarded = false;
-                return guard.AwaitEnd(DispatchExactly(dispatch, [marker]), pressAgain, matchReturnedKeys);
+                return guard.AwaitEnd(DispatchExactly(dispatch, [marker]), restore, matchReturnedKeys);
             }
 
             return true;
@@ -678,19 +727,33 @@ internal static class Injector
         }
 
         bool Send(Native.INPUT[] keys, bool mayPaste = false)
+            => Send(keys, out _, mayPaste);
+
+        bool Send(Native.INPUT[] keys, out uint count, bool mayPaste = false)
         {
-            bool whole = DispatchExactly(dispatch, keys, out uint count);
+            bool whole = DispatchExactly(dispatch, keys, out count);
             sentAny |= count > 0;
             pasteQueued |= mayPaste && count > 0;
             return whole;
         }
 
         // A long run goes out in parts, with the target checked before each.
-        bool SendChunks(Native.INPUT[] keys)
+        bool SendChunks(Native.INPUT[] keys, int[]? leadingModifiers = null)
         {
             for (int at = 0; at < keys.Length; at += MaxInputsPerCall)
             {
-                if (!OnTarget() || !Send(keys.Length <= MaxInputsPerCall ? keys : keys[at..Math.Min(keys.Length, at + MaxInputsPerCall)]))
+                if (!OnTarget())
+                {
+                    return false;
+                }
+
+                bool whole = Send(keys.Length <= MaxInputsPerCall ? keys : keys[at..Math.Min(keys.Length, at + MaxInputsPerCall)], out uint count);
+                if (at == 0 && leadingModifiers is { Length: > 0 })
+                {
+                    RecordReleasedModifiers(leadingModifiers, count);
+                }
+
+                if (!whole)
                 {
                     return false;
                 }
@@ -777,10 +840,11 @@ internal static class Injector
                 Native.INPUT[] keys;
                 int key = 0;
                 bool guardChord = false;
+                int[] chordModifiers = [];
                 if (ch is '\n' or '\t')
                 {
                     // Real key presses: many editors ignore a literal \n delivered as a Unicode event.
-                    // While already guarded, held modifiers were already released before the erase.
+                    // While already guarded, held modifiers were already released before the erase or give-back.
                     int[] held = guard.Holding ? [] : HeldModifiers(getAsyncKeyState);
                     if (held.Length > 0)
                     {
@@ -792,6 +856,7 @@ internal static class Injector
                         }
 
                         guardChord = true;
+                        chordModifiers = modifiers;
                         held = modifiers;
                     }
 
@@ -809,7 +874,12 @@ internal static class Injector
                     keys = [UnicodeDown(ch), UnicodeUp(ch)];
                 }
 
-                bool sent = Send(keys);
+                bool sent = Send(keys, out uint count);
+                if (chordModifiers.Length > 0)
+                {
+                    RecordReleasedModifiers(chordModifiers, count);
+                }
+
                 if (sent)
                 {
                     sleep(KeyDelayMs + (IsSentenceBoundary(ch) ? SentenceBoundaryDelayMs : 0));

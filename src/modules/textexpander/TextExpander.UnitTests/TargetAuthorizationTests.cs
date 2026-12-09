@@ -295,10 +295,10 @@ public sealed class TargetAuthorizationTests
         };
 
         long before = hook.InputGeneration;
-        Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(new IntPtr(11), 21, isModifier: true));
-        Assert.AreEqual(before, hook.InputGeneration, "A modifier key must not increment InputGeneration via ClearUndo.");
+        Assert.IsFalse(hook.OnKeyEvent(FakeTextBox.UserVk(Native.VK_LCONTROL, up: false), Native.WM_KEYDOWN));
+        Assert.AreEqual(before, hook.InputGeneration, "A modifier key must exit early before touching window capture or InputGeneration.");
 
-        Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(new IntPtr(12), 22, isModifier: false));
+        Assert.AreEqual(KeyboardHook.ForegroundCapture.Pending, hook.CaptureForWindow(new IntPtr(12), 22));
         Assert.IsTrue(hook.InputGeneration > before, "A non-modifier key in a new window still advances InputGeneration.");
     }
 

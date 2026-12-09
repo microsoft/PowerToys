@@ -470,16 +470,15 @@ internal sealed class KeyboardHook : IDisposable
 
     private bool HandleKeyLocked(Native.KBDLLHOOKSTRUCT data)
     {
-        bool isModifier = IsModifierKey(data.VkCode);
         IntPtr window = Native.GetForegroundWindow();
         uint processId = 0;
         uint thread = window == IntPtr.Zero ? 0 : Native.GetWindowThreadProcessId(window, out processId);
         ForegroundCapture capture = CaptureForeground?.Invoke()
-            ?? (thread == 0 || processId == 0 ? ForegroundCapture.Refused : CaptureForWindow(window, processId, isModifier));
+            ?? (thread == 0 || processId == 0 ? ForegroundCapture.Refused : CaptureForWindow(window, processId));
         if (capture == ForegroundCapture.Refused)
         {
             ClearBufferLocked();
-            ClearOrDiscardUndo(isModifier);
+            ClearUndo();
             return false;
         }
 
@@ -489,13 +488,13 @@ internal sealed class KeyboardHook : IDisposable
             _bufferTarget = (window, focus);
             _focusIsEditClass = IsEditClassWindow(focus);
             ClearBufferLocked();
-            ClearOrDiscardUndo(isModifier);
+            ClearUndo();
         }
 
         if (InPasswordBox?.Invoke() ?? (_focusIsEditClass && (Native.GetWindowLongW(focus, Native.GWL_STYLE) & Native.ES_PASSWORD) != 0))
         {
             ClearBufferLocked();
-            ClearOrDiscardUndo(isModifier);
+            ClearUndo();
             return false;
         }
 
@@ -520,18 +519,6 @@ internal sealed class KeyboardHook : IDisposable
             focusedWindow: focus,
             thread: thread,
             keyboardState: keyboardState);
-    }
-
-    private void ClearOrDiscardUndo(bool isModifier)
-    {
-        if (isModifier)
-        {
-            DiscardUndo();
-        }
-        else
-        {
-            ClearUndo();
-        }
     }
 
     /// <summary>
@@ -615,14 +602,9 @@ internal sealed class KeyboardHook : IDisposable
             }
         }
 
-        // Undo is intentionally one-step: any input after an expansion means the document is no
-        // longer in the state where replaying the trigger would be safe. Modifiers arrive as
-        // key-downs of their own before the key they modify, so they do not count as input;
-        // otherwise the Ctrl that necessarily precedes Z would always discard the undo.
-        if (!IsModifierKey(vk))
-        {
-            ClearUndo();
-        }
+        // Undo is intentionally one-step: any non-modifier input after an expansion means the document is no
+        // longer in the state where replaying the trigger would be safe. Modifiers returned early above.
+        ClearUndo();
 
         // With nothing to expand, nothing typed is kept.
         SnippetStore.Snapshot snapshot = _store.Current;
@@ -985,7 +967,7 @@ internal sealed class KeyboardHook : IDisposable
     /// raises it while GetForegroundWindow still reports the window it is leaving. Either way, the one actually in front is
     /// checked, off this path and once, and its keys are kept meanwhile: the first one may start a trigger.
     /// </summary>
-    internal ForegroundCapture CaptureForWindow(IntPtr foreground, uint foregroundProcessId, bool isModifier = false)
+    internal ForegroundCapture CaptureForWindow(IntPtr foreground, uint foregroundProcessId)
     {
         while (true)
         {
@@ -1000,7 +982,7 @@ internal sealed class KeyboardHook : IDisposable
             {
                 // Whatever was typed before went into another window or a recycled handle's prior process.
                 ResetBuffer();
-                ClearOrDiscardUndo(isModifier);
+                ClearUndo();
                 RequestAuthorization(foreground);
                 return ForegroundCapture.Pending;
             }
