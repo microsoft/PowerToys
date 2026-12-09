@@ -292,20 +292,17 @@ public sealed class ClipboardVariableTests
     [TestMethod]
     public void ChoicesAndClipboardVariablesAreDetected()
     {
-        Assert.IsTrue(Variables.MayChoose("{{clipboard:link}}"), "Two or more links ask.");
-        Assert.IsTrue(Variables.MayChoose("x {{clipboard:pick}} y"));
-        Assert.IsFalse(Variables.MayChoose("{{clipboard}} {{clipboard:Link}} {{clipboard:link:pick}}"));
-        Assert.IsFalse(Variables.MayChoose("{{date:'{{clipboard:pick}}'}}"), "Inside a date format, it's the format's text.");
-        Assert.IsTrue(Variables.MayAsk("{{prompt:Name}}"));
-        Assert.IsTrue(Variables.MayAsk("{{clipboard:email}} {{date}}"));
-        Assert.IsFalse(Variables.MayAsk("{{clipboard}} {{date}}"));
-        Assert.IsFalse(Variables.NeedsPrompt("{{clipboard:pick}}"));
+        static bool HasPrompt(string text) => SnippetTemplate.Parse(text).Any(token => token.Kind == SnippetTokenKind.Prompt);
+        static bool MayChoose(string text) => SnippetTemplate.Parse(text).Any(token => token.Kind == SnippetTokenKind.Clipboard && token.Clipboard.MayAsk);
 
-        // Any clipboard variable, or text that looks like one, is never kept for undo.
-        foreach (string snippet in new[] { "{{clipboard:email}}", "{{clipboard:pick}}", "{{clipboard:link:2}}", "{{clipboard:Link}}" })
-        {
-            Assert.IsTrue(Variables.UsesSensitiveRuntimeInput(snippet), snippet);
-        }
+        Assert.IsTrue(MayChoose("{{clipboard:link}}"), "Two or more links ask.");
+        Assert.IsTrue(MayChoose("x {{clipboard:pick}} y"));
+        Assert.IsFalse(MayChoose("{{clipboard}} {{clipboard:Link}} {{clipboard:link:pick}}"));
+        Assert.IsFalse(MayChoose("{{date:'{{clipboard:pick}}'}}"), "Inside a date format, it's the format's text.");
+        Assert.IsTrue(HasPrompt("{{prompt:Name}}"));
+        Assert.IsTrue(MayChoose("{{clipboard:email}} {{date}}"));
+        Assert.IsFalse(MayChoose("{{clipboard}} {{date}}"));
+        Assert.IsFalse(HasPrompt("{{clipboard:pick}}"));
     }
 
     [TestMethod]

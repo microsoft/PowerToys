@@ -84,10 +84,6 @@ public static class FuzzTests
         string text = Encoding.UTF8.GetString(input);
         foreach (string snippet in new[] { text, "{{date:" + text + "}}", "{{prompt:" + text + "}}" })
         {
-            _ = Variables.NeedsPrompt(snippet);
-            _ = Variables.MayAsk(snippet);
-            _ = Variables.UsesSensitiveRuntimeInput(snippet);
-
             // Answer each prompt with its label, paste the snippet itself, keep it in clipboard history too, and pick the last
             // choice, so codes also arrive where they must stay literal.
             _ = Variables.ExpandWithPromptRequests(snippet, request => request.Label, () => snippet, PickLast, () => new ClipboardHistory(ClipboardHistoryState.Read, [snippet]));

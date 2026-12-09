@@ -333,27 +333,4 @@ public static class Variables
 
         return result.ToString();
     }
-
-    /// <summary>True when expanding this snippet asks a question.</summary>
-    public static bool NeedsPrompt(string text)
-        => text.Contains("{{prompt", StringComparison.Ordinal)
-            && SnippetTemplate.Parse(text).Any(token => token.Kind == SnippetTokenKind.Prompt);
-
-    /// <summary>
-    /// True when a clipboard variable in this snippet may show a window to choose when it runs: a part, which may have two
-    /// or more matches, or a pick from clipboard history.
-    /// </summary>
-    public static bool MayChoose(string text)
-        => text.Contains("{{clipboard:", StringComparison.Ordinal)
-            && SnippetTemplate.Parse(text).Any(token => token.Kind == SnippetTokenKind.Clipboard && token.Clipboard.MayAsk);
-
-    /// <summary>True when expanding this snippet may show a window: a question, or a choice from the clipboard.</summary>
-    public static bool MayAsk(string text) => NeedsPrompt(text) || MayChoose(text);
-
-    /// <summary>
-    /// True when expansion would incorporate user-supplied prompt or clipboard content: any clipboard variable, and any
-    /// text that only looks like one, which costs nothing but not being kept for undo.
-    /// </summary>
-    public static bool UsesSensitiveRuntimeInput(string text)
-        => NeedsPrompt(text) || text.Contains("{{clipboard", StringComparison.Ordinal);
 }

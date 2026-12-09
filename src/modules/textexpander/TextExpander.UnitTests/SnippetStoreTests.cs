@@ -1309,8 +1309,8 @@ public sealed class SnippetStoreTests
             Assert.IsTrue(SnippetFile.IsValidTrigger(trigger, out _), trigger);
 
             // An accidental trigger must never paste the clipboard or open a prompt.
-            Assert.IsFalse(replacement.Contains("{{clipboard}}", StringComparison.Ordinal), trigger);
-            Assert.IsFalse(Variables.NeedsPrompt(replacement), trigger);
+            IReadOnlyList<SnippetToken> tokens = SnippetTemplate.Parse(replacement);
+            Assert.IsFalse(tokens.Any(token => token.Kind is SnippetTokenKind.Clipboard or SnippetTokenKind.Prompt), trigger);
 
             // Without word mode a trigger that prefixes another would always fire first.
             Assert.IsFalse(starters.Keys.Any(other => other != trigger && other.StartsWith(trigger, StringComparison.Ordinal)), trigger);

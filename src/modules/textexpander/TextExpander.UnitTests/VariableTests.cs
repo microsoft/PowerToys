@@ -115,10 +115,10 @@ public sealed class VariableTests
         int count = 0;
         string expanded = Variables.ExpandWithPromptRequests("{{prompt:Name}} {{prompt:Name}}", request => request.Label + ++count).Text;
         Assert.AreEqual("Name1 Name2", expanded);
-        Assert.IsTrue(Variables.NeedsPrompt("before {{prompt:Name}} after"));
-        Assert.IsFalse(Variables.NeedsPrompt("Syntax: {{prompt}}"));
-        Assert.IsFalse(Variables.NeedsPrompt("{{prompt:unclosed"));
-        Assert.IsFalse(Variables.NeedsPrompt("{{date:'{{prompt:Name}}'}}"));
+        Assert.IsTrue(SnippetTemplate.Parse("before {{prompt:Name}} after").Any(token => token.Kind == SnippetTokenKind.Prompt));
+        Assert.IsFalse(SnippetTemplate.Parse("Syntax: {{prompt}}").Any(token => token.Kind == SnippetTokenKind.Prompt));
+        Assert.IsFalse(SnippetTemplate.Parse("{{prompt:unclosed").Any(token => token.Kind == SnippetTokenKind.Prompt));
+        Assert.IsFalse(SnippetTemplate.Parse("{{date:'{{prompt:Name}}'}}").Any(token => token.Kind == SnippetTokenKind.Prompt));
     }
 
     [TestMethod]
@@ -177,7 +177,7 @@ public sealed class VariableTests
         Assert.AreEqual("Name/Note", text);
         Assert.AreEqual(new PromptRequest("Name", Required: true), requests[0]);
         Assert.AreEqual(new PromptRequest("Note", Required: false), requests[1]);
-        Assert.IsTrue(Variables.NeedsPrompt("{{prompt?:Optional}}"));
+        Assert.IsTrue(SnippetTemplate.Parse("{{prompt?:Optional}}").Any(token => token.Kind == SnippetTokenKind.Prompt));
     }
 
     [TestMethod]

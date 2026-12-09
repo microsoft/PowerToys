@@ -348,11 +348,41 @@ public sealed class InputAndUndoPolicyTests
     }
 
     [TestMethod]
-    public void RuntimeInputSnippetsAreNotEligibleForUndoRetention()
+    [DataRow("Email: {{prompt:address}}", false)]
+    [DataRow("Copied: {{clipboard}}", false)]
+    [DataRow("Link: {{clipboard:email}}", false)]
+    [DataRow("Lookalike: {{clipboard:Link}}", false)]
+    [DataRow("Date: {{isodate}}", true)]
+    public void RuntimeInputSnippetsAreNotEligibleForUndoRetention(string replacement, bool retainsUndo)
     {
-        Assert.IsTrue(Variables.UsesSensitiveRuntimeInput("Email: {{prompt:address}}"));
-        Assert.IsTrue(Variables.UsesSensitiveRuntimeInput("Copied: {{clipboard}}"));
-        Assert.IsFalse(Variables.UsesSensitiveRuntimeInput("Date: {{isodate}}"));
+        using ScratchDirectory scratch = ScratchDirectory.Create();
+        using var store = new SnippetStore(Path.Combine(scratch.Path, "snippets.json"));
+        using var hook = new KeyboardHook(store);
+        NativeEdit.Operation? capturedEdit = null;
+        var work = new PendingExpansion("!x", "!", replacement, IntPtr.Zero, InputGeneration: hook.InputGeneration, SwallowedText: "x");
+        var editor = new NativeEdit(
+            read: () => new NativeEdit.Snapshot("!", 1, 1),
+            select: (_, _) => true,
+            eraseSelection: () => true,
+            singleLineOnly: false);
+
+        var callbacks = new ExpansionWorker.Callbacks
+        {
+            Replace = (_, _, _, _, _, _, _, _, _, nativeEdit, _) =>
+            {
+                capturedEdit = nativeEdit;
+                return true;
+            },
+            IsKeyDown = static _ => false,
+            Ask = static (_, _, _) => "value",
+            ReadClipboard = static () => "user@example.com",
+            Notify = static (_, _) => { },
+            NativeEditorFor = _ => editor,
+        };
+
+        Assert.IsTrue(ExpansionWorker.TryExpand(hook, work, callbacks));
+        Assert.IsNotNull(capturedEdit);
+        Assert.AreEqual(retainsUndo, capturedEdit.RecordUndo is not null, replacement);
     }
 
     [TestMethod]

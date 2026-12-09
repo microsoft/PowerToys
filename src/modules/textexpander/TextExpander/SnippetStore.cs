@@ -72,6 +72,7 @@ internal sealed class SnippetStore : IDisposable
     private bool _watching;
     private FileSystemWatcher? _watcher;
     private string? _watcherPath;
+    private SingleFileWatcher.FileStamp _uncObservedStamp;
     private bool _dirty;
     private bool _reloading;
     private int _failureCount;
@@ -267,12 +268,50 @@ internal sealed class SnippetStore : IDisposable
 
     private void OnTimerTick()
     {
+        string? uncCheckPath = null;
+        SingleFileWatcher.FileStamp uncLastStamp = default;
         lock (_stateLock)
         {
             _timerArmed = false;
-            if (_disposed || _reloading || !NeedsReconcileLocked())
+            if (_disposed || _reloading)
             {
                 return;
+            }
+
+            if (!NeedsReconcileLocked())
+            {
+                if (!_watching || !SingleFileWatcher.IsUncPath(_desired.FilePath))
+                {
+                    return;
+                }
+
+                uncCheckPath = _desired.FilePath;
+                uncLastStamp = _uncObservedStamp;
+            }
+        }
+
+        if (uncCheckPath is not null)
+        {
+            SingleFileWatcher.FileStamp observed = SingleFileWatcher.TryObserve(uncCheckPath);
+            lock (_stateLock)
+            {
+                if (_disposed || !_watching || !SamePath(_desired.FilePath, uncCheckPath))
+                {
+                    return;
+                }
+
+                if (observed == uncLastStamp)
+                {
+                    if (!_reloading && !_timerArmed)
+                    {
+                        ArmTimerLocked(_recoveryInterval);
+                    }
+
+                    return;
+                }
+
+                _uncObservedStamp = observed;
+                _dirty = true;
             }
         }
 
@@ -336,6 +375,9 @@ internal sealed class SnippetStore : IDisposable
                 }
 
                 Snapshot snapshot = ReadSnippets(target);
+                SingleFileWatcher.FileStamp observedStamp = SingleFileWatcher.IsUncPath(target.FilePath)
+                    ? SingleFileWatcher.TryObserve(target.FilePath)
+                    : default;
 
                 lock (_stateLock)
                 {
@@ -351,12 +393,20 @@ internal sealed class SnippetStore : IDisposable
 
                     _published = target;
                     _current = snapshot;
+                    _uncObservedStamp = observedStamp;
                     _hasLoadedState = true;
                     _failureCount = 0;
                     if (!_dirty && IsConvergedLocked())
                     {
                         _inSlowRecovery = false;
-                        DisarmTimerLocked();
+                        if (_watching && SingleFileWatcher.IsUncPath(target.FilePath))
+                        {
+                            ArmTimerLocked(_recoveryInterval);
+                        }
+                        else
+                        {
+                            DisarmTimerLocked();
+                        }
                     }
 
                     return new TransitionResult(TransitionStatus.Succeeded, snapshot.Map.Count, target.FilePath, Error: null);
@@ -383,12 +433,19 @@ internal sealed class SnippetStore : IDisposable
                 lock (_stateLock)
                 {
                     _reloading = false;
-                    if (!_disposed && NeedsReconcileLocked() && !_timerArmed)
+                    if (!_disposed && !_timerArmed)
                     {
-                        TimeSpan delay = _failureCount > 0 && retryDelay.HasValue
-                            ? retryDelay.Value
-                            : _inSlowRecovery ? _recoveryInterval : _debounceDelay;
-                        ArmTimerLocked(delay);
+                        if (NeedsReconcileLocked())
+                        {
+                            TimeSpan delay = _failureCount > 0 && retryDelay.HasValue
+                                ? retryDelay.Value
+                                : _inSlowRecovery ? _recoveryInterval : _debounceDelay;
+                            ArmTimerLocked(delay);
+                        }
+                        else if (_watching && SingleFileWatcher.IsUncPath(_desired.FilePath))
+                        {
+                            ArmTimerLocked(_recoveryInterval);
+                        }
                     }
                 }
 
@@ -439,7 +496,8 @@ internal sealed class SnippetStore : IDisposable
             throw new DirectoryNotFoundException($"The Text Expander snippet folder '{dir}' is not available.");
         }
 
-        // Mount before reading so any concurrent write sets _dirty and re-arms debounce.
+        // Publish before enabling so events or watcher errors arriving immediately after EnableRaisingEvents
+        // already match ReferenceEquals(_watcher, watcher), and mount before reading so concurrent writes set _dirty.
         FileSystemWatcher created = CreateWatcher(filePath);
         FileSystemWatcher? toDispose;
         bool mounted = false;
@@ -460,7 +518,45 @@ internal sealed class SnippetStore : IDisposable
         }
 
         toDispose?.Dispose();
-        return mounted;
+        if (!mounted)
+        {
+            return false;
+        }
+
+        try
+        {
+            created.EnableRaisingEvents = true;
+            return true;
+        }
+        catch (Exception ex) when (IsLoadError(ex) || ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            bool disposeHere = false;
+            bool disposed;
+            lock (_stateLock)
+            {
+                disposed = _disposed;
+                if (ReferenceEquals(_watcher, created))
+                {
+                    _watcher = null;
+                    _watcherPath = null;
+                    _isWatching = false;
+                    disposeHere = true;
+                }
+            }
+
+            if (disposeHere)
+            {
+                created.Dispose();
+            }
+
+            if (disposed)
+            {
+                return false;
+            }
+
+            _log($"Text Expander could not watch '{filePath}': {ex.Message}");
+            throw;
+        }
     }
 
     private Snapshot ReadSnippets(TargetState target)
@@ -512,14 +608,7 @@ internal sealed class SnippetStore : IDisposable
                         }
                     }
                 },
-                OnWatcherError,
-                beforeEnable: () =>
-                {
-                    lock (_stateLock)
-                    {
-                        ObjectDisposedException.ThrowIf(_disposed, this);
-                    }
-                });
+                OnWatcherError);
         }
         catch (Exception ex) when (IsLoadError(ex) || ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {

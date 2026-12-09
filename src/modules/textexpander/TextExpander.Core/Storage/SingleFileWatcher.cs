@@ -27,7 +27,6 @@ namespace Microsoft.PowerToys.TextExpander.Storage
         private readonly string _filePath;
         private readonly string? _folder;
         private readonly bool _isUncPath;
-        private readonly FileInfo? _file;
         private readonly Action _onChanged;
         private readonly Func<bool>? _needsRetry;
         private readonly TimeSpan _pollInterval;
@@ -70,8 +69,7 @@ namespace Microsoft.PowerToys.TextExpander.Storage
                 return;
             }
 
-            _file = new FileInfo(filePath);
-            _observed = TryObserve();
+            _observed = TryObserve(_filePath);
             bool mounted = TryMountWatcher();
 
             lock (_lock)
@@ -84,14 +82,15 @@ namespace Microsoft.PowerToys.TextExpander.Storage
         }
 
         /// <summary>
-        /// Creates and enables a directory-level <see cref="FileSystemWatcher"/> filtered to <paramref name="filePath"/>
-        /// using <c>Filter = "*"</c> so atomic temp-file renames and deletes are always matched case-insensitively.
+        /// Creates a configured, not-yet-enabled directory-level <see cref="FileSystemWatcher"/> filtered to
+        /// <paramref name="filePath"/> using <c>Filter = "*"</c> so atomic temp-file renames and deletes are always
+        /// matched case-insensitively. Callers must publish the returned instance before setting
+        /// <see cref="FileSystemWatcher.EnableRaisingEvents"/> to <see langword="true"/>.
         /// </summary>
         internal static FileSystemWatcher CreateNativeWatcher(
             string filePath,
             Action<FileSystemWatcher> onChanged,
-            Action<FileSystemWatcher, Exception>? onError = null,
-            Action? beforeEnable = null)
+            Action<FileSystemWatcher, Exception>? onError = null)
         {
             ArgumentException.ThrowIfNullOrEmpty(filePath);
             ArgumentNullException.ThrowIfNull(onChanged);
@@ -103,9 +102,8 @@ namespace Microsoft.PowerToys.TextExpander.Storage
             }
 
             string fileName = Path.GetFileName(filePath);
-            var fileInfo = new FileInfo(filePath);
             var stampLock = new object();
-            FileStamp lastNotified = TryObserve(fileInfo);
+            FileStamp lastNotified = TryObserve(filePath);
             var watcher = new FileSystemWatcher(dir)
             {
                 Filter = "*",
@@ -124,7 +122,7 @@ namespace Microsoft.PowerToys.TextExpander.Storage
                         return;
                     }
 
-                    FileStamp observed = TryObserve(fileInfo);
+                    FileStamp observed = TryObserve(filePath);
                     lock (stampLock)
                     {
                         if (e.ChangeType == WatcherChangeTypes.Changed
@@ -150,14 +148,36 @@ namespace Microsoft.PowerToys.TextExpander.Storage
                     watcher.Error += (_, e) => onError(watcher, e.GetException());
                 }
 
-                beforeEnable?.Invoke();
-                watcher.EnableRaisingEvents = true;
                 return watcher;
             }
             catch
             {
                 watcher.Dispose();
                 throw;
+            }
+        }
+
+        internal static bool IsUncPath(string path)
+            => path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
+                || (path.StartsWith(@"\\", StringComparison.Ordinal)
+                    && !path.StartsWith(@"\\.\", StringComparison.Ordinal)
+                    && !path.StartsWith(@"\\?\", StringComparison.Ordinal));
+
+        internal static FileStamp TryObserve(string? filePath)
+        {
+            if (string.IsNullOrEmpty(filePath))
+            {
+                return default;
+            }
+
+            try
+            {
+                var file = new FileInfo(filePath);
+                return file.Exists ? new FileStamp(true, file.Length, file.LastWriteTimeUtc) : default;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+            {
+                return default;
             }
         }
 
@@ -194,30 +214,6 @@ namespace Microsoft.PowerToys.TextExpander.Storage
             _debounceTimer?.Dispose();
         }
 
-        private static bool IsUncPath(string path)
-            => path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
-                || (path.StartsWith(@"\\", StringComparison.Ordinal)
-                    && !path.StartsWith(@"\\.\", StringComparison.Ordinal)
-                    && !path.StartsWith(@"\\?\", StringComparison.Ordinal));
-
-        private static FileStamp TryObserve(FileInfo? file)
-        {
-            if (file is null)
-            {
-                return default;
-            }
-
-            try
-            {
-                file.Refresh();
-                return file.Exists ? new FileStamp(true, file.Length, file.LastWriteTimeUtc) : default;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
-            {
-                return default;
-            }
-        }
-
         private bool TryMountWatcher()
         {
             if (string.IsNullOrEmpty(_folder) || !Directory.Exists(_folder))
@@ -228,40 +224,44 @@ namespace Microsoft.PowerToys.TextExpander.Storage
             FileSystemWatcher? created = null;
             try
             {
-                created = CreateNativeWatcher(
-                    _filePath,
-                    OnNativeEvent,
-                    OnNativeError,
-                    beforeEnable: () =>
+                created = CreateNativeWatcher(_filePath, OnNativeEvent, OnNativeError);
+                lock (_lock)
+                {
+                    if (_disposed || _watcher is not null)
                     {
-                        lock (_lock)
-                        {
-                            ObjectDisposedException.ThrowIf(_disposed, this);
-                        }
-                    });
+                        created.Dispose();
+                        return false;
+                    }
+
+                    _watcher = created;
+                }
+
+                created.EnableRaisingEvents = true;
+                return true;
             }
             catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException
                                           or Win32Exception or SecurityException or ObjectDisposedException or InvalidOperationException)
             {
+                if (created is not null)
+                {
+                    bool disposeHere = false;
+                    lock (_lock)
+                    {
+                        if (ReferenceEquals(_watcher, created))
+                        {
+                            _watcher = null;
+                            disposeHere = true;
+                        }
+                    }
+
+                    if (disposeHere)
+                    {
+                        created.Dispose();
+                    }
+                }
+
                 return false;
             }
-
-            bool kept = false;
-            lock (_lock)
-            {
-                if (!_disposed && _watcher is null)
-                {
-                    _watcher = created;
-                    kept = true;
-                }
-            }
-
-            if (!kept)
-            {
-                created.Dispose();
-            }
-
-            return kept;
         }
 
         private void OnNativeEvent(FileSystemWatcher watcher)
@@ -405,7 +405,7 @@ namespace Microsoft.PowerToys.TextExpander.Storage
             }
         }
 
-        private FileStamp TryObserve() => TryObserve(_file);
+        private FileStamp TryObserve() => TryObserve(_filePath);
 
         private void StartPollingLocked()
         {
@@ -425,6 +425,6 @@ namespace Microsoft.PowerToys.TextExpander.Storage
             }
         }
 
-        private readonly record struct FileStamp(bool Exists, long Length, DateTime LastWriteTimeUtc);
+        internal readonly record struct FileStamp(bool Exists, long Length, DateTime LastWriteTimeUtc);
     }
 }
