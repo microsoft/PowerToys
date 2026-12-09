@@ -431,7 +431,7 @@ internal static class Injector
                 return false;
             }
 
-            bool whole = Send(Modifiers(modifiers, up: true), out uint count);
+            bool whole = SendCounted(Modifiers(modifiers, up: true), out uint count);
             RecordReleasedModifiers(modifiers, count);
             return whole;
         }
@@ -543,7 +543,7 @@ internal static class Injector
                     return false;
                 }
 
-                bool whole = Send(batch, out uint count);
+                bool whole = SendCounted(batch, out uint count);
                 if (toRelease.Length > 0)
                 {
                     RecordReleasedModifiers(toRelease, count);
@@ -727,9 +727,9 @@ internal static class Injector
         }
 
         bool Send(Native.INPUT[] keys, bool mayPaste = false)
-            => Send(keys, out _, mayPaste);
+            => SendCounted(keys, out _, mayPaste);
 
-        bool Send(Native.INPUT[] keys, out uint count, bool mayPaste = false)
+        bool SendCounted(Native.INPUT[] keys, out uint count, bool mayPaste = false)
         {
             bool whole = DispatchExactly(dispatch, keys, out count);
             sentAny |= count > 0;
@@ -747,7 +747,7 @@ internal static class Injector
                     return false;
                 }
 
-                bool whole = Send(keys.Length <= MaxInputsPerCall ? keys : keys[at..Math.Min(keys.Length, at + MaxInputsPerCall)], out uint count);
+                bool whole = SendCounted(keys.Length <= MaxInputsPerCall ? keys : keys[at..Math.Min(keys.Length, at + MaxInputsPerCall)], out uint count);
                 if (at == 0 && leadingModifiers is { Length: > 0 })
                 {
                     RecordReleasedModifiers(leadingModifiers, count);
@@ -874,7 +874,7 @@ internal static class Injector
                     keys = [UnicodeDown(ch), UnicodeUp(ch)];
                 }
 
-                bool sent = Send(keys, out uint count);
+                bool sent = SendCounted(keys, out uint count);
                 if (chordModifiers.Length > 0)
                 {
                     RecordReleasedModifiers(chordModifiers, count);

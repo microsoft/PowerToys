@@ -907,11 +907,12 @@ namespace ViewModelTests
         [TestMethod]
         public void FileNotificationArrivingDuringUiCheckQueuesAFollowUpCheck()
         {
+            Write(_local, Current, SnippetJson.Of("!old=Old"));
             TextExpanderSettings latest = EditorSettings.For(string.Empty);
             int reads = 0;
             bool reentered = false;
             var queued = new List<Action>();
-            using var model = CreateViewModel(latest: () =>
+            Mock<TextExpanderSettingsUtils> store = EditorSettings.Store(EditorSettings.For(string.Empty), () =>
             {
                 reads++;
                 if (reads == 2 && !reentered)
@@ -924,6 +925,8 @@ namespace ViewModelTests
 
                 return latest;
             });
+            _environment.SettingsWatchFolder = Path.GetDirectoryName(store.Object.GetSettingsFilePath(TextExpanderSettings.ModuleName));
+            using var model = CreateViewModel(store.Object);
             model.Dispatch = queued.Add;
             model.WatchSettings();
             Assert.AreEqual(1, reads);
