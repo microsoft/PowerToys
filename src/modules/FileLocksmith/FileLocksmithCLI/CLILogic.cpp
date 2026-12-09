@@ -7,6 +7,7 @@
 #include "resource.h"
 #include <common/logger/logger.h>
 #include <common/utils/logger_helper.h>
+#include <common/version/version.h>
 #include <type_traits>
 
 template<typename T>
@@ -28,6 +29,17 @@ std::wstring FormatString(IStringProvider& strings, UINT id, Args... args)
     std::wstring format = strings.GetString(id);
     if (format.empty()) return L"";
 
+    // FormatMessageW converts bare LF in lpSource into CRLF; preserve a trailing LF directly.
+    const bool has_trailing_lf = format.ends_with(L'\n') && !format.ends_with(L"\r\n");
+    if (has_trailing_lf)
+    {
+        format.pop_back();
+        if (format.empty())
+        {
+            return L"\n";
+        }
+    }
+
     DWORD_PTR arguments[] = { ToDwordPtr(args)..., 0 };
 
     LPWSTR buffer = nullptr;
@@ -43,6 +55,10 @@ std::wstring FormatString(IStringProvider& strings, UINT id, Args... args)
     {
         std::wstring result(buffer);
         LocalFree(buffer);
+        if (has_trailing_lf)
+        {
+            result.push_back(L'\n');
+        }
         return result;
     }
     return L"";
@@ -51,6 +67,11 @@ std::wstring FormatString(IStringProvider& strings, UINT id, Args... args)
 std::wstring get_usage(IStringProvider& strings)
 {
     return strings.GetString(IDS_USAGE);
+}
+
+std::wstring get_version()
+{
+    return L"PowerToys File Locksmith CLI " + get_std_product_version(false) + L"\n";
 }
 
 std::wstring get_json(const std::vector<ProcessResult>& results)
@@ -127,13 +148,33 @@ CommandResult run_command(int argc, wchar_t* argv[], IProcessFinder& finder, IPr
     bool json_output = false;
     bool kill = false;
     bool wait = false;
+    bool end_of_options = false;
+    bool show_version = false;
     int timeout_ms = -1;
     std::vector<std::wstring> paths;
 
     for (int i = 1; i < argc; ++i)
     {
         std::wstring arg = argv[i];
-        if (arg == L"--json")
+        if (end_of_options)
+        {
+            paths.push_back(arg);
+            continue;
+        }
+
+        if (arg == L"--")
+        {
+            end_of_options = true;
+        }
+        else if (arg == L"--help" || arg == L"-h" || arg == L"-?" || arg == L"/?")
+        {
+            return { 0, get_usage(strings), L"help" };
+        }
+        else if (arg == L"--version")
+        {
+            show_version = true;
+        }
+        else if (arg == L"--json")
         {
             json_output = true;
         }
@@ -165,14 +206,20 @@ CommandResult run_command(int argc, wchar_t* argv[], IProcessFinder& finder, IPr
                 return { 1, strings.GetString(IDS_ERROR_TIMEOUT_ARG), L"query-wait" };
             }
         }
-        else if (arg == L"--help")
+        else if (!arg.empty() && arg[0] == L'-')
         {
-            return { 0, get_usage(strings), L"help" };
+            Logger::error("Unknown option provided");
+            return { 1, L"", L"unknown", FormatString(strings, IDS_ERROR_UNKNOWN_OPTION, arg.c_str()) };
         }
         else
         {
             paths.push_back(arg);
         }
+    }
+
+    if (show_version)
+    {
+        return { 0, get_version(), L"version" };
     }
 
     if (paths.empty())

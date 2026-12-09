@@ -46,7 +46,7 @@ END
 
 STRINGTABLE
 BEGIN
-    IDS_USAGE               "Usage: FileLocksmithCLI.exe [options] <path1> [path2] ...\nOptions:\n  --kill      Kill processes locking the files\n  --json      Output results in JSON format\n  --wait      Wait for files to be unlocked\n  --timeout   Timeout in milliseconds for --wait\n  --help      Show this help message\n"
+    IDS_USAGE               "Usage: FileLocksmithCLI.exe [options] [--] <path1> [path2] ...\nOptions:\n  --kill         Kill processes locking the files\n  --json         Output results in JSON format\n  --wait         Wait for files to be unlocked\n  --timeout      Timeout in milliseconds for --wait\n  --version      Show version information\n  -h, --help     Show this help message\n  --             Treat all following arguments as file paths\n"
     IDS_NO_PROCESSES        "No processes found locking the file(s).\n"
     IDS_HEADER              "PID\tUser\tProcess\n"
     IDS_TERMINATED          "Terminated process %1!d! (%2)\n"
@@ -59,4 +59,5 @@ BEGIN
     IDS_TIMEOUT             "Timeout waiting for files to be unlocked.\n"
     IDS_ERROR_INVALID_TIMEOUT "Error: Invalid timeout value.\n"
     IDS_ERROR_TIMEOUT_ARG   "Error: --timeout requires an argument.\n"
+    IDS_ERROR_UNKNOWN_OPTION "Error: Unknown option: %1\n"
 END

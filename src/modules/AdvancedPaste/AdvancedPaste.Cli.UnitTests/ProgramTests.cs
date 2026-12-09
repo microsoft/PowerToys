@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +13,7 @@ using System.Threading.Tasks;
 using AdvancedPaste.Cli;
 using AdvancedPaste.Core;
 using AdvancedPaste.Helpers;
+using ManagedCommon;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Windows.ApplicationModel.DataTransfer;
 
@@ -41,6 +43,18 @@ public class ProgramTests
 
         Assert.AreEqual(Program.ArgumentErrorExitCode, result.ExitCode);
         StringAssert.Contains(result.Stderr, "version");
+    }
+
+    [TestMethod]
+    public void AssemblyInformationalVersion_MatchesPowerToysVersion()
+    {
+        var cliVersion = typeof(Program).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var powerToysVersion = typeof(Logger).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+
+        Assert.IsFalse(string.IsNullOrWhiteSpace(cliVersion));
+        Assert.AreEqual(powerToysVersion, cliVersion);
     }
 
     [DataTestMethod]
@@ -265,6 +279,44 @@ public class ProgramTests
             StringAssert.Contains(help, action.Name);
             StringAssert.Contains(help, action.Description);
         }
+    }
+
+    [DataTestMethod]
+    [DataRow(new[] { "--help" })]
+    [DataRow(new[] { "-h" })]
+    [DataRow(new[] { "-?" })]
+    [DataRow(new[] { "/?" })]
+    [DataRow(new[] { "transform", "--help" })]
+    public async Task RootHelp_DoesNotDuplicateActionOrWorkflowSections(string[] args)
+    {
+        var result = await RunAsync(args, runtime: new TestRuntime(isEnabled: false));
+
+        Assert.AreEqual(Program.SuccessExitCode, result.ExitCode);
+        Assert.AreEqual(string.Empty, result.Stderr);
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Built-in actions:"));
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Saved AI actions:"));
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Examples:"));
+    }
+
+    [TestMethod]
+    public async Task ActionsListHelp_PrintsBuiltInActionsOnce()
+    {
+        var result = await RunAsync(["actions", "list", "--help"], runtime: new TestRuntime(isEnabled: false));
+
+        Assert.AreEqual(Program.SuccessExitCode, result.ExitCode);
+        Assert.AreEqual(string.Empty, result.Stderr);
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Built-in actions:"));
+        Assert.AreEqual(0, CountOccurrences(result.Stdout, "Examples:"));
+    }
+
+    [TestMethod]
+    public async Task ActionsParentHelp_DoesNotInlineBuiltInActions()
+    {
+        var result = await RunAsync(["actions", "--help"], runtime: new TestRuntime(isEnabled: false));
+
+        Assert.AreEqual(Program.SuccessExitCode, result.ExitCode);
+        Assert.AreEqual(string.Empty, result.Stderr);
+        Assert.AreEqual(0, CountOccurrences(result.Stdout, "Built-in actions:"));
     }
 
     [DataTestMethod]
@@ -1013,6 +1065,19 @@ public class ProgramTests
         var stderr = new StringWriter();
         var exitCode = await Program.RunAsync(args, new StringReader(input), stdout, stderr, clipboard ?? new TestClipboardAdapter(), runtime ?? new TestRuntime(), cancellationToken);
         return new RunResult(exitCode, stdout.ToString(), stderr.ToString());
+    }
+
+    private static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += value.Length;
+        }
+
+        return count;
     }
 
     private sealed record RunResult(int ExitCode, string Stdout, string Stderr);

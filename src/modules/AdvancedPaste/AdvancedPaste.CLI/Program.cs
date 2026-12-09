@@ -75,8 +75,8 @@ public static partial class Program
             telemetryCommandName = GetTelemetryCommandName(args);
             if (IsHelpRequest(args))
             {
-                var root = CreateRootCommand(out _);
-                exitCode = await WriteHelpAsync(root, args, Console.Out, Console.Error);
+                var root = CreateRootCommand(out var options);
+                exitCode = await WriteHelpAsync(root, options, args, Console.Out, Console.Error);
                 return exitCode;
             }
 
@@ -177,27 +177,24 @@ public static partial class Program
 
     private static RootCommand CreateRootCommand(out CliOptions options)
     {
-        var actionHelp = GetActionHelp();
         var root = new RootCommand("Run Advanced Paste actions without opening the Advanced Paste UI.");
-        var transform = new Command("transform", $"Transform text, HTML, images, or media using a built-in or configured action.{Environment.NewLine}{Environment.NewLine}{actionHelp}{Environment.NewLine}{Environment.NewLine}{WorkflowHelp}");
         options = new CliOptions();
-        transform.Options.Add(options.Action);
-        transform.Options.Add(options.CustomAction);
-        transform.Options.Add(options.Prompt);
-        transform.Options.Add(options.Provider);
-        transform.Options.Add(options.Input);
-        transform.Options.Add(options.Stdin);
-        transform.Options.Add(options.Clipboard);
-        transform.Options.Add(options.Output);
-        transform.Options.Add(options.Stdout);
-        transform.Options.Add(options.OutputClipboard);
-        transform.Options.Add(options.Json);
-        root.Subcommands.Add(transform);
+        options.Transform.Options.Add(options.Action);
+        options.Transform.Options.Add(options.CustomAction);
+        options.Transform.Options.Add(options.Prompt);
+        options.Transform.Options.Add(options.Provider);
+        options.Transform.Options.Add(options.Input);
+        options.Transform.Options.Add(options.Stdin);
+        options.Transform.Options.Add(options.Clipboard);
+        options.Transform.Options.Add(options.Output);
+        options.Transform.Options.Add(options.Stdout);
+        options.Transform.Options.Add(options.OutputClipboard);
+        options.Transform.Options.Add(options.Json);
+        root.Subcommands.Add(options.Transform);
 
         var actions = new Command("actions", "Inspect actions available to the command-line interface.");
-        var list = new Command("list", $"List built-in and configured custom actions, descriptions, and custom IDs.{Environment.NewLine}{Environment.NewLine}{actionHelp}");
-        list.Options.Add(options.ListJson);
-        actions.Subcommands.Add(list);
+        options.ActionsList.Options.Add(options.ListJson);
+        actions.Subcommands.Add(options.ActionsList);
         root.Subcommands.Add(actions);
 
         var providers = new Command("providers", "Inspect AI providers configured in PowerToys Settings > Advanced Paste.");
@@ -211,15 +208,22 @@ public static partial class Program
         => "Built-in actions:" + Environment.NewLine +
             string.Join(Environment.NewLine, AdvancedPasteRuntime.GetBuiltInActions().Select(action => $"  {action.Name}: {action.Description}"));
 
-    private static async Task<int> WriteHelpAsync(RootCommand root, string[] args, TextWriter stdout, TextWriter stderr)
+    private static async Task<int> WriteHelpAsync(RootCommand root, CliOptions options, string[] args, TextWriter stdout, TextWriter stderr)
     {
         var parseResult = root.Parse(args);
         var exitCode = await parseResult.InvokeAsync(new InvocationConfiguration { Output = stdout, Error = stderr });
-        if (exitCode == SuccessExitCode && parseResult.CommandResult.Command is RootCommand)
+        if (exitCode == SuccessExitCode)
         {
-            stdout.WriteLine(GetActionHelp());
-            stdout.WriteLine();
-            stdout.WriteLine(WorkflowHelp);
+            if (parseResult.CommandResult.Command is RootCommand || parseResult.CommandResult.Command == options.Transform)
+            {
+                stdout.WriteLine(GetActionHelp());
+                stdout.WriteLine();
+                stdout.WriteLine(WorkflowHelp);
+            }
+            else if (parseResult.CommandResult.Command == options.ActionsList)
+            {
+                stdout.WriteLine(GetActionHelp());
+            }
         }
 
         return exitCode;
@@ -250,7 +254,7 @@ public static partial class Program
 
         if (args.Length == 0 || HasHelpToken(parseResult, options))
         {
-            return await WriteHelpAsync(root, args, stdout, stderr);
+            return await WriteHelpAsync(root, options, args, stdout, stderr);
         }
 
         var json = parseResult.GetValue(options.Json) ||
@@ -307,7 +311,7 @@ public static partial class Program
             return SuccessExitCode;
         }
 
-        if (parseResult.CommandResult.Command.Name == "list")
+        if (parseResult.CommandResult.Command == options.ActionsList)
         {
             var actions = runtime.GetActions();
             if (parseResult.GetValue(options.ListJson))
@@ -662,6 +666,10 @@ public static partial class Program
         internal Option<bool> ListJson { get; } = new("--json") { Description = "Emit the action list as JSON." };
 
         internal Option<bool> ProvidersJson { get; } = new("--json") { Description = "Emit configured AI provider IDs, models, default selection, and policy status as JSON. Does not expose API keys or test connectivity." };
+
+        internal Command Transform { get; } = new("transform", "Transform text, HTML, images, or media using a built-in or configured action.");
+
+        internal Command ActionsList { get; } = new("list", "List built-in and configured custom actions, descriptions, and custom IDs.");
 
         internal Command ProvidersList { get; } = new("list", "List configured AI provider IDs for --provider without making AI requests.");
 

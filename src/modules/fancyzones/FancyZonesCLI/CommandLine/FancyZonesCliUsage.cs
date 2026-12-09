@@ -6,6 +6,7 @@ using System;
 using System.CommandLine;
 using System.CommandLine.Help;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 
 namespace FancyZonesCLI.CommandLine;
@@ -15,26 +16,35 @@ internal static class FancyZonesCliUsage
     public static void PrintUsage()
     {
         Console.OutputEncoding = System.Text.Encoding.UTF8;
-        Console.WriteLine(Properties.Resources.usage_title);
-        Console.WriteLine();
+        PrintUsage(Console.Out);
+    }
+
+    internal static void PrintUsage(TextWriter output)
+    {
+        output.WriteLine(Properties.Resources.usage_title);
+        output.WriteLine();
 
         var cmd = FancyZonesCliCommandFactory.CreateRootCommand();
 
-        Console.WriteLine(Properties.Resources.usage_syntax);
-        Console.WriteLine();
-
-        Console.WriteLine(Properties.Resources.usage_options);
+        output.WriteLine(Properties.Resources.usage_syntax);
+        output.WriteLine();
 
         // Skip RootCommand's built-in --help/--version; the examples below cover them.
-        foreach (var option in cmd.Options.Where(o => o is not HelpOption and not VersionOption))
+        var options = cmd.Options.Where(o => o is not HelpOption and not VersionOption).ToList();
+        if (options.Count > 0)
         {
-            var aliases = string.Join(", ", option.Aliases.Prepend(option.Name));
-            var description = option.Description ?? string.Empty;
-            Console.WriteLine($"  {aliases,-30} {description}");
+            output.WriteLine(Properties.Resources.usage_options);
+            foreach (var option in options)
+            {
+                var aliases = string.Join(", ", option.Aliases.Prepend(option.Name));
+                var description = option.Description ?? string.Empty;
+                output.WriteLine($"  {aliases,-30} {description}");
+            }
+
+            output.WriteLine();
         }
 
-        Console.WriteLine();
-        Console.WriteLine(Properties.Resources.usage_commands);
+        output.WriteLine(Properties.Resources.usage_commands);
         foreach (var command in cmd.Subcommands)
         {
             if (command.Hidden)
@@ -51,17 +61,17 @@ internal static class FancyZonesCliUsage
             string label = string.IsNullOrEmpty(alias) ? baseLabel : $"{baseLabel}, {alias}";
 
             var description = command.Description ?? string.Empty;
-            Console.WriteLine($"  {label,-30} {description}");
+            output.WriteLine($"  {label,-30} {description}");
         }
 
-        Console.WriteLine();
-        Console.WriteLine(Properties.Resources.usage_examples);
-        Console.WriteLine("  FancyZonesCLI --help");
-        Console.WriteLine("  FancyZonesCLI --version");
-        Console.WriteLine("  FancyZonesCLI get-monitors");
-        Console.WriteLine("  FancyZonesCLI set-layout focus");
-        Console.WriteLine("  FancyZonesCLI set-layout <uuid> --monitor 1");
-        Console.WriteLine("  FancyZonesCLI get-hotkeys");
+        output.WriteLine();
+        output.WriteLine(Properties.Resources.usage_examples);
+        output.WriteLine("  FancyZonesCLI --help");
+        output.WriteLine("  FancyZonesCLI --version");
+        output.WriteLine("  FancyZonesCLI get-monitors");
+        output.WriteLine("  FancyZonesCLI set-layout focus");
+        output.WriteLine("  FancyZonesCLI set-layout <uuid> --monitor 1");
+        output.WriteLine("  FancyZonesCLI get-hotkeys");
     }
 
     public static void PrintCommandUsage(string commandName)
