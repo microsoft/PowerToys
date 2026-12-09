@@ -17,6 +17,7 @@ The Runner is responsible for:
 - Defines a constant catalog of module keys, DLL paths, native enabled defaults and GPO callbacks in `main.cpp`
 - Special handling for WinUI 3 apps (separated in different folder)
 - DLLs flattening for consistent versions
+- `PowerToys.exe.manifest` redirects WinAppSDK's unshipped `Microsoft.WindowsAppRuntime.Insights.Resource.dll` to the install folder, so its bare-name load fails fast instead of searching `PATH` (unreachable network folders there stall startup ~20 s). Don't use `SetDefaultDllDirectories` in the runner: it breaks WinAppSDK reg-free activation (`LOAD_WITH_ALTERED_SEARCH_PATH` with relative names returns `E_INVALIDARG`)
 - Runs as part of the Windows message loop
 - Creates a window handle with a specific class name
 - Registers itself as the window handler for components requiring a window handler
