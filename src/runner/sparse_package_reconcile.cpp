@@ -34,6 +34,7 @@ namespace
         std::condition_variable wake;
         std::map<std::wstring, Request> pending; // latest request per module wins
         bool started = false;
+        bool allowed = false;
     };
 
     Worker& worker()
@@ -150,16 +151,27 @@ namespace
     }
 }
 
-void request_sparse_package_reconcile(const ModuleRegistration& registration, bool effectiveEnabled)
+void set_sparse_package_reconcile_allowed(bool allowed)
 {
-    if (!registration.has_sparse_package() || !package::IsWin11OrGreater())
+    auto& state = worker();
+    std::lock_guard lock{ state.mutex };
+    state.allowed = allowed;
+}
+
+bool request_sparse_package_reconcile(const ModuleRegistration& registration, bool effectiveEnabled)
+{
+    if (!registration.has_sparse_package())
     {
-        return;
+        return false;
     }
 
     auto& state = worker();
     {
         std::lock_guard lock{ state.mutex };
+        if (!state.allowed || !package::IsWin11OrGreater())
+        {
+            return false;
+        }
         state.pending[std::wstring{ registration.key }] = Request{ std::wstring{ registration.sparsePackageName }, std::wstring{ registration.sparsePackageMsix }, effectiveEnabled };
         if (!state.started)
         {
@@ -168,4 +180,5 @@ void request_sparse_package_reconcile(const ModuleRegistration& registration, bo
         }
     }
     state.wake.notify_one();
+    return true;
 }

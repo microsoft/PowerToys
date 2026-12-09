@@ -10,6 +10,8 @@
 #include "../powertoy_module.h"
 #include "../sparse_package_reconcile.h"
 
+#include <common/utils/package.h>
+#include <wil/resource.h>
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
 namespace
@@ -387,6 +389,22 @@ namespace RunnerUnitTests
             Assert::IsFalse((ModuleRegistration{ L"Module", L"unused.dll", DefaultEnabled::No }).has_sparse_package());
             Assert::IsFalse((ModuleRegistration{ L"Module", L"unused.dll", DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.Module" }).has_sparse_package());
             Assert::IsTrue((ModuleRegistration{ L"Module", L"unused.dll", DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.Module", L"SparsePackages\\Module.msix" }).has_sparse_package());
+        }
+
+        TEST_METHOD (RequestsAreDroppedUntilProcessBecomesRunner)
+        {
+            // Removal of a package that isn't registered is a no-op, so an open gate has no side effects here.
+            const ModuleRegistration registration{ L"Module", L"unused.dll", DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.RunnerUnitTestNoSuchPackage", L"SparsePackages\\Module.msix" };
+            auto closeGate = wil::scope_exit([] { set_sparse_package_reconcile_allowed(false); });
+
+            Assert::IsFalse(request_sparse_package_reconcile(registration, false));
+
+            set_sparse_package_reconcile_allowed(true);
+            Assert::IsFalse(request_sparse_package_reconcile(ModuleRegistration{ L"Module", L"unused.dll", DefaultEnabled::No }, false));
+            Assert::IsTrue((package::IsWin11OrGreater() != FALSE) == request_sparse_package_reconcile(registration, false));
+
+            set_sparse_package_reconcile_allowed(false);
+            Assert::IsFalse(request_sparse_package_reconcile(registration, false));
         }
     };
 }

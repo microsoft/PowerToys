@@ -31,6 +31,11 @@ constexpr SparsePackageAction decide_sparse_package_action(bool effectiveEnabled
     return state == SparsePackageState::Absent ? SparsePackageAction::None : SparsePackageAction::Remove;
 }
 
+// Only the process that becomes the runner may reconcile. main() applies general settings before deciding to
+// restart elevated/non-elevated, and that short-lived launcher must not start the PackageManager worker.
+void set_sparse_package_reconcile_allowed(bool allowed);
+
 // Queues a per-user register/remove for a module with a sparse package. Returns immediately; the work runs on a
 // background thread and failures are logged. effectiveEnabled must already have GPO applied.
-void request_sparse_package_reconcile(const ModuleRegistration& registration, bool effectiveEnabled);
+// Returns false when nothing was queued (reconcile not allowed yet, no sparse package, or not Windows 11).
+bool request_sparse_package_reconcile(const ModuleRegistration& registration, bool effectiveEnabled);

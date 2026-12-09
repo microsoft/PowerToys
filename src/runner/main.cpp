@@ -11,6 +11,7 @@
 #include "RestartManagement.h"
 #include "Generated files/resource.h"
 #include "settings_telemetry.h"
+#include "sparse_package_reconcile.h"
 
 #include <common/comUtils/comUtils.h>
 #include <common/display/dpi_aware.h>
@@ -346,6 +347,7 @@ int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow
         }
 
         set_module_loading_allowed(true);
+        set_sparse_package_reconcile_allowed(true);
         // Start initial powertoys
         start_enabled_powertoys();
         std::wstring product_version = get_product_version();
@@ -608,6 +610,7 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
 
             // Take ownership under the lock, then destroy outside it: module teardown runs module code.
             set_module_loading_allowed(false);
+            set_sparse_package_reconcile_allowed(false);
             std::map<std::wstring, PowertoyModule> unloading;
             {
                 std::scoped_lock lock(modules_mutex());
