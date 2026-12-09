@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <commctrl.h>
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <dll/PowerRenameConstants.h>
 
@@ -203,6 +204,36 @@ LastRunSettings& LastRunSettingsInstance()
     return instance;
 }
 
+WindowRect CalculateCenteredWindowRect(int widthDip, int heightDip, unsigned int targetDpi, int workAreaX, int workAreaY, int workAreaWidth, int workAreaHeight) noexcept
+{
+    constexpr unsigned int defaultDpi = USER_DEFAULT_SCREEN_DPI;
+    const unsigned int effectiveDpi = targetDpi == 0 ? defaultDpi : targetDpi;
+    const int effectiveWidthDip = widthDip <= 0 ? LastRunSettings::DEFAULT_WINDOW_WIDTH : widthDip;
+    const int effectiveHeightDip = heightDip <= 0 ? LastRunSettings::DEFAULT_WINDOW_HEIGHT : heightDip;
+
+    const int scaledWidth = static_cast<int>(std::lround(static_cast<double>(effectiveWidthDip) * static_cast<double>(effectiveDpi) / static_cast<double>(defaultDpi)));
+    const int scaledHeight = static_cast<int>(std::lround(static_cast<double>(effectiveHeightDip) * static_cast<double>(effectiveDpi) / static_cast<double>(defaultDpi)));
+
+    const int width = workAreaWidth > 0 ? std::min(scaledWidth, workAreaWidth) : scaledWidth;
+    const int height = workAreaHeight > 0 ? std::min(scaledHeight, workAreaHeight) : scaledHeight;
+
+    const int x = workAreaWidth > 0 ? workAreaX + (workAreaWidth - width) / 2 : workAreaX;
+    const int y = workAreaHeight > 0 ? workAreaY + (workAreaHeight - height) / 2 : workAreaY;
+
+    return WindowRect{ x, y, width, height };
+}
+
+std::pair<int, int> PhysicalPixelsToDips(int widthPx, int heightPx, unsigned int windowDpi) noexcept
+{
+    constexpr unsigned int defaultDpi = USER_DEFAULT_SCREEN_DPI;
+    const unsigned int effectiveDpi = windowDpi == 0 ? defaultDpi : windowDpi;
+
+    const int widthDip = static_cast<int>(std::lround(static_cast<double>(widthPx) * static_cast<double>(defaultDpi) / static_cast<double>(effectiveDpi)));
+    const int heightDip = static_cast<int>(std::lround(static_cast<double>(heightPx) * static_cast<double>(defaultDpi) / static_cast<double>(effectiveDpi)));
+
+    return { widthDip, heightDip };
+}
+
 void LastRunSettings::Load()
 {
     const auto lastRunSettingsFilePath = PTSettingsHelper::get_module_save_folder_location(PowerRenameConstants::ModuleKey) + c_powerRenameLastRunFilePath;
@@ -214,6 +245,8 @@ void LastRunSettings::Load()
     json::get(*json, c_replaceText, replaceText, L"");
     json::get(*json, c_lastWindowWidth, lastWindowWidth, DEFAULT_WINDOW_WIDTH);
     json::get(*json, c_lastWindowHeight, lastWindowHeight, DEFAULT_WINDOW_HEIGHT);
+    lastWindowWidth = std::max(lastWindowWidth, DEFAULT_WINDOW_WIDTH);
+    lastWindowHeight = std::max(lastWindowHeight, DEFAULT_WINDOW_HEIGHT);
 }
 
 void LastRunSettings::Save()

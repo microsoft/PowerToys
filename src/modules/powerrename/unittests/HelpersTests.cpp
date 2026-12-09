@@ -1315,4 +1315,149 @@ namespace HelpersTests
             Assert::AreEqual(0u, settings.GetFlags());
         }
     };
+
+    TEST_CLASS(WindowSizingTests)
+    {
+    public:
+        TEST_METHOD(CalculateCenteredWindowRect_100PercentDpi_CentersWithoutScaling)
+        {
+            const auto rect = CalculateCenteredWindowRect(
+                LastRunSettings::DEFAULT_WINDOW_WIDTH,
+                LastRunSettings::DEFAULT_WINDOW_HEIGHT,
+                96u,
+                0,
+                0,
+                1920,
+                1040);
+
+            Assert::AreEqual(260, rect.x);
+            Assert::AreEqual(120, rect.y);
+            Assert::AreEqual(1400, rect.width);
+            Assert::AreEqual(800, rect.height);
+        }
+
+        TEST_METHOD(CalculateCenteredWindowRect_200PercentDpiOn4K_ScalesAndCenters)
+        {
+            const auto rect = CalculateCenteredWindowRect(
+                LastRunSettings::DEFAULT_WINDOW_WIDTH,
+                LastRunSettings::DEFAULT_WINDOW_HEIGHT,
+                192u,
+                0,
+                0,
+                3840,
+                2064);
+
+            Assert::AreEqual(520, rect.x);
+            Assert::AreEqual(232, rect.y);
+            Assert::AreEqual(2800, rect.width);
+            Assert::AreEqual(1600, rect.height);
+        }
+
+        TEST_METHOD(CalculateCenteredWindowRect_200PercentDpiOn1080p_ClampsToWorkArea)
+        {
+            const auto rect = CalculateCenteredWindowRect(
+                LastRunSettings::DEFAULT_WINDOW_WIDTH,
+                LastRunSettings::DEFAULT_WINDOW_HEIGHT,
+                192u,
+                0,
+                0,
+                1920,
+                1000);
+
+            Assert::AreEqual(0, rect.x);
+            Assert::AreEqual(0, rect.y);
+            Assert::AreEqual(1920, rect.width);
+            Assert::AreEqual(1000, rect.height);
+        }
+
+        TEST_METHOD(CalculateCenteredWindowRect_150PercentDpi_ClampsOrCentersByWorkArea)
+        {
+            const auto clamped = CalculateCenteredWindowRect(
+                LastRunSettings::DEFAULT_WINDOW_WIDTH,
+                LastRunSettings::DEFAULT_WINDOW_HEIGHT,
+                144u,
+                0,
+                0,
+                1920,
+                1020);
+
+            Assert::AreEqual(0, clamped.x);
+            Assert::AreEqual(0, clamped.y);
+            Assert::AreEqual(1920, clamped.width);
+            Assert::AreEqual(1020, clamped.height);
+
+            const auto centered = CalculateCenteredWindowRect(
+                LastRunSettings::DEFAULT_WINDOW_WIDTH,
+                LastRunSettings::DEFAULT_WINDOW_HEIGHT,
+                144u,
+                0,
+                0,
+                2560,
+                1380);
+
+            Assert::AreEqual(230, centered.x);
+            Assert::AreEqual(90, centered.y);
+            Assert::AreEqual(2100, centered.width);
+            Assert::AreEqual(1200, centered.height);
+        }
+
+        TEST_METHOD(CalculateCenteredWindowRect_NegativeMonitorOrigin_PreservesOffset)
+        {
+            const auto rect = CalculateCenteredWindowRect(
+                LastRunSettings::DEFAULT_WINDOW_WIDTH,
+                LastRunSettings::DEFAULT_WINDOW_HEIGHT,
+                192u,
+                -3840,
+                0,
+                3840,
+                2064);
+
+            Assert::AreEqual(-3320, rect.x);
+            Assert::AreEqual(232, rect.y);
+            Assert::AreEqual(2800, rect.width);
+            Assert::AreEqual(1600, rect.height);
+        }
+
+        TEST_METHOD(CalculateCenteredWindowRect_ZeroOrNegativeInputs_FallsBackToDefaults)
+        {
+            const auto zeroAll = CalculateCenteredWindowRect(0, -100, 0u, 0, 0, 1920, 1040);
+            Assert::AreEqual(260, zeroAll.x);
+            Assert::AreEqual(120, zeroAll.y);
+            Assert::AreEqual(1400, zeroAll.width);
+            Assert::AreEqual(800, zeroAll.height);
+
+            const auto zeroSizeHighDpi = CalculateCenteredWindowRect(-50, 0, 192u, 0, 0, 3840, 2064);
+            Assert::AreEqual(520, zeroSizeHighDpi.x);
+            Assert::AreEqual(232, zeroSizeHighDpi.y);
+            Assert::AreEqual(2800, zeroSizeHighDpi.width);
+            Assert::AreEqual(1600, zeroSizeHighDpi.height);
+        }
+
+        TEST_METHOD(PhysicalPixelsToDips_RoundTripAcrossDpisAndZeroFallback)
+        {
+            for (const unsigned int dpi : { 96u, 120u, 144u, 168u, 192u, 240u })
+            {
+                const auto defaultRect = CalculateCenteredWindowRect(
+                    LastRunSettings::DEFAULT_WINDOW_WIDTH,
+                    LastRunSettings::DEFAULT_WINDOW_HEIGHT,
+                    dpi,
+                    0,
+                    0,
+                    10000,
+                    10000);
+                const auto [defaultWidthDip, defaultHeightDip] = PhysicalPixelsToDips(defaultRect.width, defaultRect.height, dpi);
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_WIDTH, defaultWidthDip);
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_HEIGHT, defaultHeightDip);
+
+                const auto customRect = CalculateCenteredWindowRect(1453, 837, dpi, 0, 0, 10000, 10000);
+                const auto [customWidthDip, customHeightDip] = PhysicalPixelsToDips(customRect.width, customRect.height, dpi);
+                Assert::AreEqual(1453, customWidthDip);
+                Assert::AreEqual(837, customHeightDip);
+            }
+
+            const auto [fallbackWidth, fallbackHeight] = PhysicalPixelsToDips(1600, 900, 0u);
+            Assert::AreEqual(1600, fallbackWidth);
+            Assert::AreEqual(900, fallbackHeight);
+        }
+    };
 }
