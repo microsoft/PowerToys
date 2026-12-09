@@ -8,15 +8,23 @@ applications. Settings changes apply to the running module without a restart.
 
 ### Local prototype: opposite-edge resizing
 
-Hold the activation modifier and Shift, then drag with either mouse button to resize
+Choose **Ctrl** (the default), **Shift**, or **Disabled** in **Opposite-edge resize modifier**.
+Hold the activation modifier and the selected additional modifier, then drag with either mouse button to resize
 the edge or corner opposite the nearest handle. Dragging down and right near the
 upper-left corner keeps that corner anchored and shrinks the window from the
 bottom-right. Dragging in the other direction enlarges it.
 
 The mode is selected at mouse-down and the opposite handle stays fixed for the
-gesture, even if Shift is released or the pointer crosses the window's midpoint.
-Without Shift, left drag still moves and right drag still resizes the nearest
-handle. Disabling modifier-assisted resizing also disables both Shift gestures.
+gesture, even if the additional modifier is released or the pointer crosses the window's midpoint.
+Without the additional modifier, left drag still moves and right drag still resizes the nearest
+handle. Disabling modifier-assisted resizing also disables opposite-edge resizing.
+
+The `oppositeResizeModifier` integer setting uses 0 = Ctrl, 1 = Shift, and 2 = Disabled.
+Settings without this property default to Ctrl. Changes hot-reload for the next gesture.
+Only the selected additional modifier is accepted; the unselected key remains conflicting input.
+Keyboard shortcuts still pass through when no mouse gesture is claimed. Alt+Shift can switch input
+languages, Ctrl+Shift can switch keyboard layouts, and Ctrl+Alt can conflict with application shortcuts.
+Choose modifiers to suit the input configuration; this feature does not suppress language-switching shortcuts.
 
 ## Code structure
 
@@ -32,8 +40,9 @@ handle. Disabling modifier-assisted resizing also disables both Shift gestures.
 
 ## UI tests
 
-The suite uses `Microsoft.PowerToys.UITest.Next` and winappcli, not WinAppDriver/Selenium. Its eight
-cases cover Alt move/resize, geometry visibility for both gestures, live modifier changes,
+The suite uses `Microsoft.PowerToys.UITest.Next` and winappcli, not WinAppDriver/Selenium. Its
+cases cover Alt move/resize, Ctrl/Shift opposite-edge resizing with both buttons and key orders,
+early resize-modifier release, disabled opposite-edge mode, geometry visibility, live modifier changes,
 application exclusions, disable/re-enable behavior and repeated modifier selection while the
 inert fixture owns foreground, through the real Settings UI.
 

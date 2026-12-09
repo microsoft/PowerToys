@@ -6957,10 +6957,28 @@ Text uses the current drawing color.</value>
   </data>
   <data name="GrabAndMove_UseAltResize.Header" xml:space="preserve">
     <value>Resize windows with the modifier key</value>
-    <comment>With the modifier key, right-click and drag resizes from the nearest edge or corner; adding Shift with either mouse button resizes from the opposite edge or corner.</comment>
+    <comment>Controls both nearest-edge and opposite-edge resizing with the activation modifier key.</comment>
   </data>
   <data name="GrabAndMove_UseAltResize.Description" xml:space="preserve">
-    <value>With the modifier key, right-click and drag resizes from the nearest edge or corner; adding Shift with either mouse button resizes from the opposite edge or corner.</value>
+    <value>Hold the activation modifier key and right-drag to resize the nearest edge or corner. Add the opposite-edge resize modifier with either mouse button to resize the far side while keeping the nearby side fixed.</value>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier.Header" xml:space="preserve">
+    <value>Opposite-edge resize modifier</value>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier.Description" xml:space="preserve">
+    <value>Hold this key together with the activation modifier and drag with either mouse button to resize the opposite edge or corner. Choose a key that avoids your input-language and application shortcuts.</value>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier_Ctrl.Content" xml:space="preserve">
+    <value>Ctrl</value>
+    <comment>The Ctrl key on the keyboard. Default additional modifier for opposite-edge resizing.</comment>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier_Shift.Content" xml:space="preserve">
+    <value>Shift</value>
+    <comment>The Shift key on the keyboard. Optional additional modifier for opposite-edge resizing.</comment>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier_Disabled.Content" xml:space="preserve">
+    <value>Disabled</value>
+    <comment>Disables opposite-edge resizing without disabling ordinary movement or resizing.</comment>
   </data>
   <data name="GrabAndMove_ExcludeApps.Header" xml:space="preserve">
     <value>Excluded apps</value>

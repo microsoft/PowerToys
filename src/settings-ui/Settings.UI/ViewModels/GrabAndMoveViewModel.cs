@@ -36,6 +36,10 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
             GeneralSettingsConfig = settingsRepository.SettingsConfig;
             _moduleSettings = moduleSettings ?? new GrabAndMoveSettings();
+            if (_moduleSettings.Properties.OppositeResizeModifier.Value is < 0 or > 2)
+            {
+                _moduleSettings.Properties.OppositeResizeModifier.Value = 0;
+            }
 
             InitializeEnabledValue();
 
@@ -101,6 +105,27 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         }
 
         public bool IsAltModifier => ModifierKey == 0;
+
+        // 0 = Ctrl, 1 = Shift, 2 = Disabled
+        public int OppositeResizeModifier
+        {
+            get => _moduleSettings.Properties.OppositeResizeModifier.Value;
+
+            set
+            {
+                if (value is < 0 or > 2)
+                {
+                    return;
+                }
+
+                if (_moduleSettings.Properties.OppositeResizeModifier.Value != value)
+                {
+                    _moduleSettings.Properties.OppositeResizeModifier.Value = value;
+                    NotifyModuleSettingsChanged();
+                    OnPropertyChanged(nameof(OppositeResizeModifier));
+                }
+            }
+        }
 
         public bool ShouldAbsorbAlt
         {

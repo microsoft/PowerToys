@@ -95,9 +95,17 @@ enum class ResizeHandle
     Left,
 };
 
+enum class OppositeResizeModifier
+{
+    Ctrl,
+    Shift,
+    Disabled,
+};
+
 struct SettingsSnapshot
 {
     GrabAndMoveModifier modifierKey = GrabAndMoveModifier::Alt;
+    OppositeResizeModifier oppositeResizeModifier = OppositeResizeModifier::Ctrl;
     bool shouldAbsorbAlt = true;
     bool showGeometry = false;
     bool doNotActivateOnGameMode = true;
@@ -756,6 +764,13 @@ static bool TryLoadSettingsFromFile(const SettingsSnapshot& current, SettingsSna
         if (auto v = values.get_int_value(L"modifierKey"))
         {
             updated.modifierKey = (*v == 1) ? GrabAndMoveModifier::Win : GrabAndMoveModifier::Alt;
+        }
+
+        if (auto v = values.get_int_value(L"oppositeResizeModifier"))
+        {
+            updated.oppositeResizeModifier = (*v >= 0 && *v <= 2) ?
+                                                 static_cast<OppositeResizeModifier>(*v) :
+                                                 OppositeResizeModifier::Ctrl;
         }
 
         if (auto v = values.get_string_value(L"excluded_apps"))
@@ -2381,6 +2396,28 @@ static constexpr bool IsShiftKey(DWORD vkCode)
     return vkCode == VK_SHIFT || vkCode == VK_LSHIFT || vkCode == VK_RSHIFT;
 }
 
+static constexpr bool IsCtrlKey(DWORD vkCode)
+{
+    return vkCode == VK_CONTROL || vkCode == VK_LCONTROL || vkCode == VK_RCONTROL;
+}
+
+static bool IsOppositeResizeModifierKey(DWORD vkCode)
+{
+    if (!g_settings.useAltResize)
+    {
+        return false;
+    }
+
+    return (g_settings.oppositeResizeModifier == OppositeResizeModifier::Ctrl && IsCtrlKey(vkCode)) ||
+           (g_settings.oppositeResizeModifier == OppositeResizeModifier::Shift && IsShiftKey(vkCode));
+}
+
+static bool IsOppositeResizeModifierPressed()
+{
+    return (IsOppositeResizeModifierKey(VK_CONTROL) && (GetAsyncKeyState(VK_CONTROL) & 0x8000)) ||
+           (IsOppositeResizeModifierKey(VK_SHIFT) && (GetAsyncKeyState(VK_SHIFT) & 0x8000));
+}
+
 static constexpr bool IsModifierKey(DWORD vkCode, GrabAndMoveModifier modifier)
 {
     return modifier == GrabAndMoveModifier::Win ? IsWinKey(vkCode) : IsAltKey(vkCode);
@@ -2388,7 +2425,8 @@ static constexpr bool IsModifierKey(DWORD vkCode, GrabAndMoveModifier modifier)
 
 static bool HasConflictingInput(GrabAndMoveModifier modifier)
 {
-    if ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
+    if (((GetAsyncKeyState(VK_CONTROL) & 0x8000) && !IsOppositeResizeModifierKey(VK_CONTROL)) ||
+        ((GetAsyncKeyState(VK_SHIFT) & 0x8000) && !IsOppositeResizeModifierKey(VK_SHIFT)) ||
         g_heldNonAltKeyCount > 0)
     {
         return true;
@@ -2405,7 +2443,7 @@ static bool HasConflictingInput(GrabAndMoveModifier modifier)
 
 static void TrackHeldNonModifierKey(DWORD vkCode, WPARAM message)
 {
-    if (IsAltKey(vkCode) || IsWinKey(vkCode) || IsShiftKey(vkCode))
+    if (IsAltKey(vkCode) || IsWinKey(vkCode) || IsShiftKey(vkCode) || IsCtrlKey(vkCode))
     {
         return;
     }
@@ -2519,9 +2557,9 @@ static HookDisposition HandleKeyboardEvent(WPARAM message, const KBDLLHOOKSTRUCT
     {
         ReplayCapturedModifier(ModifierReplay::DownOnly);
         g_modifierSession.absorbed = false;
-        // Shift participates in resize gestures, but still reaches applications
+        // The resize modifier participates in gestures, but still reaches applications
         // with the activation modifier when no mouse gesture is claimed.
-        if (!IsShiftKey(key.vkCode))
+        if (!IsOppositeResizeModifierKey(key.vkCode))
         {
             g_modifierSession.pressed = false;
         }
@@ -2532,7 +2570,7 @@ static HookDisposition HandleKeyboardEvent(WPARAM message, const KBDLLHOOKSTRUCT
         !g_modifierSession.consumed &&
         IsKeyDownMessage(message) &&
         !IsModifierKey(key.vkCode, g_modifierSession.modifier) &&
-        !IsShiftKey(key.vkCode))
+        !IsOppositeResizeModifierKey(key.vkCode))
     {
         g_modifierSession.pressed = false;
     }
@@ -2712,7 +2750,7 @@ static constexpr InteractionAction ActionForButton(MouseButton button)
 
 static HookDisposition HandleActionButtonDown(MouseButton button, POINT point)
 {
-    const bool oppositeEdgeResize = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+    const bool oppositeEdgeResize = IsOppositeResizeModifierPressed();
     const InteractionAction action = oppositeEdgeResize ? InteractionAction::Resize : ActionForButton(button);
 
     if (g_interaction.phase == InteractionPhase::Active)
@@ -2811,7 +2849,7 @@ static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mo
 
     if (downButton != MouseButton::None && IsActivationModifierPressed())
     {
-        if ((downButton == MouseButton::Right || (GetAsyncKeyState(VK_SHIFT) & 0x8000)) &&
+        if (downButton == MouseButton::Right &&
             g_interaction.phase != InteractionPhase::Active &&
             !g_settings.useAltResize)
         {
