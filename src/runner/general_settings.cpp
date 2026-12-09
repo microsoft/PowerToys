@@ -431,15 +431,22 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
             {
                 if (!is_auto_start_task_active_for_this_user())
                 {
+                    // An upgrade can delete the task. Recreate the Limited task we are allowed to
+                    // create and keep the saved setting; the elevated instance repairs the task.
+                    Logger::warn(L"Autostart task was missing; recreating it as limited and keeping run_elevated={}", run_as_elevated);
                     delete_auto_start_task_for_this_user();
                     create_auto_start_task_for_this_user(false);
-
-                    run_as_elevated = false;
                 }
-                else if (!general_configs.GetNamedBoolean(L"run_elevated", false))
+                else if (!run_as_elevated)
                 {
                     delete_auto_start_task_for_this_user();
                     create_auto_start_task_for_this_user(false);
+                }
+                else if (const auto task_elevated = is_auto_start_task_elevated(); task_elevated && !*task_elevated)
+                {
+                    // Only an elevated process can replace a limited task with an elevated one.
+                    // The elevation restart that follows this call runs that repair.
+                    Logger::warn(L"Autorun task is limited although run_elevated is on; the elevated instance will recreate it");
                 }
             }
         }

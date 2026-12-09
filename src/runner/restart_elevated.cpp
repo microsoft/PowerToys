@@ -33,6 +33,11 @@ bool is_restart_scheduled()
     return state != None;
 }
 
+void cancel_scheduled_restart()
+{
+    state = None;
+}
+
 bool restart_if_scheduled()
 {
     // Make sure we have enough room, even for the long (\\?\) paths
