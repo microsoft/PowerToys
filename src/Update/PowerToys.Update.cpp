@@ -309,6 +309,43 @@ bool InstallNewVersionStage2(std::wstring installer_path)
     return true;
 }
 
+namespace
+{
+    // The updater runs elevated, so a plain ShellExecuteEx hands the relaunched runner an elevated
+    // token whatever the user chose. When run_elevated is off, start it through the shell so it gets
+    // the user's token (#36377); when it is on, the elevated launch needs no UAC prompt.
+    bool RelaunchPowerToysAfterUpdate(const std::wstring& exePath, const std::wstring& installDir)
+    {
+        bool runElevated = false;
+        try
+        {
+            runElevated = PTSettingsHelper::load_general_settings().GetNamedBoolean(L"run_elevated", false);
+        }
+        catch (...)
+        {
+            Logger::warn(L"Could not read run_elevated, relaunching PowerToys non elevated");
+        }
+
+        if (!runElevated)
+        {
+            if (RunNonElevatedEx(exePath, UPDATE_REPORT_SUCCESS, installDir))
+            {
+                Logger::info(L"Relaunched PowerToys non elevated after the update");
+                return true;
+            }
+
+            Logger::warn(L"Non elevated relaunch failed, falling back to the elevated launch");
+        }
+
+        SHELLEXECUTEINFOW sei{ sizeof(sei) };
+        sei.fMask = { SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC };
+        sei.lpFile = exePath.c_str();
+        sei.nShow = SW_SHOWNORMAL;
+        sei.lpParameters = UPDATE_REPORT_SUCCESS;
+        return ShellExecuteExW(&sei) == TRUE;
+    }
+}
+
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
 {
     int nArgs = 0;
@@ -383,17 +420,12 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
             // Relaunch PowerToys from the install directory
             if (updating::CanRelaunchAfterUpdate(nArgs))
             {
-                std::wstring ptExePath = updating::BuildPowerToysExePath(args[3]);
+                const std::wstring installDir = args[3];
+                const std::wstring ptExePath = updating::BuildPowerToysExePath(installDir);
 
                 Logger::info(L"Relaunching PowerToys after update: {}", ptExePath);
 
-                SHELLEXECUTEINFOW sei{ sizeof(sei) };
-                sei.fMask = { SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC };
-                sei.lpFile = ptExePath.c_str();
-                sei.nShow = SW_SHOWNORMAL;
-                sei.lpParameters = UPDATE_REPORT_SUCCESS;
-
-                if (!ShellExecuteExW(&sei))
+                if (!RelaunchPowerToysAfterUpdate(ptExePath, installDir))
                 {
                     Logger::error(L"Failed to relaunch PowerToys after update");
                 }
