@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="201" viewBox="0 0 192 201" fill="none">
+  <defs>
+    <radialGradient id="mouse-button-lock-body" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(66 36) scale(110 169)">
+      <stop stop-color="#B9C2CA"/>
+      <stop offset="1" stop-color="#8A9199"/>
+    </radialGradient>
+    <linearGradient id="mouse-button-lock-shackle" x1="118" y1="80" x2="158" y2="118" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E3E7EC"/>
+      <stop offset="1" stop-color="#CDD0D3"/>
+    </linearGradient>
+    <linearGradient id="mouse-button-lock-case" x1="91.4" y1="116.5" x2="126.4" y2="166.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E0E4E8"/>
+      <stop offset="1" stop-color="#C3C5C6"/>
+    </linearGradient>
+    <linearGradient id="mouse-button-lock-keyhole" x1="131.5" y1="143.1" x2="131.5" y2="156.7" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5B6065"/>
+      <stop offset="1" stop-color="#80878E"/>
+    </linearGradient>
+    <filter id="mouse-button-lock-wheel-shadow" x="80" y="20" width="34" height="56" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <filter id="mouse-button-lock-lock-shadow" x="70" y="60" width="122" height="141" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="4.5"/>
+    </filter>
+    <clipPath id="mouse-button-lock-clip"><rect x="45.5" y="11.4" width="102.4" height="162.8" rx="47"/></clipPath>
+  </defs>
+  <rect x="45.5" y="11.4" width="102.4" height="162.8" rx="47" fill="url(#mouse-button-lock-body)"/>
+  <g clip-path="url(#mouse-button-lock-clip)" fill="#FFF">
+    <rect x="94.5" y="0" width="3" height="80.25" fill-opacity="0.22"/>
+    <rect x="45" y="80.25" width="103" height="2.75" fill-opacity="0.07"/>
+    <rect x="90.25" y="34.5" width="13" height="30.7" rx="6.5" fill="#000" fill-opacity="0.3" filter="url(#mouse-button-lock-wheel-shadow)"/>
+  </g>
+  <rect x="90.25" y="31.5" width="13" height="30.7" rx="6.5" fill="#4E5256"/>
+  <g fill="#000" opacity="0.35" filter="url(#mouse-button-lock-lock-shadow)" transform="translate(0 5)">
+    <path d="M111.7 120V102.65A20.05 20.05 0 0 1 151.8 102.65V120" stroke="#000" stroke-width="13.7" fill="none"/>
+    <rect x="91.4" y="116.5" width="80.9" height="67.8" rx="14"/>
+  </g>
+  <path d="M111.7 120V102.65A20.05 20.05 0 0 1 151.8 102.65V120" stroke="url(#mouse-button-lock-shackle)" stroke-width="13.7"/>
+  <rect x="91.4" y="116.5" width="80.9" height="67.8" rx="14" fill="url(#mouse-button-lock-case)"/>
+  <circle cx="131.5" cy="149.9" r="6.8" fill="url(#mouse-button-lock-keyhole)"/>
+</svg>
