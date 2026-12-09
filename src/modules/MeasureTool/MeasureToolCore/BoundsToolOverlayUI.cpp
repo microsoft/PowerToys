@@ -85,7 +85,7 @@ namespace
 
         auto& perScreen = toolState->perScreen[window];
 
-        if (const bool shiftPress = GetKeyState(VK_SHIFT) & 0x80000; shiftPress && perScreen.currentBounds)
+        if (const bool shiftPress = GetKeyState(VK_SHIFT) & 0x8000; shiftPress && perScreen.currentBounds)
         {
             auto px2mmRatio = toolState->commonState->GetPhysicalPx2MmRatio(window);
             auto monitorDpi = toolState->commonState->GetScreenDpi(window);
@@ -306,8 +306,6 @@ void DrawBoundsToolTick(const CommonState& commonState,
     const auto it = toolState.perScreen.find(window);
     if (it == end(toolState.perScreen))
         return;
-
-    d2dState.dxgiWindowState.rt->Clear();
 
     const auto& perScreen = it->second;
     for (const auto& measure : perScreen.measurements)

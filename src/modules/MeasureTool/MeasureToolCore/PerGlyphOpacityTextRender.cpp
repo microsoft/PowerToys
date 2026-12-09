@@ -70,22 +70,26 @@ HRESULT __stdcall PerGlyphOpacityTextRender::DrawGlyphRun(void* /*clientDrawingC
         hr = _pD2DFactory->CreateTransformedGeometry(pathGeometry.get(), &matrix, &pTransformedGeometry);
     }
 
-    float prevOpacity = _baseBrush->GetOpacity();
+    const float prevOpacity = _baseBrush->GetOpacity();
+    auto restoreOpacity = wil::scope_exit([this, prevOpacity] {
+        _baseBrush->SetOpacity(prevOpacity);
+    });
     auto opacityEffect = clientDrawingEffect.try_query<IDrawingEffect>();
 
     if (opacityEffect)
     {
         const auto temp_opacity = dynamic_cast<OpacityEffect*>(opacityEffect.get());
         assert(nullptr != temp_opacity);
-        _baseBrush->SetOpacity(temp_opacity->alpha);
+        if (temp_opacity)
+        {
+            _baseBrush->SetOpacity(temp_opacity->alpha);
+        }
     }
-    
 
     if (SUCCEEDED(hr))
     {
         _rt->DrawGeometry(pTransformedGeometry.get(), _baseBrush);
         _rt->FillGeometry(pTransformedGeometry.get(), _baseBrush);
-        _baseBrush->SetOpacity(prevOpacity);
     }
 
     return hr;
@@ -130,12 +134,19 @@ HRESULT __stdcall PerGlyphOpacityTextRender::IsPixelSnappingDisabled(void* /*cli
 
 HRESULT __stdcall PerGlyphOpacityTextRender::GetCurrentTransform(void* /*clientDrawingContext*/, DWRITE_MATRIX* transform) noexcept
 {
+    RETURN_HR_IF_NULL(E_INVALIDARG, transform);
+
     _rt->GetTransform(reinterpret_cast<D2D1_MATRIX_3X2_F*>(transform));
     return S_OK;
 }
 
 HRESULT __stdcall PerGlyphOpacityTextRender::GetPixelsPerDip(void* /*clientDrawingContext*/, FLOAT* pixelsPerDip) noexcept
 {
-    _rt->GetDpi(pixelsPerDip, pixelsPerDip);
+    RETURN_HR_IF_NULL(E_INVALIDARG, pixelsPerDip);
+
+    FLOAT dpiX = 96.0f;
+    FLOAT dpiY = 96.0f;
+    _rt->GetDpi(&dpiX, &dpiY);
+    *pixelsPerDip = dpiX / 96.0f;
     return S_OK;
 }
