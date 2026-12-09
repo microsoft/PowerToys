@@ -1435,20 +1435,15 @@ namespace Microsoft.PowerToys.TextExpander.Editor.ViewModels
                         {
                             dispatch(() =>
                             {
-                                try
+                                if (_watch == null || generation != Volatile.Read(ref _generation))
                                 {
-                                    if (_watch != null && generation == Volatile.Read(ref _generation))
-                                    {
-                                        _onChanged();
-                                    }
+                                    return;
                                 }
-                                finally
-                                {
-                                    if (generation == Volatile.Read(ref _generation))
-                                    {
-                                        Volatile.Write(ref _checkQueued, 0);
-                                    }
-                                }
+
+                                // Clear before running _onChanged so another file write arriving while reading/rebuilding UI
+                                // queues a follow-up check instead of being dropped.
+                                Volatile.Write(ref _checkQueued, 0);
+                                _onChanged();
                             });
                         }
                     },

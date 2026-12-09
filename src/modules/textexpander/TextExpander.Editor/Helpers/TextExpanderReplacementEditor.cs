@@ -10,6 +10,7 @@ using Microsoft.UI.Input;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
@@ -329,11 +330,18 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
             }
 
             _recolorQueued = true;
-            _box.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            bool queued = _box.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
                 _recolorQueued = false;
-                Recolor();
+                if (_box.IsLoaded)
+                {
+                    Recolor();
+                }
             });
+            if (!queued)
+            {
+                _recolorQueued = false;
+            }
         }
 
         /// <summary>
@@ -670,7 +678,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
         private void Box_PointerReleased(object sender, PointerRoutedEventArgs e)
         {
-            if (_composing || _updating)
+            if (_composing || _updating || IsChromePointerSource(e.OriginalSource as DependencyObject))
             {
                 return;
             }
@@ -710,6 +718,19 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Helpers
 
             _variableSelectedByClick = variable;
             Select(variable.Start, variable.End);
+        }
+
+        private bool IsChromePointerSource(DependencyObject source)
+        {
+            for (DependencyObject current = source; current != null && current != _box; current = VisualTreeHelper.GetParent(current))
+            {
+                if (current is ScrollBar or ButtonBase)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private bool RequestPromptEdit()

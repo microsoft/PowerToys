@@ -56,6 +56,21 @@ namespace ViewModelTests
             }
         }
 
+        [TestMethod]
+        public void IncreasingMaxLinesAllowsBubblesToRecoverAfterTrimFallback()
+        {
+            var fallback = new TextExpanderTrimFallback();
+            Assert.IsTrue(fallback.OnTrimmed(isTrimmed: true, hasElements: true, width: 400, maxLines: 2));
+            Assert.IsTrue(fallback.ShowsText);
+
+            Assert.IsFalse(fallback.OnMaxLinesChanged(2), "Same MaxLines must not oscillate back to bubbles.");
+            Assert.IsFalse(fallback.OnMaxLinesChanged(1), "Fewer MaxLines must stay in text-only fallback.");
+            Assert.IsTrue(fallback.ShowsText);
+
+            Assert.IsTrue(fallback.OnMaxLinesChanged(4), "More vertical room allows bubbles to be retried.");
+            Assert.IsFalse(fallback.ShowsText);
+        }
+
         private static string Resource(string key) => key switch
         {
             "TextExpander_PreviewClipboard" => "Clipboard",

@@ -107,7 +107,19 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
         public int MaxLines
         {
             get => Block.MaxLines;
-            set => Block.MaxLines = value;
+            set
+            {
+                if (Block.MaxLines == value)
+                {
+                    return;
+                }
+
+                Block.MaxLines = value;
+                if (_textOnlyWhenTrimmed && _trimFallback.OnMaxLinesChanged(value))
+                {
+                    Render();
+                }
+            }
         }
 
         public TextTrimming TextTrimming
@@ -223,7 +235,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Controls
 
         private void CheckTrimmed()
         {
-            if (_textOnlyWhenTrimmed && _trimFallback.OnTrimmed(Block.IsTextTrimmed, _hasElements, ActualWidth))
+            if (_textOnlyWhenTrimmed && _trimFallback.OnTrimmed(Block.IsTextTrimmed, _hasElements, ActualWidth, Block.MaxLines))
             {
                 Render();
             }

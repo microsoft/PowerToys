@@ -904,6 +904,41 @@ namespace ViewModelTests
             Assert.AreEqual(2, queued.Count, "A settings change after the previous check completes queues a new check.");
         }
 
+        [TestMethod]
+        public void FileNotificationArrivingDuringUiCheckQueuesAFollowUpCheck()
+        {
+            TextExpanderSettings latest = EditorSettings.For(string.Empty);
+            int reads = 0;
+            bool reentered = false;
+            var queued = new List<Action>();
+            using var model = CreateViewModel(latest: () =>
+            {
+                reads++;
+                if (reads == 2 && !reentered)
+                {
+                    reentered = true;
+                    latest = EditorSettings.For(string.Empty);
+                    latest.Properties.CaseSensitive = false;
+                    _environment.NotifyFilesChanged();
+                }
+
+                return latest;
+            });
+            model.Dispatch = queued.Add;
+            model.WatchSettings();
+            Assert.AreEqual(1, reads);
+
+            _environment.NotifyFilesChanged();
+            Assert.AreEqual(1, queued.Count);
+
+            queued[0]();
+            Assert.AreEqual(2, queued.Count, "A notification arriving while the UI check executes must queue a follow-up check.");
+
+            queued[1]();
+            Assert.IsFalse(model.CaseSensitive);
+            Assert.AreEqual(3, reads);
+        }
+
         private TextExpanderViewModel CreateViewModel(
             Action<string> openFile = null,
             Func<TextExpanderSettings> latest = null,

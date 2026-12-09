@@ -65,6 +65,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         private TextExpanderNearMiss _nearMiss;
         private string _nearMissAnnounced;
         private Microsoft.UI.Dispatching.DispatcherQueueTimer _nearMissTimer;
+        private RoutedEventHandler _pendingKeepEditingLoaded;
 
         // Whether Windows clipboard history is on, read as the dialog or the Clipboard panel opens and when Windows says it changed.
         private (bool On, bool TurnedOffByPolicy) _clipboardHistory = (true, false);
@@ -156,14 +157,16 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             _allowDialogClose = false;
             _closeWindowOnDiscard = false;
             ShowDiscardWarning = false;
+            DetachPendingDiscardFocus();
             _lastEditedField = TriggerBox;
             CancelTokenEdits();
-            TriggerBox.Text = trigger ?? string.Empty;
             _replacementEditor.SetText(replacement ?? string.Empty);
+            TriggerBox.Text = trigger ?? string.Empty;
 
             XamlRoot = xamlRoot;
             Title = ResourceLoaderInstance.ResourceLoader.GetString(id.HasValue ? "TextExpander_SnippetDialog_EditTitle" : "TextExpander_SnippetDialog_NewTitle");
             FitToWindow();
+            SnippetDialogScroller.ChangeView(null, 0, null, disableAnimation: true);
             _clipboardHistory = TextExpanderClipboardHistory.Read();
             string currentReplacement = _replacementEditor.Text;
             UpdateReplacementUI(currentReplacement);
@@ -198,6 +201,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                     xamlRoot.Changed -= XamlRoot_Changed;
                 }
 
+                DetachPendingDiscardFocus();
                 CancelTokenEdits();
                 _nearMissTimer?.Stop();
                 _nearMissAnnounced = null;
@@ -221,6 +225,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
         internal void OnHostUnloaded()
         {
+            DetachPendingDiscardFocus();
             _nearMissTimer?.Stop();
             CancelTokenEdits();
         }
@@ -567,7 +572,10 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
             _clipboardEdit = (e.Start, e.End, e.Token);
             _clipboardHistory = TextExpanderClipboardHistory.Read();
             ShowClipboardChoices(variable);
-            ShowFlyoutAtRange(ClipboardFlyout, e.Start, e.End);
+            if (!TryShowFlyoutAtRange(ClipboardFlyout, e.Start, e.End))
+            {
+                CancelClipboardEdit();
+            }
         }
 
         /// <summary>Sets the Clipboard panel's lists to <paramref name="variable"/>, and what it shows to match.</summary>
@@ -727,16 +735,12 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
             bool queued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
-                if (!IsLoaded || !_isOpen || !ReferenceEquals(_promptEdit, edit))
+                if (!ReferenceEquals(_promptEdit, edit))
                 {
                     return;
                 }
 
-                try
-                {
-                    ShowFlyoutAtRange(PromptFlyout, edit.Start, edit.End);
-                }
-                catch (Exception ex) when (ex is ArgumentException or COMException or InvalidOperationException)
+                if (!TryShowFlyoutAtRange(PromptFlyout, edit.Start, edit.End))
                 {
                     CancelPromptEdit();
                 }
@@ -748,22 +752,36 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         }
 
         /// <summary>Shows a token editor flyout against the token or insertion range, constrained to the window.</summary>
-        private void ShowFlyoutAtRange(Flyout flyout, int start, int end)
+        private bool TryShowFlyoutAtRange(Flyout flyout, int start, int end)
         {
-            flyout.XamlRoot = XamlRoot;
-            Rect box = BoundsOf(ReplacementBox);
-            if (_replacementEditor.BoundsForRange(start, end) is Rect anchor)
+            if (!IsLoaded || !_isOpen || XamlRoot == null)
             {
-                flyout.ShowAt(ReplacementBox, new FlyoutShowOptions
-                {
-                    Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft,
-                    Position = new Point(Math.Max(0, anchor.X - box.X), Math.Max(0, anchor.Bottom - box.Y)),
-                    ShowMode = FlyoutShowMode.Standard,
-                });
+                return false;
             }
-            else
+
+            try
             {
-                flyout.ShowAt(ReplacementBox);
+                flyout.XamlRoot = XamlRoot;
+                Rect box = BoundsOf(ReplacementBox);
+                if (_replacementEditor.BoundsForRange(start, end) is Rect anchor)
+                {
+                    flyout.ShowAt(ReplacementBox, new FlyoutShowOptions
+                    {
+                        Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft,
+                        Position = new Point(Math.Max(0, anchor.X - box.X), Math.Max(0, anchor.Bottom - box.Y)),
+                        ShowMode = FlyoutShowMode.Standard,
+                    });
+                }
+                else
+                {
+                    flyout.ShowAt(ReplacementBox);
+                }
+
+                return true;
+            }
+            catch (Exception ex) when (ex is ArgumentException or COMException or InvalidOperationException)
+            {
+                return false;
             }
         }
 
@@ -933,6 +951,11 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         {
             DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
             {
+                if (!_isOpen || _promptEdit == null || !PromptFlyout.IsOpen)
+                {
+                    return;
+                }
+
                 PromptQuestionBox.Focus(FocusState.Programmatic);
                 if (selectAll)
                 {
@@ -995,6 +1018,7 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         {
             ShowDiscardWarning = false;
             _closeWindowOnDiscard = false;
+            DetachPendingDiscardFocus();
 
             // Back to whichever field the user was working in.
             (_lastEditedField ?? TriggerBox).Focus(FocusState.Programmatic);
@@ -1249,7 +1273,22 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
 
         private void FocusAfterLayout(Control control)
         {
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => control.Focus(FocusState.Programmatic));
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                if (_isOpen && !ShowDiscardWarning && control.IsLoaded)
+                {
+                    control.Focus(FocusState.Programmatic);
+                }
+            });
+        }
+
+        private void DetachPendingDiscardFocus()
+        {
+            if (_pendingKeepEditingLoaded != null)
+            {
+                KeepEditingButton.Loaded -= _pendingKeepEditingLoaded;
+                _pendingKeepEditingLoaded = null;
+            }
         }
 
         /// <summary>
@@ -1260,10 +1299,17 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
         /// </summary>
         private void FocusWhenShown(Control control, FrameworkElement bringIntoView = null, Action shown = null)
         {
+            DetachPendingDiscardFocus();
+
             void Focus()
             {
                 DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
                 {
+                    if (!_isOpen || !ShowDiscardWarning || !control.IsLoaded)
+                    {
+                        return;
+                    }
+
                     (bringIntoView ?? control).StartBringIntoView();
                     control.Focus(FocusState.Programmatic);
                     shown?.Invoke();
@@ -1276,13 +1322,20 @@ namespace Microsoft.PowerToys.TextExpander.Editor.Views
                 return;
             }
 
-            void OnLoaded(object sender, RoutedEventArgs e)
+            RoutedEventHandler onLoaded = null;
+            onLoaded = (_, _) =>
             {
-                control.Loaded -= OnLoaded;
-                Focus();
-            }
+                control.Loaded -= onLoaded;
+                if (ReferenceEquals(_pendingKeepEditingLoaded, onLoaded))
+                {
+                    _pendingKeepEditingLoaded = null;
+                }
 
-            control.Loaded += OnLoaded;
+                Focus();
+            };
+
+            _pendingKeepEditingLoaded = onLoaded;
+            control.Loaded += onLoaded;
         }
 
         private bool Set<T>(ref T field, T value, [CallerMemberName] string propertyName = null)
