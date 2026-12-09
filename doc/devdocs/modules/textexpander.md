@@ -17,7 +17,7 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
 | --- | --- |
 | `src/modules/textexpander/TextExpanderModuleInterface` | `PowerToys.TextExpanderModuleInterface.dll`, the runner's module, which starts and stops the engine. |
 | `src/modules/textexpander/TextExpander` | The engine, `WinUI3Apps\PowerToys.TextExpander.exe`. |
-| `src/modules/textexpander/TextExpander.Core` | Shared rules: `SnippetFile`, `SnippetTemplate`, `Variables`, `TriggerIndex`, `WordBoundaryRules`, `SnippetPathResolution`, `TextExpanderStarter`, `ControlCharacters`, and `ClipboardParts`/`ClipboardVariable` value parsing. |
+| `src/modules/textexpander/TextExpander.Core` | Shared rules: `SnippetFile`, `SnippetTemplate`, `Variables`, `TriggerIndex`, `WordBoundaryRules`, `SnippetPathResolution`, `SingleFileWatcher`, `TextExpanderStarter`, `ControlCharacters`, and `ClipboardParts`/`ClipboardVariable` value parsing. |
 | `src/modules/textexpander/TextExpander.Editor` | The editor, `WinUI3Apps\PowerToys.TextExpander.Editor.exe`. |
 | `src/settings-ui/Settings.UI/SettingsXAML/Views/TextExpanderPage.xaml`, `src/settings-ui/Settings.UI/ViewModels/TextExpanderViewModel.cs` | The Settings page. |
 | `src/settings-ui/Settings.UI.Library/TextExpanderSettings.cs`, `TextExpanderProperties.cs`, `TextExpanderSettingsUtils.cs` | The `settings.json` schema and guarded `settings.json` access. |
@@ -136,7 +136,7 @@ erases each trigger and pastes or types the snippet. A separate editor manages t
   to 15 digits in groups, or all together after a `+`, with symmetric leading and trailing word
   boundaries. Numbers follow the region's separators. Dates, times and IP addresses are neither, and
   nothing inside a link or an email address is either.
-- One match or copy goes straight in. Two or more open the chooser (`ClipboardChoiceWindow`, on the
+- One match or copy goes straight in. Two or more open the chooser (`PromptWindow`, on the
   prompt thread) with at most 100 options. Cancel cancels the snippet, as with a question. Its 420 DIP
   width grows with Windows' text size, up to its screen's. A long option wraps to a second line before
   it's cut short, and its tooltip has all of it.
@@ -234,7 +234,7 @@ keys out of an insertion.
   and the user is told once per run.
 - The restore needs the clipboard sequence number from just after our write, so a newer copy wins. The
   number is read after the clipboard is closed, since closing adds the formats Windows makes from the
-  text. It counts only if our window still owns the clipboard after that (`ClipboardLoan.TryCaptureSequence`),
+  text. It counts only if our window still owns the clipboard after that (`Clipboard.TryCaptureSequence`),
   so a copy made in between isn't taken for ours. `Clipboard` performs a single-layer restore loop,
   comparing `Clipboard.SequenceNumber` against the captured sequence number before opening and again
   once open before emptying, so a newer copy always wins and counts as skipped, not lost.

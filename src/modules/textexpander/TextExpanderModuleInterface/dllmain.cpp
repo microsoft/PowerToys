@@ -96,10 +96,18 @@ private:
     mutable std::mutex m_state_mutex;
     std::condition_variable m_retry_cv;
     bool m_enabled{ false };
+    bool m_retry_active{ false };
     bool m_retry_cancelled{ false };
     wil::unique_handle m_job;
     wil::unique_process_information m_process_info;
     std::thread m_retry_thread;
+
+    // Checks whether the tracked engine process handle still refers to a live process.
+    // Caller must hold m_state_mutex.
+    bool is_process_running_locked() const
+    {
+        return m_process_info.hProcess != nullptr && WaitForSingleObject(m_process_info.hProcess, 0) == WAIT_TIMEOUT;
+    }
 
     /// <summary>
     /// The engine's absolute path, anchored to the directory holding this DLL.
@@ -306,11 +314,13 @@ private:
             std::unique_lock lock(m_state_mutex);
             if (m_retry_cv.wait_for(lock, SHELL_RETRY_INTERVAL, [this] { return m_retry_cancelled; }))
             {
+                m_retry_active = false;
                 return;
             }
 
             if (m_retry_cancelled || !m_enabled)
             {
+                m_retry_active = false;
                 return;
             }
 
@@ -324,6 +334,7 @@ private:
             const LaunchResult result = launch_process_locked();
             if (result == LaunchResult::Succeeded)
             {
+                m_retry_active = false;
                 lock.unlock();
                 Trace::EnableTextExpander(true);
                 return;
@@ -331,12 +342,14 @@ private:
 
             if (result == LaunchResult::Failed)
             {
+                m_retry_active = false;
                 m_enabled = false;
                 return;
             }
         }
 
         std::scoped_lock lock(m_state_mutex);
+        m_retry_active = false;
         if (!m_retry_cancelled)
         {
             m_enabled = false;
@@ -351,6 +364,7 @@ private:
         {
             std::scoped_lock lock(m_state_mutex);
             m_retry_cancelled = true;
+            m_retry_active = false;
             retry_thread = std::move(m_retry_thread);
             m_retry_cv.notify_one();
         }
@@ -445,7 +459,7 @@ public:
     virtual void enable() override
     {
         std::unique_lock lock(m_state_mutex);
-        if (m_enabled)
+        if (m_enabled && (is_process_running_locked() || m_retry_active))
         {
             return;
         }
@@ -459,7 +473,7 @@ public:
             lock.unlock();
             previous_retry.join();
             lock.lock();
-            if (m_enabled)
+            if (m_enabled && (is_process_running_locked() || m_retry_active))
             {
                 return;
             }
@@ -479,6 +493,7 @@ public:
             // so Runner does not prematurely persist TextExpander as disabled.
             m_enabled = true;
             m_retry_cancelled = false;
+            m_retry_active = true;
             try
             {
                 m_retry_thread = std::thread(&TextExpander::retry_shell_launch, this);
@@ -487,6 +502,7 @@ public:
             catch (const std::system_error& ex)
             {
                 Logger::error("PowerToys Text Expander failed to start shell retry thread: {}", ex.what());
+                m_retry_active = false;
                 m_enabled = false;
             }
         }
