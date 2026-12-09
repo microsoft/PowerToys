@@ -359,9 +359,9 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                     DispatcherQueue.TryEnqueue(() =>
                     {
                         var repository = SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default);
-                        if (repository.AcknowledgeGeneralSettingsMessage(requestId) && repository.ReloadSettings())
+                        if (repository.AcknowledgeGeneralSettingsMessage(requestId))
                         {
-                            SignalGeneralDataUpdate();
+                            repository.ReloadSettingsAndNotify();
                         }
                     });
                 }
@@ -372,10 +372,7 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                     {
                         // Treat the Runner snapshot as an invalidation. A newer edit
                         // may already be saved by the time this callback runs.
-                        if (SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default).ReloadSettings())
-                        {
-                            SignalGeneralDataUpdate();
-                        }
+                        SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default).ReloadSettingsAndNotify();
                     });
                 }
 

@@ -633,29 +633,59 @@ namespace CommonLibTest
         }
 
         [TestMethod]
-        public void QuickAccessSortMessageDoesNotSendCachedModulesAndReleasesCompletedSortEdits()
+        public void DashboardSortAcknowledgementNotifiesSubscribersAfterWatcherRetainedPendingEdit()
+        {
+            VerifySortAcknowledgement<DashboardSortSettings>(quickAccess: false);
+        }
+
+        [TestMethod]
+        public void QuickAccessSortAcknowledgementNotifiesSubscribersAfterWatcherRetainedPendingEdit()
+        {
+            VerifySortAcknowledgement<QuickAccessSortSettings>(quickAccess: true);
+        }
+
+        private static void VerifySortAcknowledgement<T>(bool quickAccess)
+            where T : GeneralSettings, new()
         {
             var directory = Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, "artifacts", "cli-repository-" + Guid.NewGuid()));
-            var original = new QuickAccessSortSettings();
-            var latest = new QuickAccessSortSettings();
+            var original = new T();
+            var latest = new T();
             latest.Enabled.KeyboardManager = false;
             var settingsUtils = CreateSettingsUtils(Path.Combine(directory.FullName, "settings.json"), original, () => latest);
-            using var repository = SettingsRepository<QuickAccessSortSettings>.GetInstance(settingsUtils.Object);
+            using var repository = SettingsRepository<T>.GetInstance(settingsUtils.Object);
             repository.StopWatching();
             try
             {
                 Assert.AreSame(original, repository.SettingsConfig);
                 original.DashboardSortOrder = DashboardSortOrder.ByStatus;
-                using var sent = System.Text.Json.JsonDocument.Parse(repository.PrepareGeneralSettingsMessage("{\"quick_access_sort_order\":1}"));
-                Assert.IsFalse(sent.RootElement.TryGetProperty("general", out _), "Do not serialize the cached enabled states with a sort change.");
+                var message = quickAccess ? "{\"quick_access_sort_order\":1}" : new OutGoingGeneralSettings(original).ToString();
+                using var sent = System.Text.Json.JsonDocument.Parse(repository.PrepareGeneralSettingsMessage(message));
+                if (quickAccess)
+                {
+                    Assert.IsFalse(sent.RootElement.TryGetProperty("general", out _), "Do not serialize the cached enabled states with a sort change.");
+                }
+
                 Assert.IsFalse(sent.RootElement.TryGetProperty("module_status", out _));
+                var observedSort = DashboardSortOrder.ByStatus;
                 var notifications = 0;
-                repository.SettingsChanged += _ => notifications++;
+                repository.SettingsChanged += settings =>
+                {
+                    observedSort = settings.DashboardSortOrder;
+                    notifications++;
+                };
+                Assert.IsTrue(repository.ReloadSettingsAndNotify());
+                Assert.AreEqual(DashboardSortOrder.ByStatus, observedSort, "The watcher must retain the in-flight sort edit.");
+                notifications = 0;
                 Assert.IsTrue(repository.AcknowledgeGeneralSettingsMessage(sent.RootElement.GetProperty("settings_request_id").GetString()));
                 Assert.IsTrue(repository.ReloadSettingsAndNotify());
-                Assert.AreEqual(DashboardSortOrder.Alphabetical, original.DashboardSortOrder, "A later Settings sort must win even if the intermediate Quick Access save was not observed.");
+                Assert.AreEqual(DashboardSortOrder.Alphabetical, original.DashboardSortOrder, "A later sort must win even if the intermediate save was not observed.");
+                Assert.AreEqual(DashboardSortOrder.Alphabetical, observedSort, "Acknowledgement must notify subscribers even when the watcher already ran.");
                 Assert.IsFalse(original.Enabled.KeyboardManager);
                 Assert.AreEqual(1, notifications);
+                latest.DashboardSortOrder = DashboardSortOrder.ByStatus;
+                Assert.IsTrue(repository.ReloadSettingsAndNotify());
+                Assert.AreEqual(DashboardSortOrder.ByStatus, observedSort, "A later CLI invalidation must also notify subscribers.");
+                Assert.AreEqual(2, notifications);
             }
             finally
             {
@@ -665,6 +695,10 @@ namespace CommonLibTest
         }
 
         public class QuickAccessSortSettings : GeneralSettings
+        {
+        }
+
+        public class DashboardSortSettings : GeneralSettings
         {
         }
 
