@@ -120,6 +120,12 @@
   <data name="SearchBox.PlaceholderText" xml:space="preserve">
     <value>Search for</value>
   </data>
+  <data name="SearchValidationError.Text" xml:space="preserve">
+    <value>Invalid regular expression.</value>
+  </data>
+  <data name="SearchValidationCleared" xml:space="preserve">
+    <value>Regular expression error cleared.</value>
+  </data>
   <data name="RegExCheatSheet_Title.Text" xml:space="preserve">
     <value>RegEx help</value>
   </data>

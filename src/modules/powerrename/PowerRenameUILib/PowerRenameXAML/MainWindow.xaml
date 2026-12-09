@@ -293,6 +293,31 @@
                 </Grid>
 
 
+                <Grid
+                    x:Name="searchValidationMessage"
+                    Margin="2,6,0,0"
+                    ColumnSpacing="6"
+                    Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon
+                        VerticalAlignment="Center"
+                        AutomationProperties.AccessibilityView="Raw"
+                        FontSize="12"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        Glyph="&#xEA39;" />
+                    <TextBlock
+                        x:Name="searchValidationText"
+                        x:Uid="SearchValidationError"
+                        Grid.Column="1"
+                        AutomationProperties.AutomationId="SearchValidationError"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        TextWrapping="Wrap" />
+                </Grid>
+
                 <CheckBox
                     x:Name="checkBox_regex"
                     x:Uid="CheckBox_RegEx"

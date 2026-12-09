@@ -24,6 +24,7 @@ namespace Microsoft.CmdPal.UI.Dock;
 public sealed partial class DockPageControl : UserControl, IDisposable, ISearchBarHost
 {
     private readonly PageInteractionCoordinator _pageInteractions;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue _dispatcherQueue;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _detailsTimer;
     private IListInteractionSource? _listInteractionSource;
     private PageViewModel? _subscribedPage;
@@ -40,12 +41,23 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
 
     internal event EventHandler? CloseRequested;
 
+    /// <summary>
+    /// Raised when <see cref="DetailsPaneWidth"/> changes, so a fixed-size host can make room for the pane.
+    /// </summary>
+    internal event EventHandler? DetailsPaneWidthChanged;
+
+    /// <summary>
+    /// Gets the width, in whole DIPs (rounded up), that the details pane adds beside the page; 0 while it's hidden.
+    /// </summary>
+    internal int DetailsPaneWidth { get; private set; }
+
     internal DockPageControl(DockPageNavigationViewModel navigation)
     {
         Navigation = navigation;
         InitializeComponent();
 
-        _detailsTimer = DispatcherQueue.CreateTimer();
+        _dispatcherQueue = DispatcherQueue;
+        _detailsTimer = _dispatcherQueue.CreateTimer();
         _pageInteractions = new(PageCommandBar);
         _pageInteractions.FocusSearchRequested += PageInteractions_FocusSearchRequested;
         _pageInteractions.DetailsChanged += PageInteractions_DetailsChanged;
@@ -58,6 +70,8 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
         AddHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown), false);
         GettingFocus += OnGettingFocus;
         Loaded += OnLoaded;
+        DetailsContent.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, DetailsContent_LayoutPropertyChanged);
+        DetailsContent.RegisterPropertyChangedCallback(FrameworkElement.WidthProperty, DetailsContent_LayoutPropertyChanged);
     }
 
     internal bool HasOpenTransientUi => _pageOverlay is not null || PageCommandBar.HasOpenTransientUi;
@@ -310,11 +324,13 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
     private void PageInteractions_DetailsChanged(object? sender, PageDetailsChangedEventArgs e)
     {
         var sourcePage = _pageInteractions.CurrentPage;
-        if (DispatcherQueue.HasThreadAccess)
+
+        // ListViewModel can raise this event off the UI thread, so dispatch before touching the timer or XAML.
+        if (_dispatcherQueue.HasThreadAccess)
         {
             ApplyChange();
         }
-        else if (!DispatcherQueue.TryEnqueue(ApplyChange))
+        else if (!_dispatcherQueue.TryEnqueue(ApplyChange))
         {
             Logger.LogError("Failed to enqueue dock page details update");
         }
@@ -398,6 +414,25 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
         ContentSize.Large => 480,
         _ => 280,
     };
+
+    private void DetailsContent_LayoutPropertyChanged(DependencyObject sender, DependencyProperty dp)
+    {
+        if (_isDisposed)
+        {
+            return;
+        }
+
+        var width = DetailsContent.Visibility == Visibility.Visible && !double.IsNaN(DetailsContent.Width)
+            ? (int)Math.Ceiling(DetailsContent.Width + DetailsContent.Margin.Left + DetailsContent.Margin.Right)
+            : 0;
+        if (width == DetailsPaneWidth)
+        {
+            return;
+        }
+
+        DetailsPaneWidth = width;
+        DetailsPaneWidthChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     private void SearchBox_BackRequested(object? sender, SearchBarBackRequestedEventArgs e) =>
         ApplyBackAction(e.Kind, e.FromBackspace);
