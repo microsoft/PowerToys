@@ -305,28 +305,38 @@ internal sealed class EditorUi(Session session, TestContext context)
     {
         Step($"Checking Applied variables: {name}={value ?? "<absent>"}");
         var panel = Session.Find<Element>(By.AccessibilityId("AppliedVariablesScrollViewer"));
-        Wait(
-            () => MatchesAppliedVariable(panel, name, value),
-            $"Applied variables did not show {name}={value ?? "<absent>"}.",
-            timeoutMS: 45_000);
+        string lastObservation = string.Empty;
+        var result = WaitHelper.WaitForStable(
+            () => MatchesAppliedVariable(panel, name, value, out lastObservation),
+            match => match,
+            timeoutMS: 45_000,
+            requiredConsecutiveMatches: 2,
+            pollIntervalMS: 200,
+            shouldRetryException: exception => exception is IOException or JsonException);
+        Assert.IsTrue(
+            result.Succeeded,
+            $"Applied variables did not show {name}={value ?? "<absent>"}. {lastObservation} Last transient error: {result.LastException}");
     }
 
-    private bool MatchesAppliedVariable(Element panel, string name, string? value)
+    private bool MatchesAppliedVariable(Element panel, string name, string? value, out string diagnostic)
     {
         string[] text = ReadAppliedVariableText(panel);
         if (value is not null && HasAppliedVariable(text, name, value))
         {
+            diagnostic = string.Empty;
             return true;
         }
 
         if (value is null && text.Contains(name, StringComparer.OrdinalIgnoreCase))
         {
+            diagnostic = $"Found unexpected {name} in initial viewport ({text.Length} text nodes).";
             return false;
         }
 
         double? percent = TryGetVerticalScrollPercent(panel);
         if (percent is < 0.0)
         {
+            diagnostic = FormatAppliedObservation(text, percent);
             return value is null;
         }
 
@@ -354,11 +364,13 @@ internal sealed class EditorUi(Session session, TestContext context)
             {
                 if (text.Contains(name, StringComparer.OrdinalIgnoreCase))
                 {
+                    diagnostic = $"Found unexpected {name} at step {step} ({text.Length} text nodes).";
                     return false;
                 }
             }
             else if (HasAppliedVariable(text, name, value))
             {
+                diagnostic = string.Empty;
                 return true;
             }
 
@@ -390,7 +402,14 @@ internal sealed class EditorUi(Session session, TestContext context)
             panel.Scroll(ScrollDirection.Down);
         }
 
+        diagnostic = FormatAppliedObservation(text, percent);
         return value is null && reachedBottom;
+    }
+
+    private static string FormatAppliedObservation(string[] text, double? percent)
+    {
+        string sample = string.Join(" | ", text.Take(12));
+        return $"Observed {text.Length} text nodes, scroll={percent?.ToString("F1", CultureInfo.InvariantCulture) ?? "<n/a>"}, sample=[{sample}].";
     }
 
     private string[] ReadAppliedVariableText(Element panel) =>
@@ -418,12 +437,12 @@ internal sealed class EditorUi(Session session, TestContext context)
         return null;
     }
 
-    internal static void Wait(Func<bool> condition, string failure, int timeoutMS = 20_000)
+    internal static void Wait(Func<bool> condition, string failure)
     {
         var result = WaitHelper.WaitForStable(
             condition,
             match => match,
-            timeoutMS: timeoutMS,
+            timeoutMS: 20_000,
             requiredConsecutiveMatches: 2,
             pollIntervalMS: 200,
             shouldRetryException: exception => exception is IOException or JsonException);

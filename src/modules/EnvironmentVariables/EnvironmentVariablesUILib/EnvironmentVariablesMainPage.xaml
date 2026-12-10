@@ -6,6 +6,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:i="using:Microsoft.Xaml.Interactivity"
     xmlns:ic="using:Microsoft.Xaml.Interactions.Core"
+    xmlns:local="using:EnvironmentVariablesUILib"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:models="using:EnvironmentVariablesUILib.Models"
     xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
@@ -394,7 +395,7 @@
                         <ItemsRepeater Margin="12,8,12,0" ItemsSource="{x:Bind ViewModel.AppliedVariables, Mode=OneWay}">
                             <ItemsRepeater.ItemTemplate>
                                 <DataTemplate x:DataType="models:Variable">
-                                    <Grid Height="56" ColumnSpacing="12">
+                                    <local:AppliedVariableItemPanel Height="56" ColumnSpacing="12">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="24" />
                                             <ColumnDefinition />
@@ -423,7 +424,7 @@
                                                 </ToolTipService.ToolTip>
                                             </TextBlock>
                                         </StackPanel>
-                                    </Grid>
+                                    </local:AppliedVariableItemPanel>
                                 </DataTemplate>
                             </ItemsRepeater.ItemTemplate>
                         </ItemsRepeater>
