@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <commctrl.h>
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <dll/PowerRenameConstants.h>
 
@@ -26,9 +27,41 @@ namespace
     const wchar_t c_replaceText[] = L"ReplaceText";
     const wchar_t c_mruEnabled[] = L"MRUEnabled";
     const wchar_t c_useBoostLib[] = L"UseBoostLib";
-    const wchar_t c_lastWindowWidth[] = L"LastWindowWidth";
-    const wchar_t c_lastWindowHeight[] = L"LastWindowHeight";
+    // Persist window size under explicit DIP keys so legacy files storing physical
+    // pixels under LastWindowWidth/LastWindowHeight safely fall back to defaults.
+    const wchar_t c_lastWindowWidthDip[] = L"LastWindowWidthDip";
+    const wchar_t c_lastWindowHeightDip[] = L"LastWindowHeightDip";
 
+    bool TryReadDipDimension(const json::JsonObject& json, const wchar_t* key, int& outValue)
+    {
+        try
+        {
+            if (!json::has(json, key, json::JsonValueType::Number))
+            {
+                return false;
+            }
+
+            constexpr double maxWindowDimensionDip = 100000.0;
+            const double rawValue = json.GetNamedNumber(key);
+            if (!std::isfinite(rawValue) || rawValue <= 0.0 || rawValue > maxWindowDimensionDip)
+            {
+                return false;
+            }
+
+            const int roundedValue = static_cast<int>(std::lround(rawValue));
+            if (roundedValue <= 0)
+            {
+                return false;
+            }
+
+            outValue = roundedValue;
+            return true;
+        }
+        catch (const winrt::hresult_error&)
+        {
+            return false;
+        }
+    }
 }
 
 CSettings::CSettings() :
@@ -203,17 +236,71 @@ LastRunSettings& LastRunSettingsInstance()
     return instance;
 }
 
+WindowRect CalculateCenteredWindowRect(int widthDip, int heightDip, unsigned int targetDpi, int workAreaX, int workAreaY, int workAreaWidth, int workAreaHeight) noexcept
+{
+    constexpr unsigned int defaultDpi = USER_DEFAULT_SCREEN_DPI;
+    const unsigned int effectiveDpi = targetDpi == 0 ? defaultDpi : targetDpi;
+    const int effectiveWidthDip = widthDip <= 0 ? LastRunSettings::DEFAULT_WINDOW_WIDTH : widthDip;
+    const int effectiveHeightDip = heightDip <= 0 ? LastRunSettings::DEFAULT_WINDOW_HEIGHT : heightDip;
+
+    const int scaledWidth = static_cast<int>(std::lround(static_cast<double>(effectiveWidthDip) * static_cast<double>(effectiveDpi) / static_cast<double>(defaultDpi)));
+    const int scaledHeight = static_cast<int>(std::lround(static_cast<double>(effectiveHeightDip) * static_cast<double>(effectiveDpi) / static_cast<double>(defaultDpi)));
+
+    const int width = workAreaWidth > 0 ? std::min(scaledWidth, workAreaWidth) : scaledWidth;
+    const int height = workAreaHeight > 0 ? std::min(scaledHeight, workAreaHeight) : scaledHeight;
+
+    const int x = workAreaWidth > 0 ? workAreaX + (workAreaWidth - width) / 2 : workAreaX;
+    const int y = workAreaHeight > 0 ? workAreaY + (workAreaHeight - height) / 2 : workAreaY;
+
+    return WindowRect{ x, y, width, height };
+}
+
+std::pair<int, int> PhysicalPixelsToDips(int widthPx, int heightPx, unsigned int windowDpi) noexcept
+{
+    constexpr unsigned int defaultDpi = USER_DEFAULT_SCREEN_DPI;
+    const unsigned int effectiveDpi = windowDpi == 0 ? defaultDpi : windowDpi;
+
+    const int widthDip = static_cast<int>(std::lround(static_cast<double>(widthPx) * static_cast<double>(defaultDpi) / static_cast<double>(effectiveDpi)));
+    const int heightDip = static_cast<int>(std::lround(static_cast<double>(heightPx) * static_cast<double>(defaultDpi) / static_cast<double>(effectiveDpi)));
+
+    return { widthDip, heightDip };
+}
+
+LastRunSettings::LastRunSettings() :
+    LastRunSettings(PTSettingsHelper::get_module_save_folder_location(PowerRenameConstants::ModuleKey) + c_powerRenameLastRunFilePath)
+{
+}
+
+LastRunSettings::LastRunSettings(const std::wstring& settingsFilePath) :
+    lastRunSettingsFilePath(settingsFilePath)
+{
+    Load();
+}
+
 void LastRunSettings::Load()
 {
-    const auto lastRunSettingsFilePath = PTSettingsHelper::get_module_save_folder_location(PowerRenameConstants::ModuleKey) + c_powerRenameLastRunFilePath;
+    searchText.clear();
+    replaceText.clear();
+    lastWindowWidth = DEFAULT_WINDOW_WIDTH;
+    lastWindowHeight = DEFAULT_WINDOW_HEIGHT;
+
     auto json = json::from_file(lastRunSettingsFilePath);
     if (!json)
+    {
         return;
+    }
 
     json::get(*json, c_searchText, searchText, L"");
     json::get(*json, c_replaceText, replaceText, L"");
-    json::get(*json, c_lastWindowWidth, lastWindowWidth, DEFAULT_WINDOW_WIDTH);
-    json::get(*json, c_lastWindowHeight, lastWindowHeight, DEFAULT_WINDOW_HEIGHT);
+
+    int loadedWidthDip = DEFAULT_WINDOW_WIDTH;
+    int loadedHeightDip = DEFAULT_WINDOW_HEIGHT;
+    if (TryReadDipDimension(*json, c_lastWindowWidthDip, loadedWidthDip) &&
+        TryReadDipDimension(*json, c_lastWindowHeightDip, loadedHeightDip))
+    {
+        lastWindowWidth = std::max(loadedWidthDip, DEFAULT_WINDOW_WIDTH);
+        lastWindowHeight = std::max(loadedHeightDip, DEFAULT_WINDOW_HEIGHT);
+    }
 }
 
 void LastRunSettings::Save()
@@ -222,9 +309,15 @@ void LastRunSettings::Save()
 
     json.SetNamedValue(c_searchText, json::value(searchText));
     json.SetNamedValue(c_replaceText, json::value(replaceText));
-    json.SetNamedValue(c_lastWindowWidth, json::value(lastWindowWidth));
-    json.SetNamedValue(c_lastWindowHeight, json::value(lastWindowHeight));
+    json.SetNamedValue(c_lastWindowWidthDip, json::value(lastWindowWidth));
+    json.SetNamedValue(c_lastWindowHeightDip, json::value(lastWindowHeight));
 
-    const auto lastRunSettingsFilePath = PTSettingsHelper::get_module_save_folder_location(PowerRenameConstants::ModuleKey) + c_powerRenameLastRunFilePath;
+    const auto parentPath = std::filesystem::path(lastRunSettingsFilePath).parent_path();
+    if (!parentPath.empty())
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(parentPath, ec);
+    }
+
     json::to_file(lastRunSettingsFilePath, json);
 }
