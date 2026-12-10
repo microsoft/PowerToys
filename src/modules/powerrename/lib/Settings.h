@@ -151,10 +151,8 @@ public:
     static constexpr inline int DEFAULT_WINDOW_WIDTH = 1400;
     static constexpr inline int DEFAULT_WINDOW_HEIGHT = 800;
 
-    inline LastRunSettings()
-    {
-        Load();
-    }
+    LastRunSettings();
+    explicit LastRunSettings(const std::wstring& settingsFilePath);
 
     inline std::tuple<int, int> GetLastWindowSize() const
     {
@@ -194,6 +192,7 @@ public:
     void Save();
 
 private:
+    std::wstring lastRunSettingsFilePath{};
     int lastWindowWidth{ DEFAULT_WINDOW_WIDTH };
     int lastWindowHeight{ DEFAULT_WINDOW_HEIGHT };
 

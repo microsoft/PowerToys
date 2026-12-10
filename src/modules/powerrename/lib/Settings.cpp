@@ -27,9 +27,41 @@ namespace
     const wchar_t c_replaceText[] = L"ReplaceText";
     const wchar_t c_mruEnabled[] = L"MRUEnabled";
     const wchar_t c_useBoostLib[] = L"UseBoostLib";
-    const wchar_t c_lastWindowWidth[] = L"LastWindowWidth";
-    const wchar_t c_lastWindowHeight[] = L"LastWindowHeight";
+    // Persist window size under explicit DIP keys so legacy files storing physical
+    // pixels under LastWindowWidth/LastWindowHeight safely fall back to defaults.
+    const wchar_t c_lastWindowWidthDip[] = L"LastWindowWidthDip";
+    const wchar_t c_lastWindowHeightDip[] = L"LastWindowHeightDip";
 
+    bool TryReadDipDimension(const json::JsonObject& json, const wchar_t* key, int& outValue)
+    {
+        try
+        {
+            if (!json::has(json, key, json::JsonValueType::Number))
+            {
+                return false;
+            }
+
+            constexpr double maxWindowDimensionDip = 100000.0;
+            const double rawValue = json.GetNamedNumber(key);
+            if (!std::isfinite(rawValue) || rawValue <= 0.0 || rawValue > maxWindowDimensionDip)
+            {
+                return false;
+            }
+
+            const int roundedValue = static_cast<int>(std::lround(rawValue));
+            if (roundedValue <= 0)
+            {
+                return false;
+            }
+
+            outValue = roundedValue;
+            return true;
+        }
+        catch (const winrt::hresult_error&)
+        {
+            return false;
+        }
+    }
 }
 
 CSettings::CSettings() :
@@ -234,19 +266,41 @@ std::pair<int, int> PhysicalPixelsToDips(int widthPx, int heightPx, unsigned int
     return { widthDip, heightDip };
 }
 
+LastRunSettings::LastRunSettings() :
+    LastRunSettings(PTSettingsHelper::get_module_save_folder_location(PowerRenameConstants::ModuleKey) + c_powerRenameLastRunFilePath)
+{
+}
+
+LastRunSettings::LastRunSettings(const std::wstring& settingsFilePath) :
+    lastRunSettingsFilePath(settingsFilePath)
+{
+    Load();
+}
+
 void LastRunSettings::Load()
 {
-    const auto lastRunSettingsFilePath = PTSettingsHelper::get_module_save_folder_location(PowerRenameConstants::ModuleKey) + c_powerRenameLastRunFilePath;
+    searchText.clear();
+    replaceText.clear();
+    lastWindowWidth = DEFAULT_WINDOW_WIDTH;
+    lastWindowHeight = DEFAULT_WINDOW_HEIGHT;
+
     auto json = json::from_file(lastRunSettingsFilePath);
     if (!json)
+    {
         return;
+    }
 
     json::get(*json, c_searchText, searchText, L"");
     json::get(*json, c_replaceText, replaceText, L"");
-    json::get(*json, c_lastWindowWidth, lastWindowWidth, DEFAULT_WINDOW_WIDTH);
-    json::get(*json, c_lastWindowHeight, lastWindowHeight, DEFAULT_WINDOW_HEIGHT);
-    lastWindowWidth = std::max(lastWindowWidth, DEFAULT_WINDOW_WIDTH);
-    lastWindowHeight = std::max(lastWindowHeight, DEFAULT_WINDOW_HEIGHT);
+
+    int loadedWidthDip = DEFAULT_WINDOW_WIDTH;
+    int loadedHeightDip = DEFAULT_WINDOW_HEIGHT;
+    if (TryReadDipDimension(*json, c_lastWindowWidthDip, loadedWidthDip) &&
+        TryReadDipDimension(*json, c_lastWindowHeightDip, loadedHeightDip))
+    {
+        lastWindowWidth = std::max(loadedWidthDip, DEFAULT_WINDOW_WIDTH);
+        lastWindowHeight = std::max(loadedHeightDip, DEFAULT_WINDOW_HEIGHT);
+    }
 }
 
 void LastRunSettings::Save()
@@ -255,9 +309,15 @@ void LastRunSettings::Save()
 
     json.SetNamedValue(c_searchText, json::value(searchText));
     json.SetNamedValue(c_replaceText, json::value(replaceText));
-    json.SetNamedValue(c_lastWindowWidth, json::value(lastWindowWidth));
-    json.SetNamedValue(c_lastWindowHeight, json::value(lastWindowHeight));
+    json.SetNamedValue(c_lastWindowWidthDip, json::value(lastWindowWidth));
+    json.SetNamedValue(c_lastWindowHeightDip, json::value(lastWindowHeight));
 
-    const auto lastRunSettingsFilePath = PTSettingsHelper::get_module_save_folder_location(PowerRenameConstants::ModuleKey) + c_powerRenameLastRunFilePath;
+    const auto parentPath = std::filesystem::path(lastRunSettingsFilePath).parent_path();
+    if (!parentPath.empty())
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(parentPath, ec);
+    }
+
     json::to_file(lastRunSettingsFilePath, json);
 }
