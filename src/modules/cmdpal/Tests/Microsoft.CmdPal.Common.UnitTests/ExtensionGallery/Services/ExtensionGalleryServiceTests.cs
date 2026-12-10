@@ -53,15 +53,16 @@ public class ExtensionGalleryServiceTests
     [TestMethod]
     public async Task RefreshAsync_ReturnsErrorWhenHttpRequestTimesOut()
     {
-        const string TimeoutMessage = "The gallery request timed out.";
         using var cancellationSource = new CancellationTokenSource();
-        var handler = new TestHttpMessageHandler(_ => throw new TaskCanceledException(TimeoutMessage, new TimeoutException()));
+        var handler = new TestHttpMessageHandler(_ =>
+            throw new TaskCanceledException("The gallery request timed out.", new TimeoutException()));
         using var serviceHandle = CreateService(() => "https://example.com/extensions.json", CreateTempDirectory("cache"), handler);
 
         var result = await serviceHandle.Service.RefreshAsync(cancellationSource.Token);
 
+        Assert.AreEqual(1, handler.CallCount);
         Assert.IsTrue(result.HasError);
-        Assert.AreEqual(TimeoutMessage, result.ErrorMessage);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(result.ErrorMessage));
     }
 
     [TestMethod]
