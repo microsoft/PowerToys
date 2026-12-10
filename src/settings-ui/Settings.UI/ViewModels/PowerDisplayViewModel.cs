@@ -226,6 +226,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             _isEnabled = value;
             OnPropertyChanged(nameof(IsEnabled));
             OnPropertyChanged(nameof(CanUseProfiles));
+            OnPropertyChanged(nameof(CanAddProfile));
             OnPropertyChanged(nameof(CanDragProfiles));
 
             GeneralSettingsConfig.Enabled.PowerDisplay = value;
@@ -499,6 +500,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 {
                     _hasMonitors = value;
                     OnPropertyChanged();
+                    OnPropertyChanged(nameof(CanAddProfile));
                 }
             }
         }
@@ -843,11 +845,14 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 _isProfilesLoading = value;
                 OnPropertyChanged(nameof(IsProfilesLoading));
                 OnPropertyChanged(nameof(CanUseProfiles));
+                OnPropertyChanged(nameof(CanAddProfile));
                 OnPropertyChanged(nameof(CanDragProfiles));
             }
         }
 
         public bool CanUseProfiles => IsEnabled && !IsProfilesLoading;
+
+        public bool CanAddProfile => CanUseProfiles && HasMonitors;
 
         // Like Mouse Without Borders, do not enter WinUI's native drag/drop path while elevated.
         // https://github.com/microsoft/microsoft-ui-xaml/issues/7690
@@ -873,6 +878,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             InitializeEnabledValue();
             OnPropertyChanged(nameof(IsEnabled));
             OnPropertyChanged(nameof(CanUseProfiles));
+            OnPropertyChanged(nameof(CanAddProfile));
             OnPropertyChanged(nameof(CanDragProfiles));
             OnPropertyChanged(nameof(IsProfileDragDisabledByElevation));
         }

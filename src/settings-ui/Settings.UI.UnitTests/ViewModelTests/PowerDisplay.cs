@@ -261,6 +261,96 @@ public class PowerDisplay
         Assert.AreEqual(1, ipcMessages.Count);
     }
 
+    [TestMethod]
+    public void CanAddProfile_IsFalseWhenNoMonitorsDetected()
+    {
+        using var viewModel = CreateViewModel(out _, out _, out _, enabled: true);
+
+        Assert.IsTrue(viewModel.CanUseProfiles);
+        Assert.IsFalse(viewModel.HasMonitors);
+        Assert.IsFalse(viewModel.CanAddProfile);
+    }
+
+    [TestMethod]
+    public void CanAddProfile_RequiresEnabledModuleAndMonitors()
+    {
+        using var disabledViewModel = CreateViewModel(out _, out _, out _, CreateMonitor(), enabled: false);
+
+        Assert.IsTrue(disabledViewModel.HasMonitors);
+        Assert.IsFalse(disabledViewModel.CanUseProfiles);
+        Assert.IsFalse(disabledViewModel.CanAddProfile);
+
+        var generalSettings = new GeneralSettings();
+        using var viewModel = CreateViewModel(
+            out _,
+            out _,
+            out _,
+            CreateMonitor(),
+            enabled: true,
+            generalSettings: generalSettings);
+        var changedProperties = new List<string>();
+        viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+        Assert.IsTrue(viewModel.HasMonitors);
+        Assert.IsTrue(viewModel.CanUseProfiles);
+        Assert.IsTrue(viewModel.CanAddProfile);
+
+        viewModel.IsEnabled = false;
+
+        Assert.IsFalse(viewModel.CanUseProfiles);
+        Assert.IsFalse(viewModel.CanAddProfile);
+        CollectionAssert.Contains(changedProperties, nameof(PowerDisplayViewModel.CanAddProfile));
+
+        changedProperties.Clear();
+        generalSettings.Enabled.PowerDisplay = true;
+        viewModel.RefreshEnabledState();
+
+        Assert.IsTrue(viewModel.CanUseProfiles);
+        Assert.IsTrue(viewModel.CanAddProfile);
+        CollectionAssert.Contains(changedProperties, nameof(PowerDisplayViewModel.CanAddProfile));
+    }
+
+    [TestMethod]
+    public void CanAddProfile_UpdatesAndNotifiesWhenMonitorsReloaded()
+    {
+        Action reloadMonitors = null;
+        using var viewModel = CreateViewModel(
+            out _,
+            out var settingsUtils,
+            out _,
+            waitForEventLoop: (_, callback) => reloadMonitors = callback,
+            enabled: true);
+        var changedProperties = new List<string>();
+        viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+        Assert.IsFalse(viewModel.HasMonitors);
+        Assert.IsFalse(viewModel.CanAddProfile);
+
+        var settingsWithMonitor = new PowerDisplaySettings();
+        settingsWithMonitor.Properties.Monitors.Add(CreateMonitor());
+        settingsUtils.Setup(utils => utils.GetSettingsOrDefault<PowerDisplaySettings>(It.IsAny<string>(), It.IsAny<string>()))
+            .Returns(settingsWithMonitor);
+
+        reloadMonitors();
+
+        Assert.IsTrue(viewModel.HasMonitors);
+        Assert.IsTrue(viewModel.CanAddProfile);
+        CollectionAssert.Contains(changedProperties, nameof(PowerDisplayViewModel.HasMonitors));
+        CollectionAssert.Contains(changedProperties, nameof(PowerDisplayViewModel.CanAddProfile));
+
+        changedProperties.Clear();
+        settingsUtils.Setup(utils => utils.GetSettingsOrDefault<PowerDisplaySettings>(It.IsAny<string>(), It.IsAny<string>()))
+            .Returns(new PowerDisplaySettings());
+
+        reloadMonitors();
+
+        Assert.IsFalse(viewModel.HasMonitors);
+        Assert.IsFalse(viewModel.CanAddProfile);
+        Assert.IsTrue(viewModel.CanUseProfiles);
+        CollectionAssert.Contains(changedProperties, nameof(PowerDisplayViewModel.HasMonitors));
+        CollectionAssert.Contains(changedProperties, nameof(PowerDisplayViewModel.CanAddProfile));
+    }
+
     private static MonitorInfo CreateMonitor()
     {
         return new MonitorInfo
@@ -299,12 +389,24 @@ public class PowerDisplay
         MonitorInfo monitor = null,
         Action<string, Action> waitForEventLoop = null,
         List<string> namedEvents = null,
-        List<string> operationOrder = null)
+        List<string> operationOrder = null,
+        bool enabled = false,
+        GeneralSettings generalSettings = null)
     {
         var powerDisplaySettingsUtils =
             ISettingsUtilsMocks.GetStubSettingsUtils<PowerDisplaySettings>();
         var generalSettingsUtils =
             ISettingsUtilsMocks.GetStubSettingsUtils<GeneralSettings>();
+        if (generalSettings != null)
+        {
+            generalSettingsUtils
+                .Setup(utils => utils.GetSettingsOrDefault<GeneralSettings>(It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(generalSettings);
+        }
+
+        var generalRepository = new BackCompatTestProperties.MockSettingsRepository<GeneralSettings>(
+            generalSettingsUtils.Object);
+        generalRepository.SettingsConfig.Enabled.PowerDisplay = enabled;
 
         settings = powerDisplaySettingsUtils.Object.GetSettingsOrDefault<PowerDisplaySettings>(
             PowerDisplaySettings.ModuleName);
@@ -323,8 +425,7 @@ public class PowerDisplay
 
         return new PowerDisplayViewModel(
             powerDisplaySettingsUtils.Object,
-            new BackCompatTestProperties.MockSettingsRepository<GeneralSettings>(
-                generalSettingsUtils.Object),
+            generalRepository,
             new BackCompatTestProperties.MockSettingsRepository<PowerDisplaySettings>(
                 powerDisplaySettingsUtils.Object),
             message =>
