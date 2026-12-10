@@ -268,6 +268,55 @@ public class ProgramTests
     }
 
     [DataTestMethod]
+    [DataRow(new[] { "--help" })]
+    [DataRow(new[] { "-h" })]
+    [DataRow(new[] { "-?" })]
+    [DataRow(new[] { "/?" })]
+    [DataRow(new[] { "transform", "--help" })]
+    public async Task RootHelp_DoesNotDuplicateActionOrWorkflowSections(string[] args)
+    {
+        var result = await RunAsync(args, runtime: new TestRuntime(isEnabled: false));
+
+        Assert.AreEqual(Program.SuccessExitCode, result.ExitCode);
+        Assert.AreEqual(string.Empty, result.Stderr);
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Built-in actions:"));
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Saved AI actions:"));
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Examples:"));
+    }
+
+    [TestMethod]
+    public async Task EmptyArgs_PrintsActionAndWorkflowSectionsOnce()
+    {
+        var result = await RunAsync([], runtime: new TestRuntime(isEnabled: false));
+
+        Assert.AreEqual(Program.RuntimeErrorExitCode, result.ExitCode);
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Built-in actions:"));
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Saved AI actions:"));
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Examples:"));
+    }
+
+    [TestMethod]
+    public async Task ActionsListHelp_PrintsBuiltInActionsOnce()
+    {
+        var result = await RunAsync(["actions", "list", "--help"], runtime: new TestRuntime(isEnabled: false));
+
+        Assert.AreEqual(Program.SuccessExitCode, result.ExitCode);
+        Assert.AreEqual(string.Empty, result.Stderr);
+        Assert.AreEqual(1, CountOccurrences(result.Stdout, "Built-in actions:"));
+        Assert.AreEqual(0, CountOccurrences(result.Stdout, "Examples:"));
+    }
+
+    [TestMethod]
+    public async Task ActionsParentHelp_DoesNotInlineBuiltInActions()
+    {
+        var result = await RunAsync(["actions", "--help"], runtime: new TestRuntime(isEnabled: false));
+
+        Assert.AreEqual(Program.SuccessExitCode, result.ExitCode);
+        Assert.AreEqual(string.Empty, result.Stderr);
+        Assert.AreEqual(0, CountOccurrences(result.Stdout, "Built-in actions:"));
+    }
+
+    [DataTestMethod]
     [DataRow("plain-text", "provider-id")]
     [DataRow("markdown", "provider-id")]
     [DataRow("json", "provider-id")]
@@ -1013,6 +1062,19 @@ public class ProgramTests
         var stderr = new StringWriter();
         var exitCode = await Program.RunAsync(args, new StringReader(input), stdout, stderr, clipboard ?? new TestClipboardAdapter(), runtime ?? new TestRuntime(), cancellationToken);
         return new RunResult(exitCode, stdout.ToString(), stderr.ToString());
+    }
+
+    private static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += value.Length;
+        }
+
+        return count;
     }
 
     private sealed record RunResult(int ExitCode, string Stdout, string Stderr);
