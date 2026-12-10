@@ -139,7 +139,14 @@ namespace HostsUILib.ViewModels
         {
         }
 
-        internal MainViewModel(
+        /// <summary>
+        /// Initializes a new instance of the <see cref="MainViewModel"/> class for a host that applies its own
+        /// policy check and supplies the UI thread's dispatcher.
+        /// </summary>
+        /// <param name="isDisabledByPolicy">Called once; when it returns <see langword="true"/> the hosts file is neither read nor written.</param>
+        /// <param name="dispatcherQueue">The dispatcher of the thread that owns the page.</param>
+        /// <inheritdoc cref="MainViewModel(IHostsService, IUserSettings, IDuplicateService, ILogger, OpenSettingsFunction, IElevationHelper, QuitFunction)" path="/param"/>
+        public MainViewModel(
             IHostsService hostService,
             IUserSettings userSettings,
             IDuplicateService duplicateService,
