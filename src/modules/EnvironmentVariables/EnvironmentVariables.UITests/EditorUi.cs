@@ -306,29 +306,124 @@ internal sealed class EditorUi(Session session, TestContext context)
         Step($"Checking Applied variables: {name}={value ?? "<absent>"}");
         var panel = Session.Find<Element>(By.AccessibilityId("AppliedVariablesScrollViewer"));
         Wait(
-            () =>
-            {
-                string[] text = Nodes(Inspect(panel, depth: 6)).Where(node => Property(node, "type") == "Text")
-                    .Select(node => Property(node, "name")).ToArray();
-                if (value is null)
-                {
-                    return !text.Contains(name, StringComparer.OrdinalIgnoreCase);
-                }
-
-                // The Applied-variable template exposes name/value TextBlocks in row order.
-                // Windows variable names ignore casing; values must retain their exact text.
-                return Enumerable.Range(0, Math.Max(0, text.Length - 1)).Any(index =>
-                    text[index].Equals(name, StringComparison.OrdinalIgnoreCase) && text[index + 1] == value);
-            },
-            $"Applied variables did not show {name}={value ?? "<absent>"}.");
+            () => MatchesAppliedVariable(panel, name, value),
+            $"Applied variables did not show {name}={value ?? "<absent>"}.",
+            timeoutMS: 45_000);
     }
 
-    internal static void Wait(Func<bool> condition, string failure)
+    private bool MatchesAppliedVariable(Element panel, string name, string? value)
+    {
+        string[] text = ReadAppliedVariableText(panel);
+        if (value is not null && HasAppliedVariable(text, name, value))
+        {
+            return true;
+        }
+
+        if (value is null && text.Contains(name, StringComparer.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        double? percent = TryGetVerticalScrollPercent(panel);
+        if (percent is < 0.0)
+        {
+            return value is null;
+        }
+
+        string[]? previousText = null;
+        double? previousPercent = null;
+        if (percent is <= 0.01)
+        {
+            previousText = text;
+            previousPercent = percent;
+            panel.Scroll(ScrollDirection.Down);
+        }
+        else
+        {
+            panel.ScrollToEdge(toBottom: false);
+        }
+
+        const int maxScrollSteps = 100;
+        int unchangedSteps = 0;
+        bool reachedBottom = false;
+
+        for (int step = 0; step < maxScrollSteps; step++)
+        {
+            text = ReadAppliedVariableText(panel);
+            if (value is null)
+            {
+                if (text.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+            else if (HasAppliedVariable(text, name, value))
+            {
+                return true;
+            }
+
+            percent = TryGetVerticalScrollPercent(panel);
+            if (percent is < 0.0 or >= 99.5)
+            {
+                reachedBottom = true;
+                break;
+            }
+
+            if (previousText is not null &&
+                text.SequenceEqual(previousText, StringComparer.Ordinal) &&
+                (!percent.HasValue || !previousPercent.HasValue || Math.Abs(percent.Value - previousPercent.Value) < 0.01))
+            {
+                unchangedSteps++;
+                if (unchangedSteps >= 2)
+                {
+                    reachedBottom = true;
+                    break;
+                }
+            }
+            else
+            {
+                unchangedSteps = 0;
+            }
+
+            previousText = text;
+            previousPercent = percent;
+            panel.Scroll(ScrollDirection.Down);
+        }
+
+        return value is null && reachedBottom;
+    }
+
+    private string[] ReadAppliedVariableText(Element panel) =>
+        Nodes(Inspect(panel, depth: 6))
+            .Where(node => Property(node, "type") == "Text")
+            .Select(node => Property(node, "name"))
+            .ToArray();
+
+    private static bool HasAppliedVariable(string[] text, string name, string value)
+    {
+        // The Applied-variable template exposes name/value TextBlocks in row order.
+        // Windows variable names ignore casing; values must retain their exact text.
+        return Enumerable.Range(0, Math.Max(0, text.Length - 1)).Any(index =>
+            text[index].Equals(name, StringComparison.OrdinalIgnoreCase) && text[index + 1] == value);
+    }
+
+    private static double? TryGetVerticalScrollPercent(Element panel)
+    {
+        string raw = panel.GetProperty("ScrollVerticalPercent");
+        if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double percent))
+        {
+            return percent;
+        }
+
+        return null;
+    }
+
+    internal static void Wait(Func<bool> condition, string failure, int timeoutMS = 20_000)
     {
         var result = WaitHelper.WaitForStable(
             condition,
             match => match,
-            timeoutMS: 20_000,
+            timeoutMS: timeoutMS,
             requiredConsecutiveMatches: 2,
             pollIntervalMS: 200,
             shouldRetryException: exception => exception is IOException or JsonException);
