@@ -40,6 +40,16 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
 
     internal event EventHandler? CloseRequested;
 
+    /// <summary>
+    /// Raised when <see cref="DetailsPaneWidth"/> changes, so a fixed-size host can make room for the pane.
+    /// </summary>
+    internal event EventHandler? DetailsPaneWidthChanged;
+
+    /// <summary>
+    /// Gets the width, in whole DIPs (rounded up), that the details pane adds beside the page; 0 while it's hidden.
+    /// </summary>
+    internal int DetailsPaneWidth { get; private set; }
+
     internal DockPageControl(DockPageNavigationViewModel navigation)
     {
         Navigation = navigation;
@@ -58,6 +68,8 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
         AddHandler(PreviewKeyDownEvent, new KeyEventHandler(OnPreviewKeyDown), false);
         AddHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown), false);
         Loaded += OnLoaded;
+        DetailsContent.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, DetailsContent_LayoutPropertyChanged);
+        DetailsContent.RegisterPropertyChangedCallback(FrameworkElement.WidthProperty, DetailsContent_LayoutPropertyChanged);
     }
 
     internal bool HasOpenTransientUi => PageCommandBar.HasOpenTransientUi;
@@ -309,6 +321,25 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
         ContentSize.Large => 480,
         _ => 280,
     };
+
+    private void DetailsContent_LayoutPropertyChanged(DependencyObject sender, DependencyProperty dp)
+    {
+        if (_isDisposed)
+        {
+            return;
+        }
+
+        var width = DetailsContent.Visibility == Visibility.Visible && !double.IsNaN(DetailsContent.Width)
+            ? (int)Math.Ceiling(DetailsContent.Width + DetailsContent.Margin.Left + DetailsContent.Margin.Right)
+            : 0;
+        if (width == DetailsPaneWidth)
+        {
+            return;
+        }
+
+        DetailsPaneWidth = width;
+        DetailsPaneWidthChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     private void SearchBox_BackRequested(object? sender, SearchBarBackRequestedEventArgs e) =>
         ApplyBackAction(e.Kind, e.FromBackspace);
