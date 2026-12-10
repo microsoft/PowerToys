@@ -1,5 +1,6 @@
 #include "pch.h"
 
+#include "D2DRenderingHelpers.h"
 #include "PerGlyphOpacityTextRender.h"
 
 PerGlyphOpacityTextRender::PerGlyphOpacityTextRender(
@@ -142,11 +143,5 @@ HRESULT __stdcall PerGlyphOpacityTextRender::GetCurrentTransform(void* /*clientD
 
 HRESULT __stdcall PerGlyphOpacityTextRender::GetPixelsPerDip(void* /*clientDrawingContext*/, FLOAT* pixelsPerDip) noexcept
 {
-    RETURN_HR_IF_NULL(E_INVALIDARG, pixelsPerDip);
-
-    FLOAT dpiX = 96.0f;
-    FLOAT dpiY = 96.0f;
-    _rt->GetDpi(&dpiX, &dpiY);
-    *pixelsPerDip = dpiX / 96.0f;
-    return S_OK;
+    return D2DRenderingHelpers::GetRenderTargetPixelsPerDip(_rt, pixelsPerDip);
 }

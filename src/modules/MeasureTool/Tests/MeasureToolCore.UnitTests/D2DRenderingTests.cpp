@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "constants.h"
+#include "D2DRenderingHelpers.h"
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 using Microsoft::WRL::ComPtr;
@@ -287,33 +288,22 @@ namespace MeasureToolCoreUnitTests
                     .radiusY = consts::TEXT_BOX_CORNER_RADIUS
                 };
 
-                ComPtr<ID2D1CommandList> shadowCmdList;
-                HRESULT hr = shadowCommandContext->CreateCommandList(&shadowCmdList);
-                Assert::AreEqual(S_OK, hr, L"CreateCommandList failed");
-
-                const D2D1_ROUNDED_RECT localShadowRect{
-                    .rect = D2D1::RectF(0.0f, 0.0f, boxWidth, boxHeight),
-                    .radiusX = textBoxRect.radiusX,
-                    .radiusY = textBoxRect.radiusY
-                };
-                shadowCommandContext->SetTarget(shadowCmdList.Get());
-                shadowCommandContext->BeginDraw();
-                shadowCommandContext->FillRoundedRectangle(localShadowRect, shadowBrush.Get());
-                hr = shadowCommandContext->EndDraw();
-                shadowCommandContext->SetTarget(nullptr);
-                Assert::AreEqual(S_OK, hr, L"shadowCommandContext->EndDraw failed");
-
-                hr = shadowCmdList->Close();
-                Assert::AreEqual(S_OK, hr, L"shadowCmdList->Close failed");
-
-                shadowEffect->SetInput(0, shadowCmdList.Get());
-                const D2D1_POINT_2F shadowTargetOffset = D2D1::Point2F(textRect.left + consts::SHADOW_OFFSET, textRect.top + consts::SHADOW_OFFSET);
-                rt->DrawImage(shadowEffect.Get(), shadowTargetOffset, D2D1_INTERPOLATION_MODE_LINEAR);
-                shadowEffect->SetInput(0, nullptr);
+                HRESULT hr = D2DRenderingHelpers::DrawRoundedRectShadow(
+                    rt.Get(),
+                    shadowCommandContext.Get(),
+                    shadowBrush.Get(),
+                    shadowEffect.Get(),
+                    textBoxRect,
+                    consts::SHADOW_OFFSET);
+                Assert::AreEqual(S_OK, hr, L"DrawRoundedRectShadow failed");
 
                 ComPtr<ID2D1Image> detachedInput;
                 shadowEffect->GetInput(0, &detachedInput);
-                Assert::IsNull(detachedInput.Get(), L"shadowEffect input 0 must be detached after DrawImage");
+                Assert::IsNull(detachedInput.Get(), L"shadowEffect input 0 must be detached after DrawRoundedRectShadow");
+
+                ComPtr<ID2D1Image> detachedTarget;
+                shadowCommandContext->GetTarget(&detachedTarget);
+                Assert::IsNull(detachedTarget.Get(), L"shadowCommandContext target must be detached after DrawRoundedRectShadow");
 
                 rt->DrawRoundedRectangle(textBoxRect, borderBrush.Get());
                 D2D1_ROUNDED_RECT innerRect = textBoxRect;
@@ -461,8 +451,254 @@ namespace MeasureToolCoreUnitTests
             Assert::AreEqual(96.0f, dpiX, DpiTolerance, L"Default ID2D1DeviceContext dpiX should be 96.0");
             Assert::AreEqual(96.0f, dpiY, DpiTolerance, L"Default ID2D1DeviceContext dpiY should be 96.0");
 
-            const float pixelsPerDip = dpiX / 96.0f;
-            Assert::AreEqual(1.0f, pixelsPerDip, DpiTolerance, L"dpiX / 96.0f should yield 1.0 pixels per DIP");
+            FLOAT pixelsPerDip = 0.0f;
+            const HRESULT hr = D2DRenderingHelpers::GetRenderTargetPixelsPerDip(renderer.rt.Get(), &pixelsPerDip);
+            Assert::AreEqual(S_OK, hr, L"GetRenderTargetPixelsPerDip should succeed for valid render target");
+            Assert::AreEqual(1.0f, pixelsPerDip, DpiTolerance, L"Default 96 DPI should yield 1.0 pixels per DIP");
+        }
+
+        TEST_METHOD (ComputePixelsPerDipScalesStandardDpiValues)
+        {
+            struct DpiTestCase
+            {
+                float dpi{};
+                float expectedPixelsPerDip{};
+            };
+
+            constexpr std::array<DpiTestCase, 6> cases = { {
+                { 96.0f, 1.0f },
+                { 120.0f, 1.25f },
+                { 144.0f, 1.5f },
+                { 192.0f, 2.0f },
+                { 0.0f, 1.0f },
+                { -96.0f, 1.0f },
+            } };
+
+            for (const auto& testCase : cases)
+            {
+                Assert::AreEqual(
+                    testCase.expectedPixelsPerDip,
+                    D2DRenderingHelpers::ComputePixelsPerDip(testCase.dpi),
+                    DpiTolerance,
+                    L"ComputePixelsPerDip returned unexpected scale");
+            }
+
+            WarpD2DRenderer renderer;
+            renderer.Initialize();
+
+            constexpr std::array<DpiTestCase, 3> contextDpiCases = { {
+                { 96.0f, 1.0f },
+                { 144.0f, 1.5f },
+                { 192.0f, 2.0f },
+            } };
+
+            for (const auto& testCase : contextDpiCases)
+            {
+                renderer.rt->SetDpi(testCase.dpi, testCase.dpi);
+                FLOAT pixelsPerDip = 0.0f;
+                const HRESULT hr = D2DRenderingHelpers::GetRenderTargetPixelsPerDip(renderer.rt.Get(), &pixelsPerDip);
+                Assert::AreEqual(S_OK, hr, L"GetRenderTargetPixelsPerDip failed after SetDpi");
+                Assert::AreEqual(
+                    testCase.expectedPixelsPerDip,
+                    pixelsPerDip,
+                    DpiTolerance,
+                    L"GetRenderTargetPixelsPerDip should match configured device context DPI");
+            }
+
+            FLOAT ignored = 0.0f;
+            Assert::AreEqual(
+                E_INVALIDARG,
+                D2DRenderingHelpers::GetRenderTargetPixelsPerDip(nullptr, &ignored),
+                L"GetRenderTargetPixelsPerDip must reject null render target");
+            Assert::AreEqual(
+                E_INVALIDARG,
+                D2DRenderingHelpers::GetRenderTargetPixelsPerDip(renderer.rt.Get(), nullptr),
+                L"GetRenderTargetPixelsPerDip must reject null output pointer");
+        }
+
+        TEST_METHOD (RecordRoundedRectShadowCommandListProducesLocalBoundsAndDetachesTarget)
+        {
+            WarpD2DRenderer renderer;
+            renderer.Initialize();
+
+            constexpr D2D1_ROUNDED_RECT screenSpacePill{
+                .rect = { 300.0f, 100.0f, 460.0f, 136.0f },
+                .radiusX = consts::TEXT_BOX_CORNER_RADIUS,
+                .radiusY = consts::TEXT_BOX_CORNER_RADIUS
+            };
+
+            ComPtr<ID2D1CommandList> shadowCmdList;
+            HRESULT hr = D2DRenderingHelpers::RecordRoundedRectShadowCommandList(
+                renderer.shadowCommandContext.Get(),
+                renderer.shadowBrush.Get(),
+                screenSpacePill,
+                &shadowCmdList);
+            Assert::AreEqual(S_OK, hr, L"RecordRoundedRectShadowCommandList should succeed for positive pill rect");
+            Assert::IsNotNull(shadowCmdList.Get(), L"Recorded command list must not be null");
+
+            ComPtr<ID2D1Image> targetAfterRecord;
+            renderer.shadowCommandContext->GetTarget(&targetAfterRecord);
+            Assert::IsNull(targetAfterRecord.Get(), L"shadowCommandContext target must be reset to nullptr after recording");
+
+            // GetImageLocalBounds succeeds only on a closed command list and verifies compact local-space bounds.
+            D2D1_RECT_F localBounds{};
+            hr = renderer.rt->GetImageLocalBounds(shadowCmdList.Get(), &localBounds);
+            Assert::AreEqual(S_OK, hr, L"GetImageLocalBounds must succeed on closed shadow command list");
+            Assert::AreEqual(0.0f, localBounds.left, 0.01f, L"Shadow command list left bound must start at local 0");
+            Assert::AreEqual(0.0f, localBounds.top, 0.01f, L"Shadow command list top bound must start at local 0");
+            Assert::AreEqual(160.0f, localBounds.right, 0.01f, L"Shadow command list right bound must match pill width");
+            Assert::AreEqual(36.0f, localBounds.bottom, 0.01f, L"Shadow command list bottom bound must match pill height");
+
+            constexpr D2D1_ROUNDED_RECT zeroWidthPill{
+                .rect = { 10.0f, 10.0f, 10.0f, 40.0f },
+                .radiusX = consts::TEXT_BOX_CORNER_RADIUS,
+                .radiusY = consts::TEXT_BOX_CORNER_RADIUS
+            };
+            constexpr D2D1_ROUNDED_RECT negativeHeightPill{
+                .rect = { 10.0f, 50.0f, 100.0f, 20.0f },
+                .radiusX = consts::TEXT_BOX_CORNER_RADIUS,
+                .radiusY = consts::TEXT_BOX_CORNER_RADIUS
+            };
+
+            ComPtr<ID2D1CommandList> invalidCmdList;
+            Assert::AreEqual(
+                E_INVALIDARG,
+                D2DRenderingHelpers::RecordRoundedRectShadowCommandList(
+                    renderer.shadowCommandContext.Get(),
+                    renderer.shadowBrush.Get(),
+                    zeroWidthPill,
+                    &invalidCmdList),
+                L"Zero-width pill rect must return E_INVALIDARG");
+            Assert::IsNull(invalidCmdList.Get(), L"Output command list must remain null on zero-width failure");
+
+            Assert::AreEqual(
+                E_INVALIDARG,
+                D2DRenderingHelpers::RecordRoundedRectShadowCommandList(
+                    renderer.shadowCommandContext.Get(),
+                    renderer.shadowBrush.Get(),
+                    negativeHeightPill,
+                    &invalidCmdList),
+                L"Negative-height pill rect must return E_INVALIDARG");
+            Assert::IsNull(invalidCmdList.Get(), L"Output command list must remain null on negative-height failure");
+
+            Assert::AreEqual(
+                E_INVALIDARG,
+                D2DRenderingHelpers::RecordRoundedRectShadowCommandList(
+                    nullptr,
+                    renderer.shadowBrush.Get(),
+                    screenSpacePill,
+                    &invalidCmdList),
+                L"Null shadowCommandContext must return E_INVALIDARG");
+            Assert::AreEqual(
+                E_INVALIDARG,
+                D2DRenderingHelpers::RecordRoundedRectShadowCommandList(
+                    renderer.shadowCommandContext.Get(),
+                    nullptr,
+                    screenSpacePill,
+                    &invalidCmdList),
+                L"Null shadowBrush must return E_INVALIDARG");
+            Assert::AreEqual(
+                E_INVALIDARG,
+                D2DRenderingHelpers::RecordRoundedRectShadowCommandList(
+                    renderer.shadowCommandContext.Get(),
+                    renderer.shadowBrush.Get(),
+                    screenSpacePill,
+                    nullptr),
+                L"Null outCommandList must return E_INVALIDARG");
+
+            renderer.shadowCommandContext->GetTarget(&targetAfterRecord);
+            Assert::IsNull(targetAfterRecord.Get(), L"shadowCommandContext target must remain nullptr after rejected calls");
+        }
+
+        TEST_METHOD (DrawShadowCommandListAppliesOffsetAndDetachesEffectInput)
+        {
+            WarpD2DRenderer renderer;
+            renderer.Initialize();
+
+            constexpr D2D1_RECT_F pillRect{ 120.0f, 80.0f, 260.0f, 120.0f };
+            constexpr D2D1_ROUNDED_RECT pillRoundedRect{
+                .rect = pillRect,
+                .radiusX = consts::TEXT_BOX_CORNER_RADIUS,
+                .radiusY = consts::TEXT_BOX_CORNER_RADIUS
+            };
+            constexpr D2D1_POINT_2F targetOffset = D2DRenderingHelpers::ComputeShadowTargetOffset(pillRect, consts::SHADOW_OFFSET);
+            Assert::AreEqual(pillRect.left + consts::SHADOW_OFFSET, targetOffset.x, DpiTolerance, L"Shadow X offset mismatch");
+            Assert::AreEqual(pillRect.top + consts::SHADOW_OFFSET, targetOffset.y, DpiTolerance, L"Shadow Y offset mismatch");
+
+            ComPtr<ID2D1CommandList> shadowCmdList;
+            HRESULT hr = D2DRenderingHelpers::RecordRoundedRectShadowCommandList(
+                renderer.shadowCommandContext.Get(),
+                renderer.shadowBrush.Get(),
+                pillRoundedRect,
+                &shadowCmdList);
+            Assert::AreEqual(S_OK, hr, L"RecordRoundedRectShadowCommandList failed");
+
+            renderer.rt->BeginDraw();
+            renderer.rt->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
+
+            hr = D2DRenderingHelpers::DrawShadowCommandList(
+                renderer.rt.Get(),
+                renderer.shadowEffect.Get(),
+                shadowCmdList.Get(),
+                targetOffset);
+            Assert::AreEqual(S_OK, hr, L"DrawShadowCommandList should succeed");
+
+            ComPtr<ID2D1Image> detachedInput;
+            renderer.shadowEffect->GetInput(0, &detachedInput);
+            Assert::IsNull(detachedInput.Get(), L"shadowEffect input 0 must be detached immediately after DrawShadowCommandList");
+
+            const HRESULT endDrawHr = renderer.rt->EndDraw();
+            Assert::AreEqual(S_OK, endDrawHr, L"EndDraw must succeed after DrawShadowCommandList");
+
+            UINT rowPitch = 0;
+            const std::vector<uint8_t> pixels = renderer.ReadbackPixels(rowPitch);
+
+            const size_t shadowPixels = CountNonZeroAlphaPixels(pixels, rowPitch, 130, 90, 260, 125);
+            Assert::IsTrue(shadowPixels > 100, L"DrawShadowCommandList must render visible shadow pixels at offset");
+
+            const size_t farRegionPixels = CountNonZeroAlphaPixels(pixels, rowPitch, 400, 300, 560, 420);
+            Assert::AreEqual(static_cast<size_t>(0), farRegionPixels, L"Far canvas region must remain transparent");
+
+            Assert::AreEqual(
+                E_INVALIDARG,
+                D2DRenderingHelpers::DrawShadowCommandList(nullptr, renderer.shadowEffect.Get(), shadowCmdList.Get(), targetOffset),
+                L"Null targetContext must return E_INVALIDARG");
+            Assert::AreEqual(
+                E_INVALIDARG,
+                D2DRenderingHelpers::DrawShadowCommandList(renderer.rt.Get(), nullptr, shadowCmdList.Get(), targetOffset),
+                L"Null shadowEffect must return E_INVALIDARG");
+            Assert::AreEqual(
+                E_INVALIDARG,
+                D2DRenderingHelpers::DrawShadowCommandList(renderer.rt.Get(), renderer.shadowEffect.Get(), nullptr, targetOffset),
+                L"Null shadowCommandList must return E_INVALIDARG");
+
+            Assert::AreEqual(
+                E_INVALIDARG,
+                D2DRenderingHelpers::DrawRoundedRectShadow(
+                    nullptr,
+                    renderer.shadowCommandContext.Get(),
+                    renderer.shadowBrush.Get(),
+                    renderer.shadowEffect.Get(),
+                    pillRoundedRect,
+                    consts::SHADOW_OFFSET),
+                L"DrawRoundedRectShadow must reject null targetContext");
+            Assert::AreEqual(
+                E_INVALIDARG,
+                D2DRenderingHelpers::DrawRoundedRectShadow(
+                    renderer.rt.Get(),
+                    renderer.shadowCommandContext.Get(),
+                    renderer.shadowBrush.Get(),
+                    nullptr,
+                    pillRoundedRect,
+                    consts::SHADOW_OFFSET),
+                L"DrawRoundedRectShadow must reject null shadowEffect");
+
+            renderer.shadowEffect->GetInput(0, &detachedInput);
+            Assert::IsNull(detachedInput.Get(), L"shadowEffect input 0 must remain detached after rejected calls");
+
+            ComPtr<ID2D1Image> detachedTarget;
+            renderer.shadowCommandContext->GetTarget(&detachedTarget);
+            Assert::IsNull(detachedTarget.Get(), L"shadowCommandContext target must remain nullptr after rejected calls");
         }
     };
 }

@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "constants.h"
+#include "D2DRenderingHelpers.h"
 #include "D2DState.h"
 #include "DxgiAPI.h"
 
@@ -162,34 +163,15 @@ void D2DState::DrawTextBox(const wchar_t* text,
         .radiusY = consts::TEXT_BOX_CORNER_RADIUS * dpiScale
     };
 
-    const float boxWidth = textRect.right - textRect.left;
-    const float boxHeight = textRect.bottom - textRect.top;
-    if (boxWidth > 0.f && boxHeight > 0.f)
-    {
-        winrt::com_ptr<ID2D1CommandList> shadowCmdList;
-        if (SUCCEEDED(shadowCommandContext->CreateCommandList(shadowCmdList.put())))
-        {
-            const D2D1_ROUNDED_RECT localShadowRect{
-                .rect = D2D1::RectF(0.f, 0.f, boxWidth, boxHeight),
-                .radiusX = textBoxRect.radiusX,
-                .radiusY = textBoxRect.radiusY
-            };
-            shadowCommandContext->SetTarget(shadowCmdList.get());
-            shadowCommandContext->BeginDraw();
-            shadowCommandContext->FillRoundedRectangle(localShadowRect, shadowBrush.get());
-            const HRESULT cmdEndHr = shadowCommandContext->EndDraw();
-            shadowCommandContext->SetTarget(nullptr);
-
-            if (SUCCEEDED(cmdEndHr) && SUCCEEDED(shadowCmdList->Close()))
-            {
-                shadowEffect->SetInput(0, shadowCmdList.get());
-                const D2D1_POINT_2F shadowTargetOffset = D2D1::Point2F(textRect.left + SHADOW_OFFSET, textRect.top + SHADOW_OFFSET);
-                const auto deviceContext = dxgiWindowState.rt.as<ID2D1DeviceContext>();
-                deviceContext->DrawImage(shadowEffect.get(), shadowTargetOffset, D2D1_INTERPOLATION_MODE_LINEAR);
-                shadowEffect->SetInput(0, nullptr);
-            }
-        }
-    }
+    const auto deviceContext = dxgiWindowState.rt.as<ID2D1DeviceContext>();
+    // Shadow is best-effort: failures must not abort drawing the text box itself.
+    static_cast<void>(D2DRenderingHelpers::DrawRoundedRectShadow(
+        deviceContext.get(),
+        shadowCommandContext.get(),
+        shadowBrush.get(),
+        shadowEffect.get(),
+        textBoxRect,
+        SHADOW_OFFSET));
 
     // Draw text box border rectangle
     dxgiWindowState.rt->DrawRoundedRectangle(textBoxRect, solidBrushes[Brush::border].get());
