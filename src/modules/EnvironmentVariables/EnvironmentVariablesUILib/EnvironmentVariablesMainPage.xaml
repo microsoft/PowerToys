@@ -41,7 +41,7 @@
                                 FontSize="16"
                                 Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                 Glyph="&#xE930;"
-                                Visibility="{x:Bind IsAppliedFromProfile, Converter={StaticResource BoolToVisibilityConverter}}">
+                                Visibility="{x:Bind IsAppliedFromProfile, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <ToolTipService.ToolTip>
                                     <TextBlock x:Uid="VariableIsAppliedByActiveProfileTooltip" TextWrapping="Wrap" />
                                 </ToolTipService.ToolTip>
@@ -76,7 +76,7 @@
                         x:Uid="More_Options_Button"
                         AutomationProperties.AutomationId="VariableOptionsButton"
                         Content="{ui:FontIcon Glyph=&#xE712;}"
-                        IsEnabled="{x:Bind IsEditable}"
+                        IsEnabled="{x:Bind IsEditable, Mode=OneWay}"
                         Style="{StaticResource SubtleButtonStyle}">
                         <Button.Flyout>
                             <MenuFlyout>
@@ -316,7 +316,7 @@
                             <StackPanel
                                 Orientation="Horizontal"
                                 Spacing="4"
-                                Visibility="{x:Bind ViewModel.IsElevated, Mode=OneWay, Converter={StaticResource BoolToInvertedVisibilityConverter}}">
+                                Visibility="{x:Bind ViewModel.CanWriteSystemVariables, Converter={StaticResource BoolToInvertedVisibilityConverter}}">
                                 <Border
                                     Width="12"
                                     Height="12"
@@ -344,7 +344,7 @@
                                 x:Uid="AddVariableContent"
                                 Click="AddDefaultVariableBtn_Click"
                                 CommandParameter="{x:Bind ViewModel.SystemDefaultSet}"
-                                IsEnabled="{x:Bind ViewModel.IsElevated}"
+                                IsEnabled="{x:Bind ViewModel.CanWriteSystemVariables}"
                                 Style="{StaticResource AccentButtonStyle}">
                                 <ToolTipService.ToolTip>
                                     <TextBlock x:Uid="AddVariableTooltip" TextWrapping="Wrap" />
@@ -391,8 +391,8 @@
                     BorderThickness="1"
                     CornerRadius="{ThemeResource ControlCornerRadius}">
                     <ScrollViewer x:Name="AppliedVariablesScrollViewer" HorizontalScrollBarVisibility="Auto">
-                        <ItemsControl Margin="12,8,12,0" ItemsSource="{x:Bind ViewModel.AppliedVariables, Mode=TwoWay}">
-                            <ItemsControl.ItemTemplate>
+                        <ItemsRepeater Margin="12,8,12,0" ItemsSource="{x:Bind ViewModel.AppliedVariables, Mode=OneWay}">
+                            <ItemsRepeater.ItemTemplate>
                                 <DataTemplate x:DataType="models:Variable">
                                     <Grid Height="56" ColumnSpacing="12">
                                         <Grid.ColumnDefinitions>
@@ -408,25 +408,25 @@
 
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                             <TextBlock
-                                                Text="{x:Bind Name}"
+                                                Text="{x:Bind Name, Mode=OneWay}"
                                                 TextTrimming="CharacterEllipsis"
                                                 TextWrapping="NoWrap" />
                                             <TextBlock
                                                 Grid.Row="1"
                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                 Style="{StaticResource CaptionTextBlockStyle}"
-                                                Text="{x:Bind Values}"
+                                                Text="{x:Bind Values, Mode=OneWay}"
                                                 TextTrimming="CharacterEllipsis"
                                                 TextWrapping="NoWrap">
                                                 <ToolTipService.ToolTip>
-                                                    <TextBlock Text="{x:Bind Values}" TextWrapping="WrapWholeWords" />
+                                                    <TextBlock Text="{x:Bind Values, Mode=OneWay}" TextWrapping="WrapWholeWords" />
                                                 </ToolTipService.ToolTip>
                                             </TextBlock>
                                         </StackPanel>
                                     </Grid>
                                 </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
                     </ScrollViewer>
                 </Grid>
             </Grid>

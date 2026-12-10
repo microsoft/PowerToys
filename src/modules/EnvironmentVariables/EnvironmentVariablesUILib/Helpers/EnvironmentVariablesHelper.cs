@@ -188,6 +188,21 @@ namespace EnvironmentVariablesUILib.Helpers
                 return false;
             }
 
+            var elevationHelper = ElevationHelper.ElevationHelperInstance;
+            if (fromMachine && elevationHelper != null && !elevationHelper.IsElevated && elevationHelper.CanWriteSystemVariables)
+            {
+                try
+                {
+                    var kind = value != null && value.Contains('%') ? RegistryValueKind.ExpandString : RegistryValueKind.String;
+                    return elevationHelper.WriteSystemVariable(variable, value, kind);
+                }
+                catch (Exception ex)
+                {
+                    LoggerInstance.Logger.LogError($"The host failed to write system variable '{variable}'.", ex);
+                    return false;
+                }
+            }
+
             try
             {
                 using (IEnvironmentVariablesRegistryKey environmentKey = OpenEnvironmentKeyIfExists(fromMachine, writable: true, environment))
@@ -266,7 +281,55 @@ namespace EnvironmentVariablesUILib.Helpers
                 }
             }
 
-            set.Variables = new System.Collections.ObjectModel.ObservableCollection<Variable>(sortedList.Values);
+            if (set.Variables == null)
+            {
+                set.Variables = new System.Collections.ObjectModel.ObservableCollection<Variable>(sortedList.Values);
+            }
+            else
+            {
+                UpdateInPlace(set.Variables, sortedList.Values);
+            }
+        }
+
+        /// <summary>
+        /// Makes <paramref name="target"/> match <paramref name="source"/> in content and order. Variables with the
+        /// same name and type are kept and take the new value, so their rows are not recreated.
+        /// </summary>
+        internal static void UpdateInPlace(System.Collections.ObjectModel.ObservableCollection<Variable> target, IList<Variable> source)
+        {
+            for (var i = 0; i < source.Count; i++)
+            {
+                var next = source[i];
+                var existingIndex = -1;
+
+                for (var j = i; j < target.Count; j++)
+                {
+                    if (ReferenceEquals(target[j], next)
+                        || (target[j].ParentType == next.ParentType && string.Equals(target[j].Name, next.Name, StringComparison.Ordinal)))
+                    {
+                        existingIndex = j;
+                        break;
+                    }
+                }
+
+                if (existingIndex < 0)
+                {
+                    target.Insert(i, next);
+                    continue;
+                }
+
+                if (existingIndex != i)
+                {
+                    target.Move(existingIndex, i);
+                }
+
+                target[i].UpdateValuesFrom(next);
+            }
+
+            while (target.Count > source.Count)
+            {
+                target.RemoveAt(target.Count - 1);
+            }
         }
 
         // Profiles override User variables only (see doc/devdocs/modules/environmentvariables.md), so
