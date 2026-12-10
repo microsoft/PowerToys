@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 
 using HostsUILib.Models;
@@ -23,6 +24,7 @@ namespace HostsUILib.Helpers
         private readonly Queue<Check> _checkQueue;
         private readonly ManualResetEvent _checkEvent;
         private readonly Thread _queueThread;
+        private readonly ConditionalWeakTable<Entry, StrongBox<bool>> _postedDuplicates = new();
 
         private readonly string[] _loopbackAddresses =
         {
@@ -117,11 +119,7 @@ namespace HostsUILib.Helpers
         {
             if (!_userSettings.LoopbackDuplicates && _loopbackAddresses.Contains(entry.Address))
             {
-                _dispatcherQueue.TryEnqueue(() =>
-                {
-                    entry.Duplicate = false;
-                });
-
+                PostDuplicate(entry, false);
                 return;
             }
 
@@ -148,6 +146,20 @@ namespace HostsUILib.Helpers
                         && e.SplittedHosts.Length < Consts.MaxHostsCount) > 1;
             }
 
+            PostDuplicate(entry, duplicate);
+        }
+
+        // Most checks leave an entry's state unchanged, so only changes are posted to the UI thread.
+        // The last posted value is tracked here because the UI thread may not have applied it yet.
+        private void PostDuplicate(Entry entry, bool duplicate)
+        {
+            var posted = _postedDuplicates.GetValue(entry, e => new StrongBox<bool>(e.Duplicate));
+            if (posted.Value == duplicate)
+            {
+                return;
+            }
+
+            posted.Value = duplicate;
             _dispatcherQueue.TryEnqueue(() => entry.Duplicate = duplicate);
         }
 

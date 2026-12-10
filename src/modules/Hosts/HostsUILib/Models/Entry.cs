@@ -162,6 +162,30 @@ namespace HostsUILib.Models
             };
         }
 
+        /// <summary>
+        /// Copies the values of an entry read from the hosts file into this entry. Only changed
+        /// values raise <see cref="System.ComponentModel.INotifyPropertyChanged.PropertyChanged"/>.
+        /// </summary>
+        internal void UpdateFrom(Entry other)
+        {
+            Id = other.Id;
+            Line = other.Line;
+
+            if (string.Equals(Address, other.Address, StringComparison.Ordinal)
+                && string.Equals(Hosts, other.Hosts, StringComparison.Ordinal)
+                && string.Equals(Comment, other.Comment, StringComparison.Ordinal)
+                && Active == other.Active)
+            {
+                return;
+            }
+
+            Address = other.Address;
+            Hosts = other.Hosts;
+            Comment = other.Comment;
+            Active = other.Active;
+            Ping = null;
+        }
+
         private bool ValidateAddressField()
         {
             return Type != AddressType.Invalid;

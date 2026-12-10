@@ -2,7 +2,12 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+
 using HostsUILib.Helpers;
+using HostsUILib.Models;
 using HostsUILib.Settings;
 using HostsUILib.ViewModels;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -85,6 +90,67 @@ namespace Hosts.Tests
 
             Assert.AreEqual(1, settingsOpened);
             Assert.AreEqual(1, quit);
+        }
+
+        [TestMethod]
+        public void UpdateInPlace_KeepsExistingEntriesAndAppliesChanges()
+        {
+            var target = new ObservableCollection<Entry>(CreateEntries("10.0.0.1 a.example", "10.0.0.2 b.example", "10.0.0.3 c.example"));
+            var first = target[0];
+            var second = target[1];
+            var changed = new List<string>();
+            first.PropertyChanged += (s, e) => changed.Add(e.PropertyName);
+
+            MainViewModel.UpdateInPlace(target, CreateEntries("10.0.0.1 a.example", "# 10.0.0.9 b2.example # moved"), (s, e) => { });
+
+            Assert.AreEqual(2, target.Count);
+            Assert.AreSame(first, target[0]);
+            Assert.AreSame(second, target[1]);
+            Assert.AreEqual(0, changed.Count, "An unchanged entry must not raise PropertyChanged.");
+            Assert.AreEqual("10.0.0.9", second.Address);
+            Assert.AreEqual("b2.example", second.Hosts);
+            Assert.AreEqual("moved", second.Comment);
+            Assert.IsFalse(second.Active);
+
+            var added = CreateEntries("10.0.0.1 a.example", "# 10.0.0.9 b2.example # moved", "10.0.0.4 d.example");
+            var addedChanges = 0;
+            MainViewModel.UpdateInPlace(target, added, (s, e) => addedChanges++);
+            target[2].Active = false;
+
+            Assert.AreEqual(3, target.Count);
+            Assert.AreSame(added[2], target[2]);
+            Assert.AreEqual(1, addedChanges, "Added entries must be wired to the change handler.");
+        }
+
+        [TestMethod]
+        public void ActiveFilter_ShowsEntriesInTheChosenState()
+        {
+            var viewModel = CreateViewModel(new Mock<IHostsService>(), new FakeElevationHelper(isElevated: true), isDisabledByPolicy: false);
+            var active = new Entry(0, "10.0.0.1 a.example");
+            var inactive = new Entry(1, "# 10.0.0.2 b.example");
+
+            Assert.IsNull(viewModel.CreateFilter());
+
+            viewModel.ActiveFilter = false;
+
+            Assert.IsTrue(viewModel.Filtered);
+            Assert.IsFalse(viewModel.CreateFilter()(active));
+            Assert.IsTrue(viewModel.CreateFilter()(inactive));
+
+            viewModel.ActiveFilter = true;
+
+            Assert.IsTrue(viewModel.CreateFilter()(active));
+            Assert.IsFalse(viewModel.CreateFilter()(inactive));
+
+            viewModel.ClearFilters();
+
+            Assert.IsNull(viewModel.ActiveFilter);
+            Assert.IsFalse(viewModel.Filtered);
+        }
+
+        private static List<Entry> CreateEntries(params string[] lines)
+        {
+            return lines.Select((line, id) => new Entry(id, line)).ToList();
         }
 
         private static MainViewModel CreateViewModel(Mock<IHostsService> hostsService, IElevationHelper elevationHelper, bool isDisabledByPolicy)
