@@ -81,6 +81,21 @@ namespace EnvironmentVariablesUILib.ViewModels
         }
 
         internal MainViewModel(IElevationHelper elevationHelper, IEnvironmentVariablesService environmentVariablesService, ILogger logger, ITelemetry telemetry, bool isDisabledByPolicy)
+            : this(elevationHelper, environmentVariablesService, logger, telemetry, WindowsEnvironmentVariablesEnvironment.Instance, isDisabledByPolicy)
+        {
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="MainViewModel"/> class for a host that applies its own
+        /// policy check and reads and writes the environment through its own <see cref="IEnvironmentVariablesEnvironment"/>.
+        /// </summary>
+        /// <param name="elevationHelper">Elevation state and optional elevation request. Defaults to the current process token when <see langword="null"/>.</param>
+        /// <param name="environmentVariablesService">Profile storage.</param>
+        /// <param name="logger">Optional logger.</param>
+        /// <param name="telemetry">Optional telemetry sink.</param>
+        /// <param name="environment">Registry, expansion and change notification. Use <see cref="WindowsEnvironmentVariablesEnvironment.Instance"/> for the real environment.</param>
+        /// <param name="isDisabledByPolicy">When <see langword="true"/>, nothing is loaded or written.</param>
+        public MainViewModel(IElevationHelper elevationHelper, IEnvironmentVariablesService environmentVariablesService, ILogger logger, ITelemetry telemetry, IEnvironmentVariablesEnvironment environment, bool isDisabledByPolicy)
             : this(
                 elevationHelper,
                 environmentVariablesService,
@@ -90,7 +105,7 @@ namespace EnvironmentVariablesUILib.ViewModels
                 new DefaultVariablesSet(VariablesSet.UserGuid, ResourceLoaderInstance.ResourceLoader.GetString("User"), VariablesSetType.User),
                 new DefaultVariablesSet(VariablesSet.SystemGuid, ResourceLoaderInstance.ResourceLoader.GetString("System"), VariablesSetType.System),
                 new DefaultVariablesSet(Guid.NewGuid(), "DefaultVariables", VariablesSetType.User),
-                WindowsEnvironmentVariablesEnvironment.Instance,
+                environment ?? throw new ArgumentNullException(nameof(environment)),
                 action => Task.Run(action),
                 work => Task.Run(work),
                 isDisabledByPolicy)

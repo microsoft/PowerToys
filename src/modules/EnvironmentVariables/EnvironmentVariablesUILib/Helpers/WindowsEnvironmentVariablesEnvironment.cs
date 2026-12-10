@@ -11,9 +11,12 @@ using Microsoft.Win32;
 
 namespace EnvironmentVariablesUILib.Helpers
 {
-    internal sealed partial class WindowsEnvironmentVariablesEnvironment : IEnvironmentVariablesEnvironment
+    /// <summary>
+    /// The real Windows environment: HKCU and HKLM environment keys and a WM_SETTINGCHANGE broadcast.
+    /// </summary>
+    public sealed partial class WindowsEnvironmentVariablesEnvironment : IEnvironmentVariablesEnvironment
     {
-        internal static WindowsEnvironmentVariablesEnvironment Instance { get; } = new();
+        public static WindowsEnvironmentVariablesEnvironment Instance { get; } = new();
 
         public IEnvironmentVariablesRegistryKey? OpenKey(RegistryHive hive, string subKey, bool writable)
         {
