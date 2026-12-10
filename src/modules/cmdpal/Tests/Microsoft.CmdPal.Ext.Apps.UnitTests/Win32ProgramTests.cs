@@ -58,4 +58,41 @@ public class Win32ProgramTests
             File.Delete(shortcutPath);
         }
     }
+
+    [TestMethod]
+    public void DeduplicatePrograms_KeepsFirstShortcutInPriorityOrder()
+    {
+        var targetPath = @"C:\Program Files\Readest\readest.exe";
+        var startMenuLnk = @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Readest.lnk";
+        var desktopLnk = @"C:\Users\Test\Desktop\Readest.lnk";
+
+        var startMenuApp = new Win32Program
+        {
+            Name = "Readest",
+            ExecutableName = "Readest.lnk",
+            LnkFilePath = startMenuLnk,
+            UniqueIdentifier = startMenuLnk,
+            FullPath = targetPath,
+            AppType = Win32Program.ApplicationType.ShortcutApplication,
+            Valid = true,
+            Enabled = true,
+        };
+
+        var desktopApp = new Win32Program
+        {
+            Name = "Readest",
+            ExecutableName = "Readest.lnk",
+            LnkFilePath = desktopLnk,
+            UniqueIdentifier = desktopLnk,
+            FullPath = targetPath,
+            AppType = Win32Program.ApplicationType.ShortcutApplication,
+            Valid = true,
+            Enabled = true,
+        };
+
+        var deduplicated = Win32Program.DeduplicatePrograms([startMenuApp, desktopApp]);
+
+        Assert.AreEqual(1, deduplicated.Count);
+        Assert.AreEqual(startMenuLnk, deduplicated[0].LnkFilePath);
+    }
 }

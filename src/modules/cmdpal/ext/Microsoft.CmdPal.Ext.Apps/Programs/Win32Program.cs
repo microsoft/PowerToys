@@ -960,11 +960,7 @@ public partial class Win32Program : IProgram
             // Set an initial size to an expected size to prevent multiple hashSet resizes
             const int defaultHashsetSize = 1000;
 
-            // Multiple paths could have the same programPaths and we don't want to resolve / lookup them multiple times
-            var paths = new HashSet<string>(defaultHashsetSize);
-            var runCommandPaths = new HashSet<string>(defaultHashsetSize);
-
-            // Parallelize multiple sources, and priority based on paths which most likely contain .lnk files which are formatted
+            // Parallelize multiple sources, preserving priority based on source index so Start Menu shortcuts deterministically win over Desktop/Registry.
             var sources = new (bool IsEnabled, Func<IEnumerable<string>> GetPaths)[]
             {
                 (true, () => CustomProgramPaths(settings.ProgramSources, settings.ProgramSuffixes)),
@@ -981,11 +977,12 @@ public partial class Win32Program : IProgram
 
             var disabledProgramsList = settings.DisabledProgramSources;
 
-            // Get all paths but exclude all normal .Executables
-            var pathBag = new ConcurrentBag<string>();
+            // Get all paths (excluding normal executables) and track the highest-priority source index for each path
+            var pathPriorities = new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
-            Parallel.ForEach(sources, source =>
+            Parallel.For(0, sources.Length, sourceIndex =>
             {
+                var source = sources[sourceIndex];
                 if (!source.IsEnabled)
                 {
                     return;
@@ -1010,13 +1007,12 @@ public partial class Win32Program : IProgram
 
                     if (!isDisabled)
                     {
-                        pathBag.Add(path);
+                        pathPriorities.AddOrUpdate(path, sourceIndex, (_, existingPriority) => Math.Min(existingPriority, sourceIndex));
                     }
                 }
             });
 
-            paths.UnionWith(pathBag);
-
+            var runCommandPaths = new HashSet<string>(defaultHashsetSize);
             var runCommandPathBag = new ConcurrentBag<string>();
 
             Parallel.ForEach(runCommandSources, source =>
@@ -1047,14 +1043,23 @@ public partial class Win32Program : IProgram
 
             runCommandPaths.UnionWith(runCommandPathBag);
 
-            var programsList = new ConcurrentBag<Win32Program>();
-            Parallel.ForEach(paths, source =>
+            var programsList = new ConcurrentBag<(int Priority, Win32Program Program)>();
+            Parallel.ForEach(pathPriorities, kvp =>
             {
-                var program = GetProgramFromPath(source);
+                var program = GetProgramFromPath(kvp.Key);
                 if (program is not null)
                 {
-                    programsList.Add(program);
+                    programsList.Add((kvp.Value, program));
                 }
+            });
+
+            var orderedPrograms = new List<(int Priority, Win32Program Program)>(programsList);
+            orderedPrograms.Sort((a, b) =>
+            {
+                var priorityCmp = a.Priority.CompareTo(b.Priority);
+                return priorityCmp != 0
+                    ? priorityCmp
+                    : string.Compare(a.Program.UniqueIdentifier, b.Program.UniqueIdentifier, StringComparison.OrdinalIgnoreCase);
             });
 
             var runCommandProgramsList = new ConcurrentBag<Win32Program>();
@@ -1067,7 +1072,16 @@ public partial class Win32Program : IProgram
                 }
             });
 
-            List<Win32Program> allPrograms = [.. programsList, .. runCommandProgramsList];
+            var orderedRunCommands = new List<Win32Program>(runCommandProgramsList);
+            orderedRunCommands.Sort((a, b) => string.Compare(a.UniqueIdentifier, b.UniqueIdentifier, StringComparison.OrdinalIgnoreCase));
+
+            var allPrograms = new List<Win32Program>(orderedPrograms.Count + orderedRunCommands.Count);
+            foreach (var entry in orderedPrograms)
+            {
+                allPrograms.Add(entry.Program);
+            }
+
+            allPrograms.AddRange(orderedRunCommands);
             return DeduplicatePrograms(allPrograms);
         }
         catch (Exception e)
