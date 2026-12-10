@@ -296,6 +296,9 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         private void LightSwitchPage_Unloaded(object sender, RoutedEventArgs e)
         {
             this.Dispose();
+            this.locationDialogController.TryHideOpenDialog(
+                hideDialog: () => this.LocationDialog?.Hide(),
+                logWarning: message => Logger.LogWarning(message));
         }
 
         private async void GetGeoLocation_Click(object sender, RoutedEventArgs e)
@@ -788,6 +791,27 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                 {
                     this.IsDialogOpen = false;
                     onDialogClosed?.Invoke();
+                }
+            }
+
+            public bool TryHideOpenDialog(Action hideDialog, Action<string> logWarning = null)
+            {
+                ArgumentNullException.ThrowIfNull(hideDialog);
+
+                if (!this.IsDialogOpen)
+                {
+                    return false;
+                }
+
+                try
+                {
+                    hideDialog();
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    logWarning?.Invoke($"Failed to hide Light Switch location dialog: {ex.Message}");
+                    return false;
                 }
             }
         }

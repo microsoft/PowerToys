@@ -317,12 +317,9 @@ internal sealed class TestHelper
         // Windows requires foreground ownership when requesting location consent.
         RequireForeground();
         var sync = ui.Find<Button>(By.AccessibilityId("SyncLocationButton_LightSwitch"));
-        if (!sync.GetProperty("IsEnabled").Equals("true", StringComparison.OrdinalIgnoreCase))
-        {
-            // Settings disables the button when Windows reports no location provider (for example ARM64 CI VMs).
-            // Manual coordinates are not a substitute, so report the prerequisite instead of passing or failing.
-            Assert.Inconclusive($"Geolocation prerequisite unavailable: {ReadLocationError()}. Enable Windows location services and provide a location source.");
-        }
+        Assert.IsTrue(
+            sync.GetProperty("IsEnabled").Equals("true", StringComparison.OrdinalIgnoreCase),
+            "SyncLocationButton_LightSwitch should start enabled when the location dialog opens.");
 
         sync.Invoke(msPostAction: 0);
         var initial = WaitHelper.WaitForStable(

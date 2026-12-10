@@ -219,6 +219,107 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         }
 
         [TestMethod]
+        [Timeout(15000)]
+        public async Task TryHideOpenDialogSkipsWhenClosedAndHidesWhenOpenAsync()
+        {
+            var controller = new LightSwitchPage.LocationDialogController();
+            var dialogCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int hideCount = 0;
+            int closedCount = 0;
+            var warnings = new List<string>();
+
+            Assert.IsFalse(controller.IsDialogOpen);
+
+            bool hiddenBeforeOpen = controller.TryHideOpenDialog(
+                hideDialog: () => hideCount++,
+                logWarning: warnings.Add);
+
+            Assert.IsFalse(hiddenBeforeOpen);
+            Assert.AreEqual(0, hideCount);
+            Assert.IsEmpty(warnings);
+
+            var openTask = controller.TryOpenAsync(
+                isLoaded: true,
+                hasXamlRoot: true,
+                isDisposed: false,
+                prepareDialog: () => { },
+                showDialogAsync: () => dialogCompletion.Task,
+                onDialogClosed: () => closedCount++);
+
+            Assert.IsTrue(controller.IsDialogOpen);
+
+            bool hiddenWhileOpen = controller.TryHideOpenDialog(
+                hideDialog: () =>
+                {
+                    hideCount++;
+                    dialogCompletion.TrySetResult();
+                },
+                logWarning: warnings.Add);
+
+            Assert.IsTrue(hiddenWhileOpen);
+            Assert.AreEqual(1, hideCount);
+            Assert.IsEmpty(warnings);
+
+            bool opened = await openTask;
+
+            Assert.IsTrue(opened);
+            Assert.IsFalse(controller.IsDialogOpen);
+            Assert.AreEqual(1, closedCount);
+
+            bool hiddenAfterClose = controller.TryHideOpenDialog(
+                hideDialog: () => hideCount++,
+                logWarning: warnings.Add);
+
+            Assert.IsFalse(hiddenAfterClose);
+            Assert.AreEqual(1, hideCount);
+            Assert.IsEmpty(warnings);
+        }
+
+        [TestMethod]
+        [Timeout(15000)]
+        public async Task TryHideOpenDialogCatchesAndLogsWarningWhenHideThrowsAsync()
+        {
+            var controller = new LightSwitchPage.LocationDialogController();
+            var dialogCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int hideCount = 0;
+            int closedCount = 0;
+            var warnings = new List<string>();
+
+            Assert.IsFalse(controller.IsDialogOpen);
+
+            var openTask = controller.TryOpenAsync(
+                isLoaded: true,
+                hasXamlRoot: true,
+                isDisposed: false,
+                prepareDialog: () => { },
+                showDialogAsync: () => dialogCompletion.Task,
+                onDialogClosed: () => closedCount++);
+
+            Assert.IsTrue(controller.IsDialogOpen);
+
+            bool hidden = controller.TryHideOpenDialog(
+                hideDialog: () =>
+                {
+                    hideCount++;
+                    throw CreateComException("Hide failed.", EAsyncOperationNotStarted);
+                },
+                logWarning: warnings.Add);
+
+            Assert.IsFalse(hidden);
+            Assert.AreEqual(1, hideCount);
+            Assert.IsTrue(controller.IsDialogOpen);
+            Assert.HasCount(1, warnings);
+            StringAssert.Contains(warnings[0], "Hide failed.");
+
+            dialogCompletion.SetResult();
+            bool opened = await openTask;
+
+            Assert.IsTrue(opened);
+            Assert.IsFalse(controller.IsDialogOpen);
+            Assert.AreEqual(1, closedCount);
+        }
+
+        [TestMethod]
         public async Task DetectGeoLocationReturnsRoundedCoordinatesWhenAllowedAsync()
         {
             var result = await LightSwitchPage.DetectGeoLocationAsync(
