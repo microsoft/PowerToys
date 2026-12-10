@@ -26,6 +26,8 @@
 #include <winrt/Microsoft.UI.Interop.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Microsoft.UI.Windowing.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
 #include <common/Themes/theme_helpers.h>
 #include <common/Themes/theme_listener.h>
 
@@ -77,6 +79,25 @@ winrt::Microsoft::UI::Xaml::Controls::ScrollViewer FindScrollViewer(winrt::Micro
             }
         }
     }
+    return nullptr;
+}
+
+static winrt::Microsoft::UI::Xaml::Controls::TextBox FindFirstTextBoxRecursive(winrt::Microsoft::UI::Xaml::DependencyObject const& startNode)
+{
+    if (auto textBox = startNode.try_as<winrt::Microsoft::UI::Xaml::Controls::TextBox>())
+    {
+        return textBox;
+    }
+
+    const int childCount = winrt::Microsoft::UI::Xaml::Media::VisualTreeHelper::GetChildrenCount(startNode);
+    for (int i = 0; i < childCount; ++i)
+    {
+        if (auto textBox = FindFirstTextBoxRecursive(winrt::Microsoft::UI::Xaml::Media::VisualTreeHelper::GetChild(startNode, i)))
+        {
+            return textBox;
+        }
+    }
+
     return nullptr;
 }
 
@@ -170,6 +191,7 @@ namespace winrt::PowerRenameUI::implementation
         m_searchRegExShortcuts = winrt::single_threaded_observable_vector<PowerRenameUI::PatternSnippet>();
         auto factory = winrt::get_activation_factory<ResourceManager, IResourceManagerFactory>();
         ResourceManager manager = factory.CreateInstance(L"PowerToys.PowerRename.pri");
+        m_searchValidationClearedMessage = manager.MainResourceMap().GetValue(L"Resources/SearchValidationCleared").ValueAsString();
 
         m_searchRegExShortcuts.Append(winrt::make<PatternSnippet>(L"^", manager.MainResourceMap().GetValue(L"Resources/RegExCheatSheet_StartOfString").ValueAsString()));
         m_searchRegExShortcuts.Append(winrt::make<PatternSnippet>(L"$", manager.MainResourceMap().GetValue(L"Resources/RegExCheatSheet_EndOfString").ValueAsString()));
@@ -232,6 +254,42 @@ namespace winrt::PowerRenameUI::implementation
         UpdateMetadataShortcuts(PowerRenameLib::MetadataType::EXIF);
 
         InitializeComponent();
+
+        m_searchValidationTimer = Microsoft::UI::Xaml::DispatcherTimer();
+        m_searchValidationTimer.Interval(std::chrono::milliseconds(300));
+        m_searchValidationTimer.Tick([weakThis = get_weak()](auto const&, auto const&) {
+            if (auto self = weakThis.get(); self && !self->m_isClosed)
+            {
+                self->m_searchValidationTimer.Stop();
+                if (!self->IsSearchTermValid() && self->searchValidationMessage().Visibility() != Microsoft::UI::Xaml::Visibility::Visible)
+                {
+                    // The editable TextBox, not its AutoSuggestBox wrapper, owns
+                    // keyboard focus and must expose the validation description.
+                    self->textBox_search().ApplyTemplate();
+                    self->m_searchValidationTextBox = FindFirstTextBoxRecursive(self->textBox_search());
+                    if (self->m_searchValidationTextBox)
+                    {
+                        self->m_searchValidationHelpText = Microsoft::UI::Xaml::Automation::AutomationProperties::GetHelpText(self->m_searchValidationTextBox);
+                        Microsoft::UI::Xaml::Automation::AutomationProperties::SetHelpText(self->m_searchValidationTextBox, self->searchValidationText().Text());
+                    }
+                    else
+                    {
+                        Logger::error(L"Unable to associate PowerRename search validation with its editable TextBox.");
+                    }
+
+                    self->searchValidationMessage().Visibility(Microsoft::UI::Xaml::Visibility::Visible);
+                    const auto peer = Microsoft::UI::Xaml::Automation::Peers::FrameworkElementAutomationPeer::CreatePeerForElement(self->textBox_search());
+                    if (peer)
+                    {
+                        peer.RaiseNotificationEvent(
+                            Microsoft::UI::Xaml::Automation::Peers::AutomationNotificationKind::ActionAborted,
+                            Microsoft::UI::Xaml::Automation::Peers::AutomationNotificationProcessing::MostRecent,
+                            self->searchValidationText().Text(),
+                            L"PowerRenameSearchValidation");
+                    }
+                }
+            }
+        });
 
         m_etwTrace.UpdateState(true);
 
@@ -333,6 +391,8 @@ namespace winrt::PowerRenameUI::implementation
 
     void MainWindow::OnClosed(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::WindowEventArgs const&)
     {
+        m_isClosed = true;
+        m_searchValidationTimer.Stop();
         if (m_updatedWindowSize)
         {
             LastRunSettingsInstance().UpdateLastWindowSize(m_updatedWindowSize->first, m_updatedWindowSize->second);
@@ -608,6 +668,7 @@ namespace winrt::PowerRenameUI::implementation
 
             winrt::hstring replaceTerm = textBox_replace().Text();
             prRegEx->PutReplaceTerm(replaceTerm.c_str(), forceRenaming);
+            UpdateSearchValidation();
         }
     }
 
@@ -683,6 +744,7 @@ namespace winrt::PowerRenameUI::implementation
             m_prManager->PutFlags(flags);
         }
 
+        UpdateSearchValidation();
         InvalidateItemListViewState();
     }
 
@@ -1114,10 +1176,14 @@ namespace winrt::PowerRenameUI::implementation
 
         UINT selectedCount = 0;
         UINT renamingCount = 0;
+        const bool searchTermValid = IsSearchTermValid();
         if (m_prManager)
         {
             m_prManager->GetSelectedItemCount(&selectedCount);
-            m_prManager->GetRenameItemCount(&renamingCount);
+            if (searchTermValid)
+            {
+                m_prManager->GetRenameItemCount(&renamingCount);
+            }
         }
 
         if (m_selectedCount != selectedCount ||
@@ -1125,12 +1191,75 @@ namespace winrt::PowerRenameUI::implementation
         {
             m_selectedCount = selectedCount;
             m_renamingCount = renamingCount;
-
-            // Update Rename button state
-            button_rename().IsEnabled(renamingCount > 0);
         }
 
+        button_rename().IsEnabled(searchTermValid && renamingCount > 0);
         RenamedCount(hstring{ std::to_wstring(m_renamingCount) });
+    }
+
+    bool MainWindow::IsSearchTermValid()
+    {
+        CComPtr<IPowerRenameRegEx> regex;
+        bool valid = true;
+        if (m_prManager && SUCCEEDED(m_prManager->GetRenameRegEx(&regex)) && regex)
+        {
+            if (FAILED(regex->GetSearchTermValid(&valid)))
+            {
+                valid = true;
+            }
+        }
+
+        return valid;
+    }
+
+    void MainWindow::UpdateSearchValidation()
+    {
+        if (m_isClosed)
+        {
+            return;
+        }
+
+        const bool valid = IsSearchTermValid();
+
+        m_searchValidationTimer.Stop();
+        if (valid)
+        {
+            const bool errorWasVisible = searchValidationMessage().Visibility() == Microsoft::UI::Xaml::Visibility::Visible;
+            searchValidationMessage().Visibility(Microsoft::UI::Xaml::Visibility::Collapsed);
+            if (errorWasVisible)
+            {
+                if (m_searchValidationTextBox)
+                {
+                    Microsoft::UI::Xaml::Automation::AutomationProperties::SetHelpText(m_searchValidationTextBox, m_searchValidationHelpText);
+                    m_searchValidationTextBox = nullptr;
+                }
+
+                // Notify from a control that remains in the automation tree,
+                // rather than the now-hidden error banner.
+                const auto peer = Microsoft::UI::Xaml::Automation::Peers::FrameworkElementAutomationPeer::CreatePeerForElement(textBox_search());
+                if (peer)
+                {
+                    peer.RaiseNotificationEvent(
+                        Microsoft::UI::Xaml::Automation::Peers::AutomationNotificationKind::ActionCompleted,
+                        Microsoft::UI::Xaml::Automation::Peers::AutomationNotificationProcessing::MostRecent,
+                        m_searchValidationClearedMessage,
+                        L"PowerRenameSearchValidation");
+                }
+            }
+        }
+        else
+        {
+            // Invalidate Apply without scanning every item on each keystroke.
+            // The preview completion refreshes the counts after valid input.
+            button_rename().IsEnabled(false);
+            m_renamingCount = 0;
+            RenamedCount(hstring{ L"0" });
+            if (searchValidationMessage().Visibility() != Microsoft::UI::Xaml::Visibility::Visible)
+            {
+                // Delay only the message, not validation or Apply gating.
+                m_searchValidationTimer.Start();
+            }
+        }
     }
 
     void MainWindow::UpdateMetadataShortcuts(PowerRenameLib::MetadataType metadataType)

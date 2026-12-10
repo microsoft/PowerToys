@@ -49,6 +49,11 @@ public:
     // numpadKeyPressed, is not exchanged.
     void SwapMappings(MappingConfiguration& other) noexcept;
 
+    // Call on a loaded configuration right before it is swapped in for current (SwapMappings): every
+    // elevated Run Program shortcut whose mapping did not change takes over the approval in use, and
+    // the approvals in use whose mapping is gone are marked removed. Same thread and lock as the swap.
+    void ReuseElevatedShortcutApprovalsOf(MappingConfiguration& current) noexcept;
+
     // Whether `other` holds exactly the same remappings: every table's sources and targets, compared
     // field by field (unlike Shortcut::operator==, which compares keys only). Runtime state kept in the
     // tables (shortcut invocation, started chords) and the configuration name are ignored.
@@ -125,8 +130,12 @@ public:
 
 private:
     bool configurationNameResolved = false;
+    ElevatedShortcutApproval::Mappings elevatedShortcuts;
 
     bool LoadSingleKeyToTextRemaps(const json::JsonObject& jsonData);
-    bool LoadShortcutRemaps(const json::JsonObject& jsonData, const std::wstring& objectName);
-    bool LoadAppSpecificShortcutRemaps(const json::JsonObject& remapShortcutsData);
+    bool LoadShortcutRemaps(const json::JsonObject& jsonData, const std::wstring& objectName,
+                           std::wstring_view source, ElevatedShortcutApproval::Mappings& nextElevatedShortcuts);
+    bool LoadAppSpecificShortcutRemaps(const json::JsonObject& remapShortcutsData,
+                                       const std::vector<std::wstring_view>& entries,
+                                       std::wstring_view section, ElevatedShortcutApproval::Mappings& nextElevatedShortcuts);
 };

@@ -15,7 +15,7 @@ Configuring **OneFuzzConfig.json**:
 4. Update the projectName and targetName fields in the oneFuzzJobs list.
 5. Define job dependencies in the following directory:
 Example:
-```PowerToys\x64\Debug\tests\Hosts.FuzzTests\net8.0-windows10.0.19041.0```
+```PowerToys\x64\Debug\tests\Hosts.FuzzTests\net10.0-windows10.0.26100.0```
 
 
 # step3: Configure the OneFuzz Pipeline

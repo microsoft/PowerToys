@@ -403,13 +403,27 @@ public sealed partial class FallbackCommandHostTests
     }
 
     [TestMethod]
-    public async Task ResultFallback_DoesNotUseLegacyQueryUpdates()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ResultFallback_UsesDedicatedSectionRegardlessOfSavedPlacement(bool includeInGlobalResults)
     {
         var handler = new RecordingQueryHandler();
-        var fallback = new RecordingFallback { QueryHandler = handler, FailNameRead = true };
+        var fallback = new RecordingFallback { QueryHandler = handler, FailNameRead = true, Title = "query" };
         await using var services = CreateServices();
         var source = await LoadFallbackAsync(fallback, services);
         var settings = services.GetRequiredService<ISettingsService>();
+        settings.UpdateSettings(s =>
+        {
+            var provider = s.ProviderSettings[source.CommandProviderId];
+            var savedFallback = provider.FallbackCommands[source.Id] with { IncludeInGlobalResults = includeInGlobalResults };
+            return s with
+            {
+                ProviderSettings = s.ProviderSettings.SetItem(
+                    source.CommandProviderId,
+                    provider with { FallbackCommands = provider.FallbackCommands.SetItem(source.Id, savedFallback) }),
+            };
+        });
+
         using var manager = new TopLevelCommandManager(services, []);
         manager.TopLevelCommands.Add(source);
         var appState = new Mock<IAppStateService>();
@@ -425,14 +439,15 @@ public sealed partial class FallbackCommandHostTests
         var resultsReady = new TaskCompletionSource<IListItem[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         page.ItemsChanged += (_, _) =>
         {
-            var items = page.GetItems().OfType<FallbackResultListItem>().Cast<IListItem>().ToArray();
-            if (items.Length > 0)
+            var snapshot = page.GetItems();
+            if (snapshot.Any(item => item is FallbackResultListItem))
             {
-                resultsReady.TrySetResult(items);
+                resultsReady.TrySetResult(snapshot);
             }
         };
         page.SearchText = "query";
-        var results = await resultsReady.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var items = await resultsReady.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var result = items.OfType<FallbackResultListItem>().Single();
 
         Assert.AreEqual(0, fallback.UpdateCount);
         Assert.AreEqual(0, fallback.CreateCount);
@@ -440,9 +455,11 @@ public sealed partial class FallbackCommandHostTests
         Assert.IsFalse(handler.StartedOnThreadPool);
         Assert.IsFalse(string.IsNullOrEmpty(handler.LastArgs?.QueryId));
         Assert.AreEqual(FallbackResultQueryManager.InitialRequestedItemCount, handler.LastArgs?.RequestedItemCount);
-        Assert.HasCount(1, results);
-        Assert.AreEqual("File result", results[0].Title);
-        Assert.IsFalse(page.GetItems().Contains(source));
+        Assert.AreEqual("File result", result.Title);
+        Assert.IsFalse(items.Contains(source));
+        Assert.IsEmpty(result.Tags);
+        var section = items.OfType<Separator>().Single(separator => separator.Section == fallback.DisplayTitle);
+        Assert.AreEqual(Array.IndexOf(items, section) + 1, Array.IndexOf(items, result));
     }
 
     [TestMethod]
@@ -456,18 +473,25 @@ public sealed partial class FallbackCommandHostTests
         await wrapper.LoadTopLevelCommands(services);
         var settings = services.GetRequiredService<ISettingsService>();
         var persisted = settings.Settings.ProviderSettings[wrapper.ProviderId];
+        var fallbackSettings = persisted.FallbackCommands["fallback"];
         using var provider = new ProviderSettingsViewModel(wrapper, persisted, settings);
-        var viewModel = new FallbackSettingsViewModel(wrapper.FallbackItems[0], persisted.FallbackCommands["fallback"], provider);
+        var viewModel = new FallbackSettingsViewModel(
+            wrapper.FallbackItems[0],
+            fallbackSettings with { IncludeInGlobalResults = true },
+            provider);
 
         Assert.AreEqual(hasQueryHandler, viewModel.HasQuerySettings);
         Assert.AreEqual(hasQueryHandler, viewModel.HasResultSettings);
+        Assert.AreEqual(!hasQueryHandler, viewModel.HasGlobalResultsSetting);
+        Assert.AreEqual(!hasQueryHandler, viewModel.IncludeInGlobalResults);
+        Assert.AreEqual(!hasQueryHandler, fallbackSettings.IncludeInGlobalResults);
         Assert.AreEqual(0, viewModel.QueryDelayMilliseconds);
         Assert.AreEqual(0, viewModel.MinimumQueryLength);
-        Assert.IsNull(persisted.FallbackCommands["fallback"].QueryDelayMilliseconds);
-        Assert.IsNull(persisted.FallbackCommands["fallback"].MinimumQueryLength);
+        Assert.IsNull(fallbackSettings.QueryDelayMilliseconds);
+        Assert.IsNull(fallbackSettings.MinimumQueryLength);
         Assert.AreEqual(
             hasQueryHandler ? FallbackResultQueryManager.InitialRequestedItemCount : (uint?)null,
-            persisted.FallbackCommands["fallback"].MaximumVisibleItemCount);
+            fallbackSettings.MaximumVisibleItemCount);
     }
 
     [TestMethod]

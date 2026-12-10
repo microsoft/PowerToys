@@ -112,6 +112,14 @@ namespace newplus::utilities
         }
     }
 
+    inline void unregister_msix_package()
+    {
+        if (package::IsWin11OrGreater())
+        {
+            package::UnRegisterPackage(constants::non_localizable::context_menu_package_name);
+        }
+    }
+
     // Returns an empty string when the path can't be determined
     inline std::wstring get_path_from_folder_view(const ComPtr<IFolderView> folder_view)
     {

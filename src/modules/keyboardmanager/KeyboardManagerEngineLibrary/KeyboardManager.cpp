@@ -501,6 +501,8 @@ void KeyboardManager::ResetFailedProfileRequest(const std::wstring& failedProfil
 
 void KeyboardManager::LoadSettings()
 {
+    std::scoped_lock lock(remappingsMutex);
+
     // As in LoadConfiguration: only a file that could not be read is worth the wait and a second try.
     // "default" without a file, and a file with a skipped entry, load the same way again.
     MappingConfiguration::LoadOutcome outcome = MappingConfiguration::LoadOutcome::Failed;
@@ -644,7 +646,13 @@ void KeyboardManager::OnSettingsChanged()
         state.ApplyReloadInPlace(configuration, loadingSettings);
     };
 
+    // Held while the gate replaces the live tables in place (applyInPlace), so a key event that is
+    // being remapped on the hook thread right now finishes with the tables it started with, and the
+    // events that come in meanwhile pass through (HandleKeyboardHookEvent only tries the lock). Taken
+    // before the gate lock, never while holding it, so the two locks are always taken in this order.
+    std::unique_lock remappingsLock(remappingsMutex);
     const auto result = profileSwapGate.Offer(outcome, std::move(loaded), applyInPlace, onRequested);
+    remappingsLock.unlock();
     if (result == ProfileSwapGate::OfferResult::Staged)
     {
         Logger::trace(L"Profile change to '{}' staged; it is applied at the next key-down with no key held", profileSwapGate.StagedProfile());
@@ -808,7 +816,8 @@ LRESULT CALLBACK KeyboardManager::MouseHookProc(int nCode, const WPARAM wParam, 
 
 void KeyboardManager::HandleMouseHookEvent() noexcept
 {
-    if (loadingSettings)
+    std::unique_lock lock(remappingsMutex, std::try_to_lock);
+    if (!lock || loadingSettings)
     {
         return;
     }
@@ -949,7 +958,8 @@ bool KeyboardManager::HasRegisteredRemappingsUnchecked() const
 
 intptr_t KeyboardManager::HandleKeyboardHookEvent(LowlevelKeyboardEvent* data, const bool shortcutsAllowed) noexcept
 {
-    if (loadingSettings)
+    std::unique_lock lock(remappingsMutex, std::try_to_lock);
+    if (!lock || loadingSettings)
     {
         return 0;
     }

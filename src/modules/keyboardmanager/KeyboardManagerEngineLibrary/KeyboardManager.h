@@ -15,6 +15,7 @@
 #include "RawInputKeyboardTracker.h"
 #include "ProfileCycleHotkey.h"
 #include "RateLimitedCount.h"
+#include <mutex>
 
 class KeyboardManager
 {
@@ -118,6 +119,7 @@ private:
     EventWaiter settingsEventWaiter;
 
     std::atomic_bool loadingSettings = false;
+    std::recursive_mutex remappingsMutex;
 
     HANDLE editorIsRunningEvent = nullptr;
 

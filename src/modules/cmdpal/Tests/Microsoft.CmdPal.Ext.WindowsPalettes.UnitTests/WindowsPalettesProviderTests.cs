@@ -16,6 +16,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Windows.Foundation;
 using Windows.Foundation.Metadata;
 using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
 using Windows.UI.Palettes;
 
 namespace Microsoft.CmdPal.Ext.WindowsPalettes.UnitTests;
@@ -601,6 +602,107 @@ public sealed partial class WindowsPalettesProviderTests
     }
 
     [TestMethod]
+    [TestCategory("WindowsPalettesIntegration")]
+    public async Task StreamIconRefreshKeepsTheIconUntilItsBytesChange()
+    {
+        var catalog = PaletteCatalog.Open(CreateKinds(WindowsPalettesCommandsProvider.SourceKindSpecs), string.Empty);
+        var definition = (catalog.GetPalettes() ?? []).FirstOrDefault();
+        if (definition is null)
+        {
+            Assert.Inconclusive("No Windows palette item factory is available.");
+        }
+
+        var factory = definition.ItemFactory;
+        var item = factory.Create(Guid.NewGuid().ToString());
+        var bytes = new byte[5000];
+        using var first = new InMemoryRandomAccessStream();
+        await WriteIconBytesAsync(first, bytes);
+        item.Icon = PaletteIconData.FromStreamReference(RandomAccessStreamReference.CreateFromStream(first));
+        using var row = new WupListItemAdapter(item.GetView(), new TestSource(), null, string.Empty, null);
+        var originalIcon = row.Icon;
+        Assert.IsNotNull(originalIcon?.Light.Data);
+
+        using var second = new InMemoryRandomAccessStream();
+        await WriteIconBytesAsync(second, bytes);
+        var refreshedItem = factory.Create(item.Id);
+        refreshedItem.Icon = PaletteIconData.FromStreamReference(RandomAccessStreamReference.CreateFromStream(second));
+        Assert.AreNotEqual(originalIcon.Light.Data, refreshedItem.Icon.ImageStreamReference);
+        row.UpdateResult(refreshedItem.GetView(), null);
+        Assert.AreSame(originalIcon, row.Icon);
+
+        var updatedBytes = (byte[])bytes.Clone();
+        updatedBytes[^1] = 1;
+        using var third = new InMemoryRandomAccessStream();
+        await WriteIconBytesAsync(third, updatedBytes);
+        refreshedItem.Icon = PaletteIconData.FromStreamReference(RandomAccessStreamReference.CreateFromStream(third));
+        row.UpdateResult(refreshedItem.GetView(), null);
+        Assert.AreNotSame(originalIcon, row.Icon);
+    }
+
+    [TestMethod]
+    [TestCategory("WindowsPalettesIntegration")]
+    public async Task SearchUpdatesReuseMatchingRowsAndKeepUnchangedIcons()
+    {
+        var catalog = PaletteCatalog.Open(CreateKinds(WindowsPalettesCommandsProvider.SourceKindSpecs), string.Empty);
+        var definition = (catalog.GetPalettes() ?? []).FirstOrDefault();
+        if (definition is null)
+        {
+            Assert.Inconclusive("No Windows palette item factory is available.");
+        }
+
+        var factory = definition.ItemFactory;
+        var kinds = CreateKinds("QueryResult.CommandPalette", "InlineCommand");
+        var terminal = factory.Create(Guid.NewGuid().ToString(), kinds);
+        terminal.Title = "Terminal";
+        terminal.Icon = PaletteIconData.FromGlyph("T");
+        var invokedSearch = string.Empty;
+        terminal.Invoker = new PaletteDelegateInvoker(query => invokedSearch = (string)query.Arguments[0]);
+        var terminalView = terminal.GetView();
+        var other = factory.Create(Guid.NewGuid().ToString(), kinds);
+        other.Title = "Other";
+        var sourceDefinition = new TestDefinition(definition.ExtensionId);
+        using var source = new WupSourcePage(sourceDefinition);
+
+        sourceDefinition.Source.QueryItems = _ => [other.GetView(), terminalView];
+        await source.ExecuteSearchAsync("t");
+        var originalRows = source.GetAdapters();
+        Assert.HasCount(2, originalRows);
+        var terminalRow = originalRows[1];
+        var originalIcon = terminalRow.Icon;
+
+        terminal.Icon = PaletteIconData.FromGlyph("T");
+        terminal.Properties[KnownPaletteProperties.Score] = 0.9;
+        sourceDefinition.Source.QueryItems = _ => [terminalView];
+        await source.ExecuteSearchAsync("te");
+        var remainingRows = source.GetAdapters();
+        Assert.HasCount(1, remainingRows);
+        Assert.AreSame(terminalRow, remainingRows[0]);
+        Assert.AreSame(originalIcon, terminalRow.Icon);
+        Assert.AreEqual<double?>(0.9, terminalRow.Score);
+        var command = terminalRow.Command as IInvokableCommand;
+        Assert.IsNotNull(command);
+        command.Invoke(null);
+        Assert.AreEqual("te", invokedSearch);
+
+        var updatedTerminal = factory.Create(terminal.Id, kinds);
+        updatedTerminal.Title = "Windows Terminal";
+        updatedTerminal.Icon = PaletteIconData.FromGlyph("T");
+        var updatedView = updatedTerminal.GetView();
+        Assert.AreNotEqual(terminalView, updatedView);
+        sourceDefinition.Source.QueryItems = _ => [updatedView];
+        await source.ExecuteSearchAsync("ter");
+        Assert.AreSame(terminalRow, source.GetAdapters()[0]);
+        Assert.AreEqual("Windows Terminal", terminalRow.Title);
+        Assert.AreSame(originalIcon, terminalRow.Icon);
+
+        updatedTerminal.Icon = PaletteIconData.FromGlyph("W");
+        await source.ExecuteSearchAsync("term");
+        Assert.AreSame(terminalRow, source.GetAdapters()[0]);
+        Assert.AreNotSame(originalIcon, terminalRow.Icon);
+        Assert.AreEqual("W", terminalRow.Icon?.Light.Icon);
+    }
+
+    [TestMethod]
     public void EmptySearchDoesNotShowInstalledPalettesWhenDisabled()
     {
         var settings = new TestSettings { ShowInstalledPalettes = false };
@@ -647,6 +749,15 @@ public sealed partial class WindowsPalettesProviderTests
         {
             File.Delete(path);
         }
+    }
+
+    private static async Task WriteIconBytesAsync(InMemoryRandomAccessStream stream, byte[] bytes)
+    {
+        using var writer = new DataWriter(stream);
+        writer.WriteBytes(bytes);
+        await writer.StoreAsync();
+        writer.DetachStream();
+        stream.Seek(0);
     }
 
     private static void RehydrateMissingItem(WupSourcePage source, TestDefinition definition)
@@ -732,6 +843,8 @@ public sealed partial class WindowsPalettesProviderTests
 
         public Exception QueryException { get; set; } = new NotSupportedException();
 
+        public Func<PaletteQuery, PaletteItemView[]> QueryItems { get; set; }
+
         public int SubscriptionCount => Volatile.Read(ref _subscriptionCount);
 
         public event TypedEventHandler<IPaletteItemSourceExtension, object> ItemsChanged
@@ -748,8 +861,15 @@ public sealed partial class WindowsPalettesProviderTests
 
         public PaletteItemView[] GetItems() => [];
 
-        public IAsyncOperationWithProgress<PaletteQueryResultsView, PaletteQueryProgress> ExecuteQueryAsync(PaletteQuery query) =>
-            throw QueryException;
+        public IAsyncOperationWithProgress<PaletteQueryResultsView, PaletteQueryProgress> ExecuteQueryAsync(PaletteQuery query)
+        {
+            var getItems = QueryItems ?? throw QueryException;
+            return AsyncInfo.Run<PaletteQueryResultsView, PaletteQueryProgress>((_, _) =>
+            {
+                var results = new PaletteQueryResults(query) { Items = getItems(query) };
+                return Task.FromResult(results.GetView());
+            });
+        }
 
         public IAsyncAction ReportItemAnalyticsAsync(PaletteItemAnalytics[] analytics) => throw new NotSupportedException();
 

@@ -32,7 +32,8 @@ namespace Microsoft.PowerToys.Settings.UI.SettingsXAML.Controls.Dashboard
             ViewModel = new ShortcutConflictViewModel(
                 settingsUtils,
                 SettingsRepository<GeneralSettings>.GetInstance(settingsUtils),
-                ShellPage.SendDefaultIPCMessage);
+                ShellPage.SendDefaultIPCMessage,
+                DispatcherQueue);
 
             InitializeComponent();
 

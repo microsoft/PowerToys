@@ -31,12 +31,18 @@ namespace
 
 }
 
-CSettings::CSettings()
+CSettings::CSettings() :
+    CSettings(
+        PTSettingsHelper::get_powertoys_general_save_file_location(),
+        PTSettingsHelper::get_module_save_folder_location(PowerRenameConstants::ModuleKey))
 {
-    generalJsonFilePath = PTSettingsHelper::get_powertoys_general_save_file_location();
-    std::wstring result = PTSettingsHelper::get_module_save_folder_location(PowerRenameConstants::ModuleKey);
-    moduleJsonFilePath = result + std::wstring(c_powerRenameDataFilePath);
-    UIFlagsFilePath = result + std::wstring(c_powerRenameUIFlagsFilePath);
+}
+
+CSettings::CSettings(const std::wstring& generalJsonPath, const std::wstring& moduleFolderPath)
+{
+    generalJsonFilePath = generalJsonPath;
+    moduleJsonFilePath = moduleFolderPath + std::wstring(c_powerRenameDataFilePath);
+    UIFlagsFilePath = moduleFolderPath + std::wstring(c_powerRenameUIFlagsFilePath);
     RefreshEnabledState();
     Load();
 }
@@ -61,14 +67,15 @@ void CSettings::Load()
     if (!std::filesystem::exists(moduleJsonFilePath))
     {
         MigrateFromRegistry();
+        flagsLoaded = true;
 
         Save();
         WriteFlags();
     }
     else
     {
+        flagsLoaded = false;
         ParseJson();
-        ReadFlags();
     }
 }
 
@@ -165,13 +172,14 @@ void CSettings::ParseJson()
     GetSystemTimeAsFileTime(&lastLoadedTime);
 }
 
-void CSettings::ReadFlags()
+void CSettings::ReadFlags() const
 {
     std::ifstream file(UIFlagsFilePath, std::ios::binary);
     if (file.is_open())
     {
         file >> settings.flags;
     }
+    flagsLoaded = true;
 }
 
 void CSettings::WriteFlags()

@@ -4,6 +4,7 @@
 
 void State::AdoptConfiguration(MappingConfiguration& configuration, const bool resetRuntimeState) noexcept
 {
+    configuration.ReuseElevatedShortcutApprovalsOf(*this);
     SwapMappings(configuration);
 
     if (resetRuntimeState)
