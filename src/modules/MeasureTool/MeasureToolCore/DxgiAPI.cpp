@@ -112,7 +112,7 @@ DxgiWindowState DxgiAPI::CreateD2D1RenderTarget(HWND window) const
 
     DxgiWindowState state;
     winrt::com_ptr<ID2D1DeviceContext> rt;
-    d2dDevice1->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, rt.put());
+    winrt::check_hresult(d2dDevice1->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, rt.put()));
     state.rt = rt;
 
     winrt::check_hresult(dxgiFactory2->CreateSwapChainForComposition(d3dDevice.get(),
