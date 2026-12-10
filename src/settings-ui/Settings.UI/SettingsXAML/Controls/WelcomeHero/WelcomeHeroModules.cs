@@ -12,7 +12,8 @@ namespace Microsoft.PowerToys.Settings.UI.Controls
     /// The order matters: the first modules land closest to the logo.
     /// </summary>
     /// <remarks>
-    /// The icons are linked from <c>doc/images/icons</c> by <c>PowerToys.Settings.csproj</c>.
+    /// The module icons live in <c>Assets/Settings/Modules/OOBE/Welcome</c>; the PowerToys logo is linked from
+    /// <c>doc/images/icons</c> by <c>PowerToys.Settings.csproj</c>.
     /// </remarks>
     public static class WelcomeHeroModules
     {
