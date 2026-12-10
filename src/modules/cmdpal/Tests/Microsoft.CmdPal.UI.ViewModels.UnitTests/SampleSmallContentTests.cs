@@ -72,6 +72,25 @@ public sealed class SampleSmallContentTests
     }
 
     [TestMethod]
+    [DataRow(SampleDockSamplesPage.WeatherId, "18\u00B0 Seattle", "Partly cloudy - H 21\u00B0 L 12\u00B0")]
+    [DataRow(SampleDockSamplesPage.AiUsageId, "42% used", "AI credits - 420 of 1,000")]
+    [DataRow(SampleDockSamplesPage.ClockId, "10:42 AM", "Mon, Nov 16 - Standup in 18 min")]
+    [DataRow(SampleDockSamplesPage.MediaContentId, "Breaking The Habit", "Linkin Park - Best of 2000s")]
+    public void DockSamples_ResolvedItemsCarryStatusAndIconsForButtonFallbacks(string id, string title, string subtitle)
+    {
+        var page = new SampleDockSamplesPage();
+        var item = page.GetCommandItem(id);
+        Assert.IsNotNull(item);
+        Assert.AreEqual(title, item.Title);
+        Assert.AreEqual(subtitle, item.Subtitle);
+        Assert.IsNotNull(item.Icon);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(item.Icon.Light.Icon));
+        Assert.IsNotNull(item.Command);
+        Assert.AreEqual(title, item.Command.Name);
+        Assert.AreSame(page.GetItems().Single(candidate => candidate.Command?.Id == id), item);
+    }
+
+    [TestMethod]
     [DataRow(SampleDockSamplesPage.WeatherId, 64)]
     [DataRow(SampleDockSamplesPage.WeatherId, 100)]
     [DataRow(SampleDockSamplesPage.AiUsageId, 64)]

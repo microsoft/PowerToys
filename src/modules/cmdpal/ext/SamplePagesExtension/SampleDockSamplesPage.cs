@@ -34,10 +34,10 @@ internal sealed partial class SampleDockSamplesPage : ListPage
 
     private readonly ListItem[] _contentItems =
     [
-        CreateContentItem(WeatherId, "Weather content", "\uE9BD"),
-        CreateContentItem(AiUsageId, "AI usage content", "\uE945"),
-        CreateContentItem(ClockId, "Clock content", "\uE917"),
-        CreateContentItem(MediaContentId, "Media player content", "\uE8D6"),
+        CreateContentItem(WeatherId, "18\u00B0 Seattle", "Partly cloudy - H 21\u00B0 L 12\u00B0", "\uE9BD"),
+        CreateContentItem(AiUsageId, "42% used", "AI credits - 420 of 1,000", "\uE945"),
+        CreateContentItem(ClockId, "10:42 AM", "Mon, Nov 16 - Standup in 18 min", "\uE917"),
+        CreateContentItem(MediaContentId, "Breaking The Habit", "Linkin Park - Best of 2000s", "\uE8D6"),
     ];
 
     public SampleDockSamplesPage()
@@ -55,11 +55,12 @@ internal sealed partial class SampleDockSamplesPage : ListPage
     internal ICommandItem? GetCommandItem(string id) =>
         _bands.Concat(_contentItems).FirstOrDefault(item => item.Command?.Id == id);
 
-    private static ListItem CreateContentItem(string id, string title, string glyph) =>
+    private static ListItem CreateContentItem(string id, string title, string subtitle, string glyph) =>
         new(new NoOpCommand { Id = id, Name = title, Icon = new IconInfo(glyph) })
         {
             Title = title,
-            Subtitle = "Pin to a Large horizontal dock for a card, or to the tray. Uses static sample data.",
+            Subtitle = subtitle,
+            Icon = new IconInfo(glyph),
             SmallContentProvider = id == MediaContentId ? new SampleMediaPlayerSmallContentProvider() : new SampleDockContentProvider(),
         };
 

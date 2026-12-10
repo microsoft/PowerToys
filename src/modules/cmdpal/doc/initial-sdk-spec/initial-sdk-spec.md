@@ -2507,6 +2507,10 @@ small-content providers. They are intentionally absent from `GetDockBands()` and
 are resolved through `GetCommandItem()` when pinned from the samples page.
 The cards use static sample data and placeholder media controls, with layouts
 adapted to dock and tray dimensions.
+Their command items also supply status-bearing titles, subtitles, and icons,
+so Default and Compact docks show useful button fallbacks rather than sample
+instructions. Extensions should keep this metadata useful independently of
+their small-content presentation.
 
 ## Addenda V: Extra content types
 
