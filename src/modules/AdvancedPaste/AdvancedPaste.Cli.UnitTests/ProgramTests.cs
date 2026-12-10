@@ -4,7 +4,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +14,7 @@ using System.Threading.Tasks;
 using AdvancedPaste.Cli;
 using AdvancedPaste.Core;
 using AdvancedPaste.Helpers;
+using ManagedCommon;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Windows.ApplicationModel.DataTransfer;
 
@@ -41,6 +44,27 @@ public class ProgramTests
 
         Assert.AreEqual(Program.ArgumentErrorExitCode, result.ExitCode);
         StringAssert.Contains(result.Stderr, "version");
+    }
+
+    [TestMethod]
+    public void AssemblyInformationalAndFileVersion_MatchPowerToysVersion()
+    {
+        var cliAssembly = typeof(Program).Assembly;
+        var powerToysAssembly = typeof(Logger).Assembly;
+
+        var cliVersion = cliAssembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var powerToysVersion = powerToysAssembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+
+        Assert.IsFalse(string.IsNullOrWhiteSpace(cliVersion));
+        Assert.AreEqual(powerToysVersion, cliVersion);
+
+        var cliFileVersion = FileVersionInfo.GetVersionInfo(cliAssembly.Location).FileVersion;
+        var powerToysFileVersion = FileVersionInfo.GetVersionInfo(powerToysAssembly.Location).FileVersion;
+
+        Assert.IsFalse(string.IsNullOrWhiteSpace(cliFileVersion));
+        Assert.AreEqual(powerToysFileVersion, cliFileVersion);
     }
 
     [DataTestMethod]
