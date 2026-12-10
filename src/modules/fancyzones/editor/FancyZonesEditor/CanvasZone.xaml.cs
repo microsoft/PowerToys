@@ -1,4 +1,4 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
@@ -10,6 +10,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 
 using FancyZonesEditor.Models;
+using ManagedCommon;
 
 namespace FancyZonesEditor
 {
@@ -21,6 +22,7 @@ namespace FancyZonesEditor
     {
         private readonly int defaultMoveAmount = 10;
         private readonly int smallMoveAmount = 1;
+        private readonly SnapHapticTracker snapHaptics = new SnapHapticTracker();
 
         public CanvasZone()
         {
@@ -58,6 +60,11 @@ namespace FancyZonesEditor
             protected int MaxValue { get; private set; }
 
             public int Position { get; protected set; }
+
+            /// <summary>
+            /// Gets or sets the snap point that <see cref="Position"/> is on, or null when it is not snapped.
+            /// </summary>
+            public int? SnappedPosition { get; protected set; }
 
             public ResizeMode Mode { get; private set; }
 
@@ -155,6 +162,7 @@ namespace FancyZonesEditor
 
                 Mode = mode;
                 this.ScreenW = screenAxisSize;
+                SnappedPosition = Snaps.Contains(Position) ? Position : null;
             }
 
             public abstract void Move(int delta);
@@ -218,6 +226,7 @@ namespace FancyZonesEditor
                 }
 
                 Position = Math.Max(Math.Min(MaxValue, Position), MinValue);
+                SnappedPosition = Snaps.Contains(Position) ? Position : null;
             }
         }
 
@@ -238,8 +247,11 @@ namespace FancyZonesEditor
         private SnappyHelperBase snappyX;
         private SnappyHelperBase snappyY;
 
+        private bool snapHapticsPrimed;
+
         private SnappyHelperMagnetic NewMagneticSnapper(bool isX, ResizeMode mode)
         {
+            snapHapticsPrimed = false;
             Rect workingArea = App.Overlay.WorkArea;
             int screenAxisOrigin = (int)(isX ? workingArea.Left : workingArea.Top);
             int screenAxisSize = (int)(isX ? workingArea.Width : workingArea.Height);
@@ -322,6 +334,14 @@ namespace FancyZonesEditor
 
         private void UniversalDragDelta(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
         {
+            if (!snapHapticsPrimed)
+            {
+                // Edges that are already aligned when the drag starts don't count as a new snap.
+                snapHaptics.Reset();
+                snapHaptics.Update(snappyX?.SnappedPosition, snappyY?.SnappedPosition);
+                snapHapticsPrimed = true;
+            }
+
             if (snappyX != null)
             {
                 snappyX.Move((int)e.HorizontalChange);
@@ -333,6 +353,11 @@ namespace FancyZonesEditor
             }
 
             UpdateFromSnappyHelpers();
+
+            if (snapHaptics.Update(snappyX?.SnappedPosition, snappyY?.SnappedPosition))
+            {
+                HapticFeedback.TryPlay(HapticWaveform.Align);
+            }
         }
 
         // Corner dragging
