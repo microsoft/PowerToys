@@ -86,8 +86,7 @@ namespace KeyboardManagerEditorUI
 
             dispatcherQueue.TryEnqueue(() =>
             {
-                mainWindow.Activate();
-                mainWindow.BringToForeground();
+                mainWindow.ActivateOnLaunch();
                 dispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
                 {
                     (mainWindow.Content as FrameworkElement)?.UpdateLayout();

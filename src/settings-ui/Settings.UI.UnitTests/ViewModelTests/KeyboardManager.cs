@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -214,6 +215,55 @@ namespace ViewModelTests
             string eventName = $@"Local\PowerToys_KbmViewModel_Test_{Guid.NewGuid():N}";
 
             bool signaled = KeyboardManagerViewModel.TrySignalOpenNewEditorEvent(eventName);
+
+            Assert.IsFalse(signaled);
+        }
+
+        [TestMethod]
+        [DataRow(null)]
+        [DataRow("")]
+        public void TrySignalOpenNewEditorEvent_ShouldReturnFalseWhenEventNameIsNullOrEmpty(string eventName)
+        {
+            Assert.IsFalse(KeyboardManagerViewModel.TrySignalOpenNewEditorEvent(eventName));
+        }
+
+        [TestMethod]
+        public void TrySignalOpenNewEditorEvent_ShouldReturnFalseWhenNameIsOccupiedByDifferentKernelObject()
+        {
+            string objectName = $@"Local\PowerToys_KbmViewModel_Test_{Guid.NewGuid():N}";
+            using var mutex = new Mutex(false, objectName);
+
+            bool signaled = KeyboardManagerViewModel.TrySignalOpenNewEditorEvent(objectName);
+
+            Assert.IsFalse(signaled);
+        }
+
+        [TestMethod]
+        public void TrySignalOpenNewEditorEvent_ShouldReturnFalseWhenOpeningEventThrowsUnauthorizedAccessException()
+        {
+            bool signaled = KeyboardManagerViewModel.TrySignalOpenNewEditorEvent(
+                @"Local\PowerToys_KbmViewModel_Test_Unauthorized",
+                static _ => throw new UnauthorizedAccessException());
+
+            Assert.IsFalse(signaled);
+        }
+
+        [TestMethod]
+        public void TrySignalOpenNewEditorEvent_ShouldReturnFalseWhenOpeningEventThrowsWaitHandleCannotBeOpenedException()
+        {
+            bool signaled = KeyboardManagerViewModel.TrySignalOpenNewEditorEvent(
+                @"Local\PowerToys_KbmViewModel_Test_CannotBeOpened",
+                static _ => throw new WaitHandleCannotBeOpenedException());
+
+            Assert.IsFalse(signaled);
+        }
+
+        [TestMethod]
+        public void TrySignalOpenNewEditorEvent_ShouldReturnFalseWhenOpeningEventThrowsIOException()
+        {
+            bool signaled = KeyboardManagerViewModel.TrySignalOpenNewEditorEvent(
+                @"Local\PowerToys_KbmViewModel_Test_IOException",
+                static _ => throw new IOException());
 
             Assert.IsFalse(signaled);
         }

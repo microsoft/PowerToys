@@ -267,21 +267,26 @@ namespace KeyboardManagerEditorUI.Pages
 
             Unloaded += All_Unloaded;
 
-            CheckServiceStatus();
+            RefreshServiceStatus();
 
             // Set up periodic checks every 3 seconds
             _serviceCheckTimer = new DispatcherTimer
             {
                 Interval = TimeSpan.FromSeconds(3),
             };
-            _serviceCheckTimer.Tick += (s, e) => CheckServiceStatus();
+            _serviceCheckTimer.Tick += (s, e) => RefreshServiceStatus();
             _serviceCheckTimer.Start();
         }
 
         private void All_Unloaded(object sender, RoutedEventArgs e) => Dispose();
 
-        private void CheckServiceStatus()
+        internal void RefreshServiceStatus()
         {
+            if (_disposed || _mappingService == null)
+            {
+                return;
+            }
+
             IsServiceRunning = ServiceStatusHelper.IsKeyboardManagerServiceRunning();
         }
 
@@ -500,7 +505,7 @@ namespace KeyboardManagerEditorUI.Pages
         {
             UnifiedMappingControl.HideValidationMessage();
 
-            CheckServiceStatus();
+            RefreshServiceStatus();
             if (!IsServiceRunning)
             {
                 UnifiedMappingControl.ShowValidationError(
@@ -863,7 +868,7 @@ namespace KeyboardManagerEditorUI.Pages
                 return;
             }
 
-            CheckServiceStatus();
+            RefreshServiceStatus();
             if (!IsServiceRunning)
             {
                 return;
@@ -936,7 +941,7 @@ namespace KeyboardManagerEditorUI.Pages
                 return;
             }
 
-            CheckServiceStatus();
+            RefreshServiceStatus();
             if (!IsServiceRunning)
             {
                 RestoreToggleState(toggleSwitch, shortcut.IsActive);
@@ -1612,7 +1617,7 @@ namespace KeyboardManagerEditorUI.Pages
                 return;
             }
 
-            CheckServiceStatus();
+            RefreshServiceStatus();
             if (!IsServiceRunning)
             {
                 return;

@@ -354,20 +354,44 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         internal static bool TrySignalOpenNewEditorEvent(string eventName)
         {
-            if (string.IsNullOrEmpty(eventName) ||
-                !EventWaitHandle.TryOpenExisting(eventName, out var openEditorEvent))
+            return TrySignalOpenNewEditorEvent(
+                eventName,
+                static name => EventWaitHandle.TryOpenExisting(name, out var openEditorEvent) ? openEditorEvent : null);
+        }
+
+        internal static bool TrySignalOpenNewEditorEvent(string eventName, Func<string, EventWaitHandle> openExistingEvent)
+        {
+            ArgumentNullException.ThrowIfNull(openExistingEvent);
+
+            if (string.IsNullOrEmpty(eventName))
             {
                 return false;
             }
 
-            using (openEditorEvent)
+            try
             {
+                using var openEditorEvent = openExistingEvent(eventName);
+                if (openEditorEvent == null)
+                {
+                    return false;
+                }
+
                 // ASFW_ANY (-1) allows the runner or an existing editor process to take foreground focus.
                 NativeMethods.AllowSetForegroundWindow(-1);
-                openEditorEvent.Set();
+                return openEditorEvent.Set();
             }
-
-            return true;
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+            catch (WaitHandleCannotBeOpenedException)
+            {
+                return false;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
         }
 
         private void OpenNewEditor()

@@ -30,6 +30,8 @@ namespace KeyboardManagerEditorUI
     {
         private const int SwRestore = 9;
         private bool _isClosed;
+        private bool _refreshedServiceStatusDuringBringToForeground;
+        private bool _suppressServiceStatusRefreshOnActivate;
 
         public MainWindow()
         {
@@ -47,6 +49,27 @@ namespace KeyboardManagerEditorUI
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
+        internal void ActivateOnLaunch()
+        {
+            if (_isClosed)
+            {
+                return;
+            }
+
+            // MainPage() just refreshed service status during construction, so skip the redundant
+            // synchronous process enumeration during the initial launch activation sequence.
+            _suppressServiceStatusRefreshOnActivate = true;
+            try
+            {
+                this.Activate();
+                BringToForegroundCore();
+            }
+            finally
+            {
+                _suppressServiceStatusRefreshOnActivate = false;
+            }
+        }
+
         internal void BringToForeground()
         {
             if (_isClosed)
@@ -54,10 +77,29 @@ namespace KeyboardManagerEditorUI
                 return;
             }
 
+            _refreshedServiceStatusDuringBringToForeground = false;
+            if (!BringToForegroundCore())
+            {
+                return;
+            }
+
+            if (!_isClosed && !_refreshedServiceStatusDuringBringToForeground)
+            {
+                MainPageContent?.RefreshServiceStatus();
+            }
+        }
+
+        private bool BringToForegroundCore()
+        {
+            if (_isClosed)
+            {
+                return false;
+            }
+
             IntPtr hwnd = this.GetWindowHandle();
             if (hwnd == IntPtr.Zero)
             {
-                return;
+                return false;
             }
 
             if (IsIconic(hwnd))
@@ -67,6 +109,7 @@ namespace KeyboardManagerEditorUI
 
             WindowHelpers.BringToForeground(hwnd);
             this.Activate();
+            return true;
         }
 
         private void SetTitleBar()
@@ -89,7 +132,13 @@ namespace KeyboardManagerEditorUI
             }
             else
             {
-                MainPageContent.ReloadIfChangedOnDisk();
+                if (!_suppressServiceStatusRefreshOnActivate)
+                {
+                    _refreshedServiceStatusDuringBringToForeground = true;
+                    MainPageContent?.RefreshServiceStatus();
+                }
+
+                MainPageContent?.ReloadIfChangedOnDisk();
             }
         }
 
