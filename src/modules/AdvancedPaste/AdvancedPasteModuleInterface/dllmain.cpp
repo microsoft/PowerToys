@@ -17,6 +17,7 @@
 #include <common/utils/winapi_error.h>
 #include <common/utils/gpo.h>
 #include <common/utils/EventWaiter.h>
+#include <common/utils/copy_selection.h>
 #include <common/utils/input_injection.h>
 
 #include <algorithm>
@@ -571,131 +572,68 @@ private:
         return released;
     }
 
-    // Sends Ctrl+<key> in one tagged SendInput batch. Callers must first wait for the hotkey
-    // modifiers off the keyboard hook thread and confirm none is held: modifier key-ups are never
-    // injected for physically held keys, and modifiers are never re-pressed (#27612).
-    static bool send_ctrl_chord(WORD key, const wchar_t* chord_name)
+    static constexpr input_injection::chord_options ctrl_chord_options()
     {
         input_injection::chord_options options;
         // Keeps the centralized keyboard hook from treating the chord as a hotkey, e.g. Ctrl+V as activation.
         options.extra_info = CENTRALIZED_KEYBOARD_HOOK_DONT_TRIGGER_FLAG;
+        // Modifier key-ups are never injected for physically held keys, and modifiers are never re-pressed (#27612).
         options.release_held_modifiers = false;
+        return options;
+    }
 
-        const auto result = input_injection::send_chord({ VK_CONTROL, key }, options);
+    static void log_ctrl_chord_failure(const input_injection::chord_result& result, const wchar_t* chord_name)
+    {
         if (!result.succeeded())
         {
             auto errorMessage = get_last_error_message(result.error);
             Logger::error(L"SendInput failed for {}. Expected to send {} inputs and sent only {}; released {} of {} pressed keys. {}", chord_name, result.requested, result.sent, result.cleanup_sent, result.cleanup_requested, errorMessage.has_value() ? errorMessage.value() : L"");
             Trace::AdvancedPaste_Error(result.error, errorMessage.has_value() ? errorMessage.value() : L"", L"input.SendInput");
-            return false;
         }
-
-        return true;
     }
 
-    bool try_send_copy_message(const HotkeyTarget& target, std::stop_token token)
+    // Sends Ctrl+<key> in one tagged SendInput batch. Callers must first wait for the hotkey
+    // modifiers off the keyboard hook thread and confirm none is held.
+    static bool send_ctrl_chord(WORD key, const wchar_t* chord_name)
     {
-        if (!request_is_current(target, token))
-        {
-            return false;
-        }
-
-        DWORD_PTR result = 0;
-        auto sendResult = SendMessageTimeout(target.control, WM_COPY, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 50, &result);
-        return sendResult != 0;
+        const auto result = input_injection::send_chord({ VK_CONTROL, key }, ctrl_chord_options());
+        log_ctrl_chord_failure(result, chord_name);
+        return result.succeeded();
     }
 
-    // Helper: poll clipboard sequence number for a change from initial_sequence.
-    // Returns true if the sequence number changed within the given number of polls.
-    bool poll_clipboard_sequence(DWORD initial_sequence, int poll_attempts, std::chrono::milliseconds poll_delay, const HotkeyTarget& target, std::stop_token token)
-    {
-        for (int poll = 0; poll < poll_attempts; ++poll)
-        {
-            if (!request_is_current(target, token))
-            {
-                return false;
-            }
-            if (GetClipboardSequenceNumber() != initial_sequence)
-            {
-                return true;
-            }
-            std::this_thread::sleep_for(poll_delay);
-        }
-        return false;
-    }
-
-    bool send_ctrl_c_input(const HotkeyTarget& target, std::stop_token token)
-    {
-        if (!wait_for_modifiers_release(target, token))
-        {
-            return false;
-        }
-
-        if (!request_is_current(target, token) ||
-            std::any_of(modifier_keys.begin(), modifier_keys.end(), is_key_down))
-        {
-            return false;
-        }
-        return send_ctrl_chord('C', L"Ctrl+C");
-    }
-
-    // False cancels the request; an unchanged clipboard is still a valid best-effort outcome.
+    // Copies the target's selection: WM_COPY first (standard Win32 controls), then Ctrl+C (Electron,
+    // browsers, etc.). False cancels the request; an unchanged clipboard is still a valid best-effort outcome.
     bool send_copy_selection(const HotkeyTarget& target, std::stop_token token)
     {
-        constexpr int copy_attempts = 2;
-        constexpr auto copy_retry_delay = std::chrono::milliseconds(100);
-        constexpr int clipboard_poll_attempts = 5;
-        constexpr auto clipboard_poll_delay = std::chrono::milliseconds(30);
+        copy_selection::copy_options options;
+        options.attempts = 2;
+        options.retry_delay = std::chrono::milliseconds(100);
+        options.target = target.control;
+        options.wm_copy_timeout = std::chrono::milliseconds(50);
+        options.clipboard_timeout = std::chrono::milliseconds(150);
+        options.clipboard_poll_interval = std::chrono::milliseconds(30);
+        options.chord = ctrl_chord_options();
+        options.chord.modifier_release_timeout = std::chrono::milliseconds(1000);
+        options.should_continue = [&] { return request_is_current(target, token); };
 
-        bool copy_succeeded = false;
-        for (int attempt = 0; attempt < copy_attempts; ++attempt)
+        const auto result = copy_selection::copy(options);
+        for (const auto& attempt : result.attempts)
         {
-            if (!request_is_current(target, token))
+            if (attempt.ctrl_c_attempted)
             {
-                return false;
-            }
-            const auto initial_sequence = GetClipboardSequenceNumber();
-
-            // Strategy 1: Try WM_COPY message (works for standard Win32 controls)
-            bool wm_copy_sent = try_send_copy_message(target, token);
-
-            if (wm_copy_sent)
-            {
-                if (poll_clipboard_sequence(initial_sequence, clipboard_poll_attempts, clipboard_poll_delay, target, token))
-                {
-                    copy_succeeded = true;
-                }
-            }
-
-            // Strategy 2: If WM_COPY didn't work, try SendInput Ctrl+C (works for Electron, browsers, etc.)
-            if (!copy_succeeded)
-            {
-                const auto sequence_before_ctrl_c = GetClipboardSequenceNumber();
-
-                if (!send_ctrl_c_input(target, token))
-                {
-                    return false;
-                }
-                if (poll_clipboard_sequence(sequence_before_ctrl_c, clipboard_poll_attempts, clipboard_poll_delay, target, token))
-                {
-                    copy_succeeded = true;
-                }
-            }
-
-            if (copy_succeeded)
-            {
-                break;
-            }
-
-            if (attempt + 1 < copy_attempts)
-            {
-                std::this_thread::sleep_for(copy_retry_delay);
+                log_ctrl_chord_failure(attempt.ctrl_c, L"Ctrl+C");
             }
         }
 
-        if (!copy_succeeded)
+        if (result.status == copy_selection::copy_status::cancelled || result.status == copy_selection::copy_status::modifiers_held)
         {
-            Logger::warn(L"Auto-copy: all {} copy attempts failed — the target application did not update the clipboard after WM_COPY and Ctrl+C", copy_attempts);
+            Logger::trace(L"Advanced Paste request cancelled during auto-copy");
+            return false;
+        }
+
+        if (!result.copied())
+        {
+            Logger::warn(L"Auto-copy: all {} copy attempts failed — the target application did not update the clipboard after WM_COPY and Ctrl+C", options.attempts);
         }
 
         return request_is_current(target, token);
