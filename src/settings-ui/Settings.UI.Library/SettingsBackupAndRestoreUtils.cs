@@ -12,6 +12,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -26,6 +27,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 {
     public class SettingsBackupAndRestoreUtils
     {
+        private const string TextExpanderSnippetLibraryKey = @"\TextExpander\snippets.json";
+
         private static SettingsBackupAndRestoreUtils instance;
         private (bool Success, string Severity, bool LastBackupExists, DateTime? LastRan) lastBackupSettingsResults;
         private static Lock backupSettingsInternalLock = new Lock();
@@ -318,16 +321,18 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
                 foreach (var currentFile in backupSettingsFiles)
                 {
-                    var relativePath = currentFile.Value.Substring(latestSettingsFolder.Length + 1);
-                    var restoreFullPath = Path.Combine(appBasePath, relativePath);
-                    var settingsToRestoreJson = GetExportVersion(backupRestoreSettings, currentFile.Key, currentFile.Value);
+                    var settingsToRestoreJson = ReadSettingsExport(backupRestoreSettings, currentFile.Key, currentFile.Value);
+                    if (settingsToRestoreJson is null)
+                    {
+                        continue;
+                    }
 
                     if (currentSettingsFiles.TryGetValue(currentFile.Key, out string value))
                     {
                         // we have a setting file to restore to
-                        var currentSettingsFileJson = GetExportVersion(backupRestoreSettings, currentFile.Key, value);
+                        var currentSettingsFileJson = ReadSettingsExport(backupRestoreSettings, currentFile.Key, value);
 
-                        if (JsonNormalizer.Normalize(settingsToRestoreJson) != JsonNormalizer.Normalize(currentSettingsFileJson))
+                        if (currentSettingsFileJson is null || !SettingsMatch(currentFile.Key, settingsToRestoreJson, currentSettingsFileJson))
                         {
                             // the settings file needs to be updated, update the real one with non-excluded stuff...
                             Logger.LogInfo($"Settings file {currentFile.Key} is different and is getting updated from backup");
@@ -342,12 +347,12 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
                             if (overwrite)
                             {
-                                File.WriteAllText(currentSettingsFiles[currentFile.Key], settingsToRestoreJson);
+                                File.WriteAllText(value, settingsToRestoreJson);
                             }
                             else
                             {
-                                var newCurrentSettingsFile = JsonMergeHelper.Merge(File.ReadAllText(currentSettingsFiles[currentFile.Key]), settingsToRestoreJson);
-                                File.WriteAllText(currentSettingsFiles[currentFile.Key], newCurrentSettingsFile);
+                                var newCurrentSettingsFile = JsonMergeHelper.Merge(File.ReadAllText(value), settingsToRestoreJson);
+                                File.WriteAllText(value, newCurrentSettingsFile);
                             }
 
                             anyFilesUpdated = true;
@@ -691,32 +696,25 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                     {
                         tempFile = currentFile;
 
-                        // need to check and back this up;
-                        var currentSettingsFileToBackup = GetExportVersion(backupRestoreSettings, currentFile.Key, currentFile.Value);
+                        var currentSettingsFileToBackup = ReadSettingsExport(backupRestoreSettings, currentFile.Key, currentFile.Value);
+                        var lastSettingsFileDoc = lastBackupSettingsFiles.TryGetValue(currentFile.Key, out string backupFile)
+                            ? ReadSettingsExport(backupRestoreSettings, currentFile.Key, backupFile)
+                            : null;
 
-                        var doBackup = false;
-                        if (lastBackupSettingsFiles.TryGetValue(currentFile.Key, out string value))
+                        if (currentSettingsFileToBackup is null)
                         {
-                            // there is a previous backup for this, get an export version of it.
-                            var lastSettingsFileDoc = GetExportVersion(backupRestoreSettings, currentFile.Key, value);
-
-                            // check to see if the new export version would be same as last export version.
-                            if (JsonNormalizer.Normalize(currentSettingsFileToBackup) != JsonNormalizer.Normalize(lastSettingsFileDoc))
+                            // An unreadable snippet library must not remove a good copy from the next backup.
+                            if (lastSettingsFileDoc is not null)
                             {
-                                doBackup = true;
-                                Logger.LogInfo($"BackupSettings, {currentFile.Value} content is different.");
+                                skippedSettingsFiles.Add(currentFile.Key, (currentFile.Value, lastSettingsFileDoc));
                             }
-                        }
-                        else
-                        {
-                            // this has never been backed up, we need to do it now.
-                            Logger.LogInfo($"BackupSettings, {currentFile.Value} does not exist.");
-                            doBackup = true;
+
+                            continue;
                         }
 
-                        if (doBackup)
+                        if (lastSettingsFileDoc is null || !SettingsMatch(currentFile.Key, currentSettingsFileToBackup, lastSettingsFileDoc))
                         {
-                            // add to list of files we noted as needing backup
+                            Logger.LogInfo($"BackupSettings, {currentFile.Value} has no matching backup.");
                             updatedSettingsFiles.Add(currentFile.Key, currentFile.Value);
 
                             // mark overall flag that a backup will be made
@@ -830,6 +828,35 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             return "^" + Regex.Escape(value).Replace("\\*", ".*") + "$";
         }
 
+        private static bool IsTextExpanderSnippetLibrary(string settingFileKey)
+            => string.Equals(settingFileKey, TextExpanderSnippetLibraryKey, StringComparison.OrdinalIgnoreCase);
+
+        private static string ReadSettingsExport(JsonNode backupRestoreSettings, string settingFileKey, string settingsFileName)
+        {
+            try
+            {
+                return GetExportVersion(backupRestoreSettings, settingFileKey, settingsFileName);
+            }
+            catch (Exception ex) when (IsTextExpanderSnippetLibrary(settingFileKey) && (ex is IOException or UnauthorizedAccessException or JsonException))
+            {
+                Logger.LogWarning($"Could not read the Text Expander snippet library during settings backup or restore ({ex.GetType().Name}).");
+                return null;
+            }
+        }
+
+        private static bool SettingsMatch(string settingFileKey, string first, string second)
+        {
+            if (!IsTextExpanderSnippetLibrary(settingFileKey))
+            {
+                return JsonNormalizer.Normalize(first) == JsonNormalizer.Normalize(second);
+            }
+
+            // Text Expander resolves duplicate triggers to the last entry in file order.
+            using var firstDoc = JsonDocument.Parse(first);
+            using var secondDoc = JsonDocument.Parse(second);
+            return JsonElement.DeepEquals(firstDoc.RootElement, secondDoc.RootElement);
+        }
+
         /// <summary>
         /// Method <c>GetExportVersion</c> gets the version of the settings file that we want to backup.
         /// It will be formatted and all problematic settings removed from it.
@@ -837,11 +864,25 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         public static string GetExportVersion(JsonNode backupRestoreSettings, string settingFileKey, string settingsFileName)
         {
             var ignoredSettings = GetIgnoredSettings(backupRestoreSettings, settingFileKey);
-            using var settingsFile = JsonDocument.Parse(File.ReadAllText(settingsFileName));
+
+            // The snippet library supports hand-written comments and trailing commas, as its editor and engine do.
+            bool isSnippetLibrary = IsTextExpanderSnippetLibrary(settingFileKey);
+            var options = isSnippetLibrary
+                ? new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }
+                : default;
+            using var settingsFile = JsonDocument.Parse(File.ReadAllText(settingsFileName), options);
+
+            if (isSnippetLibrary)
+            {
+                ValidateSnippetLibrary(settingsFile.RootElement);
+            }
 
             var outputBuffer = new ArrayBufferWriter<byte>();
+            var writerOptions = isSnippetLibrary
+                ? new JsonWriterOptions { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }
+                : new JsonWriterOptions { Indented = true };
 
-            using (var jsonWriter = new Utf8JsonWriter(outputBuffer, new JsonWriterOptions { Indented = true }))
+            using (var jsonWriter = new Utf8JsonWriter(outputBuffer, writerOptions))
             {
                 jsonWriter.WriteStartObject();
                 foreach (var property in settingsFile.RootElement.EnumerateObject().OrderBy(p => p.Name))
@@ -853,6 +894,11 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 }
 
                 jsonWriter.WriteEndObject();
+            }
+
+            if (isSnippetLibrary)
+            {
+                return Encoding.UTF8.GetString(outputBuffer.WrittenSpan);
             }
 
             if (settingFileKey.Equals("\\PowerToys Run\\settings.json", StringComparison.OrdinalIgnoreCase))
@@ -880,6 +926,113 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             else
             {
                 return JsonNode.Parse(Encoding.UTF8.GetString(outputBuffer.WrittenSpan)).ToJsonString(_serializerOptions);
+            }
+        }
+
+        private static void ValidateSnippetLibrary(JsonElement root)
+        {
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                throw new JsonException("The Text Expander snippet library must be a JSON object.");
+            }
+
+            var seenRootKeys = new HashSet<string>(StringComparer.Ordinal);
+            bool seenVersion = false;
+            bool seenSnippets = false;
+
+            foreach (JsonProperty property in root.EnumerateObject())
+            {
+                if (!seenRootKeys.Add(property.Name))
+                {
+                    throw new JsonException("The Text Expander snippet library contains duplicate property names.");
+                }
+
+                if (property.Name.Equals("version", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (seenVersion)
+                    {
+                        throw new JsonException("The Text Expander snippet library contains duplicate version properties.");
+                    }
+
+                    seenVersion = true;
+                    if (property.Value.ValueKind != JsonValueKind.Null &&
+                        (property.Value.ValueKind != JsonValueKind.Number || !property.Value.TryGetInt32(out _)))
+                    {
+                        throw new JsonException("The Text Expander snippet library version must be a 32-bit integer.");
+                    }
+                }
+                else if (property.Name.Equals("snippets", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (seenSnippets)
+                    {
+                        throw new JsonException("The Text Expander snippet library contains duplicate snippets properties.");
+                    }
+
+                    seenSnippets = true;
+                    if (property.Value.ValueKind != JsonValueKind.Array)
+                    {
+                        throw new JsonException("The Text Expander snippet library must have a snippets array.");
+                    }
+
+                    foreach (JsonElement item in property.Value.EnumerateArray())
+                    {
+                        if (item.ValueKind == JsonValueKind.Null)
+                        {
+                            continue;
+                        }
+
+                        if (item.ValueKind != JsonValueKind.Object)
+                        {
+                            throw new JsonException("Each Text Expander snippet entry must be a JSON object.");
+                        }
+
+                        var seenEntryKeys = new HashSet<string>(StringComparer.Ordinal);
+                        bool seenTrigger = false;
+                        bool seenReplacement = false;
+
+                        foreach (JsonProperty entryProperty in item.EnumerateObject())
+                        {
+                            if (!seenEntryKeys.Add(entryProperty.Name))
+                            {
+                                throw new JsonException("A Text Expander snippet entry contains duplicate property names.");
+                            }
+
+                            if (entryProperty.Name.Equals("trigger", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (seenTrigger)
+                                {
+                                    throw new JsonException("A Text Expander snippet entry contains duplicate trigger properties.");
+                                }
+
+                                seenTrigger = true;
+                                if (entryProperty.Value.ValueKind != JsonValueKind.Null &&
+                                    entryProperty.Value.ValueKind != JsonValueKind.String)
+                                {
+                                    throw new JsonException("A Text Expander snippet trigger must be a string.");
+                                }
+                            }
+                            else if (entryProperty.Name.Equals("replacement", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (seenReplacement)
+                                {
+                                    throw new JsonException("A Text Expander snippet entry contains duplicate replacement properties.");
+                                }
+
+                                seenReplacement = true;
+                                if (entryProperty.Value.ValueKind != JsonValueKind.Null &&
+                                    entryProperty.Value.ValueKind != JsonValueKind.String)
+                                {
+                                    throw new JsonException("A Text Expander snippet replacement must be a string.");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!seenSnippets)
+            {
+                throw new JsonException("The Text Expander snippet library must have a snippets array.");
             }
         }
 

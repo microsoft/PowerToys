@@ -1,0 +1,248 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="metadata">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" />
+              </xsd:sequence>
+              <xsd:attribute name="name" use="required" type="xsd:string" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="assembly">
+            <xsd:complexType>
+              <xsd:attribute name="alias" type="xsd:string" />
+              <xsd:attribute name="name" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+              <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+              <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+    <data name="Prompt_Title" xml:space="preserve">
+    <value>PowerToys Text Expander</value>
+    <comment>Title of the window that asks for the answer to a snippet's question. {Locked="PowerToys"}</comment>
+  </data>
+  <data name="Prompt_UnnamedLabel" xml:space="preserve">
+    <value>Your answer</value>
+    <comment>Label above the answer box when the snippet's question has no wording of its own</comment>
+  </data>
+  <data name="Prompt_Ok" xml:space="preserve">
+    <value>OK</value>
+    <comment>Button that inserts the answer</comment>
+  </data>
+  <data name="Prompt_Cancel" xml:space="preserve">
+    <value>Cancel</value>
+    <comment>Button that cancels the snippet, so nothing is inserted</comment>
+  </data>
+  <data name="Prompt_RequiredError" xml:space="preserve">
+    <value>Enter an answer to continue.</value>
+    <comment>Inline validation shown when a snippet prompt requires an answer and the answer box is empty</comment>
+  </data>
+  <data name="Choice_Insert" xml:space="preserve">
+    <value>Insert</value>
+    <comment>Default button of the window where the user picks what a snippet inserts, such as one of several links</comment>
+  </data>
+  <data name="Choice_Heading_Email" xml:space="preserve">
+    <value>Pick the email address to insert</value>
+    <comment>Heading over the email addresses found in what the user copied, when a snippet asks them to pick one</comment>
+  </data>
+  <data name="Choice_Heading_Link" xml:space="preserve">
+    <value>Pick the link to insert</value>
+    <comment>Heading over the web links found in what the user copied, when a snippet asks them to pick one</comment>
+  </data>
+  <data name="Choice_Heading_Phone" xml:space="preserve">
+    <value>Pick the phone number to insert</value>
+    <comment>Heading over the phone numbers found in what the user copied, when a snippet asks them to pick one</comment>
+  </data>
+  <data name="Choice_Heading_Number" xml:space="preserve">
+    <value>Pick the number to insert</value>
+    <comment>Heading over the numbers found in what the user copied, when a snippet asks them to pick one</comment>
+  </data>
+  <data name="Choice_Heading_Copy" xml:space="preserve">
+    <value>Pick a copy to insert</value>
+    <comment>Heading over recent copies from Windows clipboard history, when a snippet asks the user to pick the one it inserts</comment>
+  </data>
+  <data name="Notice_Heading_Several" xml:space="preserve">
+    <value>Some spots were left empty</value>
+    <comment>Bold heading of a small notice shown at the text cursor after a snippet went in, when a spot in it was left empty. </comment>
+  </data>
+  <data name="Notice_Heading_HistoryOff" xml:space="preserve">
+    <value>Clipboard history is off</value>
+    <comment>Bold heading of a small notice shown at the text cursor after a snippet went in, when a spot in it was left empty. </comment>
+  </data>
+  <data name="Notice_Heading_NoCopies" xml:space="preserve">
+    <value>No copies in clipboard history</value>
+    <comment>Bold heading of a small notice shown at the text cursor after a snippet went in, when a spot in it was left empty. </comment>
+  </data>
+  <data name="Notice_Heading_HistoryUnreadable" xml:space="preserve">
+    <value>Couldn&apos;t read clipboard history</value>
+    <comment>Bold heading of a small notice shown at the text cursor after a snippet went in, when a spot in it was left empty. </comment>
+  </data>
+  <data name="Notice_Heading_NoEmail" xml:space="preserve">
+    <value>No email address found</value>
+    <comment>Bold heading of a small notice shown at the text cursor after a snippet went in, when a spot in it was left empty. </comment>
+  </data>
+  <data name="Notice_Heading_NoLink" xml:space="preserve">
+    <value>No link found</value>
+    <comment>Bold heading of a small notice shown at the text cursor after a snippet went in, when a spot in it was left empty. </comment>
+  </data>
+  <data name="Notice_Heading_NoPhone" xml:space="preserve">
+    <value>No phone number found</value>
+    <comment>Bold heading of a small notice shown at the text cursor after a snippet went in, when a spot in it was left empty. </comment>
+  </data>
+  <data name="Notice_Heading_NoNumber" xml:space="preserve">
+    <value>No number found</value>
+    <comment>Bold heading of a small notice shown at the text cursor after a snippet went in, when a spot in it was left empty. </comment>
+  </data>
+  <data name="Notice_Heading_NoText" xml:space="preserve">
+    <value>No text copied</value>
+    <comment>Bold heading of a small notice shown at the text cursor after a snippet went in, when a spot in it was left empty. </comment>
+  </data>
+  <data name="Notice_HistoryOff_One" xml:space="preserve">
+    <value>Clipboard history is off, so that spot was left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_HistoryOff_Several" xml:space="preserve">
+    <value>Clipboard history is off, so those spots were left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_NoCopies_One" xml:space="preserve">
+    <value>Your clipboard history has no text copies, so that spot was left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_NoCopies_Several" xml:space="preserve">
+    <value>Your clipboard history has no text copies, so those spots were left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_HistoryUnreadable_One" xml:space="preserve">
+    <value>Text Expander couldn&apos;t read your clipboard history in time, so that spot was left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_HistoryUnreadable_Several" xml:space="preserve">
+    <value>Text Expander couldn&apos;t read your clipboard history in time, so those spots were left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_NoEmail_One" xml:space="preserve">
+    <value>There&apos;s no email address in what you copied, so that spot was left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_NoEmail_Several" xml:space="preserve">
+    <value>There&apos;s no email address in what you copied, so those spots were left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_NoLink_One" xml:space="preserve">
+    <value>There&apos;s no link in what you copied, so that spot was left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_NoLink_Several" xml:space="preserve">
+    <value>There&apos;s no link in what you copied, so those spots were left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_NoPhone_One" xml:space="preserve">
+    <value>There&apos;s no phone number in what you copied, so that spot was left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_NoPhone_Several" xml:space="preserve">
+    <value>There&apos;s no phone number in what you copied, so those spots were left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_NoNumber_One" xml:space="preserve">
+    <value>There&apos;s no number in what you copied, so that spot was left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_NoNumber_Several" xml:space="preserve">
+    <value>There&apos;s no number in what you copied, so those spots were left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_NoText_One" xml:space="preserve">
+    <value>There&apos;s no text on your clipboard, so that spot was left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_NoText_Several" xml:space="preserve">
+    <value>There&apos;s no text on your clipboard, so those spots were left empty.</value>
+    <comment>Sentence under the heading of a small notice shown at the text cursor after a snippet went in. </comment>
+  </data>
+  <data name="Notice_Heading_TerminalLines" xml:space="preserve">
+    <value>Couldn&apos;t insert this snippet into the terminal</value>
+    <comment>Bold heading of a small notice shown at the text cursor in a terminal window, such as Windows Terminal, when a snippet with several lines wasn't inserted.</comment>
+  </data>
+  <data name="Notice_TerminalLines" xml:space="preserve">
+    <value>A snippet with more than one line goes into a terminal only as a paste, and the clipboard couldn&apos;t be used just now, so the trigger was left as you typed it.</value>
+    <comment>Sentence under the heading of the same notice. "Trigger" is the short text the user typed that a snippet replaces. Typing the lines instead would run each one as a command.</comment>
+  </data>
+  <data name="Notice_TerminalCopiedLines" xml:space="preserve">
+    <value>A snippet with copied text and more than one line goes into a terminal only as a paste, and Insertion method is set to Always type, so the trigger was left as you typed it.</value>
+    <comment>Sentence under the heading of the same notice, when the snippet holds text the user copied. "Insertion method" and "Always type" are names on the Text Expander page in PowerToys Settings. "Trigger" is the short text the user typed that a snippet replaces. Typing the lines would run each one as a command.</comment>
+  </data>
+  <data name="Notice_Heading_PromptUnavailable" xml:space="preserve">
+    <value>Couldn&apos;t open the prompt window</value>
+    <comment>Bold heading of a small notice shown at the text cursor when a snippet's prompt window couldn't be opened.</comment>
+  </data>
+  <data name="Notice_PromptUnavailable" xml:space="preserve">
+    <value>Text Expander couldn&apos;t open the prompt window, so the trigger was left as you typed it.</value>
+    <comment>Sentence under the heading of the same notice. "Trigger" is the short text the user typed that a snippet replaces.</comment>
+  </data>
+  <data name="Message_Title" xml:space="preserve">
+    <value>PowerToys Text Expander</value>
+    <comment>Title of Text Expander's message boxes. {Locked="PowerToys"}</comment>
+  </data>
+  <data name="Error_Elevated" xml:space="preserve">
+    <value>Text Expander can't run as administrator. Restart PowerToys without administrator rights.</value>
+  </data>
+  <data name="Error_MessageWindow" xml:space="preserve">
+    <value>Text Expander couldn't start because Windows didn't let it create a window it needs. Restart PowerToys to try again.</value>
+  </data>
+  <data name="Error_KeyboardHook" xml:space="preserve">
+    <value>Text Expander couldn't start watching what you type. Another app may be blocking it. Restart PowerToys to try again.</value>
+  </data>
+  <data name="ClipboardRestoreFailed" xml:space="preserve">
+    <value>Your clipboard couldn't be restored after a snippet expanded, so what you had copied is gone.
+
+To keep snippets from using the clipboard, open PowerToys Settings &gt; Text Expander &gt; Advanced, and set Insertion method to Always type.</value>
+    <comment>"Advanced" and "Insertion method" are names on the Text Expander page in PowerToys Settings; "Always type" is one of its choices.</comment>
+  </data>
+  <data name="Notice_SpokenText" xml:space="preserve">
+    <value>{0}. {1}</value>
+    <comment>What screen readers say when a small notice appears beside the text cursor, and the notice's accessible name. {0} is the notice's heading, such as "No email address found", and {1} its message, both already translated. Translate only the punctuation between them.</comment>
+  </data>
+</root>

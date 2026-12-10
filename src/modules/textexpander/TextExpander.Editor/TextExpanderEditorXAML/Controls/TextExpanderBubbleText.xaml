@@ -1,0 +1,10 @@
+﻿<UserControl
+    x:Class="Microsoft.PowerToys.TextExpander.Editor.Controls.TextExpanderBubbleText"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="False">
+    <RichTextBlock
+        x:Name="Block"
+        IsTextSelectionEnabled="False"
+        TextWrapping="Wrap" />
+</UserControl>

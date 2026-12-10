@@ -22,6 +22,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         public const string DefaultFileName = "settings.json";
         private const string DefaultModuleName = "";
         private readonly IFile _file;
+        private readonly IFileSystem _fileSystem;
         private readonly SettingPath _settingsPath;
         private readonly JsonSerializerOptions _serializerOptions;
 
@@ -32,19 +33,27 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         /// <remarks>For using in tests, you should use one of the public constructors.</remarks>
         public static SettingsUtils Default { get; } = new SettingsUtils();
 
+        internal IFileSystem FileSystem => _fileSystem;
+
         private SettingsUtils()
             : this(new FileSystem())
         {
         }
 
         public SettingsUtils(IFileSystem? fileSystem, JsonSerializerOptions? serializerOptions = null)
-            : this(fileSystem?.File!, new SettingPath(fileSystem?.Directory, fileSystem?.Path), serializerOptions)
+            : this(fileSystem?.File!, fileSystem, new SettingPath(fileSystem?.Directory, fileSystem?.Path), serializerOptions)
         {
         }
 
         public SettingsUtils(IFile file, SettingPath settingPath, JsonSerializerOptions? serializerOptions = null)
+            : this(file, file?.FileSystem, settingPath, serializerOptions)
+        {
+        }
+
+        private SettingsUtils(IFile file, IFileSystem? fileSystem, SettingPath settingPath, JsonSerializerOptions? serializerOptions)
         {
             _file = file ?? throw new ArgumentNullException(nameof(file));
+            _fileSystem = fileSystem ?? new FileSystem();
             _settingsPath = settingPath;
             _serializerOptions = serializerOptions ?? new JsonSerializerOptions
             {

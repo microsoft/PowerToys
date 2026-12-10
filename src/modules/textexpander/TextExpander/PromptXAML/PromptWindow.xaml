@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Window
+    x:Class="Microsoft.PowerToys.TextExpander.PromptWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Microsoft.PowerToys.TextExpander">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid
+        x:Name="Root"
+        KeyDown="Root_KeyDown"
+        Loaded="Root_Loaded">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!--  As in a ContentDialog: a lighter layer over the question or list, the buttons below a line.  -->
+        <Border Grid.RowSpan="2" Background="{ThemeResource LayerFillColorAltBrush}" />
+
+        <!--  The title bar: Text Expander's icon and its PowerToys name. The close button is the system's.  -->
+        <Grid
+            x:Name="TitleBar"
+            Height="32"
+            Padding="16,0,48,0"
+            ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Image
+                x:Name="TitleBarIcon"
+                Width="16"
+                Height="16"
+                VerticalAlignment="Center"
+                AutomationProperties.AccessibilityView="Raw" />
+            <TextBlock
+                x:Name="TitleText"
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Style="{StaticResource CaptionTextBlockStyle}" />
+        </Grid>
+
+        <!--  The snippet's question, shown in prompt mode.  -->
+        <StackPanel
+            x:Name="PromptPanel"
+            Grid.Row="1"
+            Margin="24,12,24,24"
+            Spacing="6"
+            Visibility="Collapsed">
+            <TextBox
+                x:Name="Answer"
+                IsSpellCheckEnabled="False"
+                IsTextPredictionEnabled="False"
+                TextChanged="Answer_TextChanged" />
+            <TextBlock
+                x:Name="AnswerError"
+                AutomationProperties.LiveSetting="Assertive"
+                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                TextWrapping="Wrap"
+                Visibility="Collapsed" />
+        </StackPanel>
+
+        <!--  The clipboard matches or copies, shown in choice mode.  -->
+        <StackPanel
+            x:Name="ChoicePanel"
+            Grid.Row="1"
+            Margin="24,12,24,24"
+            Spacing="8"
+            Visibility="Collapsed">
+            <TextBlock
+                x:Name="Heading"
+                Style="{StaticResource BodyStrongTextBlockStyle}"
+                TextWrapping="Wrap" />
+            <ListView
+                x:Name="Options"
+                MaxHeight="320"
+                ContainerContentChanging="Options_ContainerContentChanging"
+                IsItemClickEnabled="True"
+                ItemClick="Options_ItemClick"
+                SelectionMode="Single">
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="local:ClipboardChoiceOption">
+                        <!--
+                            Numbered as they're listed, newest copy first. Screen readers hear each one's place in the list from the list itself.
+                            A long one wraps to a second line before it's cut short; its tooltip has all of it.
+                        -->
+                        <Grid ColumnSpacing="12" ToolTipService.ToolTip="{x:Bind Tip}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                MinWidth="12"
+                                AutomationProperties.AccessibilityView="Raw"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="{x:Bind Number}" />
+                            <TextBlock
+                                Grid.Column="1"
+                                MaxLines="2"
+                                Text="{x:Bind Shown}"
+                                TextTrimming="CharacterEllipsis"
+                                TextWrapping="Wrap" />
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </StackPanel>
+
+        <!--  The buttons on Mica, below a line. Primary is the default.  -->
+        <Grid
+            Grid.Row="2"
+            Padding="24"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="0,1,0,0"
+            ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Button
+                x:Name="PrimaryButton"
+                HorizontalAlignment="Stretch"
+                Click="Primary_Click"
+                Style="{StaticResource AccentButtonStyle}" />
+            <Button
+                x:Name="CancelButton"
+                Grid.Column="1"
+                HorizontalAlignment="Stretch"
+                Click="Cancel_Click" />
+        </Grid>
+    </Grid>
+</Window>

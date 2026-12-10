@@ -22,6 +22,7 @@
 #include "InstallationFolder.h"
 #include "ReportGPOValues.h"
 #include "ReportSanitizer.h"
+#include "ReportSettingsCopy.h"
 
 using namespace std;
 using namespace std::filesystem;
@@ -48,6 +49,7 @@ map<wstring, vector<wstring>> escapeInfo = {
         L"properties/custom-actions/value/name",
         L"properties/custom-actions/value/prompt"
         } },
+    { L"TextExpander\\settings.json", { L"properties/snippets_path" } },
 };
 
 vector<wstring> filesToDelete = {
@@ -59,6 +61,7 @@ vector<wstring> filesToDelete = {
     L"PowerToys Run\\Settings\\UserSelectedRecord.json",
     L"PowerToys Run\\Settings\\QueryHistory.json",
     L"NewPlus\\Templates",
+    L"TextExpander\\snippets.json",
     L"etw",
 };
 
@@ -330,18 +333,7 @@ int wmain(int argc, wchar_t* argv[], wchar_t*)
 
     try
     {
-        create_directory(reportDir, settingsRootPath);
-        for (const auto& entry : directory_iterator(settingsRootPath))
-        {
-            const auto filename = entry.path().filename();
-            // Runner holds this synchronization file exclusively for its entire lifetime.
-            if (_wcsicmp(filename.c_str(), L"settings.json.cli-lock") == 0)
-            {
-                continue;
-            }
-
-            copy(entry.path(), reportDir / filename, copy_options::recursive);
-        }
+        ReportSettingsCopy::Copy(settingsRootPath, reportDir);
 
         // Remove updates folder contents
         DeleteFolder(reportDir / "Updates");
