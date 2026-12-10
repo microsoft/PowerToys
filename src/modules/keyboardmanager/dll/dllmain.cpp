@@ -7,10 +7,11 @@
 #include <common/utils/winapi_error.h>
 #include <keyboardmanager/dll/trace.h>
 #include <shellapi.h>
+#include <common/utils/EventWaiter.h>
 #include <common/utils/logger_helper.h>
 #include <common/interop/shared_constants.h>
-#include <thread>
 #include <atomic>
+#include <mutex>
 
 BOOL APIENTRY DllMain(HMODULE /*hModule*/, DWORD ul_reason_for_call, LPVOID /*lpReserved*/)
 {
@@ -47,7 +48,7 @@ class KeyboardManager : public PowertoyModuleIface
 {
 private:
     // The PowerToy state.
-    bool m_enabled = false;
+    std::atomic<bool> m_enabled{ false };
     bool m_active = false;
 
     // The PowerToy name that will be shown in the settings.
@@ -65,12 +66,14 @@ private:
     ULONGLONG m_lastHotkeyTime = 0;
 
     HANDLE m_hProcess = nullptr;
-    HANDLE m_hEditorProcess = nullptr;
+    std::mutex m_editorMutex;
+    winrt::handle m_hEditorProcess;
+    winrt::handle m_hEditorShutdownEvent;
 
     HANDLE m_hTerminateEngineEvent = nullptr;
     HANDLE m_open_new_editor_event_handle{ nullptr };
-    std::thread m_editor_listener_thread;
-    std::atomic<bool> m_editor_listener_running{ false };
+    std::atomic<bool> m_pendingHotkeyLaunch{ false };
+    EventWaiter m_openEditorEventWaiter;
 
 
     void refresh_process_state()
@@ -167,12 +170,18 @@ private:
             {
                 auto jsonEditorHotkeyObject = settingsObject.GetNamedObject(JSON_KEY_PROPERTIES)
                                                   .GetNamedObject(JSON_KEY_EDITOR_SHORTCUT);
-                m_editorHotkey.win = jsonEditorHotkeyObject.GetNamedBoolean(JSON_KEY_WIN);
-                m_editorHotkey.alt = jsonEditorHotkeyObject.GetNamedBoolean(JSON_KEY_ALT);
-                m_editorHotkey.shift = jsonEditorHotkeyObject.GetNamedBoolean(JSON_KEY_SHIFT);
-                m_editorHotkey.ctrl = jsonEditorHotkeyObject.GetNamedBoolean(JSON_KEY_CTRL);
-                m_editorHotkey.key = static_cast<unsigned char>(jsonEditorHotkeyObject.GetNamedNumber(JSON_KEY_CODE));
-                editorShortcutParsed = true;
+                const double rawCode = jsonEditorHotkeyObject.GetNamedNumber(JSON_KEY_CODE);
+                if (rawCode >= 0 && rawCode <= 255)
+                {
+                    Hotkey parsedHotkey{};
+                    parsedHotkey.win = jsonEditorHotkeyObject.GetNamedBoolean(JSON_KEY_WIN);
+                    parsedHotkey.alt = jsonEditorHotkeyObject.GetNamedBoolean(JSON_KEY_ALT);
+                    parsedHotkey.shift = jsonEditorHotkeyObject.GetNamedBoolean(JSON_KEY_SHIFT);
+                    parsedHotkey.ctrl = jsonEditorHotkeyObject.GetNamedBoolean(JSON_KEY_CTRL);
+                    parsedHotkey.key = static_cast<unsigned char>(rawCode);
+                    m_editorHotkey = parsedHotkey;
+                    editorShortcutParsed = true;
+                }
             }
             catch (...)
             {
@@ -244,13 +253,44 @@ public:
         }
 
         m_open_new_editor_event_handle = CreateDefaultEvent(CommonSharedConstants::OPEN_NEW_KEYBOARD_MANAGER_EVENT);
+        if (!m_open_new_editor_event_handle)
+        {
+            Logger::error(L"Failed to create open new editor event");
+            auto message = get_last_error_message(GetLastError());
+            if (message.has_value())
+            {
+                Logger::error(message.value());
+            }
+        }
+
+        m_hEditorShutdownEvent.attach(CreateEventW(nullptr, TRUE, FALSE, CommonSharedConstants::KEYBOARD_MANAGER_EDITOR_UI_SHUTDOWN_EVENT));
+        if (!m_hEditorShutdownEvent)
+        {
+            Logger::warn(L"Failed to create Keyboard Manager editor shutdown event");
+        }
 
         init_settings();
+
+        if (!m_openEditorEventWaiter.start(CommonSharedConstants::OPEN_NEW_KEYBOARD_MANAGER_EVENT, [this](DWORD err) {
+                if (err == ERROR_SUCCESS)
+                {
+                    const bool viaHotkey = m_pendingHotkeyLaunch.exchange(false, std::memory_order_acq_rel);
+                    launch_editor(viaHotkey);
+                }
+            }))
+        {
+            Logger::error(L"Failed to start open new editor event waiter");
+        }
     };
 
     ~KeyboardManager()
     {
-        StopOpenEditorListener();
+        m_openEditorEventWaiter.stop();
+        {
+            std::scoped_lock lock(m_editorMutex);
+            m_enabled.store(false, std::memory_order_release);
+            stop_editor_locked();
+        }
         stop_engine();
         if (m_hTerminateEngineEvent)
         {
@@ -261,11 +301,6 @@ public:
         {
             CloseHandle(m_open_new_editor_event_handle);
             m_open_new_editor_event_handle = nullptr;
-        }
-        if (m_hEditorProcess)
-        {
-            CloseHandle(m_hEditorProcess);
-            m_hEditorProcess = nullptr;
         }
     }
 
@@ -307,8 +342,36 @@ public:
     }
 
     // Signal from the Settings editor to call a custom action.
-    virtual void call_custom_action(const wchar_t* /*action*/) override
+    virtual void call_custom_action(const wchar_t* action) override
     {
+        if (!action)
+        {
+            return;
+        }
+
+        try
+        {
+            PowerToysSettings::CustomActionObject action_object =
+                PowerToysSettings::CustomActionObject::from_json_string(action);
+
+            if (action_object.get_name() == L"LaunchEditor" &&
+                m_enabled.load(std::memory_order_acquire) &&
+                m_open_new_editor_event_handle)
+            {
+                SetEvent(m_open_new_editor_event_handle);
+            }
+        }
+        catch (const winrt::hresult_error& e)
+        {
+            Logger::error(
+                L"Failed to parse Keyboard Manager custom action (0x{:08X}): {}",
+                static_cast<uint32_t>(e.code().value),
+                e.message().c_str());
+        }
+        catch (...)
+        {
+            Logger::error(L"Failed to parse Keyboard Manager custom action");
+        }
     }
 
     // Called by the runner to pass the updated settings values as a serialized JSON.
@@ -334,27 +397,37 @@ public:
     // Enable the powertoy
     virtual void enable()
     {
-        m_enabled = true;
+        {
+            std::scoped_lock lock(m_editorMutex);
+            m_enabled.store(true, std::memory_order_release);
+        }
         // Log telemetry
         Trace::EnableKeyboardManager(true);
         start_engine();
-        StartOpenEditorListener();
     }
 
     // Disable the powertoy
     virtual void disable()
     {
-        m_enabled = false;
+        {
+            std::scoped_lock lock(m_editorMutex);
+            m_enabled.store(false, std::memory_order_release);
+            m_pendingHotkeyLaunch.store(false, std::memory_order_release);
+            if (m_open_new_editor_event_handle)
+            {
+                ResetEvent(m_open_new_editor_event_handle);
+            }
+            stop_editor_locked();
+        }
         // Log telemetry
         Trace::EnableKeyboardManager(false);
-        StopOpenEditorListener();
         stop_engine();
     }
 
     // Returns if the powertoys is enabled
     virtual bool is_enabled() override
     {
-        return m_enabled;
+        return m_enabled.load(std::memory_order_acquire);
     }
 
     // Returns whether the PowerToys should be enabled by default
@@ -381,85 +454,104 @@ public:
         return count;
     }
 
-    void StartOpenEditorListener()
+    void stop_editor_locked()
     {
-        if (m_editor_listener_running || !m_open_new_editor_event_handle)
-        {
-            return;
-        }
+        // Keep the manual-reset shutdown event signaled while disabled so any cold-starting editor exits early.
+        const bool shutdownSignaled = m_hEditorShutdownEvent && SetEvent(m_hEditorShutdownEvent.get());
 
-        m_editor_listener_running = true;
-        m_editor_listener_thread = std::thread([this]() {
-            while (m_editor_listener_running)
+        if (m_hEditorProcess && WaitForSingleObject(m_hEditorProcess.get(), 0) == WAIT_TIMEOUT)
+        {
+            constexpr DWORD editorShutdownTimeoutMs = 3000;
+            if (!shutdownSignaled ||
+                WaitForSingleObject(m_hEditorProcess.get(), editorShutdownTimeoutMs) != WAIT_OBJECT_0)
             {
-                const DWORD wait_result = WaitForSingleObject(m_open_new_editor_event_handle, 500);
-                if (!m_editor_listener_running)
-                {
-                    break;
-                }
-
-                if (wait_result == WAIT_OBJECT_0)
-                {
-                    launch_editor();
-                }
+                Logger::warn(L"Keyboard Manager editor did not shut down gracefully; terminating process.");
+                TerminateProcess(m_hEditorProcess.get(), 0);
+                WaitForSingleObject(m_hEditorProcess.get(), 500);
             }
-        });
+        }
+
+        m_hEditorProcess.close();
     }
 
-    void StopOpenEditorListener()
+    bool launch_editor(bool viaHotkey)
     {
-        if (!m_editor_listener_running)
+        std::scoped_lock lock(m_editorMutex);
+        if (!m_enabled.load(std::memory_order_acquire))
         {
-            return;
+            return false;
         }
 
-        m_editor_listener_running = false;
-        if (m_open_new_editor_event_handle)
-        {
-            SetEvent(m_open_new_editor_event_handle);
-        }
-        if (m_editor_listener_thread.joinable())
-        {
-            m_editor_listener_thread.join();
-        }
-    }
-
-    bool launch_editor()
-    {
-        // Check if editor is already running
+        bool trackedEditorRunning = false;
+        DWORD editorPid = 0;
         if (m_hEditorProcess)
         {
-            if (WaitForSingleObject(m_hEditorProcess, 0) == WAIT_TIMEOUT)
+            if (WaitForSingleObject(m_hEditorProcess.get(), 0) == WAIT_TIMEOUT)
             {
-                // Editor still running, bring it to front
-                DWORD editorPid = GetProcessId(m_hEditorProcess);
-                if (editorPid)
-                {
-                    AllowSetForegroundWindow(editorPid);
-
-                    // Find the editor's main window and set it to foreground
-                    EnumWindows([](HWND hwnd, LPARAM lParam) -> BOOL {
-                        DWORD windowPid = 0;
-                        GetWindowThreadProcessId(hwnd, &windowPid);
-                        if (windowPid == static_cast<DWORD>(lParam) && IsWindowVisible(hwnd))
-                        {
-                            SetForegroundWindow(hwnd);
-                            if (IsIconic(hwnd))
-                            {
-                                ShowWindow(hwnd, SW_RESTORE);
-                            }
-                            return FALSE; // Stop enumerating
-                        }
-                        return TRUE;
-                    }, static_cast<LPARAM>(editorPid));
-                }
-                return true;
+                trackedEditorRunning = true;
+                editorPid = GetProcessId(m_hEditorProcess.get());
             }
             else
             {
-                CloseHandle(m_hEditorProcess);
-                m_hEditorProcess = nullptr;
+                m_hEditorProcess.close();
             }
+        }
+
+        winrt::handle activateEvent{ OpenEventW(EVENT_MODIFY_STATE, FALSE, CommonSharedConstants::KEYBOARD_MANAGER_EDITOR_UI_ACTIVATE_EVENT) };
+        const DWORD openActivateError = activateEvent ? ERROR_SUCCESS : GetLastError();
+
+        if (trackedEditorRunning && editorPid != 0)
+        {
+            const std::wstring closingEventName =
+                std::wstring(CommonSharedConstants::KEYBOARD_MANAGER_EDITOR_UI_CLOSING_EVENT_PREFIX) +
+                std::to_wstring(editorPid);
+            winrt::handle closingEvent{ OpenEventW(SYNCHRONIZE, FALSE, closingEventName.c_str()) };
+            if (closingEvent)
+            {
+                // Release our handle to the dying process's ActivateEvent before waiting so it closes immediately.
+                activateEvent.close();
+                constexpr DWORD closingWaitTimeoutMs = 1000;
+                HANDLE waitHandles[2] = { m_hEditorProcess.get(), closingEvent.get() };
+                WaitForMultipleObjects(2, waitHandles, FALSE, closingWaitTimeoutMs);
+                m_hEditorProcess.close();
+                trackedEditorRunning = false;
+                editorPid = 0;
+            }
+        }
+
+        if (activateEvent)
+        {
+            AllowSetForegroundWindow(editorPid ? editorPid : ASFW_ANY);
+            SetEvent(activateEvent.get());
+            return true;
+        }
+
+        if (openActivateError == ERROR_ACCESS_DENIED)
+        {
+            Logger::warn(L"An elevated Keyboard Manager editor instance is already running and cannot be activated from the current privilege level.");
+            return false;
+        }
+
+        if (trackedEditorRunning)
+        {
+            if (WaitForSingleObject(m_hEditorProcess.get(), 0) != WAIT_TIMEOUT)
+            {
+                m_hEditorProcess.close();
+            }
+            else
+            {
+                // Neither ActivateEvent nor Closing_{pid} exists yet: the tracked process is still in cold start.
+                if (editorPid)
+                {
+                    AllowSetForegroundWindow(editorPid);
+                }
+                return true;
+            }
+        }
+
+        if (m_hEditorShutdownEvent)
+        {
+            ResetEvent(m_hEditorShutdownEvent.get());
         }
 
         unsigned long powertoys_pid = GetCurrentProcessId();
@@ -469,7 +561,7 @@ public:
         sei.fMask = { SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI };
         sei.lpFile = L"WinUI3Apps\\PowerToys.KeyboardManagerEditorUI.exe";
         sei.nShow = SW_SHOWNORMAL;
-        sei.lpParameters = executable_args.data();
+        sei.lpParameters = executable_args.c_str();
         if (ShellExecuteExW(&sei) == false)
         {
             Logger::error(L"Failed to start new keyboard manager editor");
@@ -481,21 +573,20 @@ public:
             return false;
         }
 
-        m_hEditorProcess = sei.hProcess;
-        
-        // Log telemetry for editor launch
+        m_hEditorProcess.attach(sei.hProcess);
         if (m_hEditorProcess)
         {
-            Trace::LaunchEditor(true); // true = launched via hotkey/event
+            Trace::LaunchEditor(viaHotkey);
+            return true;
         }
-        
-        return m_hEditorProcess != nullptr;
+
+        return false;
     }
 
-    // Process the hotkey event
+    // Process the hotkey event (invoked on the WH_KEYBOARD_LL hook thread; keep lock-free and non-blocking)
     virtual bool on_hotkey(size_t hotkeyId) override
     {
-        if (!m_enabled)
+        if (!m_enabled.load(std::memory_order_acquire))
         {
             return false;
         }
@@ -508,10 +599,11 @@ public:
         }
         m_lastHotkeyTime = now;
 
-        if (hotkeyId == 0)
+        if (hotkeyId == 0 && m_open_new_editor_event_handle)
         {
-            // Open the editor
-            launch_editor();
+            AllowSetForegroundWindow(ASFW_ANY);
+            m_pendingHotkeyLaunch.store(true, std::memory_order_release);
+            SetEvent(m_open_new_editor_event_handle);
         }
 
         return true;

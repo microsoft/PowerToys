@@ -9,12 +9,12 @@ using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 using KeyboardManagerEditorUI.Controls;
 using KeyboardManagerEditorUI.Helpers;
 using KeyboardManagerEditorUI.Interop;
 using KeyboardManagerEditorUI.Settings;
+using KeyboardManagerEditorUI.Telemetry;
 using ManagedCommon;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -47,6 +47,11 @@ namespace KeyboardManagerEditorUI.Pages
         // Set while an external change is detected but the rows are not yet rebuilt. A failed reconcile may
         // already have loaded the new metadata, so the on-disk comparison alone would not retry it.
         private bool _isReloadPending;
+
+        private bool _dirtyKeyRemaps;
+        private bool _dirtyShortcutRemaps;
+        private EditorSettings? _pendingTelemetrySettings;
+        private string? _pendingTelemetryProfile;
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -124,6 +129,7 @@ namespace KeyboardManagerEditorUI.Pages
         public ObservableCollection<string> AppFilterOptions { get; } = new();
 
         private bool _hasAnyData;
+        private bool _isMappingServiceAvailable;
         private bool _isSelectionMode;
         private int _selectedCount;
 
@@ -157,6 +163,19 @@ namespace KeyboardManagerEditorUI.Pages
                 {
                     _hasAnyData = value;
                     RaisePropertyChanged(nameof(HasAnyData));
+                }
+            }
+        }
+
+        public bool IsMappingServiceAvailable
+        {
+            get => _isMappingServiceAvailable;
+            private set
+            {
+                if (_isMappingServiceAvailable != value)
+                {
+                    _isMappingServiceAvailable = value;
+                    RaisePropertyChanged(nameof(IsMappingServiceAvailable));
                 }
             }
         }
@@ -218,9 +237,6 @@ namespace KeyboardManagerEditorUI.Pages
 
         private void RaisePropertyChanged(string propertyName) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 
-        [DllImport("PowerToys.KeyboardManagerEditorLibraryWrapper.dll", CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
-        private static extern void GetKeyDisplayName(int keyCode, [Out] StringBuilder keyName, int maxLength);
-
         private sealed class EditingItem
         {
             public enum ItemType
@@ -245,27 +261,9 @@ namespace KeyboardManagerEditorUI.Pages
         public MainPage()
         {
             this.InitializeComponent();
-            try
-            {
-                _mappingService = new KeyboardMappingService();
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError("Failed to initialize mapping service: " + ex.Message);
-                IsServiceRunning = false;
-                return;
-            }
-
-            if (_mappingService != null)
-            {
-                LoadAllMappings();
-            }
-            else
-            {
-                MappingState = "Error";
-            }
-
             Unloaded += All_Unloaded;
+
+            TryInitializeMappingService();
 
             CheckServiceStatus();
 
@@ -276,6 +274,75 @@ namespace KeyboardManagerEditorUI.Pages
             };
             _serviceCheckTimer.Tick += (s, e) => CheckServiceStatus();
             _serviceCheckTimer.Start();
+        }
+
+        private void TryInitializeMappingService()
+        {
+            KeyboardMappingService? newService = null;
+            try
+            {
+                if (!SettingsManager.TryLoadAndCorrelate(out newService, out Exception? error))
+                {
+                    SetMappingServiceUnavailable();
+                    KeyboardManagerTelemetryHelper.TryWriteEvent(
+                        error is not null
+                            ? new KeyboardManagerErrorEvent("MainPage.TryInitializeMappingService", error)
+                            : new KeyboardManagerErrorEvent("MainPage.TryInitializeMappingService", 0u, "CorrelationFailed"));
+                    return;
+                }
+
+                KeyboardMappingService? previousService = _mappingService;
+                _mappingService = newService;
+                newService = null;
+                previousService?.Dispose();
+
+                LoadAllMappings();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Failed to initialize mapping service: " + ex.Message);
+                SetMappingServiceUnavailable();
+                KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent("MainPage.TryInitializeMappingService", ex));
+            }
+            finally
+            {
+                newService?.Dispose();
+            }
+        }
+
+        private void SetMappingServiceUnavailable()
+        {
+            _mappingService?.Dispose();
+            _mappingService = null;
+            UpdateHasAnyMappings();
+        }
+
+        private void RetryLoadBtn_Click(object sender, RoutedEventArgs e)
+        {
+            TryInitializeMappingService();
+        }
+
+        internal void FlushPendingRemapCountTelemetry()
+        {
+            bool logKeyCounts = _dirtyKeyRemaps;
+            bool logShortcutCounts = _dirtyShortcutRemaps;
+            EditorSettings? settingsSnapshot = _pendingTelemetrySettings;
+            string? profileSnapshot = _pendingTelemetryProfile;
+
+            _dirtyKeyRemaps = false;
+            _dirtyShortcutRemaps = false;
+            _pendingTelemetrySettings = null;
+            _pendingTelemetryProfile = null;
+
+            KeyboardManagerTelemetryHelper.LogRemapCounts(settingsSnapshot, profileSnapshot, logKeyCounts, logShortcutCounts);
+        }
+
+        private void MarkRemapCountTelemetryDirty(ShortcutKeyMapping mapping)
+        {
+            bool isSingleKey = KeyboardManagerTelemetryHelper.IsSingleKeyMapping(mapping);
+            _dirtyKeyRemaps |= isSingleKey;
+            _dirtyShortcutRemaps |= !isSingleKey;
+            (_pendingTelemetrySettings, _pendingTelemetryProfile) = SettingsManager.CaptureTelemetrySnapshot();
         }
 
         private void All_Unloaded(object sender, RoutedEventArgs e) => Dispose();
@@ -558,15 +625,15 @@ namespace KeyboardManagerEditorUI.Pages
             return actionType switch
             {
                 UnifiedMappingControl.ActionType.KeyOrShortcut => ValidationHelper.ValidateKeyMapping(
-                    triggerKeys, UnifiedMappingControl.GetActionKeys(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId, UnifiedMappingControl.GetCondition()),
+                    triggerKeys, UnifiedMappingControl.GetActionKeys(), isAppSpecific, appName, _isEditMode, editingId, UnifiedMappingControl.GetCondition()),
                 UnifiedMappingControl.ActionType.Text => ValidationHelper.ValidateTextMapping(
-                    triggerKeys, UnifiedMappingControl.GetTextContent(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
+                    triggerKeys, UnifiedMappingControl.GetTextContent(), isAppSpecific, appName, _isEditMode, editingId),
                 UnifiedMappingControl.ActionType.OpenUrl => ValidationHelper.ValidateUrlMapping(
-                    triggerKeys, UnifiedMappingControl.GetUrl(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
+                    triggerKeys, UnifiedMappingControl.GetUrl(), isAppSpecific, appName, _isEditMode, editingId),
                 UnifiedMappingControl.ActionType.OpenApp => ValidationHelper.ValidateAppMapping(
-                    triggerKeys, UnifiedMappingControl.GetProgramPath(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
+                    triggerKeys, UnifiedMappingControl.GetProgramPath(), isAppSpecific, appName, _isEditMode, editingId),
                 UnifiedMappingControl.ActionType.Disable => ValidationHelper.ValidateDisableMapping(
-                    triggerKeys, isAppSpecific, appName, _mappingService!, _isEditMode, editingId, UnifiedMappingControl.GetCondition()),
+                    triggerKeys, isAppSpecific, appName, _isEditMode, editingId, UnifiedMappingControl.GetCondition()),
                 _ => ValidationErrorType.NoError,
             };
         }
@@ -584,86 +651,57 @@ namespace KeyboardManagerEditorUI.Pages
                 return false;
             }
 
-            KeyboardMappingService? originalService = null;
-            KeyboardMappingService? candidateService = null;
-            bool candidateSaveAttempted = false;
-            try
+            string? replacingId = null;
+            bool exactMatch = false;
+            ShortcutKeyMapping? replacedActiveMapping = null;
+
+            if (_isEditMode)
             {
-                originalService = new KeyboardMappingService();
-                candidateService = new KeyboardMappingService();
-                if (!_mappingService.HasSameMappings(originalService) ||
-                    !originalService.HasSameMappings(candidateService))
+                if (_editingItem?.Item is not IToggleableShortcut existingMapping ||
+                    string.IsNullOrEmpty(existingMapping.Id) ||
+                    !SettingsManager.EditorSettings.ShortcutSettingsDictionary.TryGetValue(existingMapping.Id, out ShortcutSettings? existingSettings))
                 {
                     return false;
                 }
 
-                string? replacingId = null;
-                bool exactMatch = false;
-
-                if (_isEditMode)
+                replacingId = existingMapping.Id;
+                exactMatch = existingSettings.Shortcut.ExactMatch;
+                if (existingSettings.IsActive)
                 {
-                    if (_editingItem?.Item is not IToggleableShortcut existingMapping ||
-                        string.IsNullOrEmpty(existingMapping.Id) ||
-                        !SettingsManager.EditorSettings.ShortcutSettingsDictionary.TryGetValue(existingMapping.Id, out ShortcutSettings? existingSettings))
-                    {
-                        return false;
-                    }
-
-                    replacingId = existingMapping.Id;
-                    exactMatch = existingSettings.Shortcut.ExactMatch;
-                    if (existingSettings.IsActive && !DeleteMapping(candidateService, existingSettings.Shortcut))
-                    {
-                        return false;
-                    }
+                    replacedActiveMapping = existingSettings.Shortcut;
                 }
-
-                ShortcutKeyMapping? replacementMapping = CreateShortcutKeyMapping(candidateService, triggerKeys, exactMatch);
-                if (replacementMapping == null ||
-                    HasDuplicateEditorMapping(replacementMapping, replacingId) ||
-                    !AddMapping(candidateService, replacementMapping))
-                {
-                    return false;
-                }
-
-                candidateSaveAttempted = true;
-                if (!candidateService.SaveSettingsAndVerify())
-                {
-                    RestoreOriginalMappingSettings(originalService);
-                    return false;
-                }
-
-                if (!SettingsManager.TryCommitShortcutKeyMapping(replacementMapping, replacingId))
-                {
-                    RestoreOriginalMappingSettings(originalService);
-                    return false;
-                }
-
-                KeyboardMappingService previousService = _mappingService;
-                _mappingService = candidateService;
-                candidateService = null;
-                previousService.Dispose();
-                return true;
             }
-            catch (Exception ex)
-            {
-                Logger.LogError("Error saving mapping transaction: " + ex.Message);
-                if (candidateSaveAttempted && originalService != null)
-                {
-                    RestoreOriginalMappingSettings(originalService);
-                }
 
+            ShortcutKeyMapping? replacementMapping = CreateShortcutKeyMapping(triggerKeys, exactMatch);
+            if (replacementMapping == null || HasDuplicateEditorMapping(replacementMapping, replacingId))
+            {
                 return false;
             }
-            finally
+
+            bool UpdateCandidate(KeyboardMappingService candidate) =>
+                (replacedActiveMapping == null || DeleteMapping(candidate, replacedActiveMapping)) &&
+                AddMapping(candidate, replacementMapping);
+
+            if (!ExecuteMappingTransaction(
+                    UpdateCandidate,
+                    () => SettingsManager.TryCommitShortcutKeyMapping(replacementMapping, replacingId),
+                    "MainPage.SaveMappingTransaction"))
             {
-                candidateService?.Dispose();
-                originalService?.Dispose();
+                return false;
             }
+
+            MarkRemapCountTelemetryDirty(replacementMapping);
+            if (replacedActiveMapping != null)
+            {
+                MarkRemapCountTelemetryDirty(replacedActiveMapping);
+            }
+
+            return true;
         }
 
-        private ShortcutKeyMapping? CreateShortcutKeyMapping(KeyboardMappingService mappingService, List<string> triggerKeys, bool exactMatch)
+        private ShortcutKeyMapping? CreateShortcutKeyMapping(List<string> triggerKeys, bool exactMatch)
         {
-            string? originalKeys = GetKeyCodes(mappingService, triggerKeys);
+            string? originalKeys = GetKeyCodes(triggerKeys);
             if (string.IsNullOrEmpty(originalKeys))
             {
                 return null;
@@ -680,7 +718,7 @@ namespace KeyboardManagerEditorUI.Pages
             {
                 case UnifiedMappingControl.ActionType.KeyOrShortcut:
                     mapping.OperationType = ShortcutOperationType.RemapShortcut;
-                    mapping.TargetKeys = GetKeyCodes(mappingService, UnifiedMappingControl.GetActionKeys()) ?? string.Empty;
+                    mapping.TargetKeys = GetKeyCodes(UnifiedMappingControl.GetActionKeys()) ?? string.Empty;
 
                     // The dual-key condition (Always / Alone-tap) only applies to a single-key trigger;
                     // the control returns Always when the toggle is hidden for multi-key shortcuts.
@@ -729,9 +767,9 @@ namespace KeyboardManagerEditorUI.Pages
                 : mapping;
         }
 
-        private static string? GetKeyCodes(KeyboardMappingService mappingService, IEnumerable<string> keyNames)
+        private static string? GetKeyCodes(IEnumerable<string> keyNames)
         {
-            var keyCodes = keyNames.Select(mappingService.GetKeyCodeFromName).ToList();
+            var keyCodes = keyNames.Select(KeyboardMappingService.GetKeyCodeFromName).ToList();
             return keyCodes.Count == 0 || keyCodes.Any(keyCode => keyCode == 0)
                 ? null
                 : string.Join(";", keyCodes.Select(keyCode => keyCode.ToString(CultureInfo.InvariantCulture)));
@@ -823,12 +861,6 @@ namespace KeyboardManagerEditorUI.Pages
             {
                 Logger.LogError("Failed to restore the original mapping settings after a transaction failure.");
             }
-        }
-
-        private bool DeleteMultiKeyMapping(List<string> originalKeys, string targetApp = "")
-        {
-            string originalKeysString = string.Join(";", originalKeys.Select(k => _mappingService!.GetKeyCodeFromName(k).ToString(CultureInfo.InvariantCulture)));
-            return _mappingService!.DeleteShortcutMapping(originalKeysString, targetApp);
         }
 
         #endregion
@@ -959,11 +991,20 @@ namespace KeyboardManagerEditorUI.Pages
                 return false;
             }
 
-            return !settings.IsActive
-                ? SettingsManager.TryRemoveShortcutKeyMapping(mappingId)
-                : ExecuteMappingTransaction(
-                    candidate => DeleteMapping(candidate, settings.Shortcut),
-                    () => SettingsManager.TryRemoveShortcutKeyMapping(mappingId));
+            if (!settings.IsActive)
+            {
+                return SettingsManager.TryRemoveShortcutKeyMapping(mappingId);
+            }
+
+            bool deleted = ExecuteMappingTransaction(
+                candidate => DeleteMapping(candidate, settings.Shortcut),
+                () => SettingsManager.TryRemoveShortcutKeyMapping(mappingId));
+            if (deleted)
+            {
+                MarkRemapCountTelemetryDirty(settings.Shortcut);
+            }
+
+            return deleted;
         }
 
         private bool SetMappingActiveStateTransaction(string mappingId, bool isActive)
@@ -984,14 +1025,21 @@ namespace KeyboardManagerEditorUI.Pages
                 return true;
             }
 
-            return ExecuteMappingTransaction(
+            bool updated = ExecuteMappingTransaction(
                 candidate => isActive ? AddMapping(candidate, settings.Shortcut) : DeleteMapping(candidate, settings.Shortcut),
                 () => SettingsManager.TrySetShortcutKeyMappingActiveState(mappingId, isActive));
+            if (updated)
+            {
+                MarkRemapCountTelemetryDirty(settings.Shortcut);
+            }
+
+            return updated;
         }
 
         private bool ExecuteMappingTransaction(
             Func<KeyboardMappingService, bool> updateCandidate,
-            Func<bool> commitMetadata)
+            Func<bool> commitMetadata,
+            string operationName = "MainPage.ExecuteMappingTransaction")
         {
             if (_mappingService == null)
             {
@@ -1027,7 +1075,7 @@ namespace KeyboardManagerEditorUI.Pages
 
                 KeyboardMappingService previousService = _mappingService;
                 _mappingService = candidateService;
-                candidateService = null!;
+                candidateService = null;
                 previousService.Dispose();
                 return true;
             }
@@ -1039,6 +1087,7 @@ namespace KeyboardManagerEditorUI.Pages
                     RestoreOriginalMappingSettings(originalService);
                 }
 
+                KeyboardManagerTelemetryHelper.TryWriteEvent(new KeyboardManagerErrorEvent(operationName, ex));
                 return false;
             }
             finally
@@ -1063,18 +1112,22 @@ namespace KeyboardManagerEditorUI.Pages
                 return;
             }
 
+            KeyboardMappingService? reloadedService = null;
             try
             {
-                using var current = new KeyboardMappingService();
-                if (!_isReloadPending && _mappingService.HasSameMappings(current) && !SettingsManager.HasSettingsChangedOnDisk())
+                using (var current = new KeyboardMappingService())
                 {
-                    return;
+                    if (!_isReloadPending && _mappingService.HasSameMappings(current) && !SettingsManager.HasSettingsChangedOnDisk())
+                    {
+                        return;
+                    }
                 }
 
                 _isReloadPending = true;
+                FlushPendingRemapCountTelemetry();
 
                 // Keep the current view if the files are mid-write or locked; the next activation retries.
-                if (!SettingsManager.CorrelateServiceAndEditorMappings(regenerateUnreadableSettings: false))
+                if (!SettingsManager.TryLoadAndCorrelate(out reloadedService, out _, regenerateUnreadableSettings: false))
                 {
                     return;
                 }
@@ -1086,7 +1139,8 @@ namespace KeyboardManagerEditorUI.Pages
                 }
 
                 KeyboardMappingService previousService = _mappingService;
-                _mappingService = new KeyboardMappingService();
+                _mappingService = reloadedService;
+                reloadedService = null;
                 previousService.Dispose();
                 LoadAllMappings();
                 _isReloadPending = false;
@@ -1094,6 +1148,10 @@ namespace KeyboardManagerEditorUI.Pages
             catch (Exception ex)
             {
                 Logger.LogError("Failed to reload Keyboard Manager mappings after activation: " + ex.Message);
+            }
+            finally
+            {
+                reloadedService?.Dispose();
             }
         }
 
@@ -1107,13 +1165,25 @@ namespace KeyboardManagerEditorUI.Pages
             ApplyFilter();
         }
 
+        internal static string ResolveMappingState(bool hasMappingService, bool hasData, bool hasVisible)
+        {
+            if (!hasMappingService)
+            {
+                return "Error";
+            }
+
+            return !hasData ? "Empty" : (hasVisible ? "HasMappings" : "NoResults");
+        }
+
         private void UpdateHasAnyMappings()
         {
-            bool hasData = _allRemappings.Count > 0 || _allDisabled.Count > 0 || _allTextMappings.Count > 0 || _allProgramShortcuts.Count > 0 || _allUrlShortcuts.Count > 0;
-            bool hasVisible = RemappingList.Count > 0 || DisabledList.Count > 0 || TextMappings.Count > 0 || ProgramShortcuts.Count > 0 || UrlShortcuts.Count > 0;
+            bool hasService = _mappingService != null;
+            bool hasData = hasService && (_allRemappings.Count > 0 || _allDisabled.Count > 0 || _allTextMappings.Count > 0 || _allProgramShortcuts.Count > 0 || _allUrlShortcuts.Count > 0);
+            bool hasVisible = hasService && (RemappingList.Count > 0 || DisabledList.Count > 0 || TextMappings.Count > 0 || ProgramShortcuts.Count > 0 || UrlShortcuts.Count > 0);
 
+            IsMappingServiceAvailable = hasService;
             HasAnyData = hasData;
-            MappingState = !hasData ? "Empty" : (hasVisible ? "HasMappings" : "NoResults");
+            MappingState = ResolveMappingState(hasService, hasData, hasVisible);
         }
 
         private void LoadRemappings()
@@ -1288,7 +1358,7 @@ namespace KeyboardManagerEditorUI.Pages
                 .Select(keyCode =>
                 {
                     int code = int.Parse(keyCode, CultureInfo.InvariantCulture);
-                    return _mappingService?.GetKeyDisplayName(code) ?? $"VK {code}";
+                    return _mappingService is not null ? KeyboardMappingService.GetKeyDisplayName(code) : $"VK {code}";
                 })
                 .ToList();
         }
@@ -1594,12 +1664,12 @@ namespace KeyboardManagerEditorUI.Pages
 
                 foreach (var item in remappings)
                 {
-                    HandleRemappingDelete(item);
+                    HandleShortcutDelete(item);
                 }
 
                 foreach (var item in disabled)
                 {
-                    HandleRemappingDelete(item);
+                    HandleShortcutDelete(item);
                 }
 
                 foreach (var item in texts)
@@ -1646,6 +1716,7 @@ namespace KeyboardManagerEditorUI.Pages
 
             if (disposing)
             {
+                FlushPendingRemapCountTelemetry();
                 _serviceCheckTimer?.Stop();
                 _serviceCheckTimer = null;
                 _mappingService?.Dispose();
