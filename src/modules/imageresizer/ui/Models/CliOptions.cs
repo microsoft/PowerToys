@@ -68,10 +68,32 @@ namespace ImageResizer.Models
 
         private static CliOptions ParseCore(string[] args, bool rejectOptionLikeFiles)
         {
+            ArgumentNullException.ThrowIfNull(args);
+
             var options = new CliOptions();
             var cmd = new ImageResizerRootCommand();
 
-            var parseResult = cmd.Parse(args);
+            // Prepend the root command name so System.CommandLine's FirstArgumentIsRootCommand always
+            // consumes this synthetic token rather than treating a user argument or response file whose
+            // file name matches RootCommand.ExecutableName as the root command.
+            string[] parseArgs = [cmd.Name, .. args];
+
+            var defaultReplacer = new ParserConfiguration().ResponseFileTokenReplacer;
+            Queue<RecordedResponseFile> recordedResponseFiles = null;
+            var parseConfiguration = new ParserConfiguration
+            {
+                ResponseFileTokenReplacer = defaultReplacer == null
+                    ? null
+                    : (string tokenToReplace, out IReadOnlyList<string> replacementTokens, out string errorMessage) =>
+                    {
+                        var succeeded = defaultReplacer(tokenToReplace, out replacementTokens, out errorMessage);
+                        recordedResponseFiles ??= new Queue<RecordedResponseFile>();
+                        recordedResponseFiles.Enqueue(new RecordedResponseFile(succeeded, replacementTokens, errorMessage));
+                        return succeeded;
+                    },
+            };
+
+            var parseResult = cmd.Parse(parseArgs, parseConfiguration);
             var errors = new List<string>(parseResult.Errors.Count + 1);
 
             foreach (var error in parseResult.Errors)
@@ -79,28 +101,29 @@ namespace ImageResizer.Models
                 errors.Add(error.Message);
             }
 
-            var validationArgs = ExpandTokensForValidation(args);
-            var invalidBooleanOptions = new HashSet<System.CommandLine.Option>();
-            AddInvalidBooleanValueErrors(validationArgs, cmd.Options, errors, invalidBooleanOptions);
+            var validationTokens = ExpandTokensForValidation(parseArgs, recordedResponseFiles);
+            var scanResult = ScanOptions(validationTokens, cmd.Options, includeInvalidBundles: rejectOptionLikeFiles);
+            var invalidBooleanOptions = new HashSet<System.CommandLine.Option>(scanResult.InvalidBooleanOptions);
+            errors.AddRange(scanResult.InvalidBooleanErrors);
 
             var files = parseResult.GetValue(cmd.FilesArgument);
             PopulateInputs(options, files);
 
-            if (errors.Count > 0)
-            {
-                PopulateOptionValues(options, cmd, parseResult, invalidBooleanOptions);
-                options.ParseErrors = new ReadOnlyCollection<string>(errors);
-                return options;
-            }
-
             if (rejectOptionLikeFiles)
             {
-                AddOptionLikeFileErrors(validationArgs, parseResult, cmd.Options, options.Files, errors, invalidBooleanOptions);
+                AddOptionLikeFileErrors(parseResult, options.Files, scanResult.InvalidOptionRemainders, errors);
+                invalidBooleanOptions.UnionWith(scanResult.InvalidBundleBooleanOptions);
+                errors.AddRange(scanResult.InvalidBundleErrors);
             }
 
             PopulateOptionValues(options, cmd, parseResult, invalidBooleanOptions);
 
-            if ((options.Width.HasValue || options.Height.HasValue) &&
+            var hasDimensionParseError =
+                HasOptionErrors(parseResult, cmd.WidthOption) ||
+                HasOptionErrors(parseResult, cmd.HeightOption);
+
+            if (!hasDimensionParseError &&
+                (options.Width.HasValue || options.Height.HasValue) &&
                 (options.Width ?? 0) == 0 &&
                 (options.Height ?? 0) == 0)
             {
@@ -169,10 +192,15 @@ namespace ImageResizer.Models
             }
         }
 
-        private static T GetValidOptionValue<T>(ParseResult parseResult, System.CommandLine.Option<T> option)
+        private static bool HasOptionErrors(ParseResult parseResult, System.CommandLine.Option option)
         {
             var optionResult = parseResult.GetResult(option);
-            if (optionResult != null && optionResult.Errors.Any())
+            return optionResult != null && optionResult.Errors.Any();
+        }
+
+        private static T GetValidOptionValue<T>(ParseResult parseResult, System.CommandLine.Option<T> option)
+        {
+            if (HasOptionErrors(parseResult, option))
             {
                 return default;
             }
@@ -188,12 +216,10 @@ namespace ImageResizer.Models
         }
 
         private static void AddOptionLikeFileErrors(
-            IReadOnlyList<string> args,
             ParseResult parseResult,
-            IEnumerable<System.CommandLine.Option> options,
             ICollection<string> files,
-            ICollection<string> errors,
-            ISet<System.CommandLine.Option> invalidBooleanOptions)
+            Dictionary<string, int> invalidOptionRemainders,
+            ICollection<string> errors)
         {
             var escapedCounts = new Dictionary<string, int>(StringComparer.Ordinal);
             var afterEndOfOptions = false;
@@ -212,6 +238,10 @@ namespace ImageResizer.Models
                 }
             }
 
+            var remainingOptionRemainders = invalidOptionRemainders.Count > 0
+                ? new Dictionary<string, int>(invalidOptionRemainders, StringComparer.Ordinal)
+                : null;
+
             var optionLikeErrors = new List<string>();
             foreach (var file in files.Reverse())
             {
@@ -226,6 +256,14 @@ namespace ImageResizer.Models
                     continue;
                 }
 
+                if (remainingOptionRemainders != null &&
+                    remainingOptionRemainders.TryGetValue(file, out var remainderCount) &&
+                    remainderCount > 0)
+                {
+                    remainingOptionRemainders[file] = remainderCount - 1;
+                    continue;
+                }
+
                 optionLikeErrors.Add(string.Format(CultureInfo.InvariantCulture, Properties.Resources.CLI_ErrorUnknownOption, file));
             }
 
@@ -234,51 +272,26 @@ namespace ImageResizer.Models
             {
                 errors.Add(error);
             }
-
-            AddInvalidBundleErrors(args, options, errors, invalidBooleanOptions);
         }
 
         private static bool LooksLikeOption(string value)
             => value?.Length > 1 && value[0] == '-';
 
-        private static void AddInvalidBooleanValueErrors(
-            IReadOnlyList<string> args,
-            IEnumerable<System.CommandLine.Option> options,
-            ICollection<string> errors,
-            ISet<System.CommandLine.Option> invalidBooleanOptions)
+        private static void RecordOptionLikeRemainder(Dictionary<string, int> remainders, string remainder)
         {
-            ScanOptions(
-                args,
-                options,
-                errors,
-                invalidBooleanOptions,
-                reportInvalidBooleanValues: true,
-                reportInvalidBundles: false);
+            if (LooksLikeOption(remainder))
+            {
+                remainders.TryGetValue(remainder, out var count);
+                remainders[remainder] = count + 1;
+            }
         }
 
-        private static void AddInvalidBundleErrors(
-            IReadOnlyList<string> args,
+        private static OptionScanResult ScanOptions(
+            IReadOnlyList<Token> tokens,
             IEnumerable<System.CommandLine.Option> options,
-            ICollection<string> errors,
-            ISet<System.CommandLine.Option> invalidBooleanOptions)
+            bool includeInvalidBundles)
         {
-            ScanOptions(
-                args,
-                options,
-                errors,
-                invalidBooleanOptions,
-                reportInvalidBooleanValues: false,
-                reportInvalidBundles: true);
-        }
-
-        private static void ScanOptions(
-            IReadOnlyList<string> args,
-            IEnumerable<System.CommandLine.Option> options,
-            ICollection<string> errors,
-            ISet<System.CommandLine.Option> invalidBooleanOptions,
-            bool reportInvalidBooleanValues,
-            bool reportInvalidBundles)
-        {
+            var result = new OptionScanResult();
             var aliasMap = options
                 .SelectMany(option => option.Aliases.Prepend(option.Name).Select(alias => (Alias: alias, Option: option)))
                 .ToDictionary(item => item.Alias, item => item.Option, StringComparer.Ordinal);
@@ -286,121 +299,138 @@ namespace ImageResizer.Models
                 .Where(item => item.Key.Length == 2 && item.Key[0] == '-' && item.Key[1] != '-')
                 .ToDictionary(item => item.Key[1], item => item.Value);
 
-            for (var argumentIndex = 0; argumentIndex < args.Count; argumentIndex++)
+            var previousTokenWasGreedyOption = false;
+
+            foreach (var token in tokens)
             {
-                var arg = args[argumentIndex];
-                if (arg == "--")
+                if (token.Type == TokenType.DoubleDash)
                 {
                     break;
                 }
 
-                if (aliasMap.TryGetValue(arg, out var exactOption))
+                if (token.Type == TokenType.Directive)
                 {
-                    if (exactOption.ValueType != typeof(bool) && CanConsumeNextArgument(args, argumentIndex, aliasMap))
-                    {
-                        argumentIndex++;
-                    }
-
                     continue;
                 }
 
+                var arg = token.Value;
+
+                // Mirror System.CommandLine 2.0's StringExtensions.Tokenize branch order:
+                // 1) Exact known option alias: consumed as OptionArgument when preceded by a greedy option.
+                if (aliasMap.TryGetValue(arg, out var exactOption))
+                {
+                    previousTokenWasGreedyOption = !previousTokenWasGreedyOption && IsGreedyOption(exactOption);
+                    continue;
+                }
+
+                // 2) Separated known option (alias=value / alias:value / alias= / alias:):
+                // System.CommandLine 2.0 never consumes this as the preceding greedy option's argument.
                 if (TrySplitSeparatedOption(arg, aliasMap, out var separatedOption, out var separatedValue))
                 {
                     if (separatedOption.ValueType == typeof(bool))
                     {
                         // System.CommandLine 2.0 leaves an invalid attached boolean value (such as --replace=maybe
                         // or --replace=) unmatched so FilesArgument consumes it while the flag evaluates to true.
-                        if (reportInvalidBooleanValues && !bool.TryParse(separatedValue, out _))
+                        if (!bool.TryParse(separatedValue, out _))
                         {
-                            invalidBooleanOptions?.Add(separatedOption);
-                            errors.Add(string.Format(CultureInfo.InvariantCulture, Properties.Resources.CLI_ErrorInvalidEnumValue, separatedValue, separatedOption.Name));
+                            result.InvalidBooleanOptions.Add(separatedOption);
+                            result.InvalidBooleanErrors.Add(string.Format(CultureInfo.InvariantCulture, Properties.Resources.CLI_ErrorInvalidEnumValue, separatedValue, separatedOption.Name));
+                            RecordOptionLikeRemainder(result.InvalidOptionRemainders, separatedValue);
                         }
+
+                        previousTokenWasGreedyOption = false;
                     }
-                    else if (separatedValue.Length == 0 && CanConsumeNextArgument(args, argumentIndex, aliasMap))
+                    else
                     {
-                        argumentIndex++;
+                        // When the attached value is empty (e.g., --filename= or -n=), System.CommandLine 2.0
+                        // omits the argument token so a greedy option still consumes the next token.
+                        previousTokenWasGreedyOption = separatedValue.Length == 0 && IsGreedyOption(separatedOption);
                     }
 
                     continue;
                 }
 
-                if (arg.StartsWith("--", StringComparison.Ordinal) || arg.StartsWith('/'))
+                // 3) POSIX short-option unbundling: disabled when preceded by a greedy option.
+                if (previousTokenWasGreedyOption || !CanBeUnbundled(arg))
                 {
-                    continue;
-                }
-
-                if (arg.Length <= 2 || arg[0] != '-' || arg[1] == '-')
-                {
+                    previousTokenWasGreedyOption = false;
                     continue;
                 }
 
                 List<System.CommandLine.Option> bundleBooleanOptions = null;
+                System.CommandLine.Option lastBooleanOption = null;
+                var bundleEndsWithGreedyOption = false;
+
                 for (var index = 1; index < arg.Length; index++)
                 {
-                    if (!shortOptions.TryGetValue(arg[index], out var option))
-                    {
-                        if (bundleBooleanOptions != null && reportInvalidBundles)
-                        {
-                            invalidBooleanOptions?.UnionWith(bundleBooleanOptions);
-                            errors.Add(string.Format(CultureInfo.InvariantCulture, Properties.Resources.CLI_ErrorUnknownOption, arg));
-                        }
-
-                        break;
-                    }
-
-                    if (option.ValueType != typeof(bool))
+                    if (arg[index] == '=' || arg[index] == ':')
                     {
                         var attachedValue = arg.Substring(index + 1);
-                        if (attachedValue.Length == 0 && CanConsumeNextArgument(args, argumentIndex, aliasMap))
+                        if (lastBooleanOption != null)
                         {
-                            argumentIndex++;
+                            if (!bool.TryParse(attachedValue, out _))
+                            {
+                                result.InvalidBooleanOptions.Add(lastBooleanOption);
+                                result.InvalidBooleanErrors.Add(string.Format(CultureInfo.InvariantCulture, Properties.Resources.CLI_ErrorInvalidEnumValue, attachedValue, lastBooleanOption.Name));
+                                RecordOptionLikeRemainder(result.InvalidOptionRemainders, attachedValue);
+                            }
                         }
-
-                        // The remainder, when present, is the attached value for this option.
-                        break;
-                    }
-
-                    bundleBooleanOptions ??= new List<System.CommandLine.Option>();
-                    bundleBooleanOptions.Add(option);
-                    if (index + 1 < arg.Length && (arg[index + 1] == '=' || arg[index + 1] == ':'))
-                    {
-                        var attachedBoolValue = arg.Substring(index + 2);
-                        if (reportInvalidBooleanValues && !bool.TryParse(attachedBoolValue, out _))
+                        else if (includeInvalidBundles)
                         {
-                            invalidBooleanOptions?.Add(option);
-                            errors.Add(string.Format(CultureInfo.InvariantCulture, Properties.Resources.CLI_ErrorInvalidEnumValue, attachedBoolValue, option.Name));
+                            // System.CommandLine's TryUnbundle strips a leading "-=" or "-:" prefix at index 1
+                            // and emits the remainder as an argument token; reject the unescaped token in CLI mode.
+                            result.InvalidBundleErrors.Add(string.Format(CultureInfo.InvariantCulture, Properties.Resources.CLI_ErrorUnknownOption, arg));
+                            RecordOptionLikeRemainder(result.InvalidOptionRemainders, attachedValue);
                         }
 
                         break;
                     }
 
-                    if (bool.TryParse(arg.AsSpan(index + 1), out _))
+                    if (!shortOptions.TryGetValue(arg[index], out var option))
                     {
-                        // System.CommandLine accepts an explicit boolean value attached to a
-                        // short option (for example, -rtrue). The value consumes the remainder.
+                        if (lastBooleanOption != null &&
+                            includeInvalidBundles &&
+                            !bool.TryParse(arg.AsSpan(index), out _))
+                        {
+                            result.InvalidBundleBooleanOptions.UnionWith(bundleBooleanOptions);
+                            result.InvalidBundleErrors.Add(string.Format(CultureInfo.InvariantCulture, Properties.Resources.CLI_ErrorUnknownOption, arg));
+                            RecordOptionLikeRemainder(result.InvalidOptionRemainders, arg.Substring(index));
+                        }
+
                         break;
+                    }
+
+                    if (IsGreedyOption(option))
+                    {
+                        // System.CommandLine's TryUnbundle attaches any remaining characters (even empty after '=' or ':')
+                        // as the argument token; only a greedy option at the end of the bundle expects the next token.
+                        bundleEndsWithGreedyOption = index == arg.Length - 1;
+                        break;
+                    }
+
+                    if (option.ValueType == typeof(bool))
+                    {
+                        bundleBooleanOptions ??= new List<System.CommandLine.Option>();
+                        bundleBooleanOptions.Add(option);
+                        lastBooleanOption = option;
+                    }
+                    else
+                    {
+                        lastBooleanOption = null;
                     }
                 }
-            }
-        }
 
-        private static bool CanConsumeNextArgument(
-            IReadOnlyList<string> args,
-            int argumentIndex,
-            Dictionary<string, System.CommandLine.Option> aliasMap)
-        {
-            if (argumentIndex + 1 >= args.Count)
-            {
-                return false;
+                previousTokenWasGreedyOption = bundleEndsWithGreedyOption;
             }
 
-            // System.CommandLine 2.0 does not consume "--", a known option alias, or a known option with an
-            // attached "=" or ":" separator as the argument to a preceding option.
-            var nextArg = args[argumentIndex + 1];
-            return nextArg != "--" &&
-                   !aliasMap.ContainsKey(nextArg) &&
-                   !TrySplitSeparatedOption(nextArg, aliasMap, out _, out _);
+            return result;
         }
+
+        private static bool IsGreedyOption(System.CommandLine.Option option)
+            => option.Arity.MinimumNumberOfValues > 0 && option.ValueType != typeof(bool);
+
+        private static bool CanBeUnbundled(string arg)
+            => arg.Length > 2 && arg[0] == '-' && arg[1] != '-' && arg[2] != ':' && arg[2] != '=';
 
         private static bool TrySplitSeparatedOption(
             string arg,
@@ -408,16 +438,11 @@ namespace ImageResizer.Models
             out System.CommandLine.Option option,
             out string attachedValue)
         {
-            foreach (var (alias, candidate) in aliasMap)
+            var separatorIndex = arg.AsSpan().IndexOfAny(':', '=');
+            if (separatorIndex > 0 && aliasMap.TryGetValue(arg.Substring(0, separatorIndex), out option))
             {
-                if (arg.Length > alias.Length &&
-                    arg.StartsWith(alias, StringComparison.Ordinal) &&
-                    (arg[alias.Length] == '=' || arg[alias.Length] == ':'))
-                {
-                    option = candidate;
-                    attachedValue = arg.Substring(alias.Length + 1);
-                    return true;
-                }
+                attachedValue = arg.Substring(separatorIndex + 1);
+                return true;
             }
 
             option = null;
@@ -425,11 +450,14 @@ namespace ImageResizer.Models
             return false;
         }
 
-        private static IReadOnlyList<string> ExpandTokensForValidation(string[] args)
+        private static IReadOnlyList<Token> ExpandTokensForValidation(
+            string[] args,
+            Queue<RecordedResponseFile> recordedResponseFiles)
         {
             var tokenizerCommand = new System.CommandLine.RootCommand();
 
-            // Without built-in options, only response files expand; tokens such as "-h100" stay intact.
+            // Without built-in options and with POSIX bundling disabled, only response files,
+            // directives, and "--" are interpreted; tokens such as "-h100" and "-=--" stay intact.
             tokenizerCommand.Options.Clear();
             tokenizerCommand.Directives.Clear();
             var tokenizerArgument = new System.CommandLine.Argument<string[]>("tokens")
@@ -438,11 +466,28 @@ namespace ImageResizer.Models
             };
             tokenizerCommand.Arguments.Add(tokenizerArgument);
 
-            return tokenizerCommand
-                .Parse(args)
-                .Tokens
-                .Select(token => token.Type == TokenType.DoubleDash ? "--" : token.Value)
-                .ToList();
+            var configuration = new ParserConfiguration
+            {
+                EnablePosixBundling = false,
+                ResponseFileTokenReplacer = recordedResponseFiles == null
+                    ? null
+                    : (string _, out IReadOnlyList<string> replacementTokens, out string errorMessage) =>
+                    {
+                        if (recordedResponseFiles.Count > 0)
+                        {
+                            var recorded = recordedResponseFiles.Dequeue();
+                            replacementTokens = recorded.ReplacementTokens;
+                            errorMessage = recorded.ErrorMessage;
+                            return recorded.Succeeded;
+                        }
+
+                        replacementTokens = null;
+                        errorMessage = null;
+                        return false;
+                    },
+            };
+
+            return tokenizerCommand.Parse(args, configuration).Tokens;
         }
 
         private static void PopulateInputs(CliOptions options, string[] files)
@@ -528,6 +573,35 @@ namespace ImageResizer.Models
             Console.WriteLine(getString("CLI_UsageExampleDimensions"));
             Console.WriteLine(getString("CLI_UsageExamplePercent"));
             Console.WriteLine(getString("CLI_UsageExamplePreset"));
+        }
+
+        private readonly struct RecordedResponseFile
+        {
+            public RecordedResponseFile(bool succeeded, IReadOnlyList<string> replacementTokens, string errorMessage)
+            {
+                Succeeded = succeeded;
+                ReplacementTokens = replacementTokens;
+                ErrorMessage = errorMessage;
+            }
+
+            public bool Succeeded { get; }
+
+            public IReadOnlyList<string> ReplacementTokens { get; }
+
+            public string ErrorMessage { get; }
+        }
+
+        private sealed class OptionScanResult
+        {
+            public HashSet<System.CommandLine.Option> InvalidBooleanOptions { get; } = new HashSet<System.CommandLine.Option>();
+
+            public List<string> InvalidBooleanErrors { get; } = new List<string>();
+
+            public HashSet<System.CommandLine.Option> InvalidBundleBooleanOptions { get; } = new HashSet<System.CommandLine.Option>();
+
+            public List<string> InvalidBundleErrors { get; } = new List<string>();
+
+            public Dictionary<string, int> InvalidOptionRemainders { get; } = new Dictionary<string, int>(StringComparer.Ordinal);
         }
     }
 }

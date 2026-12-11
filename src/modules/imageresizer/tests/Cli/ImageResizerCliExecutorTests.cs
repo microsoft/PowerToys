@@ -249,6 +249,33 @@ namespace ImageResizer.Cli
             Assert.AreEqual(0, outputDirectory.FileNames.Count());
         }
 
+        [DataTestMethod]
+        [DataRow("--filename", "-d", "-rphoto.jpg")]
+        [DataRow("--filename", "-d", "-?r=maybe")]
+        [DataRow("--filename", "-=--", "--replace=maybe")]
+        public void Run_WithGreedyOptionConsumingAliasOrDashSeparatorBeforeInvalidReplace_DoesNotOverwriteSource(
+            string firstOption,
+            string consumedValue,
+            string invalidReplaceToken)
+        {
+            using var sourceDirectory = new TestDirectory();
+            using var outputDirectory = new TestDirectory();
+            var testDirectory = Path.GetDirectoryName(typeof(ImageResizerCliExecutorTests).Assembly.Location);
+            var source = Path.Combine(sourceDirectory, "source.png");
+            File.Copy(Path.Combine(testDirectory, "Test.png"), source);
+            var bytesBefore = File.ReadAllBytes(source);
+            var settings = SettingsWithSize(ResizeUnit.Pixel);
+            settings.Replace = false;
+            var executor = new ImageResizerCliExecutor(settings);
+
+            var exitCode = executor.Run([firstOption, consumedValue, invalidReplaceToken, "--width", "50", "--height", "50", "-d", outputDirectory, source]);
+
+            Assert.AreEqual(1, exitCode);
+            Assert.AreEqual("error", executor.CommandName);
+            CollectionAssert.AreEqual(bytesBefore, File.ReadAllBytes(source));
+            Assert.AreEqual(0, outputDirectory.FileNames.Count());
+        }
+
         [TestMethod]
         public void Run_WithExplicitFalseHelpShowConfigAndProgressLines_ResizesNormally()
         {

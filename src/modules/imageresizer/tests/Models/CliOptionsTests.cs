@@ -19,6 +19,7 @@ namespace ImageResizer.Tests.Models
     {
         private static readonly string[] _multiFileArgs = new[] { "test1.jpg", "test2.jpg", "test3.jpg" };
         private static readonly string[] _mixedOptionsArgs = new[] { "--width", "800", "test1.jpg", "--height", "600", "test2.jpg" };
+        private static readonly string[] _bareBooleanFallbackFiles = ["maybe", "photo.jpg"];
         private static readonly Lazy<CompositeFormat> _invalidEnumValueFormat = new(() => CompositeFormat.Parse(Resources.CLI_ErrorInvalidEnumValue));
 
         [TestMethod]
@@ -1032,6 +1033,482 @@ namespace ImageResizer.Tests.Models
 
             Assert.AreEqual(1, options.ParseErrors.Count);
             StringAssert.Contains(options.ParseErrors[0], "-rphoto.jpg");
+        }
+
+        [DataTestMethod]
+        [DataRow("-d", "-n", "-?r=maybe")]
+        [DataRow("--filename", "-d", "-?r=maybe")]
+        [DataRow("--filename", "/d", "-?r=maybe")]
+        [DataRow("--filename", "--filename", "-?r=maybe")]
+        [DataRow("--filename=", "-d", "-?r=maybe")]
+        [DataRow("-d", "-d", "-?r=maybe")]
+        [DataRow("-rd", "-n", "-?r=maybe")]
+        public void Parse_WithGreedyOptionConsumingExactAliasFollowedByInvalidBundledBoolean_ReturnsError(
+            string firstOption,
+            string consumedAlias,
+            string invalidBundle)
+        {
+            var expectedError = string.Format(
+                CultureInfo.InvariantCulture,
+                _invalidEnumValueFormat.Value,
+                "maybe",
+                "--replace");
+
+            CliOptions[] results =
+            [
+                CliOptions.ParseForCli([firstOption, consumedAlias, invalidBundle, "photo.jpg"]),
+                CliOptions.Parse([firstOption, consumedAlias, invalidBundle, "photo.jpg"]),
+            ];
+
+            foreach (var options in results)
+            {
+                Assert.AreEqual(1, options.ParseErrors.Count);
+                Assert.AreEqual(expectedError, options.ParseErrors[0]);
+                Assert.IsTrue(options.ShowHelp);
+                Assert.IsNull(options.Replace);
+                CollectionAssert.Contains(options.Files.ToList(), "maybe");
+                CollectionAssert.Contains(options.Files.ToList(), "photo.jpg");
+            }
+        }
+
+        [TestMethod]
+        public void Parse_WithDuplicateDestinationConsumingExactAliasFollowedByInvalidBundledBoolean_ReturnsBothErrors()
+        {
+            var options = CliOptions.ParseForCli(["-d", "-n", "-?r=maybe", "-d", "outDir", "photo.jpg"]);
+            var expectedError = string.Format(
+                CultureInfo.InvariantCulture,
+                _invalidEnumValueFormat.Value,
+                "maybe",
+                "--replace");
+
+            Assert.AreEqual(2, options.ParseErrors.Count);
+            CollectionAssert.Contains(options.ParseErrors.ToList(), expectedError);
+            Assert.IsNull(options.DestinationDirectory);
+            Assert.IsNull(options.FileName);
+            Assert.IsTrue(options.ShowHelp);
+            Assert.IsNull(options.Replace);
+        }
+
+        [DataTestMethod]
+        [DataRow("-d", "-n", "-rphoto.jpg")]
+        [DataRow("--filename", "-d", "-rphoto.jpg")]
+        [DataRow("--filename", "--filename", "-rphoto.jpg")]
+        [DataRow("--filename=", "-n", "-rphoto.jpg")]
+        [DataRow("-rn", "-d", "-rphoto.jpg")]
+        public void Parse_WithGreedyOptionConsumingExactAliasFollowedByInvalidBundle_ReturnsError(
+            string firstOption,
+            string consumedAlias,
+            string invalidBundle)
+        {
+            var options = CliOptions.ParseForCli([firstOption, consumedAlias, invalidBundle, "photo.jpg"]);
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            StringAssert.Contains(options.ParseErrors[0], invalidBundle);
+            Assert.IsNull(options.Replace);
+        }
+
+        [TestMethod]
+        public void Parse_WithDuplicateDestinationConsumingExactAliasFollowedByInvalidBundle_ReturnsBothErrors()
+        {
+            var options = CliOptions.ParseForCli(["-d", "-n", "-rphoto.jpg", "-d", "outDir", "photo.jpg"]);
+
+            Assert.AreEqual(2, options.ParseErrors.Count);
+            Assert.IsTrue(options.ParseErrors.Any(error => error.Contains("-rphoto.jpg", StringComparison.Ordinal)));
+            Assert.IsNull(options.DestinationDirectory);
+            Assert.IsNull(options.FileName);
+            Assert.IsNull(options.Replace);
+        }
+
+        [DataTestMethod]
+        [DataRow("-d", "-n", "-rn", "-?r=maybe", "-n", "-?r=maybe")]
+        [DataRow("-d", "-n", "-rn", "-rphoto.jpg", "-n", "-rphoto.jpg")]
+        [DataRow("--filename", "-d", "-rd", "-?r=maybe", "-?r=maybe", "-d")]
+        [DataRow("--filename", "-d", "-rd", "-rphoto.jpg", "-rphoto.jpg", "-d")]
+        public void Parse_WithGreedyOptionConsumingExactAliasFollowedByTrailingGreedyBundle_AcceptsOptionLikeValue(
+            string firstOption,
+            string consumedAlias,
+            string trailingGreedyBundle,
+            string optionLikeValue,
+            string expectedDestination,
+            string expectedFileName)
+        {
+            CliOptions[] results =
+            [
+                CliOptions.ParseForCli([firstOption, consumedAlias, trailingGreedyBundle, optionLikeValue, "photo.jpg"]),
+                CliOptions.Parse([firstOption, consumedAlias, trailingGreedyBundle, optionLikeValue, "photo.jpg"]),
+            ];
+
+            foreach (var options in results)
+            {
+                Assert.AreEqual(0, options.ParseErrors.Count);
+                Assert.AreEqual(expectedDestination, options.DestinationDirectory);
+                Assert.AreEqual(expectedFileName, options.FileName);
+                Assert.AreEqual(true, options.Replace);
+                Assert.IsFalse(options.ShowHelp);
+                Assert.AreEqual(1, options.Files.Count);
+                Assert.AreEqual("photo.jpg", options.Files.Single());
+            }
+        }
+
+        [DataTestMethod]
+        [DataRow("-?r=maybe")]
+        [DataRow("-rphoto.jpg")]
+        public void Parse_WithNonBooleanOptionFollowedByEmptySeparatedOption_DoesNotConsumeEmptySeparatedOption(string fileNameValue)
+        {
+            var options = CliOptions.ParseForCli(["-d", "-n=", fileNameValue, "-d", "outDir", "photo.jpg"]);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.AreEqual("outDir", options.DestinationDirectory);
+            Assert.AreEqual(fileNameValue, options.FileName);
+            Assert.IsNull(options.Replace);
+            Assert.IsFalse(options.ShowHelp);
+            Assert.AreEqual(1, options.Files.Count);
+            Assert.AreEqual("photo.jpg", options.Files.Single());
+        }
+
+        [TestMethod]
+        public void Parse_WithGreedyOptionConsumingExactBooleanAlias_SetsOptionValueAndLeavesBooleanNull()
+        {
+            var options = CliOptions.ParseForCli(["-d", "-r", "photo.jpg"]);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.AreEqual("-r", options.DestinationDirectory);
+            Assert.IsNull(options.Replace);
+            Assert.AreEqual(1, options.Files.Count);
+            Assert.AreEqual("photo.jpg", options.Files.Single());
+        }
+
+        [TestMethod]
+        public void Parse_WithGreedyOptionConsumingBundledInvalidBooleanToken_DoesNotReportError()
+        {
+            var options = CliOptions.ParseForCli(["-d", "-?r=maybe", "photo.jpg"]);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.AreEqual("-?r=maybe", options.DestinationDirectory);
+            Assert.IsNull(options.Replace);
+            Assert.IsFalse(options.ShowHelp);
+            Assert.AreEqual(1, options.Files.Count);
+            Assert.AreEqual("photo.jpg", options.Files.Single());
+        }
+
+        [TestMethod]
+        public void Parse_WithDashSeparatorPrefixedTokenAfterGreedyOption_StillDetectsFollowingInvalidBoolean()
+        {
+            var options = CliOptions.ParseForCli(["--filename", "-=--", "--replace=maybe", "photo.jpg"]);
+            var expectedError = string.Format(
+                CultureInfo.InvariantCulture,
+                _invalidEnumValueFormat.Value,
+                "maybe",
+                "--replace");
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            Assert.AreEqual(expectedError, options.ParseErrors[0]);
+            Assert.AreEqual("-=--", options.FileName);
+            Assert.IsNull(options.Replace);
+        }
+
+        [TestMethod]
+        public void Parse_WithDashSeparatorPrefixedDoubleDash_StillDetectsFollowingInvalidBoolean()
+        {
+            var options = CliOptions.Parse(["-=--", "--replace=maybe", "photo.jpg"]);
+            var expectedError = string.Format(
+                CultureInfo.InvariantCulture,
+                _invalidEnumValueFormat.Value,
+                "maybe",
+                "--replace");
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            Assert.AreEqual(expectedError, options.ParseErrors[0]);
+            Assert.IsNull(options.Replace);
+        }
+
+        [TestMethod]
+        public void Parse_WithDashSeparatorPrefixedOptionAlias_StillDetectsFollowingInvalidBundle()
+        {
+            var options = CliOptions.ParseForCli(["-=-d", "-rphoto.jpg", "photo.jpg"]);
+
+            Assert.AreEqual(2, options.ParseErrors.Count);
+            Assert.IsTrue(options.ParseErrors.Any(error => error.Contains("-=-d", StringComparison.Ordinal)));
+            Assert.IsTrue(options.ParseErrors.Any(error => error.Contains("-rphoto.jpg", StringComparison.Ordinal)));
+            Assert.IsNull(options.DestinationDirectory);
+            Assert.IsNull(options.Replace);
+        }
+
+        [DataTestMethod]
+        [DataRow("-=photo.jpg")]
+        [DataRow("-:photo.jpg")]
+        [DataRow("-=-d")]
+        [DataRow("-=--width")]
+        [DataRow(@"-=\\.\pipe\MyPipe")]
+        public void Parse_WithUnescapedDashSeparatorPrefixedToken_ReturnsUnknownOptionForOriginalToken(string argument)
+        {
+            var options = CliOptions.ParseForCli([argument, "photo.jpg"]);
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            StringAssert.Contains(options.ParseErrors[0], argument);
+        }
+
+        [TestMethod]
+        public void Parse_WithBareBooleanFollowedByDashSeparatorFalseToken_ReturnsUnknownOptionError()
+        {
+            var options = CliOptions.ParseForCli(["--replace", "-=false", "photo.jpg"]);
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            StringAssert.Contains(options.ParseErrors[0], "-=false");
+        }
+
+        [TestMethod]
+        public void Parse_WithPriorParseErrorAndUnknownLongOption_ReportsBothErrors()
+        {
+            var options = CliOptions.ParseForCli(["--width", "abc", "--bogus", "photo.jpg"]);
+
+            Assert.AreEqual(2, options.ParseErrors.Count);
+            Assert.IsTrue(options.ParseErrors.Any(error => error.Contains("--bogus", StringComparison.Ordinal)));
+            Assert.IsNull(options.Width);
+        }
+
+        [TestMethod]
+        public void Parse_WithInvalidBooleanAndUnknownLongOption_ReportsBothErrors()
+        {
+            var options = CliOptions.ParseForCli(["--replace=maybe", "--bogus", "photo.jpg"]);
+
+            Assert.AreEqual(2, options.ParseErrors.Count);
+            Assert.IsTrue(options.ParseErrors.Any(error => error.Contains("--replace", StringComparison.Ordinal)));
+            Assert.IsTrue(options.ParseErrors.Any(error => error.Contains("--bogus", StringComparison.Ordinal)));
+            Assert.IsNull(options.Replace);
+        }
+
+        [DataTestMethod]
+        [DataRow("--replace=--bogus", "--bogus", "--replace")]
+        [DataRow("-r=-bogus", "-bogus", "--replace")]
+        [DataRow("-?r=-bogus", "-bogus", "--replace")]
+        public void Parse_WithOptionLikeInvalidAttachedBooleanValue_ReportsSingleErrorWithoutDuplicateUnknownOption(
+            string argument,
+            string expectedValue,
+            string expectedOptionName)
+        {
+            var options = CliOptions.ParseForCli([argument, "photo.jpg"]);
+            var expectedError = string.Format(
+                CultureInfo.InvariantCulture,
+                _invalidEnumValueFormat.Value,
+                expectedValue,
+                expectedOptionName);
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            Assert.AreEqual(expectedError, options.ParseErrors[0]);
+            Assert.IsNull(options.Replace);
+        }
+
+        [TestMethod]
+        public void Parse_WithInvalidBooleanAndZeroWidth_ReportsBothErrors()
+        {
+            var options = CliOptions.ParseForCli(["--replace=maybe", "--width", "0", "photo.jpg"]);
+
+            Assert.AreEqual(2, options.ParseErrors.Count);
+            Assert.IsTrue(options.ParseErrors.Any(error => error.Contains("--replace", StringComparison.Ordinal)));
+            CollectionAssert.Contains(options.ParseErrors.ToList(), Resources.CLI_ErrorZeroDimensions);
+            Assert.IsNull(options.Replace);
+        }
+
+        [TestMethod]
+        public void Parse_WithZeroWidthAndUnparsableHeight_DoesNotReportSpuriousZeroDimensionsError()
+        {
+            var options = CliOptions.ParseForCli(["--width", "0", "--height", "abc", "photo.jpg"]);
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            Assert.IsFalse(options.ParseErrors.Contains(Resources.CLI_ErrorZeroDimensions));
+            Assert.AreEqual(0.0, options.Width);
+            Assert.IsNull(options.Height);
+        }
+
+        [TestMethod]
+        public void Parse_WithFirstArgumentMatchingExecutableName_StillDetectsInvalidBundledBoolean()
+        {
+            var exeName = new ImageResizerRootCommand().Name;
+            var invalidToken = $"-rr=maybe\\{exeName}";
+            var options = CliOptions.ParseForCli([invalidToken, "photo.jpg"]);
+            var expectedError = string.Format(
+                CultureInfo.InvariantCulture,
+                _invalidEnumValueFormat.Value,
+                $"maybe\\{exeName}",
+                "--replace");
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            Assert.AreEqual(expectedError, options.ParseErrors[0]);
+            Assert.IsNull(options.Replace);
+        }
+
+        [TestMethod]
+        public void Parse_WithResponseFileNamedAfterExecutable_PreservesInvalidBooleanGreedyBundleAndDoubleDash()
+        {
+            var exeName = new ImageResizerRootCommand().Name;
+            using var directory = new TestDirectory();
+            var responseFile = Path.Combine(directory, exeName);
+
+            File.WriteAllLines(responseFile, ["-?r=maybe", "photo.jpg"]);
+            var invalidBoolOptions = CliOptions.ParseForCli(["@" + responseFile]);
+            Assert.AreEqual(1, invalidBoolOptions.ParseErrors.Count);
+            StringAssert.Contains(invalidBoolOptions.ParseErrors[0], "--replace");
+            Assert.IsNull(invalidBoolOptions.Replace);
+
+            File.WriteAllLines(responseFile, ["-?d", "-rphoto.jpg", "photo.jpg"]);
+            var greedyBundleOptions = CliOptions.ParseForCli(["@" + responseFile]);
+            Assert.AreEqual(0, greedyBundleOptions.ParseErrors.Count);
+            Assert.IsTrue(greedyBundleOptions.ShowHelp);
+            Assert.AreEqual("-rphoto.jpg", greedyBundleOptions.DestinationDirectory);
+            Assert.IsNull(greedyBundleOptions.Replace);
+            Assert.AreEqual(1, greedyBundleOptions.Files.Count);
+            Assert.AreEqual("photo.jpg", greedyBundleOptions.Files.Single());
+
+            File.WriteAllLines(responseFile, ["--", "--photo.jpg"]);
+            var escapedOptions = CliOptions.ParseForCli(["@" + responseFile]);
+            Assert.AreEqual(0, escapedOptions.ParseErrors.Count);
+            Assert.AreEqual(1, escapedOptions.Files.Count);
+            Assert.AreEqual("--photo.jpg", escapedOptions.Files.Single());
+
+            File.WriteAllText(responseFile, string.Empty);
+            var emptyOptions = CliOptions.ParseForCli(["@" + responseFile]);
+            Assert.AreEqual(0, emptyOptions.ParseErrors.Count);
+            Assert.AreEqual(0, emptyOptions.Files.Count);
+        }
+
+        [DataTestMethod]
+        [DataRow("-=--replace=maybe")]
+        [DataRow("-:--replace=maybe")]
+        public void Parse_WithDashSeparatorPrefixedOptionLikeValueAfterGreedyOption_DoesNotReportFalsePositive(string value)
+        {
+            CliOptions[] results =
+            [
+                CliOptions.ParseForCli(["--filename", value, "photo.jpg"]),
+                CliOptions.Parse(["--filename", value, "photo.jpg"]),
+            ];
+
+            foreach (var options in results)
+            {
+                Assert.AreEqual(0, options.ParseErrors.Count);
+                Assert.AreEqual(value, options.FileName);
+                Assert.IsNull(options.Replace);
+                Assert.AreEqual(1, options.Files.Count);
+                Assert.AreEqual("photo.jpg", options.Files.Single());
+            }
+        }
+
+        [TestMethod]
+        public void Parse_LenientModeWithDashSeparatorPrefixedBooleanLikeToken_DoesNotReportFalsePositive()
+        {
+            var options = CliOptions.Parse(["-=--replace=maybe", "photo.jpg"]);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.IsNull(options.Replace);
+            CollectionAssert.Contains(options.Files.ToList(), "--replace=maybe");
+            CollectionAssert.Contains(options.Files.ToList(), "photo.jpg");
+        }
+
+        [DataTestMethod]
+        [DataRow("-r-bogus")]
+        [DataRow("-r-d")]
+        [DataRow("-r--")]
+        public void Parse_WithInvalidShortBundleContainingDashRemainder_ReportsSingleErrorForOriginalToken(string argument)
+        {
+            var options = CliOptions.ParseForCli([argument, "photo.jpg"]);
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            StringAssert.Contains(options.ParseErrors[0], argument);
+            Assert.IsNull(options.Replace);
+        }
+
+        [TestMethod]
+        public void Parse_WithUnknownOptionAndInvalidShortBundleContainingDashRemainder_ReportsBothWithoutDuplicateRemainder()
+        {
+            var options = CliOptions.ParseForCli(["--bogus", "-r-d", "photo.jpg"]);
+
+            Assert.AreEqual(2, options.ParseErrors.Count);
+            StringAssert.Contains(options.ParseErrors[0], "--bogus");
+            StringAssert.Contains(options.ParseErrors[1], "-r-d");
+            Assert.IsNull(options.Replace);
+        }
+
+        [TestMethod]
+        public void Parse_WithInvalidShortBundleAndEscapedMatchingFile_ReportsOnlyInvalidBundle()
+        {
+            var options = CliOptions.ParseForCli(["-r-bogus", "--", "-bogus"]);
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            StringAssert.Contains(options.ParseErrors[0], "-r-bogus");
+            Assert.IsNull(options.Replace);
+        }
+
+        [TestMethod]
+        public void Parse_WithPriorParseErrorAndInvalidShortBundle_ReportsBothErrorsAndClearsBoolean()
+        {
+            var options = CliOptions.ParseForCli(["--width", "abc", "-rphoto.jpg", "photo.jpg"]);
+
+            Assert.AreEqual(2, options.ParseErrors.Count);
+            Assert.IsTrue(options.ParseErrors.Any(error => error.Contains("-rphoto.jpg", StringComparison.Ordinal)));
+            Assert.IsNull(options.Width);
+            Assert.IsNull(options.Replace);
+        }
+
+        [TestMethod]
+        public void Parse_WithInvalidBooleanAndInvalidHelpBundle_ReportsBothErrorsAndClearsBothFlags()
+        {
+            var options = CliOptions.ParseForCli(["--replace=maybe", "-?photo.jpg", "photo.jpg"]);
+
+            Assert.AreEqual(2, options.ParseErrors.Count);
+            Assert.IsTrue(options.ParseErrors.Any(error => error.Contains("--replace", StringComparison.Ordinal)));
+            Assert.IsTrue(options.ParseErrors.Any(error => error.Contains("-?photo.jpg", StringComparison.Ordinal)));
+            Assert.IsNull(options.Replace);
+            Assert.IsFalse(options.ShowHelp);
+        }
+
+        [TestMethod]
+        public void Parse_WithEmptyAttachedBooleanFollowedByFalse_ReturnsError()
+        {
+            var options = CliOptions.ParseForCli(["--replace=", "false", "photo.jpg"]);
+            var expectedError = string.Format(
+                CultureInfo.InvariantCulture,
+                _invalidEnumValueFormat.Value,
+                string.Empty,
+                "--replace");
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            Assert.AreEqual(expectedError, options.ParseErrors[0]);
+            Assert.IsNull(options.Replace);
+        }
+
+        [TestMethod]
+        public void Parse_WithValidThenInvalidDuplicateBoolean_ReturnsErrorAndClearsBoolean()
+        {
+            var options = CliOptions.ParseForCli(["--replace=false", "--replace=maybe", "photo.jpg"]);
+            var expectedError = string.Format(
+                CultureInfo.InvariantCulture,
+                _invalidEnumValueFormat.Value,
+                "maybe",
+                "--replace");
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            Assert.AreEqual(expectedError, options.ParseErrors[0]);
+            Assert.IsNull(options.Replace);
+        }
+
+        [TestMethod]
+        public void Parse_WithBareBooleanFollowedByNonBooleanToken_TreatsTokenAsFile()
+        {
+            var options = CliOptions.ParseForCli(["--replace", "maybe", "photo.jpg"]);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.AreEqual(true, options.Replace);
+            CollectionAssert.AreEqual(_bareBooleanFallbackFiles, options.Files.ToList());
+        }
+
+        [TestMethod]
+        public void Parse_WithLowercaseAttachedFalseBundle_MatchesFitShortOptionPrecedence()
+        {
+            var options = CliOptions.ParseForCli(["-rfalse", "photo.jpg"]);
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            StringAssert.Contains(options.ParseErrors[0], "alse");
+            Assert.IsNull(options.Fit);
         }
 
         [TestMethod]
