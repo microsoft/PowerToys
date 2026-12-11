@@ -80,7 +80,8 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
                 }
 
                 // External files are never loaded and scripts never run: only images embedded as data URLs are drawn.
-                _image = SvgImage.Load(new MemoryStream(svgData));
+                using var svgStream = new MemoryStream(svgData);
+                _image = SvgImage.Load(svgStream);
             }
             catch (Exception ex)
             {
@@ -212,7 +213,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
             {
                 if (rescaleBackground && _pictureBox != null)
                 {
-                    SvgPreviewBackground.Apply(_pictureBox, _settings, _pictureBox.DeviceDpi);
+                    SvgPreviewBackground.Apply(_pictureBox, _settings, DeviceDpi);
                 }
 
                 RenderPreview();

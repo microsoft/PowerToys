@@ -63,8 +63,11 @@ namespace Common.Utilities
                     return true;
                 case "image":
                 case "feimage":
-                    string? href = (string?)element.Attribute("href") ?? (string?)element.Attribute(XLinkNamespace + "href");
-                    return href != null && !href.TrimStart().StartsWith("data:", StringComparison.OrdinalIgnoreCase);
+                    // Data URLs and references to elements in the same document (#id) are drawn; anything else is another file or a URL.
+                    string href = ((string?)element.Attribute("href") ?? (string?)element.Attribute(XLinkNamespace + "href") ?? string.Empty).Trim();
+                    return href.Length > 0
+                        && !href.StartsWith('#')
+                        && !href.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
                 default:
                     return false;
             }

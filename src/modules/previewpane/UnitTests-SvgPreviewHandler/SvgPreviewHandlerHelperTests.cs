@@ -102,6 +102,8 @@ namespace SvgPreviewHandlerUnitTests
         [DataRow("<image xlink:href=\" DATA:image/svg+xml;utf8,&lt;svg/&gt;\" width=\"10\" height=\"10\"/>")]
         [DataRow("<filter id=\"f\"><feImage href=\"data:image/png;base64,iVBORw0KGgo=\"/></filter>")]
         [DataRow("<image width=\"10\" height=\"10\"/>")]
+        [DataRow("<image href=\"\" width=\"10\" height=\"10\"/>")]
+        [DataRow("<rect id=\"r\" width=\"10\" height=\"10\"/><filter id=\"f\"><feImage href=\" #r\"/></filter>")]
         public void CheckBlockedElementsShouldReturnFalseIfImagesAreEmbeddedAsDataUrls(string element)
         {
             // Act

@@ -467,7 +467,7 @@ Copyright (c) Cure53 and other contributors
 
 ### resvg
 
-We use resvg, through the Cimbalino.Resvg NuGet package, to render SVG thumbnails. The package's `THIRD-PARTY-NOTICES.txt` lists the licenses of resvg's dependencies.
+We use resvg, through the Cimbalino.Resvg NuGet package, to render SVG thumbnails and previews. The package's `THIRD-PARTY-NOTICES.txt` lists the licenses of resvg's dependencies.
 
 **Source**: <https://github.com/linebender/resvg>
 
