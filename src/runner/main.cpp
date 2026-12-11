@@ -52,6 +52,7 @@
 #include <common/version/version.h>
 #include <common/utils/string_utils.h>
 #include <common/utils/gpo.h>
+#include <modules/PowerScripts/PowerScriptsModuleInterface/legacy_enabled.h>
 
 // disabling warning 4458 - declaration of 'identifier' hides class member
 // to avoid warnings from GDI files - can't add winRT directory to external code
@@ -85,6 +86,7 @@ namespace
         { L"QuickAccent", L"PowerToys.PowerAccentModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredQuickAccentEnabledValue },
         { L"TextExtractor", L"PowerToys.PowerOCRModuleInterface.dll", DefaultEnabled::BeforeWindows11, powertoys_gpo::getConfiguredTextExtractorEnabledValue },
         { L"AdvancedPaste", L"PowerToys.AdvancedPasteModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredAdvancedPasteEnabledValue },
+        { L"PowerScripts", L"PowerToys.PowerScriptsModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredPowerScriptsEnabledValue, powerscripts::legacy_enabled_by_default },
         { L"File Locksmith", L"WinUI3Apps\\PowerToys.FileLocksmithExt.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredFileLocksmithEnabledValue },
         { L"RegistryPreview", L"WinUI3Apps\\PowerToys.RegistryPreviewExt.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredRegistryPreviewEnabledValue },
         { L"Measure Tool", L"WinUI3Apps\\PowerToys.MeasureToolModuleInterface.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredScreenRulerEnabledValue },

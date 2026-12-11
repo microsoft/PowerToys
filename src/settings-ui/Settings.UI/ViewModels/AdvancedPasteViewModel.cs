@@ -1323,6 +1323,11 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 OnPropertyChanged(nameof(EnableClipboardPreview));
             }
 
+            if (target.PowerScriptsEnabled != source.PowerScriptsEnabled)
+            {
+                target.PowerScriptsEnabled = source.PowerScriptsEnabled;
+            }
+
             var sourcePasteAsJpgQuality = source.PasteAsJpgQuality?.Value ?? AdvancedPasteProperties.DefaultPasteAsJpgQuality;
             if (target.PasteAsJpgQuality.Value != sourcePasteAsJpgQuality)
             {

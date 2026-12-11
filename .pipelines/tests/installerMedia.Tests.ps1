@@ -33,7 +33,7 @@ function Import-MediaTestHarvester {
     foreach ($function in $ast.FindAll({
         param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
-            $node.Name -in @('Generate-FileList', 'Generate-FileComponents')
+            $node.Name -in @('Generate-FileList', 'Generate-FileComponents', 'Generate-PowerScriptsFiles')
     }, $false)) {
         . ([scriptblock]::Create($function.Extent.Text))
     }
@@ -202,6 +202,50 @@ Describe 'Installer Smart Cabbing media' {
         }
     }
 
+    It 'owns the standalone PowerScripts publish tree and editor icons with extension-bearing media IDs' {
+        . Import-MediaTestHarvester
+        $fileListRoots = @{}
+        $installerFiles = [Collections.Generic.List[object]]::new()
+        $installer = Join-Path $PSScriptRoot '..\..\installer\PowerToysSetupVNext'
+        $release = Join-Path $TestDrive 'release'
+        $skills = 'PowerScripts\AgentSkill'
+        $icons = 'WinUI3Apps\Assets\PowerScripts\Icons'
+        $payload = @(
+            'PowerScripts\PowerScripts.Host.exe', 'PowerScripts\coreclr.dll', 'PowerScripts\wslcsdk.dll',
+            'PowerScripts\Mxc.LICENSE.txt', 'PowerScripts\Mxc.spdx.json', 'PowerScripts\PowerScripts.Client.xml',
+            "$skills\SKILL.md", "$skills\LICENSE.txt", "$skills\bundle.json", "$skills\references\deep\SKILL.md",
+            "$icons\audio.ico", "$icons\bolt.ico", "$icons\files.ico", "$icons\image.ico", "$icons\text.ico"
+        )
+        foreach ($path in ($payload + @('PowerScripts\host.pdb', 'PowerScripts\createdump.exe', "$skills\references\deep\debug.pdb"))) {
+            $source = Join-Path $release $path
+            $null = New-Item -ItemType Directory -Path (Split-Path $source) -Force
+            Set-Content -LiteralPath $source -Value $path
+        }
+        $wxs = Join-Path $TestDrive 'PowerScripts.wxs'
+        Copy-Item -LiteralPath "$installer\PowerScripts.wxs" -Destination $wxs
+        Generate-PowerScriptsFiles -wxsFilePath $wxs -releaseDirectory $release
+
+        $layout = Get-InstallerMediaLayout -Files $installerFiles.ToArray()
+        $layout.Files.Count | Should Be $payload.Count
+        $layout.Files.Id -contains 'PowerScripts_File_wslcsdk.dll' | Should Be $true
+        [xml]$actual = Get-Content -LiteralPath $wxs
+        $actual.GetElementsByTagName('Files').Count | Should Be 0
+        foreach ($path in $payload) {
+            $expectedDir = Split-Path $path
+            $entry = $installerFiles | Where-Object SourcePath -EQ (Join-Path $release $path)
+            [IO.Path]::GetExtension($entry.Id) | Should Be ([IO.Path]::GetExtension($path))
+            $file = $actual.GetElementsByTagName('File') | Where-Object Id -EQ $entry.Id
+            $file.ParentNode.Id | Should Be $entry.Component
+            $actual.GetElementsByTagName('ComponentRef').Id -contains $entry.Component | Should Be $true
+            if ($expectedDir -eq $icons) {
+                $file.ParentNode.ParentNode.Id | Should Be 'PowerScriptsIconsFolder'
+            } else {
+                $file.ParentNode.ParentNode.Id | Should Be 'PowerScriptsInstallFolder'
+                $file.ParentNode.GetAttribute('Subdirectory') | Should Be ($expectedDir.Substring('PowerScripts'.Length).TrimStart('\'))
+            }
+        }
+    }
+
     It 'preserves both File rows, component ownership and unrelated authoring' {
         $files = @(
             New-MediaTestFile 'A' 'same'
@@ -290,23 +334,28 @@ Describe 'Installer Smart Cabbing media' {
         $empty.Wix.Package.Media.Id | Should Be '1'
     }
 
-    It 'restores the PowerDisplay template across consecutive local harvests' {
+    It 'restores the <Module> template across consecutive local harvests' -TestCases @(
+        @{ Module = 'PowerDisplay'; ListName = 'PowerDisplayAssetsFiles' }
+        @{ Module = 'PowerScripts'; ListName = 'PowerScriptsIcons' }
+    ) {
+        param($Module, $ListName)
         . Import-MediaTestHarvester
         $installer = Join-Path $PSScriptRoot '..\..\installer'
         [xml]$nativeProject = Get-Content -LiteralPath "$installer\PowerToysSetupCustomActionsVNext\PowerToysSetupCustomActionsVNext.vcxproj"
         [xml]$msiProject = Get-Content -LiteralPath "$installer\PowerToysSetupVNext\PowerToysInstallerVNext.wixproj"
         $backup = @($nativeProject.Project.ItemDefinitionGroup.PreBuildEvent.Command -split '\r?\n' |
-            Where-Object { $_ -match 'copy .*PowerDisplay\.wxs' }) -join "`r`n"
+            Where-Object { $_ -match "copy .*$Module\.wxs" }) -join "`r`n"
         $restore = @($msiProject.Project.PropertyGroup.PostBuildEvent -split '\r?\n' |
-            Where-Object { $_ -match 'move .*PowerDisplay\.wxs' }) -join "`r`n"
-        $projectDir = Join-Path $TestDrive 'installer\PowerToysSetupCustomActionsVNext'
-        $wixDir = Join-Path $TestDrive 'installer\PowerToysSetupVNext'
+            Where-Object { $_ -match "move .*$Module\.wxs" }) -join "`r`n"
+        $fixture = Join-Path $TestDrive $Module
+        $projectDir = Join-Path $fixture 'installer\PowerToysSetupCustomActionsVNext'
+        $wixDir = Join-Path $fixture 'installer\PowerToysSetupVNext'
         $buildDir = Join-Path $wixDir 'x64\Release\MachineSetup'
-        $source = Join-Path $TestDrive 'assets'
+        $source = Join-Path $fixture 'assets'
         $null = New-Item -ItemType Directory -Path $projectDir, $buildDir, $source
-        Set-Content -LiteralPath "$source\PowerDisplay.ico" -Value 'icon payload'
-        Copy-Item -LiteralPath "$installer\PowerToysSetupVNext\PowerDisplay.wxs" -Destination $wixDir
-        $wxs = Join-Path $wixDir 'PowerDisplay.wxs'
+        Set-Content -LiteralPath "$source\icon.ico" -Value 'icon payload'
+        Copy-Item -LiteralPath "$installer\PowerToysSetupVNext\$Module.wxs" -Destination $wixDir
+        $wxs = Join-Path $wixDir "$Module.wxs"
         $template = Get-Content -LiteralPath $wxs -Raw
         Set-Content -LiteralPath "$buildDir\backup.cmd" -Value $backup.Replace('$(ProjectDir)', "$projectDir\")
         Set-Content -LiteralPath "$buildDir\restore.cmd" -Value $restore
@@ -318,11 +367,11 @@ Describe 'Installer Smart Cabbing media' {
                 $LASTEXITCODE | Should Be 0
                 $fileListRoots = @{}
                 $installerFiles = [Collections.Generic.List[object]]::new()
-                Generate-FileList -fileDepsJson '' -fileListName PowerDisplayAssetsFiles -wxsFilePath $wxs -depsPath "$source\"
-                Generate-FileComponents -fileListName PowerDisplayAssetsFiles -wxsFilePath $wxs
+                Generate-FileList -fileDepsJson '' -fileListName $ListName -wxsFilePath $wxs -depsPath "$source\"
+                Generate-FileComponents -fileListName $ListName -wxsFilePath $wxs
                 $layout = Get-InstallerMediaLayout -Files $installerFiles.ToArray()
                 $layout.Files.Count | Should Be 1
-                $installerFiles[0].SourcePath | Should Be "$source\PowerDisplay.ico"
+                $installerFiles[0].SourcePath | Should Be "$source\icon.ico"
 
                 & $env:ComSpec /d /c "$buildDir\restore.cmd" | Out-Null
                 $LASTEXITCODE | Should Be 0

@@ -1,0 +1,8 @@
+<Project>
+  <Import Project="..\..\..\Directory.Build.props" />
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+</Project>

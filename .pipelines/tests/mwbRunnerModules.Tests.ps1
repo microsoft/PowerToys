@@ -22,6 +22,11 @@ Describe 'Release Runner native module-load closure' {
         (Get-MwbRunnerModules $runnerFixturePath).Modules | Should Be @('PowerToys.First.dll', 'WinUI3Apps\PowerToys.Second.dll', 'WinUI3Apps\PowerToys.Third.dll')
     }
 
+    It 'includes a module with a default-enabled override after its policy callback' {
+        Set-Content -LiteralPath $runnerFixturePath -Value 'constexpr ModuleRegistration knownModules[] = { { L"First", L"PowerToys.First.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredFirstEnabledValue, first::legacy_enabled_by_default }, };'
+        (Get-MwbRunnerModules $runnerFixturePath).Modules | Should Be @('PowerToys.First.dll')
+    }
+
     It 'rejects missing, duplicate, conditional, malformed or escaped module declarations' -TestCases @(
         @{ Declaration = 'no declaration' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = {};' }
@@ -29,6 +34,7 @@ Describe 'Release Runner native module-load closure' {
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"..\\PowerToys.A.dll", DefaultEnabled::Yes } };' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"C:\\PowerToys.A.dll", DefaultEnabled::Yes } };' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.exe", DefaultEnabled::Yes } };' }
+        @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredAEnabledValue, a::enabled() } };' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.dll", DefaultEnabled::Yes }, unknownFunction() };' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.dll", DefaultEnabled::Yes } }; constexpr ModuleRegistration knownModules[] = { { L"B", L"PowerToys.B.dll", DefaultEnabled::Yes } };' }
     ) {

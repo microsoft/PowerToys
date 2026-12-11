@@ -13,6 +13,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
+using AdvancedPaste.Controls;
 using AdvancedPaste.Helpers;
 using AdvancedPaste.Models;
 using AdvancedPaste.Services;
@@ -26,6 +27,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Win32;
+using PowerScripts.Client;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
 using WinUIEx;
@@ -42,6 +44,7 @@ namespace AdvancedPaste.ViewModels
         private readonly IPasteFormatExecutor _pasteFormatExecutor;
         private readonly IAICredentialsProvider _credentialsProvider;
         private readonly ICustomActionTransformService _customActionTransformService;
+        private readonly PowerScriptDiscovery _powerScriptDiscovery;
 
         private CancellationTokenSource _pasteActionCancellationTokenSource;
 
@@ -50,6 +53,10 @@ namespace AdvancedPaste.ViewModels
         private DateTimeOffset? _currentClipboardTimestamp;
         private ClipboardFormat _lastClipboardFormats = ClipboardFormat.None;
         private bool _clipboardHistoryUnavailableLogged;
+        private IReadOnlyList<PowerScriptInfo> _powerScripts = [];
+        private PowerScriptClipboard _powerScriptClipboard = PowerScriptClipboard.Empty;
+        private DataPackage _pendingPowerScriptResult;
+        private DateTime _nextTempCleanupUtc;
 
         public DataPackageView ClipboardData { get; set; }
 
@@ -100,6 +107,40 @@ namespace AdvancedPaste.ViewModels
         public ObservableCollection<PasteFormat> StandardPasteFormats { get; } = [];
 
         public ObservableCollection<PasteFormat> CustomActionPasteFormats { get; } = [];
+
+        public int PowerScriptCount => GetApplicablePowerScripts().Count;
+
+        public bool IsPowerScriptRunning { get; private set; }
+
+        internal nint PasteTarget { get; set; }
+
+        public bool HasPendingPowerScriptResult => _pendingPowerScriptResult is not null;
+
+        private void SetPendingPowerScriptResult(DataPackage result)
+        {
+            _pendingPowerScriptResult = result;
+            OnPropertyChanged(nameof(HasPendingPowerScriptResult));
+        }
+
+        [RelayCommand]
+        private void CopyPowerScriptResult()
+        {
+            if (_pendingPowerScriptResult is not { } result)
+            {
+                return;
+            }
+
+            try
+            {
+                ClipboardHelper.CopyResult(result);
+                SetPendingPowerScriptResult(null);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Unable to copy the PowerScript result", ex);
+                PasteActionError = PasteActionError.FromException(ex);
+            }
+        }
 
         public bool IsCustomAIServiceEnabled
         {
@@ -269,6 +310,28 @@ namespace AdvancedPaste.ViewModels
             _userSettings = userSettings;
             _pasteFormatExecutor = pasteFormatExecutor;
             _customActionTransformService = customActionTransformService;
+            _powerScriptDiscovery = new(
+                () => Task.Run(PowerScriptsService.GetAdvancedPasteScriptsAsync),
+                scripts =>
+                {
+                    if (scripts.Count == 0 && _powerScripts.Count == 0)
+                    {
+                        return;
+                    }
+
+                    _powerScripts = scripts;
+                    OnPropertyChanged(nameof(PowerScriptCount));
+                    EnqueueRefreshPasteFormats();
+                },
+                ex =>
+                {
+                    Logger.LogError("Unable to discover Advanced Paste PowerScripts.", ex);
+                    if (!IsBusy && !PasteActionError.HasText)
+                    {
+                        PasteActionError = PasteActionError.FromException(new PasteActionException(
+                            ResourceLoaderInstance.ResourceLoader.GetString("PowerScriptsDiscoveryFailed"), ex));
+                    }
+                });
 
             GeneratedResponses = [];
             GeneratedResponses.CollectionChanged += (s, e) =>
@@ -327,6 +390,7 @@ namespace AdvancedPaste.ViewModels
             OnPropertyChanged(nameof(AllowedAIProviders));
             OnPropertyChanged(nameof(ShowClipboardPreview));
             OnPropertyChanged(nameof(ShowAIPasteSection));
+            OnPropertyChanged(nameof(PowerScriptCount));
 
             NotifyActiveProviderChanged();
 
@@ -363,6 +427,12 @@ namespace AdvancedPaste.ViewModels
                 PasteFormats.FixSpellingAndGrammar => _userSettings.FixSpellingAndGrammarProviderId,
                 _ => string.Empty,
             };
+
+        private IReadOnlyList<PowerScriptInfo> GetApplicablePowerScripts() =>
+            PowerScriptsService.GetApplicableScripts(_powerScripts, enabled: true, _powerScriptClipboard);
+
+        private IEnumerable<PasteFormat> CreatePowerScriptPasteFormats() =>
+            GetApplicablePowerScripts().Select(script => PasteFormat.CreatePowerScriptFormat(script, isEnabled: true));
 
         private void UpdateAIProviderActiveFlags()
         {
@@ -431,7 +501,8 @@ namespace AdvancedPaste.ViewModels
 
             UpdateFormats(StandardPasteFormats, Enum.GetValues<PasteFormats>()
                                                     .Where(format => PasteFormat.MetadataDict[format].IsCoreAction || _userSettings.AdditionalActions.Contains(format))
-                                                    .Select(CreateStandardPasteFormat));
+                                                    .Select(CreateStandardPasteFormat)
+                                                    .Concat(CreatePowerScriptPasteFormats()));
 
             UpdateFormats(
                 CustomActionPasteFormats,
@@ -454,17 +525,47 @@ namespace AdvancedPaste.ViewModels
 
             try
             {
-                ClipboardData = Clipboard.GetContent();
-                AvailableClipboardFormats = ClipboardData != null ? await ClipboardData.GetAvailableFormatsAsync() : ClipboardFormat.None;
+                var sequence = NativeMethods.GetClipboardSequenceNumber();
+                var clipboard = Clipboard.GetContent();
+                ClipboardData = clipboard;
+                AvailableClipboardFormats = clipboard != null ? await clipboard.GetAvailableFormatsAsync() : ClipboardFormat.None;
+                var snapshot = await PowerScriptClipboard.ReadAsync(clipboard);
+                if (snapshot.HasText != _powerScriptClipboard.HasText || snapshot.HasBitmap != _powerScriptClipboard.HasBitmap ||
+                    !snapshot.Files.SequenceEqual(_powerScriptClipboard.Files, StringComparer.OrdinalIgnoreCase))
+                {
+                    _powerScriptClipboard = snapshot;
+                    OnPropertyChanged(nameof(PowerScriptCount));
+                    EnqueueRefreshPasteFormats();
+                }
+
+                await UpdateClipboardPreviewAsync();
+
+                // Skip ambiguous storage items (e.g. mixed files and folders) and unpublished results.
+                if (DateTime.UtcNow >= _nextTempCleanupUtc && clipboard != null && _pendingPowerScriptResult is null &&
+                    (!clipboard.Contains(StandardDataFormats.StorageItems) || (snapshot.Files.Count > 0 && snapshot.Files.All(System.IO.Path.IsPathFullyQualified))) &&
+                    sequence == NativeMethods.GetClipboardSequenceNumber())
+                {
+                    _nextTempCleanupUtc = DateTime.UtcNow.AddDays(1);
+                    try
+                    {
+                        await Task.Run(() => AdvancedPasteTempFileManager.CleanupStaleDirectories(TimeSpan.FromDays(1), snapshot.Files));
+                    }
+                    catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+                    {
+                        Logger.LogDebug($"Unable to enumerate Advanced Paste temporary files: {ex.Message}");
+                    }
+                }
             }
             catch (Exception ex) when (ex is COMException or InvalidOperationException)
             {
                 // Logger.LogDebug("Failed to read clipboard content", ex);
                 ClipboardData = null;
                 AvailableClipboardFormats = ClipboardFormat.None;
+                _powerScriptClipboard = PowerScriptClipboard.Empty;
+                OnPropertyChanged(nameof(PowerScriptCount));
+                EnqueueRefreshPasteFormats();
+                await UpdateClipboardPreviewAsync();
             }
-
-            await UpdateClipboardPreviewAsync();
         }
 
         private async Task UpdateClipboardPreviewAsync()
@@ -552,13 +653,18 @@ namespace AdvancedPaste.ViewModels
             CurrentClipboardItem = null;
         }
 
-        public async Task OnShowAsync()
+        internal async Task<long> OnShowAsync()
         {
+            var generation = _powerScriptDiscovery.Invalidate();
+            _powerScripts = [];
             PasteActionError = PasteActionError.None;
             Query = string.Empty;
             CoachingExplanation = null;
 
             await ReadClipboardAsync();
+
+            OnPropertyChanged(nameof(PowerScriptCount));
+            RefreshPasteFormats();
 
             if (UpdateOpenAIKey())
             {
@@ -577,7 +683,12 @@ namespace AdvancedPaste.ViewModels
 
             ClipboardHistoryEnabled = IsClipboardHistoryEnabled();
             GeneratedResponses.Clear();
+            return generation;
         }
+
+        internal void DiscoverPowerScripts(long generation) => _ = _powerScriptDiscovery.RefreshAsync(generation);
+
+        internal void InvalidatePowerScriptDiscovery() => _powerScriptDiscovery.Invalidate();
 
         // List to store generated responses
         public ObservableCollection<string> GeneratedResponses { get; set; } = [];
@@ -732,6 +843,7 @@ namespace AdvancedPaste.ViewModels
             var elapsedWatch = Stopwatch.StartNew();
             Logger.LogDebug($"Started executing {pasteFormat.Format} from source {source}");
 
+            IsPowerScriptRunning = pasteFormat.Format == PasteFormats.PowerScript;
             IsBusy = true;
             _pasteActionCancellationTokenSource = new();
             TransformProgress = double.NaN;
@@ -743,11 +855,25 @@ namespace AdvancedPaste.ViewModels
                 // Minimum time to show busy spinner for AI actions when triggered by global keyboard shortcut.
                 var aiActionMinTaskTime = TimeSpan.FromSeconds(1.5);
                 var delayTask = (Visible && source == PasteActionSource.GlobalKeyboardShortcut) ? Task.Delay(aiActionMinTaskTime) : Task.CompletedTask;
-                var dataPackage = await _pasteFormatExecutor.ExecutePasteFormatAsync(pasteFormat, Clipboard.GetContent(), source, _pasteActionCancellationTokenSource.Token, this);
+                var pasteIntent = IsPowerScriptRunning
+                    ? new PowerScriptPasteIntent(PasteTarget, NativeMethods.GetClipboardSequenceNumber())
+                    : default;
+                var clipboard = Clipboard.GetContent();
+                DataPackage dataPackage;
+                if (pasteFormat.Format == PasteFormats.PowerScript)
+                {
+                    SetPendingPowerScriptResult(null);
+                    var parameters = await PowerScriptParametersPage.ShowAsync(pasteFormat.Script, _pasteActionCancellationTokenSource.Token);
+                    dataPackage = await Task.Run(() => PowerScriptsService.TransformAsync(pasteFormat.Script, clipboard, parameters, _pasteActionCancellationTokenSource.Token));
+                }
+                else
+                {
+                    dataPackage = await _pasteFormatExecutor.ExecutePasteFormatAsync(pasteFormat, clipboard, source, _pasteActionCancellationTokenSource.Token, this);
+                }
 
                 await delayTask;
 
-                var outputText = await dataPackage.GetView().GetTextOrEmptyAsync();
+                var outputText = pasteFormat.Metadata.CanPreview ? await dataPackage.GetView().GetTextOrEmptyAsync() : string.Empty;
                 bool isCoachingAction = pasteFormat.Format == PasteFormats.FixSpellingAndGrammar &&
                     (forceCoaching || (_userSettings.FixSpellingAndGrammarCoachingEnabled && !_userSettings.FixSpellingAndGrammarCoachingShortcutSet));
                 bool shouldPreview = pasteFormat.Metadata.CanPreview && _userSettings.ShowCustomPreview && !string.IsNullOrEmpty(outputText) && source != PasteActionSource.GlobalKeyboardShortcut;
@@ -774,10 +900,18 @@ namespace AdvancedPaste.ViewModels
 
                     PreviewRequested?.Invoke(this, EventArgs.Empty);
                 }
+                else if (IsPowerScriptRunning)
+                {
+                    await DeliverPowerScriptResultAsync(pasteIntent, dataPackage, _pasteActionCancellationTokenSource.Token);
+                }
                 else
                 {
                     await CopyPasteAndHideAsync(dataPackage);
                 }
+            }
+            catch (OperationCanceledException) when (_pasteActionCancellationTokenSource.IsCancellationRequested)
+            {
+                Logger.LogDebug("Paste action canceled.");
             }
             catch (Exception ex)
             {
@@ -786,10 +920,38 @@ namespace AdvancedPaste.ViewModels
             }
 
             IsBusy = false;
+            IsPowerScriptRunning = false;
             _pasteActionCancellationTokenSource?.Dispose();
             _pasteActionCancellationTokenSource = null;
             elapsedWatch.Stop();
             Logger.LogDebug($"Finished executing {pasteFormat.Format} from source {source}; timeTakenMs={elapsedWatch.ElapsedMilliseconds}");
+        }
+
+        private async Task DeliverPowerScriptResultAsync(PowerScriptPasteIntent intent, DataPackage result, CancellationToken token)
+        {
+            var pasted = false;
+            try
+            {
+                pasted = await intent.TryDeliverAsync(
+                    GetMainWindow()?.GetWindowHandle() ?? 0,
+                    () => (nint)Windows.Win32.PInvoke.GetForegroundWindow(),
+                    NativeMethods.GetClipboardSequenceNumber,
+                    HideWindow,
+                    () => ClipboardHelper.CopyAndIdentifyPowerScriptResultAsync(result),
+                    ClipboardHelper.SendPasteKeyCombination,
+                    token);
+                if (pasted)
+                {
+                    Query = string.Empty;
+                }
+            }
+            finally
+            {
+                if (!pasted && !token.IsCancellationRequested)
+                {
+                    SetPendingPowerScriptResult(result);
+                }
+            }
         }
 
         private async Task GenerateCoachingExplanationAsync(string correctedText)
@@ -884,16 +1046,7 @@ namespace AdvancedPaste.ViewModels
             await ExecutePasteFormatAsync(CreateCustomAIPasteFormat(customAction?.Name ?? "Default", Query, isSavedQuery: customAction != null, customAction?.ProviderId), triggerSource);
         }
 
-        private void HideWindow()
-        {
-            var mainWindow = GetMainWindow();
-
-            if (mainWindow != null)
-            {
-                Windows.Win32.Foundation.HWND hwnd = (Windows.Win32.Foundation.HWND)mainWindow.GetWindowHandle();
-                Windows.Win32.PInvoke.ShowWindow(hwnd, Windows.Win32.UI.WindowsAndMessaging.SHOW_WINDOW_CMD.SW_HIDE);
-            }
-        }
+        private void HideWindow() => GetMainWindow()?.Hide();
 
         private bool IsClipboardHistoryEnabled()
         {

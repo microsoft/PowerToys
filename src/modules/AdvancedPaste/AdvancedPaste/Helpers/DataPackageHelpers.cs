@@ -102,6 +102,12 @@ internal static class DataPackageHelpers
 
     internal static async Task<bool> HasUsableDataAsync(this DataPackageView dataPackageView)
     {
+        if (dataPackageView.Properties.ContainsKey(Services.PowerScriptsService.PreserveFilesProperty) &&
+            dataPackageView.Contains(StandardDataFormats.StorageItems))
+        {
+            return (await dataPackageView.GetStorageItemsAsync()).Count > 0;
+        }
+
         var availableFormats = await GetAvailableFormatsAsync(dataPackageView);
 
         return availableFormats == ClipboardFormat.Text ? !string.IsNullOrEmpty(await dataPackageView.GetTextAsync()) : availableFormats != ClipboardFormat.None;
@@ -109,6 +115,11 @@ internal static class DataPackageHelpers
 
     internal static async Task TryCleanupAfterDelayAsync(this DataPackageView dataPackageView, TimeSpan delay)
     {
+        if (dataPackageView.Properties.ContainsKey(Services.PowerScriptsService.PreserveFilesProperty))
+        {
+            return;
+        }
+
         try
         {
             var tempFile = await GetSingleTempFileOrNullAsync(dataPackageView);
@@ -167,15 +178,15 @@ internal static class DataPackageHelpers
     internal static async Task<string> GetTextOrEmptyAsync(this DataPackageView dataPackageView) =>
         dataPackageView.Contains(StandardDataFormats.Text) ? await dataPackageView.GetTextAsync() : string.Empty;
 
-    internal static async Task<string> GetTextOrHtmlTextAsync(this DataPackageView dataPackageView)
+    internal static async Task<string> GetTextOrHtmlTextAsync(this DataPackageView dataPackageView, CancellationToken cancellationToken = default)
     {
         if (dataPackageView.Contains(StandardDataFormats.Text))
         {
-            return await dataPackageView.GetTextAsync();
+            return await dataPackageView.GetTextAsync().AsTask(cancellationToken).WaitAsync(cancellationToken);
         }
         else if (dataPackageView.Contains(StandardDataFormats.Html))
         {
-            return await GetHtmlTextAsync(dataPackageView);
+            return await GetHtmlTextAsync(dataPackageView, cancellationToken);
         }
         else
         {
@@ -191,12 +202,12 @@ internal static class DataPackageHelpers
         {
             if (dataPackageView.Contains(StandardDataFormats.Text))
             {
-                return await dataPackageView.GetTextAsync();
+                return await dataPackageView.GetTextAsync().AsTask(cancellationToken).WaitAsync(cancellationToken);
             }
 
             if (dataPackageView.Contains(StandardDataFormats.Html))
             {
-                return await GetHtmlTextAsync(dataPackageView);
+                return await GetHtmlTextAsync(dataPackageView, cancellationToken);
             }
 
             if (dataPackageView.Contains(StandardDataFormats.Bitmap))
@@ -222,9 +233,9 @@ internal static class DataPackageHelpers
         return new PasteActionException(message, innerException ?? new InvalidOperationException("Clipboard does not contain text content."));
     }
 
-    private static async Task<string> GetHtmlTextAsync(DataPackageView dataPackageView)
+    private static async Task<string> GetHtmlTextAsync(DataPackageView dataPackageView, CancellationToken cancellationToken = default)
     {
-        var html = await dataPackageView.GetHtmlFormatAsync();
+        var html = await dataPackageView.GetHtmlFormatAsync().AsTask(cancellationToken).WaitAsync(cancellationToken);
         var fragment = HtmlFormatHelper.GetStaticFragment(html);
         return HtmlToTextHelper.ToPlainText(fragment);
     }

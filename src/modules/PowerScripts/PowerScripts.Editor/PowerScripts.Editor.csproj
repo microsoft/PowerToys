@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="$(RepoRoot)src\Common.Dotnet.CsWinRT.props" />
+  <Import Project="$(RepoRoot)src\Common.SelfContained.props" />
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>PowerScripts.Editor</RootNamespace>
+    <AssemblyName>PowerToys.PowerScriptsEditor</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>$(RepoRoot)src\settings-ui\Settings.UI\Assets\Settings\icon.ico</ApplicationIcon>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <OutputPath>$(RepoRoot)$(Platform)\$(Configuration)\WinUI3Apps</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+    <ProjectPriFileName>PowerToys.PowerScriptsEditor.pri</ProjectPriFileName>
+    <DefaultItemExcludes>$(DefaultItemExcludes);UI\**</DefaultItemExcludes>
+    <SettingsSource>$(RepoRoot)src\settings-ui\Settings.UI\</SettingsSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <Page Remove="PowerScriptsEditorXAML\App.xaml" />
+    <ApplicationDefinition Include="PowerScriptsEditorXAML\App.xaml" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
+    <PackageReference Include="CommunityToolkit.WinUI.Animations" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.Primitives" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.Segmented" />
+    <PackageReference Include="CommunityToolkit.WinUI.Extensions" />
+    <PackageReference Include="CommunityToolkit.WinUI.Converters" />
+    <PackageReference Include="Microsoft.Web.WebView2" />
+    <ProjectReference Include="UI\PowerScripts.UI.csproj" />
+    <ProjectReference Include="..\PowerScripts.Core\PowerScripts.Core.csproj" />
+    <ProjectReference Include="..\PowerScripts.Host\PowerScripts.Host.csproj"
+                      ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" Private="false" />
+    <ProjectReference Include="$(RepoRoot)src\settings-ui\Settings.UI.Library\Settings.UI.Library.csproj" />
+    <ProjectReference Include="$(RepoRoot)src\common\ManagedCommon\ManagedCommon.csproj" />
+    <ProjectReference Include="$(RepoRoot)src\common\Common.UI\Common.UI.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PRIResource Include="$(IntermediateOutputPath)Strings\en-US\Resources.resw" Link="Strings\en-US\Resources.resw" />
+    <Content Include="$(SettingsSource)Assets\Settings\Icons\AdvancedPaste.png;$(SettingsSource)Assets\Settings\Icons\KeyboardManager.png;$(SettingsSource)Assets\Settings\Icons\CmdPal.png;$(SettingsSource)Assets\Settings\Icons\FileExplorerPreview.png;$(SettingsSource)Assets\Settings\Icons\PowerToys.png;$(SettingsSource)Assets\Settings\Icons\PowerDisplay.png;$(SettingsSource)Assets\Settings\Icons\FileLocksmith.png;$(SettingsSource)Assets\Settings\Icons\FancyZones.png;$(SettingsSource)Assets\Settings\Icons\Workspaces.png;$(SettingsSource)Assets\Settings\Icons\ImageResizer.png;$(SettingsSource)Assets\Settings\Icons\Awake.png;$(SettingsSource)Assets\Settings\Icons\LightSwitch.png"
+             Link="Assets\Settings\Icons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(RepoRoot)src\modules\PowerScripts\PowerScripts.Core\Templates\Icons\*.ico"
+             Link="Assets\PowerScripts\Icons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="PreparePowerScriptsResources" BeforeTargets="PrepareForBuild">
+    <Copy SourceFiles="UI\Strings\Resources.resx" DestinationFiles="$(IntermediateOutputPath)Strings\en-US\Resources.resw" />
+  </Target>
+</Project>
