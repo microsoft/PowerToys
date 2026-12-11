@@ -13,6 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Cimbalino.Resvg" />
     <PackageReference Include="Markdig.Signed" />
     <PackageReference Include="UTF.Unknown" />
   </ItemGroup>
