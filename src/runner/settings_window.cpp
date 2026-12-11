@@ -238,35 +238,6 @@ void stop_settings_cli_server()
     cli_stop_event.reset();
 }
 
-json::JsonObject get_power_toys_settings()
-{
-    // Only loaded modules are reported. Settings does not read module configs from this response,
-    // so loading deferred DLLs here would undo lazy loading for no consumer.
-    // Main thread (Settings IPC is dispatched there), so reading modules() needs no lock.
-    json::JsonObject result;
-    for (const auto& [name, powertoy] : modules())
-    {
-        try
-        {
-            result.SetNamedValue(name, powertoy.json_config());
-        }
-        catch (...)
-        {
-            Logger::error(L"get_power_toys_settings(): got malformed json for {} module", name);
-        }
-    }
-    return result;
-}
-
-json::JsonObject get_all_settings()
-{
-    json::JsonObject result;
-
-    result.SetNamedValue(L"general", get_general_settings().to_json());
-    result.SetNamedValue(L"powertoys", get_power_toys_settings());
-    return result;
-}
-
 namespace
 {
     json::JsonObject get_cli_settings_snapshot()
@@ -459,21 +430,6 @@ void dispatch_received_json(const std::wstring& json_to_parse)
         else if (name == L"powertoys")
         {
             dispatch_json_config_to_modules(value.GetObjectW());
-            const std::wstring settings_string{ get_all_settings().Stringify().c_str() };
-            {
-                std::unique_lock lock{ ipc_mutex };
-                if (current_settings_ipc)
-                    current_settings_ipc->send(settings_string);
-            }
-        }
-        else if (name == L"refresh")
-        {
-            const std::wstring settings_string{ get_all_settings().Stringify().c_str() };
-            {
-                std::unique_lock lock{ ipc_mutex };
-                if (current_settings_ipc)
-                    current_settings_ipc->send(settings_string);
-            }
         }
         else if (name == L"action")
         {
