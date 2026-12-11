@@ -167,7 +167,7 @@ namespace EnvironmentVariablesUILib.ViewModels
 
             foreach (var variable in UserDefaultSet.Variables)
             {
-                variable.IsAppliedFromProfile = false;
+                bool isAppliedFromProfile = false;
                 if (AppliedProfile != null)
                 {
                     // This check only drives the "applied from profile" UI state for an existing
@@ -186,11 +186,10 @@ namespace EnvironmentVariablesUILib.ViewModels
                             variable.Name,
                             EnvironmentVariablesHelper.GetBackupVariableName(x, AppliedProfile.Name)));
 
-                    if (isDirectlyApplied || isDisplacedToBackup)
-                    {
-                        variable.IsAppliedFromProfile = true;
-                    }
+                    isAppliedFromProfile = isDirectlyApplied || isDisplacedToBackup;
                 }
+
+                variable.IsAppliedFromProfile = isAppliedFromProfile;
             }
 
             EnvironmentVariablesHelper.UpdateInPlace(DefaultVariables.Variables, UserDefaultSet.Variables.Concat(SystemDefaultSet.Variables).ToList());
@@ -350,6 +349,11 @@ namespace EnvironmentVariablesUILib.ViewModels
             if (!EnvironmentVariablesHelper.SetVariable(variable, _environment))
             {
                 return;
+            }
+
+            if (variable.Values != null)
+            {
+                variable.ValuesList = Variable.ValuesStringToValuesListItemCollection(variable.Values);
             }
 
             // PopulateAppliedVariables re-reads the sets, which sorts the new variable into place.

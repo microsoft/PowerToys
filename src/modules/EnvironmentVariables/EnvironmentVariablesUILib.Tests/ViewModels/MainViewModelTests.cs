@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -28,6 +30,8 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
         private static readonly string[] AddedDefaultNames = { "Added", "Zed" };
         private static readonly string[] ReloadedUserNames = { "A", "C" };
         private static readonly string[] ReloadedDefaultNames = { "A", "C", "S" };
+        private static readonly string[] DraftPathListEntries = { @"C:\One", @"C:\Two" };
+        private static readonly NotifyCollectionChangedAction[] SingleRemoveAction = { NotifyCollectionChangedAction.Remove };
         private static readonly string[] EditedListEntries = { "%ROOT%", "tail" };
         private static readonly string[] ActiveProfileDeletes = { "TMP", "TMP_PowerToys_Active", "PATH", "PATH_PowerToys_Active" };
         private static readonly string[] AuthoredPathEntries = { "path1", "path2", "path3" };
@@ -68,6 +72,67 @@ namespace EnvironmentVariablesUILib.UnitTests.ViewModels
             Assert.AreEqual("changed", appliedA.Values);
             Assert.IsFalse(applied.Any(x => x.Name == "B"));
             CollectionAssert.AreEquivalent(ReloadedDefaultNames, vm.DefaultVariables.Variables.Select(x => x.Name).ToArray());
+        }
+
+        [TestMethod]
+        public void AddDefault_DraftListVariableInitializesValuesList()
+        {
+            using var fixture = new EnvironmentVariablesFixture();
+            var vm = fixture.CreateViewModel();
+            vm.LoadEnvironmentVariables();
+            var draft = new Variable(string.Empty, string.Empty, VariablesSetType.User)
+            {
+                Name = "PATH",
+                Values = @"C:\One;C:\Two",
+            };
+
+            vm.AddDefaultVariable(draft, VariablesSetType.User);
+
+            var added = vm.UserDefaultSet.Variables.Single(x => x.Name == "PATH");
+            Assert.AreSame(draft, added);
+            Assert.IsTrue(added.ShowAsList);
+            CollectionAssert.AreEqual(DraftPathListEntries, added.ValuesList.Select(x => x.Text).ToArray());
+        }
+
+        [TestMethod]
+        public void Reload_ProfileAppliedVariableDoesNotChurnIsAppliedFromProfileNotifications()
+        {
+            using var fixture = new EnvironmentVariablesFixture();
+            LoadActive(fixture, out var vm);
+            var userTmp = vm.UserDefaultSet.Variables.Single(x => x.Name == "TMP");
+            Assert.IsTrue(userTmp.IsAppliedFromProfile);
+            Assert.IsFalse(userTmp.IsEditable);
+            var changedProperties = new List<string?>();
+            userTmp.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+            vm.LoadEnvironmentVariables();
+
+            Assert.AreSame(userTmp, vm.UserDefaultSet.Variables.Single(x => x.Name == "TMP"));
+            Assert.IsTrue(userTmp.IsAppliedFromProfile);
+            Assert.IsFalse(userTmp.IsEditable);
+            Assert.AreEqual(0, changedProperties.Count);
+        }
+
+        [TestMethod]
+        public void Reload_RemovingLeadingVariableEmitsRemoveWithoutMoveNotifications()
+        {
+            using var fixture = new EnvironmentVariablesFixture();
+            fixture.Environment.User["A"] = "1";
+            fixture.Environment.User["B"] = "2";
+            fixture.Environment.User["C"] = "3";
+            fixture.Environment.User["D"] = "4";
+            var vm = fixture.CreateViewModel();
+            vm.LoadEnvironmentVariables();
+            var userActions = new List<NotifyCollectionChangedAction>();
+            var appliedActions = new List<NotifyCollectionChangedAction>();
+            vm.UserDefaultSet.Variables.CollectionChanged += (_, args) => userActions.Add(args.Action);
+            vm.AppliedVariables.CollectionChanged += (_, args) => appliedActions.Add(args.Action);
+
+            fixture.Environment.User.Remove("A");
+            vm.LoadEnvironmentVariables();
+
+            CollectionAssert.AreEqual(SingleRemoveAction, userActions.ToArray());
+            CollectionAssert.AreEqual(SingleRemoveAction, appliedActions.ToArray());
         }
 
         [TestMethod]

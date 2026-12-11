@@ -297,6 +297,23 @@ namespace EnvironmentVariablesUILib.Helpers
         /// </summary>
         internal static void UpdateInPlace(System.Collections.ObjectModel.ObservableCollection<Variable> target, IList<Variable> source)
         {
+            if (target.Count > 0)
+            {
+                var sourceKeys = new HashSet<(VariablesSetType, string)>(source.Count);
+                for (var i = 0; i < source.Count; i++)
+                {
+                    sourceKeys.Add((source[i].ParentType, source[i].Name));
+                }
+
+                for (var i = target.Count - 1; i >= 0; i--)
+                {
+                    if (!sourceKeys.Contains((target[i].ParentType, target[i].Name)))
+                    {
+                        target.RemoveAt(i);
+                    }
+                }
+            }
+
             for (var i = 0; i < source.Count; i++)
             {
                 var next = source[i];

@@ -55,7 +55,7 @@
                                 x:Name="VariableValuesList"
                                 HorizontalAlignment="Left"
                                 ItemsSource="{x:Bind ValuesList, Mode=TwoWay}"
-                                Visibility="{x:Bind ShowAsList, Converter={StaticResource BoolToVisibilityConverter}}">
+                                Visibility="{x:Bind ShowAsList, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="models:ValuesListItem">
                                         <TextBlock
@@ -70,7 +70,7 @@
                             <TextBlock
                                 IsTextSelectionEnabled="True"
                                 Text="{x:Bind Values, Mode=TwoWay}"
-                                Visibility="{x:Bind ShowAsList, Converter={StaticResource BoolToInvertedVisibilityConverter}}" />
+                                Visibility="{x:Bind ShowAsList, Mode=OneWay, Converter={StaticResource BoolToInvertedVisibilityConverter}}" />
                         </StackPanel>
                     </tkcontrols:SettingsCard.Description>
                     <Button
@@ -758,13 +758,13 @@
                                                                 VerticalAlignment="Center"
                                                                 Orientation="Vertical">
                                                                 <TextBlock
-                                                                    Text="{x:Bind Name}"
+                                                                    Text="{x:Bind Name, Mode=OneWay}"
                                                                     TextTrimming="CharacterEllipsis"
                                                                     TextWrapping="NoWrap" />
                                                                 <TextBlock
                                                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                                     Style="{StaticResource CaptionTextBlockStyle}"
-                                                                    Text="{x:Bind Values}"
+                                                                    Text="{x:Bind Values, Mode=OneWay}"
                                                                     TextTrimming="CharacterEllipsis"
                                                                     TextWrapping="NoWrap" />
                                                             </StackPanel>
