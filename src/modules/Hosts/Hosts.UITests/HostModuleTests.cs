@@ -23,13 +23,16 @@ namespace Hosts.UITests
             "etc",
             "hosts");
 
+        // The app opens Settings instead of the editor when the module is off.
+        private static readonly string[] EnabledModules = ["Hosts"];
+
         // ClassCleanup restores the real hosts file after the module has stopped. A forced test-host
         // termination can bypass managed cleanup, so pipeline/VM isolation remains the final safeguard.
         private static IDisposable? hostsFileSnapshot;
         private static IDisposable? moduleSettingsSnapshot;
 
         public HostModuleTests()
-            : base(PowerToysModule.Hosts)
+            : base(PowerToysModule.Hosts, enableModules: EnabledModules)
         {
         }
 
@@ -46,7 +49,10 @@ namespace Hosts.UITests
         public static void PreserveHostsFile(TestContext testContext)
         {
             _ = testContext;
-            moduleSettingsSnapshot = HostsTestHelper.PreserveSettingsAndDisableBackups();
+
+            // These tests open the app directly, which relaunches it as administrator when
+            // "Launch as administrator" is on. Keep that off so the app runs at the test host's level.
+            moduleSettingsSnapshot = HostsTestHelper.PreserveSettingsAndDisableBackups(launchAdministrator: false);
             if (ElevationHelper.IsCurrentProcessElevated())
             {
                 hostsFileSnapshot = SettingsConfigHelper.PreserveFile(HostsFilePath);

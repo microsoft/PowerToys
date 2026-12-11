@@ -120,9 +120,10 @@ The module is loaded by the PowerToys runner from:
 
 - On Windows 11, `WinUI3Apps\PowerToys.Hosts.exe` runs with its own sparse package `Microsoft.PowerToys.Hosts`, app ID `PowerToys.HostsUI`. Recipe: [sparse-identity.md](sparse-identity.md).
 - Manifest: `src\modules\Hosts\Hosts\AppxManifest.xml`. The build outputs `SparsePackages\Hosts.msix`, and the installer ships it there.
-- The runner registers the package while the module is enabled and removes it when the module is disabled or turned off by GPO.
-- No Start entry (`AppListEntry="none"`).
-- Launch is unchanged: the runner starts the exe directly, with `runas` when **Open as administrator** is on. Elevated instances keep the identity.
+- The runner registers the package while the module is enabled and removes it when the module is disabled or turned off by GPO, so the **PowerToys Hosts File Editor** Start entry exists only while the module is on.
+- Turning the module off removes the package, so Windows drops a taskbar pin. A Start pin comes back when the module is turned on again.
+- Runner launches are unchanged: the runner starts the exe directly, with `runas` when **Open as administrator** is on. Elevated instances keep the identity.
+- Start launches go through `ModuleDirectLaunch.TryHandOff` in `Program.cs`: with **Open as administrator** on, one UAC prompt, then the editor runs elevated; if UAC is declined it opens read-only. If the module is off, Settings opens at the Hosts page instead.
 - Embedded manifests: `Hosts.dev.manifest` for local builds, `Hosts.prod.manifest` when `CIBuild` is `true`.
 - Saves still write the real `%SystemRoot%\System32\drivers\etc\hosts`. Backups go to the configured backup path (default: that same folder).
 
