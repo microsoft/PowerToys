@@ -124,6 +124,7 @@ The module is loaded by the PowerToys runner from:
 - Turning the module off removes the package, so Windows drops a taskbar pin. A Start pin comes back when the module is turned on again.
 - Runner launches are unchanged: the runner starts the exe directly, with `runas` when **Open as administrator** is on. Elevated instances keep the identity.
 - Start launches go through `ModuleDirectLaunch.TryHandOff` in `Program.cs`: with **Open as administrator** on, one UAC prompt, then the editor runs elevated; if UAC is declined it opens read-only. If the module is off, Settings opens at the Hosts page instead.
+- A second launch requests foreground activation of the registered instance's main window, restoring it if minimized, without another elevation prompt. Window discovery waits up to five seconds for an instance still starting; activation failures are logged without starting a duplicate.
 - Embedded manifests: `Hosts.dev.manifest` for local builds, `Hosts.prod.manifest` when `CIBuild` is `true`.
 - Saves still write the real `%SystemRoot%\System32\drivers\etc\hosts`. Backups go to the configured backup path (default: that same folder).
 

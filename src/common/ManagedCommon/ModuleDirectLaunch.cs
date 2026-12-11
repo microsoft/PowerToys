@@ -9,6 +9,7 @@ using System.IO;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Text.Json;
+using System.Threading;
 
 namespace ManagedCommon
 {
@@ -46,13 +47,77 @@ namespace ManagedCommon
                 return true;
             }
 
-            // An open instance makes this process exit, so don't ask for admin first.
+            // An open instance will be activated instead, so don't ask for admin first.
             if (IsElevated() || !LaunchAsAdministrator(ReadSettings(GetModuleSettingsPath(moduleKey))) || isAlreadyRunning())
             {
                 return false;
             }
 
             return TryRelaunchAsAdministrator(args);
+        }
+
+        /// <summary>
+        /// Requests foreground activation of the registered instance without redirecting activation payloads
+        /// or requesting administrator rights in this process.
+        /// </summary>
+        /// <param name="processId">The process ID returned by the module's single-instance registration.</param>
+        public static void ActivateExistingInstance(uint processId)
+        {
+            try
+            {
+                using var process = Process.GetProcessById(checked((int)processId));
+                bool requested = TryActivateExistingWindow(
+                    () =>
+                    {
+                        process.Refresh();
+                        return process.MainWindowHandle;
+                    },
+                    NativeMethods.IsIconic,
+                    handle => NativeMethods.ShowWindowAsync(handle, 9 /* SW_RESTORE */),
+                    handle => NativeMethods.GetForegroundWindow() == handle || NativeMethods.SetForegroundWindow(handle) != IntPtr.Zero,
+                    () => Thread.Sleep(100));
+
+                if (!requested)
+                {
+                    Logger.LogWarning($"Couldn't activate the existing module instance (PID {processId}).");
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+            {
+                Logger.LogWarning($"Couldn't activate the existing module instance (PID {processId}): {ex.Message}");
+            }
+        }
+
+        internal static bool TryActivateExistingWindow(
+            Func<IntPtr> getWindow,
+            Func<IntPtr, bool> isMinimized,
+            Func<IntPtr, bool> restoreWindow,
+            Func<IntPtr, bool> activateWindow,
+            Action waitForWindow)
+        {
+            // Registration precedes WinUI window creation. Bound retries so a hung or exiting owner
+            // cannot leave the second process waiting indefinitely.
+            const int attempts = 50;
+            for (int attempt = 0; attempt < attempts; attempt++)
+            {
+                var handle = getWindow();
+                if (handle != IntPtr.Zero)
+                {
+                    if (isMinimized(handle) && !restoreWindow(handle))
+                    {
+                        return false;
+                    }
+
+                    return activateWindow(handle);
+                }
+
+                if (attempt < attempts - 1)
+                {
+                    waitForWindow();
+                }
+            }
+
+            return false;
         }
 
         // The runner passes its process ID as the last argument.

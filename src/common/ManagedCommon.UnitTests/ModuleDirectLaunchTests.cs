@@ -2,6 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
+using System.Collections.Generic;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace ManagedCommon.UnitTests;
@@ -9,6 +11,98 @@ namespace ManagedCommon.UnitTests;
 [TestClass]
 public sealed class ModuleDirectLaunchTests
 {
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ExistingWindowIsRestoredOnlyWhenMinimized(bool minimized)
+    {
+        var window = new IntPtr(123);
+        var calls = new List<string>();
+
+        Assert.IsTrue(ModuleDirectLaunch.TryActivateExistingWindow(
+            () => window,
+            handle =>
+            {
+                Assert.AreEqual(window, handle);
+                return minimized;
+            },
+            handle =>
+            {
+                Assert.AreEqual(window, handle);
+                calls.Add("restore");
+                return true;
+            },
+            handle =>
+            {
+                Assert.AreEqual(window, handle);
+                calls.Add("activate");
+                return true;
+            },
+            () => Assert.Fail("An existing window must not wait.")));
+
+        Assert.AreEqual(minimized ? "restore,activate" : "activate", string.Join(",", calls));
+    }
+
+    [TestMethod]
+    public void ExistingInstanceCanStillBeCreatingItsWindow()
+    {
+        int reads = 0;
+        int waits = 0;
+        var window = new IntPtr(123);
+
+        Assert.IsTrue(ModuleDirectLaunch.TryActivateExistingWindow(
+            () => ++reads < 3 ? IntPtr.Zero : window,
+            _ => false,
+            _ => throw new AssertFailedException("A normal window must not be restored."),
+            handle => handle == window,
+            () => waits++));
+
+        Assert.AreEqual(2, waits);
+    }
+
+    [TestMethod]
+    public void MissingWindowStopsWaitingWithoutTryingToActivate()
+    {
+        int reads = 0;
+        int waits = 0;
+
+        Assert.IsFalse(ModuleDirectLaunch.TryActivateExistingWindow(
+            () =>
+            {
+                Assert.IsTrue(++reads <= 100, "Waiting must be bounded.");
+                return IntPtr.Zero;
+            },
+            _ => throw new AssertFailedException("No window was found."),
+            _ => throw new AssertFailedException("No window was found."),
+            _ => throw new AssertFailedException("No window was found."),
+            () => waits++));
+
+        Assert.IsTrue(reads > 1);
+        Assert.AreEqual(reads - 1, waits);
+    }
+
+    [TestMethod]
+    public void FailedRestoreDoesNotReportActivation()
+    {
+        Assert.IsFalse(ModuleDirectLaunch.TryActivateExistingWindow(
+            () => new IntPtr(123),
+            _ => true,
+            _ => false,
+            _ => throw new AssertFailedException("The minimized window could not be restored."),
+            () => Assert.Fail("An existing window must not wait.")));
+    }
+
+    [TestMethod]
+    public void ForegroundDenialIsReported()
+    {
+        Assert.IsFalse(ModuleDirectLaunch.TryActivateExistingWindow(
+            () => new IntPtr(123),
+            _ => false,
+            _ => throw new AssertFailedException("A normal window must not be restored."),
+            _ => false,
+            () => Assert.Fail("An existing window must not wait.")));
+    }
+
     [TestMethod]
     public void StartMenuLaunchIsDirect()
     {
