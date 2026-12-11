@@ -125,13 +125,16 @@ std::vector<D2D1::ColorF> AppendCommonOverlayUIColors(const D2D1::ColorF& lineCo
 void OverlayUIState::RunUILoop()
 {
     bool cursorOnScreen = false;
+    int consecutiveRecreateAttempts = 0;
+    constexpr int maxRecreateAttempts = 3;
+    bool loggedEndDrawError = false;
+    bool loggedPresentError = false;
 
     while (IsWindow(_window) && !_commonState.closeOnOtherMonitors)
     {
         const auto now = std::chrono::high_resolution_clock::now();
         const auto cursor = _commonState.cursorPosSystemSpace;
         const bool cursorOverToolbar = _commonState.toolbarBoundingBox.inside(cursor);
-        auto& dxgi = _d2dState.dxgiWindowState;
         if (_monitorArea.inside(cursor) != cursorOnScreen)
         {
             cursorOnScreen = !cursorOnScreen;
@@ -142,14 +145,93 @@ void OverlayUIState::RunUILoop()
         }
         run_message_loop(true, 1);
 
+        if (!IsWindow(_window) || _commonState.closeOnOtherMonitors)
+        {
+            break;
+        }
+
+        auto& dxgi = _d2dState.dxgiWindowState;
         dxgi.rt->BeginDraw();
         dxgi.rt->Clear();
 
         if (!cursorOverToolbar)
+        {
             _tickFunc();
+        }
 
-        dxgi.rt->EndDraw();
-        dxgi.swapChain->Present(0, 0);
+        const HRESULT endDrawHr = dxgi.rt->EndDraw();
+        if (endDrawHr == D2DERR_RECREATE_TARGET)
+        {
+            const HRESULT deviceRemovedReason = (_d2dState.dxgiAPI && _d2dState.dxgiAPI->d3dDevice) ?
+                                                    _d2dState.dxgiAPI->d3dDevice->GetDeviceRemovedReason() :
+                                                    DXGI_ERROR_DEVICE_REMOVED;
+            if (FAILED(deviceRemovedReason))
+            {
+                Logger::error(L"Direct3D device removed during Screen Ruler overlay rendering (HRESULT: 0x{:08X})", static_cast<uint32_t>(deviceRemovedReason));
+                break;
+            }
+
+            if (++consecutiveRecreateAttempts > maxRecreateAttempts)
+            {
+                Logger::error(L"Exceeded maximum Direct2D render target recreation attempts ({}) for Screen Ruler overlay", maxRecreateAttempts);
+                break;
+            }
+
+            try
+            {
+                _d2dState.Recreate(_window, AppendCommonOverlayUIColors(_commonState.lineColor));
+            }
+            catch (const winrt::hresult_error& ex)
+            {
+                Logger::error(L"Failed to recreate Direct2D render target for Screen Ruler overlay: {} (0x{:08X})", ex.message().c_str(), static_cast<uint32_t>(ex.code().value));
+                break;
+            }
+            catch (const std::exception& ex)
+            {
+                Logger::error("Failed to recreate Direct2D render target for Screen Ruler overlay: {}", ex.what());
+                break;
+            }
+            catch (...)
+            {
+                Logger::error(L"Failed to recreate Direct2D render target for Screen Ruler overlay due to an unknown error");
+                break;
+            }
+
+            std::this_thread::sleep_for(consts::TARGET_FRAME_DURATION);
+            continue;
+        }
+        else if (FAILED(endDrawHr))
+        {
+            if (!loggedEndDrawError)
+            {
+                Logger::error(L"Direct2D EndDraw failed for Screen Ruler overlay (HRESULT: 0x{:08X})", static_cast<uint32_t>(endDrawHr));
+                loggedEndDrawError = true;
+            }
+        }
+        else
+        {
+            consecutiveRecreateAttempts = 0;
+            loggedEndDrawError = false;
+
+            const HRESULT presentHr = dxgi.swapChain->Present(1, 0);
+            if (presentHr == DXGI_ERROR_DEVICE_REMOVED || presentHr == DXGI_ERROR_DEVICE_RESET)
+            {
+                Logger::error(L"DXGI swap chain device lost during Screen Ruler overlay Present (HRESULT: 0x{:08X})", static_cast<uint32_t>(presentHr));
+                break;
+            }
+            else if (FAILED(presentHr))
+            {
+                if (!loggedPresentError)
+                {
+                    Logger::error(L"DXGI swap chain Present failed for Screen Ruler overlay (HRESULT: 0x{:08X})", static_cast<uint32_t>(presentHr));
+                    loggedPresentError = true;
+                }
+            }
+            else
+            {
+                loggedPresentError = false;
+            }
+        }
 
         if (cursorOnScreen)
         {

@@ -33,12 +33,16 @@
     </ClCompile>
     <Link>
       <AdditionalLibraryDirectories>$(VCInstallDir)UnitTest\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>d2d1.lib;d3d11.lib;dwrite.lib;dxguid.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="D2DRenderingTests.cpp" />
     <ClCompile Include="MeasurementLogicTests.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\..\MeasureToolCore\constants.h" />
+    <ClInclude Include="..\..\MeasureToolCore\D2DRenderingHelpers.h" />
     <ClInclude Include="..\..\MeasureToolCore\MeasurementLogic.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

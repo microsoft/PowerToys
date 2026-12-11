@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="environment-variables-panel" x1="24" y1="19" x2="164" y2="173" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A9AFB7"/>
+      <stop offset="1" stop-color="#7D848C"/>
+    </linearGradient>
+    <linearGradient id="environment-variables-wrench" x1="160" y1="-18" x2="32" y2="210" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F9B848"/>
+      <stop offset="1" stop-color="#E17D00"/>
+    </linearGradient>
+    <path id="environment-variables-wrench-shape" d="M156.96 2.19A50.25 50.25 0 0 0 93.77 65.71L6.74 152.74A23 23 0 0 0 39.53 184.99L124.38 97.24A50.25 50.25 0 0 0 189.31 34.54A6 6 0 0 0 179.36 32.14L149.37 62.13A3 3 0 0 1 145.13 62.13L129.37 46.37A3 3 0 0 1 129.37 42.13L159.36 12.14A6 6 0 0 0 156.96 2.19Z"/>
+    <clipPath id="environment-variables-clip">
+      <rect x="32" y="12" width="124" height="168" rx="8"/>
+    </clipPath>
+    <filter id="environment-variables-shadow" x="-10" y="-10" width="212" height="212" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feOffset dy="3"/>
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+  </defs>
+  <rect x="32" y="12" width="124" height="168" rx="8" fill="url(#environment-variables-panel)"/>
+  <g fill="#C4CED8">
+    <circle cx="56" cy="36" r="8"/>
+    <circle cx="56" cy="64" r="8"/>
+    <circle cx="56" cy="92" r="8"/>
+    <rect x="76" y="28" width="56" height="16" rx="8"/>
+    <rect x="76" y="56" width="56" height="16" rx="8"/>
+    <rect x="76" y="116" width="56" height="16" rx="8"/>
+    <rect x="76" y="148" width="56" height="16" rx="8"/>
+  </g>
+  <g clip-path="url(#environment-variables-clip)">
+    <use href="#environment-variables-wrench-shape" fill="#000" fill-opacity="0.4" filter="url(#environment-variables-shadow)"/>
+  </g>
+  <use href="#environment-variables-wrench-shape" fill="url(#environment-variables-wrench)"/>
+</svg>

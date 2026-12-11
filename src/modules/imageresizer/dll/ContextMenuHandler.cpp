@@ -16,12 +16,59 @@
 
 extern HINSTANCE g_hInst_imageResizer;
 
+namespace
+{
+    SRWLOCK g_iconLock = SRWLOCK_INIT;
+    HBITMAP g_cachedIconBitmap = nullptr;
+
+    HBITMAP GetCachedMenuIconBitmap()
+    {
+        AcquireSRWLockExclusive(&g_iconLock);
+        if (g_cachedIconBitmap == nullptr)
+        {
+            const int cx = GetSystemMetrics(SM_CXSMICON);
+            const int cy = GetSystemMetrics(SM_CYSMICON);
+            HICON hIcon = static_cast<HICON>(LoadImage(g_hInst_imageResizer, MAKEINTRESOURCE(IDI_RESIZE_PICTURES), IMAGE_ICON, cx, cy, 0));
+            if (hIcon)
+            {
+                g_cachedIconBitmap = CreateBitmapFromIcon(hIcon, cx, cy);
+                DestroyIcon(hIcon);
+            }
+        }
+        HBITMAP result = g_cachedIconBitmap;
+        ReleaseSRWLockExclusive(&g_iconLock);
+        return result;
+    }
+
+    const std::wstring& GetContextMenuCaption()
+    {
+        static const std::wstring caption = GET_RESOURCE_STRING_FALLBACK(IDS_IMAGERESIZER_CONTEXT_MENU_ENTRY, L"Resize with Image Resizer");
+        return caption;
+    }
+
+    const std::wstring& GetContextMenuCaptionHere()
+    {
+        static const std::wstring caption = GET_RESOURCE_STRING_FALLBACK(IDS_IMAGERESIZER_CONTEXT_MENU_ENTRY_HERE, L"Resize with Image Resizer here");
+        return caption;
+    }
+}
+
+void CContextMenuHandler::CleanupCachedIcon() noexcept
+{
+    AcquireSRWLockExclusive(&g_iconLock);
+    if (g_cachedIconBitmap != nullptr)
+    {
+        DeleteObject(g_cachedIconBitmap);
+        g_cachedIconBitmap = nullptr;
+    }
+    ReleaseSRWLockExclusive(&g_iconLock);
+}
+
 CContextMenuHandler::CContextMenuHandler()
 {
     m_pidlFolder = NULL;
     m_pdtobj = NULL;
-    context_menu_caption = GET_RESOURCE_STRING_FALLBACK(IDS_IMAGERESIZER_CONTEXT_MENU_ENTRY, L"Resize with Image Resizer");
-    context_menu_caption_here = GET_RESOURCE_STRING_FALLBACK(IDS_IMAGERESIZER_CONTEXT_MENU_ENTRY_HERE, L"Resize with Image Resizer here");
+    m_initializedEnabled = false;
 }
 
 CContextMenuHandler::~CContextMenuHandler()
@@ -39,6 +86,8 @@ void CContextMenuHandler::Uninitialize()
         m_pdtobj->Release();
         m_pdtobj = NULL;
     }
+
+    m_initializedEnabled = false;
 }
 
 HRESULT CContextMenuHandler::Initialize(_In_opt_ PCIDLIST_ABSOLUTE pidlFolder, _In_opt_ IDataObject* pdtobj, _In_opt_ HKEY /*hkeyProgID*/)
@@ -49,6 +98,8 @@ HRESULT CContextMenuHandler::Initialize(_In_opt_ PCIDLIST_ABSOLUTE pidlFolder, _
     {
         return E_FAIL;
     }
+
+    m_initializedEnabled = true;
 
     if (pidlFolder)
     {
@@ -66,11 +117,20 @@ HRESULT CContextMenuHandler::Initialize(_In_opt_ PCIDLIST_ABSOLUTE pidlFolder, _
 
 HRESULT CContextMenuHandler::QueryContextMenu(_In_ HMENU hmenu, UINT indexMenu, UINT idCmdFirst, UINT /*idCmdLast*/, UINT uFlags)
 {
-    if (uFlags & CMF_DEFAULTONLY)
+    if (uFlags & (CMF_DEFAULTONLY | CMF_VERBSONLY | CMF_OPTIMIZEFORINVOKE))
+    {
         return S_OK;
+    }
 
-    if (!CSettingsInstance().GetEnabled())
+    if (!m_pdtobj)
+    {
+        return S_OK;
+    }
+
+    if (!m_initializedEnabled && !CSettingsInstance().GetEnabled())
+    {
         return E_FAIL;
+    }
 
     // NB: We just check the first item. We could iterate through more if the first one doesn't meet the criteria
     HDropIterator i(m_pdtobj);
@@ -82,8 +142,8 @@ HRESULT CContextMenuHandler::QueryContextMenu(_In_ HMENU hmenu, UINT indexMenu, 
 
 // Suppressing C26812 warning as the issue is in the shtypes.h library
 #pragma warning(suppress : 26812)
-    PERCEIVED type;
-    PERCEIVEDFLAG flag;
+    PERCEIVED type = PERCEIVED_TYPE_UNKNOWN;
+    PERCEIVEDFLAG flag = PERCEIVEDFLAG_UNDEFINED;
     LPTSTR pszPath = i.CurrentItem();
     if (nullptr == pszPath)
     {
@@ -100,43 +160,37 @@ HRESULT CContextMenuHandler::QueryContextMenu(_In_ HMENU hmenu, UINT indexMenu, 
     }
 
     // TODO: Instead, detect whether there's a WIC codec installed that can handle this file
-    AssocGetPerceivedType(pszExt, &type, &flag, NULL);
+    const bool isImage = SUCCEEDED(AssocGetPerceivedType(pszExt, &type, &flag, NULL)) && type == PERCEIVED_TYPE_IMAGE;
 
     free(pszPath);
     bool dragDropFlag = false;
     // If selected file is an image...
-    if (type == PERCEIVED_TYPE_IMAGE)
+    if (isImage)
     {
         HRESULT hr = E_UNEXPECTED;
         wchar_t strResizePictures[128] = { 0 };
         // If handling drag-and-drop...
         if (m_pidlFolder)
         {
-            dragDropFlag=true;
-            wcscpy_s(strResizePictures, ARRAYSIZE(strResizePictures), context_menu_caption_here.c_str());
+            dragDropFlag = true;
+            wcscpy_s(strResizePictures, ARRAYSIZE(strResizePictures), GetContextMenuCaptionHere().c_str());
         }
         else
         {
-            wcscpy_s(strResizePictures, ARRAYSIZE(strResizePictures), context_menu_caption.c_str());
+            wcscpy_s(strResizePictures, ARRAYSIZE(strResizePictures), GetContextMenuCaption().c_str());
         }
 
-        MENUITEMINFO mii;
+        MENUITEMINFO mii = {};
         mii.cbSize = sizeof(MENUITEMINFO);
         mii.fMask = MIIM_STRING | MIIM_FTYPE | MIIM_ID | MIIM_STATE;
         mii.wID = idCmdFirst + ID_RESIZE_PICTURES;
         mii.fType = MFT_STRING;
         mii.dwTypeData = (PWSTR)strResizePictures;
         mii.fState = MFS_ENABLED;
-        HICON hIcon = static_cast<HICON>(LoadImage(g_hInst_imageResizer, MAKEINTRESOURCE(IDI_RESIZE_PICTURES), IMAGE_ICON, 16, 16, 0));
-        if (hIcon)
+        if (HBITMAP hbmpIcon = GetCachedMenuIconBitmap())
         {
             mii.fMask |= MIIM_BITMAP;
-            if (m_hbmpIcon == NULL)
-            {
-                m_hbmpIcon = CreateBitmapFromIcon(hIcon);
-            }
-            mii.hbmpItem = m_hbmpIcon;
-            DestroyIcon(hIcon);
+            mii.hbmpItem = hbmpIcon;
         }
 
         if (dragDropFlag)
@@ -150,12 +204,11 @@ HRESULT CContextMenuHandler::QueryContextMenu(_In_ HMENU hmenu, UINT indexMenu, 
             // If the registry entry is under SystemFileAssociations for the image formats, ShellImagePreview (in Windows by default) will be at indexMenu=0
             // Shell ImagePreview consists of 4 menu items, a separator, Rotate right, Rotate left, and another separator
             // Check if the entry at indexMenu is a separator, insert the new menu item at indexMenu+1 if true
-            MENUITEMINFO miiExisting;
+            MENUITEMINFO miiExisting = {};
             miiExisting.dwTypeData = NULL;
             miiExisting.fMask = MIIM_TYPE;
             miiExisting.cbSize = sizeof(MENUITEMINFO);
-            GetMenuItemInfo(hmenu, indexMenu, TRUE, &miiExisting);
-            if (miiExisting.fType == MFT_SEPARATOR)
+            if (GetMenuItemInfo(hmenu, indexMenu, TRUE, &miiExisting) && miiExisting.fType == MFT_SEPARATOR)
             {
                 indexMenu++;
             }
@@ -257,6 +310,8 @@ HRESULT CContextMenuHandler::ResizePictures(CMINVOKECOMMANDINFO* pici, IShellIte
     if (!SetHandleInformation(hWritePipe, HANDLE_FLAG_INHERIT, 0))
     {
         hr = HRESULT_FROM_WIN32(GetLastError());
+        CloseHandle(hReadPipe);
+        CloseHandle(hWritePipe);
         return hr;
     }
     CAtlFile writePipe(hWritePipe);
@@ -291,10 +346,10 @@ HRESULT CContextMenuHandler::ResizePictures(CMINVOKECOMMANDINFO* pici, IShellIte
         startupInfo.wShowWindow = SW_SHOWNORMAL;
     }
 
-    PROCESS_INFORMATION processInformation;
+    PROCESS_INFORMATION processInformation = {};
 
     // Start the resizer
-    CreateProcess(
+    BOOL created = CreateProcess(
         NULL,
         lpszCommandLine,
         NULL,
@@ -306,9 +361,16 @@ HRESULT CContextMenuHandler::ResizePictures(CMINVOKECOMMANDINFO* pici, IShellIte
         &startupInfo,
         &processInformation);
     delete[] lpszCommandLine;
+    CloseHandle(hReadPipe);
+    if (!created)
+    {
+        hr = HRESULT_FROM_WIN32(GetLastError());
+        return hr;
+    }
     if (!CloseHandle(processInformation.hProcess))
     {
         hr = HRESULT_FROM_WIN32(GetLastError());
+        CloseHandle(processInformation.hThread);
         return hr;
     }
     if (!CloseHandle(processInformation.hThread))
@@ -320,14 +382,22 @@ HRESULT CContextMenuHandler::ResizePictures(CMINVOKECOMMANDINFO* pici, IShellIte
     // psiItemArray is NULL if called from InvokeCommand. This part is used for the MSI installer. It is not NULL if it is called from Invoke (MSIX).
     if (!psiItemArray)
     {
-        // Stream the input files
-        HDropIterator i(m_pdtobj);
-        for (i.First(); !i.IsDone(); i.Next())
+        if (m_pdtobj)
         {
-            CString fileName(i.CurrentItem());
-            fileName.Append(_T("\r\n"));
+            // Stream the input files
+            HDropIterator i(m_pdtobj);
+            for (i.First(); !i.IsDone(); i.Next())
+            {
+                LPTSTR pszPath = i.CurrentItem();
+                if (pszPath)
+                {
+                    CString fileName(pszPath);
+                    free(pszPath);
+                    fileName.Append(_T("\r\n"));
 
-            writePipe.Write(fileName, fileName.GetLength() * sizeof(TCHAR));
+                    writePipe.Write(fileName, fileName.GetLength() * sizeof(TCHAR));
+                }
+            }
         }
     }
     else
@@ -335,19 +405,26 @@ HRESULT CContextMenuHandler::ResizePictures(CMINVOKECOMMANDINFO* pici, IShellIte
         //m_pdtobj will be NULL when invoked from the MSIX build as Initialize is never called (IShellExtInit functions aren't called in case of MSIX).
         DWORD fileCount = 0;
         // Gets the list of files currently selected using the IShellItemArray
-        psiItemArray->GetCount(&fileCount);
-        // Iterate over the list of files
-        for (DWORD i = 0; i < fileCount; i++)
+        if (SUCCEEDED(psiItemArray->GetCount(&fileCount)))
         {
-            IShellItem* shellItem;
-            psiItemArray->GetItemAt(i, &shellItem);
-            LPWSTR itemName;
-            // Retrieves the entire file system path of the file from its shell item
-            shellItem->GetDisplayName(SIGDN_FILESYSPATH, &itemName);
-            CString fileName(itemName);
-            fileName.Append(_T("\r\n"));
-            // Write the file path into the input stream for image resizer
-            writePipe.Write(fileName, fileName.GetLength() * sizeof(TCHAR));
+            // Iterate over the list of files
+            for (DWORD i = 0; i < fileCount; i++)
+            {
+                CComPtr<IShellItem> shellItem;
+                if (SUCCEEDED(psiItemArray->GetItemAt(i, &shellItem)) && shellItem)
+                {
+                    LPWSTR itemName = nullptr;
+                    // Retrieves the entire file system path of the file from its shell item
+                    if (SUCCEEDED(shellItem->GetDisplayName(SIGDN_FILESYSPATH, &itemName)) && itemName)
+                    {
+                        CString fileName(itemName);
+                        CoTaskMemFree(itemName);
+                        fileName.Append(_T("\r\n"));
+                        // Write the file path into the input stream for image resizer
+                        writePipe.Write(fileName, fileName.GetLength() * sizeof(TCHAR));
+                    }
+                }
+            }
         }
     }
 
@@ -358,15 +435,13 @@ HRESULT CContextMenuHandler::ResizePictures(CMINVOKECOMMANDINFO* pici, IShellIte
 
 HRESULT __stdcall CContextMenuHandler::GetTitle(IShellItemArray* /*psiItemArray*/, LPWSTR* ppszName)
 {
-    return SHStrDup(context_menu_caption.c_str(), ppszName);
+    return SHStrDup(GetContextMenuCaption().c_str(), ppszName);
 }
 
 HRESULT __stdcall CContextMenuHandler::GetIcon(IShellItemArray* /*psiItemArray*/, LPWSTR* ppszIcon)
 {
     // Since ImageResizer is registered as a COM SurrogateServer the current module filename would be dllhost.exe. To get the icon we need the path of PowerToys.ImageResizerExt.dll, which can be obtained by passing the HINSTANCE of the dll
-    std::wstring iconResourcePath = get_module_filename(g_hInst_imageResizer);
-    iconResourcePath += L",-";
-    iconResourcePath += std::to_wstring(IDI_RESIZE_PICTURES);
+    static const std::wstring iconResourcePath = get_module_filename(g_hInst_imageResizer) + L",-" + std::to_wstring(IDI_RESIZE_PICTURES);
     return SHStrDup(iconResourcePath.c_str(), ppszIcon);
 }
 
@@ -384,27 +459,34 @@ HRESULT __stdcall CContextMenuHandler::GetCanonicalName(GUID* pguidCommandName)
 
 HRESULT __stdcall CContextMenuHandler::GetState(IShellItemArray* psiItemArray, BOOL /*fOkToBeSlow*/, EXPCMDSTATE* pCmdState)
 {
-    if (!CSettingsInstance().GetEnabled())
+    if (nullptr == pCmdState)
     {
-        *pCmdState = ECS_HIDDEN;
+        return E_INVALIDARG;
+    }
+
+    // Hide if the file is not an image or module is disabled
+    *pCmdState = ECS_HIDDEN;
+
+    if (nullptr == psiItemArray || !CSettingsInstance().GetEnabled())
+    {
         return S_OK;
     }
-    // Hide if the file is not an image
-    *pCmdState = ECS_HIDDEN;
+
     // Suppressing C26812 warning as the issue is in the shtypes.h library
 #pragma warning(suppress : 26812)
-    PERCEIVED type;
-    PERCEIVEDFLAG flag;
-    IShellItem* shellItem;
+    PERCEIVED type = PERCEIVED_TYPE_UNKNOWN;
+    PERCEIVEDFLAG flag = PERCEIVEDFLAG_UNDEFINED;
+    CComPtr<IShellItem> shellItem;
 
-    //Check extension of first item in the list (the item which is right-clicked on)
+    // Check extension of first item in the list (the item which is right-clicked on)
     HRESULT getItemAtResult = psiItemArray->GetItemAt(0, &shellItem);
-    if(!SUCCEEDED(getItemAtResult)) {
+    if (FAILED(getItemAtResult) || nullptr == shellItem)
+    {
         // Avoid crashes in the following code.
         return E_FAIL;
     }
 
-    LPTSTR pszPath;
+    LPWSTR pszPath = nullptr;
     // Retrieves the entire file system path of the file from its shell item
     HRESULT getDisplayResult = shellItem->GetDisplayName(SIGDN_FILESYSPATH, &pszPath);
     if (S_OK != getDisplayResult || nullptr == pszPath)
@@ -413,7 +495,7 @@ HRESULT __stdcall CContextMenuHandler::GetState(IShellItemArray* psiItemArray, B
         return E_FAIL;
     }
 
-    LPTSTR pszExt = PathFindExtension(pszPath);
+    LPWSTR pszExt = PathFindExtension(pszPath);
     if (nullptr == pszExt)
     {
         CoTaskMemFree(pszPath);
@@ -422,11 +504,11 @@ HRESULT __stdcall CContextMenuHandler::GetState(IShellItemArray* psiItemArray, B
     }
 
     // TODO: Instead, detect whether there's a WIC codec installed that can handle this file
-    AssocGetPerceivedType(pszExt, &type, &flag, NULL);
+    const bool isImage = SUCCEEDED(AssocGetPerceivedType(pszExt, &type, &flag, NULL)) && type == PERCEIVED_TYPE_IMAGE;
 
     CoTaskMemFree(pszPath);
     // If selected file is an image...
-    if (type == PERCEIVED_TYPE_IMAGE)
+    if (isImage)
     {
         *pCmdState = ECS_ENABLED;
     }

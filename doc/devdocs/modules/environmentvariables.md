@@ -7,7 +7,8 @@
 [All Issues](https://github.com/microsoft/PowerToys/issues?q=is%3Aopen%20label%3A%22Product-Environment%20Variables%22)<br>
 [Bugs](https://github.com/microsoft/PowerToys/issues?q=is%3Aopen%20label%3AIssue-Bug%20label%3A%22Product-Environment%20Variables%22)<br>
 [Pull Requests](https://github.com/microsoft/PowerToys/pulls?q=is%3Apr+is%3Aopen+label%3A%22Product-Environment+Variables%22)
-[Checklist](https://github.com/microsoft/PowerToys/blob/releaseChecklist/doc/releases/tests-checklist-template.md?plain=1#L744)
+[Manual running checklist](https://github.com/microsoft/PowerToys/blob/releaseChecklist/doc/releases/tests-checklist-template.md#environment-variables)<br>
+[Full UI automation checklist](../../../.github/skills/powertoys-verification/references/release-checklist/environment-variables.md)
 
 ## Overview
 
@@ -70,13 +71,27 @@ EnvironmentVariableUILib            # Abstracted UI methods and implementations
 - This direct registry access approach is used because the Environment API automatically expands variables and has a timeout for notifications
 - When a profile variable has the same name as an existing User variable, a backup is created with the naming pattern: `VARIABLE_NAME_PowerToys_PROFILE_NAME`
 
+## Hosting the UI library
+
+`EnvironmentVariablesUILib` (`PowerToys.EnvironmentVariablesUILib`) can be hosted by any WinUI 3 app. Construct `MainViewModel` and pass it to `EnvironmentVariablesMainPage`.
+
+| Host provides | Default when `null` |
+|---|---|
+| `IEnvironmentVariablesService` | Required; use `new EnvironmentVariablesService(new FileSystem())` |
+| `IElevationHelper` | Current process token; no elevation request |
+| `ILogger`, `ITelemetry` | No-op |
+
+- **Group Policy**: the library reads `ConfigureEnabledUtilityEnvironmentVariables`, falling back to `ConfigureGlobalUtilityEnabledState`. When disabled, the page shows an error and loads or writes nothing. `EnvironmentVariablesPolicy.IsDisabled()` lets a host hide its entry point.
+- **Elevation**: unelevated hosts get read-only System variables. Implement `IElevationHelper.CanRequestElevation` and `RequestElevation()` to show a **Restart as administrator** button.
+- **Environment changes**: set `MainViewModel.EnvironmentState` to `EnvironmentMessageReceived` when the host window receives `WM_SETTINGCHANGE` for `Environment`.
+- **Shared with PowerToys, not configurable**: the profiles file (`%LOCALAPPDATA%\Microsoft\PowerToys\EnvironmentVariables\profiles.json`), the backup naming pattern and the `.pri` resource name.
+
 ## UI tests
 
-**Do not run this suite on a working machine.** Use a disposable VM: the PATH scenario temporarily
-replaces the current user's PATH with `path1;path2;path3`. Stopping the test host, a timeout, or a
-machine reset can leave that PATH in place until recovery runs.
+Use a disposable test desktop: this suite owns the Runner, Settings and the module's profile
+files while running. The smoke suite uses disabled profiles and leaves User PATH unchanged.
 
-`src\modules\EnvironmentVariables\EnvironmentVariables.UITests` uses `UITestAutomation.Next`
+`src\modules\EnvironmentVariables\EnvironmentVariables.UITests` uses `UITestAutomation`
 and winappcli. Test variables and profiles have unique names; cleanup restores
 the original unexpanded values, registry value kinds, and profile/settings files. TMP and System
 PATH are not modified. Registry reads independently verify the persistent Windows environment
@@ -89,18 +104,17 @@ even if stopping the editor or one restore fails, reports failures, and retains 
 until restoration succeeds. Do not delete the journal to bypass recovery or attach it to a public
 issue: it contains the original user state.
 
-Coverage of [the UI-test checklist](https://github.com/microsoft/PowerToys/issues/40680):
+The [module automation checklist](../../../.github/skills/powertoys-verification/references/release-checklist/environment-variables.md)
+defines backend coverage, live UI verification and elevated/System-variable observations.
+See the [checked-in suite](../../../src/modules/EnvironmentVariables/EnvironmentVariables.UITests/EnvironmentVariablesTests.cs)
+for current smoke cases.
 
-| Checklist items | Automated scenario |
-| --- | --- |
-| 2 | Non-elevated launch, enabled User Add button, disabled System Add and edit controls |
-| 3-5 (User) | Create, edit, and remove a User variable; verify registry and Applied variables |
-| 6-10, 20 | Create an empty profile, edit it, create an enabled two-variable profile, switch/unapply profiles, and delete both from UI and `profiles.json` |
-| 11-13 | Override a dedicated existing User variable, verify its backup, and restore it on unapply |
-| 14-16 | Verify combined PATH and separate profile PATH entries; move, insert, and delete entries |
-| 17-19 | Apply profile PATH, reopen the editor with the profile still enabled, then delete it and verify restoration |
+Profile switching, backup/restore, projection, validation and PATH-menu permutations
+are tested in `EnvironmentVariablesUILib.Tests`.
+Keep the backend tests and their physical-file/registry adapter gates in release evidence:
+passing UI tests alone do not prove the full checklist.
 
-Item 1 and the System-variable repetition of items 3-5 remain **manual-only**. The local VM
+Elevated launch and System-variable Add/Edit/Remove remain **human checks**. The local VM
 workflow requires a true standard-user test host; the current harness cannot approve credential
 prompts on the UAC secure desktop or automate an elevated editor across that boundary. The suite
 does not weaken UAC, store credentials, or report these scenarios as passing/skipped automated tests.
@@ -112,4 +126,4 @@ default/constrained runs, then select `[EnvironmentVariables.UITests]` in UI Tes
 
 `TestState` intentionally owns this module's profile reconciliation and environment restoration.
 Use `SettingsConfigHelper.PreserveFile` or `PreserveModuleSettings` for ordinary in-process file
-snapshots; extracting a shared crash-recovery fixture is a separate framework change.
+snapshots. `TestState` also preserves registry value kinds and owns crash recovery for this suite.

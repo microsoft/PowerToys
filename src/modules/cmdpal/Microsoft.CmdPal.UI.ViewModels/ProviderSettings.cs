@@ -4,6 +4,7 @@
 
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
+using Microsoft.CommandPalette.Extensions;
 
 namespace Microsoft.CmdPal.UI.ViewModels;
 
@@ -28,9 +29,8 @@ public enum ProviderSearchWeight
 
 public record ProviderSettings
 {
-    // List of built-in fallbacks that should not have global results enabled by default
+    // Built-in single-command fallbacks that stay out of the main results by default.
     private static readonly string[] _excludedBuiltInFallbacks = [
-        "com.microsoft.cmdpal.builtin.indexer.fallback",
         "com.microsoft.cmdpal.builtin.calculator.fallback",
         "com.microsoft.cmdpal.builtin.remotedesktop.fallback",
         ];
@@ -99,9 +99,15 @@ public record ProviderSettings
             {
                 if (!string.IsNullOrEmpty(fallback.Id) && !builder.ContainsKey(fallback.Id))
                 {
-                    var enableGlobalResults = (wrapper.Extension is null)
+                    var hasResultHandler = fallback.HasFallbackQueryHandler;
+                    var enableGlobalResults = !hasResultHandler && (wrapper.Extension is null)
                         && !_excludedBuiltInFallbacks.Contains(fallback.Id);
-                    builder[fallback.Id] = new FallbackSettings(enableGlobalResults);
+                    uint? maximumVisibleItemCount = hasResultHandler
+                        ? FallbackResultQueryManager.InitialRequestedItemCount
+                        : null;
+                    builder[fallback.Id] = new FallbackSettings(
+                        enableGlobalResults,
+                        maximumVisibleItemCount: maximumVisibleItemCount);
                     changed = true;
                 }
             }

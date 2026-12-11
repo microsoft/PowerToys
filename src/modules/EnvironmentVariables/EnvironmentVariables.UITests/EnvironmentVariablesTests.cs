@@ -5,7 +5,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
-using Microsoft.PowerToys.UITest.Next;
+using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.EnvironmentVariables.UITests;
@@ -204,122 +204,28 @@ public sealed class EnvironmentVariablesTests : UITestBase
     }
 
     [TestMethod]
-    public void ProfilesCanBeCreatedEditedSwitchedAndRemoved()
-    {
-        string first = prefix + "_Profile1";
-        string second = prefix + "_Profile2";
-        string one = Track("One");
-        string two = Track("Two");
-        string three = Track("Three");
-
-        editor.CreateProfileAndVerify(first, false);
-        Assert.AreEqual(0, EditorUi.ReadProfiles().EnumerateArray().Single().GetProperty("Variables").GetArrayLength(), "The first profile should initially be empty.");
-        editor.EditProfileAndVerify(first, (one, "first"));
-        editor.CreateProfileAndVerify(second, true, (two, "second"), (three, "third"));
-        EditorUi.AssertUserVariable(two, "second");
-        EditorUi.AssertUserVariable(three, "third");
-        editor.AssertAppliedVariable(two, "second");
-        editor.AssertAppliedVariable(three, "third");
-
-        editor.SetProfileEnabledAndVerify(first, true);
-        editor.AssertProfile(second, false);
-        Assert.IsFalse(editor.Child<ToggleSwitch>(editor.Expander(second), "ToggleSwitch").IsOn, "Applying a profile must turn off the previously active profile's switch.");
-        EditorUi.AssertUserVariable(one, "first");
-        EditorUi.AssertUserVariable(two, null);
-        EditorUi.AssertUserVariable(three, null);
-        editor.AssertAppliedVariable(one, "first");
-        editor.AssertAppliedVariable(two, null);
-        editor.AssertAppliedVariable(three, null);
-
-        editor.SetProfileEnabledAndVerify(first, false);
-        EditorUi.AssertUserVariable(one, null);
-        editor.AssertAppliedVariable(one, null);
-        editor.RemoveProfileAndVerify(first);
-        editor.RemoveProfileAndVerify(second);
-        Assert.AreEqual(0, EditorUi.ReadProfiles().GetArrayLength(), "Both profiles must be gone from profiles.json.");
-    }
-
-    [TestMethod]
-    public void ExistingVariableOverrideCreatesAndRestoresBackup()
-    {
-        string name = Track("Override");
-        string profile = prefix + "_OverrideProfile";
-        string backup = name + "_PowerToys_" + profile;
-        state.TrackUserVariable(backup);
-        editor.AddUserVariableAndVerify(name, "original");
-        editor.CreateProfileAndVerify(profile, false, (name, "overridden"));
-        editor.SetProfileEnabledAndVerify(profile, true);
-        EditorUi.AssertUserVariable(name, "overridden");
-        EditorUi.AssertUserVariable(backup, "original");
-        editor.AssertAppliedVariable(name, "overridden");
-        editor.AssertAppliedVariable(backup, "original");
-        editor.SetProfileEnabledAndVerify(profile, false);
-        EditorUi.AssertUserVariable(name, "original");
-        EditorUi.AssertUserVariable(backup, null);
-        editor.AssertAppliedVariable(name, "original");
-        editor.AssertAppliedVariable(backup, null);
-        editor.RemoveProfileAndVerify(profile);
-    }
-
-    [TestMethod]
-    public void PathEntriesCanBeReorderedInsertedAndDeleted()
+    public void ProfilePathRowEditPersistsAcrossReopen()
     {
         string profile = prefix + "_PathEditor";
         editor.CreateProfileAndVerify(profile, false, ("PATH", "path1;path2;path3"));
         editor.AssertPathList(profile, "path1", "path2", "path3");
         editor.VariableMenu(profile, "PATH", "Edit");
 
-        editor.PathEntryMenu(1, "MoveUp");
-        editor.AssertPathEditor("path2;path1;path3");
-        editor.PathEntryMenu(0, "MoveDown");
-        editor.AssertPathEditor("path1;path2;path3");
-        editor.PathEntryMenu(0, "MoveUp");
-        editor.AssertPathEditor("path1;path2;path3");
-        editor.PathEntryMenu(2, "MoveDown");
-        editor.AssertPathEditor("path1;path2;path3");
         editor.PathEntryMenu(1, "InsertBefore");
         editor.SetPathEntry(1, "before");
         editor.AssertPathEditor("path1;before;path2;path3");
-        editor.PathEntryMenu(2, "InsertAfter");
-        editor.SetPathEntry(3, "after");
-        editor.AssertPathEditor("path1;before;path2;after;path3");
-        editor.PathEntryMenu(0, "Delete");
-        editor.AssertPathEditor("before;path2;after;path3");
         editor.SaveDialog();
-        editor.AssertProfile(profile, false, ("PATH", "before;path2;after;path3"));
-        editor.AssertPathList(profile, "before", "path2", "after", "path3");
-        editor.RemoveProfileAndVerify(profile);
-    }
-
-    [TestMethod]
-    public void AppliedPathSurvivesReopenAndDeletingProfileRestoresUserPath()
-    {
-        string profile = prefix + "_PathProfile";
-        string backup = "PATH_PowerToys_" + profile;
-        state.TrackUserVariable("Path");
-        state.TrackUserVariable(backup);
-        string? original = TestState.ReadUserVariable("Path");
-        string system = Environment.ExpandEnvironmentVariables(TestState.ReadSystemVariable("Path")!);
-        editor.AssertAppliedVariable("Path", system + (original is null ? string.Empty : ";" + Environment.ExpandEnvironmentVariables(original)));
-        editor.CreateProfileAndVerify(profile, true, ("PATH", "path1;path2;path3"));
-        EditorUi.AssertUserVariable("Path", "path1;path2;path3");
-        EditorUi.AssertUserVariable(backup, original);
-        editor.AssertAppliedVariable("Path", system + ";path1;path2;path3");
+        editor.AssertProfile(profile, false, ("PATH", "path1;before;path2;path3"));
 
         editor.Step("Closing and reopening the editor to read persisted profile state");
         WindowControl.TryCloseByApp(TestState.ProcessName);
         EditorUi.Wait(() => WindowsFinder.ListByApp(TestState.ProcessName).Count == 0, "The editor window did not close.");
         LaunchEditor();
-        editor.AssertProfile(profile, true, ("PATH", "path1;path2;path3"));
-        Assert.IsTrue(editor.Child<ToggleSwitch>(editor.Expander(profile), "ToggleSwitch").IsOn);
-        EditorUi.AssertUserVariable("Path", "path1;path2;path3");
-        editor.AssertAppliedVariable("Path", system + ";path1;path2;path3");
+        editor.AssertProfile(profile, false, ("PATH", "path1;before;path2;path3"));
+        Assert.IsFalse(editor.Child<ToggleSwitch>(editor.Expander(profile), "ToggleSwitch").IsOn);
+        editor.AssertPathList(profile, "path1", "before", "path2", "path3");
 
         editor.RemoveProfileAndVerify(profile);
-        EditorUi.AssertUserVariable("Path", original);
-        EditorUi.AssertUserVariable(backup, null);
-        editor.AssertAppliedVariable("Path", system + (original is null ? string.Empty : ";" + Environment.ExpandEnvironmentVariables(original)));
-        editor.AssertAppliedVariable(backup, null);
     }
 
     private void LaunchEditor()

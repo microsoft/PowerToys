@@ -71,7 +71,6 @@ private:
     std::atomic<long> m_refCount = 1;
     HBITMAP m_hbmpIcon = nullptr;
     CComPtr<IDataObject> m_spdo;
-    std::wstring context_menu_caption;
 
     Shared::Trace::ETWTrace m_etwTrace{ L"PowerRenameExt" };
 };

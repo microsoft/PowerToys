@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="color-picker-square" x1="5.5" y1="57.5" x2="107" y2="204" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1A9BE0"/>
+      <stop offset="1" stop-color="#0074CC"/>
+    </linearGradient>
+    <linearGradient id="color-picker-tube" x1="0" y1="-18.4" x2="0" y2="18.4" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F3F3F2"/>
+      <stop offset="1" stop-color="#E8E8E8"/>
+    </linearGradient>
+    <linearGradient id="color-picker-bulb" x1="63.6" y1="-42" x2="44.6" y2="28.8" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1393DE"/>
+      <stop offset="1" stop-color="#0079D5"/>
+    </linearGradient>
+    <filter id="color-picker-shadow" x="0" y="0" width="192" height="192" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+    <clipPath id="color-picker-clip"><rect x="5.75" y="57.75" width="127.75" height="127.75" rx="6"/></clipPath>
+  </defs>
+  <rect x="5.75" y="57.75" width="127.75" height="127.75" rx="6" fill="url(#color-picker-square)"/>
+  <g clip-path="url(#color-picker-clip)">
+    <g filter="url(#color-picker-shadow)">
+      <g transform="translate(96.75 96.75) rotate(-45) translate(0 3)" fill="#000" fill-opacity="0.45">
+        <path d="M55-18.4H-20C-25-18.4-25.5-12.7-31-12.7H-38.6A12.7 12.7 0 0 0-38.6 12.7H-31C-25.5 12.7-25 18.4-20 18.4H55Z"/>
+        <rect x="48.4" y="-32.5" width="27.3" height="65" rx="7"/>
+      </g>
+    </g>
+  </g>
+  <g transform="translate(96.75 96.75) rotate(-45)">
+    <path d="M55-18.4H-20C-25-18.4-25.5-12.7-31-12.7H-38.6A12.7 12.7 0 0 0-38.6 12.7H-31C-25.5 12.7-25 18.4-20 18.4H55Z" fill="url(#color-picker-tube)"/>
+    <path d="M70-18.9H98.5A18.9 18.9 0 0 1 98.5 18.9H70Z" fill="url(#color-picker-bulb)"/>
+    <rect x="48.4" y="-32.5" width="27.3" height="65" rx="7" fill="url(#color-picker-bulb)"/>
+  </g>
+</svg>

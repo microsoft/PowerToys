@@ -6,12 +6,15 @@ using System;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 using Microsoft.PowerToys.PreviewHandler.Markdown;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 namespace MarkdownPreviewHandlerUnitTests
@@ -249,6 +252,85 @@ namespace MarkdownPreviewHandlerUnitTests
             }
         }
 
+        [TestMethod]
+        public void MarkdownPreviewHandlerControlShowsErrorInfoBarWhenWebView2InitializationFails()
+        {
+            Exception? unhandledException = null;
+            ThreadExceptionEventHandler threadExceptionHandler = (sender, args) => unhandledException = args.Exception;
+            var environmentTcs = new TaskCompletionSource<CoreWebView2Environment>();
+
+            Application.ThreadException += threadExceptionHandler;
+
+            try
+            {
+                using (var markdownPreviewHandlerControl = new FaultingWebView2MarkdownPreviewHandlerControl(() => environmentTcs.Task))
+                {
+                    markdownPreviewHandlerControl.DoPreview<string>("HelperFiles/MarkdownWithScript.txt");
+                    environmentTcs.SetException(Marshal.GetExceptionForHR(unchecked((int)0x800705B4))!);
+
+                    long beforeTick = Environment.TickCount64;
+
+                    while (markdownPreviewHandlerControl.Controls.Count == 0 && unhandledException == null && Environment.TickCount64 - beforeTick < HardTimeoutInMilliseconds)
+                    {
+                        Application.DoEvents();
+                        Thread.Sleep(SleepTimeInMilliseconds);
+                    }
+
+                    Assert.IsNull(unhandledException, $"WebView2 initialization failure escaped to the UI thread: {unhandledException}");
+                    Assert.AreEqual(1, markdownPreviewHandlerControl.Controls.Count);
+                    Assert.IsInstanceOfType(markdownPreviewHandlerControl.Controls[0], typeof(RichTextBox));
+                }
+            }
+            finally
+            {
+                Application.ThreadException -= threadExceptionHandler;
+            }
+        }
+
+        [TestMethod]
+        public void MarkdownPreviewHandlerControlIgnoresWebView2InitializationFailureAfterDispose()
+        {
+            Exception? unhandledException = null;
+            ThreadExceptionEventHandler threadExceptionHandler = (sender, args) => unhandledException = args.Exception;
+            var environmentTcs = new TaskCompletionSource<CoreWebView2Environment>();
+
+            Application.ThreadException += threadExceptionHandler;
+
+            try
+            {
+                var markdownPreviewHandlerControl = new FaultingWebView2MarkdownPreviewHandlerControl(() => environmentTcs.Task);
+                markdownPreviewHandlerControl.DoPreview<string>("HelperFiles/MarkdownWithScript.txt");
+                markdownPreviewHandlerControl.Dispose();
+
+                bool continuationDrained = false;
+                SynchronizationContext? uiContext = SynchronizationContext.Current;
+                Assert.IsNotNull(uiContext);
+
+                _ = environmentTcs.Task.ContinueWith(
+                    _ => uiContext.Post(_ => continuationDrained = true, null),
+                    CancellationToken.None,
+                    TaskContinuationOptions.None,
+                    TaskScheduler.FromCurrentSynchronizationContext());
+
+                environmentTcs.SetException(Marshal.GetExceptionForHR(unchecked((int)0x800705B4))!);
+
+                long beforeTick = Environment.TickCount64;
+
+                while (!continuationDrained && unhandledException == null && Environment.TickCount64 - beforeTick < HardTimeoutInMilliseconds)
+                {
+                    Application.DoEvents();
+                    Thread.Sleep(SleepTimeInMilliseconds);
+                }
+
+                Assert.IsTrue(continuationDrained, "Timed out waiting for the UI thread continuation to drain.");
+                Assert.IsNull(unhandledException, $"WebView2 initialization failure after dispose escaped to the UI thread: {unhandledException}");
+            }
+            finally
+            {
+                Application.ThreadException -= threadExceptionHandler;
+            }
+        }
+
         private static void WaitForBrowserControl(MarkdownPreviewHandlerControl markdownPreviewHandlerControl)
         {
             int beforeTick = Environment.TickCount;
@@ -301,6 +383,21 @@ namespace MarkdownPreviewHandlerUnitTests
             if (File.Exists(filePath))
             {
                 File.Delete(filePath);
+            }
+        }
+
+        private sealed class FaultingWebView2MarkdownPreviewHandlerControl : MarkdownPreviewHandlerControl
+        {
+            private readonly Func<Task<CoreWebView2Environment>> _createEnvironmentAsync;
+
+            public FaultingWebView2MarkdownPreviewHandlerControl(Func<Task<CoreWebView2Environment>> createEnvironmentAsync)
+            {
+                _createEnvironmentAsync = createEnvironmentAsync;
+            }
+
+            protected override Task<CoreWebView2Environment> CreateWebView2EnvironmentAsync(string userDataFolder, CoreWebView2EnvironmentOptions options)
+            {
+                return _createEnvironmentAsync();
             }
         }
     }

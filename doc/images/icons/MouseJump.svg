@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="mouse-jump-bg" x1="0" y1="33" x2="26.4" y2="175.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#28B0EB"/>
+      <stop offset="0.29" stop-color="#1D9FE4"/>
+      <stop offset="0.566" stop-color="#128CD9"/>
+      <stop offset="0.807" stop-color="#0C79C9"/>
+      <stop offset="1" stop-color="#0669BC"/>
+    </linearGradient>
+    <linearGradient id="mouse-jump-cursor" x1="32" y1="88" x2="102.9" y2="61.2" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#EFEFEF"/>
+      <stop offset="1" stop-color="#FEFEFE"/>
+    </linearGradient>
+    <filter id="mouse-jump-shadow-near" x="0" y="30" width="192" height="162" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="1"/>
+    </filter>
+    <filter id="mouse-jump-shadow-far" x="0" y="30" width="192" height="162" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <clipPath id="mouse-jump-clip"><rect y="33" width="192" height="128" rx="7.5"/></clipPath>
+  </defs>
+  <rect y="33" width="192" height="128" rx="7.5" fill="url(#mouse-jump-bg)"/>
+  <g clip-path="url(#mouse-jump-clip)" fill="#000">
+    <g fill-opacity="0.35" filter="url(#mouse-jump-shadow-near)">
+      <path d="M31.76 88.68A6.6 6.6 0 0 1 36.29 77.13L109.19 78.98A6.3 6.3 0 0 1 114.02 89.13L67.72 149.18A6.6 6.6 0 0 1 55.89 144.99L56.69 111.83A2.5 2.5 0 0 0 55.84 109.89Z" transform="translate(0 1.5)"/>
+      <circle cx="160" cy="66.5" r="20"/>
+    </g>
+    <g fill-opacity="0.2" filter="url(#mouse-jump-shadow-far)">
+      <path d="M31.76 88.68A6.6 6.6 0 0 1 36.29 77.13L109.19 78.98A6.3 6.3 0 0 1 114.02 89.13L67.72 149.18A6.6 6.6 0 0 1 55.89 144.99L56.69 111.83A2.5 2.5 0 0 0 55.84 109.89Z" transform="translate(0 5)"/>
+      <circle cx="160" cy="70" r="20"/>
+    </g>
+  </g>
+  <path d="M31.76 88.68A6.6 6.6 0 0 1 36.29 77.13L109.19 78.98A6.3 6.3 0 0 1 114.02 89.13L67.72 149.18A6.6 6.6 0 0 1 55.89 144.99L56.69 111.83A2.5 2.5 0 0 0 55.84 109.89Z" fill="url(#mouse-jump-cursor)"/>
+  <circle cx="160" cy="65" r="20" fill="#FFF"/>
+</svg>

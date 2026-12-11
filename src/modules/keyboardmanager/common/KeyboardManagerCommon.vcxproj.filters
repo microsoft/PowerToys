@@ -65,6 +65,12 @@
     <ClInclude Include="MappingConfiguration.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="ElevatedShortcutApproval.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ShortcutMappingText.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Modifiers.h">
       <Filter>Header Files</Filter>
     </ClInclude>
