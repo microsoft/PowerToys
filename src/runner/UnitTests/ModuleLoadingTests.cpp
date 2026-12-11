@@ -66,11 +66,11 @@ namespace CentralizedHotkeys
     void UnregisterHotkeysForModule(std::wstring) {}
 }
 
-// Link-time seam: Runner defines the real catalog in main.cpp; tests supply a one-entry catalog.
+// Link-time seam: Runner defines the real catalog in main.cpp; tests supply an isolated catalog.
 namespace
 {
     std::wstring testModulePath;
-    ModuleRegistration testCatalog[1];
+    std::vector<ModuleRegistration> testCatalog;
 }
 
 std::span<const ModuleRegistration> known_modules()
@@ -95,7 +95,7 @@ namespace RunnerUnitTests
             const auto length = GetModuleFileNameW(handle, path, ARRAYSIZE(path));
             Assert::IsTrue(length > 0 && length < ARRAYSIZE(path));
             testModulePath = path;
-            testCatalog[0] = { L"DeferredTestModule", testModulePath, DefaultEnabled::No };
+            testCatalog = { { L"DeferredTestModule", testModulePath, DefaultEnabled::No } };
             set_module_loading_allowed(true);
         }
 
@@ -199,6 +199,63 @@ namespace RunnerUnitTests
             Assert::IsTrue(enabledPlan.disabledWin11ContextMenuPackages.empty());
             Assert::IsTrue(modules().empty());
             Assert::AreEqual(0, factoryCalls);
+        }
+
+        TEST_METHOD (SnapshotIncludesAllKnownModulesWithoutLoadingMissingModules)
+        {
+            testCatalog[0].defaultEnabled = DefaultEnabled::Yes;
+            testCatalog.push_back({ L"DisabledModule", L"unused.dll", DefaultEnabled::No });
+            testCatalog.push_back({ L"UnloadedModule", L"unused.dll", DefaultEnabled::Yes });
+            const auto plan = plan_startup_modules(
+                known_modules(), json::JsonObject::Parse(L"{\"enabled\":{\"UnknownSavedKey\":true}}"));
+            auto* module = load_known_module(L"DeferredTestModule");
+            Assert::IsNotNull(module);
+            (*module)->enable();
+
+            const auto snapshot = json::JsonObject::Parse(get_module_state_snapshot(plan).Stringify());
+
+            Assert::AreEqual(3U, snapshot.Size());
+            Assert::IsTrue(snapshot.GetNamedBoolean(L"DeferredTestModule"));
+            Assert::IsFalse(snapshot.GetNamedBoolean(L"DisabledModule"));
+            Assert::IsTrue(snapshot.GetNamedValue(L"UnloadedModule").ValueType() == json::JsonValueType::Null);
+            Assert::IsFalse(snapshot.HasKey(L"UnknownSavedKey"));
+            Assert::AreEqual(1, factoryCalls);
+            Assert::AreEqual(static_cast<size_t>(1), modules().size());
+        }
+
+        TEST_METHOD (SnapshotUsesReportedStateInsteadOfRequestedEnabledState)
+        {
+            const auto plan = plan_startup_modules(
+                known_modules(), json::JsonObject::Parse(L"{\"enabled\":{\"DeferredTestModule\":true}}"));
+            auto* module = load_known_module(L"DeferredTestModule");
+            Assert::IsNotNull(module);
+
+            Assert::IsFalse(get_module_state_snapshot(plan).GetNamedBoolean(L"DeferredTestModule"));
+            (*module)->enable();
+            Assert::IsTrue(get_module_state_snapshot(plan).GetNamedBoolean(L"DeferredTestModule"));
+            (*module)->disable();
+            Assert::IsFalse(get_module_state_snapshot(plan).GetNamedBoolean(L"DeferredTestModule"));
+            Assert::AreEqual(1, factoryCalls);
+        }
+
+        TEST_METHOD (SnapshotPreservesResolvedSavedAndPolicyStates)
+        {
+            testCatalog[0].defaultEnabled = DefaultEnabled::Yes;
+            const auto savedOff = json::JsonObject::Parse(L"{\"enabled\":{\"DeferredTestModule\":false}}");
+            Assert::IsFalse(get_module_state_snapshot(plan_startup_modules(known_modules(), savedOff)).GetNamedBoolean(L"DeferredTestModule"));
+
+            testCatalog[0].gpoPolicy = [] { return powertoys_gpo::gpo_rule_configured_disabled; };
+            const auto savedOn = json::JsonObject::Parse(L"{\"enabled\":{\"DeferredTestModule\":true}}");
+            Assert::IsFalse(get_module_state_snapshot(plan_startup_modules(known_modules(), savedOn)).GetNamedBoolean(L"DeferredTestModule"));
+            Assert::AreEqual(0, factoryCalls);
+
+            testCatalog[0].gpoPolicy = [] { return powertoys_gpo::gpo_rule_configured_enabled; };
+            const auto forcedOnPlan = plan_startup_modules(known_modules(), savedOff);
+            auto* module = load_known_module(L"DeferredTestModule");
+            Assert::IsNotNull(module);
+            (*module)->enable();
+            Assert::IsTrue(get_module_state_snapshot(forcedOnPlan).GetNamedBoolean(L"DeferredTestModule"));
+            Assert::AreEqual(1, factoryCalls);
         }
     };
     TEST_CLASS (ModuleRegistrationTests)

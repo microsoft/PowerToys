@@ -116,6 +116,29 @@ PowertoyModule* get_module_for_enabled_state(const std::wstring& key, bool& enab
     return enabled ? load_known_module(key) : nullptr;
 }
 
+json::JsonObject get_module_state_snapshot(const StartupModulePlan& startupPlan)
+{
+    json::JsonObject states;
+    std::scoped_lock lock(modules_mutex());
+    for (const auto& registration : known_modules())
+    {
+        const std::wstring name{ registration.key };
+        if (const auto loaded = modules().find(name); loaded != modules().end())
+        {
+            states.SetNamedValue(name, json::value(loaded->second->is_enabled()));
+        }
+        else if (std::find(startupPlan.enabledModules.begin(), startupPlan.enabledModules.end(), &registration) != startupPlan.enabledModules.end())
+        {
+            states.SetNamedValue(name, json::JsonValue::CreateNullValue());
+        }
+        else
+        {
+            states.SetNamedValue(name, json::value(false));
+        }
+    }
+    return states;
+}
+
 PowertoyModule load_powertoy(const std::wstring_view filename)
 {
     auto handle = winrt::check_pointer(LoadLibraryW(filename.data()));
