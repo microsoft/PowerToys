@@ -18,6 +18,9 @@ using PowerDisplay.Helpers;
 using PowerDisplay.Serialization;
 using PowerToys.Interop;
 
+using NativeEventWaiter = PowerDisplay.Helpers.NativeEventWaiter;
+using SettingsDeepLink = PowerDisplay.Helpers.SettingsDeepLink;
+
 namespace PowerDisplay
 {
     /// <summary>

@@ -2495,7 +2495,6 @@ SOFTWARE.
 - CommunityToolkit.WinUI.Converters
 - CommunityToolkit.WinUI.Extensions
 - CommunityToolkit.WinUI.UI.Controls.DataGrid
-- ControlzEx
 - HelixToolkit
 - HelixToolkit.Core.Wpf
 - HtmlAgilityPack

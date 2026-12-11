@@ -3,9 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Globalization;
-using System.Windows.Threading;
 
-using Common.UI;
 using ManagedCommon;
 using PowerToys.Interop;
 
@@ -60,6 +58,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Monaco
 
                     _previewHandlerControl.DoPreview(filePath);
 
+                    var syncContext = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
                     NativeEventWaiter.WaitForEventLoop(
                         Constants.DevFilesPreviewResizeEvent(),
                         () =>
@@ -71,7 +70,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Monaco
                                 Environment.Exit(0);
                             }
                         },
-                        Dispatcher.CurrentDispatcher,
+                        action => syncContext.Post(_ => action(), null),
                         _tokenSource.Token);
                 }
                 else

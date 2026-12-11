@@ -7,7 +7,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Windows.Input;
 
-using Common.UI;
+using ManagedCommon;
 using Microsoft.PowerToys.Run.Plugin.PowerToys.Properties;
 using PowerToys.Interop;
 using Wox.Infrastructure;
