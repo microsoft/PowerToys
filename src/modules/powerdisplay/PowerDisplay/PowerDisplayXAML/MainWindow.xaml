@@ -138,7 +138,7 @@
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
                             Spacing="{StaticResource FlyoutScanningSpacing}"
-                            Visibility="{x:Bind helpers:VisibilityConverter.BoolToVisibility(ViewModel.IsScanning), Mode=OneWay}">
+                            Visibility="{x:Bind helpers:VisibilityConverter.BoolToVisibility(ViewModel.ShowScanningPlaceholder), Mode=OneWay}">
                             <ProgressRing
                                 Width="{StaticResource FlyoutScanningIndicatorSize}"
                                 Height="{StaticResource FlyoutScanningIndicatorSize}"
@@ -733,6 +733,11 @@
                         VerticalAlignment="Center"
                         Orientation="Horizontal"
                         Spacing="{StaticResource FlyoutStandardSpacing}">
+                        <ProgressRing
+                            Width="16"
+                            Height="16"
+                            IsActive="{x:Bind ViewModel.ShowBackgroundScanningIndicator, Mode=OneWay}"
+                            Visibility="{x:Bind helpers:VisibilityConverter.BoolToVisibility(ViewModel.ShowBackgroundScanningIndicator), Mode=OneWay}" />
                         <Button
                             x:Name="ProfilesButton"
                             x:Uid="ProfilesTooltip"
