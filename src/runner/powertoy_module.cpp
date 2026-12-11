@@ -142,16 +142,6 @@ PowertoyModule load_powertoy(const std::wstring_view filename)
     return PowertoyModule(pt_module, handle);
 }
 
-json::JsonObject PowertoyModule::json_config() const
-{
-    int size = 0;
-    pt_module->get_config(nullptr, &size);
-    std::wstring result;
-    result.resize(static_cast<size_t>(size) - 1);
-    pt_module->get_config(result.data(), &size);
-    return json::JsonObject::Parse(result);
-}
-
 PowertoyModule::PowertoyModule(PowertoyModuleIface* pt_module, HMODULE handle) :
     handle(handle), pt_module(pt_module), hkmng(HotkeyConflictDetector::HotkeyConflictManager::GetInstance())
 {

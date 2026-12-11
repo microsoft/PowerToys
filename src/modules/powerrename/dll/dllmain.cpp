@@ -254,56 +254,6 @@ public:
         return m_enabled;
     }
 
-    // Return JSON with the configuration options.
-    // These are the settings shown on the settings page along with their current values.
-    virtual bool get_config(_Out_ PWSTR buffer, _Out_ int* buffer_size) override
-    {
-        HINSTANCE hinstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
-
-        // Create a Settings object.
-        PowerToysSettings::Settings settings(hinstance, get_name());
-        settings.set_description(GET_RESOURCE_STRING(IDS_SETTINGS_DESCRIPTION));
-        settings.set_icon_key(L"pt-power-rename");
-
-        // Link to the GitHub PowerRename sub-page
-        settings.set_overview_link(GET_RESOURCE_STRING(IDS_OVERVIEW_LINK));
-
-        settings.add_bool_toggle(
-            L"bool_persist_input",
-            GET_RESOURCE_STRING(IDS_RESTORE_SEARCH),
-            CSettingsInstance().GetPersistState());
-
-        settings.add_bool_toggle(
-            L"bool_mru_enabled",
-            GET_RESOURCE_STRING(IDS_ENABLE_AUTO),
-            CSettingsInstance().GetMRUEnabled());
-
-        settings.add_int_spinner(
-            L"int_max_mru_size",
-            GET_RESOURCE_STRING(IDS_MAX_ITEMS),
-            CSettingsInstance().GetMaxMRUSize(),
-            0,
-            20,
-            1);
-
-        settings.add_bool_toggle(
-            L"bool_show_icon_on_menu",
-            GET_RESOURCE_STRING(IDS_ICON_CONTEXT_MENU),
-            CSettingsInstance().GetShowIconOnMenu());
-
-        settings.add_bool_toggle(
-            L"bool_show_extended_menu",
-            GET_RESOURCE_STRING(IDS_EXTENDED_MENU_INFO),
-            CSettingsInstance().GetExtendedContextMenuOnly());
-
-        settings.add_bool_toggle(
-            L"bool_use_boost_lib",
-            GET_RESOURCE_STRING(IDS_USE_BOOST_LIB),
-            CSettingsInstance().GetUseBoostLib());
-
-        return settings.serialize_to_buffer(buffer, buffer_size);
-    }
-
     // Passes JSON with the configuration settings for the powertoy.
     // This is called when the user hits Save on the settings page.
     virtual void set_config(PCWSTR config) override

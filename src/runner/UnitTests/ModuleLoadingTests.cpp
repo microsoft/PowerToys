@@ -23,17 +23,6 @@ namespace
     public:
         const wchar_t* get_name() override { return L"DeferredTestModule"; }
         const wchar_t* get_key() override { return L"DeferredTestModule"; }
-        bool get_config(wchar_t* buffer, int* size) override
-        {
-            constexpr wchar_t config[] = L"{\"properties\":{}}";
-            if (!buffer || *size < ARRAYSIZE(config))
-            {
-                *size = ARRAYSIZE(config);
-                return false;
-            }
-            wcscpy_s(buffer, *size, config);
-            return true;
-        }
         void set_config(const wchar_t*) override {}
         void enable() override { enabled = true; }
         void disable() override { enabled = false; }
@@ -121,7 +110,6 @@ namespace RunnerUnitTests
             auto* first = load_known_module(L"DeferredTestModule");
             Assert::IsNotNull(first);
             Assert::IsFalse((*first)->is_enabled());
-            Assert::IsTrue(first->json_config().HasKey(L"properties"));
             Assert::IsTrue(first == load_known_module(L"DeferredTestModule"));
             Assert::IsTrue(first == find_loaded_module(L"DeferredTestModule"));
             Assert::AreEqual(1, factoryCalls);

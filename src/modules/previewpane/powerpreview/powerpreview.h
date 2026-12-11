@@ -37,7 +37,6 @@ public:
     virtual void destroy();
     virtual const wchar_t* get_name();
     virtual const wchar_t* get_key();
-    virtual bool get_config(_Out_ wchar_t* buffer, _Out_ int* buffer_size);
     virtual void set_config(const wchar_t* config);
     virtual void enable();
     virtual void disable();

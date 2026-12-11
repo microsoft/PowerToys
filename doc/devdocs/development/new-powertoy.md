@@ -77,22 +77,17 @@ virtual powertoys_gpo::gpo_rule_configured_t gpo_policy_enabled_configuration() 
 void ModuleInterface::init_settings()
 ```
 
-5. `get_config` retrieves the settings from the settings.json file.
-```c++
-virtual bool get_config(wchar_t* buffer, int* buffer_size) override
-```
-
-6. `set_config` sets the new settings to the settings.json file.
+5. `set_config` sets the new settings to the settings.json file.
 ```c++
 virtual void set_config(const wchar_t* config) override
 ```
 
-7. `call_custom_action` allows custom actions to be called based on signals from the settings app.
+6. `call_custom_action` allows custom actions to be called based on signals from the settings app.
 ```c++
 void call_custom_action(const wchar_t* action) override
 ```
 
-8. Lifecycle events control whether the module is enabled or not, as well as the default status of the module.
+7. Lifecycle events control whether the module is enabled or not, as well as the default status of the module.
 ```c++
 virtual void enable() // starts the module
 virtual void disable() // terminates the module and performs any cleanup
@@ -100,7 +95,7 @@ virtual bool is_enabled() // returns if the module is currently enabled
 virtual bool is_enabled_by_default() const override // allows the module to dictate whether it should be enabled by default in the PowerToys app.
 ```
 
-9. Hotkey functions control the status of the hotkey.
+8. Hotkey functions control the status of the hotkey.
 ```c++
 // takes the hotkey from settings into a format that the interface can understand
 void parse_hotkey(PowerToysSettings::PowerToyValues& settings) 
