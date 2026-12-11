@@ -179,7 +179,7 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
 
                 _mainViewModel?.SaveMonitorSettingDirect(_monitor.Id, nameof(ColorTemperature), colorTemperature);
             }
-            else
+            else if (!result.IsSuperseded)
             {
                 Logger.LogWarning($"[{Id}] Failed to set color temperature: {result.ErrorMessage}");
             }
@@ -211,7 +211,7 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
                 _mainViewModel?.SaveMonitorSettingDirect(_monitor.Id, propertyName, value);
                 return true;
             }
-            else
+            else if (!result.IsSuperseded)
             {
                 Logger.LogWarning($"[{Id}] Failed to set {propertyName.ToLowerInvariant()}: {result.ErrorMessage}");
             }
@@ -803,7 +803,7 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
                 OnPropertyChanged(nameof(CurrentInputSourceName));
                 RefreshAvailableInputSources();
             }
-            else
+            else if (!result.IsSuperseded)
             {
                 Logger.LogWarning($"[{Id}] Failed to set input source: {result.ErrorMessage}");
             }
@@ -894,7 +894,7 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
                 _monitor.CurrentPowerState = powerState;
                 RefreshAvailablePowerStates();
             }
-            else
+            else if (!result.IsSuperseded)
             {
                 Logger.LogWarning($"[{Id}] Failed to set power state: {result.ErrorMessage}");
             }
