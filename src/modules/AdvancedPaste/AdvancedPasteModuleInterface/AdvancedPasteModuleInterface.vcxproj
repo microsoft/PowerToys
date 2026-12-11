@@ -39,7 +39,6 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="AdvancedPasteConstants.h" />
-    <ClInclude Include="AdvancedPasteProcessManager.h" />
     <ClInclude Include="pch.h" />
     <None Include="packages.config" />
     <None Include="resource.base.h" />
@@ -47,7 +46,6 @@
     <ClInclude Include="Generated Files\resource.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="AdvancedPasteProcessManager.cpp" />
     <ClCompile Include="dllmain.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader Condition="'$(UsePrecompiledHeaders)' != 'false'">Create</PrecompiledHeader>

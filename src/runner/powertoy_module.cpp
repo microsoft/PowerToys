@@ -83,26 +83,25 @@ PowertoyModule* load_known_module(const std::wstring& key, [[maybe_unused]] bool
 
     // Load outside the lock: module construction runs third-party code, and the failure
     // dialog pumps messages that can re-enter Runner on this thread.
-    const auto path = registration->dllPath;
     try
     {
-        auto module = load_powertoy(path);
+        auto module = PowertoyModule(registration->moduleFactory());
         std::scoped_lock lock(modules_mutex());
         return &modules().emplace(runtimeKey, std::move(module)).first->second;
     }
     catch (const winrt::hresult_error& error)
     {
-        Logger::error(L"Failed to load {}: {}", path, error.message());
+        Logger::error(L"Failed to load {}: {}", key, error.message());
     }
     catch (const std::exception& error)
     {
-        Logger::error("Failed to load {}: {}", winrt::to_string(path), error.what());
+        Logger::error("Failed to load {}: {}", winrt::to_string(key), error.what());
     }
 
 #ifndef _DEBUG
     if (showLoadError)
     {
-        const std::wstring message = L"Failed to load " + std::wstring(path);
+        const std::wstring message = L"Failed to load " + std::wstring(key);
         MessageBoxW(nullptr, message.c_str(), L"PowerToys", MB_OK | MB_ICONERROR);
     }
 #endif
@@ -124,26 +123,8 @@ PowertoyModule* get_module_for_enabled_state(const std::wstring& key, bool& enab
     return enabled ? load_known_module(key, showLoadError) : nullptr;
 }
 
-PowertoyModule load_powertoy(const std::wstring_view filename)
-{
-    auto handle = winrt::check_pointer(LoadLibraryW(filename.data()));
-    auto create = reinterpret_cast<powertoy_create_func>(GetProcAddress(handle, "powertoy_create"));
-    if (!create)
-    {
-        FreeLibrary(handle);
-        winrt::throw_last_error();
-    }
-    auto pt_module = create();
-    if (!pt_module)
-    {
-        FreeLibrary(handle);
-        winrt::throw_hresult(winrt::hresult(E_POINTER));
-    }
-    return PowertoyModule(pt_module, handle);
-}
-
-PowertoyModule::PowertoyModule(PowertoyModuleIface* pt_module, HMODULE handle) :
-    handle(handle), pt_module(pt_module), hkmng(HotkeyConflictDetector::HotkeyConflictManager::GetInstance())
+PowertoyModule::PowertoyModule(PowertoyModuleIface* pt_module) :
+    pt_module(pt_module), hkmng(HotkeyConflictDetector::HotkeyConflictManager::GetInstance())
 {
     if (!pt_module)
     {

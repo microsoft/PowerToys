@@ -12,6 +12,7 @@
 #include "Generated files/resource.h"
 #include "settings_telemetry.h"
 #include "sparse_package_reconcile.h"
+#include "ModuleInterfaces.h"
 
 #include <common/comUtils/comUtils.h>
 #include <common/display/dpi_aware.h>
@@ -62,11 +63,17 @@
 #include <gdiplus.h>
 #pragma warning(pop)
 
+template<typename T>
+PowertoyModuleIface* CreateT()
+{
+    return (PowertoyModuleIface*)new T;
+}
+
 namespace
 {
     // Every module Runner can load. Keep keys, defaults and policy callbacks in sync with the module interfaces.
     constexpr ModuleRegistration knownModules[] = {
-        { L"FancyZones", L"PowerToys.FancyZonesModuleInterface.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredFancyZonesEnabledValue },
+        /* { L"FancyZones", L"PowerToys.FancyZonesModuleInterface.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredFancyZonesEnabledValue },
         { L"File Explorer", L"PowerToys.powerpreview.dll", DefaultEnabled::Yes },
         { L"Image Resizer", L"WinUI3Apps\\PowerToys.ImageResizerExt.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredImageResizerEnabledValue },
         { L"Keyboard Manager", L"PowerToys.KeyboardManager.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredKeyboardManagerEnabledValue },
@@ -102,7 +109,8 @@ namespace
         { L"LightSwitch", L"PowerToys.LightSwitchModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredLightSwitchEnabledValue },
         { L"PowerDisplay", L"PowerToys.PowerDisplayModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredPowerDisplayEnabledValue },
         { L"GrabAndMove", L"PowerToys.GrabAndMoveModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredGrabAndMoveEnabledValue },
-        { L"AltWindowCycle", L"PowerToys.AltWindowCycle.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredAltWindowCycleEnabledValue },
+        { L"AltWindowCycle", L"PowerToys.AltWindowCycle.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredAltWindowCycleEnabledValue },*/
+        { L"AlwaysOnTop", CreateAlwaysOnTopModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredAlwaysOnTopEnabledValue},
     };
 
     const wchar_t PT_URI_PROTOCOL_SCHEME[] = L"powertoys://";

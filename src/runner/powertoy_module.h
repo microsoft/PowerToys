@@ -34,7 +34,7 @@ struct PowertoyModuleDLLDeleter
 class PowertoyModule
 {
 public:
-    PowertoyModule(PowertoyModuleIface* pt_module, HMODULE handle);
+    PowertoyModule(PowertoyModuleIface* pt_module);
 
     inline PowertoyModuleIface* operator->()
     {
@@ -52,7 +52,6 @@ public:
 
 private:
     HotkeyConflictDetector::HotkeyConflictManager& hkmng;
-    std::unique_ptr<HMODULE, PowertoyModuleDLLDeleter> handle;
     std::unique_ptr<PowertoyModuleIface, PowertoyModuleDeleter> pt_module;
 
     
