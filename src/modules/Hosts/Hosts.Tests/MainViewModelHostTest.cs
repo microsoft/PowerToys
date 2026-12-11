@@ -128,6 +128,7 @@ namespace Hosts.Tests
         public void LoadEntries_ReloadRefreshesActiveFilter_WithoutWritingHostsFile()
         {
             using var activationContext = new WinUIActivationContext();
+            WinUIActivationContext.WriteDiagnostics();
             var dispatcherController = DispatcherQueueController.CreateOnCurrentThread();
             try
             {
