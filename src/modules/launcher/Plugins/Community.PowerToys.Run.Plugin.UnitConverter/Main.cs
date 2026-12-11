@@ -10,7 +10,6 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows;
-using System.Windows.Input;
 
 using ManagedCommon;
 using Wox.Plugin;
@@ -98,7 +97,6 @@ namespace Community.PowerToys.Run.Plugin.UnitConverter
                 Title = Properties.Resources.context_menu_copy,
                 Glyph = "\xE8C8",
                 FontFamily = "Segoe Fluent Icons,Segoe MDL2 Assets",
-                AcceleratorKey = Key.Enter,
                 Action = _ =>
                 {
                     bool ret = false;
