@@ -1,0 +1,140 @@
+#pragma once
+
+// Touch screen move and pinch (opt-in, touchMove and touchPinch settings).
+//
+// Hold the modifier and drag a window with one finger on a touch screen (touch
+// laptops, pen displays with touch). With pinch on, a second finger resizes it:
+// spread the fingers apart to make the window larger, bring them together to
+// make it smaller (see PinchMath.h). Lifting one of the two fingers goes back
+// to moving with the other one.
+//
+// The low-level mouse hook does not see touch, and many apps (browsers, modern
+// apps) pan, scroll or zoom on touch instead of letting Windows turn it into a
+// mouse drag. So while the modifier is held, a transparent "touch catcher"
+// window covers the screen: fingers land on it, Grab And Move gets them as
+// pointer input and the app underneath never sees them.
+//
+// The catcher is shown only while the modifier is held and a touch screen is
+// present. It gets out of the way at once for a mouse button (called from the
+// mouse hook, before the click is hit-tested) and for a pen, and for a touch on
+// something Grab And Move does not move (taskbar, desktop, excluded app): that
+// touch is lost, the next one reaches the window, until the modifier is
+// released.
+//
+// This class only decides what the fingers do. Grab And Move's core moves and
+// resizes the window, through TouchMoveHost.
+
+#include "PinchMath.h"
+
+namespace GrabAndMoveInput
+{
+    // What the touch move needs from Grab And Move's core.
+    class TouchMoveHost
+    {
+    public:
+        virtual ~TouchMoveHost() = default;
+
+        virtual bool IsModifierHeld() = 0;
+        // No move, resize or pending press in progress.
+        virtual bool IsIdle() = 0;
+        // The window under `pt` can be moved (the catcher is transparent to
+        // hit-testing during the call).
+        virtual bool CanMoveAt(POINT pt) = 0;
+        // Starts a move of the window under `start`; false if it cannot be moved.
+        virtual bool BeginMove(POINT start) = 0;
+        // The move started by BeginMove is still running (the modifier release
+        // may end it first).
+        virtual bool IsMoveActive() = 0;
+        virtual void UpdateMove(POINT pt) = 0;
+        // Ends the move at `end`.
+        virtual void CompleteMove(POINT end) = 0;
+
+        // Pinch, during a move: the window rect now (a maximized window is
+        // restored first); false if the window cannot be resized.
+        virtual bool BeginPinch(RECT* current) = 0;
+        virtual void UpdateRect(const RECT& rect) = 0;
+        // One finger lifted: apply `rect`, then move on from `pt`.
+        virtual void ContinueMove(POINT pt, const RECT& rect) = 0;
+        // Both fingers lifted: apply `rect` and end.
+        virtual void CompleteRect(const RECT& rect) = 0;
+    };
+
+    class TouchMove
+    {
+    public:
+        bool Create(HINSTANCE instance, TouchMoveHost* host);
+        void Destroy();
+
+        // After every input event and settings change: shows the catcher while it
+        // is wanted, hides it otherwise.
+        void Update(bool enabled, bool pinchEnabled);
+
+        // A real mouse button went down: end any touch move and stay hidden until
+        // the modifier is released.
+        void OnMouseButtonDown();
+
+        bool IsContactInProgress() const { return m_phase != Phase::None; }
+
+        // The catcher window, or nullptr if not created.
+        HWND Window() const { return m_window; }
+
+    private:
+        enum class Phase
+        {
+            None,
+            Pending, // finger down, below the drag threshold
+            Active, // the fingers move (and resize) the window
+            Spent, // the move ended elsewhere; wait for the lift
+        };
+
+        static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+        LRESULT OnMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+        void OnPointerDown(UINT32 pointerId, POINT pt);
+        void OnSecondFingerDown(UINT32 pointerId, POINT pt);
+        void OnPointerUpdate(UINT32 pointerId, POINT pt);
+        void OnPointerUp(UINT32 pointerId, POINT pt);
+        void OnPointerLost(UINT32 pointerId);
+        bool StartMove();
+        void ApplyPinch();
+        void EndPinch();
+        void EndContact(bool complete);
+        void StepAside();
+        void SetVisible(bool visible);
+        bool IsContactAlive() const;
+        void RefreshTouchScreen();
+
+        // Runs `fn` while hit-testing skips the catcher.
+        template<typename Fn>
+        auto BelowCatcher(Fn fn)
+        {
+            const LONG_PTR exStyle = GetWindowLongPtrW(m_window, GWL_EXSTYLE);
+            SetWindowLongPtrW(m_window, GWL_EXSTYLE, exStyle | WS_EX_TRANSPARENT);
+            auto result = fn();
+            SetWindowLongPtrW(m_window, GWL_EXSTYLE, exStyle);
+            return result;
+        }
+
+        HWND m_window = nullptr;
+        HINSTANCE m_instance = nullptr;
+        TouchMoveHost* m_host = nullptr;
+        bool m_enabled = false; // the settings, as of the last Update
+        bool m_pinchEnabled = false;
+        bool m_visible = false;
+        bool m_suppressed = false; // stepped aside until the modifier is released
+        bool m_hasTouchScreen = false;
+
+        Phase m_phase = Phase::None;
+        UINT32 m_pointerId = 0; // the finger that moves the window
+        POINT m_start{};
+        POINT m_last{};
+
+        // Second finger (pinch).
+        bool m_hasSecond = false;
+        UINT32 m_secondId = 0;
+        POINT m_secondLast{};
+        bool m_pinching = false;
+        PinchStart m_pinch{};
+        RECT m_lastRect{};
+    };
+}

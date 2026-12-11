@@ -132,6 +132,66 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public bool TouchpadMove
+        {
+            get => _moduleSettings.Properties.TouchpadMove.Value;
+
+            set
+            {
+                if (_moduleSettings.Properties.TouchpadMove.Value != value)
+                {
+                    _moduleSettings.Properties.TouchpadMove.Value = value;
+                    NotifyModuleSettingsChanged();
+                    OnPropertyChanged(nameof(TouchpadMove));
+                }
+            }
+        }
+
+        public bool TouchpadPinch
+        {
+            get => _moduleSettings.Properties.TouchpadPinch.Value;
+
+            set
+            {
+                if (_moduleSettings.Properties.TouchpadPinch.Value != value)
+                {
+                    _moduleSettings.Properties.TouchpadPinch.Value = value;
+                    NotifyModuleSettingsChanged();
+                    OnPropertyChanged(nameof(TouchpadPinch));
+                }
+            }
+        }
+
+        public bool TouchMove
+        {
+            get => _moduleSettings.Properties.TouchMove.Value;
+
+            set
+            {
+                if (_moduleSettings.Properties.TouchMove.Value != value)
+                {
+                    _moduleSettings.Properties.TouchMove.Value = value;
+                    NotifyModuleSettingsChanged();
+                    OnPropertyChanged(nameof(TouchMove));
+                }
+            }
+        }
+
+        public bool TouchPinch
+        {
+            get => _moduleSettings.Properties.TouchPinch.Value;
+
+            set
+            {
+                if (_moduleSettings.Properties.TouchPinch.Value != value)
+                {
+                    _moduleSettings.Properties.TouchPinch.Value = value;
+                    NotifyModuleSettingsChanged();
+                    OnPropertyChanged(nameof(TouchPinch));
+                }
+            }
+        }
+
         public bool UseAltResize
         {
             get => _moduleSettings.Properties.UseAltResize.Value;
