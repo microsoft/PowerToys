@@ -95,7 +95,7 @@ namespace Hosts.Tests
                 }
                 finally
                 {
-                    WindowsDeleteString(className);
+                    Console.WriteLine($"WindowsDeleteString=0x{WindowsDeleteString(className):X8}");
                 }
             }
 
