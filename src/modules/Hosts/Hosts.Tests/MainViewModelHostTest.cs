@@ -132,7 +132,10 @@ namespace Hosts.Tests
             {
                 using var xamlManager = WindowsXamlManager.InitializeForCurrentThread();
                 var hostsService = new Mock<IHostsService>();
-                var viewModel = CreateViewModel(hostsService, new FakeElevationHelper(isElevated: true), isDisabledByPolicy: false);
+                var duplicateService = new Mock<IDuplicateService>();
+                duplicateService.Setup(s => s.Initialize(It.IsAny<IList<Entry>>()))
+                    .Callback(() => Assert.IsTrue(dispatcherController.DispatcherQueue.HasThreadAccess, "Duplicate snapshots must be captured on the UI thread."));
+                var viewModel = CreateViewModel(hostsService, new FakeElevationHelper(isElevated: true), isDisabledByPolicy: false, duplicateService);
                 viewModel.ActiveFilter = true;
                 var originalEntries = CreateEntries("10.0.0.1 a.example", "# 10.0.0.2 b.example", "10.0.0.3 c.example");
                 viewModel.LoadEntries(new HostsData(originalEntries, "# original", false));
@@ -154,6 +157,7 @@ namespace Hosts.Tests
                 Assert.AreEqual("# updated", viewModel.AdditionalLines);
                 Assert.IsTrue(viewModel.ShowSplittedEntriesTooltip);
                 hostsService.Verify(s => s.WriteAsync(It.IsAny<string>(), It.IsAny<IEnumerable<Entry>>()), Times.Never);
+                duplicateService.Verify(s => s.Initialize(It.IsAny<IList<Entry>>()), Times.Exactly(2));
             }
             finally
             {
@@ -192,12 +196,12 @@ namespace Hosts.Tests
             return lines.Select((line, id) => new Entry(id, line)).ToList();
         }
 
-        private static MainViewModel CreateViewModel(Mock<IHostsService> hostsService, IElevationHelper elevationHelper, bool isDisabledByPolicy)
+        private static MainViewModel CreateViewModel(Mock<IHostsService> hostsService, IElevationHelper elevationHelper, bool isDisabledByPolicy, Mock<IDuplicateService> duplicateService = null)
         {
             return new MainViewModel(
                 hostsService.Object,
                 new Mock<IUserSettings>().Object,
-                new Mock<IDuplicateService>().Object,
+                (duplicateService ?? new Mock<IDuplicateService>()).Object,
                 null,
                 null,
                 elevationHelper,

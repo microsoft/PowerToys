@@ -266,7 +266,6 @@ namespace HostsUILib.ViewModels
                 {
                     var data = await _hostsService.ReadAsync();
                     await _dispatcherQueue.EnqueueAsync(() => LoadEntries(data));
-                    _duplicateService.Initialize(_entries);
                 }
                 catch (Exception ex)
                 {
@@ -309,6 +308,7 @@ namespace HostsUILib.ViewModels
                 MergeEntries(data.Entries);
             }
 
+            _duplicateService.Initialize(_entries);
             IsLoading = false;
         }
 

@@ -10,8 +10,14 @@ namespace HostsUILib.Helpers
 {
     public interface IDuplicateService
     {
+        /// <summary>
+        /// Captures the initial entries or a reload. Must be called on the UI thread.
+        /// </summary>
         void Initialize(IList<Entry> entries);
 
+        /// <summary>
+        /// Captures edited entries and checks the affected address and hosts. Must be called on the UI thread.
+        /// </summary>
         void CheckDuplicates(string address, string[] hosts);
     }
 }

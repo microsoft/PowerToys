@@ -11,7 +11,7 @@
     <AssemblyName>PowerToys.Hosts.Tests</AssemblyName>
     <OutputType>Exe</OutputType>
     <WindowsPackageType>None</WindowsPackageType>
-    <WindowsAppSDKBootstrapAutoInitializeOptions_None>true</WindowsAppSDKBootstrapAutoInitializeOptions_None>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
   </PropertyGroup>
 
   <ItemGroup>
