@@ -57,9 +57,18 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("enable_quick_access")]
         public bool EnableQuickAccess { get; set; }
 
+        private HotkeySettings _quickAccessShortcut;
+
+        [CmdConfigureIgnore]
+        public static HotkeySettings DefaultQuickAccessShortcut => new HotkeySettings();
+
         // Gets or sets Quick Access shortcut.
         [JsonPropertyName("quick_access_shortcut")]
-        public HotkeySettings QuickAccessShortcut { get; set; }
+        public HotkeySettings QuickAccessShortcut
+        {
+            get => _quickAccessShortcut ?? DefaultQuickAccessShortcut;
+            set => _quickAccessShortcut = value ?? DefaultQuickAccessShortcut;
+        }
 
         // Gets or sets theme Name.
         [JsonPropertyName("theme")]
@@ -111,7 +120,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             IsAdmin = false;
             EnableWarningsElevatedApps = true;
             EnableQuickAccess = true;
-            QuickAccessShortcut = new HotkeySettings();
+            QuickAccessShortcut = DefaultQuickAccessShortcut;
             IsElevated = false;
             ShowNewUpdatesToastNotification = true;
             AutoDownloadUpdates = true;
@@ -142,7 +151,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             {
                 new HotkeyAccessor(
                     () => QuickAccessShortcut,
-                    (hotkey) => { QuickAccessShortcut = hotkey; },
+                    (hotkey) => { QuickAccessShortcut = hotkey ?? DefaultQuickAccessShortcut; },
                     "GeneralPage_QuickAccessShortcut"),
             };
         }

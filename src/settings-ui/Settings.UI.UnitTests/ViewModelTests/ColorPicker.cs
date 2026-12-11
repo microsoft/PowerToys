@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.Collections.Generic;
 using System.Text.Json;
 
@@ -146,6 +147,67 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        public void ActivationShortcut_ResetRestoresDefaultAndNotifies()
+        {
+            var settings = new ColorPickerSettings();
+            var ipcMessages = new List<string>();
+            using var viewModel = CreateIsolatedViewModel(settings, msg =>
+            {
+                ipcMessages.Add(msg);
+                return 0;
+            });
+
+            viewModel.ActivationShortcut = new HotkeySettings(false, true, true, false, 0x4B); // Ctrl+Alt+K
+            ipcMessages.Clear();
+
+            var changedProperties = new List<string>();
+            viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+            viewModel.ActivationShortcut = null;
+
+            var expected = settings.Properties.DefaultActivationShortcut;
+            Assert.IsNotNull(viewModel.ActivationShortcut);
+            Assert.AreEqual(expected.Win, viewModel.ActivationShortcut.Win);
+            Assert.AreEqual(expected.Ctrl, viewModel.ActivationShortcut.Ctrl);
+            Assert.AreEqual(expected.Alt, viewModel.ActivationShortcut.Alt);
+            Assert.AreEqual(expected.Shift, viewModel.ActivationShortcut.Shift);
+            Assert.AreEqual(expected.Code, viewModel.ActivationShortcut.Code);
+            CollectionAssert.Contains(changedProperties, nameof(ColorPickerViewModel.ActivationShortcut));
+            CollectionAssert.AllItemsAreNotNull(viewModel.GetAllHotkeySettings()[ColorPickerSettings.ModuleName]);
+            Assert.AreEqual(1, ipcMessages.Count);
+
+            // Resetting when already at the default must still notify so ShortcutControl receives the value back.
+            changedProperties.Clear();
+            viewModel.ActivationShortcut = null;
+
+            CollectionAssert.Contains(changedProperties, nameof(ColorPickerViewModel.ActivationShortcut));
+            Assert.AreEqual(expected.Code, viewModel.ActivationShortcut.Code);
+        }
+
+        [TestMethod]
+        public void ActivationShortcut_ClearAssignsEmptyHotkey()
+        {
+            var settings = new ColorPickerSettings();
+            var ipcMessages = new List<string>();
+            using var viewModel = CreateIsolatedViewModel(settings, msg =>
+            {
+                ipcMessages.Add(msg);
+                return 0;
+            });
+
+            var changedProperties = new List<string>();
+            viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+            viewModel.ActivationShortcut = new HotkeySettings();
+
+            Assert.IsNotNull(viewModel.ActivationShortcut);
+            Assert.IsTrue(viewModel.ActivationShortcut.IsEmpty());
+            Assert.AreEqual(0, viewModel.ActivationShortcut.Code);
+            CollectionAssert.Contains(changedProperties, nameof(ColorPickerViewModel.ActivationShortcut));
+            Assert.AreEqual(1, ipcMessages.Count);
+        }
+
+        [TestMethod]
         public void InitializeWithSingleColorFormatDisablesDeleteAndReorder()
         {
             var settings = new ColorPickerSettings();
@@ -262,24 +324,21 @@ namespace ViewModelTests
             Assert.AreEqual("%Rex%Grx%Blx", roundTrippedHex.Value);
         }
 
-        private static ColorPickerViewModel CreateIsolatedViewModel()
-        {
-            return CreateIsolatedViewModel(new ColorPickerSettings());
-        }
-
-        private static ColorPickerViewModel CreateIsolatedViewModel(ColorPickerSettings colorPickerSettings)
+        private static ColorPickerViewModel CreateIsolatedViewModel(
+            ColorPickerSettings colorPickerSettings = null,
+            Func<string, int> ipcCallback = null)
         {
             var settingsUtils = ISettingsUtilsMocks.GetStubSettingsUtils<ColorPickerSettings>();
             var generalSettingsRepository = new Mock<ISettingsRepository<GeneralSettings>>();
             generalSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(new GeneralSettings());
             var colorPickerSettingsRepository = new Mock<ISettingsRepository<ColorPickerSettings>>();
-            colorPickerSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(colorPickerSettings);
+            colorPickerSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(colorPickerSettings ?? new ColorPickerSettings());
 
             return new ColorPickerViewModel(
                 settingsUtils.Object,
                 generalSettingsRepository.Object,
                 colorPickerSettingsRepository.Object,
-                _ => 0);
+                ipcCallback ?? (_ => 0));
         }
 
         private static int ColorPickerIsEnabledByDefaultIPC(string msg)

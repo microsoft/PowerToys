@@ -3,8 +3,10 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.IO.Abstractions;
 using System.Linq;
+using System.Text.Json.Nodes;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
@@ -56,9 +58,71 @@ namespace ViewModelTests
             Assert.AreEqual(languages[preferredIndex].NativeName, powerOcrSettings.Properties.PreferredLanguage);
         }
 
-        private static PowerOcrViewModel CreateViewModel(PowerOcrSettings powerOcrSettings)
+        [TestMethod]
+        public void ActivationShortcut_ResetRestoresDefaultAndNotifies()
         {
-            var settingsUtils = new Mock<SettingsUtils>(new FileSystem(), null);
+            var saved = new List<string>();
+            var ipcMessages = new List<string>();
+            var settings = new PowerOcrSettings();
+            using var viewModel = CreateViewModel(settings, RecordSaves(saved), RecordIpc(ipcMessages));
+
+            viewModel.ActivationShortcut = new HotkeySettings(false, true, true, false, 0x4F); // Ctrl+Alt+O
+            saved.Clear();
+            ipcMessages.Clear();
+
+            var changed = new List<string>();
+            viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+            viewModel.ActivationShortcut = null;
+
+            var expected = settings.Properties.DefaultActivationShortcut;
+            Assert.IsNotNull(viewModel.ActivationShortcut);
+            Assert.AreEqual(expected.Win, viewModel.ActivationShortcut.Win);
+            Assert.AreEqual(expected.Ctrl, viewModel.ActivationShortcut.Ctrl);
+            Assert.AreEqual(expected.Alt, viewModel.ActivationShortcut.Alt);
+            Assert.AreEqual(expected.Shift, viewModel.ActivationShortcut.Shift);
+            Assert.AreEqual(expected.Code, viewModel.ActivationShortcut.Code);
+            CollectionAssert.Contains(changed, nameof(PowerOcrViewModel.ActivationShortcut));
+            CollectionAssert.AllItemsAreNotNull(viewModel.GetAllHotkeySettings()[PowerOcrSettings.ModuleName]);
+            Assert.AreEqual(1, saved.Count);
+            Assert.AreEqual(1, ipcMessages.Count);
+            Assert.AreEqual(expected.Code, JsonNode.Parse(saved[0])["properties"]["ActivationShortcut"]["code"].GetValue<int>());
+
+            // Resetting when already at the default must still notify so ShortcutControl receives the value back.
+            changed.Clear();
+            viewModel.ActivationShortcut = null;
+
+            CollectionAssert.Contains(changed, nameof(PowerOcrViewModel.ActivationShortcut));
+            Assert.AreEqual(expected.Code, viewModel.ActivationShortcut.Code);
+        }
+
+        [TestMethod]
+        public void ActivationShortcut_ClearAssignsEmptyHotkey()
+        {
+            var saved = new List<string>();
+            var ipcMessages = new List<string>();
+            using var viewModel = CreateViewModel(new PowerOcrSettings(), RecordSaves(saved), RecordIpc(ipcMessages));
+
+            var changed = new List<string>();
+            viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+            viewModel.ActivationShortcut = new HotkeySettings();
+
+            Assert.IsNotNull(viewModel.ActivationShortcut);
+            Assert.IsTrue(viewModel.ActivationShortcut.IsEmpty());
+            Assert.AreEqual(0, viewModel.ActivationShortcut.Code);
+            CollectionAssert.Contains(changed, nameof(PowerOcrViewModel.ActivationShortcut));
+            Assert.AreEqual(1, saved.Count);
+            Assert.AreEqual(1, ipcMessages.Count);
+            Assert.AreEqual(0, JsonNode.Parse(saved[0])["properties"]["ActivationShortcut"]["code"].GetValue<int>());
+        }
+
+        private static PowerOcrViewModel CreateViewModel(
+            PowerOcrSettings powerOcrSettings,
+            Mock<SettingsUtils> settingsUtils = null,
+            Func<string, int> ipcCallback = null)
+        {
+            settingsUtils ??= new Mock<SettingsUtils>(new FileSystem(), null);
             var generalSettingsRepository = new Mock<ISettingsRepository<GeneralSettings>>();
             generalSettingsRepository.SetupGet(repository => repository.SettingsConfig).Returns(new GeneralSettings());
             var powerOcrSettingsRepository = new Mock<ISettingsRepository<PowerOcrSettings>>();
@@ -68,7 +132,25 @@ namespace ViewModelTests
                 settingsUtils.Object,
                 generalSettingsRepository.Object,
                 powerOcrSettingsRepository.Object,
-                _ => 0);
+                ipcCallback ?? (_ => 0));
+        }
+
+        private static Mock<SettingsUtils> RecordSaves(List<string> saved)
+        {
+            var settingsUtils = new Mock<SettingsUtils>(new FileSystem(), null);
+            settingsUtils
+                .Setup(x => x.SaveSettings(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<string, string, string>((json, module, file) => saved.Add(json));
+            return settingsUtils;
+        }
+
+        private static Func<string, int> RecordIpc(List<string> messages)
+        {
+            return message =>
+            {
+                messages.Add(message);
+                return 0;
+            };
         }
     }
 }
