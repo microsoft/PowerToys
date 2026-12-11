@@ -523,7 +523,8 @@ public abstract class PowerRenameTestBase : UITestBase
         Assert.IsTrue(
             WaitForPreview(
                 window,
-                () => FindExact<TextBlock>(window, renamedName, timeoutMS: 500, comparison: StringComparison.Ordinal) is null),
+                () => FindExact<TextBlock>(window, renamedName, timeoutMS: 500, comparison: StringComparison.Ordinal) is null,
+                allowReapply: false),
             $"The PowerRename preview still showed '{renamedName}'. {DescribeSurface(window)}");
     }
 
@@ -534,18 +535,19 @@ public abstract class PowerRenameTestBase : UITestBase
         Assert.IsTrue(
             WaitForPreview(
                 window,
-                () => FindExact<TextBlock>(window, renamedName, timeoutMS: 500, comparison: StringComparison.Ordinal) is not null),
+                () => FindExact<TextBlock>(window, renamedName, timeoutMS: 500, comparison: StringComparison.Ordinal) is not null,
+                allowReapply: true),
             $"The PowerRename preview never showed '{renamedName}'. {DescribeSurface(window)}");
     }
 
     protected void WaitForOriginalCount(Session window, int count) =>
-        WaitForCount(window, OriginalCountAutomationId, count, "original");
+        WaitForCount(window, OriginalCountAutomationId, count, "original", allowReapply: false);
 
     /// <summary>Wait until the "will be renamed" badge reads <paramref name="count"/>.</summary>
-    protected void WaitForRenamedCount(Session window, int count)
-        => WaitForCount(window, RenamedCountAutomationId, count, "renamed");
+    protected void WaitForRenamedCount(Session window, int count) =>
+        WaitForCount(window, RenamedCountAutomationId, count, "renamed", allowReapply: count > 0);
 
-    private void WaitForCount(Session window, string automationId, int count, string description)
+    private void WaitForCount(Session window, string automationId, int count, string description, bool allowReapply)
     {
         var badge = "(" + count.ToString(CultureInfo.InvariantCulture) + ")";
         Step($"Waiting for the {description} count badge to read '{badge}'");
@@ -553,15 +555,19 @@ public abstract class PowerRenameTestBase : UITestBase
             WaitForPreview(
                 window,
                 () => window.FindAll<TextBlock>(By.AccessibilityId(automationId), timeoutMS: 500)
-                    .Any(element => element.Name.Equals(badge, StringComparison.Ordinal))),
+                    .Any(element => element.Name.Equals(badge, StringComparison.Ordinal)),
+                allowReapply),
             $"The PowerRename header never reported {badge} {description} items. {DescribeSurface(window)}");
     }
 
     /// <summary>
-    /// Poll a preview condition, re-typing the search and replace terms every few seconds so terms the
-    /// rename engine never received are corrected instead of waited out.
+    /// Poll a preview condition until it holds across consecutive samples. When
+    /// <paramref name="allowReapply"/> is true, re-type the search and replace terms every few
+    /// seconds so terms the rename engine never received are corrected instead of waited out.
+    /// Waits for cleared/dropped previews must keep this false because clearing search to an empty
+    /// string would itself clear stale results and mask regressions.
     /// </summary>
-    private bool WaitForPreview(Session window, Func<bool> isReady)
+    private bool WaitForPreview(Session window, Func<bool> isReady, bool allowReapply)
     {
         const int requiredConsecutiveMatches = 3;
         var deadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(PreviewTimeoutMS);
@@ -580,7 +586,7 @@ public abstract class PowerRenameTestBase : UITestBase
             {
                 consecutiveMatches = 0;
 
-                if (DateTime.UtcNow >= nextNudge && lastAppliedText.Count > 0)
+                if (allowReapply && DateTime.UtcNow >= nextNudge && lastAppliedText.Count > 0)
                 {
                     ReapplySearchAndReplaceText(window);
                     nextNudge = DateTime.UtcNow + TimeSpan.FromSeconds(6);
@@ -640,7 +646,7 @@ public abstract class PowerRenameTestBase : UITestBase
             $"within {RenameTimeoutMS}ms of pressing Apply.");
     }
 
-    private static Element FindApplyButton(Session window) =>
+    protected static Element FindApplyButton(Session window) =>
         window.Find<Element>(By.AccessibilityId(ApplyButtonAutomationId), timeoutMS: PreviewTimeoutMS);
 
     // ---- lookup --------------------------------------------------------------------------------

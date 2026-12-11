@@ -285,21 +285,15 @@ internal sealed class TestHelper
     public void OpenLocation()
     {
         Step("Opening the location dialog");
-
-        // Windows requires foreground ownership when requesting location consent.
         RequireForeground();
         ui.Find<Button>(By.AccessibilityId("SetLocationButton_LightSwitch")).Invoke(msPostAction: 0);
         var ready = WaitHelper.WaitForStable(
             () =>
             {
-                // PickerHost's UWP dialog can own foreground without appearing in EnumWindows.
-                var foreground = WindowControl.GetForegroundWindowInfo();
-                WindowControl.ForegroundWindowInfo? consent = null;
-                if (foreground.ProcessName.Equals("PickerHost", StringComparison.OrdinalIgnoreCase) &&
-                    foreground.ClassName == "Shell_SystemDialog" &&
-                    foreground.Title == "Let Windows and apps access your location?")
+                var consent = TryGetLocationConsentPrompt();
+                if (consent is not null)
                 {
-                    consent = foreground;
+                    return (Consent: consent, DialogOpen: false);
                 }
 
                 return (Consent: consent, DialogOpen: ui.Has(By.AccessibilityId("LatitudeBox_LightSwitch"), 0));
@@ -307,19 +301,10 @@ internal sealed class TestHelper
             state => state.Consent is not null || state.DialogOpen,
             timeoutMS: 30_000,
             pollIntervalMS: 250);
-        Assert.IsTrue(ready.Succeeded, $"Neither the location dialog nor Windows location consent appeared. Foreground: {WindowControl.GetForegroundWindowInfo()}.");
-
-        if (ready.LastObservation.Consent is { } prompt)
-        {
-            Step("Granting the Windows location consent requested by PowerToys Settings");
-            string handle = prompt.Hwnd.ToInt64().ToString(CultureInfo.InvariantCulture);
-            WinappCli.InvokeAssertSuccess("ui", "wait-for", "Yes", "-w", handle, "-t", "5000");
-            var tree = WinappCli.InvokeJson("ui", "inspect", "-w", handle, "--json", "-d", "8");
-            var accept = new List<string>();
-            CollectSelectors(tree, "Button", accept, name: "Yes");
-            Assert.HasCount(1, accept, "Expected exactly one Yes button in the Windows location consent window.");
-            WinappCli.InvokeAssertSuccess("ui", "invoke", accept[0], "-w", handle);
-        }
+        Assert.IsTrue(ready.Succeeded, $"The location dialog did not appear. Foreground: {WindowControl.GetForegroundWindowInfo()}.");
+        Assert.IsNull(
+            ready.LastObservation.Consent,
+            $"Opening the location dialog should not trigger Windows location consent before Find location is invoked. Foreground: {ready.LastObservation.Consent}.");
 
         ui.Find(By.AccessibilityId("LatitudeBox_LightSwitch"), 20_000);
         ui.Find(By.AccessibilityId("LongitudeBox_LightSwitch"));
@@ -328,25 +313,62 @@ internal sealed class TestHelper
     public void DetectLocation()
     {
         Step("Requesting the real Windows geolocation provider");
+
+        // Windows requires foreground ownership when requesting location consent.
         RequireForeground();
         var sync = ui.Find<Button>(By.AccessibilityId("SyncLocationButton_LightSwitch"));
-        if (!sync.GetProperty("IsEnabled").Equals("true", StringComparison.OrdinalIgnoreCase))
-        {
-            // Settings disables the button when Windows reports no location provider (for example ARM64 CI VMs).
-            // Manual coordinates are not a substitute, so report the prerequisite instead of passing or failing.
-            Assert.Inconclusive($"Geolocation prerequisite unavailable: {ReadLocationError()}. Enable Windows location services and provide a location source.");
-        }
+        Assert.IsTrue(
+            sync.GetProperty("IsEnabled").Equals("true", StringComparison.OrdinalIgnoreCase),
+            "SyncLocationButton_LightSwitch should start enabled when the location dialog opens.");
 
         sync.Invoke(msPostAction: 0);
-        var result = WaitHelper.WaitForStable(
-            () => (Ready: sync.GetProperty("IsEnabled"), Error: ReadLocationError(), Times: HasSunTimes()),
-            state => state.Ready.Equals("true", StringComparison.OrdinalIgnoreCase) && (state.Times || state.Error.Length > 0),
+        var initial = WaitHelper.WaitForStable(
+            () =>
+            {
+                var consent = TryGetLocationConsentPrompt();
+                if (consent is not null)
+                {
+                    return (Consent: consent, Ready: string.Empty, Error: string.Empty, Times: false);
+                }
+
+                return (Consent: consent, Ready: sync.GetProperty("IsEnabled"), Error: ReadLocationError(), Times: HasSunTimes());
+            },
+            state => state.Consent is not null || IsGeolocationCompleted(state.Ready, state.Error, state.Times),
             timeoutMS: 30_000,
             pollIntervalMS: 250);
-        Assert.IsTrue(result.Succeeded, $"Geolocation did not complete within 30s: {result.LastObservation}.");
-        Assert.AreEqual(string.Empty, result.LastObservation.Error, $"Windows geolocation did not supply a position: {result.LastObservation.Error}. This is not a successful location-sync test.");
-        Assert.IsTrue(result.LastObservation.Times, "A successful geolocation request must expose both sunrise and sunset.");
+        Assert.IsTrue(initial.Succeeded, $"Geolocation did not complete or prompt for consent within 30s: {initial.LastObservation}. Foreground: {WindowControl.GetForegroundWindowInfo()}.");
+
+        (string Ready, string Error, bool Times) outcome;
+        if (initial.LastObservation.Consent is { } prompt)
+        {
+            GrantLocationConsent(prompt);
+            var afterConsent = WaitHelper.WaitForStable(
+                () => (Ready: sync.GetProperty("IsEnabled"), Error: ReadLocationError(), Times: HasSunTimes()),
+                state => IsGeolocationCompleted(state.Ready, state.Error, state.Times),
+                timeoutMS: 30_000,
+                pollIntervalMS: 250);
+            Assert.IsTrue(afterConsent.Succeeded, $"Geolocation did not complete within 30s after granting consent: {afterConsent.LastObservation}.");
+            outcome = afterConsent.LastObservation;
+        }
+        else
+        {
+            outcome = (initial.LastObservation.Ready, initial.LastObservation.Error, initial.LastObservation.Times);
+        }
+
+        if (IsLocationServicesUnavailableError(outcome.Error))
+        {
+            // Settings reports unavailability when Windows has no location provider or access is disabled (for example ARM64 CI VMs).
+            // Manual coordinates are not a substitute, so report the prerequisite instead of passing or failing.
+            Assert.Inconclusive($"Geolocation prerequisite unavailable: {outcome.Error}. Enable Windows location services and provide a location source.");
+        }
+
+        Assert.AreEqual(string.Empty, outcome.Error, $"Windows geolocation did not supply a position: {outcome.Error}. This is not a successful location-sync test.");
+        Assert.IsTrue(outcome.Times, "A successful geolocation request must expose both sunrise and sunset.");
     }
+
+    internal static bool IsLocationServicesUnavailableError(string? error) =>
+        !string.IsNullOrEmpty(error) &&
+        error.Contains("Location services unavailable", StringComparison.OrdinalIgnoreCase);
 
     public SunTimes WaitForSunTimes()
     {
@@ -537,6 +559,35 @@ internal sealed class TestHelper
         var errors = ui.FindAll<Element>(By.AccessibilityId("LocationErrorText"), 0);
         return errors.Count == 1 && errors[0].Displayed ? errors[0].GetValue() : string.Empty;
     }
+
+    private static WindowControl.ForegroundWindowInfo? TryGetLocationConsentPrompt()
+    {
+        // PickerHost's UWP dialog can own foreground without appearing in EnumWindows.
+        var foreground = WindowControl.GetForegroundWindowInfo();
+        if (foreground.ProcessName.Equals("PickerHost", StringComparison.OrdinalIgnoreCase) &&
+            foreground.ClassName == "Shell_SystemDialog" &&
+            foreground.Title == "Let Windows and apps access your location?")
+        {
+            return foreground;
+        }
+
+        return null;
+    }
+
+    private void GrantLocationConsent(WindowControl.ForegroundWindowInfo prompt)
+    {
+        Step("Granting the Windows location consent requested by PowerToys Settings");
+        string handle = prompt.Hwnd.ToInt64().ToString(CultureInfo.InvariantCulture);
+        WinappCli.InvokeAssertSuccess("ui", "wait-for", "Yes", "-w", handle, "-t", "5000");
+        var tree = WinappCli.InvokeJson("ui", "inspect", "-w", handle, "--json", "-d", "8");
+        var accept = new List<string>();
+        CollectSelectors(tree, "Button", accept, name: "Yes");
+        Assert.HasCount(1, accept, "Expected exactly one Yes button in the Windows location consent window.");
+        WinappCli.InvokeAssertSuccess("ui", "invoke", accept[0], "-w", handle);
+    }
+
+    private static bool IsGeolocationCompleted(string ready, string error, bool times) =>
+        ready.Equals("true", StringComparison.OrdinalIgnoreCase) && (times || error.Length > 0);
 
     private static bool TryReadTimeline(string? helpText, out TimelineState state)
     {

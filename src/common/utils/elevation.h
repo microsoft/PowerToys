@@ -17,6 +17,8 @@
 #include <string>
 #include <filesystem>
 #include <functional>
+#include <memory>
+#include <optional>
 #include <vector>
 #include <wil/resource.h>
 
@@ -248,7 +250,8 @@ inline HANDLE run_as_different_user(const std::wstring& file, const std::wstring
 }
 
 // Run command as elevated user, returns true if succeeded
-inline HANDLE run_elevated(const std::wstring& file, const std::wstring& params, const wchar_t* workingDir = nullptr, const bool showWindow = true)
+inline HANDLE run_elevated(const std::wstring& file, const std::wstring& params, const wchar_t* workingDir = nullptr,
+                           const bool showWindow = true, DWORD* nativeError = nullptr)
 {
     Logger::info(L"run_elevated with params={}", params);
     SHELLEXECUTEINFOW exec_info = { 0 };
@@ -271,7 +274,16 @@ inline HANDLE run_elevated(const std::wstring& file, const std::wstring& params,
         exec_info.nShow = SW_HIDE;
     }
 
+    if (nativeError)
+    {
+        SetLastError(ERROR_SUCCESS);
+    }
     BOOL result = ShellExecuteExW(&exec_info);
+    if (nativeError)
+    {
+        const auto error = GetLastError();
+        *nativeError = result ? ERROR_SUCCESS : (error == ERROR_SUCCESS ? ERROR_GEN_FAILURE : error);
+    }
 
     return result  ? exec_info.hProcess : nullptr;
 }

@@ -22,11 +22,16 @@ namespace Microsoft.PowerToys.Settings.UI
 {
     public sealed partial class MainWindow : WindowEx
     {
+        private readonly DeferredWindowIcon _windowIcon;
+
         public MainWindow(bool createHidden = false)
         {
             var bootTime = new System.Diagnostics.Stopwatch();
             bootTime.Start();
 
+            _windowIcon = new DeferredWindowIcon(
+                () => this.SetIcon("Assets\\Settings\\icon.ico"),
+                () => this.Activated -= Window_Activated_SetIcon);
             this.Activated += Window_Activated_SetIcon;
 
             App.ThemeService.ThemeChanged += OnThemeChanged;
@@ -168,6 +173,9 @@ namespace Microsoft.PowerToys.Settings.UI
 
             if (!App.IsSecondaryWindowOpen())
             {
+                _windowIcon.OnWindowClosing();
+                this.Activated -= Window_Activated;
+                App.ThemeService.ThemeChanged -= OnThemeChanged;
                 shellPage.Dispose();
                 App.ClearSettingsWindow();
             }
@@ -176,14 +184,11 @@ namespace Microsoft.PowerToys.Settings.UI
                 args.Handled = true;
                 NativeMethods.ShowWindow(hWnd, NativeMethods.SW_HIDE);
             }
-
-            App.ThemeService.ThemeChanged -= OnThemeChanged;
         }
 
         private void Window_Activated_SetIcon(object sender, WindowActivatedEventArgs args)
         {
-            // Set window icon
-            this.SetIcon("Assets\\Settings\\icon.ico");
+            _windowIcon.OnWindowActivated(args.WindowActivationState);
         }
 
         private void Window_Activated(object sender, WindowActivatedEventArgs args)

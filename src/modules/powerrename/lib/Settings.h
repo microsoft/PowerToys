@@ -2,6 +2,7 @@
 
 #include <common/utils/json.h>
 #include <common/utils/gpo.h>
+#include <utility>
 
 class CSettings
 {
@@ -132,22 +133,26 @@ private:
 
 CSettings& CSettingsInstance();
 
+struct WindowRect
+{
+    int x{};
+    int y{};
+    int width{};
+    int height{};
+};
+
+WindowRect CalculateCenteredWindowRect(int widthDip, int heightDip, unsigned int targetDpi, int workAreaX, int workAreaY, int workAreaWidth, int workAreaHeight) noexcept;
+std::pair<int, int> PhysicalPixelsToDips(int widthPx, int heightPx, unsigned int windowDpi) noexcept;
+
 class LastRunSettings
 {
+public:
+    // Stored in 96-DPI device-independent pixels (DIPs).
     static constexpr inline int DEFAULT_WINDOW_WIDTH = 1400;
     static constexpr inline int DEFAULT_WINDOW_HEIGHT = 800;
 
-    int lastWindowWidth{ DEFAULT_WINDOW_WIDTH };
-    int lastWindowHeight{ DEFAULT_WINDOW_HEIGHT };
-
-    std::wstring searchText{};
-    std::wstring replaceText{};
-
-public:
-    inline LastRunSettings()
-    {
-        Load();
-    }
+    LastRunSettings();
+    explicit LastRunSettings(const std::wstring& settingsFilePath);
 
     inline std::tuple<int, int> GetLastWindowSize() const
     {
@@ -185,6 +190,14 @@ public:
 
     void Load();
     void Save();
+
+private:
+    std::wstring lastRunSettingsFilePath{};
+    int lastWindowWidth{ DEFAULT_WINDOW_WIDTH };
+    int lastWindowHeight{ DEFAULT_WINDOW_HEIGHT };
+
+    std::wstring searchText{};
+    std::wstring replaceText{};
 };
 
 LastRunSettings& LastRunSettingsInstance();

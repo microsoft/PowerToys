@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="203" viewBox="0 0 192 203" fill="none">
+  <defs>
+    <linearGradient id="cursor-hide-card" x1="0" y1="32" x2="45" y2="199.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2AB2EC"/>
+      <stop offset="0.427" stop-color="#1391DD"/>
+      <stop offset="0.595" stop-color="#0E80D0"/>
+      <stop offset="0.706" stop-color="#0A75C6"/>
+      <stop offset="0.906" stop-color="#0669BC"/>
+      <stop offset="1" stop-color="#0769BD"/>
+    </linearGradient>
+    <linearGradient id="cursor-hide-cursor" x1="70" y1="66" x2="82" y2="104" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#EBEBEB" stop-opacity="0"/>
+      <stop offset="1" stop-color="#EBEBEB"/>
+    </linearGradient>
+    <linearGradient id="cursor-hide-shadow-fade" x1="74" y1="80" x2="84" y2="110" gradientUnits="userSpaceOnUse">
+      <stop stop-opacity="0"/>
+      <stop offset="1"/>
+    </linearGradient>
+    <filter id="cursor-hide-blur-tight" x="40" y="30" width="120" height="130" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="1.5"/>
+    </filter>
+    <filter id="cursor-hide-blur-broad" x="0" y="20" width="192" height="183" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <clipPath id="cursor-hide-clip"><rect y="32" width="192" height="128" rx="8"/></clipPath>
+    <mask id="cursor-hide-knockout" x="0" y="0" width="192" height="203" maskUnits="userSpaceOnUse">
+      <rect width="192" height="203" fill="#fff"/>
+      <path d="M59 46.3L131.5 99.6A6.3 6.3 0 0 1 127.8 111H91.9L70.3 136.3A6.45 6.45 0 0 1 59 132.05Z" fill="#000"/>
+    </mask>
+  </defs>
+  <rect y="32" width="192" height="128" rx="8" fill="url(#cursor-hide-card)"/>
+  <g mask="url(#cursor-hide-knockout)">
+    <g filter="url(#cursor-hide-blur-broad)" opacity="0.5">
+      <path d="M59 46.3L131.5 99.6A6.3 6.3 0 0 1 127.8 111H91.9L70.3 136.3A6.45 6.45 0 0 1 59 132.05Z" fill="url(#cursor-hide-shadow-fade)" transform="translate(-6 18)"/>
+    </g>
+    <g clip-path="url(#cursor-hide-clip)">
+      <g filter="url(#cursor-hide-blur-tight)" opacity="0.3">
+        <path d="M59 46.3L131.5 99.6A6.3 6.3 0 0 1 127.8 111H91.9L70.3 136.3A6.45 6.45 0 0 1 59 132.05Z" fill="#000" transform="translate(0 1.5)"/>
+      </g>
+    </g>
+  </g>
+  <path d="M59 46.3L131.5 99.6A6.3 6.3 0 0 1 127.8 111H91.9L70.3 136.3A6.45 6.45 0 0 1 59 132.05Z" fill="url(#cursor-hide-cursor)"/>
+</svg>

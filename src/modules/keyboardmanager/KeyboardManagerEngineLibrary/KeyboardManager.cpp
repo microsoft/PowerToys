@@ -87,6 +87,7 @@ KeyboardManager::KeyboardManager()
 
 void KeyboardManager::LoadSettings()
 {
+    std::scoped_lock lock(remappingsMutex);
     bool loadedSuccessful = state.LoadSettings();
     if (!loadedSuccessful)
     {
@@ -170,7 +171,8 @@ LRESULT CALLBACK KeyboardManager::MouseHookProc(int nCode, const WPARAM wParam, 
 
 void KeyboardManager::HandleMouseHookEvent() noexcept
 {
-    if (loadingSettings)
+    std::unique_lock lock(remappingsMutex, std::try_to_lock);
+    if (!lock || loadingSettings)
     {
         return;
     }
@@ -300,7 +302,8 @@ bool KeyboardManager::HasRegisteredRemappingsUnchecked() const
 
 intptr_t KeyboardManager::HandleKeyboardHookEvent(LowlevelKeyboardEvent* data) noexcept
 {
-    if (loadingSettings)
+    std::unique_lock lock(remappingsMutex, std::try_to_lock);
+    if (!lock || loadingSettings)
     {
         return 0;
     }

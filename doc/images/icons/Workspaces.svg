@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="workspaces-front" x1="106.7" y1="78" x2="157" y2="174" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4CC8E7"/>
+      <stop offset="1" stop-color="#25A8E5"/>
+    </linearGradient>
+    <linearGradient id="workspaces-middle" x1="40" y1="40" x2="60" y2="162" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1393DA"/>
+      <stop offset="1" stop-color="#0474C4"/>
+    </linearGradient>
+    <mask id="workspaces-cut-middle" maskUnits="userSpaceOnUse" x="0" y="0" width="192" height="192">
+      <rect width="192" height="192" fill="#fff"/>
+      <path d="M67 104.96A31.5 31.5 0 0 1 87.83 75.32L159.33 49.58A31.5 31.5 0 0 1 201.5 79.22L201.5 143.46A31.5 31.5 0 0 1 180.67 173.1L109.17 198.84A31.5 31.5 0 0 1 67 169.2Z" fill="#000"/>
+    </mask>
+    <mask id="workspaces-cut-back" maskUnits="userSpaceOnUse" x="0" y="0" width="192" height="192">
+      <rect width="192" height="192" fill="#fff"/>
+      <path d="M28.5 76.46A31.5 31.5 0 0 1 49.33 46.82L120.83 21.08A31.5 31.5 0 0 1 163 50.72L163 114.96A31.5 31.5 0 0 1 142.17 144.6L70.67 170.34A31.5 31.5 0 0 1 28.5 140.7Z" fill="#000"/>
+    </mask>
+  </defs>
+  <path fill-rule="evenodd" d="M-0.5 47.86A22 22 0 0 1 14.05 27.16L85.55 1.42A22 22 0 0 1 115 22.12L115 86.36A22 22 0 0 1 100.45 107.06L28.95 132.8A22 22 0 0 1 -0.5 112.1ZM14 47.86A7.5 7.5 0 0 1 18.96 40.81L90.46 15.07A7.5 7.5 0 0 1 100.5 22.12L100.5 86.36A7.5 7.5 0 0 1 95.54 93.41L24.04 119.15A7.5 7.5 0 0 1 14 112.1Z" fill="#115591" mask="url(#workspaces-cut-back)"/>
+  <path fill-rule="evenodd" d="M38 76.46A22 22 0 0 1 52.55 55.76L124.05 30.02A22 22 0 0 1 153.5 50.72L153.5 114.96A22 22 0 0 1 138.95 135.66L67.45 161.4A22 22 0 0 1 38 140.7ZM52.5 76.46A7.5 7.5 0 0 1 57.46 69.41L128.96 43.67A7.5 7.5 0 0 1 139 50.72L139 114.96A7.5 7.5 0 0 1 134.04 122.01L62.54 147.75A7.5 7.5 0 0 1 52.5 140.7Z" fill="url(#workspaces-middle)" mask="url(#workspaces-cut-middle)"/>
+  <path d="M76.5 104.96A22 22 0 0 1 91.05 84.26L162.55 58.52A22 22 0 0 1 192 79.22L192 143.46A22 22 0 0 1 177.45 164.16L105.95 189.9A22 22 0 0 1 76.5 169.2Z" fill="url(#workspaces-front)"/>
+</svg>

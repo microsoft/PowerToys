@@ -109,6 +109,7 @@ void NewSettings::RefreshEnabledState()
     }
     catch (const winrt::hresult_error&)
     {
+        newplus::utilities::init_logger();
         Logger::error(L"New+ unable to load enabled state from json");
     }
 }

@@ -43,10 +43,17 @@ namespace Microsoft.PowerToys.Settings.UI
 
         private static readonly TimeSpan ReleaseFetchTimeout = TimeSpan.FromSeconds(30);
 
+        private readonly DeferredWindowIcon _windowIcon;
+
         private bool _isLoading;
 
         public ScoobeWindow()
         {
+            _windowIcon = new DeferredWindowIcon(
+                () => this.SetIcon("Assets\\Settings\\icon.ico"),
+                () => this.Activated -= Window_Activated_SetIcon);
+            this.Activated += Window_Activated_SetIcon;
+
             App.ThemeService.ThemeChanged += OnThemeChanged;
             App.ThemeService.ApplyTheme();
 
@@ -82,14 +89,15 @@ namespace Microsoft.PowerToys.Settings.UI
                 sender.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light);
         }
 
-        private void Window_Activated(object sender, WindowActivatedEventArgs args)
+        private void Window_Activated_SetIcon(object sender, WindowActivatedEventArgs args)
         {
-            // Set window icon
-            this.SetIcon("Assets\\Settings\\icon.ico");
+            _windowIcon.OnWindowActivated(args.WindowActivationState);
         }
 
         private void Window_Closed(object sender, WindowEventArgs args)
         {
+            _windowIcon.OnWindowClosing();
+
             if (App.GetSettingsWindow() is MainWindow mainWindow)
             {
                 mainWindow.CloseHiddenWindow();
