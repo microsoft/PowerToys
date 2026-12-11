@@ -367,48 +367,73 @@ internal sealed partial class SetLayoutCommand : FancyZonesBaseCommand
                     }
                     else
                     {
+                        if (matchStrength == AppliedLayoutsHelper.DeviceMatchStrength.MonitorNumber &&
+                            !string.IsNullOrEmpty(existingLayout.Device.MonitorInstance))
+                        {
+                            foreach (var monitor in connectedMonitors)
+                            {
+                                if (existingLayout.Device.MonitorInstance != monitor.MonitorInstanceId ||
+                                    !AppliedLayoutsHelper.HasSameBaseIdentity(
+                                        existingLayout.Device,
+                                        monitor.Monitor,
+                                        monitor.MonitorSerialNumber,
+                                        monitor.VirtualDesktop))
+                                {
+                                    continue;
+                                }
+
+                                bool isUpdated = newLayouts.Exists(updatedLayout =>
+                                    updatedLayout.Device.MonitorInstance == monitor.MonitorInstanceId &&
+                                    AppliedLayoutsHelper.HasSameBaseIdentity(
+                                        updatedLayout.Device,
+                                        monitor.Monitor,
+                                        monitor.MonitorSerialNumber,
+                                        monitor.VirtualDesktop));
+                                if (!isUpdated)
+                                {
+                                    throw new InvalidOperationException(Properties.Resources.set_layout_error_ambiguous_monitor_identity);
+                                }
+                            }
+                        }
+
                         replacedLayoutIndices.Add(i);
                     }
                 }
 
-                if (legacyMatchIndices.Count == 0)
-                {
-                    continue;
-                }
-
-                int connectedPeerCount = 0;
-                foreach (var monitor in connectedMonitors)
-                {
-                    if (AppliedLayoutsHelper.HasSameBaseIdentity(
-                        newLayout.Device,
-                        monitor.Monitor,
-                        monitor.MonitorSerialNumber,
-                        monitor.VirtualDesktop))
-                    {
-                        connectedPeerCount++;
-                    }
-                }
-
-                int updatedPeerCount = 0;
-                foreach (var updatedLayout in newLayouts)
-                {
-                    if (AppliedLayoutsHelper.HasSameBaseIdentity(
-                        newLayout.Device,
-                        updatedLayout.Device.Monitor,
-                        updatedLayout.Device.SerialNumber,
-                        updatedLayout.Device.VirtualDesktop))
-                    {
-                        updatedPeerCount++;
-                    }
-                }
-
-                if (connectedPeerCount > 1 && updatedPeerCount < connectedPeerCount)
-                {
-                    throw new InvalidOperationException(Properties.Resources.set_layout_error_ambiguous_monitor_identity);
-                }
-
                 foreach (int index in legacyMatchIndices)
                 {
+                    var legacyDevice = existingLayouts.AppliedLayouts[index].Device;
+                    int connectedPeerCount = 0;
+                    foreach (var monitor in connectedMonitors)
+                    {
+                        if (AppliedLayoutsHelper.HasSameBaseIdentity(
+                            legacyDevice,
+                            monitor.Monitor,
+                            monitor.MonitorSerialNumber,
+                            monitor.VirtualDesktop))
+                        {
+                            connectedPeerCount++;
+                        }
+                    }
+
+                    int updatedPeerCount = 0;
+                    foreach (var updatedLayout in newLayouts)
+                    {
+                        if (AppliedLayoutsHelper.HasSameBaseIdentity(
+                            legacyDevice,
+                            updatedLayout.Device.Monitor,
+                            updatedLayout.Device.SerialNumber,
+                            updatedLayout.Device.VirtualDesktop))
+                        {
+                            updatedPeerCount++;
+                        }
+                    }
+
+                    if (connectedPeerCount > 1 && updatedPeerCount < connectedPeerCount)
+                    {
+                        throw new InvalidOperationException(Properties.Resources.set_layout_error_ambiguous_monitor_identity);
+                    }
+
                     replacedLayoutIndices.Add(index);
                 }
             }

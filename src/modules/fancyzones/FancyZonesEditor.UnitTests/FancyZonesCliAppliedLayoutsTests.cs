@@ -319,6 +319,87 @@ public class FancyZonesCliAppliedLayoutsTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void MergeWithHistoricalLayoutsRequiresBothMonitorsWhenNumbersSwap(bool updateAll)
+    {
+        var existingLayouts = new AppliedLayouts.AppliedLayoutsListWrapper
+        {
+            AppliedLayouts = new List<AppliedLayouts.AppliedLayoutWrapper>
+            {
+                CreateLayout("instance-1", 2, "focus"),
+                CreateLayout("instance-2", 1, "rows"),
+            },
+        };
+        var newLayouts = new List<AppliedLayouts.AppliedLayoutWrapper>
+        {
+            CreateLayout("instance-2", 2, "custom", CustomLayoutUuid),
+        };
+        var connectedMonitors = new List<EditorParameters.NativeMonitorDataWrapper>
+        {
+            CreateMonitor("instance-1", 1),
+            CreateMonitor("instance-2", 2),
+        };
+
+        if (!updateAll)
+        {
+            var exception = Assert.ThrowsExactly<InvalidOperationException>(
+                () => SetLayoutCommand.MergeWithHistoricalLayouts(existingLayouts, newLayouts, connectedMonitors));
+            StringAssert.Contains(exception.Message, "--all");
+            Assert.AreEqual("focus", FindLayout(existingLayouts, "instance-1").AppliedLayout.Type);
+            Assert.AreEqual("rows", FindLayout(existingLayouts, "instance-2").AppliedLayout.Type);
+            return;
+        }
+
+        newLayouts.Add(CreateLayout("instance-1", 1, "custom", CustomLayoutUuid));
+
+        var merged = SetLayoutCommand.MergeWithHistoricalLayouts(existingLayouts, newLayouts, connectedMonitors);
+
+        Assert.AreEqual(2, merged.AppliedLayouts.Count);
+        Assert.AreEqual("custom", FindLayout(merged, "instance-1", 1).AppliedLayout.Type);
+        Assert.AreEqual("custom", FindLayout(merged, "instance-2", 2).AppliedLayout.Type);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void MergeWithHistoricalLayoutsCountsPeersForEachLegacyRecord(bool updateAll)
+    {
+        var existingLayouts = new AppliedLayouts.AppliedLayoutsListWrapper
+        {
+            AppliedLayouts = new List<AppliedLayouts.AppliedLayoutWrapper>
+            {
+                CreateLayout(string.Empty, 0, "rows"),
+                CreateLayout(string.Empty, 0, "focus", serialNumber: string.Empty),
+            },
+        };
+        var newLayouts = new List<AppliedLayouts.AppliedLayoutWrapper>
+        {
+            CreateLayout("instance-1", 1, "columns"),
+        };
+        var connectedMonitors = new List<EditorParameters.NativeMonitorDataWrapper>
+        {
+            CreateMonitor("instance-1", 1),
+            CreateMonitor("instance-2", 2, "different-serial"),
+        };
+
+        if (!updateAll)
+        {
+            Assert.ThrowsExactly<InvalidOperationException>(
+                () => SetLayoutCommand.MergeWithHistoricalLayouts(existingLayouts, newLayouts, connectedMonitors));
+            return;
+        }
+
+        newLayouts.Add(CreateLayout("instance-2", 2, "columns", serialNumber: "different-serial"));
+
+        var merged = SetLayoutCommand.MergeWithHistoricalLayouts(existingLayouts, newLayouts, connectedMonitors);
+
+        Assert.AreEqual(2, merged.AppliedLayouts.Count);
+        Assert.AreEqual("columns", FindLayout(merged, "instance-1").AppliedLayout.Type);
+        Assert.AreEqual("columns", FindLayout(merged, "instance-2").AppliedLayout.Type);
+    }
+
+    [TestMethod]
     public void MergeWithHistoricalLayoutsRejectsAmbiguousLegacyIdentityForPartialUpdate()
     {
         var existingLayouts = new AppliedLayouts.AppliedLayoutsListWrapper
@@ -392,11 +473,12 @@ public class FancyZonesCliAppliedLayoutsTests
         string monitorInstance,
         int monitorNumber,
         string type,
-        string uuid = "{00000000-0000-0000-0000-000000000000}")
+        string uuid = "{00000000-0000-0000-0000-000000000000}",
+        string serialNumber = SerialNumber)
     {
         return new AppliedLayouts.AppliedLayoutWrapper
         {
-            Device = CreateDevice(monitorInstance, monitorNumber),
+            Device = CreateDevice(monitorInstance, monitorNumber, serialNumber),
             AppliedLayout = new AppliedLayouts.AppliedLayoutWrapper.LayoutWrapper
             {
                 Uuid = uuid,
@@ -405,26 +487,32 @@ public class FancyZonesCliAppliedLayoutsTests
         };
     }
 
-    private static AppliedLayouts.AppliedLayoutWrapper.DeviceIdWrapper CreateDevice(string monitorInstance, int monitorNumber)
+    private static AppliedLayouts.AppliedLayoutWrapper.DeviceIdWrapper CreateDevice(
+        string monitorInstance,
+        int monitorNumber,
+        string serialNumber = SerialNumber)
     {
         return new AppliedLayouts.AppliedLayoutWrapper.DeviceIdWrapper
         {
             Monitor = MonitorName,
             MonitorInstance = monitorInstance,
             MonitorNumber = monitorNumber,
-            SerialNumber = SerialNumber,
+            SerialNumber = serialNumber,
             VirtualDesktop = VirtualDesktop,
         };
     }
 
-    private static EditorParameters.NativeMonitorDataWrapper CreateMonitor(string monitorInstance, int monitorNumber)
+    private static EditorParameters.NativeMonitorDataWrapper CreateMonitor(
+        string monitorInstance,
+        int monitorNumber,
+        string serialNumber = SerialNumber)
     {
         return new EditorParameters.NativeMonitorDataWrapper
         {
             Monitor = MonitorName,
             MonitorInstanceId = monitorInstance,
             MonitorNumber = monitorNumber,
-            MonitorSerialNumber = SerialNumber,
+            MonitorSerialNumber = serialNumber,
             VirtualDesktop = VirtualDesktop,
         };
     }
