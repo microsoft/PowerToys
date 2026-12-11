@@ -39,7 +39,7 @@
     </ClCompile>
     <Link>
       <AdditionalLibraryDirectories>$(VCInstallDir)UnitTest\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>RuntimeObject.lib;User32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>RuntimeObject.lib;User32.lib;Shlwapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -52,6 +52,7 @@
     <ClCompile Include="ModuleLoadingTests.cpp" />
     <ClCompile Include="..\hotkey_conflict_detector.cpp" />
     <ClCompile Include="..\powertoy_module.cpp" />
+    <ClCompile Include="..\sparse_package_reconcile.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />
@@ -60,6 +61,7 @@
     <ClInclude Include="..\general_settings_reader.h" />
     <ClInclude Include="..\module_registration.h" />
     <ClInclude Include="..\powertoy_module.h" />
+    <ClInclude Include="..\sparse_package_reconcile.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\common\logger\logger.vcxproj">
