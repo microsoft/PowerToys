@@ -21,4 +21,9 @@
     <ProjectReference Include="..\KeyboardManagerEditorUI\KeyboardManagerEditorUI.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="..\KeyboardManagerEditorUI\Controls\UnifiedMappingControl.xaml" Link="TestResources\UnifiedMappingControl.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\KeyboardManagerEditorUI\Strings\en-US\Resources.resw" Link="TestResources\Resources.resw" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
