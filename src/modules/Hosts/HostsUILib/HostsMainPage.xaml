@@ -247,7 +247,7 @@
                     <DataTemplate x:DataType="models:Entry">
                         <Grid
                             Margin="0"
-                            AutomationProperties.Name="{x:Bind Address, Mode=OneWay}"
+                            AutomationProperties.Name="{x:Bind helpers:StringHelper.GetEntryAccessibleName(Address, Hosts, Comment, Active, Duplicate), Mode=OneWay}"
                             Background="Transparent"
                             ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
@@ -277,31 +277,36 @@
                                 Text="{x:Bind helpers:StringHelper.GetHostsWithComment(Hosts, Comment), Mode=OneWay}"
                                 TextWrapping="WrapWholeWords" />
                             <ProgressRing
+                                x:Name="PingProgress"
                                 Grid.Column="2"
                                 Width="20"
                                 Height="20"
-                                IsActive="{x:Bind Pinging, Mode=OneWay}" />
+                                x:Load="{x:Bind Pinging, Mode=OneWay}"
+                                IsActive="True" />
                             <FontIcon
+                                x:Name="PingSucceededIcon"
                                 x:Uid="PingIcon"
                                 Grid.Column="2"
+                                x:Load="{x:Bind helpers:PingStatusHelper.Succeeded(Ping), Mode=OneWay}"
                                 FontSize="16"
                                 Foreground="{ThemeResource SystemFillColorSuccessBrush}"
-                                Glyph="&#xe8fb;"
-                                Visibility="{x:Bind helpers:PingStatusHelper.SucceededVisibility(Ping), Mode=OneWay}" />
+                                Glyph="&#xe8fb;" />
                             <FontIcon
+                                x:Name="PingFailedIcon"
                                 x:Uid="PingIcon"
                                 Grid.Column="2"
+                                x:Load="{x:Bind helpers:PingStatusHelper.Failed(Ping), Mode=OneWay}"
                                 FontSize="16"
                                 Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                                Glyph="&#xe894;"
-                                Visibility="{x:Bind helpers:PingStatusHelper.FailedVisibility(Ping), Mode=OneWay}" />
+                                Glyph="&#xe894;" />
                             <FontIcon
+                                x:Name="DuplicateIcon"
                                 x:Uid="DuplicateEntryIcon"
                                 Grid.Column="3"
+                                x:Load="{x:Bind Duplicate, Mode=OneWay}"
                                 FontSize="16"
                                 Foreground="{StaticResource SystemControlErrorTextForegroundBrush}"
-                                Glyph="&#xe7BA;"
-                                Visibility="{x:Bind Duplicate, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                Glyph="&#xe7BA;" />
                             <ToggleSwitch
                                 x:Uid="ActiveToggle"
                                 Grid.Column="4"

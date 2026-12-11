@@ -123,8 +123,14 @@
   <data name="NoMonitorsText.Message" xml:space="preserve">
     <value>No monitors detected</value>
   </data>
+  <data name="RefreshTooltip.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Rescan connected monitors</value>
+  </data>
   <data name="RefreshTooltip.ToolTipService.ToolTip" xml:space="preserve">
     <value>Rescan connected monitors</value>
+  </data>
+  <data name="SettingsTooltip.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Settings</value>
   </data>
   <data name="SettingsTooltip.ToolTipService.ToolTip" xml:space="preserve">
     <value>Settings</value>
@@ -203,6 +209,9 @@
   <data name="TrayMenu_Exit" xml:space="preserve">
     <value>Exit</value>
   </data>
+  <data name="ProfilesTooltip.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Profiles</value>
+  </data>
   <data name="ProfilesTooltip.ToolTipService.ToolTip" xml:space="preserve">
     <value>Profiles</value>
   </data>
@@ -255,6 +264,9 @@
   <data name="PowerStateHeader.Text" xml:space="preserve">
     <value>Power state</value>
   </data>
+  <data name="MoreOptionsTooltip.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>More options</value>
+  </data>
   <data name="MoreOptionsTooltip.ToolTipService.ToolTip" xml:space="preserve">
     <value>More options</value>
   </data>
@@ -266,6 +278,9 @@
   </data>
   <data name="ProfilesLoadingIndicator.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Loading profiles</value>
+  </data>
+  <data name="ColorTemperatureTooltip.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Color temperature</value>
   </data>
   <data name="ColorTemperatureTooltip.ToolTipService.ToolTip" xml:space="preserve">
     <value>Color temperature</value>

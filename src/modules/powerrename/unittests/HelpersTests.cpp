@@ -1315,4 +1315,486 @@ namespace HelpersTests
             Assert::AreEqual(0u, settings.GetFlags());
         }
     };
+
+    TEST_CLASS(WindowSizingTests)
+    {
+    public:
+        TEST_METHOD(CalculateCenteredWindowRect_100PercentDpi_CentersWithoutScaling)
+        {
+            const auto rect = CalculateCenteredWindowRect(
+                LastRunSettings::DEFAULT_WINDOW_WIDTH,
+                LastRunSettings::DEFAULT_WINDOW_HEIGHT,
+                96u,
+                0,
+                0,
+                1920,
+                1040);
+
+            Assert::AreEqual(260, rect.x);
+            Assert::AreEqual(120, rect.y);
+            Assert::AreEqual(1400, rect.width);
+            Assert::AreEqual(800, rect.height);
+        }
+
+        TEST_METHOD(CalculateCenteredWindowRect_200PercentDpiOn4K_ScalesAndCenters)
+        {
+            const auto rect = CalculateCenteredWindowRect(
+                LastRunSettings::DEFAULT_WINDOW_WIDTH,
+                LastRunSettings::DEFAULT_WINDOW_HEIGHT,
+                192u,
+                0,
+                0,
+                3840,
+                2064);
+
+            Assert::AreEqual(520, rect.x);
+            Assert::AreEqual(232, rect.y);
+            Assert::AreEqual(2800, rect.width);
+            Assert::AreEqual(1600, rect.height);
+        }
+
+        TEST_METHOD(CalculateCenteredWindowRect_200PercentDpiOn1080p_ClampsToWorkArea)
+        {
+            const auto rect = CalculateCenteredWindowRect(
+                LastRunSettings::DEFAULT_WINDOW_WIDTH,
+                LastRunSettings::DEFAULT_WINDOW_HEIGHT,
+                192u,
+                0,
+                0,
+                1920,
+                1000);
+
+            Assert::AreEqual(0, rect.x);
+            Assert::AreEqual(0, rect.y);
+            Assert::AreEqual(1920, rect.width);
+            Assert::AreEqual(1000, rect.height);
+        }
+
+        TEST_METHOD(CalculateCenteredWindowRect_150PercentDpi_ClampsOrCentersByWorkArea)
+        {
+            const auto clamped = CalculateCenteredWindowRect(
+                LastRunSettings::DEFAULT_WINDOW_WIDTH,
+                LastRunSettings::DEFAULT_WINDOW_HEIGHT,
+                144u,
+                0,
+                0,
+                1920,
+                1020);
+
+            Assert::AreEqual(0, clamped.x);
+            Assert::AreEqual(0, clamped.y);
+            Assert::AreEqual(1920, clamped.width);
+            Assert::AreEqual(1020, clamped.height);
+
+            const auto centered = CalculateCenteredWindowRect(
+                LastRunSettings::DEFAULT_WINDOW_WIDTH,
+                LastRunSettings::DEFAULT_WINDOW_HEIGHT,
+                144u,
+                0,
+                0,
+                2560,
+                1380);
+
+            Assert::AreEqual(230, centered.x);
+            Assert::AreEqual(90, centered.y);
+            Assert::AreEqual(2100, centered.width);
+            Assert::AreEqual(1200, centered.height);
+        }
+
+        TEST_METHOD(CalculateCenteredWindowRect_NegativeMonitorOrigin_PreservesOffset)
+        {
+            const auto rect = CalculateCenteredWindowRect(
+                LastRunSettings::DEFAULT_WINDOW_WIDTH,
+                LastRunSettings::DEFAULT_WINDOW_HEIGHT,
+                192u,
+                -3840,
+                0,
+                3840,
+                2064);
+
+            Assert::AreEqual(-3320, rect.x);
+            Assert::AreEqual(232, rect.y);
+            Assert::AreEqual(2800, rect.width);
+            Assert::AreEqual(1600, rect.height);
+        }
+
+        TEST_METHOD(CalculateCenteredWindowRect_ZeroOrNegativeInputs_FallsBackToDefaults)
+        {
+            const auto zeroAll = CalculateCenteredWindowRect(0, -100, 0u, 0, 0, 1920, 1040);
+            Assert::AreEqual(260, zeroAll.x);
+            Assert::AreEqual(120, zeroAll.y);
+            Assert::AreEqual(1400, zeroAll.width);
+            Assert::AreEqual(800, zeroAll.height);
+
+            const auto zeroSizeHighDpi = CalculateCenteredWindowRect(-50, 0, 192u, 0, 0, 3840, 2064);
+            Assert::AreEqual(520, zeroSizeHighDpi.x);
+            Assert::AreEqual(232, zeroSizeHighDpi.y);
+            Assert::AreEqual(2800, zeroSizeHighDpi.width);
+            Assert::AreEqual(1600, zeroSizeHighDpi.height);
+        }
+
+        TEST_METHOD(PhysicalPixelsToDips_RoundTripAcrossDpisAndZeroFallback)
+        {
+            for (const unsigned int dpi : { 96u, 120u, 144u, 168u, 192u, 240u })
+            {
+                const auto defaultRect = CalculateCenteredWindowRect(
+                    LastRunSettings::DEFAULT_WINDOW_WIDTH,
+                    LastRunSettings::DEFAULT_WINDOW_HEIGHT,
+                    dpi,
+                    0,
+                    0,
+                    10000,
+                    10000);
+                const auto [defaultWidthDip, defaultHeightDip] = PhysicalPixelsToDips(defaultRect.width, defaultRect.height, dpi);
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_WIDTH, defaultWidthDip);
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_HEIGHT, defaultHeightDip);
+
+                const auto customRect = CalculateCenteredWindowRect(1453, 837, dpi, 0, 0, 10000, 10000);
+                const auto [customWidthDip, customHeightDip] = PhysicalPixelsToDips(customRect.width, customRect.height, dpi);
+                Assert::AreEqual(1453, customWidthDip);
+                Assert::AreEqual(837, customHeightDip);
+            }
+
+            const auto [fallbackWidth, fallbackHeight] = PhysicalPixelsToDips(1600, 900, 0u);
+            Assert::AreEqual(1600, fallbackWidth);
+            Assert::AreEqual(900, fallbackHeight);
+        }
+    };
+
+    TEST_CLASS(LastRunSettingsTests)
+    {
+    public:
+        TEST_METHOD(MissingFile_UsesDefaults)
+        {
+            ScopedTempDir temp(L"PRLastRunMissing");
+            const auto settingsPath = temp.dir / L"power-rename-last-run-data.json";
+
+            LastRunSettings settings(settingsPath.wstring());
+            const auto [widthDip, heightDip] = settings.GetLastWindowSize();
+
+            Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_WIDTH, widthDip);
+            Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_HEIGHT, heightDip);
+            Assert::AreEqual(L"", settings.GetSearchText().c_str());
+            Assert::AreEqual(L"", settings.GetReplaceText().c_str());
+            Assert::IsFalse(std::filesystem::exists(settingsPath));
+        }
+
+        TEST_METHOD(LegacyPixelFile_PreservesTextAndFallsBackToDefaultDips)
+        {
+            ScopedTempDir temp(L"PRLastRunLegacy");
+            const auto settingsPath = temp.dir / L"power-rename-last-run-data.json";
+
+            WriteTextFile(
+                settingsPath,
+                R"({"SearchText":"photo","ReplaceText":"vacation","LastWindowWidth":2800,"LastWindowHeight":1600})");
+
+            LastRunSettings settings(settingsPath.wstring());
+            const auto [widthDip, heightDip] = settings.GetLastWindowSize();
+
+            Assert::AreEqual(L"photo", settings.GetSearchText().c_str());
+            Assert::AreEqual(L"vacation", settings.GetReplaceText().c_str());
+            Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_WIDTH, widthDip);
+            Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_HEIGHT, heightDip);
+
+            // At 200% DPI on 4K, fallback DIPs scale cleanly to 2800x1600 px instead of double-scaling to the full work area.
+            const auto rect = CalculateCenteredWindowRect(widthDip, heightDip, 192u, 0, 0, 3840, 2064);
+            Assert::AreEqual(520, rect.x);
+            Assert::AreEqual(232, rect.y);
+            Assert::AreEqual(2800, rect.width);
+            Assert::AreEqual(1600, rect.height);
+        }
+
+        TEST_METHOD(ValidDipFile_LoadsAndClampsToMinimumDefaults)
+        {
+            ScopedTempDir temp(L"PRLastRunValid");
+            const auto settingsPath = temp.dir / L"power-rename-last-run-data.json";
+
+            // Custom DIP dimensions above minimum defaults.
+            WriteTextFile(
+                settingsPath,
+                R"({"SearchText":"find","ReplaceText":"replace","LastWindowWidthDip":1680,"LastWindowHeightDip":960})");
+
+            LastRunSettings customSettings(settingsPath.wstring());
+            {
+                const auto [widthDip, heightDip] = customSettings.GetLastWindowSize();
+                Assert::AreEqual(L"find", customSettings.GetSearchText().c_str());
+                Assert::AreEqual(L"replace", customSettings.GetReplaceText().c_str());
+                Assert::AreEqual(1680, widthDip);
+                Assert::AreEqual(960, heightDip);
+            }
+
+            // Positive DIP dimensions smaller than defaults clamp up to minimums.
+            WriteTextFile(
+                settingsPath,
+                R"({"SearchText":"small","ReplaceText":"window","LastWindowWidthDip":1000,"LastWindowHeightDip":600})");
+
+            LastRunSettings smallSettings(settingsPath.wstring());
+            {
+                const auto [widthDip, heightDip] = smallSettings.GetLastWindowSize();
+                Assert::AreEqual(L"small", smallSettings.GetSearchText().c_str());
+                Assert::AreEqual(L"window", smallSettings.GetReplaceText().c_str());
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_WIDTH, widthDip);
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_HEIGHT, heightDip);
+            }
+
+            // Fractional positive DIP dimensions round to nearest integer.
+            WriteTextFile(
+                settingsPath,
+                R"({"LastWindowWidthDip":1600.6,"LastWindowHeightDip":900.4})");
+
+            LastRunSettings fractionalSettings(settingsPath.wstring());
+            {
+                const auto [widthDip, heightDip] = fractionalSettings.GetLastWindowSize();
+                Assert::AreEqual(1601, widthDip);
+                Assert::AreEqual(900, heightDip);
+            }
+
+            // Mixed legacy pixel keys and valid DIP keys prefer DIP keys.
+            WriteTextFile(
+                settingsPath,
+                R"({"SearchText":"mixed","ReplaceText":"keys","LastWindowWidth":2800,"LastWindowHeight":1600,"LastWindowWidthDip":1550,"LastWindowHeightDip":875})");
+
+            LastRunSettings mixedSettings(settingsPath.wstring());
+            {
+                const auto [widthDip, heightDip] = mixedSettings.GetLastWindowSize();
+                Assert::AreEqual(L"mixed", mixedSettings.GetSearchText().c_str());
+                Assert::AreEqual(L"keys", mixedSettings.GetReplaceText().c_str());
+                Assert::AreEqual(1550, widthDip);
+                Assert::AreEqual(875, heightDip);
+            }
+        }
+
+        TEST_METHOD(MissingPartialOrInvalidDipKeys_PreservesTextAndFallsBackToDefaults)
+        {
+            ScopedTempDir temp(L"PRLastRunInvalid");
+            const auto settingsPath = temp.dir / L"power-rename-last-run-data.json";
+
+            const std::vector<std::string> invalidPayloads = {
+                // Partial DIP keys (including alongside legacy pixel keys).
+                R"({"SearchText":"keep","ReplaceText":"text","LastWindowWidth":2800,"LastWindowHeight":1600,"LastWindowWidthDip":1650})",
+                R"({"SearchText":"keep","ReplaceText":"text","LastWindowHeightDip":950})",
+                // Wrong JSON value types.
+                R"({"SearchText":"keep","ReplaceText":"text","LastWindowWidthDip":"1650","LastWindowHeightDip":950})",
+                R"({"SearchText":"keep","ReplaceText":"text","LastWindowWidthDip":1650,"LastWindowHeightDip":false})",
+                R"({"SearchText":"keep","ReplaceText":"text","LastWindowWidthDip":null,"LastWindowHeightDip":950})",
+                R"({"SearchText":"keep","ReplaceText":"text","LastWindowWidthDip":{},"LastWindowHeightDip":[]})",
+                // Non-positive, rounds-to-zero, or out-of-range numbers.
+                R"({"SearchText":"keep","ReplaceText":"text","LastWindowWidthDip":0,"LastWindowHeightDip":950})",
+                R"({"SearchText":"keep","ReplaceText":"text","LastWindowWidthDip":-1600,"LastWindowHeightDip":950})",
+                R"({"SearchText":"keep","ReplaceText":"text","LastWindowWidthDip":0.1,"LastWindowHeightDip":950})",
+                R"({"SearchText":"keep","ReplaceText":"text","LastWindowWidthDip":1e20,"LastWindowHeightDip":950})",
+            };
+
+            for (const auto& payload : invalidPayloads)
+            {
+                WriteTextFile(settingsPath, payload);
+                LastRunSettings settings(settingsPath.wstring());
+                const auto [widthDip, heightDip] = settings.GetLastWindowSize();
+
+                Assert::AreEqual(L"keep", settings.GetSearchText().c_str());
+                Assert::AreEqual(L"text", settings.GetReplaceText().c_str());
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_WIDTH, widthDip);
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_HEIGHT, heightDip);
+            }
+        }
+
+        TEST_METHOD(SaveAndRoundTrip_PersistsDipKeysAndCreatesMissingParentDirectory)
+        {
+            ScopedTempDir temp(L"PRLastRunSave");
+            const auto settingsPath = temp.dir / L"nested" / L"PowerRename" / L"power-rename-last-run-data.json";
+            const std::wstring settingsPathStr = settingsPath.wstring();
+
+            LastRunSettings writer(settingsPathStr);
+            writer.SetSearchText(L"photo");
+            writer.SetReplaceText(L"image");
+            writer.UpdateLastWindowSize(1720, 980);
+
+            Assert::IsTrue(std::filesystem::exists(settingsPath));
+
+            const auto parsed = json::from_file(settingsPathStr);
+            Assert::IsTrue(parsed.has_value());
+            Assert::IsTrue(json::has(*parsed, L"SearchText", json::JsonValueType::String));
+            Assert::IsTrue(json::has(*parsed, L"ReplaceText", json::JsonValueType::String));
+            Assert::IsTrue(json::has(*parsed, L"LastWindowWidthDip", json::JsonValueType::Number));
+            Assert::IsTrue(json::has(*parsed, L"LastWindowHeightDip", json::JsonValueType::Number));
+            Assert::IsFalse(parsed->HasKey(L"LastWindowWidth"));
+            Assert::IsFalse(parsed->HasKey(L"LastWindowHeight"));
+            Assert::AreEqual(L"photo", parsed->GetNamedString(L"SearchText").c_str());
+            Assert::AreEqual(L"image", parsed->GetNamedString(L"ReplaceText").c_str());
+            Assert::AreEqual(1720.0, parsed->GetNamedNumber(L"LastWindowWidthDip"));
+            Assert::AreEqual(980.0, parsed->GetNamedNumber(L"LastWindowHeightDip"));
+
+            LastRunSettings reader(settingsPathStr);
+            const auto [widthDip, heightDip] = reader.GetLastWindowSize();
+            Assert::AreEqual(L"photo", reader.GetSearchText().c_str());
+            Assert::AreEqual(L"image", reader.GetReplaceText().c_str());
+            Assert::AreEqual(1720, widthDip);
+            Assert::AreEqual(980, heightDip);
+
+            // Clamping below minimums also persists clamped default DIPs.
+            writer.UpdateLastWindowSize(1000, 500);
+            const auto [writerClampedWidthDip, writerClampedHeightDip] = writer.GetLastWindowSize();
+            Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_WIDTH, writerClampedWidthDip);
+            Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_HEIGHT, writerClampedHeightDip);
+
+            const auto parsedClamped = json::from_file(settingsPathStr);
+            Assert::IsTrue(parsedClamped.has_value());
+            Assert::IsTrue(json::has(*parsedClamped, L"LastWindowWidthDip", json::JsonValueType::Number));
+            Assert::IsTrue(json::has(*parsedClamped, L"LastWindowHeightDip", json::JsonValueType::Number));
+            Assert::AreEqual(static_cast<double>(LastRunSettings::DEFAULT_WINDOW_WIDTH), parsedClamped->GetNamedNumber(L"LastWindowWidthDip"));
+            Assert::AreEqual(static_cast<double>(LastRunSettings::DEFAULT_WINDOW_HEIGHT), parsedClamped->GetNamedNumber(L"LastWindowHeightDip"));
+
+            LastRunSettings clampedReader(settingsPathStr);
+            const auto [clampedWidthDip, clampedHeightDip] = clampedReader.GetLastWindowSize();
+            Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_WIDTH, clampedWidthDip);
+            Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_HEIGHT, clampedHeightDip);
+        }
+
+        TEST_METHOD(SetSearchOrReplaceAfterLegacyLoad_DoesNotPersistLegacyPixelsAsDips)
+        {
+            ScopedTempDir temp(L"PRLastRunMigrate");
+            const auto settingsPath = temp.dir / L"power-rename-last-run-data.json";
+            const std::wstring settingsPathStr = settingsPath.wstring();
+
+            WriteTextFile(
+                settingsPath,
+                R"({"SearchText":"old","ReplaceText":"before","LastWindowWidth":2800,"LastWindowHeight":1600})");
+
+            LastRunSettings settings(settingsPathStr);
+            settings.SetSearchText(L"updated");
+
+            const auto afterSearchSave = json::from_file(settingsPathStr);
+            Assert::IsTrue(afterSearchSave.has_value());
+            Assert::IsTrue(json::has(*afterSearchSave, L"LastWindowWidthDip", json::JsonValueType::Number));
+            Assert::IsTrue(json::has(*afterSearchSave, L"LastWindowHeightDip", json::JsonValueType::Number));
+            Assert::IsFalse(afterSearchSave->HasKey(L"LastWindowWidth"));
+            Assert::IsFalse(afterSearchSave->HasKey(L"LastWindowHeight"));
+            Assert::AreEqual(static_cast<double>(LastRunSettings::DEFAULT_WINDOW_WIDTH), afterSearchSave->GetNamedNumber(L"LastWindowWidthDip"));
+            Assert::AreEqual(static_cast<double>(LastRunSettings::DEFAULT_WINDOW_HEIGHT), afterSearchSave->GetNamedNumber(L"LastWindowHeightDip"));
+
+            settings.SetReplaceText(L"after");
+
+            LastRunSettings reloaded(settingsPathStr);
+            const auto [widthDip, heightDip] = reloaded.GetLastWindowSize();
+            Assert::AreEqual(L"updated", reloaded.GetSearchText().c_str());
+            Assert::AreEqual(L"after", reloaded.GetReplaceText().c_str());
+            Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_WIDTH, widthDip);
+            Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_HEIGHT, heightDip);
+        }
+
+        TEST_METHOD(RepeatedLoad_ResetsStaleStateOnLegacyCorruptOrDeletedFile)
+        {
+            ScopedTempDir temp(L"PRLastRunReload");
+            const auto settingsPath = temp.dir / L"power-rename-last-run-data.json";
+
+            WriteTextFile(
+                settingsPath,
+                R"({"SearchText":"alpha","ReplaceText":"beta","LastWindowWidthDip":1800,"LastWindowHeightDip":1020})");
+
+            LastRunSettings settings(settingsPath.wstring());
+            {
+                const auto [widthDip, heightDip] = settings.GetLastWindowSize();
+                Assert::AreEqual(L"alpha", settings.GetSearchText().c_str());
+                Assert::AreEqual(L"beta", settings.GetReplaceText().c_str());
+                Assert::AreEqual(1800, widthDip);
+                Assert::AreEqual(1020, heightDip);
+            }
+
+            // Reloading a legacy file clears stale custom DIPs while loading legacy text.
+            WriteTextFile(
+                settingsPath,
+                R"({"SearchText":"gamma","ReplaceText":"delta","LastWindowWidth":2800,"LastWindowHeight":1600})");
+            settings.Load();
+            {
+                const auto [widthDip, heightDip] = settings.GetLastWindowSize();
+                Assert::AreEqual(L"gamma", settings.GetSearchText().c_str());
+                Assert::AreEqual(L"delta", settings.GetReplaceText().c_str());
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_WIDTH, widthDip);
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_HEIGHT, heightDip);
+            }
+
+            // Reloading malformed JSON resets all fields to defaults.
+            WriteTextFile(
+                settingsPath,
+                R"({"SearchText":"alpha","ReplaceText":"beta","LastWindowWidthDip":1900,"LastWindowHeightDip":1100})");
+            settings.Load();
+            Assert::AreEqual(1900, std::get<0>(settings.GetLastWindowSize()));
+
+            WriteTextFile(settingsPath, "{corrupt json");
+            settings.Load();
+            {
+                const auto [widthDip, heightDip] = settings.GetLastWindowSize();
+                Assert::AreEqual(L"", settings.GetSearchText().c_str());
+                Assert::AreEqual(L"", settings.GetReplaceText().c_str());
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_WIDTH, widthDip);
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_HEIGHT, heightDip);
+            }
+
+            // Reloading non-object JSON resets all fields to defaults.
+            WriteTextFile(
+                settingsPath,
+                R"({"SearchText":"alpha","ReplaceText":"beta","LastWindowWidthDip":1900,"LastWindowHeightDip":1100})");
+            settings.Load();
+            Assert::AreEqual(1900, std::get<0>(settings.GetLastWindowSize()));
+
+            WriteTextFile(settingsPath, "[1, 2, 3]");
+            settings.Load();
+            {
+                const auto [widthDip, heightDip] = settings.GetLastWindowSize();
+                Assert::AreEqual(L"", settings.GetSearchText().c_str());
+                Assert::AreEqual(L"", settings.GetReplaceText().c_str());
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_WIDTH, widthDip);
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_HEIGHT, heightDip);
+            }
+
+            // Reloading after file deletion resets all fields to defaults.
+            WriteTextFile(
+                settingsPath,
+                R"({"SearchText":"alpha","ReplaceText":"beta","LastWindowWidthDip":1900,"LastWindowHeightDip":1100})");
+            settings.Load();
+            Assert::AreEqual(1900, std::get<0>(settings.GetLastWindowSize()));
+
+            Assert::IsTrue(std::filesystem::remove(settingsPath));
+            settings.Load();
+            {
+                const auto [widthDip, heightDip] = settings.GetLastWindowSize();
+                Assert::AreEqual(L"", settings.GetSearchText().c_str());
+                Assert::AreEqual(L"", settings.GetReplaceText().c_str());
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_WIDTH, widthDip);
+                Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_HEIGHT, heightDip);
+            }
+        }
+
+        TEST_METHOD(DowngradeThenUpgrade_LegacySaveStripsDipKeysAndAvoidsDoubleScaling)
+        {
+            ScopedTempDir temp(L"PRLastRunDowngrade");
+            const auto settingsPath = temp.dir / L"power-rename-last-run-data.json";
+            const std::wstring settingsPathStr = settingsPath.wstring();
+
+            LastRunSettings current(settingsPathStr);
+            current.SetSearchText(L"first");
+            current.SetReplaceText(L"second");
+            current.UpdateLastWindowSize(1650, 920);
+
+            // If a downgraded build never saves, upgrading back restores the saved DIP size.
+            LastRunSettings afterNoSaveUpgrade(settingsPathStr);
+            {
+                const auto [widthDip, heightDip] = afterNoSaveUpgrade.GetLastWindowSize();
+                Assert::AreEqual(1650, widthDip);
+                Assert::AreEqual(920, heightDip);
+            }
+
+            // Simulate a downgraded build writing only the 4 legacy pixel keys.
+            WriteTextFile(
+                settingsPath,
+                R"({"SearchText":"first","ReplaceText":"second","LastWindowWidth":2800,"LastWindowHeight":1600})");
+
+            LastRunSettings afterLegacySaveUpgrade(settingsPathStr);
+            const auto [widthDip, heightDip] = afterLegacySaveUpgrade.GetLastWindowSize();
+            Assert::AreEqual(L"first", afterLegacySaveUpgrade.GetSearchText().c_str());
+            Assert::AreEqual(L"second", afterLegacySaveUpgrade.GetReplaceText().c_str());
+            Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_WIDTH, widthDip);
+            Assert::AreEqual(LastRunSettings::DEFAULT_WINDOW_HEIGHT, heightDip);
+        }
+    };
 }

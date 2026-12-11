@@ -189,6 +189,18 @@ public sealed partial class OverlayPage
         }
     }
 
+    internal void PlayHaptic(HapticWaveform waveform)
+    {
+        if (_nativeSelectionWindow is not null)
+        {
+            _nativeSelectionWindow.PlayHaptic(waveform);
+        }
+        else
+        {
+            HapticFeedback.TryPlay(waveform);
+        }
+    }
+
     private void FailNativeSelection(string message)
     {
         Logger.LogError($"Native selection failed: {message}");

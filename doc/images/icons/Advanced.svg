@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="advanced-handle-left" x1="0" y1="8" x2="0" y2="184" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#226DAE"/>
+      <stop offset="1" stop-color="#185A95"/>
+    </linearGradient>
+    <linearGradient id="advanced-handle-right" x1="0" y1="8" x2="0" y2="184" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#409DD4"/>
+      <stop offset="1" stop-color="#2087C5"/>
+    </linearGradient>
+    <linearGradient id="advanced-pivot" x1="62" y1="25" x2="74" y2="47" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F8F8F8"/>
+      <stop offset="1" stop-color="#E0E0E0"/>
+    </linearGradient>
+    <filter id="advanced-shadow" x="40" y="12" width="56" height="56" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="2.5"/>
+    </filter>
+    <clipPath id="advanced-clip"><rect x="36" y="8" width="64" height="176" rx="32"/></clipPath>
+  </defs>
+  <path d="M96.3 37L145.6 122L147.4 146.5Q147.8 151 143.8 148.9L120.4 136.2L76 59Z" fill="#186CBB"/>
+  <path d="M90 32H162L171.8 39.1Q174.6 41.2 171.9 43.4L161 52H90Z" fill="#15528B"/>
+  <rect x="36" y="8" width="64" height="176" rx="32" fill="url(#advanced-handle-left)"/>
+  <path d="M68 8A32 32 0 0 1 100 40V152A32 32 0 0 1 68 184Z" fill="url(#advanced-handle-right)"/>
+  <g clip-path="url(#advanced-clip)">
+    <circle cx="67.9" cy="38.5" r="12" fill="#000" fill-opacity="0.5" filter="url(#advanced-shadow)"/>
+  </g>
+  <circle cx="67.9" cy="36" r="12" fill="url(#advanced-pivot)"/>
+</svg>

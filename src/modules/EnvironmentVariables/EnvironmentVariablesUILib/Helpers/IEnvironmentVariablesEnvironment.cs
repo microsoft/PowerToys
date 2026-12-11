@@ -10,7 +10,11 @@ using Microsoft.Win32;
 
 namespace EnvironmentVariablesUILib.Helpers
 {
-    internal interface IEnvironmentVariablesEnvironment
+    /// <summary>
+    /// Reads and writes environment variables in the registry and broadcasts changes. A host can supply its own
+    /// implementation, for example to route writes through its own process.
+    /// </summary>
+    public interface IEnvironmentVariablesEnvironment
     {
         IEnvironmentVariablesRegistryKey? OpenKey(RegistryHive hive, string subKey, bool writable);
 

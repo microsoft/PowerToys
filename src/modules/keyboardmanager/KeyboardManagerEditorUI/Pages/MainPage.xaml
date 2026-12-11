@@ -93,7 +93,8 @@
             Grid.Row="1"
             Padding="16"
             HorizontalContentAlignment="Stretch"
-            VerticalContentAlignment="Stretch">
+            VerticalContentAlignment="Stretch"
+            IsEnabled="{x:Bind IsServiceRunning, Mode=OneWay}">
             <Grid RowSpacing="16">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -115,6 +116,7 @@
                     -->
                     <Button
                         x:Name="NewRemappingBtn"
+                        x:Uid="NewRemappingBtn"
                         Grid.Column="0"
                         Margin="0,0,8,0"
                         VerticalAlignment="Center"
@@ -880,156 +882,155 @@
                         </tkcontrols:Case>
                     </tkcontrols:SwitchPresenter>
                 </Grid>
-
-
-                <!--  Content Dialog for new remapping  -->
-                <ContentDialog
-                    x:Name="RemappingDialog"
-                    x:Uid="RemappingDialog"
-                    Grid.Row="1"
-                    Width="760"
-                    MinWidth="800"
-                    MinHeight="500"
-                    MaxWidth="900"
-                    DefaultButton="Primary"
-                    IsPrimaryButtonEnabled="False"
-                    PrimaryButtonStyle="{StaticResource AccentButtonStyle}">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <!--  The profile this dialog saves into, captured when it opens  -->
-                        <TextBlock
-                            x:Name="RemappingDialogProfileText"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            TextWrapping="Wrap" />
-                        <controls:UnifiedMappingControl
-                            x:Name="UnifiedMappingControl"
-                            Grid.Row="1"
-                            Margin="0,16,0,0" />
-                    </Grid>
-                </ContentDialog>
-
-                <!--  Confirmation Dialog for delete  -->
-                <ContentDialog
-                    x:Name="DeleteConfirmationDialog"
-                    x:Uid="DeleteConfirmationDialog"
-                    Grid.Row="1"
-                    DefaultButton="Primary">
-                    <TextBlock x:Uid="DeleteConfirmationDialogContent" TextWrapping="Wrap" />
-                </ContentDialog>
-
-                <!--  Confirmation Dialog for bulk delete  -->
-                <ContentDialog
-                    x:Name="BulkDeleteConfirmationDialog"
-                    x:Uid="BulkDeleteConfirmationDialog"
-                    Grid.Row="1"
-                    DefaultButton="Close">
-                    <TextBlock x:Name="BulkDeleteConfirmationText" TextWrapping="Wrap" />
-                </ContentDialog>
-
-                <!--
-                    Dialog for creating a new profile. Create is enabled only while a name is entered,
-                    and a name that can't be used is reported here, with the dialog still open.
-                -->
-                <ContentDialog
-                    x:Name="NewProfileDialog"
-                    x:Uid="NewProfileDialog"
-                    DefaultButton="Primary"
-                    IsPrimaryButtonEnabled="False"
-                    PrimaryButtonClick="NewProfileDialog_PrimaryButtonClick">
-                    <StackPanel Spacing="12">
-                        <TextBox
-                            x:Name="NewProfileNameBox"
-                            x:Uid="NewProfileNameBox"
-                            TextChanged="NewProfileNameBox_TextChanged" />
-                        <InfoBar
-                            x:Name="NewProfileNameError"
-                            IsClosable="False"
-                            IsOpen="False"
-                            Severity="Error" />
-                        <CheckBox x:Name="CopyCurrentProfileCheckBox" />
-                    </StackPanel>
-                </ContentDialog>
-
-                <!--  Confirmation Dialog for deleting a profile  -->
-                <ContentDialog
-                    x:Name="DeleteProfileDialog"
-                    x:Uid="DeleteProfileDialog"
-                    DefaultButton="Close">
-                    <StackPanel Spacing="6">
-                        <TextBlock x:Uid="DeleteProfileDialogContent" TextWrapping="Wrap" />
-                        <TextBlock
-                            x:Name="DeleteProfileDialogName"
-                            FontWeight="SemiBold"
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                </ContentDialog>
-
-                <!--  Message shown when a profile could not be created, switched to or deleted  -->
-                <ContentDialog
-                    x:Name="ProfileErrorDialog"
-                    x:Uid="ProfileErrorDialog"
-                    DefaultButton="Close">
-                    <TextBlock x:Name="ProfileErrorDialogText" TextWrapping="Wrap" />
-                </ContentDialog>
-
-                <!--
-                    Dialog for per-keyboard auto-switch settings. No default button: the user presses
-                    keys on several keyboards here to find their rows, and Enter must not save.
-                -->
-                <ContentDialog x:Name="AutoSwitchDialog" x:Uid="AutoSwitchDialog">
-                    <StackPanel MinWidth="480" Spacing="12">
-                        <ToggleSwitch x:Name="AutoSwitchToggle" x:Uid="AutoSwitchToggle" />
-                        <TextBlock x:Uid="AutoSwitchKeyboardsHeader" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                        <InfoBar
-                            x:Name="AutoSwitchIdentifyHint"
-                            x:Uid="AutoSwitchIdentifyHint"
-                            IsClosable="False"
-                            IsOpen="True"
-                            Severity="Informational" />
-                        <ItemsControl x:Name="KeyboardAssignmentsList">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="helper:KeyboardAssignmentRow">
-                                    <Grid Margin="0,4" ColumnSpacing="8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="20" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <FontIcon
-                                            VerticalAlignment="Center"
-                                            FontSize="14"
-                                            Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                            Glyph="&#xE765;"
-                                            Visibility="{x:Bind IsTyping, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                        <TextBlock
-                                            Grid.Column="1"
-                                            VerticalAlignment="Center"
-                                            Text="{x:Bind DisplayName, Mode=OneWay}"
-                                            TextTrimming="CharacterEllipsis" />
-                                        <ComboBox
-                                            Grid.Column="2"
-                                            MinWidth="150"
-                                            AutomationProperties.HelpText="{x:Bind TypingHelpText, Mode=OneWay}"
-                                            AutomationProperties.Name="{x:Bind DisplayName, Mode=OneWay}"
-                                            DisplayMemberPath="Display"
-                                            ItemsSource="{x:Bind Profiles}"
-                                            SelectedItem="{x:Bind SelectedProfile, Mode=TwoWay}" />
-                                    </Grid>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <TextBlock
-                            x:Uid="AutoSwitchHint"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}"
-                            TextWrapping="Wrap" />
-                    </StackPanel>
-                </ContentDialog>
             </Grid>
         </ContentControl>
+
+        <!--  Content Dialog for new remapping  -->
+        <ContentDialog
+            x:Name="RemappingDialog"
+            x:Uid="RemappingDialog"
+            Grid.Row="1"
+            Width="760"
+            MinWidth="800"
+            MinHeight="500"
+            MaxWidth="900"
+            DefaultButton="Primary"
+            IsPrimaryButtonEnabled="False"
+            PrimaryButtonStyle="{StaticResource AccentButtonStyle}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <!--  The profile this dialog saves into, captured when it opens  -->
+                <TextBlock
+                    x:Name="RemappingDialogProfileText"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    TextWrapping="Wrap" />
+                <controls:UnifiedMappingControl
+                    x:Name="UnifiedMappingControl"
+                    Grid.Row="1"
+                    Margin="0,16,0,0" />
+            </Grid>
+        </ContentDialog>
+
+        <!--  Confirmation Dialog for delete  -->
+        <ContentDialog
+            x:Name="DeleteConfirmationDialog"
+            x:Uid="DeleteConfirmationDialog"
+            Grid.Row="1"
+            DefaultButton="Primary">
+            <TextBlock x:Uid="DeleteConfirmationDialogContent" TextWrapping="Wrap" />
+        </ContentDialog>
+
+        <!--  Confirmation Dialog for bulk delete  -->
+        <ContentDialog
+            x:Name="BulkDeleteConfirmationDialog"
+            x:Uid="BulkDeleteConfirmationDialog"
+            Grid.Row="1"
+            DefaultButton="Close">
+            <TextBlock x:Name="BulkDeleteConfirmationText" TextWrapping="Wrap" />
+        </ContentDialog>
+
+        <!--
+            Dialog for creating a new profile. Create is enabled only while a name is entered,
+            and a name that can't be used is reported here, with the dialog still open.
+        -->
+        <ContentDialog
+            x:Name="NewProfileDialog"
+            x:Uid="NewProfileDialog"
+            DefaultButton="Primary"
+            IsPrimaryButtonEnabled="False"
+            PrimaryButtonClick="NewProfileDialog_PrimaryButtonClick">
+            <StackPanel Spacing="12">
+                <TextBox
+                    x:Name="NewProfileNameBox"
+                    x:Uid="NewProfileNameBox"
+                    TextChanged="NewProfileNameBox_TextChanged" />
+                <InfoBar
+                    x:Name="NewProfileNameError"
+                    IsClosable="False"
+                    IsOpen="False"
+                    Severity="Error" />
+                <CheckBox x:Name="CopyCurrentProfileCheckBox" />
+            </StackPanel>
+        </ContentDialog>
+
+        <!--  Confirmation Dialog for deleting a profile  -->
+        <ContentDialog
+            x:Name="DeleteProfileDialog"
+            x:Uid="DeleteProfileDialog"
+            DefaultButton="Close">
+            <StackPanel Spacing="6">
+                <TextBlock x:Uid="DeleteProfileDialogContent" TextWrapping="Wrap" />
+                <TextBlock
+                    x:Name="DeleteProfileDialogName"
+                    FontWeight="SemiBold"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </ContentDialog>
+
+        <!--  Message shown when a profile could not be created, switched to or deleted  -->
+        <ContentDialog
+            x:Name="ProfileErrorDialog"
+            x:Uid="ProfileErrorDialog"
+            DefaultButton="Close">
+            <TextBlock x:Name="ProfileErrorDialogText" TextWrapping="Wrap" />
+        </ContentDialog>
+
+        <!--
+            Dialog for per-keyboard auto-switch settings. No default button: the user presses
+            keys on several keyboards here to find their rows, and Enter must not save.
+        -->
+        <ContentDialog x:Name="AutoSwitchDialog" x:Uid="AutoSwitchDialog">
+            <StackPanel MinWidth="480" Spacing="12">
+                <ToggleSwitch x:Name="AutoSwitchToggle" x:Uid="AutoSwitchToggle" />
+                <TextBlock x:Uid="AutoSwitchKeyboardsHeader" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <InfoBar
+                    x:Name="AutoSwitchIdentifyHint"
+                    x:Uid="AutoSwitchIdentifyHint"
+                    IsClosable="False"
+                    IsOpen="True"
+                    Severity="Informational" />
+                <ItemsControl x:Name="KeyboardAssignmentsList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="helper:KeyboardAssignmentRow">
+                            <Grid Margin="0,4" ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon
+                                    VerticalAlignment="Center"
+                                    FontSize="14"
+                                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                    Glyph="&#xE765;"
+                                    Visibility="{x:Bind IsTyping, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                <TextBlock
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    Text="{x:Bind DisplayName, Mode=OneWay}"
+                                    TextTrimming="CharacterEllipsis" />
+                                <ComboBox
+                                    Grid.Column="2"
+                                    MinWidth="150"
+                                    AutomationProperties.HelpText="{x:Bind TypingHelpText, Mode=OneWay}"
+                                    AutomationProperties.Name="{x:Bind DisplayName, Mode=OneWay}"
+                                    DisplayMemberPath="Display"
+                                    ItemsSource="{x:Bind Profiles}"
+                                    SelectedItem="{x:Bind SelectedProfile, Mode=TwoWay}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock
+                    x:Uid="AutoSwitchHint"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </ContentDialog>
     </Grid>
 </Page>

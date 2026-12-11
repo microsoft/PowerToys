@@ -28,12 +28,88 @@ namespace KeyboardManagerEditorUI
 {
     public sealed partial class MainWindow : WindowEx
     {
+        private const int SwRestore = 9;
+        private bool _isClosed;
+        private bool _refreshedServiceStatusDuringBringToForeground;
+        private bool _suppressServiceStatusRefreshOnActivate;
+
         public MainWindow()
         {
             this.InitializeComponent();
             SetTitleBar();
             this.Activated += MainWindow_Activated;
             this.Closed += MainWindow_Closed;
+        }
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        internal void ActivateOnLaunch()
+        {
+            if (_isClosed)
+            {
+                return;
+            }
+
+            // MainPage() just refreshed service status during construction, so skip the redundant
+            // synchronous process enumeration during the initial launch activation sequence.
+            _suppressServiceStatusRefreshOnActivate = true;
+            try
+            {
+                this.Activate();
+                BringToForegroundCore();
+            }
+            finally
+            {
+                _suppressServiceStatusRefreshOnActivate = false;
+            }
+        }
+
+        internal void BringToForeground()
+        {
+            if (_isClosed)
+            {
+                return;
+            }
+
+            _refreshedServiceStatusDuringBringToForeground = false;
+            if (!BringToForegroundCore())
+            {
+                return;
+            }
+
+            if (!_isClosed && !_refreshedServiceStatusDuringBringToForeground)
+            {
+                MainPageContent?.RefreshServiceStatus();
+            }
+        }
+
+        private bool BringToForegroundCore()
+        {
+            if (_isClosed)
+            {
+                return false;
+            }
+
+            IntPtr hwnd = this.GetWindowHandle();
+            if (hwnd == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            if (IsIconic(hwnd))
+            {
+                ShowWindow(hwnd, SwRestore);
+            }
+
+            WindowHelpers.BringToForeground(hwnd);
+            this.Activate();
+            return true;
         }
 
         private void SetTitleBar()
@@ -56,12 +132,19 @@ namespace KeyboardManagerEditorUI
             }
             else
             {
-                MainPageContent.ReloadIfChangedOnDisk();
+                if (!_suppressServiceStatusRefreshOnActivate)
+                {
+                    _refreshedServiceStatusDuringBringToForeground = true;
+                    MainPageContent?.RefreshServiceStatus();
+                }
+
+                MainPageContent?.ReloadIfChangedOnDisk();
             }
         }
 
         private void MainWindow_Closed(object sender, WindowEventArgs args)
         {
+            _isClosed = true;
             KeyboardHookHelper.Instance.Dispose();
             this.Activated -= MainWindow_Activated;
             this.Closed -= MainWindow_Closed;
@@ -69,6 +152,11 @@ namespace KeyboardManagerEditorUI
 
         private void SearchBox_FindInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
+            if (!SearchBox.IsEnabled)
+            {
+                return;
+            }
+
             SearchBox.Focus(FocusState.Programmatic);
             args.Handled = true;
         }

@@ -116,6 +116,15 @@ public sealed class LightSwitchHelperTests
         }
     }
 
+    [TestMethod]
+    [DataRow("Location services unavailable. Please enter your coordinates manually.", true)]
+    [DataRow("", false)]
+    [DataRow("Unable to connect to location services. Please try again or enter your coordinates manually.", false)]
+    public void LocationServicesUnavailableErrorClassificationIsExplicit(string error, bool expected)
+    {
+        Assert.AreEqual(expected, TestHelper.IsLocationServicesUnavailableError(error));
+    }
+
     private static Dictionary<string, (object? Value, RegistryValueKind Kind)> OriginalThemes() => new()
     {
         ["SystemUsesLightTheme"] = (1, RegistryValueKind.DWord),

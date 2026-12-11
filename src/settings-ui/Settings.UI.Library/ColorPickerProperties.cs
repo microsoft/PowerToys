@@ -14,6 +14,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 {
     public class ColorPickerProperties
     {
+        private readonly Dictionary<string, KeyValuePair<bool, string>> _visibleColorFormats = new();
+
         [CmdConfigureIgnore]
         public HotkeySettings DefaultActivationShortcut => new HotkeySettings(true, false, false, true, 0x43);
 
@@ -22,7 +24,6 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             ActivationShortcut = DefaultActivationShortcut;
             ChangeCursor = false;
             ColorHistoryLimit = 20;
-            VisibleColorFormats = new Dictionary<string, KeyValuePair<bool, string>>();
             VisibleColorFormats.Add("HEX", new KeyValuePair<bool, string>(true, ColorFormatHelper.GetDefaultFormat("HEX")));
             VisibleColorFormats.Add("RGB", new KeyValuePair<bool, string>(true, ColorFormatHelper.GetDefaultFormat("RGB")));
             VisibleColorFormats.Add("HSL", new KeyValuePair<bool, string>(true, ColorFormatHelper.GetDefaultFormat("HSL")));
@@ -80,7 +81,11 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         [JsonPropertyName("visiblecolorformats")]
         [CmdConfigureIgnoreAttribute]
-        public Dictionary<string, KeyValuePair<bool, string>> VisibleColorFormats { get; init; }
+        public Dictionary<string, KeyValuePair<bool, string>> VisibleColorFormats
+        {
+            get => _visibleColorFormats;
+            init => _visibleColorFormats = value ?? new();
+        }
 
         [JsonPropertyName("showcolorname")]
         [JsonConverter(typeof(BoolPropertyJsonConverter))]

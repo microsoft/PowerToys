@@ -146,31 +146,67 @@ namespace winrt::PowerRenameUI::implementation
             Microsoft::UI::Windowing::AppWindow::GetFromWindowId(windowId);
         appWindow.SetIcon(PowerRenameUIIco);
 
+        Microsoft::UI::Windowing::DisplayArea displayArea{ nullptr };
         POINT cursorPosition{};
         if (GetCursorPos(&cursorPosition))
         {
-            ::Windows::Graphics::PointInt32 point{ cursorPosition.x, cursorPosition.y };
-            Microsoft::UI::Windowing::DisplayArea displayArea = Microsoft::UI::Windowing::DisplayArea::GetFromPoint(point, Microsoft::UI::Windowing::DisplayAreaFallback::Nearest);
+            winrt::Windows::Graphics::PointInt32 point{ cursorPosition.x, cursorPosition.y };
+            displayArea = Microsoft::UI::Windowing::DisplayArea::GetFromPoint(point, Microsoft::UI::Windowing::DisplayAreaFallback::Nearest);
+        }
+        if (!displayArea)
+        {
+            displayArea = Microsoft::UI::Windowing::DisplayArea::GetFromWindowId(windowId, Microsoft::UI::Windowing::DisplayAreaFallback::Primary);
+        }
 
-            HMONITOR hMonitor = MonitorFromPoint(cursorPosition, MONITOR_DEFAULTTOPRIMARY);
-            MONITORINFOEX monitorInfo;
-            monitorInfo.cbSize = sizeof(MONITORINFOEX);
-            GetMonitorInfo(hMonitor, &monitorInfo);
-            UINT x_dpi;
-            GetDpiForMonitor(hMonitor, MONITOR_DPI_TYPE::MDT_EFFECTIVE_DPI, &x_dpi, &x_dpi);
-            UINT window_dpi = GetDpiForWindow(m_window);
+        if (displayArea)
+        {
+            UINT targetDpi = USER_DEFAULT_SCREEN_DPI;
+            HMONITOR hMonitor = Microsoft::UI::GetMonitorFromDisplayId(displayArea.DisplayId());
+            if (hMonitor != nullptr)
+            {
+                UINT dpiX = USER_DEFAULT_SCREEN_DPI;
+                UINT dpiY = USER_DEFAULT_SCREEN_DPI;
+                if (SUCCEEDED(GetDpiForMonitor(hMonitor, MONITOR_DPI_TYPE::MDT_EFFECTIVE_DPI, &dpiX, &dpiY)) && dpiX > 0)
+                {
+                    targetDpi = dpiX;
+                }
+            }
 
-            const auto& [width, height] = LastRunSettingsInstance().GetLastWindowSize();
+            const auto [widthDip, heightDip] = LastRunSettingsInstance().GetLastWindowSize();
+            const auto workArea = displayArea.WorkArea();
+            const auto targetRect = CalculateCenteredWindowRect(
+                widthDip,
+                heightDip,
+                targetDpi,
+                workArea.X,
+                workArea.Y,
+                workArea.Width,
+                workArea.Height);
 
-            winrt::Windows::Graphics::RectInt32 rect;
-            // Scale window size
-            rect.Width = static_cast<int32_t>(width * static_cast<float>(window_dpi) / x_dpi);
-            rect.Height = static_cast<int32_t>(height * static_cast<float>(window_dpi) / x_dpi);
-            // Center to screen
-            rect.X = displayArea.WorkArea().X + displayArea.WorkArea().Width / 2 - width / 2;
-            rect.Y = displayArea.WorkArea().Y + displayArea.WorkArea().Height / 2 - height / 2;
+            const winrt::Windows::Graphics::RectInt32 rect{
+                targetRect.x,
+                targetRect.y,
+                targetRect.width,
+                targetRect.height
+            };
+
+            const auto currentDisplay = Microsoft::UI::Windowing::DisplayArea::GetFromWindowId(
+                windowId,
+                Microsoft::UI::Windowing::DisplayAreaFallback::Nearest);
+            if (!currentDisplay || currentDisplay.DisplayId().Value != displayArea.DisplayId().Value)
+            {
+                // Move the hidden window onto the target monitor first so its DPI updates
+                // before applying the final pre-scaled physical dimensions.
+                appWindow.MoveAndResize(winrt::Windows::Graphics::RectInt32{ workArea.X, workArea.Y, 1, 1 });
+            }
 
             appWindow.MoveAndResize(rect);
+        }
+
+        const auto actualSize = appWindow.Size();
+        if (actualSize.Width > 0 && actualSize.Height > 0)
+        {
+            m_initialWindowSize.emplace(actualSize.Width, actualSize.Height);
         }
 
         Title(hstring{ L"PowerRename" });
@@ -382,11 +418,34 @@ namespace winrt::PowerRenameUI::implementation
 
     void MainWindow::OnSizeChanged(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::WindowSizeChangedEventArgs const& /*args*/)
     {
+        if (IsIconic(m_window) || IsZoomed(m_window))
+        {
+            return;
+        }
+
         const auto appWindow =
             Microsoft::UI::Windowing::AppWindow::GetFromWindowId(Microsoft::UI::GetWindowIdFromWindow(m_window));
         const auto [width, height] = appWindow.Size();
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
 
-        m_updatedWindowSize.emplace(std::make_pair(width, height));
+        if (m_initialWindowSize && width == m_initialWindowSize->first && height == m_initialWindowSize->second)
+        {
+            return;
+        }
+
+        m_initialWindowSize.reset();
+
+        UINT windowDpi = GetDpiForWindow(m_window);
+        if (windowDpi == 0)
+        {
+            windowDpi = USER_DEFAULT_SCREEN_DPI;
+        }
+
+        const auto [widthDip, heightDip] = PhysicalPixelsToDips(width, height, windowDpi);
+        m_updatedWindowSize.emplace(widthDip, heightDip);
     }
 
     void MainWindow::OnClosed(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::WindowEventArgs const&)
@@ -543,6 +602,44 @@ namespace winrt::PowerRenameUI::implementation
     void MainWindow::OpenDocs(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::RoutedEventArgs const&)
     {
         Windows::System::Launcher::LaunchUriAsync(winrt::Windows::Foundation::Uri{ L"https://aka.ms/PowerToysOverview_PowerRename" });
+    }
+
+    void MainWindow::EscapeKeyboardAccelerator_Invoked(
+        winrt::Microsoft::UI::Xaml::Input::KeyboardAccelerator const&,
+        winrt::Microsoft::UI::Xaml::Input::KeyboardAcceleratorInvokedEventArgs const& args)
+    {
+        if (textBox_search().IsSuggestionListOpen() ||
+            textBox_replace().IsSuggestionListOpen() ||
+            comboBox_renameParts().IsDropDownOpen() ||
+            comboBox_fileTimeParts().IsDropDownOpen() ||
+            comboBox_metadataSource().IsDropDownOpen() ||
+            RegExFlyout().IsOpen() ||
+            DateTimeFlyout().IsOpen())
+        {
+            return;
+        }
+
+        if (const auto renameFlyout = button_rename().Flyout(); renameFlyout && renameFlyout.IsOpen())
+        {
+            return;
+        }
+
+        if (const auto content = Content())
+        {
+            if (const auto xamlRoot = content.XamlRoot())
+            {
+                for (const auto& popup : winrt::Microsoft::UI::Xaml::Media::VisualTreeHelper::GetOpenPopupsForXamlRoot(xamlRoot))
+                {
+                    if (popup && popup.IsLightDismissEnabled())
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+
+        args.Handled(true);
+        PostMessage(m_window, WM_CLOSE, static_cast<WPARAM>(0), static_cast<LPARAM>(0));
     }
 
     HRESULT MainWindow::CreateShellItemArrayFromPaths(

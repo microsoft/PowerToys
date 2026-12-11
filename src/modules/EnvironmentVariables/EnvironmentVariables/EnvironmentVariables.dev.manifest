@@ -16,4 +16,9 @@
       <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
     </windowsSettings>
   </application>
+
+  <msix xmlns="urn:schemas-microsoft-com:msix.v1"
+    publisher="CN=PowerToys Dev, O=PowerToys, L=Redmond, S=Washington, C=US"
+    packageName="Microsoft.PowerToys.EnvironmentVariables"
+    applicationId="PowerToys.EnvironmentVariablesUI" />
 </assembly>
