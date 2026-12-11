@@ -21,9 +21,9 @@ The runner owns registration. The installer never registers module packages.
 | Step | What to add |
 |---|---|
 | Manifest | `src/modules/<Module>/.../AppxManifest.xml` with Identity `Microsoft.PowerToys.<Module>` (Microsoft publisher, `Version="0.0.1.0"`; the build stamps `Version.props`), `uap10:AllowExternalContent`, `runFullTrust` and `unvirtualizedResources`, and one visible `<Application>`. |
-| Logos | `Logo` and `VisualElements` paths resolve against `WinUI3Apps` (the external location), not the msix. Point them at files the installer puts under `WinUI3Apps` at a module-unique path such as `Assets\<Module>\`; `WinUI3Apps\Images\` would collide between modules. |
+| Logos | `Logo` and `VisualElements` paths resolve against `WinUI3Apps` (the external location), not the msix. Point them at files the installer puts under `WinUI3Apps` at a module-unique path such as `Assets\<Module>\`; `WinUI3Apps\Images\` would collide between modules. There is no `resources.pri`, so name the literal file (for example `Square44x44Logo.scale-200.png`). With identity the taskbar shows `Square44x44Logo` instead of the exe icon, so it must be the module's real icon, not a WinUI template placeholder. |
 | Build | In the module csproj: `<ModuleSparsePackageManifest>$(MSBuildThisFileDirectory)AppxManifest.xml</ModuleSparsePackageManifest>` and `<Import Project="$(RepoRoot)src\PackageIdentity\ModuleSparsePackage.targets" />`. Output: `<Platform>\<Config>\SparsePackages\<Module>.msix`. |
-| Installer | Install the msix to `<INSTALLFOLDER>\SparsePackages\<Module>.msix`. |
+| Installer | Install the msix to `<INSTALLFOLDER>\SparsePackages\<Module>.msix`: a component under `<DirectoryRef Id="SparsePackagesFolder">` (defined in `Product.wxs`) plus a `ComponentRef` in the module's component group. The `WinUI3Apps` harvest doesn't pick it up. |
 | Signing | An explicit entry `"SparsePackages\\<Module>.msix"` in `.pipelines/ESRPSigning_core.json`. ESRP rejects wildcards in folder segments. |
 | Runner catalog | In `src/runner/main.cpp` `knownModules[]`, add `L"Microsoft.PowerToys.<Module>", L"SparsePackages\\<Module>.msix"` after the GPO function. |
 | Exe | Embedded manifests with `packageName="Microsoft.PowerToys.<Module>"`; see below. |
