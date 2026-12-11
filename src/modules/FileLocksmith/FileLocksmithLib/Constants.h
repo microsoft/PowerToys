@@ -1,6 +1,6 @@
 #pragma once
 
-#include "pch.h"
+#include <windows.h>
 
 // Non-localizable constants
 namespace constants::nonlocalizable

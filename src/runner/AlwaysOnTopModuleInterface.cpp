@@ -6,8 +6,8 @@
 #include <common/utils/resources.h>
 #include <common/utils/winapi_error.h>
 
-#include <../modules/alwaysontop/AlwaysOnTop/trace.h>
-#include <../modules/alwaysontop/AlwaysOnTop/ModuleConstants.h>
+#include "trace.h"
+#include "Generated Files/resource.h"
 
 #include "ModuleInterfaces.h"
 
@@ -197,8 +197,8 @@ public:
 
     AlwaysOnTopModuleInterface()
     {
-        app_name = L"AlwaysOnTop"; //TODO: localize
-        app_key = NonLocalizable::ModuleKey;
+        app_name = GET_RESOURCE_STRING(IDS_ALWAYSONTOP);
+        app_key = L"AlwaysOnTop";
         m_hPinEvent = CreateDefaultEvent(CommonSharedConstants::ALWAYS_ON_TOP_PIN_EVENT);
         m_hTerminateEvent = CreateDefaultEvent(CommonSharedConstants::ALWAYS_ON_TOP_TERMINATE_EVENT);
         m_hIncreaseOpacityEvent = CreateDefaultEvent(CommonSharedConstants::ALWAYS_ON_TOP_INCREASE_OPACITY_EVENT);

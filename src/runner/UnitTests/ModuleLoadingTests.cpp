@@ -32,12 +32,11 @@ namespace
     private:
         bool enabled = false;
     };
-}
-
-extern "C" __declspec(dllexport) PowertoyModuleIface* __cdecl powertoy_create()
-{
-    ++factoryCalls;
-    return new TestModule();
+    PowertoyModuleIface* CreateTestModule()
+    {
+        ++factoryCalls;
+        return new TestModule();
+    }
 }
 
 // Link the real loader without installing keyboard hooks or registering OS hotkeys.
@@ -61,7 +60,6 @@ namespace CentralizedHotkeys
 // Link-time seam: Runner defines the real catalog in main.cpp; tests supply a one-entry catalog.
 namespace
 {
-    std::wstring testModulePath;
     ModuleRegistration testCatalog[1];
 }
 
@@ -79,15 +77,7 @@ namespace RunnerUnitTests
         {
             winrt::init_apartment(winrt::apartment_type::single_threaded);
             factoryCalls = 0;
-            HMODULE handle = nullptr;
-            Assert::IsTrue(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                              reinterpret_cast<LPCWSTR>(&powertoy_create),
-                                              &handle) != 0);
-            wchar_t path[MAX_PATH]{};
-            const auto length = GetModuleFileNameW(handle, path, ARRAYSIZE(path));
-            Assert::IsTrue(length > 0 && length < ARRAYSIZE(path));
-            testModulePath = path;
-            testCatalog[0] = { L"DeferredTestModule", testModulePath, DefaultEnabled::No };
+            testCatalog[0] = { L"DeferredTestModule", CreateTestModule, DefaultEnabled::No };
             set_module_loading_allowed(true);
         }
 
@@ -158,7 +148,7 @@ namespace RunnerUnitTests
 
         TEST_METHOD (ScriptedLoadFailureReturnsWithoutInteractiveDialog)
         {
-            testCatalog[0].dllPath = L"PowerToys.Nonexistent.CliTest.dll";
+            testCatalog[0].moduleFactory = []() -> PowertoyModuleIface* { return nullptr; };
             bool enabled = true;
             Assert::IsNull(get_module_for_enabled_state(L"DeferredTestModule", enabled, false));
             Assert::IsTrue(modules().empty());
@@ -307,8 +297,8 @@ namespace RunnerUnitTests
 
         TEST_METHOD (MissingPreferencesUseNativeDefaults)
         {
-            const ModuleRegistration enabled{ L"Module", L"unused.dll", DefaultEnabled::Yes };
-            const ModuleRegistration disabled{ L"Module", L"unused.dll", DefaultEnabled::No };
+            const ModuleRegistration enabled{ L"Module", nullptr, DefaultEnabled::Yes };
+            const ModuleRegistration disabled{ L"Module", nullptr, DefaultEnabled::No };
             for (const auto* settings : { L"{}", L"{\"enabled\":{}}", L"{\"enabled\":{\"Other\":true}}" })
             {
                 const auto json = json::JsonObject::Parse(settings);
@@ -319,16 +309,16 @@ namespace RunnerUnitTests
 
         TEST_METHOD (SavedPreferencesOverrideDefaults)
         {
-            const ModuleRegistration enabled{ L"Module", L"unused.dll", DefaultEnabled::Yes };
-            const ModuleRegistration disabled{ L"Module", L"unused.dll", DefaultEnabled::No };
+            const ModuleRegistration enabled{ L"Module", nullptr, DefaultEnabled::Yes };
+            const ModuleRegistration disabled{ L"Module", nullptr, DefaultEnabled::No };
             Assert::IsFalse(enabled.is_enabled(json::JsonObject::Parse(L"{\"enabled\":{\"Module\":false}}")));
             Assert::IsTrue(disabled.is_enabled(json::JsonObject::Parse(L"{\"enabled\":{\"Module\":true}}")));
         }
 
         TEST_METHOD (PolicyOverridesSavedAndDefaultStates)
         {
-            const ModuleRegistration forcedOn{ L"Module", L"unused.dll", DefaultEnabled::No, [] { return powertoys_gpo::gpo_rule_configured_enabled; } };
-            const ModuleRegistration forcedOff{ L"Module", L"unused.dll", DefaultEnabled::Yes, [] { return powertoys_gpo::gpo_rule_configured_disabled; } };
+            const ModuleRegistration forcedOn{ L"Module", nullptr, DefaultEnabled::No, [] { return powertoys_gpo::gpo_rule_configured_enabled; } };
+            const ModuleRegistration forcedOff{ L"Module", nullptr, DefaultEnabled::Yes, [] { return powertoys_gpo::gpo_rule_configured_disabled; } };
             Assert::IsTrue(forcedOn.is_enabled(json::JsonObject{}));
             Assert::IsTrue(forcedOn.is_enabled(json::JsonObject::Parse(L"{\"enabled\":{\"Module\":false}}")));
             Assert::IsFalse(forcedOff.is_enabled(json::JsonObject{}));
@@ -339,7 +329,7 @@ namespace RunnerUnitTests
         {
             for (auto policy : { UnavailablePolicy, InvalidPolicy, UnconfiguredPolicy })
             {
-                const ModuleRegistration registration{ L"Module", L"unused.dll", DefaultEnabled::No, policy };
+                const ModuleRegistration registration{ L"Module", nullptr, DefaultEnabled::No, policy };
                 Assert::IsFalse(registration.is_enabled(json::JsonObject{}));
                 Assert::IsTrue(registration.is_enabled(json::JsonObject::Parse(L"{\"enabled\":{\"Module\":true}}")));
             }
@@ -349,13 +339,13 @@ namespace RunnerUnitTests
         {
             for (const auto* settings : { L"{\"enabled\":null}", L"{\"enabled\":false}", L"{\"enabled\":{\"Module\":\"false\"}}" })
             {
-                const ModuleRegistration enabled{ L"Module", L"unused.dll", DefaultEnabled::Yes };
-                const ModuleRegistration disabled{ L"Module", L"unused.dll", DefaultEnabled::No };
+                const ModuleRegistration enabled{ L"Module", nullptr, DefaultEnabled::Yes };
+                const ModuleRegistration disabled{ L"Module", nullptr, DefaultEnabled::No };
                 const auto json = json::JsonObject::Parse(settings);
                 Assert::IsTrue(enabled.is_enabled(json));
                 Assert::IsFalse(disabled.is_enabled(json));
             }
-            const ModuleRegistration registration{ L"Module", L"unused.dll", DefaultEnabled::Yes };
+            const ModuleRegistration registration{ L"Module", nullptr, DefaultEnabled::Yes };
             Assert::IsFalse(registration.is_enabled(json::JsonObject::Parse(L"{\"enabled\":{\"Other\":null,\"Module\":false}}")));
         }
 
@@ -363,15 +353,15 @@ namespace RunnerUnitTests
         {
             // Settings can drop native keys it does not know (e.g. "File Explorer"); a default-on
             // module that was not loaded must not be reported, and then saved, as enabled.
-            const ModuleRegistration defaultOn{ L"Module", L"unused.dll", DefaultEnabled::Yes };
+            const ModuleRegistration defaultOn{ L"Module", nullptr, DefaultEnabled::Yes };
             Assert::IsFalse(defaultOn.unloaded_state(std::nullopt));
             Assert::IsFalse(defaultOn.unloaded_state(false));
         }
 
         TEST_METHOD (UnloadedModuleKeepsSavedEnabledUnlessPolicyDisablesIt)
         {
-            const ModuleRegistration notConfigured{ L"Module", L"unused.dll", DefaultEnabled::No };
-            const ModuleRegistration forcedOff{ L"Module", L"unused.dll", DefaultEnabled::No, [] { return powertoys_gpo::gpo_rule_configured_disabled; } };
+            const ModuleRegistration notConfigured{ L"Module", nullptr, DefaultEnabled::No };
+            const ModuleRegistration forcedOff{ L"Module", nullptr, DefaultEnabled::No, [] { return powertoys_gpo::gpo_rule_configured_disabled; } };
             Assert::IsTrue(notConfigured.unloaded_state(true));
             Assert::IsFalse(forcedOff.unloaded_state(true));
         }
@@ -379,11 +369,11 @@ namespace RunnerUnitTests
         TEST_METHOD (StartupPlanCollectsOnlyDisabledContextMenuPackages)
         {
             const ModuleRegistration catalog[] = {
-                { L"PowerRename", L"unused.dll", DefaultEnabled::Yes },
-                { L"File Locksmith", L"unused.dll", DefaultEnabled::Yes },
-                { L"Image Resizer", L"unused.dll", DefaultEnabled::Yes, [] { return powertoys_gpo::gpo_rule_configured_disabled; } },
-                { L"NewPlus", L"unused.dll", DefaultEnabled::No },
-                { L"DisabledOther", L"unused.dll", DefaultEnabled::No },
+                { L"PowerRename", nullptr, DefaultEnabled::Yes },
+                { L"File Locksmith", nullptr, DefaultEnabled::Yes },
+                { L"Image Resizer", nullptr, DefaultEnabled::Yes, [] { return powertoys_gpo::gpo_rule_configured_disabled; } },
+                { L"NewPlus", nullptr, DefaultEnabled::No },
+                { L"DisabledOther", nullptr, DefaultEnabled::No },
             };
 
             const auto settings = json::JsonObject::Parse(
@@ -471,7 +461,7 @@ namespace RunnerUnitTests
 
             for (const auto& testCase : cases)
             {
-                const ModuleRegistration registration{ L"Module", L"unused.dll", DefaultEnabled::No, testCase.policy, L"Microsoft.PowerToys.Module", L"SparsePackages\\Module.msix" };
+                const ModuleRegistration registration{ L"Module", nullptr, DefaultEnabled::No, testCase.policy, L"Microsoft.PowerToys.Module", L"SparsePackages\\Module.msix" };
                 const auto actual = decide_sparse_package_action(registration.apply_policy(testCase.preferred), testCase.state);
                 Assert::IsTrue(actual == testCase.expected);
             }
@@ -479,21 +469,21 @@ namespace RunnerUnitTests
 
         TEST_METHOD (OnlyModulesDeclaringNameAndMsixHaveSparsePackage)
         {
-            Assert::IsFalse((ModuleRegistration{ L"Module", L"unused.dll", DefaultEnabled::No }).has_sparse_package());
-            Assert::IsFalse((ModuleRegistration{ L"Module", L"unused.dll", DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.Module" }).has_sparse_package());
-            Assert::IsTrue((ModuleRegistration{ L"Module", L"unused.dll", DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.Module", L"SparsePackages\\Module.msix" }).has_sparse_package());
+            Assert::IsFalse((ModuleRegistration{ L"Module", nullptr, DefaultEnabled::No }).has_sparse_package());
+            Assert::IsFalse((ModuleRegistration{ L"Module", nullptr, DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.Module" }).has_sparse_package());
+            Assert::IsTrue((ModuleRegistration{ L"Module", nullptr, DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.Module", L"SparsePackages\\Module.msix" }).has_sparse_package());
         }
 
         TEST_METHOD (RequestsAreDroppedUntilProcessBecomesRunner)
         {
             // Removal of a package that isn't registered is a no-op, so an open gate has no side effects here.
-            const ModuleRegistration registration{ L"Module", L"unused.dll", DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.RunnerUnitTestNoSuchPackage", L"SparsePackages\\Module.msix" };
+            const ModuleRegistration registration{ L"Module", nullptr, DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.RunnerUnitTestNoSuchPackage", L"SparsePackages\\Module.msix" };
             auto closeGate = wil::scope_exit([] { set_sparse_package_reconcile_allowed(false); });
 
             Assert::IsFalse(request_sparse_package_reconcile(registration, false));
 
             set_sparse_package_reconcile_allowed(true);
-            Assert::IsFalse(request_sparse_package_reconcile(ModuleRegistration{ L"Module", L"unused.dll", DefaultEnabled::No }, false));
+            Assert::IsFalse(request_sparse_package_reconcile(ModuleRegistration{ L"Module", nullptr, DefaultEnabled::No }, false));
             Assert::IsTrue((package::IsWin11OrGreater() != FALSE) == request_sparse_package_reconcile(registration, false));
 
             set_sparse_package_reconcile_allowed(false);
@@ -502,7 +492,7 @@ namespace RunnerUnitTests
 
         TEST_METHOD (ClosingGateJoinsWorkerAndAllowsRestart)
         {
-            const ModuleRegistration registration{ L"Module", L"unused.dll", DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.RunnerUnitTestNoSuchPackage", L"SparsePackages\\Module.msix" };
+            const ModuleRegistration registration{ L"Module", nullptr, DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.RunnerUnitTestNoSuchPackage", L"SparsePackages\\Module.msix" };
             const bool supported = package::IsWin11OrGreater() != FALSE;
             for (int attempt = 0; attempt < 3; ++attempt)
             {

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <Import Project="..\..\packages\Microsoft.Windows.CppWinRT.2.0.220531.1\build\native\Microsoft.Windows.CppWinRT.props" Condition="Exists('..\..\packages\Microsoft.Windows.CppWinRT.2.0.220531.1\build\native\Microsoft.Windows.CppWinRT.props')" />
   <Target Name="GenerateResourceFiles" BeforeTargets="PrepareForBuild">
     <Exec LogStandardErrorAsError="false" Command="powershell -NonInteractive -executionpolicy Unrestricted -NoProfile ..\..\tools\build\convert-resx-to-rc.ps1 $(MSBuildThisFileDirectory) resource.base.h resource.h runner.base.rc runner.rc" />
   </Target>
@@ -31,7 +30,6 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <ImportGroup Label="PropertySheets">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
-    <Import Project="..\..\packages\Microsoft.Windows.CppWinRT.2.0.220531.1\build\native\Microsoft.Windows.CppWinRT.targets" Condition="Exists('..\..\packages\Microsoft.Windows.CppWinRT.2.0.220531.1\build\native\Microsoft.Windows.CppWinRT.targets')" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup>
@@ -39,12 +37,12 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>..\common\inc;..\common\os-detection;..\common\Telemetry;..;..\modules;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\common\inc;..\common\os-detection;..\common\Telemetry;..;..\modules;..\modules\fancyzones;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <UACExecutionLevel>AsInvoker</UACExecutionLevel>
       <OutputFile>$(OutDir)$(TargetName)$(TargetExt)</OutputFile>
-      <AdditionalDependencies>Shcore.lib;gdiplus.lib;Msi.lib;WindowsApp.lib;taskschd.lib;Rstrtmgr.lib;Shlwapi.lib;dwmapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>CoreMessaging.lib;Rpcrt4.lib;Shcore.lib;gdiplus.lib;Msi.lib;WindowsApp.lib;taskschd.lib;Rstrtmgr.lib;Shlwapi.lib;dwmapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <Manifest>
       <EnableDpiAwareness>false</EnableDpiAwareness>
@@ -57,6 +55,66 @@
     </ClCompile>
     <ClCompile Include="AdvancedPasteModuleInterface.cpp" />
     <ClCompile Include="AdvancedPasteProcessManager.cpp" />
+    <ClCompile Include="AwakeModuleInterface.cpp" />
+    <ClCompile Include="CmdNotFoundModuleInterface.cpp" />
+    <ClCompile Include="CmdPalModuleInterface.cpp" />
+    <ClCompile Include="ColorPickerModuleInterface.cpp" />
+    <ClCompile Include="CropAndLockModuleInterface.cpp" />
+    <ClCompile Include="EnvironmentVariablesModuleInterface.cpp" />
+    <ClCompile Include="FancyZonesModuleInterface.cpp" />
+    <ClCompile Include="GrabAndMoveModuleInterface.cpp" />
+    <ClCompile Include="HostsModuleInterface.cpp" />
+    <ClCompile Include="KeyboardManagerModuleInterface.cpp" />
+    <ClCompile Include="LightSwitchModuleInterface.cpp" />
+    <ClCompile Include="MeasureToolModuleInterface.cpp" />
+    <ClCompile Include="MouseWithoutBordersModuleInterface.cpp" />
+    <ClCompile Include="PeekModuleInterface.cpp" />
+    <ClCompile Include="PowerDisplayModuleInterface.cpp" />
+    <ClCompile Include="PowerToysRunModuleInterface.cpp" />
+    <ClCompile Include="QuickAccentModuleInterface.cpp" />
+    <ClCompile Include="ShortcutGuideModuleInterface.cpp" />
+    <ClCompile Include="TextExtractorModuleInterface.cpp" />
+    <ClCompile Include="WorkspacesModuleInterface.cpp" />
+    <ClCompile Include="ZoomItModuleInterface.cpp" />
+    <ClCompile Include="PowerDisplayProcessManager.cpp" />
+    <ClCompile Include="AltWindowCycleModuleInterface.cpp" />
+    <ClCompile Include="AutoHideCursorModuleInterface.cpp" />
+    <ClCompile Include="CursorWrapModuleInterface.cpp" />
+    <ClCompile Include="FileExplorerModuleInterface.cpp" />
+    <ClCompile Include="FileLocksmithModuleInterface.cpp" />
+    <ClCompile Include="FindMyMouseModuleInterface.cpp" />
+    <ClCompile Include="ImageResizerModuleInterface.cpp" />
+    <ClCompile Include="MouseButtonLockModuleInterface.cpp" />
+    <ClCompile Include="MouseHighlighterModuleInterface.cpp" />
+    <ClCompile Include="MouseJumpModuleInterface.cpp" />
+    <ClCompile Include="MousePointerCrosshairsModuleInterface.cpp" />
+    <ClCompile Include="NewPlusModuleInterface.cpp" />
+    <ClCompile Include="PowerRenameModuleInterface.cpp" />
+    <ClCompile Include="RegistryPreviewModuleInterface.cpp" />
+    <ClCompile Include="..\modules\NewPlus\NewShellExtensionContextMenu\NewPlusSettings.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\modules\AltWindowCycle\AltWindowCycle.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\FindMyMouse\FindMyMouse.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\FindMyMouse\WinHookEventIDs.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\CursorWrap\CursorWrapCore.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\CursorWrap\MonitorTopology.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\MouseHighlighter\MouseHighlighter.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\MousePointerCrosshairs\InclusiveCrosshairs.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="AlwaysOnTopModuleInterface.cpp" />
     <ClCompile Include="auto_start_helper.cpp" />
     <ClCompile Include="bug_report.cpp" />
@@ -82,6 +140,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ActionRunnerUtils.h" />
+    <ClInclude Include="PowerDisplayProcessManager.h" />
     <ClInclude Include="AdvancedPasteProcessManager.h" />
     <ClInclude Include="ai_detection.h" />
     <ClInclude Include="auto_start_helper.h" />
@@ -111,7 +170,6 @@
     <ClInclude Include="unhandled_exception_handler.h" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="packages.config" />
     <None Include="runner.base.rc" />
     <ResourceCompile Include="Generated Files/runner.rc" />
   </ItemGroup>
@@ -128,6 +186,21 @@
     </CopyFileToFolders>
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\modules\imageresizer\ImageResizerLib\ImageResizerLib.vcxproj">
+      <Project>{18b3db45-4ffe-4d01-97d6-5223feee1853}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\modules\powerrename\lib\PowerRenameLib.vcxproj">
+      <Project>{51920F1F-C28C-4ADF-8660-4238766796C2}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\modules\FileLocksmith\FileLocksmithLib\FileLocksmithLib.vcxproj">
+      <Project>{9d52fd25-ef90-4f9a-a015-91efc5daf54f}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\common\SettingsAPI\SettingsAPI.vcxproj">
+      <Project>{6955446d-23f7-4023-9bb3-8657f904af99}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\modules\fancyzones\FancyZonesLib\FancyZonesLib.vcxproj">
+      <Project>{f9c68edf-ac74-4b77-9af1-005d9c9f6a99}</Project>
+    </ProjectReference>
     <ProjectReference Include="..\common\COMUtils\COMUtils.vcxproj">
       <Project>{7319089e-46d6-4400-bc65-e39bdf1416ee}</Project>
     </ProjectReference>
@@ -210,12 +283,5 @@
         <PrecompiledHeader>NotUsing</PrecompiledHeader>
       </ClCompile>
     </ItemGroup>
-  </Target>
-  <Target Name="EnsureNuGetPackageBuildImports" BeforeTargets="PrepareForBuild">
-    <PropertyGroup>
-      <ErrorText>This project references NuGet package(s) that are missing on this computer. Use NuGet Package Restore to download them.  For more information, see http://go.microsoft.com/fwlink/?LinkID=322105. The missing file is {0}.</ErrorText>
-    </PropertyGroup>
-    <Error Condition="!Exists('..\..\packages\Microsoft.Windows.CppWinRT.2.0.220531.1\build\native\Microsoft.Windows.CppWinRT.props')" Text="$([System.String]::Format('$(ErrorText)', '..\..\packages\Microsoft.Windows.CppWinRT.2.0.220531.1\build\native\Microsoft.Windows.CppWinRT.props'))" />
-    <Error Condition="!Exists('..\..\packages\Microsoft.Windows.CppWinRT.2.0.220531.1\build\native\Microsoft.Windows.CppWinRT.targets')" Text="$([System.String]::Format('$(ErrorText)', '..\..\packages\Microsoft.Windows.CppWinRT.2.0.220531.1\build\native\Microsoft.Windows.CppWinRT.targets'))" />
   </Target>
 </Project>

@@ -1,5 +1,9 @@
 #pragma once
-#include "pch.h"
+#include <windows.h>
+#include <stop_token>
+#include <string>
+#include <vector>
+#include <winrt/Windows.UI.h>
 
 enum struct FindMyMouseActivationMethod : int
 {
@@ -12,8 +16,8 @@ enum struct FindMyMouseActivationMethod : int
 
 constexpr bool FIND_MY_MOUSE_DEFAULT_DO_NOT_ACTIVATE_ON_GAME_MODE = true;
 // Default colors now include full alpha. Opacity is encoded directly in color alpha (legacy overlay_opacity migrated into A channel)
-const winrt::Windows::UI::Color FIND_MY_MOUSE_DEFAULT_BACKGROUND_COLOR = winrt::Windows::UI::ColorHelper::FromArgb(128, 0, 0, 0);
-const winrt::Windows::UI::Color FIND_MY_MOUSE_DEFAULT_SPOTLIGHT_COLOR = winrt::Windows::UI::ColorHelper::FromArgb(128, 255, 255, 255);
+constexpr winrt::Windows::UI::Color FIND_MY_MOUSE_DEFAULT_BACKGROUND_COLOR{ 128, 0, 0, 0 };
+constexpr winrt::Windows::UI::Color FIND_MY_MOUSE_DEFAULT_SPOTLIGHT_COLOR{ 128, 255, 255, 255 };
 constexpr int FIND_MY_MOUSE_DEFAULT_SPOTLIGHT_RADIUS = 100;
 constexpr int FIND_MY_MOUSE_DEFAULT_ANIMATION_DURATION_MS = 500;
 constexpr int FIND_MY_MOUSE_DEFAULT_SPOTLIGHT_INITIAL_ZOOM = 9;
@@ -39,7 +43,7 @@ struct FindMyMouseSettings
     std::vector<std::wstring> excludedApps;
 };
 
-int FindMyMouseMain(HINSTANCE hinst, const FindMyMouseSettings& settings);
+int FindMyMouseMain(HINSTANCE hinst, const FindMyMouseSettings& settings, void (*mousePointerFocused)(int) noexcept, std::stop_token stop = {});
 void FindMyMouseDisable();
 bool FindMyMouseIsEnabled();
 void FindMyMouseApplySettings(const FindMyMouseSettings& settings);

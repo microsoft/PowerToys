@@ -59,7 +59,7 @@
     <ClCompile Include="..\..\NewShellExtensionContextMenu\newplus_icon_utilities.cpp">
       <Filter>Product Sources</Filter>
     </ClCompile>
-    <ClCompile Include="..\..\NewShellExtensionContextMenu\settings.cpp">
+    <ClCompile Include="..\..\NewShellExtensionContextMenu\NewPlusSettings.cpp">
       <Filter>Product Sources</Filter>
     </ClCompile>
     <ClCompile Include="..\..\NewShellExtensionContextMenu\template_folder.cpp">

@@ -13,7 +13,7 @@ namespace CommonLibTest
     [TestClass]
     public class AdvancedPasteSettingsTests
     {
-        // The Advanced Paste module interface (AdvancedPasteModuleInterface/dllmain.cpp) assigns hotkey IDs in
+        // The Advanced Paste module interface (runner/AdvancedPasteModuleInterface.cpp) assigns hotkey IDs in
         // this order, and the shortcut conflict UI indexes GetAllHotkeyAccessors() with those IDs.
         private static readonly string[] ExpectedHotkeySlots =
         [

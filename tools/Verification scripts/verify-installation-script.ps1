@@ -333,15 +333,7 @@ function Test-CoreFiles {
         
         # Module executables and libraries
         'PowerToys.AlwaysOnTop.exe',
-        'PowerToys.AlwaysOnTopModuleInterface.dll',
-        'PowerToys.AltWindowCycle.dll',
-        'PowerToys.CmdNotFoundModuleInterface.dll',
-        'PowerToys.ColorPicker.dll',
-        'PowerToys.CropAndLockModuleInterface.dll',
         'PowerToys.CropAndLock.exe',
-        'PowerToys.PowerOCRModuleInterface.dll',
-        'PowerToys.AdvancedPasteModuleInterface.dll',
-        'PowerToys.AwakeModuleInterface.dll',
         'PowerToys.Awake.exe',
         'PowerToys.Awake.dll',
         
@@ -349,7 +341,6 @@ function Test-CoreFiles {
         'PowerToys.FancyZonesEditor.exe',
         'PowerToys.FancyZonesEditor.dll',
         'PowerToys.FancyZonesEditorCommon.dll',
-        'PowerToys.FancyZonesModuleInterface.dll',
         'PowerToys.FancyZones.exe',
         
         # Preview handlers
@@ -390,11 +381,9 @@ function Test-CoreFiles {
         'PowerToys.ImageResizerContextMenu.dll',
         
         # Keyboard Manager
-        'PowerToys.KeyboardManager.dll',
         'PowerToys.KeyboardManagerEditorLibraryWrapper.dll',
         
         # PowerToys Run
-        'PowerToys.Launcher.dll',
         'PowerToys.PowerLauncher.dll',
         'PowerToys.PowerLauncher.exe',
         'PowerToys.PowerLauncher.Telemetry.dll',
@@ -402,25 +391,16 @@ function Test-CoreFiles {
         'Wox.Plugin.dll',
         
         # Mouse utilities
-        'PowerToys.FindMyMouse.dll',
-        'PowerToys.MouseButtonLock.dll',
-        'PowerToys.MouseHighlighter.dll',
-        'PowerToys.MouseJump.dll',
         'PowerToys.MouseJump.Common.dll',
-        'PowerToys.MousePointerCrosshairs.dll',
         'PowerToys.MouseJumpUI.dll',
         'PowerToys.MouseJumpUI.exe',
         'PowerToys.MouseWithoutBorders.dll',
         'PowerToys.MouseWithoutBorders.exe',
-        'PowerToys.MouseWithoutBordersModuleInterface.dll',
         'PowerToys.MouseWithoutBordersService.dll',
         'PowerToys.MouseWithoutBordersService.exe',
         'PowerToys.MouseWithoutBordersHelper.dll',
         'PowerToys.MouseWithoutBordersHelper.exe',
         
-        # PowerAccent - only the runner-loaded module interface ships in the install root.
-        # The app, core, common and keyboard-service binaries moved to WinUI3Apps (see $winUI3SignedFiles).
-        'PowerToys.PowerAccentModuleInterface.dll',
         
         # Workspaces
         'PowerToys.WorkspacesSnapshotTool.exe',
@@ -430,20 +410,14 @@ function Test-CoreFiles {
         'WinUI3Apps\PowerToys.WorkspacesEditor.dll',
         'WinUI3Apps\PowerToys.WorkspacesLauncherUI.exe',
         'WinUI3Apps\PowerToys.WorkspacesLauncherUI.dll',
-        'PowerToys.WorkspacesModuleInterface.dll',
         'PowerToys.WorkspacesCsharpLibrary.dll',
         
         # Shortcut Guide
         'PowerToys.ShortcutGuide.exe',
-        'PowerToys.ShortcutGuideModuleInterface.dll',
         
         # ZoomIt
         'PowerToys.ZoomIt.exe',
-        'PowerToys.ZoomItModuleInterface.dll',
-        'PowerToys.ZoomItSettingsInterop.dll',
-        
-        # Command Palette
-        'PowerToys.CmdPalModuleInterface.dll'
+        'PowerToys.ZoomItSettingsInterop.dll'
     )
     
     # WinUI3Apps signed files (in WinUI3Apps subdirectory)
@@ -457,7 +431,6 @@ function Test-CoreFiles {
         'PowerToys.ColorPickerUI.dll',
         'PowerToys.ColorPickerUI.exe',
 
-        'PowerToys.HostsModuleInterface.dll',
         'PowerToys.HostsUILib.dll',
         'PowerToys.Hosts.dll',
         'PowerToys.Hosts.exe',
@@ -470,12 +443,9 @@ function Test-CoreFiles {
         'Peek.FilePreviewer.dll',
         'Powertoys.Peek.UI.dll',
         'Powertoys.Peek.UI.exe',
-        'Powertoys.Peek.dll',
-        'PowerToys.EnvironmentVariablesModuleInterface.dll',
         'PowerToys.EnvironmentVariablesUILib.dll',
         'PowerToys.EnvironmentVariables.dll',
         'PowerToys.EnvironmentVariables.exe',
-        'PowerToys.MeasureToolModuleInterface.dll',
         'PowerToys.MeasureToolCore.dll',
         'PowerToys.MeasureToolUI.dll',
         'PowerToys.MeasureToolUI.exe',
@@ -484,7 +454,6 @@ function Test-CoreFiles {
         'PowerToys.PowerRenameExt.dll',
         'PowerToys.PowerRename.exe',
         'PowerToys.PowerRenameContextMenu.dll',
-        'PowerToys.RegistryPreviewExt.dll',
         'PowerToys.RegistryPreviewUILib.dll',
         'PowerToys.RegistryPreview.dll',
         'PowerToys.RegistryPreview.exe',

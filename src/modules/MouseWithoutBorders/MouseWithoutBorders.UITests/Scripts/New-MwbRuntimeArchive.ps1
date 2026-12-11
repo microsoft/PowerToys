@@ -232,8 +232,7 @@ foreach ($application in @(
         }
     }
 }
-foreach ($name in @('PowerToys.exe', 'PowerToys.MouseWithoutBordersModuleInterface.dll',
-    'PowerToys.GPOWrapper.dll', 'PowerToys.Interop.dll')) {
+foreach ($name in @('PowerToys.exe', 'PowerToys.GPOWrapper.dll', 'PowerToys.Interop.dll')) {
     Add-RuntimeFile (Join-Path $root $name)
 }
 $runnerModules = $null

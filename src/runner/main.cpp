@@ -63,54 +63,47 @@
 #include <gdiplus.h>
 #pragma warning(pop)
 
-template<typename T>
-PowertoyModuleIface* CreateT()
-{
-    return (PowertoyModuleIface*)new T;
-}
-
 namespace
 {
     // Every module Runner can load. Keep keys, defaults and policy callbacks in sync with the module interfaces.
     constexpr ModuleRegistration knownModules[] = {
-        /* { L"FancyZones", L"PowerToys.FancyZonesModuleInterface.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredFancyZonesEnabledValue },
-        { L"File Explorer", L"PowerToys.powerpreview.dll", DefaultEnabled::Yes },
-        { L"Image Resizer", L"WinUI3Apps\\PowerToys.ImageResizerExt.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredImageResizerEnabledValue },
-        { L"Keyboard Manager", L"PowerToys.KeyboardManager.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredKeyboardManagerEnabledValue },
-        { L"PowerToys Run", L"PowerToys.Launcher.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredPowerLauncherEnabledValue },
-        { L"PowerRename", L"WinUI3Apps\\PowerToys.PowerRenameExt.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredPowerRenameEnabledValue },
-        { L"Shortcut Guide", L"WinUI3Apps\\PowerToys.ShortcutGuideModuleInterface.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredShortcutGuideEnabledValue },
-        { L"ColorPicker", L"PowerToys.ColorPicker.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredColorPickerEnabledValue },
-        { L"Awake", L"PowerToys.AwakeModuleInterface.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredAwakeEnabledValue },
-        { L"FindMyMouse", L"PowerToys.FindMyMouse.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredFindMyMouseEnabledValue },
-        { L"MouseHighlighter", L"PowerToys.MouseHighlighter.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredMouseHighlighterEnabledValue },
-        { L"MouseJump", L"WinUI3Apps\\PowerToys.MouseJump.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredMouseJumpEnabledValue },
-        { L"AlwaysOnTop", L"PowerToys.AlwaysOnTopModuleInterface.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredAlwaysOnTopEnabledValue },
-        { L"MousePointerCrosshairs", L"PowerToys.MousePointerCrosshairs.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredMousePointerCrosshairsEnabledValue },
-        { L"AutoHideCursor", L"PowerToys.AutoHideCursor.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredAutoHideCursorEnabledValue },
-        { L"CursorWrap", L"PowerToys.CursorWrap.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredCursorWrapEnabledValue },
-        { L"MouseButtonLock", L"PowerToys.MouseButtonLock.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredMouseButtonLockEnabledValue },
-        { L"QuickAccent", L"PowerToys.PowerAccentModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredQuickAccentEnabledValue },
-        { L"TextExtractor", L"PowerToys.PowerOCRModuleInterface.dll", DefaultEnabled::BeforeWindows11, powertoys_gpo::getConfiguredTextExtractorEnabledValue },
-        { L"AdvancedPaste", L"PowerToys.AdvancedPasteModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredAdvancedPasteEnabledValue },
-        { L"File Locksmith", L"WinUI3Apps\\PowerToys.FileLocksmithExt.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredFileLocksmithEnabledValue },
-        { L"RegistryPreview", L"WinUI3Apps\\PowerToys.RegistryPreviewExt.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredRegistryPreviewEnabledValue },
-        { L"Measure Tool", L"WinUI3Apps\\PowerToys.MeasureToolModuleInterface.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredScreenRulerEnabledValue },
-        { L"NewPlus", L"WinUI3Apps\\PowerToys.NewPlus.ShellExtension.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredNewPlusEnabledValue },
-        { L"Hosts", L"WinUI3Apps\\PowerToys.HostsModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredHostsFileEditorEnabledValue },
-        { L"Peek", L"WinUI3Apps\\PowerToys.Peek.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredPeekEnabledValue },
-        { L"EnvironmentVariables", L"WinUI3Apps\\PowerToys.EnvironmentVariablesModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredEnvironmentVariablesEnabledValue, L"Microsoft.PowerToys.EnvironmentVariables", L"SparsePackages\\EnvironmentVariables.msix" },
-        { L"MouseWithoutBorders", L"PowerToys.MouseWithoutBordersModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredMouseWithoutBordersEnabledValue },
-        { L"CropAndLock", L"PowerToys.CropAndLockModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredCropAndLockEnabledValue },
-        { L"CmdNotFound", L"PowerToys.CmdNotFoundModuleInterface.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredCmdNotFoundEnabledValue },
-        { L"Workspaces", L"PowerToys.WorkspacesModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredWorkspacesEnabledValue },
-        { L"CmdPal", L"PowerToys.CmdPalModuleInterface.dll", DefaultEnabled::Yes, powertoys_gpo::getConfiguredCmdPalEnabledValue },
-        { L"ZoomIt", L"PowerToys.ZoomItModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredZoomItEnabledValue },
-        { L"LightSwitch", L"PowerToys.LightSwitchModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredLightSwitchEnabledValue },
-        { L"PowerDisplay", L"PowerToys.PowerDisplayModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredPowerDisplayEnabledValue },
-        { L"GrabAndMove", L"PowerToys.GrabAndMoveModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredGrabAndMoveEnabledValue },
-        { L"AltWindowCycle", L"PowerToys.AltWindowCycle.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredAltWindowCycleEnabledValue },*/
-        { L"AlwaysOnTop", CreateAlwaysOnTopModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredAlwaysOnTopEnabledValue},
+        { L"FancyZones", CreateFancyZonesModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredFancyZonesEnabledValue },
+        { L"File Explorer", CreateFileExplorerModule, DefaultEnabled::Yes },
+        { L"Image Resizer", CreateImageResizerModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredImageResizerEnabledValue },
+        { L"Keyboard Manager", CreateKeyboardManagerModule, DefaultEnabled::No, powertoys_gpo::getConfiguredKeyboardManagerEnabledValue },
+        { L"PowerToys Run", CreatePowerToysRunModule, DefaultEnabled::No, powertoys_gpo::getConfiguredPowerLauncherEnabledValue },
+        { L"PowerRename", CreatePowerRenameModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredPowerRenameEnabledValue },
+        { L"Shortcut Guide", CreateShortcutGuideModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredShortcutGuideEnabledValue },
+        { L"ColorPicker", CreateColorPickerModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredColorPickerEnabledValue },
+        { L"Awake", CreateAwakeModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredAwakeEnabledValue },
+        { L"FindMyMouse", CreateFindMyMouseModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredFindMyMouseEnabledValue },
+        { L"MouseHighlighter", CreateMouseHighlighterModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredMouseHighlighterEnabledValue },
+        { L"MouseJump", CreateMouseJumpModule, DefaultEnabled::No, powertoys_gpo::getConfiguredMouseJumpEnabledValue },
+        { L"AlwaysOnTop", CreateAlwaysOnTopModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredAlwaysOnTopEnabledValue },
+        { L"MousePointerCrosshairs", CreateMousePointerCrosshairsModule, DefaultEnabled::No, powertoys_gpo::getConfiguredMousePointerCrosshairsEnabledValue },
+        { L"AutoHideCursor", CreateAutoHideCursorModule, DefaultEnabled::No, powertoys_gpo::getConfiguredAutoHideCursorEnabledValue },
+        { L"CursorWrap", CreateCursorWrapModule, DefaultEnabled::No, powertoys_gpo::getConfiguredCursorWrapEnabledValue },
+        { L"MouseButtonLock", CreateMouseButtonLockModule, DefaultEnabled::No, powertoys_gpo::getConfiguredMouseButtonLockEnabledValue },
+        { L"QuickAccent", CreateQuickAccentModule, DefaultEnabled::No, powertoys_gpo::getConfiguredQuickAccentEnabledValue },
+        { L"TextExtractor", CreateTextExtractorModule, DefaultEnabled::BeforeWindows11, powertoys_gpo::getConfiguredTextExtractorEnabledValue },
+        { L"AdvancedPaste", CreateAdvancedPasteModule, DefaultEnabled::No, powertoys_gpo::getConfiguredAdvancedPasteEnabledValue },
+        { L"File Locksmith", CreateFileLocksmithModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredFileLocksmithEnabledValue },
+        { L"RegistryPreview", CreateRegistryPreviewModule, DefaultEnabled::No, powertoys_gpo::getConfiguredRegistryPreviewEnabledValue },
+        { L"Measure Tool", CreateMeasureToolModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredScreenRulerEnabledValue },
+        { L"NewPlus", CreateNewPlusModule, DefaultEnabled::No, powertoys_gpo::getConfiguredNewPlusEnabledValue },
+        { L"Hosts", CreateHostsModule, DefaultEnabled::No, powertoys_gpo::getConfiguredHostsFileEditorEnabledValue },
+        { L"Peek", CreatePeekModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredPeekEnabledValue },
+        { L"EnvironmentVariables", CreateEnvironmentVariablesModule, DefaultEnabled::No, powertoys_gpo::getConfiguredEnvironmentVariablesEnabledValue, L"Microsoft.PowerToys.EnvironmentVariables", L"SparsePackages\\EnvironmentVariables.msix" },
+        { L"MouseWithoutBorders", CreateMouseWithoutBordersModule, DefaultEnabled::No, powertoys_gpo::getConfiguredMouseWithoutBordersEnabledValue },
+        { L"CropAndLock", CreateCropAndLockModule, DefaultEnabled::No, powertoys_gpo::getConfiguredCropAndLockEnabledValue },
+        { L"CmdNotFound", CreateCmdNotFoundModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredCmdNotFoundEnabledValue },
+        { L"Workspaces", CreateWorkspacesModule, DefaultEnabled::No, powertoys_gpo::getConfiguredWorkspacesEnabledValue },
+        { L"CmdPal", CreateCmdPalModule, DefaultEnabled::Yes, powertoys_gpo::getConfiguredCmdPalEnabledValue },
+        { L"ZoomIt", CreateZoomItModule, DefaultEnabled::No, powertoys_gpo::getConfiguredZoomItEnabledValue },
+        { L"LightSwitch", CreateLightSwitchModule, DefaultEnabled::No, powertoys_gpo::getConfiguredLightSwitchEnabledValue },
+        { L"PowerDisplay", CreatePowerDisplayModule, DefaultEnabled::No, powertoys_gpo::getConfiguredPowerDisplayEnabledValue },
+        { L"GrabAndMove", CreateGrabAndMoveModule, DefaultEnabled::No, powertoys_gpo::getConfiguredGrabAndMoveEnabledValue },
+        { L"AltWindowCycle", CreateAltWindowCycleModule, DefaultEnabled::No, powertoys_gpo::getConfiguredAltWindowCycleEnabledValue },
     };
 
     const wchar_t PT_URI_PROTOCOL_SCHEME[] = L"powertoys://";
@@ -263,8 +256,6 @@ int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow
 //We prefer this not to show any longer until there's a bug to diagnose.
 //init_global_error_handlers();
 #endif
-    Trace::RegisterProvider();
-
     // Load settings from file before reading them
     load_general_settings();
     auto const settings = get_general_settings();
@@ -377,7 +368,6 @@ int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow
         MessageBoxW(nullptr, std::wstring(err_what.begin(), err_what.end()).c_str(), GET_RESOURCE_STRING(IDS_ERROR).c_str(), MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
         result = -1;
     }
-    Trace::UnregisterProvider();
     // When the full Windows session is ending, the OS reaps the Quick Access
     // host process in parallel, so its stop timeout is pure dead time against
     // the quiesce budget. User exits and Restart Manager ENDSESSION_CLOSEAPP
@@ -583,6 +573,10 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
         // then modules to guarantee the reverse destruction order. The lock must outlive the map.
         modules_mutex();
         modules();
+
+        // All built-in module workers share this provider, including during teardown.
+        Trace::RegisterProvider();
+        auto unregister_provider = wil::scope_exit([] { Trace::UnregisterProvider(); });
 
         // Join module workers before CRT exit holds the shared UCRT exit lock.
         // This guard runs before the settings CLI lock and instance mutex are released.

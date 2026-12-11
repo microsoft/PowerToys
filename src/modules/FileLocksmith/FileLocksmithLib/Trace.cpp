@@ -11,16 +11,6 @@ TRACELOGGING_DEFINE_PROVIDER(
     (0x38e8889b, 0x9731, 0x53f5, 0xe9, 0x01, 0xe8, 0xa7, 0xc1, 0x75, 0x30, 0x74),
     TraceLoggingOptionProjectTelemetry());
 
-void Trace::EnableFileLocksmith(_In_ bool enabled) noexcept
-{
-    TraceLoggingWriteWrapper(
-        g_hProvider,
-        "FileLocksmith_EnableFileLocksmith",
-        ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
-        TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE),
-        TraceLoggingBoolean(enabled, "Enabled"));
-}
-
 void Trace::Invoked() noexcept
 {
     TraceLoggingWriteWrapper(

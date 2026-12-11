@@ -22,19 +22,10 @@ struct PowertoyModuleDeleter
     }
 };
 
-struct PowertoyModuleDLLDeleter
-{
-    using pointer = HMODULE;
-    void operator()(HMODULE handle) const
-    {
-        FreeLibrary(handle);
-    }
-};
-
 class PowertoyModule
 {
 public:
-    PowertoyModule(PowertoyModuleIface* pt_module);
+    explicit PowertoyModule(PowertoyModuleIface* pt_module);
 
     inline PowertoyModuleIface* operator->()
     {
@@ -53,11 +44,7 @@ public:
 private:
     HotkeyConflictDetector::HotkeyConflictManager& hkmng;
     std::unique_ptr<PowertoyModuleIface, PowertoyModuleDeleter> pt_module;
-
-    
 };
-
-PowertoyModule load_powertoy(const std::wstring_view filename);
 
 // The catalog of every module Runner can load. Defined in main.cpp.
 std::span<const ModuleRegistration> known_modules();

@@ -11,7 +11,6 @@
 #include <common/utils/resources.h>
 
 #include <common/interop/shared_constants.h>
-#include <common/utils/logger_helper.h>
 #include <common/utils/winapi_error.h>
 #include <common/utils/gpo.h>
 #include <common/utils/EventWaiter.h>
@@ -907,7 +906,6 @@ public:
     {
         app_name = GET_RESOURCE_STRING(IDS_ADVANCED_PASTE_NAME);
         app_key = AdvancedPasteConstants::ModuleKey;
-        LoggerHelpers::init_logger(app_key, L"ModuleInterface", "AdvancedPaste");
         init_settings();
     }
 
@@ -1168,4 +1166,3 @@ PowertoyModuleIface* CreateAdvancedPasteModule()
 {
     return new AdvancedPasteModuleInterface();
 }
-

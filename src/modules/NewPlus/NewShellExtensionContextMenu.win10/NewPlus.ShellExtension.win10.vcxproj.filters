@@ -92,10 +92,7 @@
     <ClCompile Include="..\NewShellExtensionContextMenu\shell_context_sub_menu_item.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="..\NewShellExtensionContextMenu\powertoys_module.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="..\NewShellExtensionContextMenu\settings.cpp">
+    <ClCompile Include="..\NewShellExtensionContextMenu\NewPlusSettings.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="..\NewShellExtensionContextMenu\trace.cpp">

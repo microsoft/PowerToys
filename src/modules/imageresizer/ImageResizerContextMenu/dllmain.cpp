@@ -105,7 +105,7 @@ public:
             return S_OK;
         }
 
-        if (!CSettingsInstance().GetEnabled())
+        if (!ImageResizerSettingsInstance().GetEnabled())
         {
             return S_OK;
         }

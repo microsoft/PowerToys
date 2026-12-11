@@ -18,24 +18,20 @@ typedef PowertoyModuleIface* (__cdecl *powertoy_create_func)();
 
 # Runtime logic
 
-The PowerToys runner will, for each PowerToy DLL:
-  - load the DLL,
-  - call [`powertoy_create()`](#powertoy_create_func) to create the PowerToy.
+The runner calls the module's [factory](#powertoy_create_func) when the module is first needed. The interfaces are linked into `PowerToys.exe`; separate executables and Explorer extensions still implement their respective features.
 
 On the received object, the runner will call:
   - [`get_name()`](#get_name) to get the name of the PowerToy,
   - [`enable()`](#enable) to initialize the PowerToy.
 
-While running, the runner might call the following methods between create_powertoy()
-and destroy():
+While running, the runner might call the following methods between construction and `destroy()`:
   - [`disable()`](#disable)/[`enable()`](#enable)/[`is_enabled()`](#is_enabled) to change or get the PowerToy's enabled state,
   - [`set_config()`](#set_config) to set settings after they have been edited in the Settings editor,
   - [`call_custom_action()`](#call_custom_action) when the user selects a custom action in the Settings editor,
 
 When terminating, the runner will:
   - call [`disable()`](#disable),
-  - call [`destroy()`](#destroy) which should free all the memory and delete the PowerToy object,
-  - unload the DLL.
+  - call [`destroy()`](#destroy) which should free all the memory and delete the PowerToy object.
 
 
 # Method definition
@@ -49,7 +45,7 @@ typedef PowertoyModuleIface* (__cdecl *powertoy_create_func)()
 ```
 
 Typedef of the factory function that creates the PowerToy object.
-Must be exported by the DLL as `powertoy_create()`.
+Define `Create<ModuleName>Module()` in `src/runner/<ModuleName>ModuleInterface.cpp`, declare it in `ModuleInterfaces.h`, and register it in `knownModules` in `main.cpp`.
 
 Called by the PowerToys runner to initialize each PowerToy.
 It will be called only once before a call to [`destroy()`](#destroy) is made.

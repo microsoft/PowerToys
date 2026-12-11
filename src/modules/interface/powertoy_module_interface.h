@@ -169,9 +169,7 @@ protected:
 /*
   Typedef of the factory function that creates the PowerToy object.
 
-  Must be exported by the DLL as powertoy_create(), e.g.:
-
-  extern "C" __declspec(dllexport) PowertoyModuleIface* __cdecl powertoy_create()
+  Built-in factories are declared in runner/ModuleInterfaces.h and registered in runner/main.cpp.
   
   Called by the PowerToys runner to initialize each PowerToy.
   It will be called only once before a call to destroy() method is made.

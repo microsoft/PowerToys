@@ -36,25 +36,16 @@
             "Common.Search.dll",
 
             "PowerToys.AlwaysOnTop.exe",
-            "PowerToys.AlwaysOnTopModuleInterface.dll",
-            "PowerToys.AltWindowCycle.dll",
 
-            "PowerToys.CmdNotFoundModuleInterface.dll",
-
-
-            "PowerToys.ColorPicker.dll",
             "WinUI3Apps\\PowerToys.ColorPickerUI.dll",
             "WinUI3Apps\\PowerToys.ColorPickerUI.exe",
 
-            "PowerToys.CropAndLockModuleInterface.dll",
             "PowerToys.CropAndLock.exe",
 
-            "PowerToys.PowerOCRModuleInterface.dll",
             "WinUI3Apps\\PowerToys.PowerOCR.Core.dll",
             "WinUI3Apps\\PowerToys.PowerOCR.dll",
             "WinUI3Apps\\PowerToys.PowerOCR.exe",
 
-            "PowerToys.AdvancedPasteModuleInterface.dll",
             "WinUI3Apps\\PowerToys.AdvancedPaste.exe",
             "WinUI3Apps\\PowerToys.AdvancedPaste.dll",
             "WinUI3Apps\\PowerToys.AdvancedPaste.Core.dll",
@@ -62,14 +53,12 @@
             "WinUI3Apps\\PowerToys.AdvancedPaste.Cli.exe",
             "WinUI3Apps\\PowerToys.AdvancedPaste.Cli.dll",
 
-            "PowerToys.AwakeModuleInterface.dll",
             "PowerToys.Awake.exe",
             "PowerToys.Awake.dll",
 
             "PowerToys.FancyZonesEditor.exe",
             "PowerToys.FancyZonesEditor.dll",
             "PowerToys.FancyZonesEditorCommon.dll",
-            "PowerToys.FancyZonesModuleInterface.dll",
             "PowerToys.FancyZones.exe",
             "FancyZonesCLI.exe",
             "FancyZonesCLI.dll",
@@ -106,14 +95,12 @@
             "PowerToys.SvgPreviewHandler.exe",
             "PowerToys.SvgThumbnailProvider.dll",
             "PowerToys.SvgThumbnailProvider.exe",
-            "PowerToys.KeyboardManager.dll",
 
             "KeyboardManagerEditor\\PowerToys.KeyboardManagerEditor.exe",
             "WinUI3Apps\\PowerToys.KeyboardManagerEditorUI.exe",
             "WinUI3Apps\\PowerToys.KeyboardManagerEditorUI.dll",
             "KeyboardManagerEngine\\PowerToys.KeyboardManagerEngine.exe",
             "PowerToys.KeyboardManagerEditorLibraryWrapper.dll",
-            "WinUI3Apps\\PowerToys.HostsModuleInterface.dll",
             "WinUI3Apps\\PowerToys.HostsUILib.dll",
             "WinUI3Apps\\PowerToys.Hosts.dll",
             "WinUI3Apps\\PowerToys.Hosts.exe",
@@ -131,13 +118,11 @@
             "WinUI3Apps\\Peek.FilePreviewer.dll",
             "WinUI3Apps\\Powertoys.Peek.UI.dll",
             "WinUI3Apps\\Powertoys.Peek.UI.exe",
-            "WinUI3Apps\\Powertoys.Peek.dll",
 
             "WinUI3Apps\\PowerToys.QuickAccess.dll",
             "WinUI3Apps\\PowerToys.QuickAccess.exe",
             "WinUI3Apps\\PowerToys.Settings.UI.Controls.dll",
 
-            "WinUI3Apps\\PowerToys.EnvironmentVariablesModuleInterface.dll",
             "WinUI3Apps\\PowerToys.EnvironmentVariablesUILib.dll",
             "WinUI3Apps\\PowerToys.EnvironmentVariables.dll",
             "WinUI3Apps\\PowerToys.EnvironmentVariables.exe",
@@ -155,12 +140,10 @@
             "PowerToys.LightSwitch.Cli.exe",
             "PowerToys.LightSwitch.Cli.dll",
 
-            "PowerToys.KeyboardManager.dll",
             "KeyboardManagerEditor\\PowerToys.KeyboardManagerEditor.exe",
             "KeyboardManagerEngine\\PowerToys.KeyboardManagerEngine.exe",
             "PowerToys.KeyboardManagerEditorLibraryWrapper.dll",
 
-            "PowerToys.Launcher.dll",
             "PowerToys.PowerLauncher.dll",
             "PowerToys.PowerLauncher.exe",
             "PowerToys.PowerLauncher.Telemetry.dll",
@@ -188,29 +171,20 @@
             "RunPlugins\\WebSearch\\Community.PowerToys.Run.Plugin.WebSearch.dll",
             "RunPlugins\\WindowsTerminal\\Microsoft.PowerToys.Run.Plugin.WindowsTerminal.dll",
 
-            "WinUI3Apps\\PowerToys.MeasureToolModuleInterface.dll",
             "WinUI3Apps\\PowerToys.MeasureToolCore.dll",
             "PowerToys.MeasureToolCore.winmd",
             "WinUI3Apps\\PowerToys.MeasureToolUI.dll",
             "WinUI3Apps\\PowerToys.MeasureToolUI.exe",
 
-            "PowerToys.FindMyMouse.dll",
-            "PowerToys.MouseHighlighter.dll",
-            "PowerToys.AutoHideCursor.dll",
             "PowerToys.AutoHideCursor.exe",
-            "PowerToys.MouseJump.dll",
             "PowerToys.MouseJump.Common.dll",
             "WinUI3Apps\\PowerToys.MouseJump.HotKeys.dll",
             "PowerToys.MouseJump.Models.dll",
             "WinUI3Apps\\PowerToys.MouseJump.WinUI3.dll",
             "WinUI3Apps\\PowerToys.MouseJump.WinUI3.exe",
-            "PowerToys.MousePointerCrosshairs.dll",
-            "PowerToys.CursorWrap.dll",
-            "PowerToys.MouseButtonLock.dll",
 
             "PowerToys.MouseWithoutBorders.dll",
             "PowerToys.MouseWithoutBorders.exe",
-            "PowerToys.MouseWithoutBordersModuleInterface.dll",
             "PowerToys.MouseWithoutBordersService.dll",
             "PowerToys.MouseWithoutBordersService.exe",
             "PowerToys.MouseWithoutBordersHelper.dll",
@@ -224,11 +198,9 @@
             "WinUI3Apps\\PowerAccent.Common.dll",
             "WinUI3Apps\\PowerToys.PowerAccent.dll",
             "WinUI3Apps\\PowerToys.PowerAccent.exe",
-            "PowerToys.PowerAccentModuleInterface.dll",
             "WinUI3Apps\\PowerToys.PowerAccentKeyboardService.dll",
             "PowerToys.PowerAccentKeyboardService.winmd",
 
-            "PowerToys.PowerDisplayModuleInterface.dll",
             "WinUI3Apps\\PowerToys.PowerDisplay.dll",
             "WinUI3Apps\\PowerToys.PowerDisplay.exe",
             "WinUI3Apps\\PowerToys.PowerDisplay.Cli.exe",
@@ -252,35 +224,29 @@
             "WinUI3Apps\\PowerToys.WorkspacesEditor.dll",
             "WinUI3Apps\\PowerToys.WorkspacesLauncherUI.exe",
             "WinUI3Apps\\PowerToys.WorkspacesLauncherUI.dll",
-            "PowerToys.WorkspacesModuleInterface.dll",
             "PowerToys.WorkspacesCsharpLibrary.dll",
 
-            "WinUI3Apps\\PowerToys.RegistryPreviewExt.dll",
             "WinUI3Apps\\PowerToys.RegistryPreviewUILib.dll",
             "WinUI3Apps\\PowerToys.RegistryPreview.dll",
             "WinUI3Apps\\PowerToys.RegistryPreview.exe",
 
             "WinUI3Apps\\PowerToys.ShortcutGuide.exe",
             "WinUI3Apps\\PowerToys.ShortcutGuide.dll",
-            "WinUI3Apps\\PowerToys.ShortcutGuideModuleInterface.dll",
             "WinUI3Apps\\PowerToys.ShortcutGuide.IndexYmlGenerator.dll",
             "WinUI3Apps\\PowerToys.ShortcutGuide.IndexYmlGenerator.exe",
             "WinUI3Apps\\ShortcutGuide.CPPProject.dll",
 
             "PowerToys.ZoomIt.exe",
-            "PowerToys.ZoomItModuleInterface.dll",
             "PowerToys.ZoomItSettingsInterop.dll",
             "PowerToys.ZoomItSettingsInterop.winmd",
 
             "PowerToys.GrabAndMove.exe",
-            "PowerToys.GrabAndMoveModuleInterface.dll",
 
             "WinUI3Apps\\PowerToys.Settings.dll",
             "WinUI3Apps\\PowerToys.Settings.exe",
             "WinUI3Apps\\PowerToys.Settings.Cli.dll",
             "WinUI3Apps\\PowerToys.Settings.Cli.exe",
 
-            "PowerToys.CmdPalModuleInterface.dll",
             "PowerToys.ModuleContracts.dll",
             "Awake.ModuleServices.dll",
             "ColorPicker.ModuleServices.dll",

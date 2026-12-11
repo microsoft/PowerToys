@@ -81,7 +81,7 @@ PowertoyModule* load_known_module(const std::wstring& key, [[maybe_unused]] bool
         }
     }
 
-    // Load outside the lock: module construction runs third-party code, and the failure
+    // Construct outside the lock: module construction runs module-specific code, and the failure
     // dialog pumps messages that can re-enter Runner on this thread.
     try
     {

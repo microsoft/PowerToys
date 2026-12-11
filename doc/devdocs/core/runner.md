@@ -131,9 +131,9 @@ The flyout window is then activated and brought to the foreground using native W
 ## Module Loading Process
 
 1. Allow module loading once the startup elevation decision is made. The catalog itself is a `constexpr` table in `main.cpp`, exposed through `known_modules()`, so it costs nothing at startup.
-2. Resolve each module's enabled state using its native default, persisted preference and GPO override, without loading its DLL.
-3. Load and create only enabled module interfaces, then enable them and register their active hotkeys.
-4. Load a deferred interface when Settings enables it or sends that module's configuration or custom action. Configuration requests and custom actions do not enable the module.
+2. Resolve each module's enabled state using its native default, persisted preference and GPO override, without constructing its interface.
+3. Call the registered factories for enabled modules, then enable those modules and register their active hotkeys.
+4. Construct a deferred interface when Settings enables it or sends that module's configuration or custom action. Configuration requests and custom actions do not enable the module.
 5. Keep loaded interfaces until Runner shutdown, even after disabling them. Only the main thread loads modules or clears the loaded-module map, holding `modules_mutex()` while it changes the map; other threads (settings telemetry, update checks) hold it to read. The lock is never nested and is not held while a module is constructed or destroyed.
 
 Unloaded modules still appear in general settings as disabled, unless a saved enabled preference is kept for a module that failed to load, so Settings never falls back to its own defaults. The full configuration Runner sends back after a module settings change includes only loaded modules; Settings does not read module configurations from that response. Keep catalog keys, defaults and policy callbacks synchronized with the corresponding module interfaces when changing them.
@@ -153,7 +153,7 @@ WM_CLOSE
 Contains the executable starting point, initialization code and the catalog of known PowerToys. All singletons are also initialized here at the start. Loads and enables the catalog modules selected by their defaults, `%LOCALAPPDATA%\Microsoft\PowerToys\settings.json` and GPO overrides. Disabled interfaces are loaded on demand. Then it runs [a message loop](https://learn.microsoft.com/windows/win32/winmsg/using-messages-and-message-queues) for the tray UI. Note that this message loop also [handles lowlevel_keyboard_hook events](https://github.com/microsoft/PowerToys/blob/1760af50c8803588cb575167baae0439af38a9c1/src/runner/lowlevel_keyboard_event.cpp#L24).
 
 #### [`powertoy_module.h`](/src/runner/powertoy_module.h) and [`powertoy_module.cpp`](/src/runner/powertoy_module.cpp)
-Contains code for initializing and managing the PowerToy modules. `PowertoyModule` is a RAII-style holder for the `PowertoyModuleIface` pointer, which we got by [invoking module DLL's `powertoy_create` function](https://github.com/microsoft/PowerToys/blob/1760af50c8803588cb575167baae0439af38a9c1/src/runner/powertoy_module.cpp#L13-L24).
+Contains code for initializing and managing the PowerToy modules. `PowertoyModule` owns the `PowertoyModuleIface` returned by a [built-in factory](/src/runner/ModuleInterfaces.h).
 
 #### [`tray_icon.cpp`](/src/runner/tray_icon.cpp)
 Contains code for managing the PowerToys tray icon and its menu commands. Note that `dispatch_run_on_main_ui_thread` is used to 

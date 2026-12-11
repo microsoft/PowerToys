@@ -103,8 +103,9 @@
     <ClCompile Include="..\NewShellExtensionContextMenu\Helpers.cpp" />
     <ClCompile Include="..\NewShellExtensionContextMenu\newplus_icon_utilities.cpp" />
     <ClCompile Include="..\NewShellExtensionContextMenu\new_utilities.cpp" />
-    <ClCompile Include="..\NewShellExtensionContextMenu\powertoys_module.cpp" />
-    <ClCompile Include="..\NewShellExtensionContextMenu\settings.cpp" />
+    <ClCompile Include="..\NewShellExtensionContextMenu\NewPlusSettings.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="..\NewShellExtensionContextMenu\shell_context_sub_menu.cpp" />
     <ClCompile Include="..\NewShellExtensionContextMenu\shell_context_sub_menu_item.cpp" />
     <ClCompile Include="..\NewShellExtensionContextMenu\template_folder.cpp" />

@@ -228,4 +228,143 @@
   <data name="UPDATE_AVAILABLE_MENU_TEXT" xml:space="preserve">
     <value>Update available</value>
   </data>
+  <data name="Environment_Variables_Name" xml:space="preserve">
+    <value>Environment Variables</value>
+  </data>
+  <data name="Hosts_Name" xml:space="preserve">
+    <value>Hosts File Editor</value>
+    <comment>"Hosts" refer to the system hosts file, do not loc</comment>
+  </data>
+  <data name="TextExtractor_Name" xml:space="preserve">
+    <value>Text Extractor</value>
+  </data>
+  <data name="Shortcut_Guide" xml:space="preserve">
+    <value>Shortcut Guide</value>
+  </data>
+  <data name="WORKSPACES_NAME" xml:space="preserve">
+    <value>Workspaces</value>
+  </data>
+  <data name="AWAKE_NAME" xml:space="preserve">
+    <value>Awake</value>
+  </data>
+  <data name="CMD_NOT_FOUND_NAME" xml:space="preserve">
+    <value>Command Not Found</value>
+  </data>
+  <data name="ColorPicker_Name" xml:space="preserve">
+    <value>ColorPicker</value>
+  </data>
+  <data name="FancyZones" xml:space="preserve">
+    <value>FancyZones</value>
+    <comment>FancyZones is a product name, keep as is.</comment>
+  </data>
+  <data name="KeyboardManager" xml:space="preserve">
+    <value>Keyboard Manager</value>
+  </data>
+  <data name="Launcher_Name" xml:space="preserve">
+    <value>PowerToys Run</value>
+  </data>
+  <data name="Advanced_Paste_Name" xml:space="preserve">
+    <value>Advanced Paste</value>
+  </data>
+  <data name="IMAGERESIZER_IMAGERESIZER" xml:space="preserve">
+    <value>Image Resizer</value>
+  </data>
+  <data name="POWERRENAME_POWERRENAME_APP_NAME" xml:space="preserve">
+    <value>PowerRename</value>
+    <comment>do not loc, product name</comment>
+  </data>
+  <data name="FILELOCKSMITH_FILELOCKSMITH_POWERTOYNAME" xml:space="preserve">
+    <value>File Locksmith</value>
+    <comment>Localized name of the PowerToy.</comment>
+  </data>
+  <data name="REGISTRYPREVIEW_REGISTRYPREVIEW_NAME" xml:space="preserve">
+    <value>RegistryPreview</value>
+  </data>
+  <data name="NEWPLUS_CONTEXT_MENU_ITEM_NEW" xml:space="preserve">
+    <value>New+</value>
+    <comment>The main context menu item that users click on. This should be localized to match New in Windows. e.g. Danish it would become Ny+, French it would become Nouveau+ (not Nouveauté+)</comment>
+  </data>
+  <data name="NEWPLUS_DEFAULT_TEMPLATE_SUB_FOLDER_NAME_WHERE_TEMPLATES_ARE_STORED" xml:space="preserve">
+    <value>Templates</value>
+    <comment>Default subfolder name where templates are stored.</comment>
+  </data>
+  <data name="FILEEXPLORER_MODULE_NAME" xml:space="preserve">
+    <value>File Explorer</value>
+  </data>
+  <data name="FILEEXPLORER_PREVPANE_SVG_SETTINGS_DESCRIPTION" xml:space="preserve">
+    <value>Svg Previewer</value>
+  </data>
+  <data name="FILEEXPLORER_PREVPANE_MD_SETTINGS_DESCRIPTION" xml:space="preserve">
+    <value>Markdown Previewer</value>
+  </data>
+  <data name="FILEEXPLORER_PREVPANE_MONACO_SETTINGS_DESCRIPTION" xml:space="preserve">
+    <value>Developer files Previewer</value>
+  </data>
+  <data name="FILEEXPLORER_PREVPANE_PDF_SETTINGS_DESCRIPTION" xml:space="preserve">
+    <value>PDF Previewer</value>
+  </data>
+  <data name="FILEEXPLORER_PREVPANE_GCODE_SETTINGS_DESCRIPTION" xml:space="preserve">
+    <value>G-code Previewer</value>
+  </data>
+  <data name="FILEEXPLORER_PREVPANE_BGCODE_SETTINGS_DESCRIPTION" xml:space="preserve">
+    <value>Binary G-code Previewer</value>
+  </data>
+  <data name="FILEEXPLORER_SVG_THUMBNAIL_PROVIDER_SETTINGS_DESCRIPTION" xml:space="preserve">
+    <value>Svg Thumbnail Provider</value>
+  </data>
+  <data name="FILEEXPLORER_PDF_THUMBNAIL_PROVIDER_SETTINGS_DESCRIPTION" xml:space="preserve">
+    <value>Pdf Thumbnail Provider</value>
+  </data>
+  <data name="FILEEXPLORER_GCODE_THUMBNAIL_PROVIDER_SETTINGS_DESCRIPTION" xml:space="preserve">
+    <value>G-code Thumbnail Provider</value>
+  </data>
+  <data name="FILEEXPLORER_BGCODE_THUMBNAIL_PROVIDER_SETTINGS_DESCRIPTION" xml:space="preserve">
+    <value>Binary G-code Thumbnail Provider</value>
+  </data>
+  <data name="FILEEXPLORER_STL_THUMBNAIL_PROVIDER_SETTINGS_DESCRIPTION" xml:space="preserve">
+    <value>Stl Thumbnail Provider</value>
+  </data>
+  <data name="FILEEXPLORER_PREVPANE_QOI_SETTINGS_DESCRIPTION" xml:space="preserve">
+    <value>Qoi Previewer</value>
+  </data>
+  <data name="FILEEXPLORER_QOI_THUMBNAIL_PROVIDER_SETTINGS_DESCRIPTION" xml:space="preserve">
+    <value>Qoi Thumbnail Provider</value>
+  </data>
+  <data name="FILEEXPLORER_FILEEXPLORER_ADMIN_RESTART_WARNING_OPEN_SETTINGS" xml:space="preserve">
+    <value>Open Settings</value>
+  </data>
+  <data name="FILEEXPLORER_FILEEXPLORER_ADMIN_RESTART_WARNING_DONT_SHOW_AGAIN" xml:space="preserve">
+    <value>Don't show again</value>
+  </data>
+  <data name="FILEEXPLORER_FILEEXPLORER_ADMIN_RESTART_WARNING_DESCRIPTION" xml:space="preserve">
+    <value>Some of the File Explorer modules could not be turned off/on as per your settings. Please restart PowerToys as admin for the changes to take place.</value>
+  </data>
+  <data name="FILEEXPLORER_FILEEXPLORER_ADMIN_RESTART_WARNING_TITLE" xml:space="preserve">
+    <value>Couldn't modify File Explorer modules</value>
+  </data>
+  <data name="AlwaysOnTop" xml:space="preserve">
+    <value>AlwaysOnTop</value>
+    <comment>AlwaysOnTop is a product name, keep as is.</comment>
+  </data>
+  <data name="AUTOHIDECURSOR_AUTO_HIDE_CURSOR_NAME" xml:space="preserve">
+    <value>CursorHide</value>
+  </data>
+  <data name="AUTOHIDECURSOR_AUTO_HIDE_CURSOR_HIDE_ON_TYPING" xml:space="preserve">
+    <value>Hide after keyboard input</value>
+  </data>
+  <data name="AUTOHIDECURSOR_AUTO_HIDE_CURSOR_HIDE_ON_IDLE" xml:space="preserve">
+    <value>Hide after pointer inactivity</value>
+  </data>
+  <data name="AUTOHIDECURSOR_AUTO_HIDE_CURSOR_IDLE_DELAY" xml:space="preserve">
+    <value>Pointer idle delay (milliseconds)</value>
+  </data>
+  <data name="CURSORWRAP_CURSORWRAP_NAME" xml:space="preserve">
+    <value>CursorWrap</value>
+  </data>
+  <data name="CURSORWRAP_CURSORWRAP_DISABLE_WRAP_DURING_DRAG" xml:space="preserve">
+    <value>Disable wrapping during drag</value>
+  </data>
+  <data name="MOUSEBUTTONLOCK_MOUSEBUTTONLOCK_NAME" xml:space="preserve">
+    <value>Mouse Button Lock</value>
+  </data>
 </root>

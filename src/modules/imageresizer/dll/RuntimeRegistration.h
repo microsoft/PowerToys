@@ -3,8 +3,6 @@
 
 #include <common/utils/shell_ext_registration.h>
 
-extern "C" IMAGE_DOS_HEADER __ImageBase; // provided by linker
-
 namespace ImageResizerRuntimeRegistration
 {
     namespace
@@ -15,7 +13,7 @@ namespace ImageResizerRuntimeRegistration
             spec.clsid = L"{51B4D7E5-7568-4234-B4BB-47FB3C016A69}";
             spec.sentinelKey = L"Software\\Microsoft\\PowerToys\\ImageResizer";
             spec.sentinelValue = L"ContextMenuRegistered";
-            spec.dllFileCandidates = { L"PowerToys.ImageResizerExt.dll" };
+            spec.dllFileCandidates = { L"WinUI3Apps\\PowerToys.ImageResizerExt.dll" };
             spec.contextMenuHandlerKeyPaths = { };
             spec.systemFileAssocHandlerName = L"ImageResizer";
             spec.systemFileAssocExtensions = { L".bmp", L".dib", L".gif", L".jfif", L".jpe", L".jpeg", L".jpg", L".jxr", L".png", L".rle", L".tif", L".tiff", L".wdp" };
@@ -28,7 +26,7 @@ namespace ImageResizerRuntimeRegistration
 
     inline bool EnsureRegistered()
     {
-        return runtime_shell_ext::EnsureRegistered(BuildSpec(), reinterpret_cast<HMODULE>(&__ImageBase));
+        return runtime_shell_ext::EnsureRegistered(BuildSpec(), nullptr);
     }
 
     inline void Unregister()

@@ -64,7 +64,7 @@ public partial class KickerForm : Form
     {
         // find the winui3 window and call SetForegroundWindow on it before signalling
         // the event. this mirrors the approach used in on_hotkey() in
-        // src/modules/MouseUtils/MouseJump/dllmain.cpp - see the comment there for a
+        // src/runner/MouseJumpModuleInterface.cpp - see the comment there for a
         // full explanation.
         //
         // in brief: the kicker is the foreground process right now (the user just
