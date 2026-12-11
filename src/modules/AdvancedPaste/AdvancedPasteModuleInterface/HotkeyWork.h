@@ -1,5 +1,8 @@
 #pragma once
 
+#include <Windows.h>
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -12,6 +15,51 @@
 
 namespace advanced_paste
 {
+    struct HotkeyTarget
+    {
+        HWND window = nullptr;
+        HWND control = nullptr;
+        DWORD thread_id = 0;
+        DWORD process_id = 0;
+
+        static HotkeyTarget capture()
+        {
+            HotkeyTarget target;
+            target.window = GetForegroundWindow();
+            target.thread_id = GetWindowThreadProcessId(target.window, &target.process_id);
+            GUITHREADINFO info{ sizeof(GUITHREADINFO) };
+            if (target.thread_id && GetGUIThreadInfo(target.thread_id, &info))
+            {
+                target.control = info.hwndFocus ? info.hwndFocus : info.hwndActive;
+            }
+            return target;
+        }
+
+        bool is_current(const HotkeyTarget& current) const
+        {
+            return window && window == current.window && control == current.control &&
+                   thread_id == current.thread_id && process_id == current.process_id;
+        }
+
+        bool is_current() const
+        {
+            return is_current(capture());
+        }
+    };
+
+    template<typename IsKeyDown>
+    bool modifiers_down(IsKeyDown is_key_down)
+    {
+        static constexpr std::array<short, 11> modifier_keys = { VK_CONTROL, VK_LCONTROL, VK_RCONTROL, VK_LWIN, VK_RWIN, VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_MENU, VK_LMENU, VK_RMENU };
+        return std::any_of(modifier_keys.begin(), modifier_keys.end(), is_key_down);
+    }
+
+    template<typename IsCurrent>
+    bool request_is_current(std::stop_token token, bool requires_target, IsCurrent is_current)
+    {
+        return !token.stop_requested() && (!requires_target || is_current());
+    }
+
     // One active request and at most one pending request, with repeats coalesced.
     class HotkeyWork
     {

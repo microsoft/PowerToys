@@ -18,6 +18,12 @@ Advanced Paste is a PowerToys module that provides enhanced clipboard pasting wi
 
 TODO: Add implementation details
 
+### Hotkey and external ShowUI requests
+
+Hotkey copy/paste work runs on a module-owned worker and is cancelled if the originating foreground window, focused control, thread, or process changes. A missing focused control still permits the keyboard-input fallback when the foreground target is unchanged. Modifier checks include generic Ctrl, Shift, and Alt virtual keys as well as left/right variants.
+
+The ShowUI hotkey does not require a foreground target when auto-copy is disabled. External `ADVANCED_PASTE_SHOW_UI_EVENT` requests (including Command Palette) only open the UI using existing clipboard content, regardless of the hotkey auto-copy setting; they never copy from the launcher and are not cancelled when it dismisses. Module shutdown still cancels queued requests.
+
 ### Headless CLI
 
 `PowerToys.AdvancedPaste.CLI.exe` runs Advanced Paste actions without starting the Advanced Paste UI or communicating with Runner. It loads the same shared action engine, a startup snapshot of settings, policy, credential-vault entries, AI providers, OCR, and media-transcoding implementation used by the UI; live settings-file watching is disabled for the one-shot CLI process.

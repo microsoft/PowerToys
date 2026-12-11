@@ -517,52 +517,24 @@ private:
         }
     }
 
-    static constexpr std::array<short, 8> modifier_keys = { VK_LCONTROL, VK_RCONTROL, VK_LWIN, VK_RWIN, VK_LSHIFT, VK_RSHIFT, VK_LMENU, VK_RMENU };
-
     static bool is_key_down(short vk)
     {
         // Most significant bit is set if key is down
         return (GetAsyncKeyState(static_cast<int>(vk)) & 0x8000) != 0;
     }
 
-    struct HotkeyTarget
+    using HotkeyTarget = advanced_paste::HotkeyTarget;
+
+    static bool request_is_current(const HotkeyTarget& target, std::stop_token token, bool requires_target = true)
     {
-        HWND window = nullptr;
-        HWND control = nullptr;
-        DWORD thread_id = 0;
-        DWORD process_id = 0;
-
-        static HotkeyTarget capture()
-        {
-            HotkeyTarget target;
-            target.window = GetForegroundWindow();
-            target.thread_id = GetWindowThreadProcessId(target.window, &target.process_id);
-            GUITHREADINFO info{ sizeof(GUITHREADINFO) };
-            if (target.thread_id && GetGUIThreadInfo(target.thread_id, &info))
-            {
-                target.control = info.hwndFocus ? info.hwndFocus : info.hwndActive;
-            }
-            return target;
-        }
-
-        bool is_current() const
-        {
-            const auto current = capture();
-            return window && control && window == current.window && control == current.control &&
-                   thread_id == current.thread_id && process_id == current.process_id;
-        }
-    };
-
-    static bool request_is_current(const HotkeyTarget& target, std::stop_token token)
-    {
-        return !token.stop_requested() && target.is_current();
+        return advanced_paste::request_is_current(token, requires_target, [&] { return target.is_current(); });
     }
 
     // Never wait on the keyboard hook thread, or synthesize releases for physically held keys.
     static bool wait_for_modifiers_release(const HotkeyTarget& target, std::stop_token token)
     {
         const bool released = advanced_paste::wait_for_modifiers_release(
-            token, [&] { return target.is_current(); }, [] { return std::any_of(modifier_keys.begin(), modifier_keys.end(), is_key_down); });
+            token, [&] { return target.is_current(); }, [] { return advanced_paste::modifiers_down(is_key_down); });
         if (!released)
         {
             Logger::trace(L"Advanced Paste request cancelled while waiting for modifiers");
@@ -572,7 +544,7 @@ private:
 
     bool try_send_copy_message(const HotkeyTarget& target, std::stop_token token)
     {
-        if (!request_is_current(target, token))
+        if (!target.control || !request_is_current(target, token))
         {
             return false;
         }
@@ -656,7 +628,7 @@ private:
         inputs.push_back(dummyEvent);
 
         if (!request_is_current(target, token) ||
-            std::any_of(modifier_keys.begin(), modifier_keys.end(), is_key_down))
+            advanced_paste::modifiers_down(is_key_down))
         {
             return false;
         }
@@ -916,7 +888,7 @@ private:
             inputs.push_back(dummyEvent);
 
             if (!request_is_current(target, token) ||
-                std::any_of(modifier_keys.begin(), modifier_keys.end(), is_key_down) ||
+                advanced_paste::modifiers_down(is_key_down) ||
                 GetClipboardSequenceNumber() != clipboard_sequence)
             {
                 Logger::trace(L"Plain text paste cancelled: target, modifiers, or clipboard changed");
@@ -936,14 +908,15 @@ private:
         }
     }
 
-    void queue_hotkey_work(std::function<void(const HotkeyTarget&, std::stop_token)> action, bool copy_selection, unsigned char key = 0, size_t hotkey_id = 1)
+    void queue_hotkey_work(std::function<void(const HotkeyTarget&, std::stop_token)> action, bool copy_selection, bool show_ui_only, unsigned char key = 0, size_t hotkey_id = 1)
     {
         const auto target = HotkeyTarget::capture();
-        m_hotkey_work.submit(hotkey_id, [this, target, copy_selection, key, action = std::move(action)](std::stop_token token) {
-            if (request_is_current(target, token) && (!copy_selection || wait_for_modifiers_release(target, token)))
+        const bool requires_target = !show_ui_only || copy_selection;
+        m_hotkey_work.submit(hotkey_id, [this, target, copy_selection, requires_target, key, action = std::move(action)](std::stop_token token) {
+            if (request_is_current(target, token, requires_target) && (!copy_selection || wait_for_modifiers_release(target, token)))
             {
                 const bool copy_ready = !copy_selection || send_copy_selection(target, token);
-                if (copy_ready && request_is_current(target, token))
+                if (copy_ready && request_is_current(target, token, requires_target))
                 {
                     m_process_manager.start();
                     action(target, token);
@@ -953,7 +926,7 @@ private:
             // Swallowed hotkey key-downs may not appear in GetAsyncKeyState. Also wait for
             // modifiers so auto-repeat cannot rearm a request that timed out while held.
             while (key && !token.stop_requested() &&
-                   (is_key_down(key) || std::any_of(modifier_keys.begin(), modifier_keys.end(), is_key_down)))
+                   (is_key_down(key) || advanced_paste::modifiers_down(is_key_down)))
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
@@ -1077,14 +1050,14 @@ public:
                 Logger::error(L"Advanced Paste ShowUI event wait failed: {}", error);
                 return;
             }
-            // Same logic as hotkeyId == 1 (m_advanced_paste_ui_hotkey)
+            // External launchers dismiss their window after signaling: show UI without copying from that window.
             Logger::trace(L"AdvancedPaste ShowUI event triggered");
 
             queue_hotkey_work([this](const HotkeyTarget&, std::stop_token) {
                 m_process_manager.bring_to_front();
                 m_process_manager.send_message(CommonSharedConstants::ADVANCED_PASTE_SHOW_UI_MESSAGE);
             },
-                              m_auto_copy_selection_custom_action);
+                              false, true);
             Trace::AdvancedPaste_Invoked(L"AdvancedPasteUIEvent");
         });
     };
@@ -1198,7 +1171,7 @@ public:
         // If nothing is selected (clipboard unchanged), fall through to use existing clipboard content.
         const bool copy_selection = m_auto_copy_selection_custom_action;
 
-        queue_hotkey_work(std::move(action), copy_selection, key, hotkeyId);
+        queue_hotkey_work(std::move(action), copy_selection, hotkeyId == 1, key, hotkeyId);
 
         if (trace_name != nullptr)
         {
