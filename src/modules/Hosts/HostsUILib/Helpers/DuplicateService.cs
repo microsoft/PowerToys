@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -17,12 +18,12 @@ namespace HostsUILib.Helpers
 {
     public partial class DuplicateService : IDuplicateService, IDisposable
     {
-        private record struct Check(string Address, string[] Hosts);
+        private record struct Check(string Address, string[] Hosts, Entry EntryToReset = null);
 
         private readonly IUserSettings _userSettings;
-        private readonly DispatcherQueue _dispatcherQueue;
-        private readonly Queue<Check> _checkQueue;
-        private readonly ManualResetEvent _checkEvent;
+        private readonly Action<Action> _postToUI;
+        private readonly ConcurrentQueue<Check> _checkQueue;
+        private readonly AutoResetEvent _checkEvent;
         private readonly Thread _queueThread;
         private readonly ConditionalWeakTable<Entry, StrongBox<bool>> _postedDuplicates = new();
 
@@ -38,15 +39,20 @@ namespace HostsUILib.Helpers
         };
 
         private ReadOnlyCollection<Entry> _entries;
-        private bool _disposed;
+        private volatile bool _disposed;
 
         public DuplicateService(IUserSettings userSettings)
+            : this(userSettings, CreateDispatcherCallback())
+        {
+        }
+
+        internal DuplicateService(IUserSettings userSettings, Action<Action> postToUI)
         {
             _userSettings = userSettings;
+            _postToUI = postToUI;
 
-            _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
-            _checkQueue = new Queue<Check>();
-            _checkEvent = new ManualResetEvent(false);
+            _checkQueue = new ConcurrentQueue<Check>();
+            _checkEvent = new AutoResetEvent(false);
 
             _queueThread = new Thread(ProcessQueue);
             _queueThread.IsBackground = true;
@@ -57,15 +63,13 @@ namespace HostsUILib.Helpers
         {
             _entries = entries.AsReadOnly();
 
-            if (_checkQueue.Count > 0)
-            {
-                _checkQueue.Clear();
-            }
+            _checkQueue.Clear();
 
             foreach (var entry in _entries)
             {
                 if (!_userSettings.LoopbackDuplicates && _loopbackAddresses.Contains(entry.Address))
                 {
+                    _checkQueue.Enqueue(new Check(entry.Address, entry.SplittedHosts, entry));
                     continue;
                 }
 
@@ -93,13 +97,22 @@ namespace HostsUILib.Helpers
             {
                 _checkEvent.WaitOne();
 
-                while (_checkQueue.Count > 0)
+                if (_disposed)
                 {
-                    var check = _checkQueue.Dequeue();
-                    FindDuplicates(check.Address, check.Hosts);
+                    return;
                 }
 
-                _checkEvent.Reset();
+                while (_checkQueue.TryDequeue(out var check))
+                {
+                    if (check.EntryToReset is Entry entry)
+                    {
+                        PostDuplicate(entry, false);
+                    }
+                    else
+                    {
+                        FindDuplicates(check.Address, check.Hosts);
+                    }
+                }
             }
         }
 
@@ -160,7 +173,13 @@ namespace HostsUILib.Helpers
             }
 
             posted.Value = duplicate;
-            _dispatcherQueue.TryEnqueue(() => entry.Duplicate = duplicate);
+            _postToUI(() => entry.Duplicate = duplicate);
+        }
+
+        private static Action<Action> CreateDispatcherCallback()
+        {
+            var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+            return action => dispatcherQueue.TryEnqueue(() => action());
         }
 
         protected virtual void Dispose(bool disposing)
@@ -169,8 +188,10 @@ namespace HostsUILib.Helpers
             {
                 if (disposing)
                 {
-                    _checkEvent?.Dispose();
                     _disposed = true;
+                    _checkEvent.Set();
+                    _queueThread.Join();
+                    _checkEvent.Dispose();
                 }
             }
         }

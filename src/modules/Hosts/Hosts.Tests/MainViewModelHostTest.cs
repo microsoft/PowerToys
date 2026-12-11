@@ -123,6 +123,31 @@ namespace Hosts.Tests
         }
 
         [TestMethod]
+        public void LoadEntries_ReloadRefreshesActiveFilter_WithoutWritingHostsFile()
+        {
+            var hostsService = new Mock<IHostsService>();
+            var viewModel = CreateViewModel(hostsService, new FakeElevationHelper(isElevated: true), isDisabledByPolicy: false);
+            viewModel.ActiveFilter = true;
+            var originalEntries = CreateEntries("10.0.0.1 a.example", "# 10.0.0.2 b.example", "10.0.0.3 c.example");
+            viewModel.LoadEntries(new HostsData(originalEntries, "# original", false));
+            var entriesView = viewModel.Entries;
+            var active = (Entry)entriesView[0];
+            var inactive = originalEntries[1];
+            CollectionAssert.AreEqual(new[] { "a.example", "c.example" }, entriesView.Cast<Entry>().Select(e => e.Hosts).ToArray());
+
+            viewModel.LoadEntries(new HostsData(CreateEntries("# 10.0.0.9 a2.example", "10.0.0.2 b2.example"), "# updated", true));
+
+            Assert.AreSame(entriesView, viewModel.Entries);
+            Assert.AreSame(inactive, entriesView[0]);
+            CollectionAssert.AreEqual(new[] { "b2.example" }, entriesView.Cast<Entry>().Select(e => e.Hosts).ToArray());
+            Assert.IsFalse(active.Active);
+            Assert.AreEqual("10.0.0.9", active.Address);
+            Assert.AreEqual("# updated", viewModel.AdditionalLines);
+            Assert.IsTrue(viewModel.ShowSplittedEntriesTooltip);
+            hostsService.Verify(s => s.WriteAsync(It.IsAny<string>(), It.IsAny<IEnumerable<Entry>>()), Times.Never);
+        }
+
+        [TestMethod]
         public void ActiveFilter_ShowsEntriesInTheChosenState()
         {
             var viewModel = CreateViewModel(new Mock<IHostsService>(), new FakeElevationHelper(isElevated: true), isDisabledByPolicy: false);
