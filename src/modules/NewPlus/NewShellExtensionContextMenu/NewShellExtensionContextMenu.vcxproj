@@ -134,8 +134,9 @@ MakeAppx.exe pack /d . /p $(OutDir)NewPlusPackage.msix /nv</Command>
     <ClCompile Include="shell_context_sub_menu.cpp" />
     <ClCompile Include="shell_context_sub_menu_item.cpp" />
     <ClCompile Include="dll_main.cpp" />
-    <ClCompile Include="powertoys_module.cpp" />
-    <ClCompile Include="settings.cpp" />
+    <ClCompile Include="NewPlusSettings.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="trace.cpp" />
     <ClCompile Include="template_folder.cpp" />
     <ClCompile Include="pch.cpp">

@@ -1,9 +1,11 @@
 #pragma once
-#include "pch.h"
+#include <windows.h>
+#include <stop_token>
+#include <winrt/Windows.UI.h>
 
-const winrt::Windows::UI::Color MOUSE_HIGHLIGHTER_DEFAULT_LEFT_BUTTON_COLOR = winrt::Windows::UI::ColorHelper::FromArgb(166, 191, 255, 0);
-const winrt::Windows::UI::Color MOUSE_HIGHLIGHTER_DEFAULT_RIGHT_BUTTON_COLOR = winrt::Windows::UI::ColorHelper::FromArgb(166, 0, 191, 255);
-const winrt::Windows::UI::Color MOUSE_HIGHLIGHTER_DEFAULT_ALWAYS_COLOR = winrt::Windows::UI::ColorHelper::FromArgb(0, 255, 0, 0);
+constexpr winrt::Windows::UI::Color MOUSE_HIGHLIGHTER_DEFAULT_LEFT_BUTTON_COLOR{ 166, 191, 255, 0 };
+constexpr winrt::Windows::UI::Color MOUSE_HIGHLIGHTER_DEFAULT_RIGHT_BUTTON_COLOR{ 166, 0, 191, 255 };
+constexpr winrt::Windows::UI::Color MOUSE_HIGHLIGHTER_DEFAULT_ALWAYS_COLOR{ 0, 255, 0, 0 };
 constexpr int MOUSE_HIGHLIGHTER_DEFAULT_RADIUS = 30;
 constexpr int MOUSE_HIGHLIGHTER_DEFAULT_DELAY_MS = 400;
 constexpr int MOUSE_HIGHLIGHTER_DEFAULT_DURATION_MS = 400;
@@ -33,7 +35,7 @@ struct MouseHighlighterSettings
     bool rippleShowReleasePulse = MOUSE_HIGHLIGHTER_DEFAULT_RIPPLE_SHOW_RELEASE_PULSE;
 };
 
-int MouseHighlighterMain(HINSTANCE hinst, MouseHighlighterSettings settings);
+int MouseHighlighterMain(HINSTANCE hinst, MouseHighlighterSettings settings, void (*startHighlighting)() noexcept, void (*startSpotlight)() noexcept, std::stop_token stop = {});
 void MouseHighlighterDisable();
 bool MouseHighlighterIsEnabled();
 void MouseHighlighterSwitch();

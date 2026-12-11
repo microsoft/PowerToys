@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "new_utilities.h"
+#include "Generated Files/resource.h"
 #include <mutex>
 
 // HACK: Store number of templates when generating the menu entries to send later.
@@ -28,4 +29,10 @@ void newplus::utilities::init_logger()
         {
         }
     });
+}
+
+NewSettings& NewSettingsInstance()
+{
+    static NewSettings instance(IDS_DEFAULT_TEMPLATE_SUB_FOLDER_NAME_WHERE_TEMPLATES_ARE_STORED);
+    return instance;
 }

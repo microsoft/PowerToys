@@ -3,7 +3,6 @@
 
 #include "pch.h"
 #include "MouseHighlighter.h"
-#include "trace.h"
 #include <array>
 #include <cmath>
 #include <algorithm>
@@ -26,6 +25,8 @@ namespace ABI
 
 struct Highlighter
 {
+    void (*startHighlighting)() noexcept = nullptr;
+    void (*startSpotlight)() noexcept = nullptr;
     bool MyRegisterClass(HINSTANCE hInstance);
     static Highlighter* instance;
     void Terminate();
@@ -827,11 +828,11 @@ void Highlighter::HandleMouseEvent(const MouseEvent& event)
 void Highlighter::StartDrawing()
 {
     Logger::info("Starting draw mode.");
-    Trace::StartHighlightingSession();
+    startHighlighting();
 
     if (m_spotlightMode && m_alwaysColor.A != 0)
     {
-        Trace::StartSpotlightSession();
+        startSpotlight();
     }
 
     m_visible = true;
@@ -1754,7 +1755,7 @@ bool MouseHighlighterIsEnabled()
     return (Highlighter::instance != nullptr);
 }
 
-int MouseHighlighterMain(HINSTANCE hInstance, MouseHighlighterSettings settings)
+int MouseHighlighterMain(HINSTANCE hInstance, MouseHighlighterSettings settings, void (*startHighlighting)() noexcept, void (*startSpotlight)() noexcept, std::stop_token stop)
 {
     Logger::info("Starting a highlighter instance.");
     if (Highlighter::instance != nullptr)
@@ -1765,6 +1766,8 @@ int MouseHighlighterMain(HINSTANCE hInstance, MouseHighlighterSettings settings)
 
     // Perform application initialization:
     Highlighter highlighter;
+    highlighter.startHighlighting = startHighlighting;
+    highlighter.startSpotlight = startSpotlight;
     Highlighter::instance = &highlighter;
     highlighter.ApplySettings(settings);
     if (!highlighter.MyRegisterClass(hInstance))
@@ -1774,6 +1777,7 @@ int MouseHighlighterMain(HINSTANCE hInstance, MouseHighlighterSettings settings)
         return FALSE;
     }
     Logger::info("Initialized the highlighter instance.");
+    std::stop_callback onStop{ stop, [&highlighter] { highlighter.Terminate(); } };
 
     if (settings.autoActivate)
     {

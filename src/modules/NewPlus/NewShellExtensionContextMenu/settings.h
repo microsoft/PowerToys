@@ -1,11 +1,12 @@
 #pragma once
 
-#include "pch.h"
+#include <windows.h>
+#include <string>
 
 class NewSettings
 {
 public:
-    NewSettings();
+    explicit NewSettings(UINT defaultFolderResource);
 
     bool GetEnabled();
     bool GetHideFileExtension() const;
@@ -41,6 +42,7 @@ private:
     void Reload();
     void ParseJson();
 
+    UINT default_folder_resource;
     Settings new_settings;
     std::wstring general_settings_json_file_path;
     std::wstring new_settings_json_file_path;

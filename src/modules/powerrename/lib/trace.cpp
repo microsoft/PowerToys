@@ -40,16 +40,6 @@ void Trace::ServicingWindowInitialization(_In_ HRESULT hr) noexcept
         TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));
 }
 
-void Trace::EnablePowerRename(_In_ bool enabled) noexcept
-{
-    TraceLoggingWriteWrapper(
-        g_hProvider,
-        "PowerRename_EnablePowerRename",
-        ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
-        TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE),
-        TraceLoggingBoolean(enabled, "Enabled"));
-}
-
 void Trace::UIShownRet(_In_ HRESULT hr) noexcept
 {
     TraceLoggingWriteWrapper(

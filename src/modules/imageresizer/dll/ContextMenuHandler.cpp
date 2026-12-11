@@ -94,7 +94,7 @@ HRESULT CContextMenuHandler::Initialize(_In_opt_ PCIDLIST_ABSOLUTE pidlFolder, _
 {
     Uninitialize();
 
-    if (!CSettingsInstance().GetEnabled())
+    if (!ImageResizerSettingsInstance().GetEnabled())
     {
         return E_FAIL;
     }
@@ -127,7 +127,7 @@ HRESULT CContextMenuHandler::QueryContextMenu(_In_ HMENU hmenu, UINT indexMenu, 
         return S_OK;
     }
 
-    if (!m_initializedEnabled && !CSettingsInstance().GetEnabled())
+    if (!m_initializedEnabled && !ImageResizerSettingsInstance().GetEnabled())
     {
         return E_FAIL;
     }
@@ -467,7 +467,7 @@ HRESULT __stdcall CContextMenuHandler::GetState(IShellItemArray* psiItemArray, B
     // Hide if the file is not an image or module is disabled
     *pCmdState = ECS_HIDDEN;
 
-    if (nullptr == psiItemArray || !CSettingsInstance().GetEnabled())
+    if (nullptr == psiItemArray || !ImageResizerSettingsInstance().GetEnabled())
     {
         return S_OK;
     }

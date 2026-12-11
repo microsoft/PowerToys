@@ -13,6 +13,7 @@
 #include <common/logger/logger.h>
 #include <common/utils/gpo.h>
 #include <common/utils/json.h>
+#include <interface/powertoy_module_interface.h>
 
 // Mirrors each module interface's is_enabled_by_default().
 enum class DefaultEnabled : uint8_t
@@ -26,7 +27,7 @@ enum class DefaultEnabled : uint8_t
 struct ModuleRegistration
 {
     std::wstring_view key;
-    std::wstring_view dllPath;
+    powertoy_create_func moduleFactory = nullptr;
     DefaultEnabled defaultEnabled;
     powertoys_gpo::gpo_rule_configured_t (*gpoPolicy)() = nullptr;
     // Optional per-module sparse package (exact package name, msix path relative to the install root).

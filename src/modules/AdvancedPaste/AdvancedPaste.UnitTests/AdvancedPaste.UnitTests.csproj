@@ -15,7 +15,7 @@
 
   <ItemGroup>
     <Content Remove="Assets\image_with_text_example.png" />
-    <Content Include="..\AdvancedPasteModuleInterface\AdvancedPaste.base.rc" Link="AdvancedPaste.base.rc">
+    <Content Include="..\..\..\runner\runner.base.rc" Link="runner.base.rc">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

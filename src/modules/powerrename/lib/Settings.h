@@ -161,8 +161,8 @@ public:
 
     inline void UpdateLastWindowSize(const int width, const int height)
     {
-        lastWindowWidth = std::max(width, DEFAULT_WINDOW_WIDTH);
-        lastWindowHeight = std::max(height, DEFAULT_WINDOW_HEIGHT);
+        lastWindowWidth = (std::max)(width, DEFAULT_WINDOW_WIDTH);
+        lastWindowHeight = (std::max)(height, DEFAULT_WINDOW_HEIGHT);
         Save();
     }
 

@@ -76,28 +76,6 @@ namespace newplus::utilities
 
     void init_logger();
 
-    inline void register_msix_package()
-    {
-        if (package::IsWin11OrGreater())
-        {
-            static const auto new_dll_path = get_module_folderpath(module_instance_handle);
-            auto new_package_uri = new_dll_path + L"\\" + constants::non_localizable::msix_package_name;
-
-            if (!package::IsPackageRegisteredWithPowerToysVersion(constants::non_localizable::context_menu_package_name))
-            {
-                package::RegisterSparsePackage(new_dll_path, new_package_uri);
-            }
-        }
-    }
-
-    inline void unregister_msix_package()
-    {
-        if (package::IsWin11OrGreater())
-        {
-            package::UnRegisterPackage(constants::non_localizable::context_menu_package_name);
-        }
-    }
-
     // Returns an empty string when the path can't be determined
     inline std::wstring get_path_from_folder_view(const ComPtr<IFolderView> folder_view)
     {
@@ -492,65 +470,5 @@ namespace newplus::utilities
         }
 
         return hr;
-    }
-
-    constexpr wchar_t built_in_new_registry_path[] = LR"(Software\Classes\Directory\Background\ShellEx\ContextMenuHandlers\New)";
-    constexpr wchar_t built_in_new_registry_disabled_value_prefix[] = L"disabled_";
-
-    inline bool disable_built_in_new_via_registry()
-    {
-        // This is implemented to support where New+ GPO is configured to 
-        // hide the built-in New context menu but Settings UI hasn't been launched
-        // Mirrors the logic in DisableBuiltInNewViaRegistry in .cs
-
-        HKEY key{};
-
-        if (RegCreateKeyExW(HKEY_CURRENT_USER,
-                            built_in_new_registry_path,
-                            0,
-                            nullptr,
-                            REG_OPTION_NON_VOLATILE,
-                            KEY_ALL_ACCESS,
-                            nullptr,
-                            &key,
-                            nullptr) != ERROR_SUCCESS)
-        {
-            return false;
-        }
-
-        // REG_SZ data is specified in bytes and includes the terminating null character
-        const DWORD built_in_new_registry_disabled_value_size = static_cast<DWORD>((lstrlenW(built_in_new_registry_disabled_value_prefix) + 1) * sizeof(wchar_t));
-
-        const LONG set_result = RegSetValueExW(key, nullptr, 0, REG_SZ, reinterpret_cast<const BYTE*>(built_in_new_registry_disabled_value_prefix), built_in_new_registry_disabled_value_size);
-
-        RegCloseKey(key);
-        return set_result == ERROR_SUCCESS;
-    }
-
-    inline bool enable_built_in_new_via_registry()
-    {
-        // This is implemented to support where New+ GPO is configured to 
-        // display the built-in New context menu but Settings UI hasn't been launched
-        // Mirrors the logic in EnableBuiltInNewViaRegistry in .cs
-
-        HKEY key{};
-
-        const LONG open_result = RegOpenKeyExW(HKEY_CURRENT_USER,
-                                               built_in_new_registry_path,
-                                               0,
-                                               KEY_ALL_ACCESS,
-                                               &key);
-        if (open_result != ERROR_SUCCESS)
-        {
-            // A missing key means the built-in New handler is already enabled
-            return open_result == ERROR_FILE_NOT_FOUND;
-        }
-
-        const LONG delete_result = RegDeleteValueW(key, nullptr);
-
-        RegCloseKey(key);
-
-        // A missing default value means the built-in New handler is already enabled
-        return delete_result == ERROR_SUCCESS || delete_result == ERROR_FILE_NOT_FOUND;
     }
 }

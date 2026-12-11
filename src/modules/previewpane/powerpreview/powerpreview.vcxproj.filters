@@ -7,12 +7,6 @@
     <ClCompile Include="pch.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="powerpreview.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="trace.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />
@@ -20,12 +14,6 @@
       <Filter>Generated Files</Filter>
     </ClInclude>
     <ClInclude Include="CLSID.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="powerpreview.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="trace.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="powerpreviewConstants.h" />

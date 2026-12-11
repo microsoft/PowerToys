@@ -3,7 +3,6 @@
 
 #include "pch.h"
 #include "InclusiveCrosshairs.h"
-#include "trace.h"
 
 #ifdef COMPOSITION
 namespace winrt
@@ -21,6 +20,7 @@ namespace ABI
 
 struct InclusiveCrosshairs
 {
+    void (*startDrawing)() noexcept = nullptr;
     bool MyRegisterClass(HINSTANCE hInstance);
     static InclusiveCrosshairs* instance;
     void Terminate();
@@ -363,7 +363,6 @@ LRESULT CALLBACK InclusiveCrosshairs::MouseHookProc(int nCode, WPARAM wParam, LP
 {
     if (nCode >= 0)
     {
-        MSLLHOOKSTRUCT* hookData = reinterpret_cast<MSLLHOOKSTRUCT*>(lParam);
         if (instance && !instance->m_externalControl)
         {
             if (wParam == WM_MOUSEMOVE)
@@ -378,7 +377,7 @@ LRESULT CALLBACK InclusiveCrosshairs::MouseHookProc(int nCode, WPARAM wParam, LP
 void InclusiveCrosshairs::StartDrawing()
 {
     Logger::info("Start drawing crosshairs.");
-    Trace::StartDrawingCrosshairs();
+    startDrawing();
     UpdateCrosshairsPosition();
 
     m_hiddenCursor = false;
@@ -656,7 +655,7 @@ void InclusiveCrosshairsSetOrientation(CrosshairsOrientation orientation)
     InclusiveCrosshairs::SetCrosshairsOrientation(orientation);
 }
 
-int InclusiveCrosshairsMain(HINSTANCE hInstance, InclusiveCrosshairsSettings& settings)
+int InclusiveCrosshairsMain(HINSTANCE hInstance, InclusiveCrosshairsSettings& settings, void (*startDrawing)() noexcept, std::stop_token stop)
 {
     Logger::info("Starting a crosshairs instance.");
     if (InclusiveCrosshairs::instance != nullptr)
@@ -667,6 +666,7 @@ int InclusiveCrosshairsMain(HINSTANCE hInstance, InclusiveCrosshairsSettings& se
 
     // Perform application initialization:
     InclusiveCrosshairs crosshairs;
+    crosshairs.startDrawing = startDrawing;
     InclusiveCrosshairs::instance = &crosshairs;
     crosshairs.ApplySettings(settings, false);
     if (!crosshairs.MyRegisterClass(hInstance))
@@ -676,6 +676,7 @@ int InclusiveCrosshairsMain(HINSTANCE hInstance, InclusiveCrosshairsSettings& se
         return FALSE;
     }
     Logger::info("Initialized the crosshairs instance.");
+    std::stop_callback onStop{ stop, [&crosshairs] { crosshairs.Terminate(); } };
 
     if (settings.autoActivate)
     {

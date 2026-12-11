@@ -43,14 +43,14 @@ namespace AdvancedPaste.UnitTests
         }
 
         [TestMethod]
-        public void ModuleInterfaceResourceTemplate_DefinesPowerToysVersionInfo()
+        public void RunnerResourceTemplate_DefinesPowerToysVersionInfo()
         {
-            var baseRcPath = Path.Combine(AppContext.BaseDirectory, "AdvancedPaste.base.rc");
+            var baseRcPath = Path.Combine(AppContext.BaseDirectory, "runner.base.rc");
             Assert.IsTrue(File.Exists(baseRcPath), $"Expected '{baseRcPath}' to be copied to test output.");
 
             var content = File.ReadAllText(baseRcPath);
 
-            StringAssert.Contains(content, "#include \"../../../../common/version/version.h\"");
+            StringAssert.Contains(content, "#include \"../common/version/version.h\"");
             StringAssert.Contains(content, "1 VERSIONINFO");
             StringAssert.Contains(content, "FILEVERSION FILE_VERSION");
             StringAssert.Contains(content, "PRODUCTVERSION PRODUCT_VERSION");

@@ -3,7 +3,6 @@
 #include "pch.h"
 #include "FindMyMouse.h"
 #include "WinHookEventIDs.h"
-#include "trace.h"
 #include "common/utils/game_mode.h"
 #include "common/utils/process_path.h"
 #include "common/utils/excluded_apps.h"
@@ -36,6 +35,7 @@ namespace muxxh = winrt::Microsoft::UI::Xaml::Hosting;
 template<typename D>
 struct SuperSonar
 {
+    void (*mousePointerFocused)(int) noexcept = nullptr;
     bool Initialize(HINSTANCE hinst);
     void Terminate();
 
@@ -98,7 +98,7 @@ private:
     bool m_seenAnAbsoluteMousePosition = false;
     POINT m_lastAbsolutePosition = { 0, 0 };
 
-    static inline byte GetSign(LONG const& num)
+    static int GetSign(LONG num)
     {
         if (num > 0)
             return 1;
@@ -269,7 +269,7 @@ LRESULT SuperSonar<D>::BaseWndProc(UINT message, WPARAM wParam, LPARAM lParam) n
         return HTTRANSPARENT;
     }
 
-    if (message == WM_PRIV_SHORTCUT)
+    if (message == FindMyMouseShortcutMessage())
     {
         if (m_sonarStart == NoSonar)
         {
@@ -302,7 +302,7 @@ void SuperSonar<D>::OnSonarDestroy()
 }
 
 template<typename D>
-void SuperSonar<D>::OnSonarInput(WPARAM flags, HRAWINPUT hInput)
+void SuperSonar<D>::OnSonarInput(WPARAM /*flags*/, HRAWINPUT hInput)
 {
     RAWINPUT input;
     UINT size = sizeof(input);
@@ -530,7 +530,7 @@ void SuperSonar<D>::StartSonar(FindMyMouseActivationMethod activationMethod)
         return;
     }
 
-    Trace::MousePointerFocused(static_cast<int>(activationMethod));
+    mousePointerFocused(static_cast<int>(activationMethod));
     // Cover the entire virtual screen.
     // HACK: Draw with 1 pixel off. Otherwise, Windows glitches the task bar transparency when a transparent window fill the whole screen.
     SetWindowPos(m_hwnd, HWND_TOPMOST, GetSystemMetrics(SM_XVIRTUALSCREEN) + 1, GetSystemMetrics(SM_YVIRTUALSCREEN) + 1, GetSystemMetrics(SM_CXVIRTUALSCREEN) - 2, GetSystemMetrics(SM_CYVIRTUALSCREEN) - 2, 0);
@@ -1036,7 +1036,7 @@ private:
 
 #pragma region Super_Sonar_API
 
-CompositionSpotlight* m_sonar = nullptr;
+static CompositionSpotlight* m_sonar = nullptr;
 void FindMyMouseApplySettings(const FindMyMouseSettings& settings)
 {
     if (m_sonar != nullptr)
@@ -1059,7 +1059,7 @@ bool FindMyMouseIsEnabled()
 }
 
 // Based on SuperSonar's original wWinMain.
-int FindMyMouseMain(HINSTANCE hinst, const FindMyMouseSettings& settings)
+int FindMyMouseMain(HINSTANCE hinst, const FindMyMouseSettings& settings, void (*mousePointerFocused)(int) noexcept, std::stop_token stop)
 {
     if (m_sonar != nullptr)
     {
@@ -1068,6 +1068,7 @@ int FindMyMouseMain(HINSTANCE hinst, const FindMyMouseSettings& settings)
     }
 
     CompositionSpotlight sonar;
+    sonar.mousePointerFocused = mousePointerFocused;
     sonar.ApplySettings(settings, false);
     if (!sonar.Initialize(hinst))
     {
@@ -1076,7 +1077,8 @@ int FindMyMouseMain(HINSTANCE hinst, const FindMyMouseSettings& settings)
     }
     m_sonar = &sonar;
 
-    InitializeWinhookEventIds();
+    // Installing after initialization also handles a stop requested while the window was being created.
+    std::stop_callback onStop{ stop, [&sonar] { sonar.Terminate(); } };
 
     MSG msg;
 

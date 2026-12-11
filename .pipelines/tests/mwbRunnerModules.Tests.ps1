@@ -7,13 +7,11 @@
 Describe 'Release Runner native module-load closure' {
     BeforeEach { $runnerFixturePath = Join-Path $TestDrive ([guid]::NewGuid().ToString('N') + '.cpp') }
 
-    It 'derives the required libraries and provenance from the actual Runner source' {
+    It 'derives the built-in module binary and provenance from the actual Runner source' {
         $source = Join-Path $PSScriptRoot '..\..\src\runner\main.cpp'
         $result = Get-MwbRunnerModules $source
-        $result.Modules.Count | Should BeGreaterThan 1
-        ($result.Modules -contains 'PowerToys.MouseWithoutBordersModuleInterface.dll') | Should Be $true
-        ($result.Modules -contains 'PowerToys.FancyZonesModuleInterface.dll') | Should Be $true
-        ($result.Modules -contains 'WinUI3Apps\PowerToys.ImageResizerExt.dll') | Should Be $true
+        $result.Modules.Count | Should Be 1
+        $result.Modules[0] | Should Be 'PowerToys.exe'
         $result.SourceSha256 | Should Be (Get-FileHash -LiteralPath $source).Hash
     }
 
@@ -30,6 +28,8 @@ Describe 'Release Runner native module-load closure' {
     It 'rejects missing, duplicate, conditional, malformed or escaped module declarations' -TestCases @(
         @{ Declaration = 'no declaration' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = {};' }
+        @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", CreateAModule, DefaultEnabled::No }, { L"B", CreateAModule, DefaultEnabled::Yes } };' }
+        @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", CreateAModule(), DefaultEnabled::Yes } };' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.dll", DefaultEnabled::Yes }, { L"B", L"PowerToys.A.dll", DefaultEnabled::Yes } };' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"..\\PowerToys.A.dll", DefaultEnabled::Yes } };' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"C:\\PowerToys.A.dll", DefaultEnabled::Yes } };' }

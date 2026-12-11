@@ -1,6 +1,7 @@
 #pragma once
 
-#include "pch.h"
+#include <windows.h>
+#include <string>
 #include <common/utils/gpo.h>
 
 class FileLocksmithSettings

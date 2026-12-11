@@ -10,25 +10,6 @@ TRACELOGGING_DEFINE_PROVIDER(
     (0x38e8889b, 0x9731, 0x53f5, 0xe9, 0x01, 0xe8, 0xa7, 0xc1, 0x75, 0x30, 0x74),
     TraceLoggingOptionProjectTelemetry());
 
-void Trace::EventToggleOnOff(_In_ const bool enabled) noexcept
-{
-    TraceLoggingWriteWrapper(
-        g_hProvider,
-        "NewPlus_EventToggleOnOff",
-        ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
-        TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE),
-        TraceLoggingBoolean(enabled, "Enabled"));
-}
-
-void Trace::EventChangedTemplateLocation() noexcept
-{
-    TraceLoggingWriteWrapper(
-        g_hProvider,
-        "NewPlus_ChangedTemplateLocation",
-        ProjectTelemetryPrivacyDataTag(ProjectTelemetryTag_ProductAndServicePerformance),
-        TraceLoggingKeyword(PROJECT_KEYWORD_MEASURE));
-}
-
 void Trace::EventShowTemplateItems(const size_t number_of_templates) noexcept
 {
     TraceLoggingWriteWrapper(

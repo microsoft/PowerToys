@@ -1,12 +1,13 @@
 #pragma once
 
-#include "pch.h"
+#include <string>
+#include <windows.h>
 #include <common/utils/gpo.h>
 
-class CSettings
+class ImageResizerSettings
 {
 public:
-    CSettings();
+    ImageResizerSettings();
 
     inline bool GetEnabled()
     {
@@ -40,4 +41,4 @@ private:
     FILETIME lastLoadedGeneralSettingsTime{};
 };
 
-CSettings& CSettingsInstance();
+ImageResizerSettings& ImageResizerSettingsInstance();

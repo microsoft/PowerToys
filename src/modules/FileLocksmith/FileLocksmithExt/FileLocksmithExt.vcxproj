@@ -92,7 +92,6 @@
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader Condition="'$(UsePrecompiledHeaders)' != 'false'">Create</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="PowerToysModule.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="dll.def" />

@@ -22,26 +22,15 @@ struct PowertoyModuleDeleter
     }
 };
 
-struct PowertoyModuleDLLDeleter
-{
-    using pointer = HMODULE;
-    void operator()(HMODULE handle) const
-    {
-        FreeLibrary(handle);
-    }
-};
-
 class PowertoyModule
 {
 public:
-    PowertoyModule(PowertoyModuleIface* pt_module, HMODULE handle);
+    explicit PowertoyModule(PowertoyModuleIface* pt_module);
 
     inline PowertoyModuleIface* operator->()
     {
         return pt_module.get();
     }
-
-    json::JsonObject json_config() const;
 
     void update_hotkeys();
 
@@ -54,13 +43,8 @@ public:
 
 private:
     HotkeyConflictDetector::HotkeyConflictManager& hkmng;
-    std::unique_ptr<HMODULE, PowertoyModuleDLLDeleter> handle;
     std::unique_ptr<PowertoyModuleIface, PowertoyModuleDeleter> pt_module;
-
-    
 };
-
-PowertoyModule load_powertoy(const std::wstring_view filename);
 
 // The catalog of every module Runner can load. Defined in main.cpp.
 std::span<const ModuleRegistration> known_modules();

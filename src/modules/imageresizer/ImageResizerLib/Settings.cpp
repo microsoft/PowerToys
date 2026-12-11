@@ -44,7 +44,7 @@ namespace
     }
 }
 
-CSettings::CSettings()
+ImageResizerSettings::ImageResizerSettings()
 {
     const std::wstring rootSavePath = PTSettingsHelper::get_root_save_folder_location();
     generalJsonFilePath = rootSavePath + L"\\settings.json";
@@ -75,7 +75,7 @@ CSettings::CSettings()
     RefreshEnabledState();
 }
 
-void CSettings::Save()
+void ImageResizerSettings::Save()
 {
     json::JsonObject jsonData;
 
@@ -83,7 +83,7 @@ void CSettings::Save()
     GetSystemTimeAsFileTime(&lastLoadedTime);
 }
 
-void CSettings::Load()
+void ImageResizerSettings::Load()
 {
     if (GetFileAttributesW(jsonFilePath.c_str()) == INVALID_FILE_ATTRIBUTES)
     {
@@ -99,7 +99,7 @@ void CSettings::Load()
     }
 }
 
-void CSettings::RefreshEnabledState()
+void ImageResizerSettings::RefreshEnabledState()
 {
     // Load json settings from data file if it is modified in the meantime.
     FILETIME lastModifiedTime{};
@@ -125,7 +125,7 @@ void CSettings::RefreshEnabledState()
     }
 }
 
-void CSettings::Reload()
+void ImageResizerSettings::Reload()
 {
     // Load json settings from data file if it is modified in the meantime.
     FILETIME lastModifiedTime{};
@@ -136,20 +136,20 @@ void CSettings::Reload()
     }
 }
 
-void CSettings::MigrateFromRegistry()
+void ImageResizerSettings::MigrateFromRegistry()
 {
     settings.enabled = RegReadBoolean(c_enabled, true);
 }
 
-void CSettings::ParseJson()
+void ImageResizerSettings::ParseJson()
 {
     // NB: image-resizer-settings.json currently stores no settings (only acts as a migration marker).
     // Avoid reading and JSON-parsing an empty file until settings are added here.
     GetSystemTimeAsFileTime(&lastLoadedTime);
 }
 
-CSettings& CSettingsInstance()
+ImageResizerSettings& ImageResizerSettingsInstance()
 {
-    static CSettings instance;
+    static ImageResizerSettings instance;
     return instance;
 }

@@ -57,6 +57,148 @@
     <ClCompile Include="quick_access_host.cpp">
       <Filter>Utils</Filter>
     </ClCompile>
+    <ClCompile Include="..\common\interop\pipe_caller_auth.cpp" />
+    <ClCompile Include="AwakeModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="CmdNotFoundModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="CmdPalModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="ColorPickerModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="CropAndLockModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="EnvironmentVariablesModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="FancyZonesModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="GrabAndMoveModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="HostsModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="KeyboardManagerModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="LightSwitchModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="MeasureToolModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="MouseWithoutBordersModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="PeekModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="PowerDisplayModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="PowerToysRunModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="QuickAccentModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="ShortcutGuideModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="TextExtractorModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="WorkspacesModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="ZoomItModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="PowerDisplayProcessManager.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="AltWindowCycleModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="AutoHideCursorModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="CursorWrapModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="FileExplorerModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="FileLocksmithModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="FindMyMouseModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="ImageResizerModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="MouseButtonLockModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="MouseHighlighterModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="MouseJumpModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="MousePointerCrosshairsModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="NewPlusModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="PowerRenameModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="RegistryPreviewModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="..\modules\NewPlus\NewShellExtensionContextMenu\NewPlusSettings.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="..\modules\AltWindowCycle\AltWindowCycle.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\FindMyMouse\FindMyMouse.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\FindMyMouse\WinHookEventIDs.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\CursorWrap\CursorWrapCore.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\CursorWrap\MonitorTopology.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\MouseHighlighter\MouseHighlighter.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\MousePointerCrosshairs\InclusiveCrosshairs.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="AlwaysOnTopModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="AdvancedPasteModuleInterface.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
+    <ClCompile Include="AdvancedPasteProcessManager.cpp">
+      <Filter>ModuleInterfaces</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />
@@ -135,6 +277,15 @@
     <ClInclude Include="quick_access_host.h">
       <Filter>Utils</Filter>
     </ClInclude>
+    <ClInclude Include="ModuleInterfaces.h">
+      <Filter>ModuleInterfaces</Filter>
+    </ClInclude>
+    <ClInclude Include="PowerDisplayProcessManager.h">
+      <Filter>ModuleInterfaces</Filter>
+    </ClInclude>
+    <ClInclude Include="AdvancedPasteProcessManager.h">
+      <Filter>ModuleInterfaces</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <Filter Include="Utils">
@@ -146,14 +297,23 @@
     <Filter Include="Header Files">
       <UniqueIdentifier>{18a4e642-9246-4494-b916-8505aed19914}</UniqueIdentifier>
     </Filter>
+    <Filter Include="ModuleInterfaces">
+      <UniqueIdentifier>{682a0da5-0910-4361-bb55-66dde1b8dfac}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <CopyFileToFolders Include="svgs\icon.ico" />
     <CopyFileToFolders Include="svgs\PowerToysDark.ico" />
     <CopyFileToFolders Include="svgs\PowerToysWhite.ico" />
+    <CopyFileToFolders Include="svgs\iconUpdate.ico" />
+    <CopyFileToFolders Include="svgs\PowerToysDarkUpdate.ico" />
+    <CopyFileToFolders Include="svgs\PowerToysWhiteUpdate.ico" />
   </ItemGroup>
   <ItemGroup>
     <None Include="runner.base.rc" />
+    <None Include="$(_WindowsMLLocalNativePath)\onnxruntime.dll" />
+    <None Include="$(_WindowsMLLocalNativePath)\DirectML.dll" />
+    <None Include="$(_WindowsMLLocalNativePath)\Microsoft.Windows.AI.MachineLearning.dll" />
   </ItemGroup>
   <ItemGroup>
     <Manifest Include="PowerToys.exe.manifest" />
@@ -168,5 +328,6 @@
   </ItemGroup>
   <ItemGroup>
     <Natvis Include="$(MSBuildThisFileDirectory)..\..\natvis\wil.natvis" />
+    <Natvis Include="$(MSBuildThisFileDirectory)..\..\natvis\wil.natstepfilter" />
   </ItemGroup>
 </Project>

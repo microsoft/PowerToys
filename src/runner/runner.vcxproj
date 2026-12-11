@@ -23,7 +23,6 @@
   <ImportGroup Label="Shared" />
   <PropertyGroup Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
-    
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <WindowsAppSdkUndockedRegFreeWinRTInitialize>true</WindowsAppSdkUndockedRegFreeWinRTInitialize>
@@ -38,12 +37,12 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>..\common\inc;..\common\os-detection;..\common\Telemetry;..;..\modules;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\common\inc;..\common\os-detection;..\common\Telemetry;..;..\modules;..\modules\fancyzones;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <UACExecutionLevel>AsInvoker</UACExecutionLevel>
       <OutputFile>$(OutDir)$(TargetName)$(TargetExt)</OutputFile>
-      <AdditionalDependencies>Shcore.lib;gdiplus.lib;Msi.lib;WindowsApp.lib;taskschd.lib;Rstrtmgr.lib;Shlwapi.lib;dwmapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>CoreMessaging.lib;Rpcrt4.lib;Shcore.lib;gdiplus.lib;Msi.lib;WindowsApp.lib;taskschd.lib;Rstrtmgr.lib;Shlwapi.lib;dwmapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <Manifest>
       <EnableDpiAwareness>false</EnableDpiAwareness>
@@ -54,6 +53,69 @@
     <ClCompile Include="..\common\interop\pipe_caller_auth.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="AdvancedPasteModuleInterface.cpp" />
+    <ClCompile Include="AdvancedPasteProcessManager.cpp" />
+    <ClCompile Include="AwakeModuleInterface.cpp" />
+    <ClCompile Include="CmdNotFoundModuleInterface.cpp" />
+    <ClCompile Include="CmdPalModuleInterface.cpp" />
+    <ClCompile Include="ColorPickerModuleInterface.cpp" />
+    <ClCompile Include="CropAndLockModuleInterface.cpp" />
+    <ClCompile Include="EnvironmentVariablesModuleInterface.cpp" />
+    <ClCompile Include="FancyZonesModuleInterface.cpp" />
+    <ClCompile Include="GrabAndMoveModuleInterface.cpp" />
+    <ClCompile Include="HostsModuleInterface.cpp" />
+    <ClCompile Include="KeyboardManagerModuleInterface.cpp" />
+    <ClCompile Include="LightSwitchModuleInterface.cpp" />
+    <ClCompile Include="MeasureToolModuleInterface.cpp" />
+    <ClCompile Include="MouseWithoutBordersModuleInterface.cpp" />
+    <ClCompile Include="PeekModuleInterface.cpp" />
+    <ClCompile Include="PowerDisplayModuleInterface.cpp" />
+    <ClCompile Include="PowerToysRunModuleInterface.cpp" />
+    <ClCompile Include="QuickAccentModuleInterface.cpp" />
+    <ClCompile Include="ShortcutGuideModuleInterface.cpp" />
+    <ClCompile Include="TextExtractorModuleInterface.cpp" />
+    <ClCompile Include="WorkspacesModuleInterface.cpp" />
+    <ClCompile Include="ZoomItModuleInterface.cpp" />
+    <ClCompile Include="PowerDisplayProcessManager.cpp" />
+    <ClCompile Include="AltWindowCycleModuleInterface.cpp" />
+    <ClCompile Include="AutoHideCursorModuleInterface.cpp" />
+    <ClCompile Include="CursorWrapModuleInterface.cpp" />
+    <ClCompile Include="FileExplorerModuleInterface.cpp" />
+    <ClCompile Include="FileLocksmithModuleInterface.cpp" />
+    <ClCompile Include="FindMyMouseModuleInterface.cpp" />
+    <ClCompile Include="ImageResizerModuleInterface.cpp" />
+    <ClCompile Include="MouseButtonLockModuleInterface.cpp" />
+    <ClCompile Include="MouseHighlighterModuleInterface.cpp" />
+    <ClCompile Include="MouseJumpModuleInterface.cpp" />
+    <ClCompile Include="MousePointerCrosshairsModuleInterface.cpp" />
+    <ClCompile Include="NewPlusModuleInterface.cpp" />
+    <ClCompile Include="PowerRenameModuleInterface.cpp" />
+    <ClCompile Include="RegistryPreviewModuleInterface.cpp" />
+    <ClCompile Include="..\modules\NewPlus\NewShellExtensionContextMenu\NewPlusSettings.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\modules\AltWindowCycle\AltWindowCycle.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\FindMyMouse\FindMyMouse.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\FindMyMouse\WinHookEventIDs.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\CursorWrap\CursorWrapCore.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\CursorWrap\MonitorTopology.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\MouseHighlighter\MouseHighlighter.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\modules\MouseUtils\MousePointerCrosshairs\InclusiveCrosshairs.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="AlwaysOnTopModuleInterface.cpp" />
     <ClCompile Include="auto_start_helper.cpp" />
     <ClCompile Include="bug_report.cpp" />
     <ClCompile Include="bug_report_dialog.cpp" />
@@ -65,7 +127,7 @@
     </ClCompile>
     <ClCompile Include="powertoy_module.cpp" />
     <ClCompile Include="main.cpp" />
-  <ClCompile Include="quick_access_host.cpp" />
+    <ClCompile Include="quick_access_host.cpp" />
     <ClCompile Include="restart_elevated.cpp" />
     <ClCompile Include="centralized_kb_hook.cpp" />
     <ClCompile Include="settings_telemetry.cpp" />
@@ -78,12 +140,15 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ActionRunnerUtils.h" />
+    <ClInclude Include="PowerDisplayProcessManager.h" />
+    <ClInclude Include="AdvancedPasteProcessManager.h" />
     <ClInclude Include="ai_detection.h" />
     <ClInclude Include="auto_start_helper.h" />
     <ClInclude Include="bug_report.h" />
     <ClInclude Include="bug_report_dialog.h" />
     <ClInclude Include="centralized_hotkeys.h" />
-  <ClInclude Include="quick_access_host.h" />
+    <ClInclude Include="ModuleInterfaces.h" />
+    <ClInclude Include="quick_access_host.h" />
     <ClInclude Include="general_settings.h" />
     <ClInclude Include="general_settings_reader.h" />
     <ClInclude Include="general_settings_writer.h" />
@@ -121,6 +186,21 @@
     </CopyFileToFolders>
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\modules\imageresizer\ImageResizerLib\ImageResizerLib.vcxproj">
+      <Project>{18b3db45-4ffe-4d01-97d6-5223feee1853}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\modules\powerrename\lib\PowerRenameLib.vcxproj">
+      <Project>{51920F1F-C28C-4ADF-8660-4238766796C2}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\modules\FileLocksmith\FileLocksmithLib\FileLocksmithLib.vcxproj">
+      <Project>{9d52fd25-ef90-4f9a-a015-91efc5daf54f}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\common\SettingsAPI\SettingsAPI.vcxproj">
+      <Project>{6955446d-23f7-4023-9bb3-8657f904af99}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\modules\fancyzones\FancyZonesLib\FancyZonesLib.vcxproj">
+      <Project>{f9c68edf-ac74-4b77-9af1-005d9c9f6a99}</Project>
+    </ProjectReference>
     <ProjectReference Include="..\common\COMUtils\COMUtils.vcxproj">
       <Project>{7319089e-46d6-4400-bc65-e39bdf1416ee}</Project>
     </ProjectReference>

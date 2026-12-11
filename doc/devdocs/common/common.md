@@ -17,8 +17,8 @@ Helper class for creating DPI-aware applications.
 #### struct MonitorInfo: [header](/src/common/monitors.h) [source](/src/common/monitors.cpp)
 Class for obtaining information about physical displays connected to the machine.
 
-#### class Settings, class PowerToyValues, class CustomActionObject: [header](/src/common/settings_objects.h) [source](/src/common/settings_objects.cpp)
-Classes used to define settings screens for the PowerToys modules.
+#### class PowerToyValues, class CustomActionObject: [header](/src/common/settings_objects.h) [source](/src/common/settings_objects.cpp)
+Classes used to retrieve module settings and handle custom actions.
 
 #### class Tasklist: [header](/src/common/tasklist_positions.h) [source](/src/common/tasklist_positions.cpp)
 Class that can detect the position of the windows buttons on the taskbar. It also detects which window will react to pressing `WinKey + number`.
