@@ -22,6 +22,11 @@ Describe 'Release Runner native module-load closure' {
         (Get-MwbRunnerModules $runnerFixturePath).Modules | Should Be @('PowerToys.First.dll', 'WinUI3Apps\PowerToys.Second.dll', 'WinUI3Apps\PowerToys.Third.dll')
     }
 
+    It 'accepts optional sparse package fields after the GPO callback' {
+        Set-Content -LiteralPath $runnerFixturePath -Value 'constexpr ModuleRegistration knownModules[] = { { L"First", L"WinUI3Apps\\PowerToys.First.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredFirstEnabledValue, L"Microsoft.PowerToys.First", L"SparsePackages\\First.msix" }, { L"Second", L"PowerToys.Second.dll", DefaultEnabled::Yes, nullptr, L"Microsoft.PowerToys.Second", L"SparsePackages\\Second.msix" }, };'
+        (Get-MwbRunnerModules $runnerFixturePath).Modules | Should Be @('WinUI3Apps\PowerToys.First.dll', 'PowerToys.Second.dll')
+    }
+
     It 'rejects missing, duplicate, conditional, malformed or escaped module declarations' -TestCases @(
         @{ Declaration = 'no declaration' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = {};' }
@@ -30,6 +35,11 @@ Describe 'Release Runner native module-load closure' {
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"C:\\PowerToys.A.dll", DefaultEnabled::Yes } };' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.exe", DefaultEnabled::Yes } };' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.dll", DefaultEnabled::Yes }, unknownFunction() };' }
+        @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.dll", DefaultEnabled::Yes, powertoys_gpo::getA, L"Microsoft.PowerToys.A" } };' }
+        @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.dll", DefaultEnabled::Yes, powertoys_gpo::getA, L"Microsoft.PowerToys.A", L"SparsePackages\\A.msix", L"extra" } };' }
+        @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.dll", DefaultEnabled::Yes, powertoys_gpo::getA, L"Other.A", L"SparsePackages\\A.msix" } };' }
+        @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.dll", DefaultEnabled::Yes, powertoys_gpo::getA, L"Microsoft.PowerToys.A", L"..\\A.msix" } };' }
+        @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.dll", DefaultEnabled::Yes, nullptr } };' }
         @{ Declaration = 'constexpr ModuleRegistration knownModules[] = { { L"A", L"PowerToys.A.dll", DefaultEnabled::Yes } }; constexpr ModuleRegistration knownModules[] = { { L"B", L"PowerToys.B.dll", DefaultEnabled::Yes } };' }
     ) {
         param($Declaration)

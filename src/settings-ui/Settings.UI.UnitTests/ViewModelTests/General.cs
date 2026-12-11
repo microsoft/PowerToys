@@ -53,6 +53,38 @@ namespace ViewModelTests
         }
 
         [TestMethod]
+        public void ExternalSettingsRefreshDoesNotSendCachedGeneralSettings()
+        {
+            var settings = new GeneralSettings();
+            var repository = new Mock<ISettingsRepository<GeneralSettings>>();
+            repository.SetupGet(x => x.SettingsConfig).Returns(settings);
+            var messages = new List<string>();
+            using var viewModel = new TestGeneralViewModel(
+                repository.Object,
+                string.Empty,
+                string.Empty,
+                false,
+                false,
+                message =>
+                {
+                    messages.Add(message);
+                    return 0;
+                },
+                _ => 0,
+                () => { });
+            messages.Clear();
+            var before = settings.ToJsonString();
+            var notifications = new List<string>();
+            viewModel.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+
+            viewModel.RefreshSettingsOnExternalChange();
+
+            Assert.AreEqual(0, messages.Count, "External refresh must not send a full settings message back to Runner.");
+            Assert.AreEqual(before, settings.ToJsonString());
+            CollectionAssert.Contains(notifications, nameof(GeneralViewModel.EnableDataDiagnostics));
+        }
+
+        [TestMethod]
         public void BackupStatusRefreshNotifiesUiWithoutSendingCachedGeneralSettings()
         {
             var settings = new GeneralSettings();

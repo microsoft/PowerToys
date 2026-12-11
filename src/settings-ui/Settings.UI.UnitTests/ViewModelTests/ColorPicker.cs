@@ -207,6 +207,123 @@ namespace ViewModelTests
             Assert.AreEqual(1, ipcMessages.Count);
         }
 
+        [TestMethod]
+        public void InitializeWithSingleColorFormatDisablesDeleteAndReorder()
+        {
+            var settings = new ColorPickerSettings();
+            settings.Properties.VisibleColorFormats.Clear();
+            settings.Properties.VisibleColorFormats.Add("HEX", new KeyValuePair<bool, string>(true, "%Rex%Grx%Blx"));
+
+            using var viewModel = CreateIsolatedViewModel(settings);
+
+            Assert.HasCount(1, viewModel.ColorFormats);
+            var onlyFormat = viewModel.ColorFormats[0];
+            Assert.IsFalse(onlyFormat.CanBeDeleted);
+            Assert.IsFalse(onlyFormat.CanMoveUp);
+            Assert.IsFalse(onlyFormat.CanMoveDown);
+            Assert.AreEqual(-1, viewModel.DeleteModel(onlyFormat));
+            Assert.HasCount(1, viewModel.ColorFormats);
+        }
+
+        [TestMethod]
+        public void DeleteModelUpdatesActionStatesAndBlocksDeletingLastFormat()
+        {
+            var settings = new ColorPickerSettings();
+            settings.Properties.VisibleColorFormats.Clear();
+            settings.Properties.VisibleColorFormats.Add("HEX", new KeyValuePair<bool, string>(true, "%Rex%Grx%Blx"));
+            settings.Properties.VisibleColorFormats.Add("RGB", new KeyValuePair<bool, string>(true, "rgb(%Re, %Gr, %Bl)"));
+
+            using var viewModel = CreateIsolatedViewModel(settings);
+
+            Assert.HasCount(2, viewModel.ColorFormats);
+            Assert.IsTrue(viewModel.ColorFormats[0].CanBeDeleted);
+            Assert.IsFalse(viewModel.ColorFormats[0].CanMoveUp);
+            Assert.IsTrue(viewModel.ColorFormats[0].CanMoveDown);
+            Assert.IsTrue(viewModel.ColorFormats[1].CanBeDeleted);
+            Assert.IsTrue(viewModel.ColorFormats[1].CanMoveUp);
+            Assert.IsFalse(viewModel.ColorFormats[1].CanMoveDown);
+
+            var deletedIndex = viewModel.DeleteModel(viewModel.ColorFormats[0]);
+
+            Assert.AreEqual(0, deletedIndex);
+            Assert.HasCount(1, viewModel.ColorFormats);
+            var remainingFormat = viewModel.ColorFormats[0];
+            Assert.AreEqual("RGB", remainingFormat.Name);
+            Assert.IsFalse(remainingFormat.CanBeDeleted);
+            Assert.IsFalse(remainingFormat.CanMoveUp);
+            Assert.IsFalse(remainingFormat.CanMoveDown);
+
+            var blockedDeleteIndex = viewModel.DeleteModel(remainingFormat);
+
+            Assert.AreEqual(-1, blockedDeleteIndex);
+            Assert.HasCount(1, viewModel.ColorFormats);
+            Assert.AreSame(remainingFormat, viewModel.ColorFormats[0]);
+            Assert.HasCount(1, settings.Properties.VisibleColorFormats);
+        }
+
+        [TestMethod]
+        public void InitializeWithEmptyColorFormatsDoesNotThrow()
+        {
+            var settings = new ColorPickerSettings();
+            settings.Properties.VisibleColorFormats.Clear();
+
+            using var viewModel = CreateIsolatedViewModel(settings);
+
+            Assert.IsEmpty(viewModel.ColorFormats);
+            Assert.IsEmpty(viewModel.ColorFormatsPreview);
+            Assert.AreEqual(-1, viewModel.ColorFormatsPreviewIndex);
+            Assert.AreEqual(-1, viewModel.DeleteModel(null));
+
+            viewModel.AddNewColorFormat("HEX", "%Rex%Grx%Blx", true);
+
+            Assert.HasCount(1, viewModel.ColorFormats);
+            Assert.IsFalse(viewModel.ColorFormats[0].CanBeDeleted);
+            Assert.IsFalse(viewModel.ColorFormats[0].CanMoveUp);
+            Assert.IsFalse(viewModel.ColorFormats[0].CanMoveDown);
+            Assert.AreEqual(0, viewModel.ColorFormatsPreviewIndex);
+        }
+
+        [TestMethod]
+        public void InitializeWithNullColorFormatsNormalizesAndPersistsAddedFormat()
+        {
+            const string json = """
+                {
+                  "properties": {
+                    "visiblecolorformats": null
+                  }
+                }
+                """;
+
+            var settings = JsonSerializer.Deserialize(json, SettingsSerializationContext.Default.ColorPickerSettings);
+
+            Assert.IsNotNull(settings);
+            Assert.IsNotNull(settings.Properties.VisibleColorFormats);
+            Assert.IsEmpty(settings.Properties.VisibleColorFormats);
+
+            using var viewModel = CreateIsolatedViewModel(settings);
+
+            Assert.IsEmpty(viewModel.ColorFormats);
+            Assert.IsEmpty(viewModel.ColorFormatsPreview);
+            Assert.AreEqual(-1, viewModel.ColorFormatsPreviewIndex);
+
+            viewModel.AddNewColorFormat("HEX", "%Rex%Grx%Blx", true);
+
+            Assert.HasCount(1, viewModel.ColorFormats);
+            Assert.HasCount(1, settings.Properties.VisibleColorFormats);
+            Assert.IsTrue(settings.Properties.VisibleColorFormats.TryGetValue("HEX", out var hexFormat));
+            Assert.IsTrue(hexFormat.Key);
+            Assert.AreEqual("%Rex%Grx%Blx", hexFormat.Value);
+
+            var serialized = JsonSerializer.Serialize(settings, SettingsSerializationContext.Default.ColorPickerSettings);
+            var roundTripped = JsonSerializer.Deserialize(serialized, SettingsSerializationContext.Default.ColorPickerSettings);
+
+            Assert.IsNotNull(roundTripped);
+            Assert.HasCount(1, roundTripped.Properties.VisibleColorFormats);
+            Assert.IsTrue(roundTripped.Properties.VisibleColorFormats.TryGetValue("HEX", out var roundTrippedHex));
+            Assert.IsTrue(roundTrippedHex.Key);
+            Assert.AreEqual("%Rex%Grx%Blx", roundTrippedHex.Value);
+        }
+
         private static ColorPickerViewModel CreateIsolatedViewModel(
             ColorPickerSettings colorPickerSettings = null,
             Func<string, int> ipcCallback = null)

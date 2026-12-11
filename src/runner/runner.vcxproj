@@ -70,6 +70,7 @@
     <ClCompile Include="centralized_kb_hook.cpp" />
     <ClCompile Include="settings_telemetry.cpp" />
     <ClCompile Include="settings_window.cpp" />
+    <ClCompile Include="sparse_package_reconcile.cpp" />
     <ClCompile Include="trace.cpp" />
     <ClCompile Include="tray_icon.cpp" />
     <ClCompile Include="unhandled_exception_handler.cpp" />
@@ -85,6 +86,8 @@
   <ClInclude Include="quick_access_host.h" />
     <ClInclude Include="general_settings.h" />
     <ClInclude Include="general_settings_reader.h" />
+    <ClInclude Include="general_settings_writer.h" />
+    <ClInclude Include="settings_cli_request.h" />
     <ClInclude Include="hotkey_conflict_detector.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="centralized_kb_hook.h" />
@@ -96,6 +99,7 @@
     <ClInclude Include="restart_elevated.h" />
     <ClInclude Include="settings_window.h" />
     <ClInclude Include="settings_window_startup.h" />
+    <ClInclude Include="sparse_package_reconcile.h" />
     <ClInclude Include="trace.h" />
     <ClInclude Include="tray_icon.h" />
     <ClInclude Include="unhandled_exception_handler.h" />

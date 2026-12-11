@@ -8,7 +8,10 @@
 #include "../centralized_hotkeys.h"
 #include "../centralized_kb_hook.h"
 #include "../powertoy_module.h"
+#include "../sparse_package_reconcile.h"
 
+#include <common/utils/package.h>
+#include <wil/resource.h>
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
 namespace
@@ -165,6 +168,57 @@ namespace RunnerUnitTests
             Assert::AreEqual(1, factoryCalls);
         }
 
+        TEST_METHOD (ScriptedLoadFailureReturnsWithoutInteractiveDialog)
+        {
+            testCatalog[0].dllPath = L"PowerToys.Nonexistent.CliTest.dll";
+            bool enabled = true;
+            Assert::IsNull(get_module_for_enabled_state(L"DeferredTestModule", enabled, false));
+            Assert::IsTrue(modules().empty());
+            Assert::AreEqual(0, factoryCalls);
+        }
+
+        TEST_METHOD (PreferenceAliasLoadsAndDisablesOneRuntimeModule)
+        {
+            testCatalog[0].key = L"File Explorer";
+            bool enabled = false;
+            Assert::IsNull(get_module_for_enabled_state(L"File Explorer Preview", enabled));
+            Assert::AreEqual(0, factoryCalls);
+            enabled = true;
+            auto* module = get_module_for_enabled_state(L"File Explorer Preview", enabled);
+            Assert::IsNotNull(module);
+            (*module)->enable();
+            Assert::IsTrue(module == get_module_for_enabled_state(L"File Explorer", enabled));
+            enabled = false;
+            Assert::IsTrue(module == get_module_for_enabled_state(L"File Explorer Preview", enabled));
+            (*module)->disable();
+            Assert::IsFalse((*module)->is_enabled());
+            Assert::AreEqual(1, factoryCalls);
+            Assert::IsTrue(modules().contains(L"File Explorer"));
+            Assert::IsFalse(modules().contains(L"File Explorer Preview"));
+        }
+
+        TEST_METHOD (PreferenceAliasControlsStartupInsteadOfLegacyRuntimeKey)
+        {
+            testCatalog[0].key = L"File Explorer";
+            const auto settings = json::JsonObject::Parse(L"{\"enabled\":{\"File Explorer Preview\":true,\"File Explorer\":false}}");
+            Assert::IsTrue(testCatalog[0].is_enabled(settings));
+        }
+
+        TEST_METHOD (PreferenceAliasSavesOneKeyAndPreservesOtherModules)
+        {
+            testCatalog[0].key = L"File Explorer";
+            auto enabled = json::JsonObject::Parse(L"{\"File Explorer\":true,\"File Explorer Preview\":false,\"OtherModule\":true}");
+            Assert::IsTrue(testCatalog[0].update_saved_state(enabled, true));
+            Assert::IsTrue(enabled.GetNamedBoolean(L"File Explorer Preview"));
+            Assert::IsFalse(enabled.HasKey(L"File Explorer"));
+            Assert::IsTrue(enabled.GetNamedBoolean(L"OtherModule"));
+            Assert::IsFalse(testCatalog[0].update_saved_state(enabled, true));
+            Assert::IsTrue(testCatalog[0].update_saved_state(enabled, false));
+            auto settings = json::JsonObject{};
+            settings.SetNamedValue(L"enabled", enabled);
+            Assert::IsFalse(testCatalog[0].is_enabled(settings), L"A saved disable must survive the next Runner startup.");
+        }
+
         TEST_METHOD (PolicyForcedDisabledDoesNotLoadOnEnableRequest)
         {
             testCatalog[0].gpoPolicy = [] { return powertoys_gpo::gpo_rule_configured_disabled; };
@@ -181,6 +235,55 @@ namespace RunnerUnitTests
             Assert::IsNotNull(get_module_for_enabled_state(L"DeferredTestModule", enabled));
             Assert::IsTrue(enabled);
             Assert::AreEqual(1, factoryCalls);
+        }
+
+        TEST_METHOD (RequiredPreviewHandlerPolicyOverridesAggregateDisableAtStartupAndRuntime)
+        {
+            const auto root = L"Software\\PowerToysCliPolicyTests-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
+            wil::unique_hkey user;
+            wil::unique_hkey machine;
+            Assert::AreEqual(static_cast<LSTATUS>(ERROR_SUCCESS), RegCreateKeyExW(HKEY_CURRENT_USER, (root + L"\\User").c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, user.put(), nullptr));
+            auto cleanup = wil::scope_exit([&] {
+                RegOverridePredefKey(HKEY_LOCAL_MACHINE, nullptr);
+                RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);
+                user.reset();
+                machine.reset();
+                RegDeleteTreeW(HKEY_CURRENT_USER, root.c_str());
+            });
+            Assert::AreEqual(static_cast<LSTATUS>(ERROR_SUCCESS), RegCreateKeyExW(HKEY_CURRENT_USER, (root + L"\\Machine").c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, machine.put(), nullptr));
+            Assert::AreEqual(static_cast<LSTATUS>(ERROR_SUCCESS), RegOverridePredefKey(HKEY_CURRENT_USER, user.get()));
+            Assert::AreEqual(static_cast<LSTATUS>(ERROR_SUCCESS), RegOverridePredefKey(HKEY_LOCAL_MACHINE, machine.get()));
+            wil::unique_hkey policies;
+            Assert::AreEqual(static_cast<LSTATUS>(ERROR_SUCCESS), RegCreateKeyExW(HKEY_CURRENT_USER, powertoys_gpo::POLICIES_PATH.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, policies.put(), nullptr));
+            testCatalog[0].key = L"File Explorer";
+            const auto disabled = json::JsonObject::Parse(L"{\"enabled\":{\"File Explorer Preview\":false}}");
+            Assert::IsFalse(testCatalog[0].is_enabled(disabled));
+            for (const auto& policy : { powertoys_gpo::POLICY_CONFIGURE_ENABLED_SVG_PREVIEW,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_MARKDOWN_PREVIEW,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_MONACO_PREVIEW,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_PDF_PREVIEW,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_GCODE_PREVIEW,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_BGCODE_PREVIEW,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_SVG_THUMBNAILS,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_PDF_THUMBNAILS,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_GCODE_THUMBNAILS,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_BGCODE_THUMBNAILS,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_STL_THUMBNAILS,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_QOI_PREVIEW,
+                                        powertoys_gpo::POLICY_CONFIGURE_ENABLED_QOI_THUMBNAILS })
+            {
+                const DWORD enabled = 1;
+                Assert::AreEqual(static_cast<LSTATUS>(ERROR_SUCCESS), RegSetValueExW(policies.get(), policy.c_str(), 0, REG_DWORD, reinterpret_cast<const BYTE*>(&enabled), sizeof(enabled)));
+                Assert::IsTrue(testCatalog[0].has_required_preview_handler());
+                Assert::IsTrue(testCatalog[0].is_enabled(disabled), L"Required handlers must still be loaded with a saved aggregate disable.");
+                bool target = false;
+                Assert::IsNotNull(get_module_for_enabled_state(L"File Explorer Preview", target));
+                Assert::IsTrue(target);
+                const DWORD disabledValue = 0;
+                Assert::AreEqual(static_cast<LSTATUS>(ERROR_SUCCESS), RegSetValueExW(policies.get(), policy.c_str(), 0, REG_DWORD, reinterpret_cast<const BYTE*>(&disabledValue), sizeof(disabledValue)));
+                Assert::IsFalse(testCatalog[0].has_required_preview_handler());
+            }
+            Assert::IsFalse(testCatalog[0].apply_policy(false));
         }
 
         TEST_METHOD (StartupPlanCollectsDisabledContextMenuPackageWithoutLoadingDll)
@@ -330,6 +433,100 @@ namespace RunnerUnitTests
         static powertoys_gpo::gpo_rule_configured_t UnconfiguredPolicy()
         {
             return powertoys_gpo::gpo_rule_configured_not_configured;
+        }
+    };
+
+    TEST_CLASS (SparsePackageReconcileTests)
+    {
+    public:
+        TEST_METHOD_CLEANUP(StopWorker)
+        {
+            set_sparse_package_reconcile_allowed(false);
+        }
+
+        TEST_METHOD (ActionFollowsEffectiveStateAcrossPolicyAndRegistration)
+        {
+            using enum SparsePackageState;
+            using enum SparsePackageAction;
+            using Policy = powertoys_gpo::gpo_rule_configured_t (*)();
+            const Policy notConfigured = [] { return powertoys_gpo::gpo_rule_configured_not_configured; };
+            const Policy forcedOn = [] { return powertoys_gpo::gpo_rule_configured_enabled; };
+            const Policy forcedOff = [] { return powertoys_gpo::gpo_rule_configured_disabled; };
+
+            struct Case
+            {
+                bool preferred;
+                Policy policy;
+                SparsePackageState state;
+                SparsePackageAction expected;
+            };
+            const Case cases[] = {
+                { true, notConfigured, Absent, Register },
+                { true, notConfigured, Current, None },
+                { true, notConfigured, OtherVersion, Register },
+                { false, notConfigured, Absent, None },
+                { false, notConfigured, Current, Remove },
+                { false, notConfigured, OtherVersion, Remove },
+                { true, forcedOn, Absent, Register },
+                { true, forcedOn, Current, None },
+                { true, forcedOn, OtherVersion, Register },
+                { false, forcedOn, Absent, Register },
+                { false, forcedOn, Current, None },
+                { false, forcedOn, OtherVersion, Register },
+                { true, forcedOff, Absent, None },
+                { true, forcedOff, Current, Remove },
+                { true, forcedOff, OtherVersion, Remove },
+                { false, forcedOff, Absent, None },
+                { false, forcedOff, Current, Remove },
+                { false, forcedOff, OtherVersion, Remove },
+            };
+
+            for (const auto& testCase : cases)
+            {
+                const ModuleRegistration registration{ L"Module", L"unused.dll", DefaultEnabled::No, testCase.policy, L"Microsoft.PowerToys.Module", L"SparsePackages\\Module.msix" };
+                const auto actual = decide_sparse_package_action(registration.apply_policy(testCase.preferred), testCase.state);
+                Assert::IsTrue(actual == testCase.expected);
+            }
+        }
+
+        TEST_METHOD (OnlyModulesDeclaringNameAndMsixHaveSparsePackage)
+        {
+            Assert::IsFalse((ModuleRegistration{ L"Module", L"unused.dll", DefaultEnabled::No }).has_sparse_package());
+            Assert::IsFalse((ModuleRegistration{ L"Module", L"unused.dll", DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.Module" }).has_sparse_package());
+            Assert::IsTrue((ModuleRegistration{ L"Module", L"unused.dll", DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.Module", L"SparsePackages\\Module.msix" }).has_sparse_package());
+        }
+
+        TEST_METHOD (RequestsAreDroppedUntilProcessBecomesRunner)
+        {
+            // Removal of a package that isn't registered is a no-op, so an open gate has no side effects here.
+            const ModuleRegistration registration{ L"Module", L"unused.dll", DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.RunnerUnitTestNoSuchPackage", L"SparsePackages\\Module.msix" };
+            auto closeGate = wil::scope_exit([] { set_sparse_package_reconcile_allowed(false); });
+
+            Assert::IsFalse(request_sparse_package_reconcile(registration, false));
+
+            set_sparse_package_reconcile_allowed(true);
+            Assert::IsFalse(request_sparse_package_reconcile(ModuleRegistration{ L"Module", L"unused.dll", DefaultEnabled::No }, false));
+            Assert::IsTrue((package::IsWin11OrGreater() != FALSE) == request_sparse_package_reconcile(registration, false));
+
+            set_sparse_package_reconcile_allowed(false);
+            Assert::IsFalse(request_sparse_package_reconcile(registration, false));
+        }
+
+        TEST_METHOD (ClosingGateJoinsWorkerAndAllowsRestart)
+        {
+            const ModuleRegistration registration{ L"Module", L"unused.dll", DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.RunnerUnitTestNoSuchPackage", L"SparsePackages\\Module.msix" };
+            const bool supported = package::IsWin11OrGreater() != FALSE;
+            for (int attempt = 0; attempt < 3; ++attempt)
+            {
+                set_sparse_package_reconcile_allowed(true);
+                Assert::IsTrue(supported == request_sparse_package_reconcile(registration, false));
+                Assert::IsTrue(supported == sparse_package_reconcile_worker_joinable());
+
+                set_sparse_package_reconcile_allowed(false);
+                Assert::IsFalse(sparse_package_reconcile_worker_joinable());
+                Assert::IsFalse(request_sparse_package_reconcile(registration, false));
+                set_sparse_package_reconcile_allowed(false);
+            }
         }
     };
 }

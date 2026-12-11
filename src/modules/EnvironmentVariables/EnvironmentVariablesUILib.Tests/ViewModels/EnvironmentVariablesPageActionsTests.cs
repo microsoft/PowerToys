@@ -615,7 +615,7 @@ public class EnvironmentVariablesPageActionsTests
                 Assert.AreSame(projection, vm.AppliedVariables);
                 CollectionAssert.AreEqual(projectedMembers, vm.AppliedVariables.ToArray());
                 fixture.Work.DrainRefreshes();
-                Assert.AreNotSame(projection, vm.AppliedVariables);
+                Assert.AreSame(projection, vm.AppliedVariables);
                 CollectionAssert.AreEqual(
                     new[]
                     {
@@ -625,7 +625,7 @@ public class EnvironmentVariablesPageActionsTests
                     },
                     vm.AppliedVariables.Select(item => (item.Name, item.Values, item.ParentType)).ToArray());
                 var refreshed = vm.UserDefaultSet.Variables.Single(item => item.Name == "RENAMED_TMP");
-                Assert.AreNotSame(original, refreshed);
+                Assert.AreSame(original, refreshed);
                 Assert.AreEqual(("changed;;tail;", VariablesSetType.User, false, true), (refreshed.Values, refreshed.ParentType, refreshed.IsAppliedFromProfile, refreshed.IsEditable));
                 Assert.IsFalse(vm.UserDefaultSet.Variables.Any(item => item.Name == "TMP"));
                 var mutations = fixture.Environment.Operations.Where(item => item.Operation is "Delete" or "Write").ToArray();
@@ -822,7 +822,7 @@ public class EnvironmentVariablesPageActionsTests
             Assert.AreEqual(RegistryValueKind.String, kind);
             Assert.AreEqual(1, fixture.Environment.Notifications.Count);
             var published = vm.SystemDefaultSet.Variables.Single();
-            Assert.AreNotSame(draft, published);
+            Assert.AreSame(draft, published);
             Assert.AreEqual((name, "raw", scope), (published.Name, published.Values, published.ParentType));
         }
         else
