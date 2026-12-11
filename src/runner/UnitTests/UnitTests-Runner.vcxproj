@@ -49,6 +49,7 @@
     <ClCompile Include="HotkeyConflictTests.cpp" />
     <ClCompile Include="SettingsWindowStartupTests.cpp" />
     <ClCompile Include="SlowHotkeyWatchdogTests.cpp" />
+    <ClCompile Include="HotkeyDispatcherTests.cpp" />
     <ClCompile Include="GeneralSettingsReaderTests.cpp" />
     <ClCompile Include="SettingsCliTests.cpp" />
     <ClCompile Include="ModuleLoadingTests.cpp" />
@@ -61,6 +62,7 @@
     <ClInclude Include="..\hotkey_conflict_detector.h" />
     <ClInclude Include="..\settings_window_startup.h" />
     <ClInclude Include="..\slow_hotkey_watchdog.h" />
+    <ClInclude Include="..\hotkey_dispatcher.h" />
     <ClInclude Include="..\general_settings_reader.h" />
     <ClInclude Include="..\general_settings_writer.h" />
     <ClInclude Include="..\settings_cli_request.h" />
