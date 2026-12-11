@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
 
@@ -14,22 +13,15 @@ namespace Common.Utilities
     /// </summary>
     public static class SvgPreviewHandlerHelper
     {
-        /// <summary>
-        /// Dictionary of elements in lowercase that are blocked from Svg for preview pane.
-        /// Reference for list of Svg Elements: https://developer.mozilla.org/docs/Web/SVG/Element.
-        /// </summary>
-        private static Dictionary<string, bool> blockedElementsName = new Dictionary<string, bool>
-        {
-            { "script", true },
-            { "image", true },
-            { "feimage", true },
-        };
+        private static readonly XNamespace XLinkNamespace = "http://www.w3.org/1999/xlink";
 
         /// <summary>
-        /// Check if any of the blocked elements present in Svg.
+        /// Check if the Svg has content that is not shown in the preview: scripts, which never run, and images that
+        /// reference other files or URLs, which are never loaded. Images embedded as data URLs are shown.
+        /// Reference for list of Svg Elements: https://developer.mozilla.org/docs/Web/SVG/Element.
         /// </summary>
         /// <param name="svgData">Input Svg.</param>
-        /// <returns>Returns true in case any of the blocked element is present otherwise false.</returns>
+        /// <returns>Returns true in case any blocked content is present otherwise false.</returns>
         public static bool CheckBlockedElements(string svgData)
         {
             bool foundBlockedElement = false;
@@ -39,16 +31,14 @@ namespace Common.Utilities
             }
 
             // Check if any of the blocked element is present. If failed to parse or iterate over Svg return default false.
-            // No need to throw because all the external content and script are blocked on the Web Browser Control itself.
+            // No need to throw because the renderer never loads external content or runs scripts itself.
             try
             {
                 var doc = XDocument.Parse(svgData);
                 var elements = doc.Descendants().ToList();
                 foreach (XElement element in elements)
                 {
-                    // Using Invariant since we are doing an exact match for HTML tags and we want it to behave the same in every culture
-                    var elementName = element?.Name?.LocalName?.ToLowerInvariant();
-                    if (elementName != null && blockedElementsName.ContainsKey(elementName))
+                    if (IsBlocked(element))
                     {
                         foundBlockedElement = true;
 
@@ -62,6 +52,22 @@ namespace Common.Utilities
             }
 
             return foundBlockedElement;
+        }
+
+        private static bool IsBlocked(XElement element)
+        {
+            // Using Invariant since we are doing an exact match for SVG tags and we want it to behave the same in every culture
+            switch (element.Name.LocalName.ToLowerInvariant())
+            {
+                case "script":
+                    return true;
+                case "image":
+                case "feimage":
+                    string? href = (string?)element.Attribute("href") ?? (string?)element.Attribute(XLinkNamespace + "href");
+                    return href != null && !href.TrimStart().StartsWith("data:", StringComparison.OrdinalIgnoreCase);
+                default:
+                    return false;
+            }
         }
     }
 }

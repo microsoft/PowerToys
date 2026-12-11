@@ -85,6 +85,33 @@ namespace SvgPreviewHandlerUnitTests
         }
 
         [DataTestMethod]
+        [DataRow("<image href=\"https://example.com/beacon.png\" width=\"10\" height=\"10\"/>")]
+        [DataRow("<image xlink:href=\"picture.png\" width=\"10\" height=\"10\"/>")]
+        [DataRow("<filter id=\"f\"><feImage href=\"file:///C:/picture.png\"/></filter>")]
+        public void CheckBlockedElementsShouldReturnTrueIfAnImageReferencesAnotherFileOrUrl(string element)
+        {
+            // Act
+            bool foundFilteredElement = SvgPreviewHandlerHelper.CheckBlockedElements(WrapInSvg(element));
+
+            // Assert
+            Assert.IsTrue(foundFilteredElement);
+        }
+
+        [DataTestMethod]
+        [DataRow("<image href=\"data:image/png;base64,iVBORw0KGgo=\" width=\"10\" height=\"10\"/>")]
+        [DataRow("<image xlink:href=\" DATA:image/svg+xml;utf8,&lt;svg/&gt;\" width=\"10\" height=\"10\"/>")]
+        [DataRow("<filter id=\"f\"><feImage href=\"data:image/png;base64,iVBORw0KGgo=\"/></filter>")]
+        [DataRow("<image width=\"10\" height=\"10\"/>")]
+        public void CheckBlockedElementsShouldReturnFalseIfImagesAreEmbeddedAsDataUrls(string element)
+        {
+            // Act
+            bool foundFilteredElement = SvgPreviewHandlerHelper.CheckBlockedElements(WrapInSvg(element));
+
+            // Assert
+            Assert.IsFalse(foundFilteredElement);
+        }
+
+        [DataTestMethod]
         [DataRow("")]
         [DataRow("  ")]
         [DataRow(null)]
@@ -99,5 +126,8 @@ namespace SvgPreviewHandlerUnitTests
             // Assert
             Assert.IsFalse(foundFilteredElement);
         }
+
+        private static string WrapInSvg(string content) =>
+            $"<svg width=\"200\" height=\"200\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">{content}</svg>";
     }
 }
