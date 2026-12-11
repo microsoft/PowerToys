@@ -6,6 +6,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Text.Json;
@@ -22,6 +23,50 @@ namespace ManagedCommon
         internal const string ElevationAttemptedArgument = "--elevation-attempted";
 
         private const int ErrorCancelled = 1223;
+
+        private static readonly Lazy<uint> ActivationMessage = new(() =>
+        {
+            uint message = NativeMethods.RegisterWindowMessage("PowerToys.ModuleDirectLaunch.Activate.{A67DB371-3126-4971-AB0A-890AC93A1CD0}");
+            return message != 0 ? message : throw new Win32Exception(Marshal.GetLastWin32Error());
+        });
+
+        /// <summary>
+        /// Allows only the payload-free activation message through UIPI for this window.
+        /// The window must route messages to <see cref="HandleActivationMessage"/>.
+        /// </summary>
+        /// <param name="handle">The module's own main window.</param>
+        public static void RegisterActivationWindow(IntPtr handle)
+        {
+            if (!NativeMethods.ChangeWindowMessageFilterEx(handle, ActivationMessage.Value, 1 /* MSGFLT_ALLOW */, IntPtr.Zero))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+        }
+
+        /// <summary>
+        /// Restores and activates the receiving window without accepting commands or activation payloads.
+        /// </summary>
+        /// <param name="handle">The module's own main window.</param>
+        /// <param name="message">The received window message.</param>
+        /// <returns>Whether this is the activation message.</returns>
+        public static bool HandleActivationMessage(IntPtr handle, uint message)
+        {
+            if (message != ActivationMessage.Value)
+            {
+                return false;
+            }
+
+            if (!TryRestoreAndActivateWindow(
+                handle,
+                NativeMethods.IsIconic,
+                window => NativeMethods.ShowWindow(window, 9 /* SW_RESTORE */),
+                window => NativeMethods.GetForegroundWindow() == window || NativeMethods.SetForegroundWindow(window)))
+            {
+                Logger.LogWarning("Couldn't activate the existing module window.");
+            }
+
+            return true;
+        }
 
         /// <summary>
         /// Opens PowerToys Settings when the module is off, and relaunches the app elevated when the module's
@@ -63,6 +108,12 @@ namespace ManagedCommon
         /// <param name="processId">The process ID returned by the module's single-instance registration.</param>
         public static void ActivateExistingInstance(uint processId)
         {
+            if (processId == 0 || processId > int.MaxValue)
+            {
+                Logger.LogWarning($"Invalid module instance process ID ({processId}).");
+                return;
+            }
+
             try
             {
                 using var process = Process.GetProcessById(checked((int)processId));
@@ -72,9 +123,15 @@ namespace ManagedCommon
                         process.Refresh();
                         return process.MainWindowHandle;
                     },
-                    NativeMethods.IsIconic,
-                    handle => NativeMethods.ShowWindowAsync(handle, 9 /* SW_RESTORE */),
-                    handle => NativeMethods.GetForegroundWindow() == handle || NativeMethods.SetForegroundWindow(handle) != IntPtr.Zero,
+                    handle =>
+                    {
+                        if (!NativeMethods.AllowSetForegroundWindow(processId))
+                        {
+                            Logger.LogWarning($"Couldn't grant foreground permission to the existing module instance (PID {processId}).");
+                        }
+
+                        return NativeMethods.PostMessage(handle, ActivationMessage.Value, IntPtr.Zero, IntPtr.Zero);
+                    },
                     () => Thread.Sleep(100));
 
                 if (!requested)
@@ -90,9 +147,7 @@ namespace ManagedCommon
 
         internal static bool TryActivateExistingWindow(
             Func<IntPtr> getWindow,
-            Func<IntPtr, bool> isMinimized,
-            Func<IntPtr, bool> restoreWindow,
-            Func<IntPtr, bool> activateWindow,
+            Func<IntPtr, bool> requestActivation,
             Action waitForWindow)
         {
             // Registration precedes WinUI window creation. Bound retries so a hung or exiting owner
@@ -103,12 +158,7 @@ namespace ManagedCommon
                 var handle = getWindow();
                 if (handle != IntPtr.Zero)
                 {
-                    if (isMinimized(handle) && !restoreWindow(handle))
-                    {
-                        return false;
-                    }
-
-                    return activateWindow(handle);
+                    return requestActivation(handle);
                 }
 
                 if (attempt < attempts - 1)
@@ -118,6 +168,22 @@ namespace ManagedCommon
             }
 
             return false;
+        }
+
+        internal static bool TryRestoreAndActivateWindow(
+            IntPtr handle,
+            Func<IntPtr, bool> isMinimized,
+            Action<IntPtr> restoreWindow,
+            Func<IntPtr, bool> activateWindow)
+        {
+            if (isMinimized(handle))
+            {
+                // ShowWindow returns the previous visibility, not success; restore synchronously
+                // on the owning UI thread before requesting foreground activation.
+                restoreWindow(handle);
+            }
+
+            return activateWindow(handle);
         }
 
         // The runner passes its process ID as the last argument.

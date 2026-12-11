@@ -4,6 +4,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace ManagedCommon.UnitTests;
@@ -19,8 +21,8 @@ public sealed class ModuleDirectLaunchTests
         var window = new IntPtr(123);
         var calls = new List<string>();
 
-        Assert.IsTrue(ModuleDirectLaunch.TryActivateExistingWindow(
-            () => window,
+        Assert.IsTrue(ModuleDirectLaunch.TryRestoreAndActivateWindow(
+            window,
             handle =>
             {
                 Assert.AreEqual(window, handle);
@@ -30,15 +32,13 @@ public sealed class ModuleDirectLaunchTests
             {
                 Assert.AreEqual(window, handle);
                 calls.Add("restore");
-                return true;
             },
             handle =>
             {
                 Assert.AreEqual(window, handle);
                 calls.Add("activate");
                 return true;
-            },
-            () => Assert.Fail("An existing window must not wait.")));
+            }));
 
         Assert.AreEqual(minimized ? "restore,activate" : "activate", string.Join(",", calls));
     }
@@ -52,8 +52,6 @@ public sealed class ModuleDirectLaunchTests
 
         Assert.IsTrue(ModuleDirectLaunch.TryActivateExistingWindow(
             () => ++reads < 3 ? IntPtr.Zero : window,
-            _ => false,
-            _ => throw new AssertFailedException("A normal window must not be restored."),
             handle => handle == window,
             () => waits++));
 
@@ -73,8 +71,6 @@ public sealed class ModuleDirectLaunchTests
                 return IntPtr.Zero;
             },
             _ => throw new AssertFailedException("No window was found."),
-            _ => throw new AssertFailedException("No window was found."),
-            _ => throw new AssertFailedException("No window was found."),
             () => waits++));
 
         Assert.IsTrue(reads > 1);
@@ -82,25 +78,49 @@ public sealed class ModuleDirectLaunchTests
     }
 
     [TestMethod]
-    public void FailedRestoreDoesNotReportActivation()
+    public void FailedActivationRequestIsReported()
     {
         Assert.IsFalse(ModuleDirectLaunch.TryActivateExistingWindow(
             () => new IntPtr(123),
-            _ => true,
             _ => false,
-            _ => throw new AssertFailedException("The minimized window could not be restored."),
             () => Assert.Fail("An existing window must not wait.")));
     }
 
     [TestMethod]
     public void ForegroundDenialIsReported()
     {
-        Assert.IsFalse(ModuleDirectLaunch.TryActivateExistingWindow(
-            () => new IntPtr(123),
-            _ => false,
-            _ => throw new AssertFailedException("A normal window must not be restored."),
-            _ => false,
-            () => Assert.Fail("An existing window must not wait.")));
+        var calls = new List<string>();
+        Assert.IsFalse(ModuleDirectLaunch.TryRestoreAndActivateWindow(
+            new IntPtr(123),
+            _ => true,
+            _ => calls.Add("restore"),
+            _ =>
+            {
+                calls.Add("activate");
+                return false;
+            }));
+        Assert.AreEqual("restore,activate", string.Join(",", calls));
+    }
+
+    [TestMethod]
+    [DataRow(0u)]
+    [DataRow(2147483648u)]
+    [DataRow(uint.MaxValue)]
+    public void InvalidProcessIdIsRejectedWithWarning(uint processId)
+    {
+        using var output = new StringWriter();
+        using var listener = new TextWriterTraceListener(output);
+        Trace.Listeners.Add(listener);
+        try
+        {
+            ModuleDirectLaunch.ActivateExistingInstance(processId);
+            listener.Flush();
+            StringAssert.Contains(output.ToString(), $"Invalid module instance process ID ({processId}).");
+        }
+        finally
+        {
+            Trace.Listeners.Remove(listener);
+        }
     }
 
     [TestMethod]
