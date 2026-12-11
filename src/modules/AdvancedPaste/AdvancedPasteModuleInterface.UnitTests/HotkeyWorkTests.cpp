@@ -17,7 +17,7 @@ namespace AdvancedPasteModuleInterfaceUnitTests
     public:
         TEST_METHOD (GenericModifiersBlockWorkUntilReleased)
         {
-            for (const short modifier : { VK_CONTROL, VK_SHIFT, VK_MENU })
+            for (const short modifier : std::array<short, 3>{ VK_CONTROL, VK_SHIFT, VK_MENU })
             {
                 bool held = true;
                 const auto modifiers_down = [&] {
