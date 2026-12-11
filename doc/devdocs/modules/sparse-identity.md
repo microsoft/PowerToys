@@ -32,9 +32,10 @@ Runtime behaviour (`src/runner/sparse_package_reconcile.*`):
 
 - Desired state is the effective enabled state: settings, then GPO.
 - Reconciled at runner start and on every enable/disable, on a background thread.
+- Runner shutdown drops queued requests and joins the worker after any in-flight reconcile finishes.
 - Enabled → registers per user with `ExternalLocation=<INSTALLFOLDER>\WinUI3Apps`, re-registering when the installed version differs from the shipped msix.
 - Disabled, or GPO forced off → removed for the current user, so the Start entry disappears.
-- Uninstall: `UninstallModuleSparsePackagesCA` removes every package named by `SparsePackages\*.msix` (per-machine: all users; per-user: current user).
+- Uninstall: the deferred `UninstallModuleSparsePackagesCA` removes every package named by `SparsePackages\*.msix` (per-machine: all users, falling back to current-user removal if all-user enumeration fails; per-user: current user).
 
 Matches are by exact package name. Never match on a `Microsoft.PowerToys.` prefix: context-menu packages share it.
 

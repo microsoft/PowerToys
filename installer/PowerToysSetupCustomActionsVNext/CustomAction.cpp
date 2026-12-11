@@ -799,24 +799,34 @@ UINT __stdcall UninstallModuleSparsePackagesCA(MSIHANDLE hInstall)
 
     HRESULT hr = S_OK;
     UINT er = ERROR_SUCCESS;
-    LPWSTR installationFolder = nullptr;
-    LPWSTR installScope = nullptr;
+    LPWSTR customActionData = nullptr;
+    std::wstring data;
+    std::wstring installationFolder;
+    std::wstring installScope;
+    size_t delimiterPos = std::wstring::npos;
     bool isMachineLevel = false;
 
     hr = WcaInitialize(hInstall, "UninstallModuleSparsePackagesCA");
     ExitOnFailure(hr, "Failed to initialize");
 
-    hr = WcaGetProperty(L"INSTALLFOLDER", &installationFolder);
-    ExitOnFailure(hr, "Failed to get INSTALLFOLDER property.");
+    hr = WcaGetProperty(L"CustomActionData", &customActionData);
+    ExitOnFailure(hr, "Failed to get CustomActionData property.");
 
-    hr = WcaGetProperty(L"InstallScope", &installScope);
-    isMachineLevel = SUCCEEDED(hr) && installScope && wcscmp(installScope, L"perMachine") == 0;
-    hr = S_OK;
+    data = customActionData;
+    delimiterPos = data.rfind(L';');
+    if (delimiterPos == std::wstring::npos || delimiterPos == 0 || delimiterPos == data.size() - 1)
+    {
+        hr = E_INVALIDARG;
+        ExitOnFailure(hr, "Invalid CustomActionData: expected INSTALLFOLDER;InstallScope.");
+    }
+    installationFolder = data.substr(0, delimiterPos);
+    installScope = data.substr(delimiterPos + 1);
+    isMachineLevel = installScope == L"perMachine";
 
     try
     {
         std::vector<std::wstring> names;
-        const std::wstring sparsePackagesDir = std::wstring(installationFolder) + L"SparsePackages";
+        const std::wstring sparsePackagesDir = installationFolder + L"SparsePackages";
         const auto msixFiles = std::filesystem::exists(sparsePackagesDir) ? package::FindMsixFile(sparsePackagesDir, false) : std::vector<std::wstring>{};
         for (const auto& msix : msixFiles)
         {
@@ -836,11 +846,13 @@ UINT __stdcall UninstallModuleSparsePackagesCA(MSIHANDLE hInstall)
         {
             PackageManager pm;
             winrt::Windows::Foundation::Collections::IIterable<winrt::Windows::ApplicationModel::Package> packages{ nullptr };
+            bool removeForAllUsers = false;
             if (isMachineLevel)
             {
                 try
                 {
                     packages = pm.FindPackages();
+                    removeForAllUsers = true;
                 }
                 catch (const winrt::hresult_error& ex)
                 {
@@ -852,7 +864,7 @@ UINT __stdcall UninstallModuleSparsePackagesCA(MSIHANDLE hInstall)
                 packages = pm.FindPackagesForUser({});
             }
 
-            const auto options = isMachineLevel ? RemovalOptions::RemoveForAllUsers : RemovalOptions::None;
+            const auto options = removeForAllUsers ? RemovalOptions::RemoveForAllUsers : RemovalOptions::None;
             for (const auto& installed : packages)
             {
                 const std::wstring installedName{ installed.Id().Name() };
@@ -871,7 +883,7 @@ UINT __stdcall UninstallModuleSparsePackagesCA(MSIHANDLE hInstall)
                     }
                     else
                     {
-                        Logger::info(L"Removed module sparse package {} (perMachine: {})", fullName, isMachineLevel);
+                        Logger::info(L"Removed module sparse package {} (all users: {})", fullName, removeForAllUsers);
                     }
                 }
                 catch (const winrt::hresult_error& ex)
@@ -891,8 +903,7 @@ UINT __stdcall UninstallModuleSparsePackagesCA(MSIHANDLE hInstall)
     }
 
 LExit:
-    ReleaseStr(installationFolder);
-    ReleaseStr(installScope);
+    ReleaseStr(customActionData);
     er = SUCCEEDED(hr) ? ERROR_SUCCESS : ERROR_INSTALL_FAILURE;
     return WcaFinalize(er);
 }

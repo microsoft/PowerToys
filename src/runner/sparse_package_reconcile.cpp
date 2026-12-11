@@ -8,8 +8,10 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <thread>
 #include <vector>
 
+#include <wil/resource.h>
 #include <winrt/Windows.Management.Deployment.h>
 
 #include <common/logger/logger.h>
@@ -27,20 +29,20 @@ namespace
         bool enabled = false;
     };
 
-    // Leaked on purpose: the detached worker can outlive static destruction at process exit.
     struct Worker
     {
+        std::mutex lifecycleMutex;
         std::mutex mutex;
         std::condition_variable wake;
         std::map<std::wstring, Request> pending; // latest request per module wins
-        bool started = false;
+        std::thread thread;
         bool allowed = false;
     };
 
     Worker& worker()
     {
-        static auto* instance = new Worker();
-        return *instance;
+        static Worker instance;
+        return instance;
     }
 
     bool same_version(const winrt::Windows::ApplicationModel::PackageVersion& registered, const package::PACKAGE_VERSION& msix)
@@ -122,18 +124,30 @@ namespace
     void run_worker()
     {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        auto uninitializeApartment = wil::scope_exit([] { winrt::uninit_apartment(); });
         auto& state = worker();
         for (;;)
         {
             std::map<std::wstring, Request> batch;
             {
                 std::unique_lock lock{ state.mutex };
-                state.wake.wait(lock, [&state] { return !state.pending.empty(); });
+                state.wake.wait(lock, [&state] { return !state.allowed || !state.pending.empty(); });
+                if (!state.allowed)
+                {
+                    return;
+                }
                 batch.swap(state.pending);
             }
 
             for (const auto& [moduleKey, request] : batch)
             {
+                {
+                    std::lock_guard lock{ state.mutex };
+                    if (!state.allowed)
+                    {
+                        return;
+                    }
+                }
                 try
                 {
                     reconcile(moduleKey, request);
@@ -154,9 +168,35 @@ namespace
 void set_sparse_package_reconcile_allowed(bool allowed)
 {
     auto& state = worker();
-    std::lock_guard lock{ state.mutex };
-    state.allowed = allowed;
+    // Serialize gate changes so enabling cannot restart the worker before shutdown has joined it.
+    std::lock_guard lifecycleLock{ state.lifecycleMutex };
+    {
+        std::lock_guard lock{ state.mutex };
+        state.allowed = allowed;
+        if (!allowed)
+        {
+            state.pending.clear();
+        }
+    }
+    if (!allowed)
+    {
+        state.wake.notify_one();
+        if (state.thread.joinable())
+        {
+            state.thread.join();
+        }
+    }
 }
+
+#ifdef UNIT_TEST
+bool sparse_package_reconcile_worker_joinable()
+{
+    auto& state = worker();
+    std::lock_guard lifecycleLock{ state.lifecycleMutex };
+    std::lock_guard lock{ state.mutex };
+    return state.thread.joinable();
+}
+#endif
 
 bool request_sparse_package_reconcile(const ModuleRegistration& registration, bool effectiveEnabled)
 {
@@ -173,10 +213,9 @@ bool request_sparse_package_reconcile(const ModuleRegistration& registration, bo
             return false;
         }
         state.pending[std::wstring{ registration.key }] = Request{ std::wstring{ registration.sparsePackageName }, std::wstring{ registration.sparsePackageMsix }, effectiveEnabled };
-        if (!state.started)
+        if (!state.thread.joinable())
         {
-            std::thread{ run_worker }.detach();
-            state.started = true;
+            state.thread = std::thread{ run_worker };
         }
     }
     state.wake.notify_one();

@@ -181,7 +181,7 @@ try {
 # Project root folder (now set to current script folder for local builds)
 $ProjectRoot = $PSScriptRoot
 $UserFolder = Join-Path $ProjectRoot '.user'
-if (-not (Test-Path $UserFolder)) { New-Item -ItemType Directory -Path $UserFolder | Out-Null }
+if (-not (Test-Path $UserFolder)) { New-Item -ItemType Directory -Path $UserFolder -Force | Out-Null }
 
 # Certificate file paths using configuration
 $prefix = $script:Config.CertPrefix

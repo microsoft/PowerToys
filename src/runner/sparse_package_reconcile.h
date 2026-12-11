@@ -33,7 +33,12 @@ constexpr SparsePackageAction decide_sparse_package_action(bool effectiveEnabled
 
 // Only the process that becomes the runner may reconcile. main() applies general settings before deciding to
 // restart elevated/non-elevated, and that short-lived launcher must not start the PackageManager worker.
+// Disabling drops queued requests and joins the worker, waiting for any in-flight reconcile to finish.
 void set_sparse_package_reconcile_allowed(bool allowed);
+
+#ifdef UNIT_TEST
+bool sparse_package_reconcile_worker_joinable();
+#endif
 
 // Queues a per-user register/remove for a module with a sparse package. Returns immediately; the work runs on a
 // background thread and failures are logged. effectiveEnabled must already have GPO applied.

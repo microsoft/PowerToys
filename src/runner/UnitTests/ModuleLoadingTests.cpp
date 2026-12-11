@@ -339,6 +339,11 @@ namespace RunnerUnitTests
     TEST_CLASS (SparsePackageReconcileTests)
     {
     public:
+        TEST_METHOD_CLEANUP(StopWorker)
+        {
+            set_sparse_package_reconcile_allowed(false);
+        }
+
         TEST_METHOD (ActionFollowsEffectiveStateAcrossPolicyAndRegistration)
         {
             using enum SparsePackageState;
@@ -405,6 +410,23 @@ namespace RunnerUnitTests
 
             set_sparse_package_reconcile_allowed(false);
             Assert::IsFalse(request_sparse_package_reconcile(registration, false));
+        }
+
+        TEST_METHOD (ClosingGateJoinsWorkerAndAllowsRestart)
+        {
+            const ModuleRegistration registration{ L"Module", L"unused.dll", DefaultEnabled::No, nullptr, L"Microsoft.PowerToys.RunnerUnitTestNoSuchPackage", L"SparsePackages\\Module.msix" };
+            const bool supported = package::IsWin11OrGreater() != FALSE;
+            for (int attempt = 0; attempt < 3; ++attempt)
+            {
+                set_sparse_package_reconcile_allowed(true);
+                Assert::IsTrue(supported == request_sparse_package_reconcile(registration, false));
+                Assert::IsTrue(supported == sparse_package_reconcile_worker_joinable());
+
+                set_sparse_package_reconcile_allowed(false);
+                Assert::IsFalse(sparse_package_reconcile_worker_joinable());
+                Assert::IsFalse(request_sparse_package_reconcile(registration, false));
+                set_sparse_package_reconcile_allowed(false);
+            }
         }
     };
 }
