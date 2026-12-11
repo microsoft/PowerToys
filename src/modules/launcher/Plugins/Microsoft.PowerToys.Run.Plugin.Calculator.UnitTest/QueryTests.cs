@@ -217,6 +217,16 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator.UnitTests
         }
 
         [DataTestMethod]
+        [DataRow("pow(2 , 3)", "8")]
+        [DataRow("pow(9 , 0.5)", "3")]
+        public void PowerUsesBaseThenExponent(string expression, string expectedResult)
+        {
+            var result = _main.Object.Query(new Query("=" + expression, "=")).Single();
+
+            Assert.AreEqual(expectedResult, result.Title);
+        }
+
+        [DataTestMethod]
         [DataRow("2(1+1)", 4)]
         [DataRow("pi(1+1)", 6.2831853072)]
         [DataRow("pilog(100)", 6.2831853072)]

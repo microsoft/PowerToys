@@ -9,6 +9,7 @@ using System.Numerics;
 using System.Text.RegularExpressions;
 
 using Mages.Core;
+using Mages.Core.Runtime.Functions;
 
 namespace Microsoft.PowerToys.Run.Plugin.Calculator
 {
@@ -19,6 +20,7 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator
             Scope = new Dictionary<string, object>
             {
                 { "e", Math.E }, // e is not contained in the default mages engine
+                { "pow", (Function)Power },
             },
         });
 
@@ -107,6 +109,11 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator
         public static decimal Round(decimal value)
         {
             return Math.Round(value, RoundingDigits, MidpointRounding.AwayFromZero);
+        }
+
+        private static object Power(object[] args)
+        {
+            return Curry.Min(2, Power, args) ?? StandardOperators.Pow([args[1], args[0]]);
         }
 
         // Since .NET 11 a double converts to its exact decimal value (0.1 becomes 0.1000000000000000055511151231).
