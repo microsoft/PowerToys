@@ -15,6 +15,58 @@ namespace AdvancedPasteModuleInterfaceUnitTests
     TEST_CLASS (HotkeyWorkTests)
     {
     public:
+        TEST_METHOD (GenericModifiersBlockWorkUntilReleased)
+        {
+            for (const short modifier : { VK_CONTROL, VK_SHIFT, VK_MENU })
+            {
+                bool held = true;
+                const auto modifiers_down = [&] {
+                    return advanced_paste::modifiers_down([&](short key) { return held && key == modifier; });
+                };
+                Assert::IsTrue(modifiers_down());
+                Assert::IsFalse(advanced_paste::wait_for_modifiers_release(
+                    {}, [] { return true; }, modifiers_down, 0ms));
+                held = false;
+                Assert::IsFalse(modifiers_down());
+                Assert::IsTrue(advanced_paste::wait_for_modifiers_release(
+                    {}, [] { return true; }, modifiers_down, 0ms));
+            }
+        }
+
+        TEST_METHOD (ShowUIWithoutCopySurvivesLauncherDismissalOrMissingTarget)
+        {
+            const advanced_paste::HotkeyTarget launcher{ reinterpret_cast<HWND>(1), nullptr, 2, 3 };
+            const advanced_paste::HotkeyTarget no_target;
+            const auto target_changed = [&] { return launcher.is_current(no_target); };
+            Assert::IsTrue(advanced_paste::request_is_current({}, false, target_changed));
+            Assert::IsTrue(advanced_paste::request_is_current({}, false, [&] { return no_target.is_current(no_target); }));
+            Assert::IsFalse(advanced_paste::request_is_current({}, true, target_changed));
+
+            std::stop_source stop;
+            stop.request_stop();
+            Assert::IsFalse(advanced_paste::request_is_current(stop.get_token(), false, target_changed));
+        }
+
+        TEST_METHOD (MissingControlAllowsInputFallbackOnlyForUnchangedTarget)
+        {
+            const advanced_paste::HotkeyTarget target{ reinterpret_cast<HWND>(1), nullptr, 2, 3 };
+            Assert::IsTrue(target.is_current(target));
+            auto current = target;
+            current.control = reinterpret_cast<HWND>(4);
+            Assert::IsFalse(target.is_current(current));
+            current = target;
+            current.window = reinterpret_cast<HWND>(5);
+            Assert::IsFalse(target.is_current(current));
+            current = target;
+            ++current.thread_id;
+            Assert::IsFalse(target.is_current(current));
+            current = target;
+            ++current.process_id;
+            Assert::IsFalse(target.is_current(current));
+            const advanced_paste::HotkeyTarget no_target;
+            Assert::IsFalse(no_target.is_current(no_target));
+        }
+
         TEST_METHOD (RepeatsAreDiscardedAndStopCancelsPendingWorkAndJoinsActiveWork)
         {
             std::promise<void> entered;
