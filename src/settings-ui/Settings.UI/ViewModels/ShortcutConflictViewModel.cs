@@ -188,7 +188,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 if (hotkeyAccessor != null)
                 {
                     // Get current hotkey settings (fresh from file) using the accessor's getter
-                    module.HotkeySettings = hotkeyAccessor.Value;
+                    module.HotkeySettings = hotkeyAccessor.Value ?? new HotkeySettings();
                     module.HotkeySettings.ConflictDescription = isSystemConflict
                         ? ResourceLoaderInstance.ResourceLoader.GetString("SysHotkeyConflictTooltipText")
                         : ResourceLoaderInstance.ResourceLoader.GetString("InAppHotkeyConflictTooltipText");
@@ -233,21 +233,61 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         {
             if (sender is ModuleHotkeyData moduleData && e.PropertyName == nameof(ModuleHotkeyData.HotkeySettings))
             {
-                UpdateModuleHotkeySettings(moduleData.ModuleName, moduleData.HotkeyID, moduleData.HotkeySettings);
+                UpdateModuleHotkeySettings(moduleData);
             }
         }
 
-        private void UpdateModuleHotkeySettings(string moduleName, int hotkeyID, HotkeySettings newHotkeySettings)
+        internal static HotkeySettings ApplyHotkeyUpdate(
+            ModuleHotkeyData moduleData,
+            HotkeyAccessor hotkeyAccessor,
+            PropertyChangedEventHandler propertyChangedHandler)
         {
+            ArgumentNullException.ThrowIfNull(moduleData);
+            ArgumentNullException.ThrowIfNull(hotkeyAccessor);
+
+            // Use the accessor's setter to update the hotkey settings (null resets to the module default).
+            hotkeyAccessor.Value = moduleData.HotkeySettings;
+
+            var resolvedHotkey = hotkeyAccessor.Value ?? new HotkeySettings();
+            if (moduleData.HotkeySettings != resolvedHotkey)
+            {
+                if (propertyChangedHandler != null)
+                {
+                    moduleData.PropertyChanged -= propertyChangedHandler;
+                }
+
+                try
+                {
+                    moduleData.HotkeySettings = resolvedHotkey;
+                }
+                finally
+                {
+                    if (propertyChangedHandler != null)
+                    {
+                        moduleData.PropertyChanged += propertyChangedHandler;
+                    }
+                }
+            }
+
+            return resolvedHotkey;
+        }
+
+        private void UpdateModuleHotkeySettings(ModuleHotkeyData moduleData)
+        {
+            var moduleName = moduleData.ModuleName;
+            var hotkeyID = moduleData.HotkeyID;
+
             try
             {
                 var settings = GetModuleSettings(moduleName);
-                var accessors = settings.GetAllHotkeyAccessors();
+                var accessors = settings?.GetAllHotkeyAccessors();
+                if (accessors == null || hotkeyID < 0 || hotkeyID >= accessors.Length)
+                {
+                    return;
+                }
 
                 var hotkeyAccessor = accessors[hotkeyID];
-
-                // Use the accessor's setter to update the hotkey settings
-                hotkeyAccessor.Value = newHotkeySettings;
+                ApplyHotkeyUpdate(moduleData, hotkeyAccessor, OnModuleHotkeyDataPropertyChanged);
 
                 if (settings is ISettingsConfig settingsConfig)
                 {

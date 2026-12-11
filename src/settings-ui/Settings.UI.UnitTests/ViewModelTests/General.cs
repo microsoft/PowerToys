@@ -514,5 +514,121 @@ namespace ViewModelTests
             Assert.IsFalse(modules.PowerLauncher);
             Assert.IsTrue(modules.ColorPicker);
         }
+
+        [TestMethod]
+        public void QuickAccessShortcut_ResetRestoresNonNullEmptyDefaultAndNotifies()
+        {
+            var settings = new GeneralSettings();
+            var repository = new Mock<ISettingsRepository<GeneralSettings>>();
+            repository.SetupGet(x => x.SettingsConfig).Returns(settings);
+            var sentMessages = new List<string>();
+
+            using var viewModel = new TestGeneralViewModel(
+                repository.Object,
+                string.Empty,
+                string.Empty,
+                false,
+                false,
+                msg =>
+                {
+                    sentMessages.Add(msg);
+                    return 0;
+                },
+                _ => 0,
+                () => { });
+
+            viewModel.QuickAccessShortcut = new HotkeySettings(false, true, true, false, 0x51); // Ctrl+Alt+Q
+            sentMessages.Clear();
+
+            var notifications = new List<string>();
+            viewModel.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+
+            // Reset (null) must restore a non-null empty default rather than storing null.
+            viewModel.QuickAccessShortcut = null;
+
+            Assert.IsNotNull(viewModel.QuickAccessShortcut);
+            Assert.IsTrue(viewModel.QuickAccessShortcut.IsEmpty());
+            Assert.AreEqual(0, viewModel.QuickAccessShortcut.Code);
+            Assert.IsNotNull(settings.QuickAccessShortcut);
+            Assert.IsTrue(settings.QuickAccessShortcut.IsEmpty());
+            CollectionAssert.Contains(notifications, nameof(GeneralViewModel.QuickAccessShortcut));
+            CollectionAssert.AllItemsAreNotNull(viewModel.GetAllHotkeySettings()["GeneralSettings"]);
+            Assert.AreEqual(1, sentMessages.Count);
+
+            var payload = JsonSerializer.Deserialize<OutGoingGeneralSettings>(sentMessages[0]);
+            Assert.IsNotNull(payload?.GeneralSettings?.QuickAccessShortcut);
+            Assert.IsTrue(payload.GeneralSettings.QuickAccessShortcut.IsEmpty());
+
+            // Resetting when already empty must still notify so ShortcutControl receives a non-null object back.
+            notifications.Clear();
+            viewModel.QuickAccessShortcut = null;
+
+            Assert.IsNotNull(viewModel.QuickAccessShortcut);
+            Assert.IsTrue(viewModel.QuickAccessShortcut.IsEmpty());
+            CollectionAssert.Contains(notifications, nameof(GeneralViewModel.QuickAccessShortcut));
+        }
+
+        [TestMethod]
+        public void QuickAccessShortcut_ClearAssignsEmptyHotkey()
+        {
+            var settings = new GeneralSettings();
+            var repository = new Mock<ISettingsRepository<GeneralSettings>>();
+            repository.SetupGet(x => x.SettingsConfig).Returns(settings);
+            var sentMessages = new List<string>();
+
+            using var viewModel = new TestGeneralViewModel(
+                repository.Object,
+                string.Empty,
+                string.Empty,
+                false,
+                false,
+                msg =>
+                {
+                    sentMessages.Add(msg);
+                    return 0;
+                },
+                _ => 0,
+                () => { });
+
+            viewModel.QuickAccessShortcut = new HotkeySettings(false, true, true, false, 0x51); // Ctrl+Alt+Q
+            sentMessages.Clear();
+
+            var notifications = new List<string>();
+            viewModel.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+
+            viewModel.QuickAccessShortcut = new HotkeySettings();
+
+            Assert.IsNotNull(viewModel.QuickAccessShortcut);
+            Assert.IsTrue(viewModel.QuickAccessShortcut.IsEmpty());
+            Assert.AreEqual(0, viewModel.QuickAccessShortcut.Code);
+            CollectionAssert.Contains(notifications, nameof(GeneralViewModel.QuickAccessShortcut));
+            Assert.AreEqual(1, sentMessages.Count);
+        }
+
+        [TestMethod]
+        public void QuickAccessShortcut_NullInDeserializedSettingsFallsBackToNonNullDefault()
+        {
+            var settings = JsonSerializer.Deserialize<GeneralSettings>("{\"quick_access_shortcut\": null}");
+            Assert.IsNotNull(settings);
+            Assert.IsNotNull(settings.QuickAccessShortcut);
+            Assert.IsTrue(settings.QuickAccessShortcut.IsEmpty());
+
+            var repository = new Mock<ISettingsRepository<GeneralSettings>>();
+            repository.SetupGet(x => x.SettingsConfig).Returns(settings);
+
+            using var viewModel = new TestGeneralViewModel(
+                repository.Object,
+                string.Empty,
+                string.Empty,
+                false,
+                false,
+                _ => 0,
+                _ => 0,
+                () => { });
+
+            Assert.IsNotNull(viewModel.QuickAccessShortcut);
+            Assert.IsTrue(viewModel.QuickAccessShortcut.IsEmpty());
+            CollectionAssert.AllItemsAreNotNull(viewModel.GetAllHotkeySettings()["GeneralSettings"]);
+        }
     }
 }

@@ -44,7 +44,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         public HotkeySettings ActivationShortcut
         {
             get => _activationShortcut ?? DefaultActivationShortcut;
-            set => _activationShortcut = value;
+            set => _activationShortcut = value ?? DefaultActivationShortcut;
         }
 
         /// <summary>

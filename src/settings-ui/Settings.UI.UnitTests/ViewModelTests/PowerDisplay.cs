@@ -351,6 +351,72 @@ public class PowerDisplay
         CollectionAssert.Contains(changedProperties, nameof(PowerDisplayViewModel.CanAddProfile));
     }
 
+    [TestMethod]
+    public void ActivationShortcut_ResetRestoresDefaultAndSignalsModule()
+    {
+        var namedEvents = new List<string>();
+        using var viewModel = CreateViewModel(out var settings, out var settingsUtils, out var ipcMessages, namedEvents: namedEvents);
+
+        viewModel.ActivationShortcut = new HotkeySettings(false, true, true, false, 0x50); // Ctrl+Alt+P
+        settingsUtils.Invocations.Clear();
+        ipcMessages.Clear();
+        namedEvents.Clear();
+
+        var changedProperties = new List<string>();
+        viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+        viewModel.ActivationShortcut = null;
+
+        var expected = settings.Properties.DefaultActivationShortcut;
+        Assert.IsNotNull(viewModel.ActivationShortcut);
+        Assert.AreEqual(expected.Win, viewModel.ActivationShortcut.Win);
+        Assert.AreEqual(expected.Ctrl, viewModel.ActivationShortcut.Ctrl);
+        Assert.AreEqual(expected.Alt, viewModel.ActivationShortcut.Alt);
+        Assert.AreEqual(expected.Shift, viewModel.ActivationShortcut.Shift);
+        Assert.AreEqual(expected.Code, viewModel.ActivationShortcut.Code);
+        var firstRead = viewModel.ActivationShortcut;
+        var secondRead = viewModel.ActivationShortcut;
+        Assert.AreSame(firstRead, secondRead);
+        Assert.AreSame(firstRead, viewModel.GetAllHotkeySettings()[PowerDisplaySettings.ModuleName].Single());
+        CollectionAssert.Contains(changedProperties, nameof(PowerDisplayViewModel.ActivationShortcut));
+        Assert.AreEqual(1, ipcMessages.Count);
+        Assert.AreEqual(1, namedEvents.Count);
+
+        var saved = GetSavedSettings(settingsUtils);
+        Assert.AreEqual(expected.Code, saved.Properties.ActivationShortcut.Code);
+        Assert.AreEqual(expected.Win, saved.Properties.ActivationShortcut.Win);
+        Assert.AreEqual(expected.Ctrl, saved.Properties.ActivationShortcut.Ctrl);
+        Assert.AreEqual(expected.Alt, saved.Properties.ActivationShortcut.Alt);
+        Assert.AreEqual(expected.Shift, saved.Properties.ActivationShortcut.Shift);
+
+        // Resetting when already at the default must still notify so ShortcutControl receives the value back.
+        changedProperties.Clear();
+        viewModel.ActivationShortcut = null;
+
+        CollectionAssert.Contains(changedProperties, nameof(PowerDisplayViewModel.ActivationShortcut));
+        Assert.AreEqual(expected.Code, viewModel.ActivationShortcut.Code);
+    }
+
+    [TestMethod]
+    public void ActivationShortcut_ClearAssignsEmptyHotkey()
+    {
+        var namedEvents = new List<string>();
+        using var viewModel = CreateViewModel(out _, out var settingsUtils, out var ipcMessages, namedEvents: namedEvents);
+
+        var changedProperties = new List<string>();
+        viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+        viewModel.ActivationShortcut = new HotkeySettings();
+
+        Assert.IsNotNull(viewModel.ActivationShortcut);
+        Assert.IsTrue(viewModel.ActivationShortcut.IsEmpty());
+        Assert.AreEqual(0, viewModel.ActivationShortcut.Code);
+        CollectionAssert.Contains(changedProperties, nameof(PowerDisplayViewModel.ActivationShortcut));
+        Assert.AreEqual(1, ipcMessages.Count);
+        Assert.AreEqual(1, namedEvents.Count);
+        Assert.IsTrue(GetSavedSettings(settingsUtils).Properties.ActivationShortcut.IsEmpty());
+    }
+
     private static MonitorInfo CreateMonitor()
     {
         return new MonitorInfo

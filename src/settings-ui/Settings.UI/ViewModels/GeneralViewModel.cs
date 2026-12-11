@@ -159,11 +159,9 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             _runElevated = GeneralSettingsConfig.RunElevated;
             _enableWarningsElevatedApps = GeneralSettingsConfig.EnableWarningsElevatedApps;
             _enableQuickAccess = GeneralSettingsConfig.EnableQuickAccess;
-            _quickAccessShortcut = GeneralSettingsConfig.QuickAccessShortcut;
-            if (_quickAccessShortcut != null)
-            {
-                _quickAccessShortcut.PropertyChanged += QuickAccessShortcut_PropertyChanged;
-            }
+            _quickAccessShortcut = GeneralSettingsConfig.QuickAccessShortcut ?? GeneralSettings.DefaultQuickAccessShortcut;
+            GeneralSettingsConfig.QuickAccessShortcut = _quickAccessShortcut;
+            _quickAccessShortcut.PropertyChanged += QuickAccessShortcut_PropertyChanged;
 
             RunningAsUserDefaultText = runAsUserText;
             RunningAsAdminDefaultText = runAsAdminText;
@@ -539,13 +537,12 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                         _quickAccessShortcut.PropertyChanged -= QuickAccessShortcut_PropertyChanged;
                     }
 
-                    _quickAccessShortcut = value;
-                    if (_quickAccessShortcut != null)
-                    {
-                        _quickAccessShortcut.PropertyChanged += QuickAccessShortcut_PropertyChanged;
-                    }
+                    // Coalesce inside the branch so setting null (Reset) still raises PropertyChanged
+                    // even when the shortcut is already empty; ShortcutControl depends on this.
+                    _quickAccessShortcut = value ?? GeneralSettings.DefaultQuickAccessShortcut;
+                    _quickAccessShortcut.PropertyChanged += QuickAccessShortcut_PropertyChanged;
 
-                    GeneralSettingsConfig.QuickAccessShortcut = value;
+                    GeneralSettingsConfig.QuickAccessShortcut = _quickAccessShortcut;
                     NotifyPropertyChanged();
                 }
             }
