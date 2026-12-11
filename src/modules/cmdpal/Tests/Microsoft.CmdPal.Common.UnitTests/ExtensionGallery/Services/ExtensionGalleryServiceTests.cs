@@ -12,7 +12,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.CmdPal.Common.ExtensionGallery.Models;
 using Microsoft.CmdPal.Common.ExtensionGallery.Services;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 
 namespace Microsoft.CmdPal.Common.UnitTests.ExtensionGallery.Services;
 
@@ -20,6 +22,48 @@ namespace Microsoft.CmdPal.Common.UnitTests.ExtensionGallery.Services;
 public class ExtensionGalleryServiceTests
 {
     private readonly List<string> _temporaryDirectories = [];
+
+    [TestMethod]
+    public async Task FetchExtensionsAsync_PropagatesCallerCancellationWithoutLoggingAnError()
+    {
+        using var cancellationSource = new CancellationTokenSource();
+        var handler = new TestHttpMessageHandler(_ =>
+        {
+            cancellationSource.Cancel();
+            throw new TaskCanceledException();
+        });
+        using var galleryHttpClient = CreateGalleryHttpClient(CreateTempDirectory("cache"), handler);
+        var logger = new Mock<ILogger<ExtensionGalleryService>>();
+        logger.Setup(log => log.IsEnabled(LogLevel.Error)).Returns(true);
+        var service = new ExtensionGalleryService(galleryHttpClient, logger.Object, () => "https://example.com/extensions.json");
+
+        var exception = await Assert.ThrowsAsync<OperationCanceledException>(() => service.FetchExtensionsAsync(cancellationSource.Token));
+
+        Assert.AreEqual(cancellationSource.Token, exception.CancellationToken);
+        logger.Verify(
+            log => log.Log(
+                LogLevel.Error,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.IsAny<Exception?>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Never);
+    }
+
+    [TestMethod]
+    public async Task RefreshAsync_ReturnsErrorWhenHttpRequestTimesOut()
+    {
+        using var cancellationSource = new CancellationTokenSource();
+        var handler = new TestHttpMessageHandler(_ =>
+            throw new TaskCanceledException("The gallery request timed out.", new TimeoutException()));
+        using var serviceHandle = CreateService(() => "https://example.com/extensions.json", CreateTempDirectory("cache"), handler);
+
+        var result = await serviceHandle.Service.RefreshAsync(cancellationSource.Token);
+
+        Assert.AreEqual(1, handler.CallCount);
+        Assert.IsTrue(result.HasError);
+        Assert.IsFalse(string.IsNullOrWhiteSpace(result.ErrorMessage));
+    }
 
     [TestMethod]
     public async Task RefreshAsync_PreservesCachedExtensions_WhenFreshFetchFails()
