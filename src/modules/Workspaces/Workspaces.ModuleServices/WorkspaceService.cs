@@ -4,8 +4,8 @@
 
 using System.Diagnostics;
 using System.IO;
-using Common.UI;
 using ManagedCommon;
+using ManagedCommon.Settings;
 using PowerToys.Interop;
 using PowerToys.ModuleContracts;
 using WorkspacesCsharpLibrary.Data;
