@@ -388,7 +388,12 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             get => _settings.Properties.ActivationShortcut;
             set
             {
-                if (SetSettingsProperty(_settings.Properties.ActivationShortcut, value, v => _settings.Properties.ActivationShortcut = v))
+                // Pass value into SetSettingsProperty before coalescing so resetting with null
+                // still raises PropertyChanged even when already at the default; ShortcutControl depends on this.
+                if (SetSettingsProperty(
+                    _settings.Properties.ActivationShortcut,
+                    value,
+                    v => _settings.Properties.ActivationShortcut = v ?? _settings.Properties.DefaultActivationShortcut))
                 {
                     // Signal PowerDisplay.exe to re-register the hotkey
                     _signalNamedEvent(Constants.HotkeyUpdatedPowerDisplayEvent());
