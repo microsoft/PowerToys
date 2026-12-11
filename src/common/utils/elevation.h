@@ -130,7 +130,8 @@ namespace
     inline bool ShellExecuteFromExplorer(
         PCWSTR pszFile,
         PCWSTR pszParameters = nullptr,
-        PCWSTR workingDir = L"")
+        PCWSTR workingDir = L"",
+        const int showCmd = SW_SHOWNORMAL)
     {
         CComPtr<IShellFolderViewDual> spFolderView;
         if (!GetDesktopAutomationObject(IID_PPV_ARGS(&spFolderView)))
@@ -157,7 +158,7 @@ namespace
                                               CComVariant(pszParameters ? pszParameters : L""),
                                               CComVariant(workingDir),
                                               CComVariant(L""),
-                                              CComVariant(SW_SHOWNORMAL));
+                                              CComVariant(showCmd));
         if (result != S_OK)
         {
             Logger::warn(L"ShellExecuteW() failed. {}", GetErrorString(result));
@@ -223,8 +224,8 @@ inline bool drop_elevated_privileges()
     return result;
 }
 
-// Run command as different user, returns true if succeeded
-inline HANDLE run_as_different_user(const std::wstring& file, const std::wstring& params, const wchar_t* workingDir = nullptr, const bool showWindow = true)
+// Run command as different user with an explicit Win32 SW_* show command, returns process handle if succeeded
+inline HANDLE run_as_different_user(const std::wstring& file, const std::wstring& params, const wchar_t* workingDir, const int showCmd)
 {
     Logger::info(L"run_elevated with params={}", params);
     SHELLEXECUTEINFOW exec_info = { 0 };
@@ -236,22 +237,21 @@ inline HANDLE run_as_different_user(const std::wstring& file, const std::wstring
     exec_info.fMask = SEE_MASK_NOCLOSEPROCESS;
     exec_info.lpDirectory = workingDir;
     exec_info.hInstApp = 0;
-    if (showWindow)
-    {
-        exec_info.nShow = SW_SHOWDEFAULT;
-    }
-    else
-    {
-        // might have limited success, but only option with ShellExecuteExW
-        exec_info.nShow = SW_HIDE;
-    }
+    exec_info.nShow = showCmd;
 
     return ShellExecuteExW(&exec_info) ? exec_info.hProcess : nullptr;
 }
 
-// Run command as elevated user, returns true if succeeded
-inline HANDLE run_elevated(const std::wstring& file, const std::wstring& params, const wchar_t* workingDir = nullptr,
-                           const bool showWindow = true, DWORD* nativeError = nullptr)
+// Run command as different user, returns true if succeeded
+inline HANDLE run_as_different_user(const std::wstring& file, const std::wstring& params, const wchar_t* workingDir = nullptr, const bool showWindow = true)
+{
+    // SW_HIDE might have limited success, but is the only option with ShellExecuteExW
+    return run_as_different_user(file, params, workingDir, showWindow ? SW_SHOWDEFAULT : SW_HIDE);
+}
+
+// Run command as elevated user with an explicit Win32 SW_* show command, returns process handle if succeeded
+inline HANDLE run_elevated(const std::wstring& file, const std::wstring& params, const wchar_t* workingDir,
+                           const int showCmd, DWORD* nativeError = nullptr)
 {
     Logger::info(L"run_elevated with params={}", params);
     SHELLEXECUTEINFOW exec_info = { 0 };
@@ -263,16 +263,7 @@ inline HANDLE run_elevated(const std::wstring& file, const std::wstring& params,
     exec_info.fMask = SEE_MASK_NOCLOSEPROCESS;
     exec_info.lpDirectory = workingDir;
     exec_info.hInstApp = 0;
-
-    if (showWindow)
-    {
-        exec_info.nShow = SW_SHOWDEFAULT;
-    }
-    else
-    {
-        // might have limited success, but only option with ShellExecuteExW
-        exec_info.nShow = SW_HIDE;
-    }
+    exec_info.nShow = showCmd;
 
     if (nativeError)
     {
@@ -285,7 +276,153 @@ inline HANDLE run_elevated(const std::wstring& file, const std::wstring& params,
         *nativeError = result ? ERROR_SUCCESS : (error == ERROR_SUCCESS ? ERROR_GEN_FAILURE : error);
     }
 
-    return result  ? exec_info.hProcess : nullptr;
+    return result ? exec_info.hProcess : nullptr;
+}
+
+// Run command as elevated user, returns true if succeeded
+inline HANDLE run_elevated(const std::wstring& file, const std::wstring& params, const wchar_t* workingDir = nullptr,
+                           const bool showWindow = true, DWORD* nativeError = nullptr)
+{
+    // SW_HIDE might have limited success, but is the only option with ShellExecuteExW
+    return run_elevated(file, params, workingDir, showWindow ? SW_SHOWDEFAULT : SW_HIDE, nativeError);
+}
+
+namespace elevation_detail
+{
+    inline constexpr bool should_create_no_window(const int showCmd) noexcept
+    {
+        return showCmd == SW_HIDE;
+    }
+
+    inline constexpr void apply_show_window_command(STARTUPINFOW& startupInfo, DWORD& creationFlags, const std::optional<int> showCmd) noexcept
+    {
+        if (showCmd.has_value())
+        {
+            startupInfo.dwFlags |= STARTF_USESHOWWINDOW;
+            startupInfo.wShowWindow = static_cast<WORD>(*showCmd);
+            if (should_create_no_window(*showCmd))
+            {
+                creationFlags |= CREATE_NO_WINDOW;
+            }
+        }
+    }
+
+    inline bool run_non_elevated_impl(const std::wstring& file, const std::wstring& params,
+                                      wil::unique_process_information& result, const wchar_t* workingDir,
+                                      const std::optional<int> showCmd, const bool startSuspended,
+                                      const std::function<bool(HANDLE)>& validateParent)
+    {
+        Logger::info(L"run_non_elevated with params={}", params);
+        auto executable_args = L"\"" + file + L"\"";
+        if (!params.empty())
+        {
+            executable_args += L" " + params;
+        }
+
+        HWND hwnd = GetShellWindow();
+        if (!hwnd)
+        {
+            if (GetLastError() == ERROR_SUCCESS)
+            {
+                Logger::warn(L"GetShellWindow() returned null. Shell window is not available");
+            }
+            else
+            {
+                Logger::error(L"GetShellWindow() failed. {}", get_last_error_or_default(GetLastError()));
+            }
+
+            return false;
+        }
+        DWORD pid = 0;
+        if (!GetWindowThreadProcessId(hwnd, &pid) || !pid)
+        {
+            Logger::error(L"Cannot determine the desktop shell process");
+            return false;
+        }
+
+        winrt::handle process{ OpenProcess(PROCESS_CREATE_PROCESS | (validateParent ? PROCESS_QUERY_LIMITED_INFORMATION : 0), FALSE, pid) };
+        if (!process)
+        {
+            Logger::error(L"OpenProcess() failed. {}", get_last_error_or_default(GetLastError()));
+            return false;
+        }
+
+        if (validateParent && !validateParent(process.get()))
+        {
+            Logger::error(L"Non-elevated process parent was rejected");
+            SetLastError(ERROR_ACCESS_DENIED);
+            return false;
+        }
+
+        SIZE_T size = 0;
+
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+        auto pproc_buffer = std::make_unique<char[]>(size);
+        auto pptal = reinterpret_cast<PPROC_THREAD_ATTRIBUTE_LIST>(pproc_buffer.get());
+        if (!pptal)
+        {
+            Logger::error(L"pptal failed to initialize. {}", get_last_error_or_default(GetLastError()));
+            return false;
+        }
+
+        if (!InitializeProcThreadAttributeList(pptal, 1, 0, &size))
+        {
+            Logger::error(L"InitializeProcThreadAttributeList() failed. {}", get_last_error_or_default(GetLastError()));
+            return false;
+        }
+        auto releaseAttributes = wil::scope_exit([&] { DeleteProcThreadAttributeList(pptal); });
+
+        HANDLE process_handle = process.get();
+        if (!UpdateProcThreadAttribute(pptal,
+                                       0,
+                                       PROC_THREAD_ATTRIBUTE_PARENT_PROCESS,
+                                       &process_handle,
+                                       sizeof(process_handle),
+                                       nullptr,
+                                       nullptr))
+        {
+            Logger::error(L"UpdateProcThreadAttribute() failed. {}", get_last_error_or_default(GetLastError()));
+            return false;
+        }
+
+        STARTUPINFOEXW siex = { 0 };
+        siex.lpAttributeList = pptal;
+        siex.StartupInfo.cb = sizeof(siex);
+        wil::unique_process_information pi;
+        DWORD dwCreationFlags = EXTENDED_STARTUPINFO_PRESENT | (startSuspended ? CREATE_SUSPENDED : 0);
+
+        apply_show_window_command(siex.StartupInfo, dwCreationFlags, showCmd);
+
+        auto succeeded = CreateProcessW(file.c_str(),
+                                        &executable_args[0],
+                                        nullptr,
+                                        nullptr,
+                                        FALSE,
+                                        dwCreationFlags,
+                                        nullptr,
+                                        workingDir,
+                                        &siex.StartupInfo,
+                                        &pi);
+        if (succeeded)
+        {
+            result = std::move(pi);
+        }
+        else
+        {
+            Logger::error(L"CreateProcessW() failed. {}", get_last_error_or_default(GetLastError()));
+        }
+
+        return succeeded;
+    }
+}
+
+// The owning overload also supports an explicit Win32 SW_* show command, validating the Explorer parent, and inspecting a suspended child.
+inline bool run_non_elevated(const std::wstring& file, const std::wstring& params,
+                             wil::unique_process_information& result, const wchar_t* workingDir,
+                             const int showCmd, const bool startSuspended = false,
+                             const std::function<bool(HANDLE)>& validateParent = {})
+{
+    return elevation_detail::run_non_elevated_impl(file, params, result, workingDir, showCmd, startSuspended, validateParent);
 }
 
 // The owning overload also supports validating the Explorer parent and inspecting a suspended child.
@@ -294,116 +431,25 @@ inline bool run_non_elevated(const std::wstring& file, const std::wstring& param
                              const bool showWindow = true, const bool startSuspended = false,
                              const std::function<bool(HANDLE)>& validateParent = {})
 {
-    Logger::info(L"run_non_elevated with params={}", params);
-    auto executable_args = L"\"" + file + L"\"";
-    if (!params.empty())
-    {
-        executable_args += L" " + params;
-    }
+    const std::optional<int> showCmd = showWindow ? std::nullopt : std::optional<int>{ SW_HIDE };
+    return elevation_detail::run_non_elevated_impl(file, params, result, workingDir, showCmd, startSuspended, validateParent);
+}
 
-    HWND hwnd = GetShellWindow();
-    if (!hwnd)
-    {
-        if (GetLastError() == ERROR_SUCCESS)
-        {
-            Logger::warn(L"GetShellWindow() returned null. Shell window is not available");
-        }
-        else
-        {
-            Logger::error(L"GetShellWindow() failed. {}", get_last_error_or_default(GetLastError()));
-        }
-
+// Preserve the existing PID-only API with an explicit Win32 SW_* show command.
+inline bool run_non_elevated(const std::wstring& file, const std::wstring& params, DWORD* returnPid,
+                             const wchar_t* workingDir, const int showCmd)
+{
+    wil::unique_process_information process;
+    if (!run_non_elevated(file, params, process, workingDir, showCmd))
         return false;
-    }
-    DWORD pid = 0;
-    if (!GetWindowThreadProcessId(hwnd, &pid) || !pid)
-    {
-        Logger::error(L"Cannot determine the desktop shell process");
-        return false;
-    }
-
-    winrt::handle process{ OpenProcess(PROCESS_CREATE_PROCESS | (validateParent ? PROCESS_QUERY_LIMITED_INFORMATION : 0), FALSE, pid) };
-    if (!process)
-    {
-        Logger::error(L"OpenProcess() failed. {}", get_last_error_or_default(GetLastError()));
-        return false;
-    }
-
-    if (validateParent && !validateParent(process.get()))
-    {
-        Logger::error(L"Non-elevated process parent was rejected");
-        SetLastError(ERROR_ACCESS_DENIED);
-        return false;
-    }
-
-    SIZE_T size = 0;
-
-    InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
-    auto pproc_buffer = std::make_unique<char[]>(size);
-    auto pptal = reinterpret_cast<PPROC_THREAD_ATTRIBUTE_LIST>(pproc_buffer.get());
-    if (!pptal)
-    {
-        Logger::error(L"pptal failed to initialize. {}", get_last_error_or_default(GetLastError()));
-        return false;
-    }
-
-    if (!InitializeProcThreadAttributeList(pptal, 1, 0, &size))
-    {
-        Logger::error(L"InitializeProcThreadAttributeList() failed. {}", get_last_error_or_default(GetLastError()));
-        return false;
-    }
-    auto releaseAttributes = wil::scope_exit([&] { DeleteProcThreadAttributeList(pptal); });
-
-    HANDLE process_handle = process.get();
-    if (!UpdateProcThreadAttribute(pptal,
-                                   0,
-                                   PROC_THREAD_ATTRIBUTE_PARENT_PROCESS,
-                                   &process_handle,
-                                   sizeof(process_handle),
-                                   nullptr,
-                                   nullptr))
-    {
-        Logger::error(L"UpdateProcThreadAttribute() failed. {}", get_last_error_or_default(GetLastError()));
-        return false;
-    }
-
-    STARTUPINFOEXW siex = { 0 };
-    siex.lpAttributeList = pptal;
-    siex.StartupInfo.cb = sizeof(siex);
-    wil::unique_process_information pi;
-    DWORD dwCreationFlags = EXTENDED_STARTUPINFO_PRESENT | (startSuspended ? CREATE_SUSPENDED : 0);
-
-    if (!showWindow)
-    {
-        siex.StartupInfo.dwFlags = STARTF_USESHOWWINDOW;
-        siex.StartupInfo.wShowWindow = SW_HIDE;
-        dwCreationFlags |= CREATE_NO_WINDOW;
-    }
-
-    auto succeeded = CreateProcessW(file.c_str(),
-                                    &executable_args[0],
-                                    nullptr,
-                                    nullptr,
-                                    FALSE,
-                                    dwCreationFlags,
-                                    nullptr,
-                                    workingDir,
-                                    &siex.StartupInfo,
-                                    &pi);
-    if (succeeded)
-    {
-        result = std::move(pi);
-    }
-    else
-    {
-        Logger::error(L"CreateProcessW() failed. {}", get_last_error_or_default(GetLastError()));
-    }
-
-    return succeeded;
+    if (returnPid)
+        *returnPid = process.dwProcessId;
+    return true;
 }
 
 // Preserve the existing PID-only API and default launch behavior.
-inline bool run_non_elevated(const std::wstring& file, const std::wstring& params, DWORD* returnPid, const wchar_t* workingDir = nullptr, const bool showWindow = true)
+inline bool run_non_elevated(const std::wstring& file, const std::wstring& params, DWORD* returnPid,
+                             const wchar_t* workingDir = nullptr, const bool showWindow = true)
 {
     wil::unique_process_information process;
     if (!run_non_elevated(file, params, process, workingDir, showWindow))
@@ -413,14 +459,14 @@ inline bool run_non_elevated(const std::wstring& file, const std::wstring& param
     return true;
 }
 
-inline bool RunNonElevatedEx(const std::wstring& file, const std::wstring& params, const std::wstring& working_dir)
+inline bool RunNonElevatedEx(const std::wstring& file, const std::wstring& params, const std::wstring& working_dir, const int showCmd = SW_SHOWNORMAL)
 {
     bool success = false;
     HRESULT co_init = E_FAIL;
     try
     {
         co_init = CoInitialize(nullptr);
-        success = ShellExecuteFromExplorer(file.c_str(), params.c_str(), working_dir.c_str());
+        success = ShellExecuteFromExplorer(file.c_str(), params.c_str(), working_dir.c_str(), showCmd);
     }
     catch (...)
     {
