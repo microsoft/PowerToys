@@ -1678,7 +1678,30 @@ namespace KeyboardEventHandlers
         } }.detach();*/
     }
 
-    void CreateOrShowProcessForShortcut(Shortcut shortcut, const ProgramLauncher::LaunchCallback& launchProgram) noexcept
+    static ProgramLauncher::LaunchOperations DefaultLaunchOperations()
+    {
+        ProgramLauncher::LaunchOperations operations;
+        operations.runElevated = [](const std::wstring& file, const std::wstring& params, const wchar_t* workingDir, int showCmd, DWORD* nativeError) {
+            return run_elevated(file, params, workingDir, showCmd, nativeError);
+        };
+        operations.runNonElevatedExplorer = [](const std::wstring& file, const std::wstring& params, const std::wstring& workingDir, int showCmd) {
+            return RunNonElevatedEx(file, params, workingDir, showCmd);
+        };
+        operations.runNonElevatedProcess = [](const std::wstring& file, const std::wstring& params, DWORD* returnPid, const wchar_t* workingDir, int showCmd) {
+            return run_non_elevated(file, params, returnPid, workingDir, showCmd);
+        };
+        operations.runAsDifferentUser = [](const std::wstring& file, const std::wstring& params, const wchar_t* workingDir, int showCmd) {
+            return run_as_different_user(file, params, workingDir, showCmd);
+        };
+        operations.hideProgram = [](DWORD pid, const std::wstring& programName) {
+            HideProgram(pid, programName, 0);
+        };
+        return operations;
+    }
+
+    static void CreateOrShowProcessForShortcutImpl(const Shortcut& shortcut,
+                                                   const ProgramLauncher::LaunchCallback& launchProgram,
+                                                   const ProgramLauncher::LaunchOperations* launchOperationsOverride) noexcept
     {
         try
         {
@@ -1785,10 +1808,14 @@ namespace KeyboardEventHandlers
                 return;
             }
 
+            const auto defaultOperations = launchOperationsOverride ? ProgramLauncher::LaunchOperations{} : DefaultLaunchOperations();
+            const auto& launchOperations = launchOperationsOverride ? *launchOperationsOverride : defaultOperations;
+
             DWORD processId = 0;
             HANDLE newProcessHandle = nullptr;
             bool processStarted = false;
             const auto currentDirPtr = currentDir.empty() ? nullptr : currentDir.c_str();
+            const int showCmd = ProgramLauncher::GetShowWindowCommand(shortcut.startWindowType);
 
             if (shortcut.elevationLevel == Shortcut::ElevationLevel::Elevated)
             {
@@ -1805,7 +1832,10 @@ namespace KeyboardEventHandlers
                     return;
                 }
                 DWORD launchError{};
-                newProcessHandle = run_elevated(*launchPath, *expandedArgs, currentDirPtr, (shortcut.startWindowType == Shortcut::StartWindowType::Normal), &launchError);
+                if (launchOperations.runElevated)
+                {
+                    newProcessHandle = launchOperations.runElevated(*launchPath, *expandedArgs, currentDirPtr, showCmd, &launchError);
+                }
                 if (launchError == ERROR_CANCELLED)
                 {
                     attempt.ForgetRememberedApproval();
@@ -1821,16 +1851,25 @@ namespace KeyboardEventHandlers
             {
                 if (ProgramLauncher::ShouldUseExplorerShell(shortcut.startWindowType))
                 {
-                    processStarted = RunNonElevatedEx(*launchPath, *expandedArgs, currentDir);
+                    if (launchOperations.runNonElevatedExplorer)
+                    {
+                        processStarted = launchOperations.runNonElevatedExplorer(*launchPath, *expandedArgs, currentDir, showCmd);
+                    }
                 }
                 else
                 {
-                    processStarted = run_non_elevated(*launchPath, *expandedArgs, &processId, currentDirPtr, false);
+                    if (launchOperations.runNonElevatedProcess)
+                    {
+                        processStarted = launchOperations.runNonElevatedProcess(*launchPath, *expandedArgs, &processId, currentDirPtr, showCmd);
+                    }
                 }
             }
             else if (shortcut.elevationLevel == Shortcut::ElevationLevel::DifferentUser)
             {
-                newProcessHandle = run_as_different_user(*launchPath, *expandedArgs, currentDirPtr, (shortcut.startWindowType == Shortcut::StartWindowType::Normal));
+                if (launchOperations.runAsDifferentUser)
+                {
+                    newProcessHandle = launchOperations.runAsDifferentUser(*launchPath, *expandedArgs, currentDirPtr, showCmd);
+                }
                 processStarted = newProcessHandle != nullptr;
             }
 
@@ -1846,15 +1885,28 @@ namespace KeyboardEventHandlers
                 return;
             }
 
-            if (processId != 0 && shortcut.startWindowType == Shortcut::StartWindowType::Hidden)
+            if (processId != 0 && ProgramLauncher::ShouldHideWindowAfterLaunch(shortcut.startWindowType))
             {
-                HideProgram(processId, fileNamePart, 0);
+                if (launchOperations.hideProgram)
+                {
+                    launchOperations.hideProgram(processId, fileNamePart);
+                }
             }
         }
         catch (...)
         {
             toast(L"Error starting program", L"The program settings could not be processed.");
         }
+    }
+
+    void CreateOrShowProcessForShortcut(Shortcut shortcut, const ProgramLauncher::LaunchCallback& launchProgram) noexcept
+    {
+        CreateOrShowProcessForShortcutImpl(shortcut, launchProgram, nullptr);
+    }
+
+    void CreateOrShowProcessForShortcut(Shortcut shortcut, const ProgramLauncher::LaunchOperations& launchOperations) noexcept
+    {
+        CreateOrShowProcessForShortcutImpl(shortcut, {}, &launchOperations);
     }
 
     void CloseProcessByName(const std::wstring& fileNamePart)

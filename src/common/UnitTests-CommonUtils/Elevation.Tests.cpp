@@ -1,6 +1,8 @@
 #include "pch.h"
 #include "TestHelpers.h"
 #include <elevation.h>
+#include <type_traits>
+#include <utility>
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -141,6 +143,173 @@ namespace UnitTestsCommonUtils
 
             // Cached calls should be very fast
             Assert::IsTrue(duration.count() < 1000);
+        }
+
+        // Show-window command startup configuration tests
+        TEST_METHOD(ShouldCreateNoWindow_OnlyTrueForHide)
+        {
+            Assert::IsTrue(elevation_detail::should_create_no_window(SW_HIDE));
+            Assert::IsFalse(elevation_detail::should_create_no_window(SW_SHOWNORMAL));
+            Assert::IsFalse(elevation_detail::should_create_no_window(SW_SHOWMINNOACTIVE));
+            Assert::IsFalse(elevation_detail::should_create_no_window(SW_SHOWMINIMIZED));
+            Assert::IsFalse(elevation_detail::should_create_no_window(SW_SHOWMAXIMIZED));
+            Assert::IsFalse(elevation_detail::should_create_no_window(SW_SHOWDEFAULT));
+        }
+
+        TEST_METHOD(ApplyShowWindowCommand_NulloptLeavesStartupInfoAndFlagsUnchanged)
+        {
+            STARTUPINFOW startupInfo{};
+            DWORD creationFlags = EXTENDED_STARTUPINFO_PRESENT;
+
+            elevation_detail::apply_show_window_command(startupInfo, creationFlags, std::nullopt);
+
+            Assert::AreEqual(static_cast<DWORD>(0), startupInfo.dwFlags);
+            Assert::AreEqual(static_cast<WORD>(0), startupInfo.wShowWindow);
+            Assert::AreEqual(static_cast<DWORD>(EXTENDED_STARTUPINFO_PRESENT), creationFlags);
+        }
+
+        TEST_METHOD(ApplyShowWindowCommand_HideSetsShowWindowAndCreateNoWindow)
+        {
+            STARTUPINFOW startupInfo{};
+            DWORD creationFlags = EXTENDED_STARTUPINFO_PRESENT;
+
+            elevation_detail::apply_show_window_command(startupInfo, creationFlags, SW_HIDE);
+
+            Assert::AreEqual(static_cast<DWORD>(STARTF_USESHOWWINDOW), startupInfo.dwFlags);
+            Assert::AreEqual(static_cast<WORD>(SW_HIDE), startupInfo.wShowWindow);
+            Assert::AreEqual(static_cast<DWORD>(EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW), creationFlags);
+        }
+
+        TEST_METHOD(ApplyShowWindowCommand_VisibleCommandsSetShowWindowWithoutCreateNoWindow)
+        {
+            for (const int showCmd : { SW_SHOWNORMAL, SW_SHOWMINNOACTIVE, SW_SHOWMINIMIZED, SW_SHOWMAXIMIZED })
+            {
+                STARTUPINFOW startupInfo{};
+                DWORD creationFlags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED;
+
+                elevation_detail::apply_show_window_command(startupInfo, creationFlags, showCmd);
+
+                Assert::AreEqual(static_cast<DWORD>(STARTF_USESHOWWINDOW), startupInfo.dwFlags);
+                Assert::AreEqual(static_cast<WORD>(showCmd), startupInfo.wShowWindow);
+                Assert::AreEqual(static_cast<DWORD>(EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED), creationFlags);
+                Assert::AreEqual(static_cast<DWORD>(0), creationFlags & CREATE_NO_WINDOW);
+            }
+        }
+
+        TEST_METHOD(ApplyShowWindowCommand_PreservesExistingStartupInfoFlags)
+        {
+            for (const auto& showCmd : { std::optional<int>{}, std::optional<int>{ SW_HIDE }, std::optional<int>{ SW_SHOWMINNOACTIVE }, std::optional<int>{ SW_SHOWMAXIMIZED } })
+            {
+                STARTUPINFOW startupInfo{};
+                startupInfo.dwFlags = STARTF_FORCEOFFFEEDBACK;
+                startupInfo.wShowWindow = SW_SHOWNORMAL;
+                DWORD creationFlags = EXTENDED_STARTUPINFO_PRESENT;
+
+                elevation_detail::apply_show_window_command(startupInfo, creationFlags, showCmd);
+
+                if (showCmd.has_value())
+                {
+                    Assert::AreEqual(static_cast<DWORD>(STARTF_FORCEOFFFEEDBACK | STARTF_USESHOWWINDOW), startupInfo.dwFlags);
+                    Assert::AreEqual(static_cast<WORD>(*showCmd), startupInfo.wShowWindow);
+                    const DWORD expectedCreationFlags = *showCmd == SW_HIDE
+                                                            ? (EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW)
+                                                            : EXTENDED_STARTUPINFO_PRESENT;
+                    Assert::AreEqual(expectedCreationFlags, creationFlags);
+                }
+                else
+                {
+                    Assert::AreEqual(static_cast<DWORD>(STARTF_FORCEOFFFEEDBACK), startupInfo.dwFlags);
+                    Assert::AreEqual(static_cast<WORD>(SW_SHOWNORMAL), startupInfo.wShowWindow);
+                    Assert::AreEqual(static_cast<DWORD>(EXTENDED_STARTUPINFO_PRESENT), creationFlags);
+                }
+            }
+        }
+
+        TEST_METHOD(RunNonElevated_BoolAndShowCmdOverloads_FailClosedBeforeProcessCreation)
+        {
+            for (const bool showWindow : { true, false })
+            {
+                bool parentValidated = false;
+                wil::unique_process_information process;
+                Assert::IsFalse(run_non_elevated(L"must-not-start.exe", L"", process, nullptr, showWindow, true, [&parentValidated](HANDLE) {
+                    parentValidated = true;
+                    return false;
+                }));
+                if (parentValidated)
+                {
+                    Assert::AreEqual(static_cast<DWORD>(ERROR_ACCESS_DENIED), GetLastError());
+                }
+                Assert::IsNull(process.hProcess);
+                Assert::IsNull(process.hThread);
+            }
+
+            for (const int showCmd : { SW_SHOWNORMAL, SW_HIDE, SW_SHOWMINNOACTIVE, SW_SHOWMAXIMIZED })
+            {
+                bool parentValidated = false;
+                wil::unique_process_information process;
+                Assert::IsFalse(run_non_elevated(L"must-not-start.exe", L"", process, nullptr, showCmd, true, [&parentValidated](HANDLE) {
+                    parentValidated = true;
+                    return false;
+                }));
+                if (parentValidated)
+                {
+                    Assert::AreEqual(static_cast<DWORD>(ERROR_ACCESS_DENIED), GetLastError());
+                }
+                Assert::IsNull(process.hProcess);
+                Assert::IsNull(process.hThread);
+            }
+        }
+
+        TEST_METHOD(ShowWindowOverloads_ResolveUnambiguouslyForBoolAndInt)
+        {
+            using RunElevatedBoolFn = HANDLE (*)(const std::wstring&, const std::wstring&, const wchar_t*, bool, DWORD*);
+            using RunElevatedIntFn = HANDLE (*)(const std::wstring&, const std::wstring&, const wchar_t*, int, DWORD*);
+            using RunAsDifferentUserBoolFn = HANDLE (*)(const std::wstring&, const std::wstring&, const wchar_t*, bool);
+            using RunAsDifferentUserIntFn = HANDLE (*)(const std::wstring&, const std::wstring&, const wchar_t*, int);
+            using RunNonElevatedOwningBoolFn = bool (*)(const std::wstring&, const std::wstring&, wil::unique_process_information&, const wchar_t*, bool, bool, const std::function<bool(HANDLE)>&);
+            using RunNonElevatedOwningIntFn = bool (*)(const std::wstring&, const std::wstring&, wil::unique_process_information&, const wchar_t*, int, bool, const std::function<bool(HANDLE)>&);
+            using RunNonElevatedPidBoolFn = bool (*)(const std::wstring&, const std::wstring&, DWORD*, const wchar_t*, bool);
+            using RunNonElevatedPidIntFn = bool (*)(const std::wstring&, const std::wstring&, DWORD*, const wchar_t*, int);
+            using RunNonElevatedExFn = bool (*)(const std::wstring&, const std::wstring&, const std::wstring&, int);
+
+            constexpr RunElevatedBoolFn elevatedBool = &run_elevated;
+            constexpr RunElevatedIntFn elevatedInt = &run_elevated;
+            constexpr RunAsDifferentUserBoolFn diffUserBool = &run_as_different_user;
+            constexpr RunAsDifferentUserIntFn diffUserInt = &run_as_different_user;
+            constexpr RunNonElevatedOwningBoolFn owningBool = &run_non_elevated;
+            constexpr RunNonElevatedOwningIntFn owningInt = &run_non_elevated;
+            constexpr RunNonElevatedPidBoolFn pidBool = &run_non_elevated;
+            constexpr RunNonElevatedPidIntFn pidInt = &run_non_elevated;
+            constexpr RunNonElevatedExFn explorerLaunch = &RunNonElevatedEx;
+
+            Assert::IsTrue(elevatedBool != nullptr);
+            Assert::IsTrue(elevatedInt != nullptr);
+            Assert::IsTrue(diffUserBool != nullptr);
+            Assert::IsTrue(diffUserInt != nullptr);
+            Assert::IsTrue(owningBool != nullptr);
+            Assert::IsTrue(owningInt != nullptr);
+            Assert::IsTrue(pidBool != nullptr);
+            Assert::IsTrue(pidInt != nullptr);
+            Assert::IsTrue(explorerLaunch != nullptr);
+
+            static_assert(std::is_same_v<decltype(run_elevated(std::declval<const std::wstring&>(), std::declval<const std::wstring&>())), HANDLE>);
+            static_assert(std::is_same_v<decltype(run_elevated(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), nullptr)), HANDLE>);
+            static_assert(std::is_same_v<decltype(run_elevated(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), nullptr, true)), HANDLE>);
+            static_assert(std::is_same_v<decltype(run_elevated(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), nullptr, SW_SHOWMAXIMIZED)), HANDLE>);
+            static_assert(std::is_same_v<decltype(run_elevated(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), nullptr, true, std::declval<DWORD*>())), HANDLE>);
+            static_assert(std::is_same_v<decltype(run_elevated(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), nullptr, SW_SHOWMAXIMIZED, std::declval<DWORD*>())), HANDLE>);
+            static_assert(std::is_same_v<decltype(run_as_different_user(std::declval<const std::wstring&>(), std::declval<const std::wstring&>())), HANDLE>);
+            static_assert(std::is_same_v<decltype(run_as_different_user(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), nullptr)), HANDLE>);
+            static_assert(std::is_same_v<decltype(run_as_different_user(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), nullptr, false)), HANDLE>);
+            static_assert(std::is_same_v<decltype(run_as_different_user(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), nullptr, SW_SHOWMINNOACTIVE)), HANDLE>);
+            static_assert(std::is_same_v<decltype(run_non_elevated(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), std::declval<wil::unique_process_information&>())), bool>);
+            static_assert(std::is_same_v<decltype(run_non_elevated(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), std::declval<wil::unique_process_information&>(), nullptr, true)), bool>);
+            static_assert(std::is_same_v<decltype(run_non_elevated(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), std::declval<wil::unique_process_information&>(), nullptr, SW_SHOWMINNOACTIVE)), bool>);
+            static_assert(std::is_same_v<decltype(run_non_elevated(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), std::declval<DWORD*>())), bool>);
+            static_assert(std::is_same_v<decltype(run_non_elevated(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), std::declval<DWORD*>(), nullptr, false)), bool>);
+            static_assert(std::is_same_v<decltype(run_non_elevated(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), std::declval<DWORD*>(), nullptr, SW_HIDE)), bool>);
+            static_assert(std::is_same_v<decltype(RunNonElevatedEx(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), std::declval<const std::wstring&>())), bool>);
+            static_assert(std::is_same_v<decltype(RunNonElevatedEx(std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), std::declval<const std::wstring&>(), SW_SHOWMAXIMIZED)), bool>);
         }
     };
 }
