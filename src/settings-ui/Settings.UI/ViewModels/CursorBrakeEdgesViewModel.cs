@@ -523,7 +523,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             {
                 int from = forwardWall ? row.First : row.Second;
                 int to = forwardWall ? row.Second : row.First;
-                return Merge([Text(string.Join(" · ", parts) + " · "), .. Parts("CursorBrake_Edges_WallNote", IconOnly(from), IconOnly(to), CrossKeyName)]);
+                return Merge((CursorBrakeTextPart[])[Text(string.Join(" · ", parts) + " · "), .. Parts("CursorBrake_Edges_WallNote", IconOnly(from), IconOnly(to), CrossKeyName)]);
             }
 
             return [Text(string.Join(" · ", parts))];
