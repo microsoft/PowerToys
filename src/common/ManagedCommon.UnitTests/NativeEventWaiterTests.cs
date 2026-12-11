@@ -170,6 +170,9 @@ public sealed class NativeEventWaiterTests
 
         int dispatchCount = 0;
         int callbackCount = 0;
+        int errorCount = 0;
+        Exception firstError = null;
+        Exception secondError = null;
 
         Thread worker = NativeEventWaiter.StartEventLoop(
             eventName,
@@ -197,7 +200,18 @@ public sealed class NativeEventWaiterTests
                     dispatchCompleted.Set();
                 }
             },
-            cts.Token);
+            cts.Token,
+            (message, exception) =>
+            {
+                if (Interlocked.Increment(ref errorCount) == 1)
+                {
+                    firstError = exception;
+                }
+                else
+                {
+                    secondError = exception;
+                }
+            });
 
         Assert.IsNotNull(worker);
 
@@ -213,6 +227,9 @@ public sealed class NativeEventWaiterTests
             Assert.IsTrue(callbackReceived.WaitOne(Deadline), "Callback was not invoked after prior dispatch failures.");
             Assert.AreEqual(3, Volatile.Read(ref dispatchCount));
             Assert.AreEqual(1, Volatile.Read(ref callbackCount));
+            Assert.AreEqual(2, Volatile.Read(ref errorCount));
+            Assert.IsInstanceOfType<ObjectDisposedException>(firstError);
+            Assert.IsInstanceOfType<InvalidOperationException>(secondError);
         }
         finally
         {
