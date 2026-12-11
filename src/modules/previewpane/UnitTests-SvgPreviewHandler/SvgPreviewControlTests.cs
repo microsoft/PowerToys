@@ -18,16 +18,10 @@ namespace SvgPreviewHandlerUnitTests
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2201:Do not raise reserved exception types", Justification = "new Exception() is fine in test projects.")]
     public class SvgPreviewControlTests
     {
-        private static string WriteSvg(string svg)
+        private static SvgPreviewControl PreviewSvg(string svg, Size clientSize)
         {
             string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString() + ".svg");
             File.WriteAllText(path, svg);
-            return path;
-        }
-
-        private static SvgPreviewControl PreviewSvg(string svg, Size clientSize)
-        {
-            string path = WriteSvg(svg);
             try
             {
                 var svgPreviewControl = new SvgPreviewControl { ClientSize = clientSize };
@@ -37,25 +31,6 @@ namespace SvgPreviewHandlerUnitTests
             finally
             {
                 File.Delete(path);
-            }
-        }
-
-        [TestMethod]
-        public void SvgPreviewControlShouldAddPictureBoxWhenDoPreviewCalled()
-        {
-            // Arrange
-            using (var svgPreviewControl = new SvgPreviewControl())
-            {
-                // Act
-                svgPreviewControl.DoPreview("HelperFiles/file1.svg");
-
-                // Assert
-                Assert.AreEqual(1, svgPreviewControl.Controls.Count);
-                var pictureBox = svgPreviewControl.Controls[0] as PictureBox;
-                Assert.IsNotNull(pictureBox);
-                Assert.AreEqual(DockStyle.Fill, pictureBox.Dock);
-                Assert.AreEqual(PictureBoxSizeMode.CenterImage, pictureBox.SizeMode);
-                Assert.IsNotNull(pictureBox.Image);
             }
         }
 
@@ -147,8 +122,12 @@ namespace SvgPreviewHandlerUnitTests
                 svgPreviewControl.DoPreview("HelperFiles/file1.svg");
 
                 // Assert
-                Assert.IsInstanceOfType(svgPreviewControl.Controls[0], typeof(PictureBox));
                 Assert.AreEqual(1, svgPreviewControl.Controls.Count);
+                var pictureBox = svgPreviewControl.Controls[0] as PictureBox;
+                Assert.IsNotNull(pictureBox);
+                Assert.AreEqual(DockStyle.Fill, pictureBox.Dock);
+                Assert.AreEqual(PictureBoxSizeMode.CenterImage, pictureBox.SizeMode);
+                Assert.IsNotNull(pictureBox.Image);
             }
         }
 

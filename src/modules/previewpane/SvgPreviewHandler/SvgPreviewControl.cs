@@ -145,8 +145,8 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
         {
             float scale = dpi / 96f;
             return new Size(
-                Math.Clamp((int)MathF.Ceiling(image.Size.Width * scale), 1, Math.Max(available.Width, 1)),
-                Math.Clamp((int)MathF.Ceiling(image.Size.Height * scale), 1, Math.Max(available.Height, 1)));
+                Math.Clamp((int)MathF.Ceiling(image.Size.Width * scale), 1, available.Width),
+                Math.Clamp((int)MathF.Ceiling(image.Size.Height * scale), 1, available.Height));
         }
 
         /// <summary>
@@ -184,44 +184,35 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
             _pictureBox.Dock = DockStyle.Fill;
             _pictureBox.SizeMode = PictureBoxSizeMode.CenterImage;
             SvgPreviewBackground.Apply(_pictureBox, _settings, DeviceDpi);
-            _pictureBox.SizeChanged += PictureBoxSizeChanged;
-            _pictureBox.DpiChangedAfterParent += PictureBoxDpiChanged;
             Controls.Add(_pictureBox);
 
             // Dock the picture box last so it fills the space the info bar leaves.
             _pictureBox.BringToFront();
+
+            // Hook the events only now, so the layout passes above don't each render the SVG.
+            _pictureBox.SizeChanged += PictureBoxSizeChanged;
+            _pictureBox.DpiChangedAfterParent += PictureBoxDpiChanged;
             RenderPreview();
         }
 
-        private void PictureBoxSizeChanged(object? sender, EventArgs e)
-        {
-            try
-            {
-                RenderPreview();
-            }
-            catch (Exception ex)
-            {
-                PreviewError(ex, _image);
-            }
-        }
+        private void PictureBoxSizeChanged(object? sender, EventArgs e) => TryRenderPreview(rescaleBackground: false);
 
         /// <summary>
         /// Rescales the background and re-renders the SVG when the preview moves to a display with different scaling.
         /// </summary>
-        private void PictureBoxDpiChanged(object? sender, EventArgs e)
-        {
-            if (_pictureBox == null)
-            {
-                return;
-            }
+        private void PictureBoxDpiChanged(object? sender, EventArgs e) => TryRenderPreview(rescaleBackground: true);
 
+        /// <summary>
+        /// Renders the SVG again after the picture box changed, showing the error message if that fails.
+        /// </summary>
+        /// <param name="rescaleBackground">Whether to scale the background again for the picture box's current DPI.</param>
+        private void TryRenderPreview(bool rescaleBackground)
+        {
             try
             {
-                Image? previousBackground = _pictureBox.BackgroundImage;
-                SvgPreviewBackground.Apply(_pictureBox, _settings, _pictureBox.DeviceDpi);
-                if (previousBackground != _pictureBox.BackgroundImage)
+                if (rescaleBackground && _pictureBox != null)
                 {
-                    previousBackground?.Dispose();
+                    SvgPreviewBackground.Apply(_pictureBox, _settings, _pictureBox.DeviceDpi);
                 }
 
                 RenderPreview();

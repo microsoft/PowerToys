@@ -17,13 +17,17 @@ namespace SvgPreviewHandler
         private const int CheckeredSquareSize = 4;
 
         /// <summary>
-        /// Applies the background selected in the settings.
+        /// Applies the background selected in the settings, disposing any background image applied before.
         /// </summary>
         /// <param name="control">The control to paint the background on.</param>
         /// <param name="settings">The SVG preview settings.</param>
         /// <param name="dpi">The DPI of the display the control is on, to scale the checkered pattern with.</param>
         public static void Apply(Control control, Settings settings, int dpi)
         {
+            Image? previous = control.BackgroundImage;
+            control.BackgroundImage = null;
+            previous?.Dispose();
+
             switch ((SvgPreviewColorMode)settings.ColorMode)
             {
                 case SvgPreviewColorMode.SolidColor:
