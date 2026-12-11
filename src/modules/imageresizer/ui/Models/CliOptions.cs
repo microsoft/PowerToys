@@ -394,10 +394,12 @@ namespace ImageResizer.Models
                 return false;
             }
 
-            // System.CommandLine 2.0 does not consume "--" or a known option with an attached "=" or ":" separator
-            // as the argument to a preceding option.
+            // System.CommandLine 2.0 does not consume "--", a known option alias, or a known option with an
+            // attached "=" or ":" separator as the argument to a preceding option.
             var nextArg = args[argumentIndex + 1];
-            return nextArg != "--" && !TrySplitSeparatedOption(nextArg, aliasMap, out _, out _);
+            return nextArg != "--" &&
+                   !aliasMap.ContainsKey(nextArg) &&
+                   !TrySplitSeparatedOption(nextArg, aliasMap, out _, out _);
         }
 
         private static bool TrySplitSeparatedOption(
