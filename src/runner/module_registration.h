@@ -39,10 +39,48 @@ struct ModuleRegistration
         return !sparsePackageName.empty() && !sparsePackageMsix.empty();
     }
 
+    std::wstring_view settings_key() const
+    {
+        // File Explorer's persisted preference predates its runtime module key.
+        return key == L"File Explorer" ? std::wstring_view{ L"File Explorer Preview" } : key;
+    }
+
     bool enabled_by_default() const;
+
+    bool has_required_preview_handler() const
+    {
+        if (key != L"File Explorer")
+        {
+            return false;
+        }
+        for (const auto policy : { powertoys_gpo::getConfiguredSvgPreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredMarkdownPreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredMonacoPreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredPdfPreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredGcodePreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredBgcodePreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredSvgThumbnailsEnabledValue,
+                                   powertoys_gpo::getConfiguredPdfThumbnailsEnabledValue,
+                                   powertoys_gpo::getConfiguredGcodeThumbnailsEnabledValue,
+                                   powertoys_gpo::getConfiguredBgcodeThumbnailsEnabledValue,
+                                   powertoys_gpo::getConfiguredStlThumbnailsEnabledValue,
+                                   powertoys_gpo::getConfiguredQoiPreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredQoiThumbnailsEnabledValue })
+        {
+            if (policy() == powertoys_gpo::gpo_rule_configured_enabled)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     bool apply_policy(bool preferredState) const
     {
+        if (has_required_preview_handler())
+        {
+            return true;
+        }
         const auto rule = gpoPolicy ? gpoPolicy() : powertoys_gpo::gpo_rule_configured_not_configured;
         if (rule == powertoys_gpo::gpo_rule_configured_enabled || rule == powertoys_gpo::gpo_rule_configured_disabled)
         {
@@ -73,11 +111,12 @@ struct ModuleRegistration
             if (json::has(settings, L"enabled", json::JsonValueType::Object))
             {
                 const auto enabled = settings.GetNamedObject(L"enabled");
-                if (json::has(enabled, key, json::JsonValueType::Boolean))
+                const auto preferenceKey = enabled.HasKey(settings_key()) ? settings_key() : key;
+                if (json::has(enabled, preferenceKey, json::JsonValueType::Boolean))
                 {
-                    return apply_policy(enabled.GetNamedBoolean(key));
+                    return apply_policy(enabled.GetNamedBoolean(preferenceKey));
                 }
-                if (!enabled.HasKey(key))
+                if (!enabled.HasKey(preferenceKey))
                 {
                     return apply_policy(enabled_by_default());
                 }
@@ -85,6 +124,22 @@ struct ModuleRegistration
             Logger::warn(L"Invalid enabled setting for {}; using module default", key);
         }
         return apply_policy(enabled_by_default());
+    }
+
+    bool update_saved_state(json::JsonObject& enabled, bool state) const
+    {
+        const auto preferenceKey = settings_key();
+        const bool legacy = preferenceKey != key && enabled.HasKey(key);
+        const bool changed = !json::has(enabled, preferenceKey, json::JsonValueType::Boolean) || enabled.GetNamedBoolean(preferenceKey, !state) != state;
+        if (legacy)
+        {
+            enabled.Remove(key);
+        }
+        if (changed)
+        {
+            enabled.SetNamedValue(preferenceKey, json::value(state));
+        }
+        return legacy || changed;
     }
 };
 
