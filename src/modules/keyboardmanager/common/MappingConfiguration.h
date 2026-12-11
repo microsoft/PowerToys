@@ -16,8 +16,48 @@ class MappingConfiguration
 public:
     ~MappingConfiguration() = default;
 
-    // Load the configuration.
-    bool LoadSettings();
+    // How a LoadSettings call ended, for callers that load into a fresh (staged) configuration and
+    // must tell "the active profile has no config file" apart from "the file could not be read now".
+    enum class LoadOutcome
+    {
+        // The active profile's config file was read; the tables hold its remaps (some entries may
+        // have been skipped as malformed, in which case LoadSettings returns false).
+        Loaded,
+
+        // The active profile's config file is confirmed absent; every remap table was cleared.
+        ConfirmedAbsent,
+
+        // settings.json or the profile's config file could not be read right now, or the profile name
+        // was not resolved; the tables were left as they were.
+        Failed,
+    };
+
+    // Whether loading again a moment later can end better than `outcome` did. Only a load that could
+    // not read a file can: the file may have been in the middle of being written. A profile without
+    // a file, and a file that was read but holds an entry that had to be skipped, give the same
+    // result every time.
+    static constexpr bool IsWorthRetrying(const LoadOutcome outcome) noexcept
+    {
+        return outcome == LoadOutcome::Failed;
+    }
+
+    // Load the configuration. If `outcome` is not null, it receives how the load ended.
+    bool LoadSettings(LoadOutcome* outcome = nullptr);
+
+    // Exchange every remap table, the derived scan-code map and the configuration name with `other`
+    // (container swaps only, no copies). Runtime state that is not part of a profile, such as
+    // numpadKeyPressed, is not exchanged.
+    void SwapMappings(MappingConfiguration& other) noexcept;
+
+    // Call on a loaded configuration right before it is swapped in for current (SwapMappings): every
+    // elevated Run Program shortcut whose mapping did not change takes over the approval in use, and
+    // the approvals in use whose mapping is gone are marked removed. Same thread and lock as the swap.
+    void ReuseElevatedShortcutApprovalsOf(MappingConfiguration& current) noexcept;
+
+    // Whether `other` holds exactly the same remappings: every table's sources and targets, compared
+    // field by field (unlike Shortcut::operator==, which compares keys only). Runtime state kept in the
+    // tables (shortcut invocation, started chords) and the configuration name are ignored.
+    bool HasSameBindings(const MappingConfiguration& other) const;
 
     bool IsConfigurationNameResolved() const;
 

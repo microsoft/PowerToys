@@ -120,6 +120,37 @@ namespace ElevatedShortcutApproval
             mappings = std::move(next.mappings);
         }
 
+        // For a set loaded on the side that is about to replace current (Keyboard Manager's profile
+        // switch and reload): every entry that current has too takes current's approval, and replace
+        // is called with the approval it had and the one it takes, to update the shortcuts that hold
+        // it. The approvals of current without an entry here are marked removed.
+        template<typename Replace>
+        void ReuseApprovalsOf(const Mappings& current, Replace replace) noexcept
+        {
+            for (auto& [key, approval] : mappings)
+            {
+                const auto prior = current.mappings.find(key);
+                if (prior != current.mappings.end() && prior->second != approval)
+                {
+                    replace(approval, prior->second);
+                    approval = prior->second;
+                }
+            }
+
+            for (const auto& [key, approval] : current.mappings)
+            {
+                if (!mappings.contains(key))
+                {
+                    approval->store(Status::Removed);
+                }
+            }
+        }
+
+        void Swap(Mappings& other) noexcept
+        {
+            mappings.swap(other.mappings);
+        }
+
     private:
         std::map<std::pair<std::wstring, std::wstring>, Approval> mappings;
     };

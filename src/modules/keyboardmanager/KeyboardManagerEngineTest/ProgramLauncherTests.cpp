@@ -245,6 +245,51 @@ namespace RemappingLogicTests
             Assert::IsTrue(Attempt(addedAgain).IsFirstUse());
         }
 
+        // A profile switch or reload loads its tables on the side, with approvals of its own, and they
+        // take over the approvals in use right before the swap (MappingConfiguration::
+        // ReuseElevatedShortcutApprovalsOf). The result must match a load into the tables in use.
+        TEST_METHOD (SideLoadedSetTakesOverTheApprovalsInUse)
+        {
+            using namespace ElevatedShortcutApproval;
+            Mappings current;
+            Mappings initial;
+            const auto inUseA = initial.ReuseOrCreateApproval(L"global", LR"({"program":"A"})", current);
+            const auto inUseB = initial.ReuseOrCreateApproval(L"global", LR"({"program":"B"})", current);
+            current.ReplaceWith(std::move(initial));
+            Attempt approveA(inUseA);
+            Assert::IsTrue(approveA.TryAuthorizeDispatch(Approve, Approve));
+            approveA.RememberSuccessfulLaunch();
+
+            // Loaded on the side: A unchanged, B gone, C new.
+            Mappings loaded;
+            Approval loadedA = loaded.ReuseOrCreateApproval(L"global", LR"({"program":"A"})", Mappings{});
+            Approval loadedC = loaded.ReuseOrCreateApproval(L"global", LR"({"program":"C"})", Mappings{});
+            const auto freshA = loadedA;
+            const auto freshC = loadedC;
+            std::vector<std::pair<Approval, Approval>> replaced;
+            loaded.ReuseApprovalsOf(current, [&](const Approval& from, const Approval& to) noexcept {
+                replaced.emplace_back(from, to);
+                if (loadedA == from)
+                {
+                    loadedA = to;
+                }
+            });
+            current.Swap(loaded);
+
+            Assert::AreEqual(size_t{ 1 }, replaced.size());
+            Assert::IsTrue(replaced[0].first == freshA && replaced[0].second == inUseA);
+            Assert::IsTrue(loadedA == inUseA);
+            Assert::IsFalse(Attempt(inUseA).IsFirstUse());
+            Assert::IsTrue(Attempt(inUseA).CanLaunch());
+            Assert::IsFalse(Attempt(inUseB).CanLaunch());
+            Assert::IsTrue(Attempt(freshC).IsFirstUse());
+
+            // The next load into the tables in use sees the same approvals.
+            Mappings next;
+            Assert::IsTrue(next.ReuseOrCreateApproval(L"global", LR"({"program":"A"})", current) == inUseA);
+            Assert::IsTrue(next.ReuseOrCreateApproval(L"global", LR"({"program":"C"})", current) == freshC);
+        }
+
         TEST_METHOD (CanceledApprovalCanBeRetriedButNotDuplicated)
         {
             using namespace ElevatedShortcutApproval;
