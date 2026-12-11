@@ -50,7 +50,7 @@
     <ClInclude Include="PendingLaunchApproval.h" />
     <ClInclude Include="PwaHelper.h" />
     <ClInclude Include="Result.h" />
-    <ClInclude Include="SignatureVerification.h" />
+    <ClInclude Include="$(RepoRoot)src\common\utils\SignatureVerification.h" />
     <ClInclude Include="SteamHelper.h" />
     <ClInclude Include="StringUtils.h" />
     <ClInclude Include="utils.h" />
@@ -91,7 +91,9 @@
       <PrecompiledHeader Condition="'$(UsePrecompiledHeaders)' != 'false'">Create</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="PwaHelper.cpp" />
-    <ClCompile Include="SignatureVerification.cpp" />
+    <ClCompile Include="$(RepoRoot)src\common\utils\SignatureVerification.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="SteamGameHelper.cpp" />
     <ClCompile Include="StringUtils.cpp" />
     <ClCompile Include="two_way_pipe_message_ipc.cpp" />

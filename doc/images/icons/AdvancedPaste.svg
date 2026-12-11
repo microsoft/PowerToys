@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="advanced-paste-board" x1="24" y1="12.5" x2="149" y2="204.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9199A2"/>
+      <stop offset="1" stop-color="#7B8289"/>
+    </linearGradient>
+    <linearGradient id="advanced-paste-clip" x1="52.5" y1="0" x2="140.5" y2="27.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#CDD7E0"/>
+      <stop offset="1" stop-color="#BEC8D2"/>
+    </linearGradient>
+    <linearGradient id="advanced-paste-star" x1="56" y1="56" x2="148" y2="160" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FDD906"/>
+      <stop offset="1" stop-color="#F3C022"/>
+    </linearGradient>
+    <filter id="advanced-paste-shadow" x="24" y="40" width="144" height="140" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="3.5"/>
+    </filter>
+  </defs>
+  <rect x="24" y="12.5" width="144.5" height="179.5" rx="8" fill="url(#advanced-paste-board)"/>
+  <rect x="52" width="88.5" height="27.5" rx="6" fill="url(#advanced-paste-clip)"/>
+  <g fill="#000" fill-opacity="0.4" filter="url(#advanced-paste-shadow)">
+    <path d="M81.8 55.8A8 8 0 0 1 89.5 61.8C93.4 77.3 98.2 82.1 113.7 86A8 8 0 0 1 119.8 93.8A8 8 0 0 1 113.7 101.5C98.2 105.4 93.4 110.2 89.5 125.7A8 8 0 0 1 81.8 131.8A8 8 0 0 1 74 125.7C70.1 110.2 65.3 105.4 49.8 101.5A8 8 0 0 1 43.8 93.8A8 8 0 0 1 49.8 86C65.3 82.1 70.1 77.3 74 61.8A8 8 0 0 1 81.8 55.8Z" transform="translate(0 4)"/>
+    <path d="M125 113.8A7 7 0 0 1 131.4 118C137 131 131 125 144 130.6A7 7 0 0 1 148.3 137A7 7 0 0 1 144 143.4C131 149 137 143 131.4 156A7 7 0 0 1 125 160.3A7 7 0 0 1 118.6 156C113 143 119 149 106 143.4A7 7 0 0 1 101.8 137A7 7 0 0 1 106 130.6C119 125 113 131 118.6 118A7 7 0 0 1 125 113.8Z" transform="translate(0 4)"/>
+  </g>
+  <g fill="url(#advanced-paste-star)">
+    <path d="M81.8 55.8A8 8 0 0 1 89.5 61.8C93.4 77.3 98.2 82.1 113.7 86A8 8 0 0 1 119.8 93.8A8 8 0 0 1 113.7 101.5C98.2 105.4 93.4 110.2 89.5 125.7A8 8 0 0 1 81.8 131.8A8 8 0 0 1 74 125.7C70.1 110.2 65.3 105.4 49.8 101.5A8 8 0 0 1 43.8 93.8A8 8 0 0 1 49.8 86C65.3 82.1 70.1 77.3 74 61.8A8 8 0 0 1 81.8 55.8Z"/>
+    <path d="M125 113.8A7 7 0 0 1 131.4 118C137 131 131 125 144 130.6A7 7 0 0 1 148.3 137A7 7 0 0 1 144 143.4C131 149 137 143 131.4 156A7 7 0 0 1 125 160.3A7 7 0 0 1 118.6 156C113 143 119 149 106 143.4A7 7 0 0 1 101.8 137A7 7 0 0 1 106 130.6C119 125 113 131 118.6 118A7 7 0 0 1 125 113.8Z"/>
+  </g>
+</svg>

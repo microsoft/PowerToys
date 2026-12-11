@@ -18,9 +18,41 @@ namespace KeyboardEventHandlers
         // Unit tests can launch isolated targets without requiring an interactive Explorer shell.
         using LaunchCallback = std::function<void(const std::wstring&, const std::wstring&, const std::wstring&)>;
 
+        // Override the low-level OS launch and post-launch hide calls while keeping production
+        // show-command computation, elevation/shell routing, and post-launch hide logic intact.
+        struct LaunchOperations
+        {
+            std::function<HANDLE(const std::wstring&, const std::wstring&, const wchar_t*, int, DWORD*)> runElevated{};
+            std::function<bool(const std::wstring&, const std::wstring&, const std::wstring&, int)> runNonElevatedExplorer{};
+            std::function<bool(const std::wstring&, const std::wstring&, DWORD*, const wchar_t*, int)> runNonElevatedProcess{};
+            std::function<HANDLE(const std::wstring&, const std::wstring&, const wchar_t*, int)> runAsDifferentUser{};
+            std::function<void(DWORD, const std::wstring&)> hideProgram{};
+        };
+
+        constexpr int GetShowWindowCommand(Shortcut::StartWindowType startWindowType) noexcept
+        {
+            switch (startWindowType)
+            {
+            case Shortcut::StartWindowType::Hidden:
+                return SW_HIDE;
+            case Shortcut::StartWindowType::Minimized:
+                return SW_SHOWMINNOACTIVE;
+            case Shortcut::StartWindowType::Maximized:
+                return SW_SHOWMAXIMIZED;
+            case Shortcut::StartWindowType::Normal:
+            default:
+                return SW_SHOWNORMAL;
+            }
+        }
+
         constexpr bool ShouldUseExplorerShell(Shortcut::StartWindowType startWindowType) noexcept
         {
-            return startWindowType == Shortcut::StartWindowType::Normal;
+            return startWindowType != Shortcut::StartWindowType::Hidden;
+        }
+
+        constexpr bool ShouldHideWindowAfterLaunch(Shortcut::StartWindowType startWindowType) noexcept
+        {
+            return startWindowType == Shortcut::StartWindowType::Hidden;
         }
 
         std::optional<std::wstring> ExpandAndGetAbsolutePath(const std::wstring& value);
@@ -80,6 +112,7 @@ namespace KeyboardEventHandlers
 
     // Function to handle (start or show) programs for shortcuts
     void CreateOrShowProcessForShortcut(Shortcut shortcut, const ProgramLauncher::LaunchCallback& launchProgram = {}) noexcept;
+    void CreateOrShowProcessForShortcut(Shortcut shortcut, const ProgramLauncher::LaunchOperations& launchOperations) noexcept;
 
     void CloseProcessByName(const std::wstring& fileNamePart);
 

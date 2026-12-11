@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <radialGradient id="mouse-utilities-body" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="matrix(65 0 0 90 75 58)">
+      <stop stop-color="#BAC3CB"/>
+      <stop offset="1" stop-color="#9198A0"/>
+    </radialGradient>
+    <clipPath id="mouse-utilities-clip"><path d="M96.5 40C117.8 40 132 54 132 75V118C132 139 117.8 153 96.5 153C75.2 153 61 139 61 118V75C61 54 75.2 40 96.5 40Z"/></clipPath>
+    <filter id="mouse-utilities-shadow" x="76" y="40" width="40" height="56" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+  </defs>
+  <path d="M96.5 40C117.8 40 132 54 132 75V118C132 139 117.8 153 96.5 153C75.2 153 61 139 61 118V75C61 54 75.2 40 96.5 40Z" fill="url(#mouse-utilities-body)"/>
+  <g clip-path="url(#mouse-utilities-clip)">
+    <path d="M95 40h2v48h-2z" fill="#C0C7CE"/>
+    <path d="M61 88h71v2h-71z" fill="#B2B9C0"/>
+    <rect x="92" y="56" width="9" height="21.5" rx="2.5" fill="#000" fill-opacity="0.3" filter="url(#mouse-utilities-shadow)"/>
+  </g>
+  <rect x="92" y="54" width="9" height="21.5" rx="2.5" fill="#4E5256"/>
+  <rect x="92.5" y="54.5" width="8" height="20.5" rx="2" stroke="#000" stroke-opacity="0.1"/>
+</svg>

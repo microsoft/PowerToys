@@ -81,8 +81,37 @@ namespace CommonLibTest
             var deserialized = JsonSerializer.Deserialize<AltWindowCycleSettings>(Json);
 
             Assert.IsNotNull(deserialized);
-            AssertHotkey(deserialized.Properties.NextWindowShortcut, win: false, ctrl: false, alt: true, shift: false, code: OemTilde);
-            AssertHotkey(deserialized.Properties.PreviousWindowShortcut, win: false, ctrl: false, alt: true, shift: true, code: OemTilde);
+            var nextFirstRead = deserialized.Properties.NextWindowShortcut;
+            var nextSecondRead = deserialized.Properties.NextWindowShortcut;
+            var previousFirstRead = deserialized.Properties.PreviousWindowShortcut;
+            var previousSecondRead = deserialized.Properties.PreviousWindowShortcut;
+            AssertHotkey(nextFirstRead, win: false, ctrl: false, alt: true, shift: false, code: OemTilde);
+            AssertHotkey(previousFirstRead, win: false, ctrl: false, alt: true, shift: true, code: OemTilde);
+            Assert.AreSame(nextFirstRead, nextSecondRead);
+            Assert.AreSame(previousFirstRead, previousSecondRead);
+        }
+
+        [TestMethod]
+        public void Properties_SetNullHotkeys_ShouldStoreStableDefaults()
+        {
+            var properties = new AltWindowCycleProperties
+            {
+                NextWindowShortcut = new HotkeySettings(true, false, false, false, 0x4E),
+                PreviousWindowShortcut = new HotkeySettings(true, false, false, true, 0x50),
+            };
+
+            properties.NextWindowShortcut = null;
+            properties.PreviousWindowShortcut = null;
+
+            var nextFirstRead = properties.NextWindowShortcut;
+            var nextSecondRead = properties.NextWindowShortcut;
+            var previousFirstRead = properties.PreviousWindowShortcut;
+            var previousSecondRead = properties.PreviousWindowShortcut;
+
+            AssertHotkey(nextFirstRead, win: false, ctrl: false, alt: true, shift: false, code: OemTilde);
+            AssertHotkey(previousFirstRead, win: false, ctrl: false, alt: true, shift: true, code: OemTilde);
+            Assert.AreSame(nextFirstRead, nextSecondRead);
+            Assert.AreSame(previousFirstRead, previousSecondRead);
         }
 
         [TestMethod]

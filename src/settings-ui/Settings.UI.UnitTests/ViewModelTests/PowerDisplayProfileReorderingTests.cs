@@ -105,8 +105,61 @@ public class PowerDisplayProfileReorderingTests
         store.PendingWrite.SetResult(true);
         await save;
         Assert.IsFalse(viewModel.IsProfilesLoading);
+        Assert.IsTrue(viewModel.CanUseProfiles);
+        Assert.IsFalse(viewModel.CanAddProfile);
         Assert.IsTrue(viewModel.CanDragProfiles);
         AssertOrder(viewModel, ThirdId, FirstId, SecondId);
+    }
+
+    [TestMethod]
+    public async Task CanAddProfile_IsFalseWhileProfilesAreLoading()
+    {
+        var store = new ProfileSession
+        {
+            PendingLoad = new TaskCompletionSource<bool>(),
+            PendingWrite = new TaskCompletionSource<bool>(),
+        };
+        using var viewModel = CreateViewModel(
+            store,
+            monitor: new MonitorInfo { Id = @"\\?\DISPLAY#TEST001#1" });
+        var changedProperties = new List<string>();
+        viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+        Assert.IsTrue(viewModel.HasMonitors);
+        Assert.IsTrue(viewModel.CanUseProfiles);
+        Assert.IsTrue(viewModel.CanAddProfile);
+
+        var load = viewModel.InitializeProfilesAsync();
+        Assert.IsTrue(viewModel.IsProfilesLoading);
+        Assert.IsFalse(viewModel.CanUseProfiles);
+        Assert.IsFalse(viewModel.CanAddProfile);
+        CollectionAssert.Contains(changedProperties, nameof(PowerDisplayViewModel.CanAddProfile));
+
+        changedProperties.Clear();
+        store.PendingLoad.SetResult(true);
+        await load;
+
+        Assert.IsFalse(viewModel.IsProfilesLoading);
+        Assert.IsTrue(viewModel.CanUseProfiles);
+        Assert.IsTrue(viewModel.CanAddProfile);
+        CollectionAssert.Contains(changedProperties, nameof(PowerDisplayViewModel.CanAddProfile));
+
+        changedProperties.Clear();
+        store.PendingLoad = null;
+        var save = viewModel.ReorderProfileAsync(ThirdId, FirstId);
+        Assert.IsTrue(viewModel.IsProfilesLoading);
+        Assert.IsFalse(viewModel.CanUseProfiles);
+        Assert.IsFalse(viewModel.CanAddProfile);
+        CollectionAssert.Contains(changedProperties, nameof(PowerDisplayViewModel.CanAddProfile));
+
+        changedProperties.Clear();
+        store.PendingWrite.SetResult(true);
+        await save;
+
+        Assert.IsFalse(viewModel.IsProfilesLoading);
+        Assert.IsTrue(viewModel.CanUseProfiles);
+        Assert.IsTrue(viewModel.CanAddProfile);
+        CollectionAssert.Contains(changedProperties, nameof(PowerDisplayViewModel.CanAddProfile));
     }
 
     [TestMethod]
@@ -339,9 +392,19 @@ public class PowerDisplayProfileReorderingTests
     private static void AssertOrder(PowerDisplayViewModel viewModel, params int[] ids)
         => CollectionAssert.AreEqual(ids, viewModel.Profiles.Select(p => p.Id).ToArray());
 
-    private static PowerDisplayViewModel CreateViewModel(ProfileSession store, bool elevated = false, bool enabled = true)
+    private static PowerDisplayViewModel CreateViewModel(
+        ProfileSession store,
+        bool elevated = false,
+        bool enabled = true,
+        MonitorInfo monitor = null)
     {
         var settingsUtils = ISettingsUtilsMocks.GetStubSettingsUtils<PowerDisplaySettings>();
+        if (monitor != null)
+        {
+            var powerDisplaySettings = settingsUtils.Object.GetSettingsOrDefault<PowerDisplaySettings>(PowerDisplaySettings.ModuleName);
+            powerDisplaySettings.Properties.Monitors.Add(monitor);
+        }
+
         settingsUtils
             .Setup(utils => utils.GetSettingsOrDefault<LightSwitchSettings>(It.IsAny<string>(), It.IsAny<string>()))
             .Returns(new LightSwitchSettings());
@@ -387,15 +450,25 @@ public class PowerDisplayProfileReorderingTests
 
         public int Notifications { get; set; }
 
+        public TaskCompletionSource<bool> PendingLoad { get; set; }
+
         public TaskCompletionSource<bool> PendingWrite { get; set; }
 
-        public Task<PowerDisplayProfiles> LoadAsync(CancellationToken cancellationToken)
+        public async Task<PowerDisplayProfiles> LoadAsync(CancellationToken cancellationToken)
         {
-            return FailRead
-                ? Task.FromException<PowerDisplayProfiles>(new IOException("Cannot read profiles"))
-                : Task.FromResult(JsonSerializer.Deserialize(
-                    JsonSerializer.Serialize(Data, ProfileSerializationContext.Default.PowerDisplayProfiles),
-                    ProfileSerializationContext.Default.PowerDisplayProfiles));
+            if (PendingLoad != null)
+            {
+                await PendingLoad.Task;
+            }
+
+            if (FailRead)
+            {
+                throw new IOException("Cannot read profiles");
+            }
+
+            return JsonSerializer.Deserialize(
+                JsonSerializer.Serialize(Data, ProfileSerializationContext.Default.PowerDisplayProfiles),
+                ProfileSerializationContext.Default.PowerDisplayProfiles);
         }
 
         public Task AddOrUpdateAsync(PowerDisplayProfile profile)

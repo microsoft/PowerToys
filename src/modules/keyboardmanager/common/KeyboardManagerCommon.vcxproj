@@ -51,6 +51,8 @@
     <ClInclude Include="Input.h" />
     <ClInclude Include="KeyboardEventHandlers.h" />
     <ClInclude Include="MappingConfiguration.h" />
+    <ClInclude Include="ElevatedShortcutApproval.h" />
+    <ClInclude Include="ShortcutMappingText.h" />
     <ClInclude Include="ModifierKey.h" />
     <ClInclude Include="InputInterface.h" />
     <ClInclude Include="Helpers.h" />

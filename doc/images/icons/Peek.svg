@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="peek-back" x1="28" y1="22.5" x2="110.5" y2="159.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FEBE17"/>
+      <stop offset="1" stop-color="#E3A726"/>
+    </linearGradient>
+    <linearGradient id="peek-front" x1="73.5" y1="26.5" x2="154.5" y2="165.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFE7A2"/>
+      <stop offset="1" stop-color="#FFC937"/>
+    </linearGradient>
+    <linearGradient id="peek-highlight" x1="30" y1="0" x2="150" y2="0" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFECB6"/>
+      <stop offset="1" stop-color="#FFDE82"/>
+    </linearGradient>
+    <linearGradient id="peek-ring" x1="64.5" y1="77.5" x2="108" y2="132" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#484241"/>
+      <stop offset="1" stop-color="#100E0E"/>
+    </linearGradient>
+    <linearGradient id="peek-handle" x1="17.25" y1="174.75" x2="60" y2="132" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1F1C1C"/>
+      <stop offset="1" stop-color="#2A2626"/>
+    </linearGradient>
+    <filter id="peek-shadow" x="0" y="35" width="192" height="130" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="1"/>
+    </filter>
+    <filter id="peek-ring-shadow" x="0" y="55" width="140" height="137" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="1"/>
+    </filter>
+    <clipPath id="peek-clip"><path d="M12 66.6a10 10 0 0 1 10-10h50.39a4 4 0 0 0 2.06-.57l12.8-7.66a4 4 0 0 1 2.06-.57H170a10 10 0 0 1 10 10V148a8 8 0 0 1-8 8H20a8 8 0 0 1-8-8Z"/></clipPath>
+  </defs>
+  <path d="M12 35a8 8 0 0 1 8-8h49.47a4 4 0 0 1 3.03 1.38l13.4 15.24a4 4 0 0 0 3.03 1.38H172a8 8 0 0 1 8 8v98a8 8 0 0 1-8 8H20a8 8 0 0 1-8-8Z" fill="url(#peek-back)"/>
+  <path d="M12 66.6a10 10 0 0 1 10-10h50.39a4 4 0 0 0 2.06-.57l12.8-7.66a4 4 0 0 1 2.06-.57H170a10 10 0 0 1 10 10V148a8 8 0 0 1-8 8H20a8 8 0 0 1-8-8Z" fill="#000" fill-opacity="0.2" filter="url(#peek-shadow)"/>
+  <path d="M12 66.6a10 10 0 0 1 10-10h50.39a4 4 0 0 0 2.06-.57l12.8-7.66a4 4 0 0 1 2.06-.57H170a10 10 0 0 1 10 10V148a8 8 0 0 1-8 8H20a8 8 0 0 1-8-8Z" fill="url(#peek-highlight)"/>
+  <g clip-path="url(#peek-clip)">
+    <path d="M12 66.6a10 10 0 0 1 10-10h50.39a4 4 0 0 0 2.06-.57l12.8-7.66a4 4 0 0 1 2.06-.57H170a10 10 0 0 1 10 10V148a8 8 0 0 1-8 8H20a8 8 0 0 1-8-8Z" fill="url(#peek-front)" transform="translate(0 3)"/>
+  </g>
+  <g filter="url(#peek-ring-shadow)">
+    <path d="M17.25 174.75 60 132" stroke="#000" stroke-opacity="0.2" stroke-width="10.5" stroke-linecap="round"/>
+    <circle cx="86.5" cy="105.75" r="33.7" stroke="#000" stroke-opacity="0.2" stroke-width="12.4"/>
+  </g>
+  <path d="M17.25 174.75 60 132" stroke="url(#peek-handle)" stroke-width="10.5" stroke-linecap="round"/>
+  <circle cx="86.5" cy="105.75" r="33.7" stroke="url(#peek-ring)" stroke-width="12.4"/>
+</svg>
