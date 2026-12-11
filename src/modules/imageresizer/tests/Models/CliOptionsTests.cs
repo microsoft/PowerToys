@@ -595,8 +595,421 @@ namespace ImageResizer.Tests.Models
             var options = CliOptions.ParseForCli(["-r=false", "photo.jpg"]);
 
             Assert.AreEqual(0, options.ParseErrors.Count);
-            Assert.IsNull(options.Replace);
+            Assert.AreEqual(false, options.Replace);
             CollectionAssert.Contains(options.Files.ToList(), "photo.jpg");
+        }
+
+        [TestMethod]
+        public void Parse_WithNoBooleanOptions_LeavesNullableBooleanOptionsNull()
+        {
+            var options = CliOptions.ParseForCli(["test.jpg"]);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.IsFalse(options.ShowHelp);
+            Assert.IsFalse(options.ShowConfig);
+            Assert.IsNull(options.ShrinkOnly);
+            Assert.IsNull(options.Replace);
+            Assert.IsNull(options.IgnoreOrientation);
+            Assert.IsNull(options.RemoveMetadata);
+            Assert.IsNull(options.KeepDateModified);
+            Assert.IsNull(options.ProgressLines);
+        }
+
+        [DataTestMethod]
+        [DataRow("--shrink-only", nameof(CliOptions.ShrinkOnly))]
+        [DataRow("--replace", nameof(CliOptions.Replace))]
+        [DataRow("-r", nameof(CliOptions.Replace))]
+        [DataRow("--ignore-orientation", nameof(CliOptions.IgnoreOrientation))]
+        [DataRow("--remove-metadata", nameof(CliOptions.RemoveMetadata))]
+        [DataRow("--keep-date-modified", nameof(CliOptions.KeepDateModified))]
+        [DataRow("--progress-lines", nameof(CliOptions.ProgressLines))]
+        [DataRow("--accessible", nameof(CliOptions.ProgressLines))]
+        public void Parse_WithBareBooleanOption_SetsTrue(string option, string propertyName)
+        {
+            var options = CliOptions.ParseForCli([option, "test.jpg"]);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.AreEqual(true, GetNullableBoolOption(options, propertyName));
+            Assert.AreEqual(1, options.Files.Count);
+            Assert.AreEqual("test.jpg", options.Files.Single());
+        }
+
+        [DataTestMethod]
+        [DataRow("--shrink-only=true", null, nameof(CliOptions.ShrinkOnly))]
+        [DataRow("--shrink-only", "true", nameof(CliOptions.ShrinkOnly))]
+        [DataRow("--replace=true", null, nameof(CliOptions.Replace))]
+        [DataRow("--replace", "true", nameof(CliOptions.Replace))]
+        [DataRow("--replace:True", null, nameof(CliOptions.Replace))]
+        [DataRow("-r=true", null, nameof(CliOptions.Replace))]
+        [DataRow("-r", "true", nameof(CliOptions.Replace))]
+        [DataRow("--ignore-orientation=true", null, nameof(CliOptions.IgnoreOrientation))]
+        [DataRow("--ignore-orientation", "true", nameof(CliOptions.IgnoreOrientation))]
+        [DataRow("--remove-metadata=true", null, nameof(CliOptions.RemoveMetadata))]
+        [DataRow("--remove-metadata", "true", nameof(CliOptions.RemoveMetadata))]
+        [DataRow("--keep-date-modified=true", null, nameof(CliOptions.KeepDateModified))]
+        [DataRow("--keep-date-modified", "true", nameof(CliOptions.KeepDateModified))]
+        [DataRow("--progress-lines=true", null, nameof(CliOptions.ProgressLines))]
+        [DataRow("--progress-lines", "true", nameof(CliOptions.ProgressLines))]
+        [DataRow("--accessible=true", null, nameof(CliOptions.ProgressLines))]
+        [DataRow("--accessible", "true", nameof(CliOptions.ProgressLines))]
+        public void Parse_WithExplicitTrueBooleanOption_SetsTrue(string option, string value, string propertyName)
+        {
+            string[] args = value == null ? [option, "test.jpg"] : [option, value, "test.jpg"];
+            var options = CliOptions.ParseForCli(args);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.AreEqual(true, GetNullableBoolOption(options, propertyName));
+            Assert.AreEqual(1, options.Files.Count);
+            Assert.AreEqual("test.jpg", options.Files.Single());
+        }
+
+        [DataTestMethod]
+        [DataRow("--shrink-only=false", null, nameof(CliOptions.ShrinkOnly))]
+        [DataRow("--shrink-only", "false", nameof(CliOptions.ShrinkOnly))]
+        [DataRow("--replace=false", null, nameof(CliOptions.Replace))]
+        [DataRow("--replace", "false", nameof(CliOptions.Replace))]
+        [DataRow("--replace:False", null, nameof(CliOptions.Replace))]
+        [DataRow("-r=false", null, nameof(CliOptions.Replace))]
+        [DataRow("-r", "false", nameof(CliOptions.Replace))]
+        [DataRow("-rFALSE", null, nameof(CliOptions.Replace))]
+        [DataRow("--ignore-orientation=false", null, nameof(CliOptions.IgnoreOrientation))]
+        [DataRow("--ignore-orientation", "false", nameof(CliOptions.IgnoreOrientation))]
+        [DataRow("--remove-metadata=false", null, nameof(CliOptions.RemoveMetadata))]
+        [DataRow("--remove-metadata", "false", nameof(CliOptions.RemoveMetadata))]
+        [DataRow("--keep-date-modified=false", null, nameof(CliOptions.KeepDateModified))]
+        [DataRow("--keep-date-modified", "false", nameof(CliOptions.KeepDateModified))]
+        [DataRow("--progress-lines=false", null, nameof(CliOptions.ProgressLines))]
+        [DataRow("--progress-lines", "false", nameof(CliOptions.ProgressLines))]
+        [DataRow("--accessible=false", null, nameof(CliOptions.ProgressLines))]
+        [DataRow("--accessible", "false", nameof(CliOptions.ProgressLines))]
+        public void Parse_WithExplicitFalseBooleanOption_SetsFalse(string option, string value, string propertyName)
+        {
+            string[] args = value == null ? [option, "test.jpg"] : [option, value, "test.jpg"];
+            var options = CliOptions.ParseForCli(args);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.AreEqual(false, GetNullableBoolOption(options, propertyName));
+            Assert.AreEqual(1, options.Files.Count);
+            Assert.AreEqual("test.jpg", options.Files.Single());
+        }
+
+        [DataTestMethod]
+        [DataRow("--replace=false", null)]
+        [DataRow("--replace", "false")]
+        [DataRow("-r=false", null)]
+        [DataRow("-r", "false")]
+        public void Parse_WithReplaceFalseAndDestination_ParsesBothOptions(string option, string value)
+        {
+            string[] args = value == null
+                ? [option, "-d", "outDir", "src.png"]
+                : [option, value, "-d", "outDir", "src.png"];
+            var options = CliOptions.ParseForCli(args);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.AreEqual(false, options.Replace);
+            Assert.AreEqual("outDir", options.DestinationDirectory);
+            Assert.AreEqual(1, options.Files.Count);
+            Assert.AreEqual("src.png", options.Files.Single());
+        }
+
+        [TestMethod]
+        public void Parse_WithReplaceFalseInResponseFile_SetsFalse()
+        {
+            using var directory = new TestDirectory();
+            var responseFile = Path.Combine(directory, "args.rsp");
+            File.WriteAllLines(responseFile, ["--replace=false", "photo.jpg"]);
+
+            var options = CliOptions.ParseForCli(["@" + responseFile]);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.AreEqual(false, options.Replace);
+            Assert.AreEqual(1, options.Files.Count);
+            Assert.AreEqual("photo.jpg", options.Files.Single());
+        }
+
+        [DataTestMethod]
+        [DataRow("--shrink-only=maybe", "maybe", "--shrink-only", nameof(CliOptions.ShrinkOnly))]
+        [DataRow("--replace=maybe", "maybe", "--replace", nameof(CliOptions.Replace))]
+        [DataRow("--replace:maybe", "maybe", "--replace", nameof(CliOptions.Replace))]
+        [DataRow("--replace=", "", "--replace", nameof(CliOptions.Replace))]
+        [DataRow("-r=maybe", "maybe", "--replace", nameof(CliOptions.Replace))]
+        [DataRow("-r=", "", "--replace", nameof(CliOptions.Replace))]
+        [DataRow("--ignore-orientation=maybe", "maybe", "--ignore-orientation", nameof(CliOptions.IgnoreOrientation))]
+        [DataRow("--remove-metadata=maybe", "maybe", "--remove-metadata", nameof(CliOptions.RemoveMetadata))]
+        [DataRow("--keep-date-modified=maybe", "maybe", "--keep-date-modified", nameof(CliOptions.KeepDateModified))]
+        [DataRow("--progress-lines=maybe", "maybe", "--progress-lines", nameof(CliOptions.ProgressLines))]
+        [DataRow("--accessible=maybe", "maybe", "--progress-lines", nameof(CliOptions.ProgressLines))]
+        public void Parse_WithInvalidAttachedBooleanValue_ReturnsError(
+            string argument,
+            string expectedValue,
+            string expectedOptionName,
+            string propertyName)
+        {
+            var options = CliOptions.ParseForCli([argument, "test.jpg"]);
+            var expectedError = string.Format(
+                CultureInfo.InvariantCulture,
+                _invalidEnumValueFormat.Value,
+                expectedValue,
+                expectedOptionName);
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            Assert.AreEqual(expectedError, options.ParseErrors[0]);
+            Assert.IsNull(GetNullableBoolOption(options, propertyName));
+        }
+
+        [TestMethod]
+        public void Parse_WithInvalidAttachedBooleanValueInResponseFile_ReturnsError()
+        {
+            using var directory = new TestDirectory();
+            var responseFile = Path.Combine(directory, "invalid.rsp");
+            File.WriteAllLines(responseFile, ["--replace=maybe", "photo.jpg"]);
+
+            var options = CliOptions.ParseForCli(["@" + responseFile]);
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            StringAssert.Contains(options.ParseErrors[0], "--replace");
+            StringAssert.Contains(options.ParseErrors[0], "maybe");
+            Assert.IsNull(options.Replace);
+        }
+
+        [DataTestMethod]
+        [DataRow("--replace=true", "--replace=false")]
+        [DataRow("--replace=false", "--replace=false")]
+        public void Parse_WithDuplicateExplicitBooleanValues_ReturnsError(string first, string second)
+        {
+            var options = CliOptions.ParseForCli([first, second, "test.jpg"]);
+
+            Assert.IsTrue(options.ParseErrors.Count > 0);
+            Assert.IsNull(options.Replace);
+        }
+
+        [TestMethod]
+        public void Parse_WithInvalidBooleanLikeTokenAfterEndOfOptions_AllowsFile()
+        {
+            var options = CliOptions.ParseForCli(["--", "--replace=maybe"]);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.IsNull(options.Replace);
+            Assert.AreEqual(1, options.Files.Count);
+            Assert.AreEqual("--replace=maybe", options.Files.Single());
+        }
+
+        [TestMethod]
+        public void Parse_WithInvalidBooleanLikeFileNameValue_DoesNotReportError()
+        {
+            var options = CliOptions.ParseForCli(["--filename=--replace=maybe", "test.jpg"]);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.AreEqual("--replace=maybe", options.FileName);
+            Assert.IsNull(options.Replace);
+        }
+
+        [DataTestMethod]
+        [DataRow("-rmaybe")]
+        [DataRow("-?maybe")]
+        [DataRow("-r?maybe")]
+        public void Parse_WithInvalidShortBooleanBundle_ReturnsError(string argument)
+        {
+            var options = CliOptions.ParseForCli([argument, "test.jpg"]);
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            StringAssert.Contains(options.ParseErrors[0], argument);
+            Assert.IsNull(options.Replace);
+            Assert.IsFalse(options.ShowHelp);
+        }
+
+        [DataTestMethod]
+        [DataRow("-d", "--replace=maybe", "-d", "outDir", "src.png")]
+        [DataRow("--filename", "--replace=maybe", "--filename=ok", "src.png", null)]
+        [DataRow("--filename=", "--replace=maybe", "--filename=ok", "src.png", null)]
+        [DataRow("-rd", "-r=maybe", "-d", "outDir", "src.png")]
+        public void Parse_WithInvalidBooleanAfterNonBooleanOption_ReturnsError(
+            string first,
+            string second,
+            string third,
+            string fourth,
+            string fifth)
+        {
+            string[] args = fifth == null
+                ? [first, second, third, fourth]
+                : [first, second, third, fourth, fifth];
+            var options = CliOptions.ParseForCli(args);
+            var expectedError = string.Format(
+                CultureInfo.InvariantCulture,
+                _invalidEnumValueFormat.Value,
+                "maybe",
+                "--replace");
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            Assert.AreEqual(expectedError, options.ParseErrors[0]);
+            Assert.IsNull(options.Replace);
+        }
+
+        [DataTestMethod]
+        [DataRow("--width", "--replace=maybe")]
+        [DataRow("--filename", "--replace=maybe")]
+        public void Parse_WithMissingOptionArgumentFollowedByInvalidBoolean_ReturnsBothErrorsAndClearsBoolean(
+            string option,
+            string invalidBoolean)
+        {
+            var options = CliOptions.ParseForCli([option, invalidBoolean, "test.jpg"]);
+            var expectedError = string.Format(
+                CultureInfo.InvariantCulture,
+                _invalidEnumValueFormat.Value,
+                "maybe",
+                "--replace");
+
+            Assert.AreEqual(2, options.ParseErrors.Count);
+            CollectionAssert.Contains(options.ParseErrors.ToList(), expectedError);
+            Assert.IsNull(options.Replace);
+        }
+
+        [DataTestMethod]
+        [DataRow("--filename", null)]
+        [DataRow("-d", null)]
+        [DataRow("--filename=", null)]
+        [DataRow("-rn", true)]
+        public void Parse_WithNonBooleanOptionFollowedByEndOfOptions_DoesNotReportInvalidBooleanAfterDoubleDash(
+            string option,
+            bool? expectedReplace)
+        {
+            var options = CliOptions.ParseForCli([option, "--", "--replace=maybe"]);
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            Assert.IsFalse(options.ParseErrors.Any(error => error.Contains("--replace", StringComparison.Ordinal)));
+            Assert.AreEqual(expectedReplace, options.Replace);
+            Assert.AreEqual(1, options.Files.Count);
+            Assert.AreEqual("--replace=maybe", options.Files.Single());
+        }
+
+        [DataTestMethod]
+        [DataRow("-r?=false", true, false)]
+        [DataRow("-r?:false", true, false)]
+        [DataRow("-?r=false", false, true)]
+        [DataRow("-?r:false", false, true)]
+        public void Parse_WithBundledSeparatedBooleanFalse_ParsesBothOptions(
+            string argument,
+            bool expectedReplace,
+            bool expectedShowHelp)
+        {
+            var options = CliOptions.ParseForCli([argument, "test.jpg"]);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.AreEqual(expectedReplace, options.Replace);
+            Assert.AreEqual(expectedShowHelp, options.ShowHelp);
+            Assert.AreEqual(1, options.Files.Count);
+            Assert.AreEqual("test.jpg", options.Files.Single());
+        }
+
+        [DataTestMethod]
+        [DataRow("-?r=maybe", "maybe", "--replace", null, true)]
+        [DataRow("-?r:maybe", "maybe", "--replace", null, true)]
+        [DataRow("-r?=maybe", "maybe", "--help", true, false)]
+        [DataRow("-?r=", "", "--replace", null, true)]
+        [DataRow("-r?=", "", "--help", true, false)]
+        [DataRow("-rr=maybe", "maybe", "--replace", null, false)]
+        public void Parse_WithInvalidBundledSeparatedBooleanValue_ReturnsError(
+            string argument,
+            string expectedValue,
+            string expectedOptionName,
+            bool? expectedReplace,
+            bool expectedShowHelp)
+        {
+            var expectedError = string.Format(
+                CultureInfo.InvariantCulture,
+                _invalidEnumValueFormat.Value,
+                expectedValue,
+                expectedOptionName);
+
+            CliOptions[] results =
+            [
+                CliOptions.ParseForCli([argument, "test.jpg"]),
+                CliOptions.Parse([argument, "test.jpg"]),
+            ];
+
+            foreach (var options in results)
+            {
+                Assert.AreEqual(1, options.ParseErrors.Count);
+                Assert.AreEqual(expectedError, options.ParseErrors[0]);
+                Assert.AreEqual(expectedReplace, options.Replace);
+                Assert.AreEqual(expectedShowHelp, options.ShowHelp);
+            }
+        }
+
+        [DataTestMethod]
+        [DataRow(null, null, false)]
+        [DataRow("--help", null, true)]
+        [DataRow("-?", null, true)]
+        [DataRow("/?", null, true)]
+        [DataRow("--help=true", null, true)]
+        [DataRow("--help", "true", true)]
+        [DataRow("--help=false", null, false)]
+        [DataRow("--help", "false", false)]
+        [DataRow("-?=false", null, false)]
+        [DataRow("/?=false", null, false)]
+        public void Parse_WithShowHelpBooleanValues_ParsesCorrectly(string option, string value, bool expected)
+        {
+            string[] args = option == null
+                ? ["test.jpg"]
+                : value == null
+                    ? [option, "test.jpg"]
+                    : [option, value, "test.jpg"];
+            var options = CliOptions.ParseForCli(args);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.AreEqual(expected, options.ShowHelp);
+            Assert.AreEqual(1, options.Files.Count);
+            Assert.AreEqual("test.jpg", options.Files.Single());
+        }
+
+        [DataTestMethod]
+        [DataRow(null, null, false)]
+        [DataRow("--show-config", null, true)]
+        [DataRow("--config", null, true)]
+        [DataRow("--show-config=true", null, true)]
+        [DataRow("--show-config", "true", true)]
+        [DataRow("--show-config=false", null, false)]
+        [DataRow("--show-config", "false", false)]
+        [DataRow("--config=false", null, false)]
+        public void Parse_WithShowConfigBooleanValues_ParsesCorrectly(string option, string value, bool expected)
+        {
+            string[] args = option == null
+                ? ["test.jpg"]
+                : value == null
+                    ? [option, "test.jpg"]
+                    : [option, value, "test.jpg"];
+            var options = CliOptions.ParseForCli(args);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.AreEqual(expected, options.ShowConfig);
+            Assert.AreEqual(1, options.Files.Count);
+            Assert.AreEqual("test.jpg", options.Files.Single());
+        }
+
+        [DataTestMethod]
+        [DataRow("--help=maybe", "maybe", "--help")]
+        [DataRow("-?=maybe", "maybe", "--help")]
+        [DataRow("/?=maybe", "maybe", "--help")]
+        [DataRow("--help=", "", "--help")]
+        [DataRow("--show-config=maybe", "maybe", "--show-config")]
+        [DataRow("--config=maybe", "maybe", "--show-config")]
+        [DataRow("--show-config=", "", "--show-config")]
+        public void Parse_WithInvalidAttachedShowHelpOrShowConfig_ReturnsError(
+            string argument,
+            string expectedValue,
+            string expectedOptionName)
+        {
+            var options = CliOptions.ParseForCli([argument]);
+            var expectedError = string.Format(
+                CultureInfo.InvariantCulture,
+                _invalidEnumValueFormat.Value,
+                expectedValue,
+                expectedOptionName);
+
+            Assert.AreEqual(1, options.ParseErrors.Count);
+            Assert.AreEqual(expectedError, options.ParseErrors[0]);
+            Assert.IsFalse(options.ShowHelp);
+            Assert.IsFalse(options.ShowConfig);
         }
 
         [DataTestMethod]
@@ -683,5 +1096,17 @@ namespace ImageResizer.Tests.Models
                 CultureInfo.CurrentCulture = originalCulture;
             }
         }
+
+        private static bool? GetNullableBoolOption(CliOptions options, string propertyName)
+            => propertyName switch
+            {
+                nameof(CliOptions.ShrinkOnly) => options.ShrinkOnly,
+                nameof(CliOptions.Replace) => options.Replace,
+                nameof(CliOptions.IgnoreOrientation) => options.IgnoreOrientation,
+                nameof(CliOptions.RemoveMetadata) => options.RemoveMetadata,
+                nameof(CliOptions.KeepDateModified) => options.KeepDateModified,
+                nameof(CliOptions.ProgressLines) => options.ProgressLines,
+                _ => throw new ArgumentOutOfRangeException(nameof(propertyName), propertyName, "Unknown boolean CLI option."),
+            };
     }
 }

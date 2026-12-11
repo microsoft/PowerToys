@@ -60,8 +60,6 @@ namespace ImageResizer.Models
 
         public IReadOnlyList<string> ParseErrors { get; private set; } = [];
 
-        private static bool? ToBoolOrNull(bool value) => value ? true : null;
-
         public static CliOptions Parse(string[] args)
             => ParseCore(args, rejectOptionLikeFiles: false);
 
@@ -81,41 +79,50 @@ namespace ImageResizer.Models
                 errors.Add(error.Message);
             }
 
+            var validationArgs = ExpandTokensForValidation(args);
+            var invalidBooleanOptions = new HashSet<System.CommandLine.Option>();
+            AddInvalidBooleanValueErrors(validationArgs, cmd.Options, errors, invalidBooleanOptions);
+
             var files = parseResult.GetValue(cmd.FilesArgument);
             PopulateInputs(options, files);
-            PopulateOptionValues(options, cmd, parseResult);
 
             if (errors.Count > 0)
             {
+                PopulateOptionValues(options, cmd, parseResult, invalidBooleanOptions);
                 options.ParseErrors = new ReadOnlyCollection<string>(errors);
                 return options;
             }
+
+            if (rejectOptionLikeFiles)
+            {
+                AddOptionLikeFileErrors(validationArgs, parseResult, cmd.Options, options.Files, errors, invalidBooleanOptions);
+            }
+
+            PopulateOptionValues(options, cmd, parseResult, invalidBooleanOptions);
 
             if ((options.Width.HasValue || options.Height.HasValue) &&
                 (options.Width ?? 0) == 0 &&
                 (options.Height ?? 0) == 0)
             {
                 errors.Add(Properties.Resources.CLI_ErrorZeroDimensions);
-                options.ParseErrors = new ReadOnlyCollection<string>(errors);
             }
 
-            if (rejectOptionLikeFiles)
+            if (errors.Count > 0)
             {
-                var validationArgs = ExpandTokensForValidation(args);
-                AddOptionLikeFileErrors(validationArgs, parseResult, cmd.Options, options.Files, errors);
-                if (errors.Count > 0)
-                {
-                    options.ParseErrors = new ReadOnlyCollection<string>(errors);
-                }
+                options.ParseErrors = new ReadOnlyCollection<string>(errors);
             }
 
             return options;
         }
 
-        private static void PopulateOptionValues(CliOptions options, ImageResizerRootCommand command, ParseResult parseResult)
+        private static void PopulateOptionValues(
+            CliOptions options,
+            ImageResizerRootCommand command,
+            ParseResult parseResult,
+            ISet<System.CommandLine.Option> invalidBooleanOptions)
         {
-            options.ShowHelp = GetValidOptionValue(parseResult, command.HelpOption);
-            options.ShowConfig = GetValidOptionValue(parseResult, command.ShowConfigOption);
+            options.ShowHelp = !invalidBooleanOptions.Contains(command.HelpOption) && GetValidOptionValue(parseResult, command.HelpOption);
+            options.ShowConfig = !invalidBooleanOptions.Contains(command.ShowConfigOption) && GetValidOptionValue(parseResult, command.ShowConfigOption);
             options.DestinationDirectory = GetValidOptionValue(parseResult, command.DestinationOption);
             options.Width = GetValidOptionValue(parseResult, command.WidthOption);
             options.Height = GetValidOptionValue(parseResult, command.HeightOption);
@@ -123,15 +130,43 @@ namespace ImageResizer.Models
             options.Fit = GetValidOptionValue(parseResult, command.FitOption);
             options.SizeIndex = GetValidOptionValue(parseResult, command.SizeOption);
 
-            options.ShrinkOnly = ToBoolOrNull(GetValidOptionValue(parseResult, command.ShrinkOnlyOption));
-            options.Replace = ToBoolOrNull(GetValidOptionValue(parseResult, command.ReplaceOption));
-            options.IgnoreOrientation = ToBoolOrNull(GetValidOptionValue(parseResult, command.IgnoreOrientationOption));
-            options.RemoveMetadata = ToBoolOrNull(GetValidOptionValue(parseResult, command.RemoveMetadataOption));
-            options.KeepDateModified = ToBoolOrNull(GetValidOptionValue(parseResult, command.KeepDateModifiedOption));
-            options.ProgressLines = ToBoolOrNull(GetValidOptionValue(parseResult, command.ProgressLinesOption));
+            options.ShrinkOnly = GetExplicitBoolOptionValue(parseResult, command.ShrinkOnlyOption, invalidBooleanOptions);
+            options.Replace = GetExplicitBoolOptionValue(parseResult, command.ReplaceOption, invalidBooleanOptions);
+            options.IgnoreOrientation = GetExplicitBoolOptionValue(parseResult, command.IgnoreOrientationOption, invalidBooleanOptions);
+            options.RemoveMetadata = GetExplicitBoolOptionValue(parseResult, command.RemoveMetadataOption, invalidBooleanOptions);
+            options.KeepDateModified = GetExplicitBoolOptionValue(parseResult, command.KeepDateModifiedOption, invalidBooleanOptions);
+            options.ProgressLines = GetExplicitBoolOptionValue(parseResult, command.ProgressLinesOption, invalidBooleanOptions);
 
             options.JpegQualityLevel = GetValidOptionValue(parseResult, command.QualityOption);
             options.FileName = GetValidOptionValue(parseResult, command.FileNameOption);
+        }
+
+        private static bool? GetExplicitBoolOptionValue(
+            ParseResult parseResult,
+            System.CommandLine.Option<bool> option,
+            ISet<System.CommandLine.Option> invalidBooleanOptions)
+        {
+            if (invalidBooleanOptions.Contains(option))
+            {
+                return null;
+            }
+
+            var optionResult = parseResult.GetResult(option);
+
+            // System.CommandLine 2.0 produces an implicit result with value false for omitted Option<bool>.
+            if (optionResult is not { Implicit: false } || optionResult.Errors.Any())
+            {
+                return null;
+            }
+
+            try
+            {
+                return parseResult.GetValue(option);
+            }
+            catch (InvalidOperationException)
+            {
+                return null;
+            }
         }
 
         private static T GetValidOptionValue<T>(ParseResult parseResult, System.CommandLine.Option<T> option)
@@ -157,7 +192,8 @@ namespace ImageResizer.Models
             ParseResult parseResult,
             IEnumerable<System.CommandLine.Option> options,
             ICollection<string> files,
-            ICollection<string> errors)
+            ICollection<string> errors,
+            ISet<System.CommandLine.Option> invalidBooleanOptions)
         {
             var escapedCounts = new Dictionary<string, int>(StringComparer.Ordinal);
             var afterEndOfOptions = false;
@@ -199,16 +235,49 @@ namespace ImageResizer.Models
                 errors.Add(error);
             }
 
-            AddInvalidBundleErrors(args, options, errors);
+            AddInvalidBundleErrors(args, options, errors, invalidBooleanOptions);
         }
 
         private static bool LooksLikeOption(string value)
             => value?.Length > 1 && value[0] == '-';
 
+        private static void AddInvalidBooleanValueErrors(
+            IReadOnlyList<string> args,
+            IEnumerable<System.CommandLine.Option> options,
+            ICollection<string> errors,
+            ISet<System.CommandLine.Option> invalidBooleanOptions)
+        {
+            ScanOptions(
+                args,
+                options,
+                errors,
+                invalidBooleanOptions,
+                reportInvalidBooleanValues: true,
+                reportInvalidBundles: false);
+        }
+
         private static void AddInvalidBundleErrors(
             IReadOnlyList<string> args,
             IEnumerable<System.CommandLine.Option> options,
-            ICollection<string> errors)
+            ICollection<string> errors,
+            ISet<System.CommandLine.Option> invalidBooleanOptions)
+        {
+            ScanOptions(
+                args,
+                options,
+                errors,
+                invalidBooleanOptions,
+                reportInvalidBooleanValues: false,
+                reportInvalidBundles: true);
+        }
+
+        private static void ScanOptions(
+            IReadOnlyList<string> args,
+            IEnumerable<System.CommandLine.Option> options,
+            ICollection<string> errors,
+            ISet<System.CommandLine.Option> invalidBooleanOptions,
+            bool reportInvalidBooleanValues,
+            bool reportInvalidBundles)
         {
             var aliasMap = options
                 .SelectMany(option => option.Aliases.Prepend(option.Name).Select(alias => (Alias: alias, Option: option)))
@@ -227,7 +296,7 @@ namespace ImageResizer.Models
 
                 if (aliasMap.TryGetValue(arg, out var exactOption))
                 {
-                    if (exactOption.ValueType != typeof(bool) && argumentIndex + 1 < args.Count)
+                    if (exactOption.ValueType != typeof(bool) && CanConsumeNextArgument(args, argumentIndex, aliasMap))
                     {
                         argumentIndex++;
                     }
@@ -235,26 +304,23 @@ namespace ImageResizer.Models
                     continue;
                 }
 
-                var handledSeparatedOption = false;
-                foreach (var (alias, option) in aliasMap)
+                if (TrySplitSeparatedOption(arg, aliasMap, out var separatedOption, out var separatedValue))
                 {
-                    if (arg.Length > alias.Length &&
-                        arg.StartsWith(alias, StringComparison.Ordinal) &&
-                        (arg[alias.Length] == '=' || arg[alias.Length] == ':'))
+                    if (separatedOption.ValueType == typeof(bool))
                     {
-                        var hasAttachedValue = arg.Length > alias.Length + 1;
-                        if (option.ValueType != typeof(bool) && !hasAttachedValue && argumentIndex + 1 < args.Count)
+                        // System.CommandLine 2.0 leaves an invalid attached boolean value (such as --replace=maybe
+                        // or --replace=) unmatched so FilesArgument consumes it while the flag evaluates to true.
+                        if (reportInvalidBooleanValues && !bool.TryParse(separatedValue, out _))
                         {
-                            argumentIndex++;
+                            invalidBooleanOptions?.Add(separatedOption);
+                            errors.Add(string.Format(CultureInfo.InvariantCulture, Properties.Resources.CLI_ErrorInvalidEnumValue, separatedValue, separatedOption.Name));
                         }
-
-                        handledSeparatedOption = true;
-                        break;
                     }
-                }
+                    else if (separatedValue.Length == 0 && CanConsumeNextArgument(args, argumentIndex, aliasMap))
+                    {
+                        argumentIndex++;
+                    }
 
-                if (handledSeparatedOption)
-                {
                     continue;
                 }
 
@@ -268,13 +334,14 @@ namespace ImageResizer.Models
                     continue;
                 }
 
-                var consumedFlag = false;
+                List<System.CommandLine.Option> bundleBooleanOptions = null;
                 for (var index = 1; index < arg.Length; index++)
                 {
                     if (!shortOptions.TryGetValue(arg[index], out var option))
                     {
-                        if (consumedFlag)
+                        if (bundleBooleanOptions != null && reportInvalidBundles)
                         {
+                            invalidBooleanOptions?.UnionWith(bundleBooleanOptions);
                             errors.Add(string.Format(CultureInfo.InvariantCulture, Properties.Resources.CLI_ErrorUnknownOption, arg));
                         }
 
@@ -284,7 +351,7 @@ namespace ImageResizer.Models
                     if (option.ValueType != typeof(bool))
                     {
                         var attachedValue = arg.Substring(index + 1);
-                        if (attachedValue.Length == 0 && argumentIndex + 1 < args.Count)
+                        if (attachedValue.Length == 0 && CanConsumeNextArgument(args, argumentIndex, aliasMap))
                         {
                             argumentIndex++;
                         }
@@ -293,7 +360,20 @@ namespace ImageResizer.Models
                         break;
                     }
 
-                    consumedFlag = true;
+                    bundleBooleanOptions ??= new List<System.CommandLine.Option>();
+                    bundleBooleanOptions.Add(option);
+                    if (index + 1 < arg.Length && (arg[index + 1] == '=' || arg[index + 1] == ':'))
+                    {
+                        var attachedBoolValue = arg.Substring(index + 2);
+                        if (reportInvalidBooleanValues && !bool.TryParse(attachedBoolValue, out _))
+                        {
+                            invalidBooleanOptions?.Add(option);
+                            errors.Add(string.Format(CultureInfo.InvariantCulture, Properties.Resources.CLI_ErrorInvalidEnumValue, attachedBoolValue, option.Name));
+                        }
+
+                        break;
+                    }
+
                     if (bool.TryParse(arg.AsSpan(index + 1), out _))
                     {
                         // System.CommandLine accepts an explicit boolean value attached to a
@@ -304,12 +384,52 @@ namespace ImageResizer.Models
             }
         }
 
+        private static bool CanConsumeNextArgument(
+            IReadOnlyList<string> args,
+            int argumentIndex,
+            Dictionary<string, System.CommandLine.Option> aliasMap)
+        {
+            if (argumentIndex + 1 >= args.Count)
+            {
+                return false;
+            }
+
+            // System.CommandLine 2.0 does not consume "--" or a known option with an attached "=" or ":" separator
+            // as the argument to a preceding option.
+            var nextArg = args[argumentIndex + 1];
+            return nextArg != "--" && !TrySplitSeparatedOption(nextArg, aliasMap, out _, out _);
+        }
+
+        private static bool TrySplitSeparatedOption(
+            string arg,
+            Dictionary<string, System.CommandLine.Option> aliasMap,
+            out System.CommandLine.Option option,
+            out string attachedValue)
+        {
+            foreach (var (alias, candidate) in aliasMap)
+            {
+                if (arg.Length > alias.Length &&
+                    arg.StartsWith(alias, StringComparison.Ordinal) &&
+                    (arg[alias.Length] == '=' || arg[alias.Length] == ':'))
+                {
+                    option = candidate;
+                    attachedValue = arg.Substring(alias.Length + 1);
+                    return true;
+                }
+            }
+
+            option = null;
+            attachedValue = null;
+            return false;
+        }
+
         private static IReadOnlyList<string> ExpandTokensForValidation(string[] args)
         {
             var tokenizerCommand = new System.CommandLine.RootCommand();
 
             // Without built-in options, only response files expand; tokens such as "-h100" stay intact.
             tokenizerCommand.Options.Clear();
+            tokenizerCommand.Directives.Clear();
             var tokenizerArgument = new System.CommandLine.Argument<string[]>("tokens")
             {
                 Arity = System.CommandLine.ArgumentArity.ZeroOrMore,
