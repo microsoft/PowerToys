@@ -85,8 +85,10 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
         (isSubFolderContent && (flags & PowerRenameFlags::ExcludeSubfolders)) ||
         (isFolder && (flags & PowerRenameFlags::ExtensionOnly)))
     {
-        // Exclude this item from renaming.  Ensure new name is cleared.
+        // Exclude this item from renaming. Clear any stale preview and reset the
+        // visual state so excluded errored rows no longer remain red.
         winrt::check_hresult(spItem->PutNewName(nullptr));
+        winrt::check_hresult(spItem->PutStatus(PowerRenameItemRenameStatus::Init));
 
         return wouldRename;
     }

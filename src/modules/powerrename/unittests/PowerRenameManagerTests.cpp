@@ -255,6 +255,75 @@ namespace PowerRenameManagerTests
             RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"foo", L"bar", SYSTEMTIME{ 2020, 7, 3, 22, 15, 6, 42, 453 }, DEFAULT_FLAGS | ExcludeSubfolders);
         }
 
+        TEST_METHOD (VerifyExcludedItemClearsStaleError)
+        {
+            struct ExcludedCase
+            {
+                DWORD flags;
+                bool isFolder;
+                bool isSubFolderContent;
+                PCWSTR name;
+            };
+
+            const ExcludedCase cases[] = {
+                { ExcludeFiles, false, false, L"foo.txt" },
+                { ExcludeFolders, true, false, L"foo" },
+                { ExcludeSubfolders, false, true, L"foo.txt" },
+                { ExtensionOnly, true, false, L"foo.txt" },
+            };
+
+            const PowerRenameItemRenameStatus errorStatuses[] = {
+                PowerRenameItemRenameStatus::ItemNameInvalidChar,
+                PowerRenameItemRenameStatus::ItemNameTooLong,
+                PowerRenameItemRenameStatus::ItemUnavailable,
+            };
+
+            for (const auto& testCase : cases)
+            {
+                for (const auto errorStatus : errorStatuses)
+                {
+                    CComPtr<IPowerRenameManager> mgr;
+                    Assert::IsTrue(CPowerRenameManager::s_CreateInstance(&mgr) == S_OK);
+
+                    CComPtr<IPowerRenameRegEx> renRegEx;
+                    Assert::IsTrue(mgr->GetRenameRegEx(&renRegEx) == S_OK);
+                    Assert::IsTrue(renRegEx->PutFlags(testCase.flags) == S_OK);
+                    Assert::IsTrue(renRegEx->PutSearchTerm(L"foo") == S_OK);
+                    Assert::IsTrue(renRegEx->PutReplaceTerm(L"bar") == S_OK);
+
+                    CComPtr<IPowerRenameItem> item;
+                    Assert::IsTrue(SUCCEEDED(CMockPowerRenameItem::CreateInstance(testCase.name,
+                        testCase.name,
+                        testCase.isSubFolderContent ? 1u : 0u,
+                        testCase.isFolder,
+                        SYSTEMTIME{ 2020, 7, 3, 22, 15, 6, 42, 453 },
+                        &item)));
+
+                    Assert::IsTrue(item->PutStatus(errorStatus) == S_OK);
+                    Assert::IsTrue(item->PutNewName(L"stale.txt") == S_OK);
+
+                    unsigned long itemEnumIndex = 0;
+                    Assert::IsFalse(DoRename(renRegEx, itemEnumIndex, item));
+
+                    PWSTR newName = nullptr;
+                    Assert::IsTrue(item->GetNewName(&newName) == S_OK);
+                    const bool isNewNameCleared = (newName == nullptr);
+                    CoTaskMemFree(newName);
+                    Assert::IsTrue(isNewNameCleared);
+
+                    PowerRenameItemRenameStatus status = errorStatus;
+                    Assert::IsTrue(item->GetStatus(&status) == S_OK);
+                    Assert::IsTrue(status == PowerRenameItemRenameStatus::Init);
+
+                    bool shouldRename = true;
+                    Assert::IsTrue(item->ShouldRenameItem(testCase.flags, &shouldRename) == S_OK);
+                    Assert::IsFalse(shouldRename);
+
+                    Assert::IsTrue(mgr->Shutdown() == S_OK);
+                }
+            }
+        }
+
         TEST_METHOD (VerifyUppercaseTransform)
         {
             rename_pairs renamePairs[] = {
