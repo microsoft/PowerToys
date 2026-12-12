@@ -76,7 +76,7 @@ namespace EnvironmentVariablesUILib.Models
 
             foreach (var name in listVariables)
             {
-                if (Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(Name, name, StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
                 }
