@@ -39,7 +39,6 @@
     <ConfigurationType>Application</ConfigurationType>
     <!-- Keep a private UCRT: PowerRenameLib's std::locale::global would otherwise change the C locale WinUI 3 uses. -->
     <EnableHybridCRT>false</EnableHybridCRT>
-    
     <CharacterSet>Unicode</CharacterSet>
     <DesktopCompatible>true</DesktopCompatible>
   </PropertyGroup>
@@ -97,6 +96,7 @@
       <DependentUpon>PowerRenameXAML\ExplorerItem.xaml</DependentUpon>
       <SubType>Code</SubType>
     </ClInclude>
+    <ClInclude Include="PowerRenameXAML\ExplorerItemState.h" />
     <ClInclude Include="ExplorerItemsSource.h">
       <DependentUpon>ExplorerItemsSource.idl</DependentUpon>
       <SubType>Code</SubType>
@@ -189,7 +189,11 @@
     </Image>
   </ItemGroup>
   <ItemGroup>
+    <PRIResource Include="Strings\en-us\Resources.resw">
+      <SubType>Designer</SubType>
+    </PRIResource>
     <_WildCardPRIResource Include="Strings\*\Resources.resw" />
+    <_WildCardPRIResource Remove="Strings\en-us\Resources.resw" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="$(RepoRoot)src\common\logger\logger.vcxproj">
