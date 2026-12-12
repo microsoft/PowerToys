@@ -13,7 +13,6 @@ using Microsoft.PowerToys.QuickAccess.Flyout;
 using Microsoft.PowerToys.QuickAccess.ViewModels;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.UI.Dispatching;
-using Microsoft.UI.Xaml;
 
 namespace Microsoft.PowerToys.QuickAccess.Services;
 
@@ -25,7 +24,6 @@ internal sealed class QuickAccessFlyoutHost : IDisposable
     private readonly QuickAccessCoordinator _coordinator;
     private readonly LauncherViewModel _launcherViewModel;
     private readonly QuickAccessFlyout _flyout;
-    private readonly long _flyoutIsOpenChangedToken;
     private readonly QuickAccessFlyoutState _visibilityState = new();
     private bool _disposed;
     private EventWaitHandle? _visibilityStateEvent;
@@ -48,7 +46,7 @@ internal sealed class QuickAccessFlyoutHost : IDisposable
         var allAppsViewModel = new AllAppsViewModel(_coordinator);
         _flyout = new QuickAccessFlyout();
         _flyout.Initialize(_coordinator, _launcherViewModel, allAppsViewModel);
-        _flyoutIsOpenChangedToken = _flyout.RegisterPropertyChangedCallback(DesktopFlyout.IsOpenProperty, OnFlyoutIsOpenChanged);
+        _flyout.TransitionStateChanged += OnFlyoutTransitionStateChanged;
 
         InitializeEventListeners();
         ScheduleMemoryTrim();
@@ -91,10 +89,7 @@ internal sealed class QuickAccessFlyoutHost : IDisposable
 
         if (action == QuickAccessFlyoutAction.Show)
         {
-            CancelMemoryTrim();
-
             _flyout.Show(GetFlyoutPosition());
-            _flyout.RefreshIfAppsList();
         }
         else if (action == QuickAccessFlyoutAction.Hide)
         {
@@ -150,26 +145,67 @@ internal sealed class QuickAccessFlyoutHost : IDisposable
 
     private void HideFlyout()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         var action = _visibilityState.RequestHide();
         ExecuteFlyoutAction(action);
     }
 
-    private void OnFlyoutIsOpenChanged(DependencyObject sender, DependencyProperty property)
+    private void OnFlyoutTransitionStateChanged(object? sender, EventArgs e)
     {
-        if (_flyout.IsOpen)
+        if (_disposed)
         {
-            CancelMemoryTrim();
-            ExecuteFlyoutAction(_visibilityState.OnOpened());
             return;
         }
 
-        ScheduleMemoryTrim();
+        var transitionState = MapTransitionState(_flyout.TransitionState);
+        var pendingReopenGeneration = _visibilityState.OnTransitionStateChanged(transitionState);
 
-        var action = _visibilityState.OnClosed();
+        switch (transitionState)
+        {
+            case QuickAccessFlyoutTransitionState.Opening:
+                CancelMemoryTrim();
+                _flyout.RefreshIfAppsList();
+                break;
 
-        // CompleteClose hides the native window after raising IsOpen's notification.
-        // Reopen on the next dispatcher turn so that hide cannot overwrite our show.
-        _dispatcherQueue.TryEnqueue(() => ExecuteFlyoutAction(action));
+            case QuickAccessFlyoutTransitionState.Open:
+                CancelMemoryTrim();
+                break;
+
+            case QuickAccessFlyoutTransitionState.Closed:
+                ScheduleMemoryTrim();
+                if (pendingReopenGeneration is int generation)
+                {
+                    // Replay on the next dispatcher turn after CompleteClose finishes tearing down the closed state.
+                    _dispatcherQueue.TryEnqueue(() => ReplayPendingShow(generation));
+                }
+
+                break;
+        }
+    }
+
+    private void ReplayPendingShow(int generation)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        ExecuteFlyoutAction(_visibilityState.ConsumePendingReopen(generation));
+    }
+
+    private static QuickAccessFlyoutTransitionState MapTransitionState(DesktopFlyoutTransitionState transitionState)
+    {
+        return transitionState switch
+        {
+            DesktopFlyoutTransitionState.Opening => QuickAccessFlyoutTransitionState.Opening,
+            DesktopFlyoutTransitionState.Open => QuickAccessFlyoutTransitionState.Open,
+            DesktopFlyoutTransitionState.Closing => QuickAccessFlyoutTransitionState.Closing,
+            _ => QuickAccessFlyoutTransitionState.Closed,
+        };
     }
 
     private void ScheduleMemoryTrim()
@@ -404,16 +440,16 @@ internal sealed class QuickAccessFlyoutHost : IDisposable
             return;
         }
 
+        _disposed = true;
         CancelMemoryTrim();
         StopEventListeners();
         _visibilityStateEvent?.Dispose();
         _visibilityChangedEvent?.Dispose();
         _exitEvent?.Dispose();
-        _flyout.UnregisterPropertyChangedCallback(DesktopFlyout.IsOpenProperty, _flyoutIsOpenChangedToken);
+        _flyout.TransitionStateChanged -= OnFlyoutTransitionStateChanged;
         _flyout.Dispose();
         _launcherViewModel.Dispose();
         _coordinator.Dispose();
-        _disposed = true;
         GC.SuppressFinalize(this);
     }
 

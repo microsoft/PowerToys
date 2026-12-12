@@ -11,64 +11,83 @@ internal enum QuickAccessFlyoutAction
     Hide,
 }
 
+internal enum QuickAccessFlyoutTransitionState
+{
+    Closed,
+    Opening,
+    Open,
+    Closing,
+}
+
 internal sealed class QuickAccessFlyoutState
 {
-    private enum VisibilityState
-    {
-        Closed,
-        Opening,
-        Open,
-        Closing,
-    }
-
-    private VisibilityState _state;
-    private bool _hideWhenOpened;
-    private bool _showWhenClosed;
+    private QuickAccessFlyoutTransitionState _state;
+    private bool _reopenPending;
+    private int _reopenGeneration;
 
     public QuickAccessFlyoutAction RequestShow()
     {
-        _hideWhenOpened = false;
-        if (_state == VisibilityState.Closed)
+        if (_state == QuickAccessFlyoutTransitionState.Open)
         {
-            _state = VisibilityState.Opening;
-            return QuickAccessFlyoutAction.Show;
+            return QuickAccessFlyoutAction.None;
         }
 
-        if (_state == VisibilityState.Closing)
+        if (_state == QuickAccessFlyoutTransitionState.Closing)
         {
-            _showWhenClosed = true;
+            _reopenPending = true;
+            return QuickAccessFlyoutAction.None;
         }
 
-        return QuickAccessFlyoutAction.None;
+        if (_state == QuickAccessFlyoutTransitionState.Closed)
+        {
+            _reopenPending = false;
+            _reopenGeneration++;
+        }
+
+        // Forward Show in Closed (open) and Opening (cancel DesktopFlyout's deferred hide without restarting animation).
+        return QuickAccessFlyoutAction.Show;
     }
 
     public QuickAccessFlyoutAction RequestHide()
     {
-        _showWhenClosed = false;
-        if (_state == VisibilityState.Opening)
+        _reopenPending = false;
+        _reopenGeneration++;
+
+        if (_state is QuickAccessFlyoutTransitionState.Opening or QuickAccessFlyoutTransitionState.Open)
         {
-            _hideWhenOpened = true;
-        }
-        else if (_state == VisibilityState.Open)
-        {
-            _state = VisibilityState.Closing;
             return QuickAccessFlyoutAction.Hide;
         }
 
         return QuickAccessFlyoutAction.None;
     }
 
-    public QuickAccessFlyoutAction OnOpened()
+    public int? OnTransitionStateChanged(QuickAccessFlyoutTransitionState state)
     {
-        _state = VisibilityState.Open;
-        return _hideWhenOpened ? RequestHide() : QuickAccessFlyoutAction.None;
+        _state = state;
+
+        if (state is QuickAccessFlyoutTransitionState.Opening or QuickAccessFlyoutTransitionState.Open)
+        {
+            _reopenPending = false;
+            _reopenGeneration++;
+            return null;
+        }
+
+        if (state == QuickAccessFlyoutTransitionState.Closed && _reopenPending)
+        {
+            return _reopenGeneration;
+        }
+
+        return null;
     }
 
-    public QuickAccessFlyoutAction OnClosed()
+    public QuickAccessFlyoutAction ConsumePendingReopen(int generation)
     {
-        _state = VisibilityState.Closed;
-        var showWhenClosed = _showWhenClosed;
-        _showWhenClosed = false;
-        return showWhenClosed ? RequestShow() : QuickAccessFlyoutAction.None;
+        if (_state == QuickAccessFlyoutTransitionState.Closed && _reopenPending && generation == _reopenGeneration)
+        {
+            _reopenPending = false;
+            return QuickAccessFlyoutAction.Show;
+        }
+
+        return QuickAccessFlyoutAction.None;
     }
 }

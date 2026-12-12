@@ -39,8 +39,11 @@ namespace Microsoft.Workspaces.UITests
 
             Step("Showing the Runner-owned Quick Access flyout.");
             Assert.IsTrue(
-                NamedEventHelper.WaitAndSignal($@"Local\PowerToysQuickAccess_{runnerId}_Show", 30_000),
-                "The Runner did not expose its Quick Access show event.");
+                NamedEventHelper.WaitAndSignal($@"Local\PowerToysQuickAccess_{runnerId}_VisibilityState", 30_000),
+                "The Runner did not expose its Quick Access visibility state event.");
+            Assert.IsTrue(
+                NamedEventHelper.WaitAndSignal($@"Local\PowerToysQuickAccess_{runnerId}_VisibilityChanged", 30_000),
+                "The Runner did not expose its Quick Access visibility changed event.");
             var quickAccess = WindowsFinder.WaitForWindowByApp("PowerToys.QuickAccess", window => window.Width > 200 && window.Height > 100, 30_000);
             Assert.IsNotNull(quickAccess, "Quick Access did not appear.");
             Step("Invoking the Workspaces tile in Quick Access.");

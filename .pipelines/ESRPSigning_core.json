@@ -134,7 +134,6 @@
             "WinUI3Apps\\Powertoys.Peek.dll",
 
             "WinUI3Apps\\PowerToys.QuickAccess.dll",
-            "WinUI3Apps\\DesktopFlyouts.WinUI.dll",
             "WinUI3Apps\\PowerToys.QuickAccess.exe",
             "WinUI3Apps\\PowerToys.Settings.UI.Controls.dll",
 
@@ -416,6 +415,7 @@
                 "WinUI3Apps\\Google.Apis.Core.dll",
                 "WinUI3Apps\\Google.GenAI.dll",
                 "WinUI3Apps\\YamlDotNet.dll",
+                "WinUI3Apps\\DesktopFlyouts.WinUI.dll",
 
                 "Microsoft.ML.OnnxRuntime.dll",
 

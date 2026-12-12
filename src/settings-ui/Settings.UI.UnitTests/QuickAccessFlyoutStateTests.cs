@@ -17,53 +17,104 @@ public sealed class QuickAccessFlyoutStateTests
     {
         var state = new QuickAccessFlyoutState();
         Assert.AreEqual(QuickAccessFlyoutAction.Show, state.RequestShow());
-        state.OnOpened();
-        state.OnClosed();
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Opening);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Open);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closing);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closed);
         Assert.AreEqual(QuickAccessFlyoutAction.Show, state.RequestShow());
     }
 
     [TestMethod]
-    public void RepeatedShowDoesNotToggleOrRestartAnimation()
+    public void RepeatedShowWhileOpenDoesNotRestartAnimation()
     {
         var state = new QuickAccessFlyoutState();
-        state.RequestShow();
+        Assert.AreEqual(QuickAccessFlyoutAction.Show, state.RequestShow());
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Opening);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Open);
         Assert.AreEqual(QuickAccessFlyoutAction.None, state.RequestShow());
-        state.OnOpened();
+    }
+
+    [TestMethod]
+    public void NativeDeactivationDuringOpeningSettlesClosedAndAllowsNextShow()
+    {
+        var state = new QuickAccessFlyoutState();
+        Assert.AreEqual(QuickAccessFlyoutAction.Show, state.RequestShow());
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Opening);
+
+        // DesktopFlyouts 4.0 defers focus-loss Hide() until opening finishes, skipping Open completely.
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closing);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closed);
+
+        Assert.AreEqual(QuickAccessFlyoutAction.Show, state.RequestShow());
+    }
+
+    [TestMethod]
+    public void ShowDuringOpeningForwardsToCancelDeferredHide()
+    {
+        var state = new QuickAccessFlyoutState();
+        Assert.AreEqual(QuickAccessFlyoutAction.Show, state.RequestShow());
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Opening);
+
+        // Forwarding Show during Opening cancels DesktopFlyout's deferred hide without restarting animation.
+        Assert.AreEqual(QuickAccessFlyoutAction.Show, state.RequestShow());
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Open);
         Assert.AreEqual(QuickAccessFlyoutAction.None, state.RequestShow());
     }
 
     [TestMethod]
-    public void ActionDuringOpeningHidesWhenOpeningCompletes()
+    public void ActionDuringOpeningForwardsHideAndSupersedingShow()
     {
         var state = new QuickAccessFlyoutState();
-        state.RequestShow();
-        Assert.AreEqual(QuickAccessFlyoutAction.None, state.RequestHide());
-        Assert.AreEqual(QuickAccessFlyoutAction.Hide, state.OnOpened());
-        Assert.AreEqual(QuickAccessFlyoutAction.None, state.OnClosed());
-    }
-
-    [TestMethod]
-    public void NewShowSupersedesPendingHideDuringOpening()
-    {
-        var state = new QuickAccessFlyoutState();
-        state.RequestShow();
-        state.RequestHide();
-        state.RequestShow();
-        Assert.AreEqual(QuickAccessFlyoutAction.None, state.OnOpened());
-    }
-
-    [TestMethod]
-    public void ShowDuringExplicitCloseIsReplayedOnce()
-    {
-        var state = new QuickAccessFlyoutState();
-        state.RequestShow();
-        state.OnOpened();
+        Assert.AreEqual(QuickAccessFlyoutAction.Show, state.RequestShow());
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Opening);
         Assert.AreEqual(QuickAccessFlyoutAction.Hide, state.RequestHide());
+        Assert.AreEqual(QuickAccessFlyoutAction.Show, state.RequestShow());
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Open);
         Assert.AreEqual(QuickAccessFlyoutAction.None, state.RequestShow());
-        Assert.AreEqual(QuickAccessFlyoutAction.Show, state.OnClosed());
-        state.OnOpened();
-        state.RequestHide();
-        Assert.AreEqual(QuickAccessFlyoutAction.None, state.OnClosed());
+    }
+
+    [TestMethod]
+    public void ShowDuringImplicitClosingReplaysOnceWhenClosed()
+    {
+        var state = new QuickAccessFlyoutState();
+        Assert.AreEqual(QuickAccessFlyoutAction.Show, state.RequestShow());
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Opening);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Open);
+
+        // Implicit focus-loss dismissal transitions directly to Closing without RequestHide().
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closing);
+        Assert.AreEqual(QuickAccessFlyoutAction.None, state.RequestShow());
+
+        var generation = state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closed);
+        Assert.IsNotNull(generation);
+        Assert.AreEqual(QuickAccessFlyoutAction.Show, state.ConsumePendingReopen(generation.Value));
+        Assert.AreEqual(QuickAccessFlyoutAction.None, state.ConsumePendingReopen(generation.Value));
+
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Opening);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Open);
+        Assert.AreEqual(QuickAccessFlyoutAction.None, state.RequestShow());
+    }
+
+    [TestMethod]
+    public void ShowDuringExplicitCloseReplaysOnceWhenClosed()
+    {
+        var state = new QuickAccessFlyoutState();
+        Assert.AreEqual(QuickAccessFlyoutAction.Show, state.RequestShow());
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Opening);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Open);
+        Assert.AreEqual(QuickAccessFlyoutAction.Hide, state.RequestHide());
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closing);
+        Assert.AreEqual(QuickAccessFlyoutAction.None, state.RequestShow());
+
+        var generation = state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closed);
+        Assert.IsNotNull(generation);
+        Assert.AreEqual(QuickAccessFlyoutAction.Show, state.ConsumePendingReopen(generation.Value));
+
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Opening);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Open);
+        Assert.AreEqual(QuickAccessFlyoutAction.Hide, state.RequestHide());
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closing);
+        Assert.IsNull(state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closed));
     }
 
     [TestMethod]
@@ -71,11 +122,48 @@ public sealed class QuickAccessFlyoutStateTests
     {
         var state = new QuickAccessFlyoutState();
         state.RequestShow();
-        state.OnOpened();
-        state.RequestHide();
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Opening);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Open);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closing);
+        Assert.AreEqual(QuickAccessFlyoutAction.None, state.RequestShow());
+        Assert.AreEqual(QuickAccessFlyoutAction.None, state.RequestHide());
+        Assert.IsNull(state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closed));
+    }
+
+    [TestMethod]
+    public void HideAfterCloseBeforeReopenStartsCancelsPendingReopen()
+    {
+        var state = new QuickAccessFlyoutState();
         state.RequestShow();
-        state.RequestHide();
-        Assert.AreEqual(QuickAccessFlyoutAction.None, state.OnClosed());
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Opening);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Open);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closing);
+        Assert.AreEqual(QuickAccessFlyoutAction.None, state.RequestShow());
+
+        var generation = state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closed);
+        Assert.IsNotNull(generation);
+
+        // Hide arriving in the Closed gap before the queued replay runs must cancel it.
+        Assert.AreEqual(QuickAccessFlyoutAction.None, state.RequestHide());
+        Assert.AreEqual(QuickAccessFlyoutAction.None, state.ConsumePendingReopen(generation.Value));
+    }
+
+    [TestMethod]
+    public void ShowAfterCloseBeforeReopenStartsSupersedesQueuedReplay()
+    {
+        var state = new QuickAccessFlyoutState();
+        state.RequestShow();
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Opening);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Open);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closing);
+        Assert.AreEqual(QuickAccessFlyoutAction.None, state.RequestShow());
+
+        var generation = state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closed);
+        Assert.IsNotNull(generation);
+
+        // A direct Show arriving in the Closed gap opens immediately and invalidates the queued replay.
+        Assert.AreEqual(QuickAccessFlyoutAction.Show, state.RequestShow());
+        Assert.AreEqual(QuickAccessFlyoutAction.None, state.ConsumePendingReopen(generation.Value));
     }
 
     [TestMethod]
@@ -83,8 +171,21 @@ public sealed class QuickAccessFlyoutStateTests
     {
         var state = new QuickAccessFlyoutState();
         state.RequestShow();
-        state.OnOpened();
-        state.OnClosed();
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Opening);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Open);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closing);
+        state.OnTransitionStateChanged(QuickAccessFlyoutTransitionState.Closed);
+        Assert.AreEqual(QuickAccessFlyoutAction.None, state.RequestHide());
+        Assert.AreEqual(QuickAccessFlyoutAction.Show, state.RequestShow());
+    }
+
+    [TestMethod]
+    public void EarlyReturnFromShowDoesNotWedgeState()
+    {
+        var state = new QuickAccessFlyoutState();
+        Assert.AreEqual(QuickAccessFlyoutAction.Show, state.RequestShow());
+
+        // If DesktopFlyout.Show() returns early without transitioning to Opening, state stays Closed.
         Assert.AreEqual(QuickAccessFlyoutAction.None, state.RequestHide());
         Assert.AreEqual(QuickAccessFlyoutAction.Show, state.RequestShow());
     }

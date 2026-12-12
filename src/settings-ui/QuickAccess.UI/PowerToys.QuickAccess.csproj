@@ -71,7 +71,8 @@
     <PackageReference Include="CommunityToolkit.WinUI.Extensions" />
     <PackageReference Include="DesktopFlyouts.WinUI" />
     <PackageReference Include="Microsoft.WindowsAppSDK" />
-    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" VersionOverride="10.0.28000.1839" />
+    <!-- Keep a direct reference to the central pin so CPM transitive pinning does not fail restore with NU1109 against DesktopFlyouts.WinUI. -->
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
   </ItemGroup>
 
   <ItemGroup>
