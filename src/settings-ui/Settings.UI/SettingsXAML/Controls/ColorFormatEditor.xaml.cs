@@ -31,6 +31,34 @@ namespace Microsoft.PowerToys.Settings.UI.Controls
 
         public ColorFormatModel ColorFormat => DataContext as ColorFormatModel;
 
+        // Identity function: x:Bind only accepts BindBack on a function binding.
+        public static string AsText(string value) => value;
+
+        public void SetColorFormatName(string text)
+        {
+            if (ColorFormat is { } colorFormat && !IsEchoOf(text, colorFormat.Name))
+            {
+                colorFormat.Name = text;
+            }
+        }
+
+        public void SetColorFormatFormat(string text)
+        {
+            if (ColorFormat is { } colorFormat && !IsEchoOf(text, colorFormat.Format))
+            {
+                colorFormat.Format = text;
+            }
+        }
+
+        // x:Bind TwoWay also writes back when the model pushes text into the TextBox, and a single-line TextBox keeps
+        // only the first line. Skip that echo so a value the user didn't edit is never rewritten.
+        private static bool IsEchoOf(string text, string value)
+        {
+            value ??= string.Empty;
+            int lineBreak = value.AsSpan().IndexOfAny('\r', '\n');
+            return text == (lineBreak < 0 ? value : value[..lineBreak]);
+        }
+
         public void LoadParameters()
         {
             ResourceLoader resourceLoader = ResourceLoaderInstance.ResourceLoader;
