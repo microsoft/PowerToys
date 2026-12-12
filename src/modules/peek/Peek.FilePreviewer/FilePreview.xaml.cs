@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Input;
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using ManagedCommon;
@@ -54,6 +55,13 @@ namespace Peek.FilePreviewer
                 typeof(bool),
                 typeof(FilePreview),
                 new PropertyMetadata(true, (d, e) => ((FilePreview)d).OnShowFilePreviewTooltipChanged()));
+
+        public static readonly DependencyProperty PeekShortcutTargetCommandProperty =
+            DependencyProperty.Register(
+                nameof(PeekShortcutTargetCommand),
+                typeof(ICommand),
+                typeof(FilePreview),
+                new PropertyMetadata(null));
 
         [ObservableProperty]
         private int numberOfFiles;
@@ -153,6 +161,12 @@ namespace Peek.FilePreviewer
         {
             get => (bool)GetValue(ShowFilePreviewTooltipProperty);
             set => SetValue(ShowFilePreviewTooltipProperty, value);
+        }
+
+        public ICommand PeekShortcutTargetCommand
+        {
+            get => (ICommand)GetValue(PeekShortcutTargetCommandProperty);
+            set => SetValue(PeekShortcutTargetCommandProperty, value);
         }
 
         private void OnShowFilePreviewTooltipChanged()
@@ -338,6 +352,11 @@ namespace Peek.FilePreviewer
 
         partial void OnPreviewerChanged(IPreviewer? value)
         {
+            if (value is IUnsupportedFilePreviewer unsupportedFilePreviewer)
+            {
+                unsupportedFilePreviewer.PeekShortcutTargetCommand = PeekShortcutTargetCommand;
+            }
+
             // Ensure the media transport controls are only present when viewing video media.
             VideoPreview.MediaPlayer.CommandManager.IsEnabled = value is IVideoPreviewer;
         }
