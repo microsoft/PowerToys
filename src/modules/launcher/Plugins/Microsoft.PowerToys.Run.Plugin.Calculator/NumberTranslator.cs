@@ -67,6 +67,7 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator
         {
             var outputBuilder = new StringBuilder();
             var hexRegex = new Regex(@"(?:(0x[\da-fA-F]+))");
+            bool useSpaceGrouping = IsSpaceGroupSeparator(cultureFrom);
 
             string[] hexTokens = hexRegex.Split(input);
 
@@ -97,8 +98,14 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator
                 }
 
                 string[] tokens = splitRegex.Split(hexToken);
-                foreach (string token in tokens)
+                for (int i = 0; i < tokens.Length; i++)
                 {
+                    string token = tokens[i];
+                    if (useSpaceGrouping && i % 2 == 1)
+                    {
+                        token = token.Replace(" ", string.Empty).Replace("\u00A0", string.Empty).Replace("\u202F", string.Empty);
+                    }
+
                     int leadingZeroCount = 0;
 
                     // Count leading zero characters.
@@ -132,7 +139,14 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator
 
         private static Regex GetSplitRegex(CultureInfo culture)
         {
-            var splitPattern = $"((?:\\d|{Regex.Escape(culture.NumberFormat.NumberDecimalSeparator)}";
+            var decimalSeparator = Regex.Escape(culture.NumberFormat.NumberDecimalSeparator);
+            if (IsSpaceGroupSeparator(culture))
+            {
+                const string groupedInteger = @"(?<!\w|\d[ \u00A0\u202F]|\d[eE][+-])\d{1,3}(?:[ \u00A0\u202F]\d{3})+(?!\d|[ \u00A0\u202F]\d)";
+                return new Regex($"({groupedInteger}(?:{decimalSeparator}\\d*)?|(?:\\d|{decimalSeparator})+)");
+            }
+
+            var splitPattern = $"((?:\\d|{decimalSeparator}";
             if (!string.IsNullOrEmpty(culture.NumberFormat.NumberGroupSeparator))
             {
                 splitPattern += $"|{Regex.Escape(culture.NumberFormat.NumberGroupSeparator)}";
@@ -140,6 +154,11 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator
 
             splitPattern += ")+)";
             return new Regex(splitPattern);
+        }
+
+        private static bool IsSpaceGroupSeparator(CultureInfo culture)
+        {
+            return culture.NumberFormat.NumberGroupSeparator is " " or "\u00A0" or "\u202F";
         }
     }
 }

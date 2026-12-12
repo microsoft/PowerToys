@@ -249,6 +249,27 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator.UnitTests
         }
 
         [DataTestMethod]
+        [DataRow("ru-RU", "100 500/100", "1005")]
+        [DataRow("ru-RU", "1\u00A0000 + 2", "1002")]
+        [DataRow("fr-FR", "1\u202F000,5 * 2", "2001")]
+        [DataRow("fr-FR", "10 10", "100")]
+        [DataRow("en-US", "10 100", "1000")]
+        public void RightAnswerForSpaceSeparatedNumbers(string cultureName, string expression, string expected)
+        {
+            var originalCulture = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = new CultureInfo(cultureName, false);
+                var result = _main.Object.Query(new Query("=" + expression, "=")).Single();
+                Assert.AreEqual(expected, result.Title);
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = originalCulture;
+            }
+        }
+
+        [DataTestMethod]
         [DataRow("0x1234+0x1234", 9320)]
         [DataRow("0x1234-0x1234", 0)]
         [DataRow("0x12345678+0x12345678", 610839792)]

@@ -112,6 +112,9 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator.UnitTests
         [DataRow(".", ",", "2,000,000.6", "2000000.6")]
         [DataRow(",", ".", "2.000.000", "2000000")]
         [DataRow(",", ".", "2.000.000,6", "2000000.6")]
+        [DataRow(",", " ", "1 234 567,8 + 9", "1234567.8 + 9")]
+        [DataRow(",", "\u00A0", "1 2345 + 12 34 567", "1 2345 + 12 34 567")]
+        [DataRow(",", "\u202F", "1,234 567", "1.234 567")]
         public void Translate_RemoveNumberGroupSeparator_WhenCalled(string decimalSeparator, string groupSeparator, string input, string expectedResult)
         {
             // Arrange
