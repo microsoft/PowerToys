@@ -596,13 +596,18 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
+                        <!--
+                            Kept as {Binding}: a TwoWay x:Bind writes the TextBox's normalized text back when the
+                            dialog's DataContext changes, and this box has no TextChanged handler that already did so.
+                            A loaded profile name with a control character would then be shortened and become savable.
+                        -->
                         <TextBox
                             x:Uid="NewProfileNameTxtBox"
                             HorizontalAlignment="Stretch"
                             VerticalAlignment="Center"
                             AutomationProperties.AutomationId="ProfileNameTextBox"
                             IsSpellCheckEnabled="False"
-                            Text="{x:Bind ((models:ProfileVariablesSet)AddProfileDialog.DataContext).Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         <ToggleSwitch
                             x:Uid="NewProfileEnabled"
                             Grid.Column="1"
