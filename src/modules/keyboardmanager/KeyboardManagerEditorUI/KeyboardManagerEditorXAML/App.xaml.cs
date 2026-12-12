@@ -7,7 +7,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
-using System.Threading.Tasks;
 using KeyboardManagerEditorUI.Helpers;
 using KeyboardManagerEditorUI.Settings;
 using ManagedCommon;
@@ -33,19 +32,34 @@ namespace KeyboardManagerEditorUI
     /// </summary>
     public partial class App : Application
     {
+        private readonly SingleInstanceHelper? _singleInstance;
+
         /// <summary>
         /// Initializes a new instance of the <see cref="App"/> class.
         /// Initializes the singleton application object.  This is the first line of authored code
         /// executed, and as such is the logical equivalent of main() or WinMain().
         /// </summary>
         public App()
+            : this(null)
         {
-            this.InitializeComponent();
+        }
 
-            Task.Run(() =>
+        internal App(SingleInstanceHelper? singleInstance)
+        {
+            _singleInstance = singleInstance;
+
+            string appLanguage = LanguageHelper.LoadLanguage();
+            if (!string.IsNullOrEmpty(appLanguage))
             {
-                Logger.InitializeLogger("\\Keyboard Manager\\WinUI3Editor\\Logs");
-            });
+                Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = appLanguage;
+            }
+
+            // Initialize the logger synchronously, before anything else can log. Doing this on a
+            // background task races window creation, so a failure during startup leaves no trace
+            // at all - which is exactly what happened in #49399.
+            Logger.InitializeLogger("\\Keyboard Manager\\WinUI3Editor\\Logs");
+
+            this.InitializeComponent();
 
             UnhandledException += App_UnhandledException;
 
@@ -58,14 +72,24 @@ namespace KeyboardManagerEditorUI
         /// <param name="args">Details about the launch request and process.</param>
         protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
         {
-            MainWindow = new MainWindow();
+            Logger.LogInfo("keyboard-manager WinUI3 editor is creating its main window");
 
-            MainWindow.DispatcherQueue.TryEnqueue(() =>
+            MainWindow = new MainWindow();
+            MainWindow mainWindow = MainWindow;
+            DispatcherQueue dispatcherQueue = mainWindow.DispatcherQueue;
+
+            _singleInstance?.RegisterActivationCallback(() =>
             {
-                MainWindow.Activate();
-                MainWindow.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+                dispatcherQueue.TryEnqueue(() => mainWindow.BringToForeground());
+            });
+            mainWindow.Closed += (_, _) => _singleInstance?.StopListeningForActivation();
+
+            dispatcherQueue.TryEnqueue(() =>
+            {
+                mainWindow.ActivateOnLaunch();
+                dispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
                 {
-                    (MainWindow.Content as FrameworkElement)?.UpdateLayout();
+                    (mainWindow.Content as FrameworkElement)?.UpdateLayout();
                 });
             });
 

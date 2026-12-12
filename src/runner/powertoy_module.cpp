@@ -3,12 +3,125 @@
 #include "centralized_kb_hook.h"
 #include "centralized_hotkeys.h"
 #include <common/logger/logger.h>
+#include <common/utils/package.h>
 #include <common/utils/winapi_error.h>
+
+namespace
+{
+    bool loadingAllowed = false; // Guarded by modules_mutex().
+}
+
+bool ModuleRegistration::enabled_by_default() const
+{
+    switch (defaultEnabled)
+    {
+    case DefaultEnabled::Yes:
+        return true;
+    case DefaultEnabled::BeforeWindows11:
+        return !package::IsWin11OrGreater();
+    default:
+        return false;
+    }
+}
+
+const ModuleRegistration* find_known_module(std::wstring_view key)
+{
+    for (const auto& registration : known_modules())
+    {
+        if (registration.key == key || registration.settings_key() == key)
+        {
+            return &registration;
+        }
+    }
+    return nullptr;
+}
+
+std::mutex& modules_mutex()
+{
+    static std::mutex mutex;
+    return mutex;
+}
 
 std::map<std::wstring, PowertoyModule>& modules()
 {
     static std::map<std::wstring, PowertoyModule> modules;
     return modules;
+}
+
+void set_module_loading_allowed(bool allowed)
+{
+    std::scoped_lock lock(modules_mutex());
+    loadingAllowed = allowed;
+}
+
+PowertoyModule* find_loaded_module(const std::wstring& key)
+{
+    std::scoped_lock lock(modules_mutex());
+    const auto loaded = modules().find(key);
+    return loaded != modules().end() ? &loaded->second : nullptr;
+}
+
+PowertoyModule* load_known_module(const std::wstring& key, [[maybe_unused]] bool showLoadError)
+{
+    const auto* registration = find_known_module(key);
+    if (!registration)
+    {
+        return nullptr;
+    }
+    const std::wstring runtimeKey{ registration->key };
+    {
+        std::scoped_lock lock(modules_mutex());
+        if (const auto loaded = modules().find(runtimeKey); loaded != modules().end())
+        {
+            return &loaded->second;
+        }
+        if (!loadingAllowed)
+        {
+            return nullptr;
+        }
+    }
+
+    // Load outside the lock: module construction runs third-party code, and the failure
+    // dialog pumps messages that can re-enter Runner on this thread.
+    const auto path = registration->dllPath;
+    try
+    {
+        auto module = load_powertoy(path);
+        std::scoped_lock lock(modules_mutex());
+        return &modules().emplace(runtimeKey, std::move(module)).first->second;
+    }
+    catch (const winrt::hresult_error& error)
+    {
+        Logger::error(L"Failed to load {}: {}", path, error.message());
+    }
+    catch (const std::exception& error)
+    {
+        Logger::error("Failed to load {}: {}", winrt::to_string(path), error.what());
+    }
+
+#ifndef _DEBUG
+    if (showLoadError)
+    {
+        const std::wstring message = L"Failed to load " + std::wstring(path);
+        MessageBoxW(nullptr, message.c_str(), L"PowerToys", MB_OK | MB_ICONERROR);
+    }
+#endif
+    return nullptr;
+}
+
+PowertoyModule* get_module_for_enabled_state(const std::wstring& key, bool& enabled, bool showLoadError)
+{
+    const auto* registration = find_known_module(key);
+    if (!registration)
+    {
+        return nullptr;
+    }
+    enabled = registration->apply_policy(enabled);
+    if (auto* loaded = find_loaded_module(std::wstring{ registration->key }))
+    {
+        return loaded;
+    }
+    return enabled ? load_known_module(key, showLoadError) : nullptr;
 }
 
 PowertoyModule load_powertoy(const std::wstring_view filename)
@@ -79,6 +192,7 @@ void PowertoyModule::update_hotkeys()
 void PowertoyModule::UpdateHotkeyEx()
 {
     CentralizedHotkeys::UnregisterHotkeysForModule(pt_module->get_key());
+    CentralizedKeyboardHook::ClearPressedKeyActions(pt_module->get_key());
 
     auto container = pt_module->GetHotkeyEx();
     if (container.has_value() && pt_module->is_enabled())
@@ -102,11 +216,15 @@ void PowertoyModule::UpdateHotkeyEx()
     // Just for enabling the shortcut guide legacy behavior of pressing the Windows Key.
     // This is not the sort of behavior we'd like to have generalized on other modules.
     // But this was a way to bring back the long windows key behavior that the community wanted back while maintaining the separate process.
-    if (pt_module->keep_track_of_pressed_win_key())
+    if (pt_module->is_enabled() && pt_module->keep_track_of_pressed_win_key())
     {
         auto modulePtr = pt_module.get();
         auto action = [modulePtr] {
-            modulePtr->OnHotkeyEx();
+            if (modulePtr->is_enabled())
+            {
+                return modulePtr->on_hotkey(PowertoyModuleIface::WIN_KEY_HOLD_HOTKEY_ID);
+            }
+
             return false;
         };
         CentralizedKeyboardHook::AddPressedKeyAction(pt_module->get_key(), VK_LWIN, pt_module->milliseconds_win_key_must_be_pressed(), action);

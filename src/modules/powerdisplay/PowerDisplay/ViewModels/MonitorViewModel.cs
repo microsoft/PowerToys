@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading;
@@ -17,6 +18,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using PowerDisplay.Common.Models;
+using PowerDisplay.Common.Services;
 using PowerDisplay.Configuration;
 using PowerDisplay.Helpers;
 using PowerDisplay.Models;
@@ -68,6 +70,21 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     public partial bool ShowRotation { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the user enabled the refresh-rate control in Settings.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowRefreshRate))]
+    public partial bool IsRefreshRateEnabled { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the refresh-rate control is shown. Besides the user's choice
+    /// this depends on the current display mode, which can change while PowerDisplay runs: there
+    /// must be more than one rate, and the monitor must have its own display source (in Duplicate
+    /// mode the rate can't be set per display).
+    /// </summary>
+    public bool ShowRefreshRate => IsRefreshRateEnabled && SupportsRefreshRate && _monitor.IsDisplaySourceVerified && !_monitor.SharesDisplaySource;
 
     private bool _showPowerState;
 
@@ -210,6 +227,12 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
     // Property to access IsInteractionEnabled from parent ViewModel
     public bool IsInteractionEnabled => _mainViewModel?.IsInteractionEnabled ?? true;
 
+    /// <summary>
+    /// Gets the shared per-mouse-wheel-notch step for this monitor's sliders, proxied from the
+    /// owning <see cref="MainViewModel"/>. Falls back to 5 if the owner is unavailable.
+    /// </summary>
+    public int MouseWheelIncrement => _mainViewModel?.MouseWheelIncrement ?? 5;
+
     public MonitorViewModel(Monitor monitor, MonitorManager monitorManager, MainViewModel mainViewModel)
     {
         _monitor = monitor;
@@ -236,6 +259,8 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
         ShowContrast = monitor.SupportsContrast;
         ShowVolume = monitor.SupportsVolume;
         ShowInputSource = false;
+        IsRefreshRateEnabled = true;
+        UpdateRefreshRateOptions();
         _showPowerState = false;
         _showColorTemperature = false;
 
@@ -255,6 +280,11 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
     /// Gets the monitor number from the underlying monitor model (Windows DISPLAY number)
     /// </summary>
     public int MonitorNumber => _monitor.MonitorNumber;
+
+    /// <summary>
+    /// Gets the GDI display source name used to match the Windows primary display.
+    /// </summary>
+    public string GdiDeviceName => _monitor.GdiDeviceName;
 
     /// <summary>
     /// Gets the display name - includes monitor number when multiple monitors exist.
@@ -301,6 +331,12 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
     public bool SupportsContrast => _monitor.SupportsContrast;
 
     public bool SupportsBrightness => _monitor.SupportsBrightness;
+
+    /// <summary>
+    /// Gets a value indicating whether discovery read a trustworthy current brightness.
+    /// </summary>
+    public bool HasValidBrightnessReading
+        => _monitor.ReadValues.HasFlag(MonitorReadFlags.Brightness);
 
     /// <summary>
     /// Gets a value indicating whether this monitor's brightness is currently driven by linked
@@ -407,6 +443,74 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
     /// Gets the current rotation/orientation of the monitor (0=normal, 1=90°, 2=180°, 3=270°)
     /// </summary>
     public int CurrentRotation => _monitor.Orientation;
+
+    public int CurrentRefreshRate => _monitor.CurrentRefreshRate;
+
+    public IReadOnlyList<int> AvailableRefreshRates => _monitor.AvailableRefreshRates;
+
+    public ObservableCollection<RefreshRateOption> RefreshRateOptions { get; } = new();
+
+    private void UpdateRefreshRateOptions()
+    {
+        RefreshRateOptions.Clear();
+        foreach (var rate in AvailableRefreshRates)
+        {
+            RefreshRateOptions.Add(new RefreshRateOption(rate));
+        }
+    }
+
+    public bool SupportsRefreshRate => _monitor.SupportsRefreshRate;
+
+    public int? SelectedRefreshRate
+    {
+        get => CurrentRefreshRate;
+        set
+        {
+            if (value.HasValue)
+            {
+                _ = SetRefreshRateAsync(value.Value);
+            }
+        }
+    }
+
+    public async Task SetRefreshRateAsync(int refreshRate)
+    {
+        if (!AvailableRefreshRates.Contains(refreshRate) || CurrentRefreshRate == refreshRate)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await _monitorManager.SetRefreshRateAsync(Id, refreshRate);
+            if (!result.IsSuccess)
+            {
+                Logger.LogWarning($"[{Id}] Failed to set refresh rate: {result.ErrorMessage}");
+                QueueSelectedRefreshRateRollback();
+            }
+            else
+            {
+                _mainViewModel?.SaveMonitorSettingDirect(_monitor.Id, "RefreshRate", refreshRate);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError($"[{Id}] Exception setting refresh rate: {ex.Message}");
+            QueueSelectedRefreshRateRollback();
+        }
+    }
+
+    // The manager completes synchronously, so a failure surfaces inside the ComboBox's own
+    // selection change; notifying there restores SelectedValue but not SelectedItem/SelectedIndex.
+    // Queue the rollback to run after that change unwinds.
+    private void QueueSelectedRefreshRateRollback()
+    {
+        var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+        if (dispatcherQueue == null || !dispatcherQueue.TryEnqueue(() => OnPropertyChanged(nameof(SelectedRefreshRate))))
+        {
+            OnPropertyChanged(nameof(SelectedRefreshRate));
+        }
+    }
 
     /// <summary>
     /// Gets a value indicating whether the current rotation is 0° (normal/default).
@@ -670,6 +774,16 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
+    /// Raise <see cref="PropertyChanged"/> for <see cref="MouseWheelIncrement"/> so per-monitor
+    /// sliders pick up a new value after the user changes it in Settings. Called from
+    /// <c>MainViewModel.ApplySettingsFromUI</c>.
+    /// </summary>
+    public void RefreshMouseWheelIncrement()
+    {
+        OnPropertyChanged(nameof(MouseWheelIncrement));
+    }
+
+    /// <summary>
     /// Set input source for this monitor
     /// </summary>
     public async Task SetInputSourceAsync(int inputSource)
@@ -881,6 +995,28 @@ public partial class MonitorViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(IsRotation2));
             OnPropertyChanged(nameof(IsRotation3));
             OnPropertyChanged(nameof(SelectedRotationIndex));
+        }
+        else if (e.PropertyName == nameof(Monitor.CurrentRefreshRate))
+        {
+            OnPropertyChanged(nameof(CurrentRefreshRate));
+            OnPropertyChanged(nameof(SelectedRefreshRate));
+        }
+        else if (e.PropertyName == nameof(Monitor.AvailableRefreshRates))
+        {
+            // Options don't depend on the current rate, so only rebuild them when the list
+            // changes; re-raise the selection afterwards so the ComboBox re-selects it.
+            OnPropertyChanged(nameof(AvailableRefreshRates));
+            UpdateRefreshRateOptions();
+            OnPropertyChanged(nameof(SelectedRefreshRate));
+        }
+        else if (e.PropertyName == nameof(Monitor.SupportsRefreshRate))
+        {
+            OnPropertyChanged(nameof(SupportsRefreshRate));
+            OnPropertyChanged(nameof(ShowRefreshRate));
+        }
+        else if (e.PropertyName is nameof(Monitor.SharesDisplaySource) or nameof(Monitor.IsDisplaySourceVerified))
+        {
+            OnPropertyChanged(nameof(ShowRefreshRate));
         }
     }
 

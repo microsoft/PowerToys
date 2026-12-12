@@ -25,7 +25,7 @@ IFACEMETHODIMP shell_context_menu::GetIcon(_In_opt_ IShellItemArray*, _Outptr_re
 {
     *returned_icon = nullptr;
 
-    static const auto icon_resource_filepath = utilities::get_new_icon_resource_filepath(module_instance_handle, ThemeHelpers::GetAppTheme());
+    const auto& icon_resource_filepath = utilities::get_new_icon_resource_filepath(module_instance_handle, ThemeHelpers::GetAppTheme());
 
     return SHStrDup(icon_resource_filepath.c_str(), returned_icon);
 }
@@ -71,16 +71,30 @@ IFACEMETHODIMP shell_context_menu::EnumSubCommands(_COM_Outptr_ IEnumExplorerCom
 {
     try
     {
-        auto e = Make<shell_context_sub_menu>(site_of_folder);
+        // Get the cursor position as early as possible to get as close to the point where the context menu was
+        // invoked for Desktop icon placement.
+        // Capture in per-monitor-DPI-aware context so the stored position is always in physical screen pixels.
+        POINT cursor_position = { -1, -1 };
+        const DPI_AWARENESS_CONTEXT prev_dpi_ctx = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        if (!GetCursorPos(&cursor_position))
+        {
+            cursor_position = { -1, -1 };
+        }
+
+        SetThreadDpiAwarenessContext(prev_dpi_ctx);
+
+        auto e = Make<shell_context_sub_menu>(site_of_folder, cursor_position);
         return e->QueryInterface(IID_PPV_ARGS(returned_enum_commands));
     }
     catch (const std::exception& ex)
     {
+        utilities::init_logger();
         Logger::error("New+ create submenu error: {}", ex.what());
         return E_FAIL;
     }
     catch (...)
     {
+        utilities::init_logger();
         Logger::error("New+ create submenu error");
         return E_FAIL;
     }

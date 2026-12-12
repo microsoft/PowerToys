@@ -8,7 +8,6 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.IO.Abstractions;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -51,10 +50,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         private GeneralSettings GeneralSettingsConfig { get; set; }
 
-        private UpdatingSettings UpdatingSettingsConfig { get; set; }
-
-        public ButtonClickCommand CheckForUpdatesEventHandler { get; set; }
-
         public Windows.ApplicationModel.Resources.ResourceLoader ResourceLoader { get; set; }
 
         private Action HideBackupAndRestoreMessageAreaAction { get; set; }
@@ -71,24 +66,19 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         public ButtonClickCommand RestartElevatedButtonEventHandler { get; set; }
 
-        public ButtonClickCommand UpdateNowButtonEventHandler { get; set; }
-
         public Func<string, int> SendConfigMSG { get; }
 
         public Func<string, int> SendRestartAsAdminConfigMSG { get; }
-
-        public Func<string, int> SendCheckForUpdatesConfigMSG { get; }
 
         public string RunningAsUserDefaultText { get; set; }
 
         public string RunningAsAdminDefaultText { get; set; }
 
-        private string _settingsConfigFileFolder = string.Empty;
+        private readonly Action _checkForUpdatesAction;
 
+        private string _settingsConfigFileFolder = string.Empty;
         private ISettingsRepository<GeneralSettings> _settingsRepository;
         private Microsoft.UI.Dispatching.DispatcherQueue _dispatcherQueue;
-
-        private IFileSystemWatcher _fileWatcher;
 
         private Func<Task<string>> PickSingleFolderDialog { get; }
 
@@ -96,11 +86,9 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         private const string InstallScopeRegKey = @"Software\Classes\powertoys\";
 
-        public GeneralViewModel(ISettingsRepository<GeneralSettings> settingsRepository, string runAsAdminText, string runAsUserText, bool isElevated, bool isAdmin, Func<string, int> ipcMSGCallBackFunc, Func<string, int> ipcMSGRestartAsAdminMSGCallBackFunc, Func<string, int> ipcMSGCheckForUpdatesCallBackFunc, string configFileSubfolder = "", Action dispatcherAction = null, Action hideBackupAndRestoreMessageAreaAction = null, Action<int> doBackupAndRestoreDryRun = null, Func<Task<string>> pickSingleFolderDialog = null, Windows.ApplicationModel.Resources.ResourceLoader resourceLoader = null)
+        public GeneralViewModel(ISettingsRepository<GeneralSettings> settingsRepository, string runAsAdminText, string runAsUserText, bool isElevated, bool isAdmin, Func<string, int> ipcMSGCallBackFunc, Func<string, int> ipcMSGRestartAsAdminMSGCallBackFunc, Action checkForUpdatesAction, string configFileSubfolder = "", Action hideBackupAndRestoreMessageAreaAction = null, Action<int> doBackupAndRestoreDryRun = null, Func<Task<string>> pickSingleFolderDialog = null, Windows.ApplicationModel.Resources.ResourceLoader resourceLoader = null)
         {
-            CheckForUpdatesEventHandler = new ButtonClickCommand(CheckForUpdatesClick);
             RestartElevatedButtonEventHandler = new ButtonClickCommand(RestartElevated);
-            UpdateNowButtonEventHandler = new ButtonClickCommand(UpdateNowClick);
             BackupConfigsEventHandler = new ButtonClickCommand(BackupConfigsClick);
             SelectSettingBackupDirEventHandler = new ButtonClickCommand(SelectSettingBackupDir);
             RestoreConfigsEventHandler = new ButtonClickCommand(RestoreConfigsClick);
@@ -112,21 +100,17 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
             // To obtain the general settings configuration of PowerToys if it exists, else to create a new file and return the default configurations.
             ArgumentNullException.ThrowIfNull(settingsRepository);
+            ArgumentNullException.ThrowIfNull(checkForUpdatesAction);
 
             _settingsRepository = settingsRepository;
             _settingsRepository.SettingsChanged += OnSettingsChanged;
             _dispatcherQueue = GetDispatcherQueue();
+            _checkForUpdatesAction = checkForUpdatesAction;
 
             GeneralSettingsConfig = settingsRepository.SettingsConfig;
-            UpdatingSettingsConfig = UpdatingSettings.LoadSettings();
-            if (UpdatingSettingsConfig == null)
-            {
-                UpdatingSettingsConfig = new UpdatingSettings();
-            }
 
             // set the callback functions value to handle outgoing IPC message.
             SendConfigMSG = ipcMSGCallBackFunc;
-            SendCheckForUpdatesConfigMSG = ipcMSGCheckForUpdatesCallBackFunc;
             SendRestartAsAdminConfigMSG = ipcMSGRestartAsAdminMSGCallBackFunc;
 
             // Update Settings file folder:
@@ -167,6 +151,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             _showThemeAdaptiveSysTrayIcon = GeneralSettingsConfig.ShowThemeAdaptiveTrayIcon;
             _showNewUpdatesToastNotification = GeneralSettingsConfig.ShowNewUpdatesToastNotification;
             _autoDownloadUpdates = GeneralSettingsConfig.AutoDownloadUpdates;
+            _includePrereleaseUpdates = GeneralSettingsConfig.IncludePrereleaseUpdates;
             _showWhatsNewAfterUpdates = GeneralSettingsConfig.ShowWhatsNewAfterUpdates;
             _enableExperimentation = GeneralSettingsConfig.EnableExperimentation;
 
@@ -174,24 +159,18 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             _runElevated = GeneralSettingsConfig.RunElevated;
             _enableWarningsElevatedApps = GeneralSettingsConfig.EnableWarningsElevatedApps;
             _enableQuickAccess = GeneralSettingsConfig.EnableQuickAccess;
-            _quickAccessShortcut = GeneralSettingsConfig.QuickAccessShortcut;
-            if (_quickAccessShortcut != null)
-            {
-                _quickAccessShortcut.PropertyChanged += QuickAccessShortcut_PropertyChanged;
-            }
+            _quickAccessShortcut = GeneralSettingsConfig.QuickAccessShortcut ?? GeneralSettings.DefaultQuickAccessShortcut;
+            GeneralSettingsConfig.QuickAccessShortcut = _quickAccessShortcut;
+            _quickAccessShortcut.PropertyChanged += QuickAccessShortcut_PropertyChanged;
 
             RunningAsUserDefaultText = runAsUserText;
             RunningAsAdminDefaultText = runAsAdminText;
 
             _isAdmin = isAdmin;
 
-            _updatingState = UpdatingSettingsConfig.State;
-            _newAvailableVersion = UpdatingSettingsConfig.NewVersion;
-            _newAvailableVersionLink = UpdatingSettingsConfig.ReleasePageLink;
-            _updateCheckedDate = FriendlyDateHelper.Format(UpdatingSettingsConfig.LastCheckedDateTime);
-
             _newUpdatesToastIsGpoDisabled = GPOWrapper.GetDisableNewUpdateToastValue() == GpoRuleConfigured.Enabled;
             _autoDownloadUpdatesIsGpoDisabled = GPOWrapper.GetDisableAutomaticUpdateDownloadValue() == GpoRuleConfigured.Enabled;
+            _includePrereleaseUpdatesIsGpoDisabled = GPOWrapper.GetDisablePreviewUpdatesValue() == GpoRuleConfigured.Enabled;
             _experimentationIsGpoDisallowed = GPOWrapper.GetAllowExperimentationValue() == GpoRuleConfigured.Disabled;
             _showWhatsNewAfterUpdatesIsGpoDisabled = GPOWrapper.GetDisableShowWhatsNewAfterUpdatesValue() == GpoRuleConfigured.Enabled;
             _enableDataDiagnosticsIsGpoDisallowed = GPOWrapper.GetAllowDataDiagnosticsValue() == GpoRuleConfigured.Disabled;
@@ -207,11 +186,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
             _enableViewDataDiagnostics = DataDiagnosticsSettings.GetViewEnabledValue();
             _enableViewDataDiagnosticsOnLoad = _enableViewDataDiagnostics;
-
-            if (dispatcherAction != null)
-            {
-                _fileWatcher = Helper.GetFileWatcher(string.Empty, UpdatingSettings.SettingsFile, dispatcherAction);
-            }
 
             // Diagnostic data retention policy
             string etwDirPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft\\PowerToys\\etw");
@@ -269,6 +243,8 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         private bool _newUpdatesToastIsGpoDisabled;
         private bool _autoDownloadUpdates;
         private bool _autoDownloadUpdatesIsGpoDisabled;
+        private bool _includePrereleaseUpdatesIsGpoDisabled;
+        private bool _includePrereleaseUpdates;
         private bool _showWhatsNewAfterUpdates;
         private bool _showWhatsNewAfterUpdatesIsGpoDisabled;
         private bool _enableExperimentation;
@@ -279,14 +255,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         private bool _enableViewDataDiagnosticsOnLoad;
         private bool _viewDiagnosticDataViewerChanged;
 
-        private UpdatingSettings.UpdatingState _updatingState = UpdatingSettings.UpdatingState.UpToDate;
-        private string _newAvailableVersion = string.Empty;
-        private string _newAvailableVersionLink = string.Empty;
-        private string _updateCheckedDate = string.Empty;
-
-        private bool _isNewVersionDownloading;
-        private bool _isNewVersionChecked;
-        private bool _isNoNetwork;
         private bool _isBugReportRunning;
 
         private bool _settingsBackupRestoreMessageVisible;
@@ -318,7 +286,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
             string installScope = GetCurrentInstallScope() == InstallScope.PerMachine ? "per machine (system)" : "per user";
 
-            var info = $"OS Version: {GetOSVersion()} \n.NET Version: {GetDotNetVersion()}\n{isElevatedString}\nInstall scope: {installScope}\nOperating System Language: {CultureInfo.InstalledUICulture.DisplayName}\nSystem locale: {CultureInfo.InstalledUICulture.Name}";
+            var info = $"OS Version: {GetOSVersion()} \n.NET Version: {GetDotNetVersion()}\n{isElevatedString}\nInstall scope: {installScope}\nVersion channel: {GetPowerToysVersionChannel()}\nSource commit: {GetPowerToysSourceCommit()}\nOperating System Language: {CultureInfo.InstalledUICulture.DisplayName}\nSystem locale: {CultureInfo.InstalledUICulture.Name}";
 
             var gitHubURL = "https://github.com/microsoft/PowerToys/issues/new?template=bug_report.yml&labels=Issue-Bug%2CTriage-Needed" +
                 "&version=" + version + "&additionalInfo=" + System.Web.HttpUtility.UrlEncode(info);
@@ -329,6 +297,16 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         private string GetPowerToysVersion()
         {
             return Helper.GetProductVersion().TrimStart('v');
+        }
+
+        private string GetPowerToysVersionChannel()
+        {
+            return global::PowerToys.Interop.CommonManaged.GetProductVersionChannel();
+        }
+
+        private string GetPowerToysSourceCommit()
+        {
+            return global::PowerToys.Interop.CommonManaged.GetProductVersionSourceCommit();
         }
 
         private string GetOSVersion()
@@ -559,13 +537,12 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                         _quickAccessShortcut.PropertyChanged -= QuickAccessShortcut_PropertyChanged;
                     }
 
-                    _quickAccessShortcut = value;
-                    if (_quickAccessShortcut != null)
-                    {
-                        _quickAccessShortcut.PropertyChanged += QuickAccessShortcut_PropertyChanged;
-                    }
+                    // Coalesce inside the branch so setting null (Reset) still raises PropertyChanged
+                    // even when the shortcut is already empty; ShortcutControl depends on this.
+                    _quickAccessShortcut = value ?? GeneralSettings.DefaultQuickAccessShortcut;
+                    _quickAccessShortcut.PropertyChanged += QuickAccessShortcut_PropertyChanged;
 
-                    GeneralSettingsConfig.QuickAccessShortcut = value;
+                    GeneralSettingsConfig.QuickAccessShortcut = _quickAccessShortcut;
                     NotifyPropertyChanged();
                 }
             }
@@ -630,6 +607,32 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         public bool IsAutoDownloadUpdatesCardEnabled
         {
             get => !_isDevBuild && !_autoDownloadUpdatesIsGpoDisabled;
+        }
+
+        public bool IncludePrereleaseUpdates
+        {
+            get => _includePrereleaseUpdates && !_includePrereleaseUpdatesIsGpoDisabled;
+
+            set
+            {
+                if (_includePrereleaseUpdates != value)
+                {
+                    _includePrereleaseUpdates = value;
+                    GeneralSettingsConfig.IncludePrereleaseUpdates = value;
+                    NotifyPropertyChanged();
+                    _checkForUpdatesAction();
+                }
+            }
+        }
+
+        public bool IsIncludePrereleaseUpdatesCardEnabled
+        {
+            get => !_isDevBuild && !_includePrereleaseUpdatesIsGpoDisabled;
+        }
+
+        public bool IsIncludePrereleaseUpdatesGpoManaged
+        {
+            get => _includePrereleaseUpdatesIsGpoDisabled;
         }
 
         public bool ShowWhatsNewAfterUpdates
@@ -798,23 +801,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
-        public string UpdateCheckedDate
-        {
-            get
-            {
-                RequestUpdateCheckedDate();
-                return _updateCheckedDate;
-            }
-
-            set
-            {
-                if (_updateCheckedDate != value)
-                {
-                    _updateCheckedDate = value;
-                    NotifyPropertyChanged();
-                }
-            }
-        }
+        public bool IsCurrentVersionPreview => string.Equals(GetPowerToysVersionChannel(), "preview", StringComparison.OrdinalIgnoreCase);
 
         public string LastSettingsBackupDate
         {
@@ -965,90 +952,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
-        public UpdatingSettings.UpdatingState PowerToysUpdatingState
-        {
-            get
-            {
-                return _updatingState;
-            }
-
-            private set
-            {
-                if (value != _updatingState)
-                {
-                    _updatingState = value;
-                    NotifyPropertyChanged();
-                }
-            }
-        }
-
-        public string PowerToysNewAvailableVersion
-        {
-            get
-            {
-                return _newAvailableVersion;
-            }
-
-            private set
-            {
-                if (value != _newAvailableVersion)
-                {
-                    _newAvailableVersion = value;
-                    NotifyPropertyChanged();
-                }
-            }
-        }
-
-        public string PowerToysNewAvailableVersionLink
-        {
-            get
-            {
-                return _newAvailableVersionLink;
-            }
-
-            private set
-            {
-                if (value != _newAvailableVersionLink)
-                {
-                    _newAvailableVersionLink = value;
-                    NotifyPropertyChanged();
-                }
-            }
-        }
-
-        public bool IsNewVersionDownloading
-        {
-            get
-            {
-                return _isNewVersionDownloading;
-            }
-
-            set
-            {
-                if (value != _isNewVersionDownloading)
-                {
-                    _isNewVersionDownloading = value;
-                    NotifyPropertyChanged();
-                }
-            }
-        }
-
-        public bool IsNewVersionCheckedAndUpToDate
-        {
-            get
-            {
-                return _isNewVersionChecked;
-            }
-        }
-
-        public bool IsNoNetwork
-        {
-            get
-            {
-                return _isNoNetwork;
-            }
-        }
-
         public bool IsBugReportRunning
         {
             get
@@ -1061,7 +964,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 if (value != _isBugReportRunning)
                 {
                     _isBugReportRunning = value;
-                    NotifyPropertyChanged();
+                    OnPropertyChanged();
                 }
             }
         }
@@ -1087,22 +990,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             get
             {
                 return _settingsBackupMessage;
-            }
-        }
-
-        public bool IsDownloadAllowed
-        {
-            get
-            {
-                return !_isDevBuild && !IsNewVersionDownloading;
-            }
-        }
-
-        public bool IsUpdatePanelVisible
-        {
-            get
-            {
-                return PowerToysUpdatingState == UpdatingSettings.UpdatingState.UpToDate || PowerToysUpdatingState == UpdatingSettings.UpdatingState.NetworkError;
             }
         }
 
@@ -1151,7 +1038,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
-        public void NotifyPropertyChanged([CallerMemberName] string propertyName = null, bool reDoBackupDryRun = true)
+        public void NotifyPropertyChanged([CallerMemberName] string propertyName = null)
         {
             // Notify UI of property change
             OnPropertyChanged(propertyName);
@@ -1160,7 +1047,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
             SendConfigMSG(outsettings.ToString());
 
-            if (reDoBackupDryRun && DoBackupAndRestoreDryRun != null)
+            if (DoBackupAndRestoreDryRun != null)
             {
                 DoBackupAndRestoreDryRun(500);
             }
@@ -1252,32 +1139,13 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         public void NotifyAllBackupAndRestoreProperties()
         {
-            NotifyPropertyChanged(nameof(LastSettingsBackupDate), false);
-            NotifyPropertyChanged(nameof(LastSettingsBackupSource), false);
-            NotifyPropertyChanged(nameof(LastSettingsBackupFileName), false);
-            NotifyPropertyChanged(nameof(CurrentSettingMatchText), false);
-            NotifyPropertyChanged(nameof(SettingsBackupMessage), false);
-            NotifyPropertyChanged(nameof(BackupRestoreMessageSeverity), false);
-            NotifyPropertyChanged(nameof(SettingsBackupRestoreMessageVisible), false);
-        }
-
-        // callback function to launch the URL to check for updates.
-        private void CheckForUpdatesClick()
-        {
-            GeneralSettingsConfig.CustomActionName = "check_for_updates";
-
-            OutGoingGeneralSettings outsettings = new OutGoingGeneralSettings(GeneralSettingsConfig);
-            GeneralSettingsCustomAction customaction = new GeneralSettingsCustomAction(outsettings);
-
-            SendCheckForUpdatesConfigMSG(customaction.ToString());
-        }
-
-        private void UpdateNowClick()
-        {
-            IsNewVersionDownloading = string.IsNullOrEmpty(UpdatingSettingsConfig.DownloadedInstallerFilename);
-            NotifyPropertyChanged(nameof(IsDownloadAllowed));
-
-            Process.Start(new ProcessStartInfo(Helper.GetPowerToysInstallationFolder() + "\\PowerToys.exe") { Arguments = "powertoys://update_now/" });
+            OnPropertyChanged(nameof(LastSettingsBackupDate));
+            OnPropertyChanged(nameof(LastSettingsBackupSource));
+            OnPropertyChanged(nameof(LastSettingsBackupFileName));
+            OnPropertyChanged(nameof(CurrentSettingMatchText));
+            OnPropertyChanged(nameof(SettingsBackupMessage));
+            OnPropertyChanged(nameof(BackupRestoreMessageSeverity));
+            OnPropertyChanged(nameof(SettingsBackupRestoreMessageVisible));
         }
 
         /// <summary>
@@ -1304,16 +1172,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             {
                 return resource;
             }
-        }
-
-        public void RequestUpdateCheckedDate()
-        {
-            GeneralSettingsConfig.CustomActionName = "request_update_state_date";
-
-            OutGoingGeneralSettings outsettings = new OutGoingGeneralSettings(GeneralSettingsConfig);
-            GeneralSettingsCustomAction customaction = new GeneralSettingsCustomAction(outsettings);
-
-            SendCheckForUpdatesConfigMSG(customaction.ToString());
         }
 
         public void RestartElevated()
@@ -1354,54 +1212,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         {
             _settingsBackupRestoreMessageVisible = false;
             NotifyAllBackupAndRestoreProperties();
-        }
-
-        public void RefreshUpdatingState()
-        {
-            object oLock = new object();
-            lock (oLock)
-            {
-                var config = UpdatingSettings.LoadSettings();
-
-                // Retry loading if failed
-                for (int i = 0; i < 3 && config == null; i++)
-                {
-                    System.Threading.Thread.Sleep(100);
-                    config = UpdatingSettings.LoadSettings();
-                }
-
-                if (config == null)
-                {
-                    return;
-                }
-
-                UpdatingSettingsConfig = config;
-
-                if (PowerToysUpdatingState != config.State)
-                {
-                    IsNewVersionDownloading = false;
-                }
-                else
-                {
-                    bool dateChanged = UpdateCheckedDate == FriendlyDateHelper.Format(UpdatingSettingsConfig.LastCheckedDateTime);
-                    bool fileDownloaded = string.IsNullOrEmpty(UpdatingSettingsConfig.DownloadedInstallerFilename);
-                    IsNewVersionDownloading = !(dateChanged || fileDownloaded);
-                }
-
-                PowerToysUpdatingState = UpdatingSettingsConfig.State;
-                PowerToysNewAvailableVersion = UpdatingSettingsConfig.NewVersion;
-                PowerToysNewAvailableVersionLink = UpdatingSettingsConfig.ReleasePageLink;
-                UpdateCheckedDate = FriendlyDateHelper.Format(UpdatingSettingsConfig.LastCheckedDateTime);
-
-                _isNoNetwork = PowerToysUpdatingState == UpdatingSettings.UpdatingState.NetworkError;
-                NotifyPropertyChanged(nameof(IsNoNetwork));
-                NotifyPropertyChanged(nameof(IsNewVersionDownloading));
-                NotifyPropertyChanged(nameof(IsUpdatePanelVisible));
-                _isNewVersionChecked = PowerToysUpdatingState == UpdatingSettings.UpdatingState.UpToDate && !IsNewVersionDownloading;
-                NotifyPropertyChanged(nameof(IsNewVersionCheckedAndUpToDate));
-
-                NotifyPropertyChanged(nameof(IsDownloadAllowed));
-            }
         }
 
         private void InitializeLanguages()
@@ -1457,9 +1267,13 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         internal void RefreshSettingsOnExternalChange()
         {
-            EnableDataDiagnostics = DataDiagnosticsSettings.GetEnabledValue();
+            _enableDataDiagnostics = DataDiagnosticsSettings.GetEnabledValue();
+            if (!_enableDataDiagnostics)
+            {
+                EnableViewDataDiagnostics = false;
+            }
 
-            NotifyPropertyChanged(nameof(EnableDataDiagnostics));
+            OnPropertyChanged(nameof(EnableDataDiagnostics));
         }
 
         // Per retention policy
@@ -1551,6 +1365,11 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             if (_settingsRepository != null)
             {
                 _settingsRepository.SettingsChanged -= OnSettingsChanged;
+            }
+
+            if (_quickAccessShortcut != null)
+            {
+                _quickAccessShortcut.PropertyChanged -= QuickAccessShortcut_PropertyChanged;
             }
 
             GC.SuppressFinalize(this);

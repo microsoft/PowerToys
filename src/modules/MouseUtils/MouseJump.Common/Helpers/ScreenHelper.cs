@@ -2,12 +2,16 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.ComponentModel;
+using System.Runtime.InteropServices;
 
-using MouseJump.Common.Models.Drawing;
-using MouseJump.Common.NativeMethods;
-using static MouseJump.Common.NativeMethods.Core;
-using static MouseJump.Common.NativeMethods.User32;
+using MouseJump.Common.Win32Gen;
+using MouseJump.Models.Display;
+using MouseJump.Models.Drawing;
+
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace MouseJump.Common.Helpers;
 
@@ -19,50 +23,49 @@ public static class ScreenHelper
     /// </summary>
     private static RectangleInfo GetVirtualScreen()
     {
+        // SM_XVIRTUALSCREEN/SM_YVIRTUALSCREEN can legitimately be zero (e.g. a
+        // single monitor at the origin), so a zero result there isn't treated
+        // as a failure - but SM_CXVIRTUALSCREEN/SM_CYVIRTUALSCREEN should
+        // never legitimately be zero, so those are.
         return new(
-            User32.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_XVIRTUALSCREEN),
-            User32.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_YVIRTUALSCREEN),
-            User32.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXVIRTUALSCREEN),
-            User32.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYVIRTUALSCREEN));
+            User32.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_XVIRTUALSCREEN).IgnoreFailure().GetValue(),
+            User32.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_YVIRTUALSCREEN).IgnoreFailure().GetValue(),
+            User32.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CXVIRTUALSCREEN).ThrowIfFailed().GetValue(),
+            User32.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYVIRTUALSCREEN).ThrowIfFailed().GetValue());
     }
 
     public static IEnumerable<ScreenInfo> GetAllScreens()
     {
         // enumerate the monitors attached to the system
         var hMonitors = new List<HMONITOR>();
-        var callback = new User32.MONITORENUMPROC(
-            (hMonitor, hdcMonitor, lprcMonitor, dwData) =>
-            {
-                hMonitors.Add(hMonitor);
-                return true;
-            });
-        var result = User32.EnumDisplayMonitors(HDC.Null, LPCRECT.Null, callback, LPARAM.Null);
-        if (!result)
+        unsafe
         {
-            throw new Win32Exception(
-                result.Value,
-                $"{nameof(User32.EnumDisplayMonitors)} failed with return code {result.Value}");
+            var callback = new MONITORENUMPROC(
+                (hMonitor, hdcMonitor, lprcMonitor, dwData) =>
+                {
+                    hMonitors.Add(hMonitor);
+                    return true;
+                });
+            _ = User32.EnumDisplayMonitors(HDC.Null, null, callback, (LPARAM)0)
+                .ThrowIfFailed();
+
+            // prevent callback from being collected during the enumeration
+            GC.KeepAlive(callback);
         }
 
         // get detailed info about each monitor
+        var monitorInfo = new MONITORINFO
+        {
+            cbSize = (uint)Marshal.SizeOf<MONITORINFO>(),
+        };
         foreach (var hMonitor in hMonitors)
         {
-            var monitorInfoPtr = new LPMONITORINFO(
-                new MONITORINFO((DWORD)MONITORINFO.Size, RECT.Empty, RECT.Empty, 0));
-            result = User32.GetMonitorInfoW(hMonitor, monitorInfoPtr);
-            if (!result)
-            {
-                throw new Win32Exception(
-                    result.Value,
-                    $"{nameof(User32.GetMonitorInfoW)} failed with return code {result.Value}");
-            }
-
-            var monitorInfo = monitorInfoPtr.ToStructure();
-            monitorInfoPtr.Free();
+            _ = User32.GetMonitorInfo(hMonitor, ref monitorInfo)
+                .ThrowIfFailed();
 
             yield return new ScreenInfo(
                 handle: hMonitor,
-                primary: monitorInfo.dwFlags.HasFlag(User32.MONITOR_INFO_FLAGS.MONITORINFOF_PRIMARY),
+                primary: (monitorInfo.dwFlags & PInvoke.MONITORINFOF_PRIMARY) != 0,
                 displayArea: new RectangleInfo(
                     monitorInfo.rcMonitor.left,
                     monitorInfo.rcMonitor.top,
@@ -82,12 +85,10 @@ public static class ScreenHelper
     {
         // get the monitor handle from the point
         var hMonitor = User32.MonitorFromPoint(
-            new((int)pt.X, (int)pt.Y),
-            User32.MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST);
-        if (hMonitor.IsNull)
-        {
-            throw new InvalidOperationException($"no monitor found for point {pt}");
-        }
+                new((int)pt.X, (int)pt.Y),
+                MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST)
+            .ThrowIfFailed()
+            .GetValue();
 
         // find the screen with the given monitor handle
         var screen = screens

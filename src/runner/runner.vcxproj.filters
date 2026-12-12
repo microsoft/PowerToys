@@ -18,6 +18,9 @@
     <ClCompile Include="settings_window.cpp">
       <Filter>Utils</Filter>
     </ClCompile>
+    <ClCompile Include="sparse_package_reconcile.cpp">
+      <Filter>Utils</Filter>
+    </ClCompile>
     <ClCompile Include="auto_start_helper.cpp">
       <Filter>Utils</Filter>
     </ClCompile>
@@ -45,6 +48,9 @@
     <ClCompile Include="bug_report.cpp">
       <Filter>Utils</Filter>
     </ClCompile>
+    <ClCompile Include="bug_report_dialog.cpp">
+      <Filter>Utils</Filter>
+    </ClCompile>
     <ClCompile Include="hotkey_conflict_detector.cpp">
       <Filter>Utils</Filter>
     </ClCompile>
@@ -63,16 +69,28 @@
     <ClInclude Include="powertoy_module.h">
       <Filter>Utils</Filter>
     </ClInclude>
+    <ClInclude Include="module_registration.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
     <ClInclude Include="trace.h">
       <Filter>Utils</Filter>
     </ClInclude>
     <ClInclude Include="settings_window.h">
       <Filter>Utils</Filter>
     </ClInclude>
+    <ClInclude Include="settings_window_startup.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="sparse_package_reconcile.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
     <ClInclude Include="auto_start_helper.h">
       <Filter>Utils</Filter>
     </ClInclude>
     <ClInclude Include="general_settings.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="general_settings_reader.h">
       <Filter>Utils</Filter>
     </ClInclude>
     <ClInclude Include="restart_elevated.h">
@@ -102,7 +120,16 @@
     <ClInclude Include="bug_report.h">
       <Filter>Utils</Filter>
     </ClInclude>
+    <ClInclude Include="bug_report_dialog.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
     <ClInclude Include="hotkey_conflict_detector.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="general_settings_writer.h">
+      <Filter>Utils</Filter>
+    </ClInclude>
+    <ClInclude Include="settings_cli_request.h">
       <Filter>Utils</Filter>
     </ClInclude>
     <ClInclude Include="quick_access_host.h">

@@ -13,4 +13,9 @@
       <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness>
     </windowsSettings>
   </application>
+
+  <!-- Self-contained WinAppSDK doesn't ship this resource DLL but loads it by bare name. Without this entry the
+       loader searches PATH and waits on every unreachable network folder while blocking other DLL loads (~20 s).
+       With it, the lookup is limited to this folder and fails fast with ERROR_MOD_NOT_FOUND, which WinAppSDK expects. -->
+  <file name="Microsoft.WindowsAppRuntime.Insights.Resource.dll" />
 </assembly>

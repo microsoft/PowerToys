@@ -4,7 +4,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO.Abstractions;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -85,6 +84,8 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         /// </summary>
         public ShellViewModel ViewModel { get; }
 
+        public UpdateViewModel UpdateViewModel { get; }
+
         /// <summary>
         /// Gets a collection of functions that handle IPC responses.
         /// </summary>
@@ -102,7 +103,6 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         private CancellationTokenSource _searchDebounceCts;
         private const int SearchDebounceMs = 500;
         private bool _disposed;
-        private IFileSystemWatcher _updateStateWatcher;
 
         // Removed trace id counter per cleanup
 
@@ -115,7 +115,11 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             InitializeComponent();
             SetWindowTitle();
             var settingsUtils = SettingsUtils.Default;
-            ViewModel = new ShellViewModel(SettingsRepository<GeneralSettings>.GetInstance(settingsUtils));
+            var generalSettingsRepository = SettingsRepository<GeneralSettings>.GetInstance(settingsUtils);
+            generalSettingsRepository.SetReloadDispatcher(action => DispatcherQueue.TryEnqueue(() => action()));
+            generalSettingsRepository.SettingsChanged += OnGeneralSettingsChanged;
+            ViewModel = new ShellViewModel(generalSettingsRepository);
+            UpdateViewModel = new UpdateViewModel(generalSettingsRepository, SendCheckForUpdatesIPCMessage);
             DataContext = ViewModel;
             ShellHandler = this;
             ViewModel.Initialize(shellFrame, navigationView, KeyboardAccelerators);
@@ -140,24 +144,27 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                     _searchSuggestions.Add(child.Content?.ToString());
                 }
             }
-
-            UpdateGeneralInfoBadge();
-            _updateStateWatcher = Helper.GetFileWatcher(string.Empty, UpdatingSettings.SettingsFile, () =>
-            {
-                DispatcherQueue.TryEnqueue(UpdateGeneralInfoBadge);
-            });
         }
 
         public static int SendDefaultIPCMessage(string msg)
         {
-            DefaultSndMSGCallback?.Invoke(msg);
+            if (DefaultSndMSGCallback != null)
+            {
+                var repository = SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default);
+                DefaultSndMSGCallback(repository.PrepareGeneralSettingsMessage(msg));
+            }
+
             return 0;
         }
 
         public static int SendCheckForUpdatesIPCMessage(string msg)
         {
-            CheckForUpdatesMsgCallback?.Invoke(msg);
+            if (CheckForUpdatesMsgCallback is null)
+            {
+                return 1;
+            }
 
+            CheckForUpdatesMsgCallback(msg);
             return 0;
         }
 
@@ -232,6 +239,16 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             shellFrame.Navigate(typeof(DashboardPage));
         }
 
+        public void OpenUpdateActivity()
+        {
+            UpdateActivity.Open();
+        }
+
+        public void BeginWindowSession()
+        {
+            UpdateViewModel.BeginWindowSession();
+        }
+
         // Tell the current page view model to update
         public void SignalGeneralDataUpdate()
         {
@@ -239,6 +256,14 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             if (currentPage != null)
             {
                 currentPage.RefreshEnabledState();
+            }
+        }
+
+        private void OnGeneralSettingsChanged(GeneralSettings settings)
+        {
+            if (!_disposed)
+            {
+                SignalGeneralDataUpdate();
             }
         }
 
@@ -328,6 +353,29 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         {
             if (json != null)
             {
+                if (json.TryGetValue("settings_applied", out var applied) && applied.ValueType == JsonValueType.String)
+                {
+                    var requestId = applied.GetString();
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        var repository = SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default);
+                        if (repository.AcknowledgeGeneralSettingsMessage(requestId))
+                        {
+                            repository.ReloadSettingsAndNotify();
+                        }
+                    });
+                }
+
+                if (json.TryGetValue("cli_general", out var general) && general.ValueType == JsonValueType.Object)
+                {
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        // Treat the Runner snapshot as an invalidation. A newer edit
+                        // may already be saved by the time this callback runs.
+                        SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default).ReloadSettingsAndNotify();
+                    });
+                }
+
                 IJsonValue whatToShowJson;
                 if (json.TryGetValue("ShowYourself", out whatToShowJson))
                 {
@@ -645,28 +693,13 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                 return;
             }
 
-            _updateStateWatcher?.Dispose();
+            SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default).SettingsChanged -= OnGeneralSettingsChanged;
+            UpdateViewModel.Dispose();
             _searchDebounceCts?.Cancel();
             _searchDebounceCts?.Dispose();
             _searchDebounceCts = null;
             _disposed = true;
             GC.SuppressFinalize(this);
-        }
-
-        private void UpdateGeneralInfoBadge()
-        {
-            try
-            {
-                var config = UpdatingSettings.LoadSettings();
-                bool updateAvailable = config != null &&
-                    (config.State == UpdatingSettings.UpdatingState.ReadyToDownload ||
-                     config.State == UpdatingSettings.UpdatingState.ReadyToInstall);
-                UpdateInfoBadge.Visibility = updateAvailable ? Visibility.Visible : Visibility.Collapsed;
-            }
-            catch (Exception)
-            {
-                UpdateInfoBadge.Visibility = Visibility.Collapsed;
-            }
         }
     }
 }

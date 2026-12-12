@@ -25,9 +25,11 @@ internal sealed partial class OpenSettingsCommand : InvokableCommand
 
     internal OpenSettingsCommand(WindowsSetting entry)
     {
+        Id = $"com.microsoft.cmdpal.builtin.windowssettings.open:{entry.Command}";
         Name = Resources.OpenSettings;
         Icon = Icons.CopyIcon;
         _entry = entry;
+        Id = entry.Command;
     }
 
     private static bool DoOpenSettingsAction(WindowsSetting entry)
@@ -35,6 +37,14 @@ internal sealed partial class OpenSettingsCommand : InvokableCommand
         ProcessStartInfo processStartInfo;
 
         var command = entry.Command;
+
+        // Control Panel task items enumerated from the shell have no
+        // executable command line and cannot be re-parsed by name — they are
+        // launched from the shell id list captured during enumeration.
+        if (entry.TaskIdList is { Length: > 0 })
+        {
+            return Helpers.ShellInterop.InvokeShellItemByIdList(entry.TaskIdList);
+        }
 
         if (command.Contains("%windir%", StringComparison.InvariantCultureIgnoreCase))
         {

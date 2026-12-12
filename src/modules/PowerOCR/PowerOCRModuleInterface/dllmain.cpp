@@ -85,6 +85,9 @@ private:
                 m_hotkey.shift = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_SHIFT);
                 m_hotkey.ctrl = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_CTRL);
                 m_hotkey.key = static_cast<unsigned char>(jsonHotkeyObject.GetNamedNumber(JSON_KEY_CODE));
+
+                // A key code of 0 means the user cleared the shortcut, so don't fall back to the default.
+                return;
             }
             catch (...)
             {
@@ -96,15 +99,12 @@ private:
             Logger::info("TextExtractor settings are empty");
         }
 
-        if (!m_hotkey.key)
-        {
-            Logger::info("TextExtractor is going to use default shortcut");
-            m_hotkey.win = true;
-            m_hotkey.alt = false;
-            m_hotkey.shift = true;
-            m_hotkey.ctrl = false;
-            m_hotkey.key = 'T';
-        }
+        Logger::info("TextExtractor is going to use default shortcut");
+        m_hotkey.win = true;
+        m_hotkey.alt = false;
+        m_hotkey.shift = true;
+        m_hotkey.ctrl = false;
+        m_hotkey.key = 'T';
     }
 
     bool is_process_running()
@@ -122,7 +122,7 @@ private:
 
         SHELLEXECUTEINFOW sei{ sizeof(sei) };
         sei.fMask = { SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI };
-        sei.lpFile = L"PowerToys.PowerOCR.exe";
+        sei.lpFile = L"WinUI3Apps\\PowerToys.PowerOCR.exe";
         sei.nShow = SW_SHOWNORMAL;
         sei.lpParameters = executable_args.data();
         if (ShellExecuteExW(&sei))

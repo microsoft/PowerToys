@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Threading.Tasks;
 using ManagedCommon;
 using Microsoft.PowerLauncher.Telemetry;
 using Microsoft.PowerToys.Settings.UI.Helpers;
@@ -23,11 +22,16 @@ namespace Microsoft.PowerToys.Settings.UI
 {
     public sealed partial class MainWindow : WindowEx
     {
+        private readonly DeferredWindowIcon _windowIcon;
+
         public MainWindow(bool createHidden = false)
         {
             var bootTime = new System.Diagnostics.Stopwatch();
             bootTime.Start();
 
+            _windowIcon = new DeferredWindowIcon(
+                () => this.SetIcon("Assets\\Settings\\icon.ico"),
+                () => this.Activated -= Window_Activated_SetIcon);
             this.Activated += Window_Activated_SetIcon;
 
             App.ThemeService.ThemeChanged += OnThemeChanged;
@@ -90,16 +94,16 @@ namespace Microsoft.PowerToys.Settings.UI
                 if (needToUpdate)
                 {
                     ModuleHelper.SetIsModuleEnabled(generalSettingsConfig, moduleType, isEnabled);
-                    var outgoing = new OutGoingGeneralSettings(generalSettingsConfig);
-
-                    // Save settings to file
-                    SettingsUtils.Default.SaveSettings(generalSettingsConfig.ToJsonString());
-
-                    // Send IPC message asynchronously to avoid blocking UI and potential recursive calls
-                    Task.Run(() =>
+                    if (App.GetTwoWayIPCManager() == null)
                     {
-                        ShellPage.SendDefaultIPCMessage(outgoing.ToString());
-                    });
+                        SettingsUtils.Default.SaveSettings(generalSettingsConfig.ToJsonString());
+                    }
+                    else
+                    {
+                        // Send only the edited module. Send queues I/O on its existing worker.
+                        var moduleKey = ModuleHelper.GetModuleKey(moduleType);
+                        ShellPage.SendDefaultIPCMessage($"{{\"module_status\":{{\"{moduleKey}\":{isEnabled.ToString().ToLowerInvariant()}}}}}");
+                    }
 
                     ShellPage.ShellHandler?.SignalGeneralDataUpdate();
                 }
@@ -148,6 +152,11 @@ namespace Microsoft.PowerToys.Settings.UI
             ShellPage.Navigate(type);
         }
 
+        public void BeginWindowSession()
+        {
+            shellPage.BeginWindowSession();
+        }
+
         public void CloseHiddenWindow()
         {
             var hWnd = WindowNative.GetWindowHandle(this);
@@ -164,6 +173,10 @@ namespace Microsoft.PowerToys.Settings.UI
 
             if (!App.IsSecondaryWindowOpen())
             {
+                _windowIcon.OnWindowClosing();
+                this.Activated -= Window_Activated;
+                App.ThemeService.ThemeChanged -= OnThemeChanged;
+                shellPage.Dispose();
                 App.ClearSettingsWindow();
             }
             else
@@ -171,14 +184,11 @@ namespace Microsoft.PowerToys.Settings.UI
                 args.Handled = true;
                 NativeMethods.ShowWindow(hWnd, NativeMethods.SW_HIDE);
             }
-
-            App.ThemeService.ThemeChanged -= OnThemeChanged;
         }
 
         private void Window_Activated_SetIcon(object sender, WindowActivatedEventArgs args)
         {
-            // Set window icon
-            this.SetIcon("Assets\\Settings\\icon.ico");
+            _windowIcon.OnWindowActivated(args.WindowActivationState);
         }
 
         private void Window_Activated(object sender, WindowActivatedEventArgs args)

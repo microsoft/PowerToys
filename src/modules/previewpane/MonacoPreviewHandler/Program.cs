@@ -3,10 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Globalization;
-using System.Windows.Threading;
 
-using Common.UI;
 using ManagedCommon;
+using ManagedCommon.Threading;
 using PowerToys.Interop;
 
 namespace Microsoft.PowerToys.PreviewHandler.Monaco
@@ -15,7 +14,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Monaco
     {
         private static CancellationTokenSource _tokenSource = new CancellationTokenSource();
 
-        private static MonacoPreviewHandlerControl _previewHandlerControl;
+        private static MonacoPreviewHandlerControl? _previewHandlerControl;
 
         /// <summary>
         ///  The main entry point for the application.
@@ -23,6 +22,18 @@ namespace Microsoft.PowerToys.PreviewHandler.Monaco
         [STAThread]
         public static void Main(string[] args)
         {
+            try
+            {
+                // The out-of-process preview host inherits File Explorer's working directory, which can be
+                // an AppContainer-ACL-restricted folder that breaks WebView2's sandboxed child processes.
+                // Reset it to this handler's own install directory. Best-effort by design: if the directory
+                // cannot be changed we still continue, so only the expected filesystem/ACL exceptions are swallowed.
+                System.IO.Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or System.UnauthorizedAccessException or System.Security.SecurityException or System.ArgumentException)
+            {
+            }
+
             Logger.InitializeLogger("\\FileExplorer_localLow\\Monaco\\logs", true);
 
             ApplicationConfiguration.Initialize();
@@ -48,6 +59,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Monaco
 
                     _previewHandlerControl.DoPreview(filePath);
 
+                    var syncContext = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
                     NativeEventWaiter.WaitForEventLoop(
                         Constants.DevFilesPreviewResizeEvent(),
                         () =>
@@ -59,7 +71,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Monaco
                                 Environment.Exit(0);
                             }
                         },
-                        Dispatcher.CurrentDispatcher,
+                        action => syncContext.Post(_ => action(), null),
                         _tokenSource.Token);
                 }
                 else

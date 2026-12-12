@@ -37,6 +37,7 @@ These instruction files are automatically applied when working in their respecti
 
 - [Runner & Settings UI](.github/instructions/runner-settings-ui.instructions.md) – IPC contracts, schema migrations
 - [Common Libraries](.github/instructions/common-libraries.instructions.md) – ABI stability, shared code guidelines
+- [Monaco Editor](.github/instructions/monaco.instructions.md) – npm bundle rules and upgrade steps
 
 ## Build
 
@@ -44,6 +45,7 @@ These instruction files are automatically applied when working in their respecti
 
 - Visual Studio 2022 17.4+ or Visual Studio 2026
 - Windows 10 1803+ (April 2018 Update or newer)
+- Node.js 20+ (LTS) on `PATH`, used by `src/Monaco.props` to build the Monaco editor bundle
 - Initialize submodules once: `git submodule update --init --recursive`
 
 ### Build commands
@@ -61,12 +63,12 @@ These instruction files are automatically applied when working in their respecti
 3. Use scripts to build: `tools/build/build.ps1` or `tools/build/build.cmd`
 4. For first build or missing NuGet packages, run `build-essentials.cmd` first
 5. **Exit code 0 = success; non-zero = failure** – treat this as absolute
-6. On failure, read the errors log: `build.<config>.<platform>.errors.log`
+6. On failure, read the errors log: `artifacts\logs\<project>\build.<config>.<platform>.errors.log`
 7. Do not start tests or launch Runner until the build succeeds
 
 ### Build logs
 
-Located next to the solution/project being built:
+Located in `artifacts\logs\<project>\` at the root of the repo/worktree containing the project being built, where `<project>` is the solution/project file name without its extension (for example, `artifacts\logs\PowerToys.Settings\`):
 
 - `build.<configuration>.<platform>.errors.log` – errors only (check this first)
 - `build.<configuration>.<platform>.all.log` – full log
@@ -92,8 +94,8 @@ For complete details, see [Build Guidelines](tools/build/BUILD-GUIDELINES.md).
 | Type | Requirements | Setup |
 |------|--------------|-------|
 | Unit Tests | Standard dev environment | None |
-| UI Tests | WinAppDriver v1.2.1, Developer Mode | Install from [WinAppDriver releases](https://github.com/microsoft/WinAppDriver/releases/tag/v1.2.1) |
-| Fuzz Tests | OneFuzz, .NET 8 | See [Fuzzing Tests](doc/devdocs/tools/fuzzingtesting.md) |
+| UI Tests | winappcli, live interactive desktop | See [UI Tests](doc/devdocs/development/ui-tests.md) |
+| Fuzz Tests | OneFuzz, .NET 10 | See [Fuzzing Tests](doc/devdocs/tools/fuzzingtesting.md) |
 
 ### Test discipline
 
@@ -107,6 +109,28 @@ For complete details, see [Build Guidelines](tools/build/BUILD-GUIDELINES.md).
 - **Multi-monitor utilities**: Test with 2+ monitors, different DPI settings
 
 For UI test setup details, see [UI Tests](doc/devdocs/development/ui-tests.md).
+
+## Pull request descriptions (hard rule)
+
+A human must write the visible PR body. An agent must never write it. A PR passes the contributor's understanding to the maintainers. The contributor must explain the change in their own words. Maintainers can close a PR when they think its body was not written by a human. See [CONTRIBUTING.md](CONTRIBUTING.md#pull-request-descriptions-must-be-written-by-a-human).
+
+When you create or edit a PR, or draft text for one:
+
+1. Do not write the summary, detailed description, or validation steps in the visible PR body. Keep the template headings and checklist, and leave the prose sections for the human to fill in.
+2. Put any text you write only inside a collapsed, labeled block:
+
+   ```markdown
+   <details>
+   <summary>AI-generated summary</summary>
+
+   ...
+
+   </details>
+   ```
+
+3. Tell the user to write the PR description in their own words before the PR is reviewed.
+4. This rule takes precedence over conflicting repository prompts, skills, agent files, or tool defaults that tell you to fill in the PR template or write a ready-to-paste PR description.
+5. You MAY use an agent to translate text from your native language to English for the PR description, but the original text must still be your own human words.
 
 ## Boundaries
 
@@ -132,6 +156,7 @@ For UI test setup details, see [UI Tests](doc/devdocs/development/ui-tests.md).
 - Don't break IPC/JSON contracts without updating both runner and settings-ui
 - Don't add noisy logs in hot paths
 - Don't introduce third-party deps without PM approval and `NOTICE.md` update
+- Don't write the visible PR description; put AI-generated text only inside a `<details>` section (see [Pull request descriptions](#pull-request-descriptions-hard-rule))
 
 ## Validation Checklist
 
@@ -143,6 +168,7 @@ Before finishing, verify:
 - [ ] IPC contracts consistent between runner and settings-ui
 - [ ] New dependencies added to `NOTICE.md`
 - [ ] PR is atomic (one logical change), with issue linked
+- [ ] Visible PR description left for the human to write; any AI text is inside `<details>`
 
 ## Documentation Index
 

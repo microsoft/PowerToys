@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using CommunityToolkit.WinUI.Controls;
+using Microsoft.PowerToys.Common.UI.Controls.Window;
 using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.HotkeyConflicts;
@@ -19,6 +20,8 @@ namespace Microsoft.PowerToys.Settings.UI.SettingsXAML.Controls.Dashboard
 {
     public sealed partial class ShortcutConflictWindow : WindowEx
     {
+        private readonly DeferredWindowIcon _windowIcon;
+
         public ShortcutConflictViewModel ViewModel { get; private set; }
 
         public ShortcutConflictWindow()
@@ -31,21 +34,41 @@ namespace Microsoft.PowerToys.Settings.UI.SettingsXAML.Controls.Dashboard
             ViewModel = new ShortcutConflictViewModel(
                 settingsUtils,
                 SettingsRepository<GeneralSettings>.GetInstance(settingsUtils),
-                ShellPage.SendDefaultIPCMessage);
+                ShellPage.SendDefaultIPCMessage,
+                DispatcherQueue);
 
             InitializeComponent();
 
             // Set DataContext on the root Grid instead of the Window
             RootGrid.DataContext = ViewModel;
 
+            _windowIcon = new DeferredWindowIcon(
+                () => AppWindow.SetIcon("Assets\\Settings\\icon.ico"),
+                () => this.Activated -= Window_Activated_SetIcon);
             this.Activated += Window_Activated_SetIcon;
+
+            const string fallbackTitle = "PowerToys shortcut conflicts";
+            this.Title = fallbackTitle;
+            titleBar.Title = fallbackTitle;
 
             // Set localized window title
             var resourceLoader = ResourceLoaderInstance.ResourceLoader;
             ExtendsContentIntoTitleBar = true;
             SetTitleBar(titleBar);
+            TitleBarHelper.SetPreferredTheme(this);
 
-            this.Title = resourceLoader.GetString("ShortcutConflictWindow_Title");
+            var windowTitle = resourceLoader.GetString("ShortcutConflictWindow_Title");
+
+            // Guard against an empty title: ResourceLoader.GetString returns "" when the resource
+            // map can't be resolved, and an empty native window title can fault the WinUI TitleBar
+            // control while it reads AppWindow.Title during a deferred layout pass.
+            if (string.IsNullOrEmpty(windowTitle))
+            {
+                windowTitle = fallbackTitle;
+            }
+
+            this.Title = windowTitle;
+            titleBar.Title = windowTitle;
             this.CenterOnScreen();
 
             ViewModel.OnPageLoaded();
@@ -132,6 +155,7 @@ namespace Microsoft.PowerToys.Settings.UI.SettingsXAML.Controls.Dashboard
 
         private void WindowEx_Closed(object sender, WindowEventArgs args)
         {
+            _windowIcon.OnWindowClosing();
             ViewModel?.Dispose();
 
             var mainWindow = App.GetSettingsWindow();
@@ -145,8 +169,7 @@ namespace Microsoft.PowerToys.Settings.UI.SettingsXAML.Controls.Dashboard
 
         private void Window_Activated_SetIcon(object sender, WindowActivatedEventArgs args)
         {
-            // Set window icon
-            AppWindow.SetIcon("Assets\\Settings\\icon.ico");
+            _windowIcon.OnWindowActivated(args.WindowActivationState);
         }
     }
 }

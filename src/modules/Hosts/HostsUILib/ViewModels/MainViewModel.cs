@@ -5,6 +5,8 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Linq.Expressions;
@@ -29,9 +31,10 @@ namespace HostsUILib.ViewModels
         private readonly IHostsService _hostsService;
         private readonly IUserSettings _userSettings;
         private readonly IDuplicateService _duplicateService;
-        private readonly DispatcherQueue _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+        private readonly DispatcherQueue _dispatcherQueue;
 
         private bool _readingHosts;
+        private bool _suppressSave;
 
         [ObservableProperty]
         private Entry _selected;
@@ -77,9 +80,21 @@ namespace HostsUILib.ViewModels
             ApplyFilters();
         }
 
+        /// <summary>
+        /// Shows only active entries when <see langword="true"/>, only inactive entries when
+        /// <see langword="false"/>, and all entries when <see langword="null"/> (the default).
+        /// </summary>
+        [ObservableProperty]
+        private bool? _activeFilter;
+
+        partial void OnActiveFilterChanged(bool? value)
+        {
+            ApplyFilters();
+        }
+
         private ObservableCollection<Entry> _entries;
 
-        public AdvancedCollectionView Entries { get; set; }
+        public AdvancedCollectionView Entries { get; private set; }
 
         public int NextId => _entries?.Count > 0 ? _entries.Max(e => e.Id) + 1 : 0;
 
@@ -87,24 +102,80 @@ namespace HostsUILib.ViewModels
 
         public static MainViewModel Instance { get; set; }
 
-        private OpenSettingsFunction _openSettingsFunction;
+        private readonly OpenSettingsFunction _openSettingsFunction;
+        private readonly QuitFunction _quitFunction;
+        private readonly IElevationHelper _elevationHelper;
 
+        /// <summary>
+        /// Gets a value indicating whether Group Policy disables the Hosts File Editor.
+        /// When true, the hosts file is neither read nor written.
+        /// </summary>
+        public bool IsDisabledByPolicy { get; }
+
+        public bool IsElevated => _elevationHelper.IsElevated;
+
+        public bool CanOpenSettings => _openSettingsFunction != null;
+
+        public bool CanQuit => _quitFunction != null;
+
+        public bool ShowElevationPrompt => !IsDisabledByPolicy && !IsElevated && _elevationHelper.CanRequestElevation;
+
+        /// <param name="hostService">Reads and writes the hosts file.</param>
+        /// <param name="userSettings">Editor settings supplied by the host.</param>
+        /// <param name="duplicateService">Detects duplicate entries.</param>
+        /// <param name="logger">Optional. Logging is disabled when null.</param>
+        /// <param name="openSettingsFunction">Optional. The settings button is hidden when null.</param>
+        /// <param name="elevationHelper">Optional. Defaults to checking the current process token.</param>
+        /// <param name="quitFunction">Optional. The startup warning has no quit button when null.</param>
+        public MainViewModel(
+            IHostsService hostService,
+            IUserSettings userSettings,
+            IDuplicateService duplicateService,
+            ILogger logger = null,
+            OpenSettingsFunction openSettingsFunction = null,
+            IElevationHelper elevationHelper = null,
+            QuitFunction quitFunction = null)
+            : this(hostService, userSettings, duplicateService, logger, openSettingsFunction, elevationHelper, quitFunction, GroupPolicy.IsHostsFileEditorDisabled, DispatcherQueue.GetForCurrentThread())
+        {
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="MainViewModel"/> class for a host that applies its own
+        /// policy check and supplies the UI thread's dispatcher.
+        /// </summary>
+        /// <param name="isDisabledByPolicy">Called once; when it returns <see langword="true"/> the hosts file is neither read nor written.</param>
+        /// <param name="dispatcherQueue">The dispatcher of the thread that owns the page.</param>
+        /// <inheritdoc cref="MainViewModel(IHostsService, IUserSettings, IDuplicateService, ILogger, OpenSettingsFunction, IElevationHelper, QuitFunction)" path="/param"/>
         public MainViewModel(
             IHostsService hostService,
             IUserSettings userSettings,
             IDuplicateService duplicateService,
             ILogger logger,
-            OpenSettingsFunction openSettingsFunction)
+            OpenSettingsFunction openSettingsFunction,
+            IElevationHelper elevationHelper,
+            QuitFunction quitFunction,
+            Func<bool> isDisabledByPolicy,
+            DispatcherQueue dispatcherQueue)
         {
+            _dispatcherQueue = dispatcherQueue;
             _hostsService = hostService;
             _userSettings = userSettings;
             _duplicateService = duplicateService;
+            _elevationHelper = elevationHelper ?? new ElevationHelper();
+            _openSettingsFunction = openSettingsFunction;
+            _quitFunction = quitFunction;
+
+            LoggerInstance.Logger = logger;
+
+            IsDisabledByPolicy = isDisabledByPolicy();
+            if (IsDisabledByPolicy)
+            {
+                LoggerInstance.Logger.LogWarning("Tried to start with a GPO policy setting the utility to always be disabled. Please contact your systems administrator.");
+                return;
+            }
 
             _hostsService.FileChanged += (s, e) => _dispatcherQueue.TryEnqueue(() => FileChanged = true);
             _userSettings.LoopbackDuplicatesChanged += (s, e) => ReadHosts();
-
-            LoggerInstance.Logger = logger;
-            _openSettingsFunction = openSettingsFunction;
         }
 
         public void Add(Entry entry)
@@ -174,50 +245,146 @@ namespace HostsUILib.ViewModels
         [RelayCommand]
         public void ReadHosts()
         {
-            if (_readingHosts)
+            if (_readingHosts || IsDisabledByPolicy)
             {
                 return;
             }
 
+            _readingHosts = true;
+
             _dispatcherQueue.TryEnqueue(() =>
             {
                 FileChanged = false;
-                IsLoading = true;
+
+                // Only the first read hides the list; a reload updates the visible rows in place.
+                IsLoading = _entries == null;
             });
 
             Task.Run(async () =>
             {
-                _readingHosts = true;
-                var data = await _hostsService.ReadAsync();
-
-                await _dispatcherQueue.EnqueueAsync(() =>
+                try
                 {
-                    ShowSplittedEntriesTooltip = data.SplittedEntries;
-                    AdditionalLines = data.AdditionalLines;
-                    _entries = new ObservableCollection<Entry>(data.Entries);
-
-                    foreach (var e in _entries)
-                    {
-                        e.PropertyChanged += Entry_PropertyChanged;
-                    }
-
-                    _entries.CollectionChanged += Entries_CollectionChanged;
-#pragma warning disable IL2026 // Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code
-                    Entries = new AdvancedCollectionView(_entries, true);
-#pragma warning restore IL2026 // Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code
-                    Entries.SortDescriptions.Add(new SortDescription(nameof(Entry.Id), SortDirection.Ascending));
-                    ApplyFilters();
-                    OnPropertyChanged(nameof(Entries));
-                    IsLoading = false;
-                });
-                _readingHosts = false;
-
-                _duplicateService.Initialize(_entries);
+                    var data = await _hostsService.ReadAsync();
+                    await _dispatcherQueue.EnqueueAsync(() => LoadEntries(data));
+                }
+                catch (Exception ex)
+                {
+                    LoggerInstance.Logger.LogError("Failed to read the hosts file", ex);
+                    await _dispatcherQueue.EnqueueAsync(() => IsLoading = false);
+                }
+                finally
+                {
+                    _readingHosts = false;
+                }
             });
+        }
+
+        /// <summary>
+        /// Shows the entries read from the hosts file. The first call creates the collection; later
+        /// calls update the existing <see cref="Entry"/> objects in place, so the list keeps its rows,
+        /// selection and scroll position. Must run on the UI thread.
+        /// </summary>
+        internal void LoadEntries(HostsData data)
+        {
+            ShowSplittedEntriesTooltip = data.SplittedEntries;
+            AdditionalLines = data.AdditionalLines;
+
+            if (_entries == null)
+            {
+                _entries = new ObservableCollection<Entry>(data.Entries);
+
+                foreach (var e in _entries)
+                {
+                    e.PropertyChanged += Entry_PropertyChanged;
+                }
+
+                _entries.CollectionChanged += Entries_CollectionChanged;
+                Entries = CreateEntriesView(_entries);
+                ApplyFilters();
+                OnPropertyChanged(nameof(Entries));
+            }
+            else
+            {
+                MergeEntries(data.Entries);
+            }
+
+            _duplicateService.Initialize(_entries);
+            IsLoading = false;
+        }
+
+        private void MergeEntries(IReadOnlyList<Entry> entries)
+        {
+            // The values come from the hosts file, so updating the rows must not write the file back.
+            _suppressSave = true;
+
+            try
+            {
+                UpdateInPlace(_entries, entries, Entry_PropertyChanged);
+            }
+            finally
+            {
+                _suppressSave = false;
+            }
+
+            if (Filtered)
+            {
+                Entries.RefreshFilter();
+            }
+        }
+
+        /// <summary>
+        /// Makes <paramref name="target"/> match <paramref name="source"/>, reusing the existing entries
+        /// by position so their list rows are kept.
+        /// </summary>
+        internal static void UpdateInPlace(ObservableCollection<Entry> target, IReadOnlyList<Entry> source, PropertyChangedEventHandler entryChanged)
+        {
+            var common = Math.Min(target.Count, source.Count);
+
+            for (var i = 0; i < common; i++)
+            {
+                target[i].UpdateFrom(source[i]);
+            }
+
+            while (target.Count > source.Count)
+            {
+                target[target.Count - 1].PropertyChanged -= entryChanged;
+                target.RemoveAt(target.Count - 1);
+            }
+
+            for (var i = common; i < source.Count; i++)
+            {
+                source[i].PropertyChanged += entryChanged;
+                target.Add(source[i]);
+            }
+        }
+
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Sorting uses a comparer instead of a property name, so AdvancedCollectionView does not use reflection.")]
+        private static AdvancedCollectionView CreateEntriesView(ObservableCollection<Entry> entries)
+        {
+            var view = new AdvancedCollectionView(entries, true);
+            view.SortDescriptions.Add(new SortDescription(SortDirection.Ascending, Comparer<Entry>.Create((x, y) => x.Id.CompareTo(y.Id))));
+            return view;
         }
 
         [RelayCommand]
         public void ApplyFilters()
+        {
+            var filter = CreateFilter();
+            Filtered = filter != null;
+
+            if (Entries == null)
+            {
+                return;
+            }
+
+            Entries.Filter = filter;
+            Entries.RefreshFilter();
+        }
+
+        /// <summary>
+        /// Gets the predicate for the current filters, or <see langword="null"/> when no filter is set.
+        /// </summary>
+        internal Predicate<object> CreateFilter()
         {
             var expressions = new List<Expression<Func<object, bool>>>(4);
 
@@ -241,6 +408,11 @@ namespace HostsUILib.ViewModels
                 expressions.Add(e => ((Entry)e).Duplicate);
             }
 
+            if (ActiveFilter is bool active)
+            {
+                expressions.Add(e => ((Entry)e).Active == active);
+            }
+
             Expression<Func<object, bool>> filterExpression = null;
 
             foreach (var e in expressions)
@@ -248,9 +420,7 @@ namespace HostsUILib.ViewModels
                 filterExpression = filterExpression == null ? e : filterExpression.And(e);
             }
 
-            Filtered = filterExpression != null;
-            Entries.Filter = Filtered ? filterExpression.Compile().Invoke : null;
-            Entries.RefreshFilter();
+            return filterExpression == null ? null : filterExpression.Compile().Invoke;
         }
 
         [RelayCommand]
@@ -260,6 +430,7 @@ namespace HostsUILib.ViewModels
             HostsFilter = null;
             CommentFilter = null;
             ShowOnlyDuplicates = false;
+            ActiveFilter = null;
             ApplyFilters();
         }
 
@@ -275,7 +446,18 @@ namespace HostsUILib.ViewModels
         [RelayCommand]
         public void OpenSettings()
         {
-            _openSettingsFunction();
+            _openSettingsFunction?.Invoke();
+        }
+
+        [RelayCommand]
+        public void RequestElevation()
+        {
+            _elevationHelper.RequestElevation();
+        }
+
+        public void Quit()
+        {
+            _quitFunction?.Invoke();
         }
 
         [RelayCommand]
@@ -293,9 +475,15 @@ namespace HostsUILib.ViewModels
 
         private void Entry_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
+            if (_suppressSave)
+            {
+                return;
+            }
+
             if (Filtered && (e.PropertyName == nameof(Entry.Hosts)
                 || e.PropertyName == nameof(Entry.Address)
                 || e.PropertyName == nameof(Entry.Comment)
+                || e.PropertyName == nameof(Entry.Active)
                 || e.PropertyName == nameof(Entry.Duplicate)))
             {
                 Entries.RefreshFilter();
@@ -314,11 +502,21 @@ namespace HostsUILib.ViewModels
 
         private void Entries_CollectionChanged(object sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
         {
+            if (_suppressSave)
+            {
+                return;
+            }
+
             _ = Task.Run(SaveAsync);
         }
 
         private async Task SaveAsync()
         {
+            if (IsDisabledByPolicy)
+            {
+                return;
+            }
+
             bool error = true;
             string errorMessage = string.Empty;
             bool isReadOnly = false;

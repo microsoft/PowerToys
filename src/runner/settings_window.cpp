@@ -3,6 +3,7 @@
 #include <Sddl.h>
 #include <sstream>
 #include <aclapi.h>
+#include <thread>
 
 #include "powertoy_module.h"
 #include <common/interop/two_way_pipe_message_ipc.h>
@@ -28,18 +29,220 @@
 #include <common/updating/updateState.h>
 #include <common/themes/windows_colors.h>
 #include "settings_window.h"
+#include "settings_window_startup.h"
+#include "settings_cli_request.h"
 #include "bug_report.h"
+#include "quick_access_host.h"
 
 #define BUFSIZE 1024
 
 TwoWayPipeMessageIPC* current_settings_ipc = NULL;
 std::mutex ipc_mutex;
-std::atomic_bool g_isLaunchInProgress = false;
+bool g_isLaunchInProgress = false; // Protected by ipc_mutex.
 std::atomic_bool isUpdateCheckThreadRunning = false;
+std::atomic<DWORD> g_settings_process_id = 0;
 HANDLE g_terminateSettingsEvent = CreateEventW(nullptr, false, false, CommonSharedConstants::TERMINATE_SETTINGS_SHARED_EVENT);
+
+namespace
+{
+    json::JsonObject get_cli_settings_snapshot();
+    SettingsWindowStartup settings_window_startup;
+
+    using CliRequest = settings_cli::Request;
+
+    wil::unique_event cli_stop_event;
+    wil::unique_hfile cli_pipe;
+    std::thread cli_thread;
+
+    void apply_cli_request(PVOID data)
+    {
+        const std::unique_ptr<std::shared_ptr<CliRequest>> holder{ static_cast<std::shared_ptr<CliRequest>*>(data) };
+        const auto& request = *holder;
+        if (request->cancelled || GetTickCount64() >= request->deadline)
+        {
+            return;
+        }
+        settings_cli::complete_request(*request, [&] {
+            const auto config = json::JsonObject::Parse(request->message);
+            if (config.Size() != 1 || config.First().Current().Value().ValueType() != json::JsonValueType::Boolean)
+            {
+                throw std::runtime_error("Expected exactly one module name and a Boolean state.");
+            }
+            apply_module_status_update(config, true, true);
+        }, [] {
+            // The Settings UI also watches settings.json. Refresh its runtime snapshot
+            // immediately when it already has a connection to the Runner.
+            std::unique_lock lock{ ipc_mutex };
+            if (current_settings_ipc)
+            {
+                current_settings_ipc->send(get_cli_settings_snapshot().Stringify().c_str());
+            }
+        });
+    }
+
+    bool wait_cli_io(HANDLE pipe, OVERLAPPED& operation, BOOL immediate, DWORD& transferred, DWORD timeout)
+    {
+        if (immediate)
+        {
+            return true;
+        }
+        if (GetLastError() != ERROR_IO_PENDING)
+        {
+            return false;
+        }
+        const HANDLE events[] = { cli_stop_event.get(), operation.hEvent };
+        if (WaitForMultipleObjects(ARRAYSIZE(events), events, FALSE, timeout) == WAIT_OBJECT_0 + 1)
+        {
+            return GetOverlappedResult(pipe, &operation, &transferred, FALSE);
+        }
+        CancelIoEx(pipe, &operation);
+        // The OVERLAPPED and its buffer must outlive cancellation completion.
+        GetOverlappedResult(pipe, &operation, &transferred, TRUE);
+        return false;
+    }
+
+    void serve_cli()
+    try
+    {
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        auto uninitialize = wil::scope_exit([] { winrt::uninit_apartment(); });
+        interop_auth::CallerPolicy policy;
+        policy.enabled = true;
+        policy.expectedDirectory = get_module_folderpath() + L"\\WinUI3Apps";
+        policy.allowedBasenames = { L"PowerToys.Settings.Cli.exe" };
+        policy.expectedVersion = interop_auth::GetOwnModuleVersion();
+        interop_auth::VerificationCache cache;
+        DWORD own_session = 0;
+        THROW_IF_WIN32_BOOL_FALSE(ProcessIdToSessionId(GetCurrentProcessId(), &own_session));
+
+        while (WaitForSingleObject(cli_stop_event.get(), 0) == WAIT_TIMEOUT)
+        {
+            wil::unique_event io_event{ CreateEventW(nullptr, TRUE, FALSE, nullptr) };
+            THROW_LAST_ERROR_IF(!io_event);
+            OVERLAPPED operation{};
+            operation.hEvent = io_event.get();
+            DWORD transferred = 0;
+            const BOOL connected = settings_cli::connect_pipe(cli_pipe.get(), operation, cli_stop_event.get());
+            if (!connected && GetLastError() != ERROR_PIPE_CONNECTED &&
+                !wait_cli_io(cli_pipe.get(), operation, connected, transferred, INFINITE))
+            {
+                break;
+            }
+
+            auto disconnect = wil::scope_exit([] { DisconnectNamedPipe(cli_pipe.get()); });
+            const auto identity = interop_auth::AuthenticateClient(cli_pipe.get(), policy, cache);
+            DWORD client_session = MAXDWORD;
+            if (!identity.accepted || !ProcessIdToSessionId(identity.pid, &client_session) || client_session != own_session)
+            {
+                continue;
+            }
+
+            wchar_t buffer[1024]{};
+            ResetEvent(io_event.get());
+            operation = {};
+            operation.hEvent = io_event.get();
+            if (!wait_cli_io(cli_pipe.get(), operation, ReadFile(cli_pipe.get(), buffer, sizeof(buffer), &transferred, &operation), transferred, 10000) ||
+                transferred == 0 || transferred % sizeof(wchar_t) != 0)
+            {
+                continue;
+            }
+
+            const auto request = std::make_shared<CliRequest>();
+            THROW_LAST_ERROR_IF(!request->completed);
+            request->message.assign(buffer, transferred / sizeof(wchar_t));
+            auto holder = std::make_unique<std::shared_ptr<CliRequest>>(request);
+            if (!dispatch_run_on_main_ui_thread(apply_cli_request, holder.get()))
+            {
+                continue;
+            }
+            holder.release();
+            const HANDLE events[] = { cli_stop_event.get(), request->completed.get() };
+            if (WaitForMultipleObjects(ARRAYSIZE(events), events, FALSE, 10000) != WAIT_OBJECT_0 + 1)
+            {
+                request->cancelled = true;
+                continue;
+            }
+
+            ResetEvent(io_event.get());
+            operation = {};
+            operation.hEvent = io_event.get();
+            const auto& response = request->response;
+            if (!wait_cli_io(cli_pipe.get(), operation, WriteFile(cli_pipe.get(), response.data(), static_cast<DWORD>(response.size() * sizeof(wchar_t)), &transferred, &operation), transferred, 10000))
+            {
+                continue;
+            }
+            // Wait for consumption before disconnecting (without an unbounded FlushFileBuffers).
+            ResetEvent(io_event.get());
+            operation = {};
+            operation.hEvent = io_event.get();
+            wait_cli_io(cli_pipe.get(), operation, ReadFile(cli_pipe.get(), buffer, sizeof(wchar_t), &transferred, &operation), transferred, 10000);
+        }
+    }
+    catch (...)
+    {
+        Logger::error(L"Settings CLI server stopped unexpectedly; restart PowerToys to retry CLI module toggles.");
+    }
+}
+
+void start_settings_cli_server()
+try
+{
+    wil::unique_handle token;
+    THROW_IF_WIN32_BOOL_FALSE(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, token.put()));
+    DWORD size = 0;
+    GetTokenInformation(token.get(), TokenGroups, nullptr, 0, &size);
+    std::vector<BYTE> groups_buffer(size);
+    THROW_IF_WIN32_BOOL_FALSE(GetTokenInformation(token.get(), TokenGroups, groups_buffer.data(), size, &size));
+    const auto groups = reinterpret_cast<TOKEN_GROUPS*>(groups_buffer.data());
+    std::wstring logon_sid;
+    for (DWORD i = 0; i < groups->GroupCount; ++i)
+    {
+        if ((groups->Groups[i].Attributes & SE_GROUP_LOGON_ID) == SE_GROUP_LOGON_ID)
+        {
+            wil::unique_hlocal_string sid;
+            THROW_IF_WIN32_BOOL_FALSE(ConvertSidToStringSidW(groups->Groups[i].Sid, sid.put()));
+            logon_sid = sid.get();
+            break;
+        }
+    }
+    THROW_HR_IF(E_ACCESSDENIED, logon_sid.empty());
+
+    // Only this logon session can read/write data; clients cannot create pipe
+    // instances or change the ACL. The medium label permits a non-elevated CLI.
+    const auto sddl = std::wstring(is_process_elevated() ? L"O:BAG:BA" : L"") +
+                      L"D:P(A;;GA;;;BA)(A;;0x12019b;;;" + logon_sid + L")S:(ML;;NW;;;ME)";
+    wil::unique_hlocal_security_descriptor descriptor;
+    THROW_IF_WIN32_BOOL_FALSE(ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, descriptor.put(), nullptr));
+    SECURITY_ATTRIBUTES attributes{ sizeof(attributes), descriptor.get(), FALSE };
+    const auto name = L"\\\\.\\pipe\\powertoys_settings_cli_" + std::to_wstring(GetCurrentProcessId());
+    cli_stop_event.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    THROW_LAST_ERROR_IF(!cli_stop_event);
+    cli_pipe.reset(CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_REJECT_REMOTE_CLIENTS, 1, 4096, 4096, 0, &attributes));
+    THROW_LAST_ERROR_IF(!cli_pipe);
+    cli_thread = std::thread(serve_cli);
+}
+catch (...)
+{
+    stop_settings_cli_server();
+    Logger::error(L"Could not start the Settings CLI server; PowerToys will continue without CLI module toggles.");
+}
+
+void stop_settings_cli_server()
+{
+    SetEvent(cli_stop_event.get());
+    if (cli_thread.joinable())
+    {
+        cli_thread.join();
+    }
+    cli_pipe.reset();
+    cli_stop_event.reset();
+}
 
 json::JsonObject get_power_toys_settings()
 {
+    // Only loaded modules are reported. Settings does not read module configs from this response,
+    // so loading deferred DLLs here would undo lazy loading for no consumer.
+    // Main thread (Settings IPC is dispatched there), so reading modules() needs no lock.
     json::JsonObject result;
     for (const auto& [name, powertoy] : modules())
     {
@@ -62,6 +265,16 @@ json::JsonObject get_all_settings()
     result.SetNamedValue(L"general", get_general_settings().to_json());
     result.SetNamedValue(L"powertoys", get_power_toys_settings());
     return result;
+}
+
+namespace
+{
+    json::JsonObject get_cli_settings_snapshot()
+    {
+        json::JsonObject result;
+        result.SetNamedValue(L"cli_general", get_general_settings().to_json());
+        return result;
+    }
 }
 
 std::optional<std::wstring> dispatch_json_action_to_module(const json::JsonObject& powertoys_configs)
@@ -138,10 +351,10 @@ std::optional<std::wstring> dispatch_json_action_to_module(const json::JsonObjec
             {
             }
         }
-        else if (modules().find(name) != modules().end())
+        else if (auto* powertoy = load_known_module(name))
         {
             const auto element = powertoy_element.Value().Stringify();
-            modules().at(name)->call_custom_action(element.c_str());
+            (*powertoy)->call_custom_action(element.c_str());
         }
     }
 
@@ -150,16 +363,15 @@ std::optional<std::wstring> dispatch_json_action_to_module(const json::JsonObjec
 
 void send_json_config_to_module(const std::wstring& module_key, const std::wstring& settings, bool hotkeyUpdated)
 {
-    auto moduleIt = modules().find(module_key);
-    if (moduleIt != modules().end())
+    if (auto* powertoy = load_known_module(module_key))
     {
-        moduleIt->second->set_config(settings.c_str());
+        (*powertoy)->set_config(settings.c_str());
 
         if (hotkeyUpdated)
         {
-            moduleIt->second.remove_hotkey_records();
-            moduleIt->second.update_hotkeys();
-            moduleIt->second.UpdateHotkeyEx();
+            powertoy->remove_hotkey_records();
+            powertoy->update_hotkeys();
+            powertoy->UpdateHotkeyEx();
         }
     }
 }
@@ -197,11 +409,28 @@ void dispatch_received_json(const std::wstring& json_to_parse)
     const bool ok = json::JsonObject::TryParse(json_to_parse, j);
     if (!ok)
     {
-        Logger::error(L"dispatch_received_json: got malformed json: {}", json_to_parse);
+        Logger::error(L"dispatch_received_json: got malformed json");
         return;
     }
 
-    Logger::info(L"dispatch_received_json: {}", json_to_parse);
+    Logger::info(L"dispatch_received_json: received message");
+
+    const auto acknowledge_settings = [&] {
+        if (!json::has(j, L"settings_request_id", json::JsonValueType::String))
+        {
+            return;
+        }
+        json::JsonObject response;
+        response.SetNamedValue(L"settings_applied", j.GetNamedValue(L"settings_request_id"));
+        const std::wstring message{ response.Stringify() };
+        // Each UI accepts only its own outstanding request IDs.
+        {
+            std::unique_lock lock{ ipc_mutex };
+            if (current_settings_ipc)
+                current_settings_ipc->send(message);
+        }
+        QuickAccessHost::send(message);
+    };
 
     for (const auto& base_element : j)
     {
@@ -211,18 +440,21 @@ void dispatch_received_json(const std::wstring& json_to_parse)
         if (name == L"general")
         {
             apply_general_settings(value.GetObjectW());
-            // const std::wstring settings_string{ get_all_settings().Stringify().c_str() };
-            // {
-            //     std::unique_lock lock{ ipc_mutex };
-            //     if (current_settings_ipc)
-            //         current_settings_ipc->send(settings_string);
-            // }
+            acknowledge_settings();
         }
         else if (name == L"module_status")
         {
             // Handle single module enable/disable update
             // Expected format: {"module_status": {"ModuleName": true/false}}
             apply_module_status_update(value.GetObjectW());
+            acknowledge_settings();
+        }
+        else if (name == L"quick_access_sort_order")
+        {
+            auto general = get_general_settings().to_json();
+            general.SetNamedValue(L"dashboard_sort_order", value);
+            apply_general_settings(general);
+            acknowledge_settings();
         }
         else if (name == L"powertoys")
         {
@@ -358,15 +590,17 @@ void dispatch_received_json(const std::wstring& json_to_parse)
 
 void dispatch_received_json_callback(PVOID data)
 {
-    std::wstring* msg = static_cast<std::wstring*>(data);
+    const std::unique_ptr<std::wstring> msg{ static_cast<std::wstring*>(data) };
     dispatch_received_json(*msg);
-    delete msg;
 }
 
 void receive_json_send_to_main_thread(const std::wstring& msg)
 {
-    std::wstring* copy = new std::wstring(msg);
-    dispatch_run_on_main_ui_thread(dispatch_received_json_callback, copy);
+    auto copy = std::make_unique<std::wstring>(msg);
+    if (dispatch_run_on_main_ui_thread(dispatch_received_json_callback, copy.get()))
+    {
+        copy.release();
+    }
 }
 
 // Try to run the Settings process with non-elevated privileges.
@@ -426,18 +660,13 @@ BOOL run_settings_non_elevated(LPCWSTR executable_path, LPWSTR executable_args, 
                                           nullptr,
                                           &siex.StartupInfo,
                                           process_info);
-    g_isLaunchInProgress = false;
     return process_created;
 }
 
-DWORD g_settings_process_id = 0;
-
-void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::optional<std::wstring> settings_window)
+void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::optional<std::wstring> settings_window, const std::wstring& settings_theme, bool isElevated, bool isAdmin)
 {
-    g_isLaunchInProgress = true;
-
-    PROCESS_INFORMATION process_info = { 0 };
-    HANDLE hToken = nullptr;
+    wil::unique_process_information process_info;
+    wil::unique_handle hToken;
 
     // Arguments for calling the settings executable:
     // "C:\powertoys_path\PowerToysSettings.exe" powertoys_pipe settings_pipe powertoys_pid settings_theme
@@ -478,22 +707,10 @@ void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::op
     // Arg 4: process pid.
     DWORD powertoys_pid = GetCurrentProcessId();
 
-    GeneralSettings save_settings = get_general_settings();
-
-    // Arg 5: settings theme.
-    const std::wstring settings_theme_setting{ save_settings.theme };
-    std::wstring settings_theme = L"system";
-    if (settings_theme_setting == L"dark" || (settings_theme_setting == L"system" && WindowsColors::is_dark_mode()))
-    {
-        settings_theme = L"dark";
-    }
-
     // Arg 6: elevated status
-    bool isElevated{ save_settings.isElevated };
     std::wstring settings_elevatedStatus = isElevated ? L"true" : L"false";
 
     // Arg 7: is user an admin
-    bool isAdmin{ save_settings.isAdmin };
     std::wstring settings_isUserAnAdmin = isAdmin ? L"true" : L"false";
 
     // Arg 8: should oobe window be shown
@@ -506,10 +723,6 @@ void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::op
     std::wstring settings_containsSettingsWindow = settings_window.has_value() ? L"true" : L"false";
 
     // Args 11, .... : Optional arguments depending on the options presented before. All by the same value.
-
-    // create general settings file to initialize the settings file with installation configurations like :
-    // 1. Run on start up.
-    PTSettingsHelper::save_general_settings(save_settings.to_json());
 
     std::wstring executable_args = fmt::format(L"\"{}\" {} {} {} {} {} {} {} {} {}",
                                                executable_path,
@@ -544,9 +757,14 @@ void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::op
     //    {
     //        process_info.dwProcessId = res->processID;
     //        process_info.hProcess = res->processHandle.release();
-    //        g_isLaunchInProgress = false;
     //    }
     //}
+
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, hToken.put()))
+    {
+        Logger::error(L"Failed to open Runner token before launching Settings: {}", GetLastError());
+        goto LExit;
+    }
 
     if (FALSE == process_created)
     {
@@ -554,35 +772,52 @@ void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::op
         // attribute list from Windows Explorer (this happens when PowerToys is executed
         // as Administrator from a non-Administrator user or an error occur trying).
         // In the second case the Settings process will run elevated.
-        STARTUPINFO startup_info = { sizeof(startup_info) };
-        if (!CreateProcessW(executable_path.c_str(),
-                            executable_args.data(),
-                            nullptr,
-                            nullptr,
-                            FALSE,
-                            0,
-                            nullptr,
-                            nullptr,
-                            &startup_info,
-                            &process_info))
+        if (!settings_window_startup.TryLaunch([&]() {
+                STARTUPINFO startup_info = { sizeof(startup_info) };
+                if (!CreateProcessW(executable_path.c_str(),
+                                    executable_args.data(),
+                                    nullptr,
+                                    nullptr,
+                                    FALSE,
+                                    0,
+                                    nullptr,
+                                    nullptr,
+                                    &startup_info,
+                                    &process_info))
+                {
+                    Logger::error(L"Failed to launch Settings: {}", GetLastError());
+                    return false;
+                }
+
+                g_settings_process_id = process_info.dwProcessId;
+                return true;
+            }))
         {
             goto LExit;
         }
-        else
-        {
-            g_isLaunchInProgress = false;
-        }
-    }
-
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken))
-    {
-        goto LExit;
     }
 
     {
         std::unique_lock lock{ ipc_mutex };
         current_settings_ipc = new TwoWayPipeMessageIPC(powertoys_pipe_name, settings_pipe_name, receive_json_send_to_main_thread);
-        current_settings_ipc->start(hToken);
+
+        // Authenticate the connecting client (Settings) before dispatching any privileged command.
+        // The expected image directory is derived from the Runner's own module folder so it adapts to
+        // both installed and dev-build layouts; only Microsoft-signed PowerToys.Settings.exe at the
+        // Runner's own version is accepted (signature check is compiled out in Debug).
+        interop_auth::CallerPolicy settings_caller_policy;
+        settings_caller_policy.enabled = true;
+        settings_caller_policy.expectedDirectory = get_module_folderpath() + L"\\WinUI3Apps";
+        settings_caller_policy.allowedBasenames = { L"PowerToys.Settings.exe" };
+        settings_caller_policy.expectedVersion = interop_auth::GetOwnModuleVersion();
+        settings_caller_policy.requireMicrosoftSignature = true;
+        settings_caller_policy.logReject = [](const interop_auth::AuthResult& r) {
+            Logger::warn(L"Rejected unauthenticated Settings pipe client: pid={} image='{}' reason={}",
+                         r.pid,
+                         r.imagePath,
+                         r.reasonCode);
+        };
+        current_settings_ipc->start(hToken.get(), settings_caller_policy);
 
         // Register callback for bug report status changes
         BugReportManager::instance().register_callback([](bool isRunning) {
@@ -593,9 +828,9 @@ void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::op
             if (current_settings_ipc)
                 current_settings_ipc->send(result.Stringify().c_str());
         });
-    }
 
-    g_settings_process_id = process_info.dwProcessId;
+        g_isLaunchInProgress = false;
+    }
 
     if (process_info.hProcess)
     {
@@ -613,15 +848,7 @@ void run_settings_window(bool show_oobe_window, bool show_scoobe_window, std::op
 
 LExit:
 
-    if (process_info.hProcess)
-    {
-        CloseHandle(process_info.hProcess);
-    }
-
-    if (process_info.hThread)
-    {
-        CloseHandle(process_info.hThread);
-    }
+    process_info.reset();
     {
         std::unique_lock lock{ ipc_mutex };
         if (current_settings_ipc)
@@ -630,14 +857,9 @@ LExit:
             delete current_settings_ipc;
             current_settings_ipc = nullptr;
         }
+        g_settings_process_id = 0;
+        g_isLaunchInProgress = false;
     }
-
-    if (hToken)
-    {
-        CloseHandle(hToken);
-    }
-
-    g_settings_process_id = 0;
 }
 
 #define MAX_TITLE_LENGTH 100
@@ -679,34 +901,84 @@ void bring_settings_to_front()
     EnumWindows(callback, 0);
 }
 
-void open_settings_window(std::optional<std::wstring> settings_window)
+namespace
 {
-    if (g_settings_process_id != 0)
+    bool launch_settings_window(bool show_oobe_window, bool show_scoobe_window, std::optional<std::wstring> page)
     {
-        // nl instead of showing the window, send message to it (flyout might need to be hidden, main setting window activated)
-        // bring_settings_to_front();
-        if (current_settings_ipc)
         {
-            if (settings_window.has_value())
+            std::unique_lock lock{ ipc_mutex };
+            if (g_settings_process_id != 0 || g_isLaunchInProgress)
             {
-                std::wstring msg = L"{\"ShowYourself\":\"" + settings_window.value() + L"\"}";
-                current_settings_ipc->send(msg);
+                return false;
+            }
+            g_isLaunchInProgress = true;
+        }
+
+        // Claim the launch before creating the worker so concurrent requests cannot
+        // create multiple Settings processes. Process creation/waiting stays off-thread.
+        try
+        {
+            // Snapshot and initialize on the Runner thread, serialized with CLI/UI
+            // updates. The worker must not write an older snapshot after a toggle.
+            auto settings = get_general_settings();
+            if (settings.isDataLoadedSuccessfully)
+            {
+                PTSettingsHelper::save_general_settings(settings.to_json());
             }
             else
             {
-                current_settings_ipc->send(L"{\"ShowYourself\":\"Dashboard\"}");
+                Logger::warn(L"launch_settings_window: Skipping save due to transient read error on settings.json.");
             }
-        }
-    }
-    else
-    {
-        if (!g_isLaunchInProgress)
-        {
-            std::thread([settings_window]() {
-                run_settings_window(false, false, settings_window);
+            std::wstring settings_theme = L"system";
+            if (settings.theme == L"dark" || (settings.theme == L"system" && WindowsColors::is_dark_mode()))
+            {
+                settings_theme = L"dark";
+            }
+
+            std::thread([show_oobe_window, show_scoobe_window, page = std::move(page), settings_theme = std::move(settings_theme), isElevated = settings.isElevated, isAdmin = settings.isAdmin]() {
+                run_settings_window(show_oobe_window, show_scoobe_window, page, settings_theme, isElevated, isAdmin);
             }).detach();
+            return true;
+        }
+        catch (...)
+        {
+            std::unique_lock lock{ ipc_mutex };
+            g_isLaunchInProgress = false;
+            throw;
         }
     }
+}
+
+void open_settings_window(std::optional<std::wstring> settings_window)
+{
+    if (settings_window_startup.DeferOrCancel(settings_window))
+    {
+        return;
+    }
+
+    {
+        std::unique_lock lock{ ipc_mutex };
+        if (g_settings_process_id != 0)
+        {
+            if (current_settings_ipc)
+            {
+                std::wstring msg = L"{\"ShowYourself\":\"" + settings_window.value_or(L"Dashboard") + L"\"}";
+                current_settings_ipc->send(msg);
+            }
+            return;
+        }
+    }
+    launch_settings_window(false, false, std::move(settings_window));
+}
+
+SettingsWindowStartup::Completion complete_settings_window_startup(bool openSettings, std::optional<std::wstring> settings_window)
+{
+    return settings_window_startup.CompleteStartup(openSettings, std::move(settings_window));
+}
+
+void cancel_settings_window_startup()
+{
+    settings_window_startup.Stop();
 }
 
 void close_settings_window()
@@ -723,18 +995,14 @@ void close_settings_window()
     }
 }
 
-void open_oobe_window()
+bool open_oobe_window()
 {
-    std::thread([]() {
-        run_settings_window(true, false, std::nullopt);
-    }).detach();
+    return launch_settings_window(true, false, std::nullopt);
 }
 
 void open_scoobe_window()
 {
-    std::thread([]() {
-        run_settings_window(false, true, std::nullopt);
-    }).detach();
+    launch_settings_window(false, true, std::nullopt);
 }
 
 std::string ESettingsWindowNames_to_string(ESettingsWindowNames value)

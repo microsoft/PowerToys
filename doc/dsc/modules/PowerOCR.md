@@ -46,6 +46,27 @@ Sets the preferred language for OCR recognition.
 **Type:** string  
 **Default:** System language
 
+### DefaultCaptureMode
+
+Sets the default format for text from a selected region. In the overlay, S and T temporarily toggle single line and table for the current capture only. The setting itself does not change.
+
+**Type:** integer  
+**Allowed values:**
+
+- `0` - Normal
+- `1` - Single line
+- `2` - Table
+
+**Default:** `0`
+
+When single line and table are both on, table takes priority. Clicking instead of selecting a region copies only the word you click, whatever this setting is.
+
+Any other value, including strings, decimals, and `null`, is read as `0`: `set` saves `0`, `test` compares against `0`, and `get` reports `0` if settings.json itself holds such a value.
+
+> **Note:** `set` replaces the whole settings object. Any property you leave
+> out, including `ActivationShortcut`, goes back to its default, so include
+> every property you want to keep.
+
 ## Examples
 
 ### Example 1 - Configure activation shortcut with direct execution
@@ -147,6 +168,38 @@ resources:
           PreferredLanguage: fr-FR
         name: PowerOCR
         version: 1.0
+```
+
+### Example 5 - Start in table mode
+
+This example makes Text Extractor start in table mode. It includes every
+property, because `set` replaces the whole settings object. Replace the
+shortcut and language with your own values before you run it.
+
+```bash
+dsc config set --file powerocr-capture-mode.dsc.yaml
+```
+
+```yaml
+# powerocr-capture-mode.dsc.yaml
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: Start Text Extractor in table mode
+    type: Microsoft.PowerToys/PowerOCRSettings
+    properties:
+      settings:
+        properties:
+          ActivationShortcut:
+            win: true
+            ctrl: false
+            alt: false
+            shift: true
+            code: 84
+            key: T
+          PreferredLanguage: English (United States)
+          DefaultCaptureMode: 2
+        name: TextExtractor
+        version: "1"
 ```
 
 ## Use cases

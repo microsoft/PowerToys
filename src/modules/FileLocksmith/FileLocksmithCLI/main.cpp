@@ -69,7 +69,15 @@ int wmain(int argc, wchar_t* argv[])
 
     Trace::CLICommand(result.command_name.c_str(), result.exit_code == 0);
 
-    std::wcout << result.output;
+    if (!result.output.empty())
+    {
+        std::wcout << result.output;
+    }
+
+    if (!result.error_output.empty())
+    {
+        std::wcerr << result.error_output;
+    }
     Trace::UnregisterProvider();
     return result.exit_code;
 }

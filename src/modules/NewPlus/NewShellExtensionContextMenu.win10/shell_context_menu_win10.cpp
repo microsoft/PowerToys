@@ -31,9 +31,8 @@ IFACEMETHODIMP shell_context_menu_win10::Initialize(PCIDLIST_ABSOLUTE, IDataObje
 #pragma region IContextMenu
 IFACEMETHODIMP shell_context_menu_win10::QueryContextMenu(HMENU menu_handle, UINT menu_index, UINT menu_first_cmd_id, UINT, UINT menu_flags)
 {
-    if (!NewSettingsInstance().GetEnabled() 
-        || package::IsWin11OrGreater()
-        )
+    static const bool is_win11 = package::IsWin11OrGreater();
+    if (is_win11 || !NewSettingsInstance().GetEnabled())
     {
         return E_FAIL;
     }
@@ -45,6 +44,18 @@ IFACEMETHODIMP shell_context_menu_win10::QueryContextMenu(HMENU menu_handle, UIN
 
     try
     {
+        // Capture mouse position now (at menu-open time) for more accurate desktop icon placement later.
+        // Use {-1,-1} as the "not captured" sentinel (matching the Win11 path) because (0,0) is a valid
+        // screen coordinate; only treat the position as real when GetCursorPos succeeds.
+        mouse_position_at_time_of_invoke = { -1, -1 };
+        const DPI_AWARENESS_CONTEXT prev_dpi_ctx = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        if (!GetCursorPos(&mouse_position_at_time_of_invoke))
+        {
+            mouse_position_at_time_of_invoke = { -1, -1 };
+        }
+
+        SetThreadDpiAwarenessContext(prev_dpi_ctx);
+
         // Create the initial context popup menu containing the list of templates and open templates action
         int menu_id = menu_first_cmd_id;
         MENUITEMINFO newplus_main_context_menu_item = { 0 };
@@ -54,12 +65,10 @@ IFACEMETHODIMP shell_context_menu_win10::QueryContextMenu(HMENU menu_handle, UIN
         // Determine the New+ Template folder location
         const std::filesystem::path template_folder_root = utilities::get_new_template_folder_location();
 
-        // Create the New+ Template folder location if it doesn't exist (very rare scenario)
-        utilities::create_folder_if_not_exist(template_folder_root);
-
-        // Scan the folder for any files and folders (the templates)
-        templates = new template_folder(template_folder_root);
-        templates->rescan_template_folder();
+        // Scan (or reuse cached scan of) the folder for any files and folders (the templates),
+        // creating the folder only if it does not yet exist.
+        templates = std::make_unique<template_folder>(template_folder_root);
+        templates->rescan_template_folder(true);
         const auto number_of_templates = templates->list_of_templates.size();
 
         // Create the New+ menu item and point to the initial context popup menu
@@ -73,13 +82,12 @@ IFACEMETHODIMP shell_context_menu_win10::QueryContextMenu(HMENU menu_handle, UIN
         newplus_main_context_menu_item.fType = MFT_STRING;
         newplus_main_context_menu_item.dwTypeData = (PWSTR)newplus_menu_name;
         newplus_main_context_menu_item.hSubMenu = sub_menu_of_templates;
-        const auto newplus_icon_index = 0;
+        const size_t newplus_icon_index = 0;
 
-        if (bitmap_handles.size() == 0)
+        if (bitmap_handles.empty())
         {
-            const std::wstring icon_file = utilities::get_new_icon_resource_filepath(
-                                               module_instance_handle, ThemeHelpers::GetAppTheme())
-                                               .c_str();
+            const auto& icon_file = utilities::get_new_icon_resource_filepath(
+                module_instance_handle, ThemeHelpers::GetAppTheme());
             HICON local_icon_handle = static_cast<HICON>(
                 LoadImage(NULL, icon_file.c_str(), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE));
 
@@ -97,12 +105,17 @@ IFACEMETHODIMP shell_context_menu_win10::QueryContextMenu(HMENU menu_handle, UIN
 
         menu_id++;
 
+        // Snapshot display settings and GPO policy once per menu open instead of per template item
+        const bool show_extension = !utilities::get_newplus_setting_hide_extension();
+        const bool show_starting_digits = !utilities::get_newplus_setting_hide_starting_digits();
+        const bool resolve_variables = utilities::get_newplus_setting_resolve_variables();
+
         // Add template items to context menu
-        int index = 0;
+        size_t index = 0;
         for (; index < number_of_templates; index++)
         {
             const auto template_item = templates->get_template_item(index);
-            add_template_item_to_context_menu(sub_menu_of_templates, sub_menu_index, template_item, menu_id, index);
+            add_template_item_to_context_menu(sub_menu_of_templates, sub_menu_index, template_item.get(), menu_id, index, show_extension, show_starting_digits, resolve_variables);
             menu_id++;
             sub_menu_index++;
         }
@@ -112,13 +125,15 @@ IFACEMETHODIMP shell_context_menu_win10::QueryContextMenu(HMENU menu_handle, UIN
         sub_menu_index++;
 
         // Add "Open templates" item to context menu
-        add_open_templates_to_context_menu(sub_menu_of_templates, sub_menu_index, template_folder_root, menu_id, index);
+        add_open_templates_to_context_menu(sub_menu_of_templates, sub_menu_index, menu_id, index);
         menu_id++;
 
         if (!InsertMenuItem(menu_handle, menu_index, TRUE, &newplus_main_context_menu_item))
         {
-            Logger::error(L"QueryContextMenu() failed. {}", get_last_error_or_default(GetLastError()));
-            return HRESULT_FROM_WIN32(GetLastError());
+            const DWORD last_error = GetLastError();
+            utilities::init_logger();
+            Logger::error(L"QueryContextMenu() failed. {}", get_last_error_or_default(last_error));
+            return HRESULT_FROM_WIN32(last_error);
         }
         else
         {
@@ -129,19 +144,19 @@ IFACEMETHODIMP shell_context_menu_win10::QueryContextMenu(HMENU menu_handle, UIN
     }
     catch (const std::exception& ex)
     {
+        utilities::init_logger();
         Logger::error(ex.what());
     }
 
     return E_FAIL;
 }
 
-void shell_context_menu_win10::add_open_templates_to_context_menu(HMENU sub_menu_of_templates, int sub_menu_index, const std::filesystem::path& template_folder_root, int menu_id, int index)
+void shell_context_menu_win10::add_open_templates_to_context_menu(HMENU sub_menu_of_templates, int sub_menu_index, int menu_id, size_t index)
 {
     static const std::wstring localized_context_menu_item_open_templates =
         GET_RESOURCE_STRING_FALLBACK(IDS_CONTEXT_MENU_ITEM_OPEN_TEMPLATES, L"Open templates");
     wchar_t menu_name_open[256] = { 0 };
     wcscpy_s(menu_name_open, ARRAYSIZE(menu_name_open), localized_context_menu_item_open_templates.c_str());
-    const auto open_folder_item = Make<template_folder_context_menu_item>(template_folder_root);
     MENUITEMINFO newplus_menu_item_open_templates = { 0 };
     newplus_menu_item_open_templates.cbSize = sizeof(MENUITEMINFO);
     newplus_menu_item_open_templates.fMask = MIIM_STRING | MIIM_FTYPE | MIIM_ID;
@@ -152,9 +167,8 @@ void shell_context_menu_win10::add_open_templates_to_context_menu(HMENU sub_menu
     const auto open_templates_icon_index = index + 1;
     if (bitmap_handles.size() <= open_templates_icon_index)
     {
-        const std::wstring icon_file = utilities::get_open_templates_icon_resource_filepath(
-                                           module_instance_handle, ThemeHelpers::GetAppTheme())
-                                           .c_str();
+        const auto& icon_file = utilities::get_open_templates_icon_resource_filepath(
+            module_instance_handle, ThemeHelpers::GetAppTheme());
         HICON open_template_icon_handle = static_cast<HICON>(
             LoadImage(NULL, icon_file.c_str(), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE));
         if (open_template_icon_handle)
@@ -181,13 +195,10 @@ void shell_context_menu_win10::add_separator_to_context_menu(HMENU sub_menu_of_t
     InsertMenuItem(sub_menu_of_templates, sub_menu_index, TRUE, &menu_item_separator);
 }
 
-void shell_context_menu_win10::add_template_item_to_context_menu(HMENU sub_menu_of_templates, int sub_menu_index, newplus::template_item* const template_item, int menu_id, int index)
+void shell_context_menu_win10::add_template_item_to_context_menu(HMENU sub_menu_of_templates, int sub_menu_index, newplus::template_item* const template_item, int menu_id, size_t index, bool show_extension, bool show_starting_digits, bool resolve_variables)
 {
     wchar_t menu_name[256] = { 0 };
-    wcscpy_s(menu_name, ARRAYSIZE(menu_name), template_item->get_menu_title(
-        !utilities::get_newplus_setting_hide_extension(), 
-        !utilities::get_newplus_setting_hide_starting_digits(), 
-        utilities::get_newplus_setting_resolve_variables()).c_str());
+    wcscpy_s(menu_name, ARRAYSIZE(menu_name), template_item->get_menu_title(show_extension, show_starting_digits, resolve_variables).c_str());
     MENUITEMINFO newplus_menu_item_template = { 0 };
     newplus_menu_item_template.cbSize = sizeof(MENUITEMINFO);
     newplus_menu_item_template.fMask = MIIM_STRING | MIIM_FTYPE | MIIM_ID | MIIM_DATA;
@@ -235,7 +246,7 @@ IFACEMETHODIMP shell_context_menu_win10::InvokeCommand(CMINVOKECOMMANDINFO* para
     }
 
     const auto number_of_templates = templates->list_of_templates.size();
-    const bool is_template_item = selected_menu_item_index < number_of_templates;
+    const bool is_template_item = static_cast<size_t>(selected_menu_item_index) < number_of_templates;
 
     // Save how many item templates we have so it can be sent later when we do something with New+.
     // It will be sent when the user does something, similar to Windows 11 context menu.
@@ -243,10 +254,15 @@ IFACEMETHODIMP shell_context_menu_win10::InvokeCommand(CMINVOKECOMMANDINFO* para
 
     if (is_template_item)
     {
-        // It's a template menu item
-        const auto template_entry = templates->get_template_item(selected_menu_item_index);
+        context_menu_lifecycle::activity_guard activity;
+        if (!activity)
+        {
+            return HRESULT_FROM_WIN32(ERROR_SHUTDOWN_IN_PROGRESS);
+        }
 
-        return newplus::utilities::copy_template(template_entry, site_of_folder);
+        // It's a template menu item
+        const auto template_entry = templates->get_template_item(static_cast<size_t>(selected_menu_item_index));
+        return newplus::utilities::copy_template(template_entry.get(), site_of_folder, mouse_position_at_time_of_invoke, activity);
     }
     else
     {

@@ -19,6 +19,7 @@
 #include "Generated Files/resource.h"
 
 #include <common/telemetry/EtwTrace/EtwTrace.h>
+#include <common/utils/context_menu_lifecycle.h>
 #include <common/utils/elevation.h>
 #include <common/utils/process_path.h>
 #include <common/utils/resources.h>
@@ -34,6 +35,25 @@ using namespace Microsoft::WRL;
 
 HINSTANCE g_hInst = 0;
 Shared::Trace::ETWTrace trace(L"PowerRenameContextMenu");
+
+namespace
+{
+    void ensure_servicing_window()
+    {
+        context_menu_lifecycle::ensure_servicing_window(
+            &g_hInst,
+            L"Microsoft.PowerToys.PowerRenameContextMenu_",
+            L"PowerToys.PowerRenameContextMenu.ServicingWindow",
+            5000,
+            Trace::ServicingWindowInitialization);
+    }
+
+    const std::wstring& get_context_menu_caption()
+    {
+        static const std::wstring caption = GET_RESOURCE_STRING_FALLBACK(IDS_POWERRENAME_CONTEXT_MENU_ENTRY, L"Rename with PowerRename");
+        return caption;
+    }
+}
 
 #define BUFSIZE 4096 * 4
 
@@ -65,7 +85,7 @@ public:
     // IExplorerCommand
     IFACEMETHODIMP GetTitle(_In_opt_ IShellItemArray* items, _Outptr_result_nullonfailure_ PWSTR* name)
     {
-        return SHStrDup(context_menu_caption.c_str(), name);
+        return SHStrDup(get_context_menu_caption().c_str(), name);
     }
 
     IFACEMETHODIMP GetIcon(_In_opt_ IShellItemArray*, _Outptr_result_nullonfailure_ PWSTR* icon)
@@ -76,9 +96,7 @@ public:
             return E_NOTIMPL;
         }
 
-        std::wstring iconResourcePath = get_module_folderpath(g_hInst);
-        iconResourcePath += L"\\Assets\\PowerRename\\";
-        iconResourcePath += L"PowerRenameUI.ico";
+        static const std::wstring iconResourcePath = get_module_folderpath(g_hInst) + L"\\Assets\\PowerRename\\PowerRenameUI.ico";
         return SHStrDup(iconResourcePath.c_str(), icon);
     }
 
@@ -130,6 +148,12 @@ public:
     IFACEMETHODIMP Invoke(_In_opt_ IShellItemArray* selection, _In_opt_ IBindCtx*) noexcept
     try
     {
+        context_menu_lifecycle::activity_guard activity;
+        if (!activity)
+        {
+            return HRESULT_FROM_WIN32(ERROR_SHUTDOWN_IN_PROGRESS);
+        }
+
         if (selection)
         {
             RunPowerRename(selection);
@@ -242,20 +266,27 @@ private:
 
                 DWORD fileCount = 0;
                 // Gets the list of files currently selected using the IShellItemArray
-                psiItemArray->GetCount(&fileCount);
-                // Iterate over the list of files
-                for (DWORD i = 0; i < fileCount; i++)
+                if (SUCCEEDED(psiItemArray->GetCount(&fileCount)))
                 {
-                    IShellItem* shellItem;
-                    psiItemArray->GetItemAt(i, &shellItem);
-                    LPWSTR itemName;
-                    // Retrieves the entire file system path of the file from its shell item
-                    shellItem->GetDisplayName(SIGDN_FILESYSPATH, &itemName);
-                    CString fileName(itemName);
-                    // File name can't contain '?'
-                    fileName.Append(_T("?"));
-                    // Write the file path into the input stream for image resizer
-                    writePipe.Write(fileName, fileName.GetLength() * sizeof(TCHAR));
+                    // Iterate over the list of files
+                    for (DWORD i = 0; i < fileCount; i++)
+                    {
+                        ComPtr<IShellItem> shellItem;
+                        if (SUCCEEDED(psiItemArray->GetItemAt(i, &shellItem)) && shellItem)
+                        {
+                            LPWSTR itemName = nullptr;
+                            // Retrieves the entire file system path of the file from its shell item
+                            if (SUCCEEDED(shellItem->GetDisplayName(SIGDN_FILESYSPATH, &itemName)) && itemName)
+                            {
+                                CString fileName(itemName);
+                                CoTaskMemFree(itemName);
+                                // File name can't contain '?'
+                                fileName.Append(_T("?"));
+                                // Write the file path into the input stream for PowerRename
+                                writePipe.Write(fileName, fileName.GetLength() * sizeof(TCHAR));
+                            }
+                        }
+                    }
                 }
                 writePipe.Close();
             }
@@ -271,7 +302,6 @@ private:
 
     std::thread create_pipe_thread;
     HANDLE hPipe = INVALID_HANDLE_VALUE;
-    std::wstring context_menu_caption = GET_RESOURCE_STRING_FALLBACK(IDS_POWERRENAME_CONTEXT_MENU_ENTRY, L"Rename with PowerRename");
 };
 
 CoCreatableClass(PowerRenameContextMenuCommand)
@@ -279,6 +309,7 @@ CoCreatableClassWrlCreatorMapInclude(PowerRenameContextMenuCommand)
 
 STDAPI DllGetActivationFactory(_In_ HSTRING activatableClassId, _COM_Outptr_ IActivationFactory** factory)
 {
+    ensure_servicing_window();
     return Module<ModuleType::InProc>::GetModule().GetActivationFactory(activatableClassId, factory);
 }
 
@@ -289,5 +320,6 @@ STDAPI DllCanUnloadNow()
 
 STDAPI DllGetClassObject(_In_ REFCLSID rclsid, _In_ REFIID riid, _COM_Outptr_ void** instance)
 {
+    ensure_servicing_window();
     return Module<InProc>::GetModule().GetClassObject(rclsid, riid, instance);
 }

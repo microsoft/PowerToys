@@ -22,8 +22,11 @@
     <Grid
         x:Name="RootGrid"
         IsTabStop="True"
-        KeyDown="RootGrid_KeyDown"
+        KeyboardAcceleratorPlacementMode="Hidden"
         TabFocusNavigation="Local">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="Escape" Invoked="EscapeAccelerator_Invoked" />
+        </Grid.KeyboardAccelerators>
         <Grid.Resources>
             <GridLength x:Key="FlyoutStatusBarHeight">48</GridLength>
             <x:Double x:Key="FlyoutSeparatorHeight">1</x:Double>
@@ -235,7 +238,7 @@
                                             Grid.Column="1"
                                             VerticalAlignment="Center"
                                             helpers:SliderExtensions.IsMouseWheelEnabled="True"
-                                            helpers:SliderExtensions.MouseWheelChange="5"
+                                            helpers:SliderExtensions.MouseWheelChange="{x:Bind ViewModel.MouseWheelIncrement, Mode=OneWay}"
                                             IsEnabled="{x:Bind ViewModel.IsLinkedBrightnessSliderEnabled, Mode=OneWay}"
                                             IsTabStop="True"
                                             Maximum="100"
@@ -525,7 +528,8 @@
                                                         Grid.Column="1"
                                                         VerticalAlignment="Center"
                                                         helpers:SliderExtensions.IsMouseWheelEnabled="True"
-                                                        helpers:SliderExtensions.MouseWheelChange="5"
+                                                        helpers:SliderExtensions.MouseWheelChange="{x:Bind MouseWheelIncrement, Mode=OneWay}"
+                                                        AutomationProperties.AutomationId="{x:Bind Id}"
                                                         IsEnabled="{x:Bind IsBrightnessSliderEnabled, Mode=OneWay}"
                                                         IsTabStop="True"
                                                         Maximum="100"
@@ -556,7 +560,7 @@
                                                         Grid.Column="1"
                                                         VerticalAlignment="Center"
                                                         helpers:SliderExtensions.IsMouseWheelEnabled="True"
-                                                        helpers:SliderExtensions.MouseWheelChange="5"
+                                                        helpers:SliderExtensions.MouseWheelChange="{x:Bind MouseWheelIncrement, Mode=OneWay}"
                                                         IsEnabled="{x:Bind IsInteractionEnabled, Mode=OneWay}"
                                                         IsTabStop="True"
                                                         Maximum="100"
@@ -586,12 +590,47 @@
                                                         Grid.Column="1"
                                                         VerticalAlignment="Center"
                                                         helpers:SliderExtensions.IsMouseWheelEnabled="True"
-                                                        helpers:SliderExtensions.MouseWheelChange="5"
+                                                        helpers:SliderExtensions.MouseWheelChange="{x:Bind MouseWheelIncrement, Mode=OneWay}"
                                                         IsEnabled="{x:Bind IsInteractionEnabled, Mode=OneWay}"
                                                         IsTabStop="True"
                                                         Maximum="100"
                                                         Minimum="0"
                                                         Value="{x:Bind Volume, Mode=TwoWay}" />
+                                                </Grid>
+
+                                                <!--  Refresh rate control  -->
+                                                <Grid
+                                                    Margin="{StaticResource FlyoutSectionTopMargin}"
+                                                    ColumnSpacing="{StaticResource FlyoutStandardSpacing}"
+                                                    Visibility="{x:Bind helpers:VisibilityConverter.BoolToVisibility(ShowRefreshRate), Mode=OneWay}">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="{StaticResource FlyoutSliderIconColumnWidth}" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <FontIcon
+                                                        x:Uid="RefreshRateTooltip"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center"
+                                                        FontSize="{StaticResource FlyoutActionGlyphSmallFontSize}"
+                                                        Glyph="&#xE7F4;" />
+                                                    <Grid Grid.Column="1" ColumnSpacing="{StaticResource FlyoutStandardSpacing}">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                                                            <TextBlock x:Uid="RefreshRateLabel" />
+                                                        </StackPanel>
+                                                        <ComboBox
+                                                            x:Uid="RefreshRateComboBox"
+                                                            Grid.Column="1"
+                                                            MinWidth="112"
+                                                            DisplayMemberPath="DisplayText"
+                                                            IsEnabled="{x:Bind IsInteractionEnabled, Mode=OneWay}"
+                                                            ItemsSource="{x:Bind RefreshRateOptions, Mode=OneWay}"
+                                                            SelectedValue="{x:Bind SelectedRefreshRate, Mode=TwoWay}"
+                                                            SelectedValuePath="Rate" />
+                                                    </Grid>
                                                 </Grid>
 
                                                 <!--  Rotation Controls  -->
@@ -706,28 +745,42 @@
                                     x:Name="ProfilesFlyout"
                                     Opened="Flyout_Opened"
                                     ShouldConstrainToRootBounds="False">
-                                    <ListView
-                                        x:Name="ProfilesListView"
-                                        ItemsSource="{x:Bind ViewModel.Profiles, Mode=OneWay}"
-                                        SelectionChanged="ProfileListView_SelectionChanged"
-                                        SelectionMode="Single">
-                                        <ListView.Header>
-                                            <TextBlock
-                                                x:Uid="ProfilesHeader"
-                                                Margin="{StaticResource FlyoutListHeaderMargin}"
-                                                FontSize="{StaticResource FlyoutSecondaryTextFontSize}"
-                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        </ListView.Header>
-                                        <ListView.ItemTemplate>
-                                            <DataTemplate x:DataType="models:PowerDisplayProfile">
+                                    <Grid>
+                                        <StackPanel
+                                            HorizontalAlignment="Center"
+                                            Spacing="{StaticResource FlyoutStandardSpacing}"
+                                            Visibility="{x:Bind helpers:VisibilityConverter.BoolToVisibility(ViewModel.IsProfilesLoading), Mode=OneWay}">
+                                            <ProgressRing
+                                                x:Uid="ProfilesLoadingIndicator"
+                                                Width="{StaticResource FlyoutScanningIndicatorSize}"
+                                                Height="{StaticResource FlyoutScanningIndicatorSize}"
+                                                IsActive="True" />
+                                            <TextBlock x:Uid="ProfilesLoadingText" />
+                                        </StackPanel>
+                                        <ListView
+                                            x:Name="ProfilesListView"
+                                            ItemsSource="{x:Bind ViewModel.Profiles, Mode=OneWay}"
+                                            SelectionChanged="ProfileListView_SelectionChanged"
+                                            SelectionMode="Single"
+                                            Visibility="{x:Bind helpers:VisibilityConverter.BoolToVisibility(ViewModel.HasProfiles), Mode=OneWay}">
+                                            <ListView.Header>
                                                 <TextBlock
-                                                    Padding="{StaticResource FlyoutListItemPadding}"
-                                                    Text="{x:Bind Name}"
-                                                    TextTrimming="CharacterEllipsis"
-                                                    TextWrapping="NoWrap" />
-                                            </DataTemplate>
-                                        </ListView.ItemTemplate>
-                                    </ListView>
+                                                    x:Uid="ProfilesHeader"
+                                                    Margin="{StaticResource FlyoutListHeaderMargin}"
+                                                    FontSize="{StaticResource FlyoutSecondaryTextFontSize}"
+                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            </ListView.Header>
+                                            <ListView.ItemTemplate>
+                                                <DataTemplate x:DataType="models:PowerDisplayProfile">
+                                                    <TextBlock
+                                                        Padding="{StaticResource FlyoutListItemPadding}"
+                                                        Text="{x:Bind DisplayName}"
+                                                        TextTrimming="CharacterEllipsis"
+                                                        TextWrapping="NoWrap" />
+                                                </DataTemplate>
+                                            </ListView.ItemTemplate>
+                                        </ListView>
+                                    </Grid>
                                 </Flyout>
                             </Button.Flyout>
                         </Button>
@@ -759,6 +812,7 @@
                         </ToggleButton>
                         <Button
                             x:Uid="RefreshTooltip"
+                            AutomationProperties.AutomationId="RefreshMenuButton"
                             Content="{ui:FontIcon Glyph=&#xE777;,
                                                   FontSize=16}"
                             Style="{StaticResource SubtleButtonStyle}">

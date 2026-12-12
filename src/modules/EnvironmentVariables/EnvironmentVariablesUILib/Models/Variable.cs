@@ -15,52 +15,52 @@ using EnvironmentVariablesUILib.Helpers;
 
 namespace EnvironmentVariablesUILib.Models
 {
+    [WinRT.GeneratedBindableCustomProperty]
     public partial class Variable : ObservableObject, IJsonOnDeserialized
     {
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(Valid))]
         [NotifyPropertyChangedFor(nameof(ShowAsList))]
-        private string _name;
+        [NotifyPropertyChangedFor(nameof(IsPath))]
+        public partial string Name { get; set; }
 
         [ObservableProperty]
-        private string _values;
+        [NotifyPropertyChangedFor(nameof(Valid))]
+        public partial string Values { get; set; }
 
         [ObservableProperty]
-        private bool _applyToSystem;
+        public partial bool ApplyToSystem { get; set; }
 
+        // Marks a default-set variable that an applied profile overrides, so the UI can disable editing.
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsEditable))]
         [JsonIgnore]
-        [property: JsonIgnore]
-        [ObservableProperty]
-        private bool _isAppliedFromProfile; // Used to mark that a variable in a default set is applied by a profile. Used to disable editing / mark it in the UI.
+        public partial bool IsAppliedFromProfile { get; set; }
 
         [JsonIgnore]
         public bool IsEditable
         {
             get
             {
-                return (ParentType != VariablesSetType.System || ElevationHelper.ElevationHelperInstance.IsElevated) && !IsAppliedFromProfile;
+                return (ParentType != VariablesSetType.System || ElevationHelper.ElevationHelperInstance.CanWriteSystemVariables) && !IsAppliedFromProfile;
             }
         }
 
         [JsonIgnore]
         public VariablesSetType ParentType { get; set; }
 
-        // To store the strings in the Values List with actual objects that can be referenced and identity compared
-        public class ValuesListItem
-        {
-            public string Text { get; set; }
-        }
-
         [ObservableProperty]
-        [property: JsonIgnore]
         [JsonIgnore]
-        private ObservableCollection<ValuesListItem> _valuesList;
+        public partial ObservableCollection<ValuesListItem> ValuesList { get; set; }
 
         [JsonIgnore]
         public bool Valid => Validate();
 
         [JsonIgnore]
         public bool ShowAsList => IsList();
+
+        [JsonIgnore]
+        public bool IsPath => string.Equals(Name, "PATH", StringComparison.OrdinalIgnoreCase);
 
         private bool IsList()
         {
@@ -111,6 +111,11 @@ namespace EnvironmentVariablesUILib.Models
 
         internal Task Update(Variable edited, bool propagateChange, ProfileVariablesSet parentProfile)
         {
+            return Update(edited, propagateChange, parentProfile, WindowsEnvironmentVariablesEnvironment.Instance, action => Task.Run(action));
+        }
+
+        internal Task Update(Variable edited, bool propagateChange, ProfileVariablesSet parentProfile, IEnvironmentVariablesEnvironment environment, Func<Action, Task> run)
+        {
             bool nameChanged = Name != edited.Name;
 
             var clone = this.Clone();
@@ -121,14 +126,14 @@ namespace EnvironmentVariablesUILib.Models
 
             ValuesList = ValuesStringToValuesListItemCollection(Values);
 
-            return Task.Run(() =>
+            return run(() =>
             {
                 // Apply changes
                 if (propagateChange)
                 {
                     if (nameChanged)
                     {
-                        if (!EnvironmentVariablesHelper.UnsetVariable(clone))
+                        if (!EnvironmentVariablesHelper.UnsetVariable(clone, environment))
                         {
                             LoggerInstance.Logger.LogError("Failed to unset original variable.");
                         }
@@ -138,17 +143,17 @@ namespace EnvironmentVariablesUILib.Models
                             var backupName = EnvironmentVariablesHelper.GetBackupVariableName(clone, parentProfile.Name);
 
                             // Get backup variable if it exist
-                            var backupVariable = EnvironmentVariablesHelper.GetExisting(backupName);
+                            var backupVariable = EnvironmentVariablesHelper.GetExisting(backupName, environment);
                             if (backupVariable != null)
                             {
                                 var variableToRestore = new Variable(clone.Name, backupVariable.Values, backupVariable.ParentType);
 
-                                if (!EnvironmentVariablesHelper.UnsetProfileVariableWithoutNotify(backupVariable))
+                                if (!EnvironmentVariablesHelper.UnsetBackupVariableWithoutNotify(backupVariable, environment))
                                 {
                                     LoggerInstance.Logger.LogError("Failed to unset backup variable.");
                                 }
 
-                                if (!EnvironmentVariablesHelper.SetProfileVariableWithoutNotify(variableToRestore))
+                                if (!EnvironmentVariablesHelper.SetProfileVariableWithoutNotify(variableToRestore, environment))
                                 {
                                     LoggerInstance.Logger.LogError("Failed to restore backup variable.");
                                 }
@@ -157,7 +162,7 @@ namespace EnvironmentVariablesUILib.Models
                     }
 
                     // Get existing variable with the same name if it exist
-                    var variableToOverride = EnvironmentVariablesHelper.GetExisting(Name);
+                    var variableToOverride = EnvironmentVariablesHelper.GetExisting(Name, environment);
 
                     // It exists. Rename it to preserve it.
                     if (variableToOverride != null && variableToOverride.ParentType == VariablesSetType.User && parentProfile != null)
@@ -166,22 +171,36 @@ namespace EnvironmentVariablesUILib.Models
                         variableToOverride.Name = EnvironmentVariablesHelper.GetBackupVariableName(variableToOverride, parentProfile.Name);
 
                         // Only create a backup variable if there's not one already, to avoid overriding. (solves Path nuking errors, for example, after editing path on an enabled profile)
-                        if (EnvironmentVariablesHelper.GetExisting(variableToOverride.Name) == null)
+                        if (EnvironmentVariablesHelper.GetExisting(variableToOverride.Name, environment) == null)
                         {
                             // Backup the variable
-                            if (!EnvironmentVariablesHelper.SetProfileVariableWithoutNotify(variableToOverride))
+                            if (!EnvironmentVariablesHelper.SetBackupVariableWithoutNotify(variableToOverride, environment))
                             {
                                 LoggerInstance.Logger.LogError("Failed to set backup variable.");
                             }
                         }
                     }
 
-                    if (!EnvironmentVariablesHelper.SetVariable(this))
+                    if (!EnvironmentVariablesHelper.SetVariable(this, environment))
                     {
                         LoggerInstance.Logger.LogError("Failed to set new variable.");
                     }
                 }
             });
+        }
+
+        /// <summary>
+        /// Takes the value of <paramref name="other"/>, a re-read copy of this variable, so its row is kept.
+        /// </summary>
+        internal void UpdateValuesFrom(Variable other)
+        {
+            if (ReferenceEquals(this, other) || string.Equals(Values, other.Values, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            Values = other.Values;
+            ValuesList = ValuesStringToValuesListItemCollection(Values);
         }
 
         internal Variable Clone(bool profile = false)
@@ -197,19 +216,7 @@ namespace EnvironmentVariablesUILib.Models
 
         public bool Validate()
         {
-            if (string.IsNullOrWhiteSpace(Name))
-            {
-                return false;
-            }
-
-            const int MaxUserEnvVariableLength = 255; // User-wide env vars stored in the registry have names limited to 255 chars
-            if (ParentType != VariablesSetType.System && Name.Length >= MaxUserEnvVariableLength)
-            {
-                LoggerInstance.Logger.LogError("Variable name too long.");
-                return false;
-            }
-
-            return true;
+            return EnvironmentVariablesHelper.TryValidateVariable(Name, Values, out _);
         }
     }
 }

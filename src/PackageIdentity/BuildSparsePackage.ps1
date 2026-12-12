@@ -13,23 +13,22 @@ Param(
     [switch]$Clean,
     [switch]$ForceCert,
     [switch]$NoSign,
-    [switch]$CIBuild
+    [switch]$CIBuild,
+    [switch]$DevRegister,
+    [switch]$Unregister,
+
+    # Module mode: build a per-module sparse package instead of the shared SparseApp.
+    [string]$ManifestPath,
+    [string]$ImagesDir,
+    # Output path relative to <Platform>\<Configuration>, e.g. SparsePackages\MyModule.msix.
+    [string]$OutputName
 )
 
 # PowerToys sparse packaging helper.
 # Generates a sparse MSIX (no payload) that grants package identity to selected Win32 components.
-# Multiple applications (PowerOCR, Settings UI, etc.) can share this single sparse identity.
+# By default it builds the shared Microsoft.PowerToys.SparseApp; -ManifestPath builds a module's own package.
 
 $ErrorActionPreference = 'Stop'
-
-$isCIBuild = $false
-if ($CIBuild.IsPresent) {
-    $isCIBuild = $true
-} elseif ($env:CIBuild) {
-    $isCIBuild = $env:CIBuild -ieq 'true'
-}
-
-$currentPublisherHint = $script:Config.CertSubject
 
 # Configuration constants - centralized management
 $script:Config = @{
@@ -39,6 +38,41 @@ $script:Config = @{
     CertSubject    = 'CN=PowerToys Dev, O=PowerToys, L=Redmond, S=Washington, C=US'
     CertValidMonths = 12
 }
+
+$isModulePackage = [bool]$ManifestPath
+if ($isModulePackage) {
+    $ManifestPath = (Resolve-Path $ManifestPath).Path
+    if (-not $ImagesDir) { $ImagesDir = Join-Path (Split-Path $ManifestPath -Parent) 'Images' }
+    [xml]$moduleManifest = Get-Content -Path $ManifestPath -Raw
+    $script:Config.IdentityName = $moduleManifest.Package.Identity.Name
+    $script:Config.SparseMsixName = if ($OutputName) { $OutputName } else { "SparsePackages\$($script:Config.IdentityName -replace '^Microsoft\.PowerToys\.', '').msix" }
+} else {
+    $ManifestPath = Join-Path $PSScriptRoot 'AppxManifest.xml'
+    $ImagesDir = Join-Path $PSScriptRoot 'Images'
+}
+
+# Handle -Unregister early exit
+if ($Unregister) {
+    $identityName = $script:Config.IdentityName
+    $existing = Get-AppxPackage -Name $identityName -ErrorAction SilentlyContinue
+    if ($existing) {
+        Write-Host "Removing $identityName..."
+        $existing | Remove-AppxPackage
+        Write-Host "Done."
+    } else {
+        Write-Host "$identityName is not registered."
+    }
+    exit 0
+}
+
+$isCIBuild = $false
+if ($CIBuild.IsPresent) {
+    $isCIBuild = $true
+} elseif ($env:CIBuild) {
+    $isCIBuild = $env:CIBuild -ieq 'true'
+}
+
+$currentPublisherHint = $script:Config.CertSubject
 
 #region Helper Functions
 
@@ -147,7 +181,7 @@ try {
 # Project root folder (now set to current script folder for local builds)
 $ProjectRoot = $PSScriptRoot
 $UserFolder = Join-Path $ProjectRoot '.user'
-if (-not (Test-Path $UserFolder)) { New-Item -ItemType Directory -Path $UserFolder | Out-Null }
+if (-not (Test-Path $UserFolder)) { New-Item -ItemType Directory -Path $UserFolder -Force | Out-Null }
 
 # Certificate file paths using configuration
 $prefix = $script:Config.CertPrefix
@@ -173,6 +207,10 @@ if ($ForceCert -and (Test-Path $UserFolder)) {
 }
 
 # Ensure dev cert (development only; not for production use) - skip if NoSign specified
+# Module packages share this cert and may build in parallel, so only one process may create it.
+$certMutex = New-Object System.Threading.Mutex($false, 'Local\PowerToysSparseDevCert')
+try {
+    try { [void]$certMutex.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
 $needNewCert = -not $NoSign -and (-not (Test-Path $CertThumbFile) -or $ForceCert -or -not (Test-CertificateValidity -ThumbprintFile $CertThumbFile))
 
 if ($needNewCert) {
@@ -215,6 +253,10 @@ if ($needNewCert) {
     Set-Content -Path $CertThumbFile -Value $cert.Thumbprint -Force
     Export-Certificate -Cert $cert -FilePath $CertCerFile -Force | Out-Null
 }
+} finally {
+    $certMutex.ReleaseMutex()
+    $certMutex.Dispose()
+}
 
 # Determine output directory - using PowerToys standard structure
 # Navigate to PowerToys root (two levels up from src/PackageIdentity)
@@ -226,10 +268,9 @@ if (-not (Test-Path $outDir)) {
     New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 }
 
-# PackageIdentity folder (this script location) containing the sparse manifest and assets
-$sparseDir = $PSScriptRoot
-$manifestPath = Join-Path $sparseDir 'AppxManifest.xml'
-if (-not (Test-Path $manifestPath)) { throw "Missing AppxManifest.xml in PackageIdentity folder: $manifestPath" }
+# Manifest and images: the shared SparseApp in this folder, or a module's own (-ManifestPath)
+$manifestPath = $ManifestPath
+if (-not (Test-Path $manifestPath)) { throw "Missing sparse package manifest: $manifestPath" }
 
 $versionPropsPath = Join-Path $PowerToysRoot 'src\Version.props'
 $targetManifestVersion = $null
@@ -264,8 +305,10 @@ try {
     exit 1
 }
 
-# Pack sparse MSIX from PackageIdentity folder
+# Pack sparse MSIX
 $msixPath = Join-Path $outDir $script:Config.SparseMsixName
+$msixDir = Split-Path $msixPath -Parent
+if (-not (Test-Path $msixDir)) { New-Item -ItemType Directory -Path $msixDir -Force | Out-Null }
 
 # Clean up existing MSIX file
 if (Test-Path $msixPath) {
@@ -278,8 +321,9 @@ if (Test-Path $msixPath) {
     }
 }
 
-# Create a clean staging directory to avoid file lock issues
-$stagingDir = Join-Path $outDir "staging"
+# Create a clean staging directory to avoid file lock issues (one per package so parallel builds don't collide)
+$stagingName = if ($isModulePackage) { "staging-$($script:Config.IdentityName)" } else { "staging" }
+$stagingDir = Join-Path $outDir $stagingName
 if (Test-Path $stagingDir) {
     Remove-Item $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
 }
@@ -287,40 +331,14 @@ New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
 
 try {
     Write-BuildLog "Creating clean staging directory for packaging..." -Level Info
-    
-    # Copy only essential files to staging directory to avoid file locks
-    $essentialFiles = @(
-        "AppxManifest.xml"
-        "Images\*"
-    )
-    
-    foreach ($filePattern in $essentialFiles) {
-        $sourcePath = Join-Path $sparseDir $filePattern
-        $relativePath = $filePattern
-        
-        if ($filePattern.Contains('\')) {
-            $targetDir = Join-Path $stagingDir (Split-Path $relativePath -Parent)
-            if (-not (Test-Path $targetDir)) {
-                New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
-            }
-        }
-        
-        if ($filePattern.EndsWith('\*')) {
-            # Copy directory contents
-            $sourceDir = $sourcePath.TrimEnd('\*')
-            $targetDir = Join-Path $stagingDir (Split-Path $relativePath.TrimEnd('\*') -Parent)
-            if (Test-Path $sourceDir) {
-                Copy-Item -Path "$sourceDir\*" -Destination $targetDir -Force -ErrorAction SilentlyContinue
-            }
-        } else {
-            # Copy single file
-            $targetPath = Join-Path $stagingDir $relativePath
-            if (Test-Path $sourcePath) {
-                Copy-Item -Path $sourcePath -Destination $targetPath -Force -ErrorAction SilentlyContinue
-            }
-        }
+
+    # Copy only the manifest and images, keeping the Images folder so manifest paths such as Images\Square44x44Logo.png resolve
+    Copy-Item -Path $manifestPath -Destination (Join-Path $stagingDir 'AppxManifest.xml') -Force
+    if (Test-Path $ImagesDir) {
+        $stagingImages = Join-Path $stagingDir 'Images'
+        New-Item -ItemType Directory -Path $stagingImages -Force | Out-Null
+        Copy-Item -Path (Join-Path $ImagesDir '*') -Destination $stagingImages -Recurse -Force
     }
-    
     # Ensure publisher matches the dev certificate for local builds
     $manifestStagingPath = Join-Path $stagingDir 'AppxManifest.xml'
     $shouldUseDevPublisher = -not $isCIBuild
@@ -421,3 +439,84 @@ $winUI3AppsDir = Join-Path $outDir "WinUI3Apps"
 Write-BuildLog "Register sparse package:" -Level Info
 Write-BuildLog "  Add-AppxPackage -Path `"$msixPath`" -ExternalLocation `"$winUI3AppsDir`"" -Level Warning
 Write-BuildLog "(If already installed and you changed manifest only): Add-AppxPackage -Register `"$manifestPath`" -ExternalLocation `"$winUI3AppsDir`" -ForceApplicationShutdown" -Level Warning
+
+# -DevRegister: automatically register the sparse package for local development
+if ($DevRegister) {
+    Write-BuildLog "`nDev registration requested..." -Level Info
+
+    # Ensure the dev certificate is trusted (CurrentUser\TrustedPeople + CurrentUser\Root).
+    # Without trust, sparse identity lookup silently fails at runtime (GetPackageFamilyName
+    # returns APPMODEL_ERROR_NO_PACKAGE) so LAF unlocks like Phi Silica return Unavailable.
+    if (Test-Path $CertCerFile) {
+        try {
+            $devCert = (Get-PfxCertificate -FilePath $CertCerFile -ErrorAction Stop)
+            $devThumbprint = $devCert.Thumbprint
+            foreach ($store in @('TrustedPeople', 'Root')) {
+                $storePath = "Cert:\CurrentUser\$store"
+                $present = Get-ChildItem $storePath -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Thumbprint -eq $devThumbprint }
+                if (-not $present) {
+                    Write-BuildLog "Importing dev certificate ($devThumbprint) into CurrentUser\$store" -Level Info
+                    Import-Certificate -FilePath $CertCerFile -CertStoreLocation $storePath | Out-Null
+                }
+            }
+        } catch {
+            Write-BuildLog "Failed to import dev certificate into trust stores: $($_.Exception.Message)" -Level Warning
+            Write-BuildLog "Sparse identity may not be granted at runtime; LAF unlocks (e.g., Phi Silica) will fail." -Level Warning
+        }
+    } else {
+        Write-BuildLog "Certificate .cer file not found at $CertCerFile; skipping trust-store import." -Level Warning
+    }
+
+    # Remove existing registration
+    $existing = Get-AppxPackage -Name $script:Config.IdentityName -ErrorAction SilentlyContinue
+    if ($existing) {
+        Write-BuildLog "Removing existing registration..." -Level Info
+        $existing | Remove-AppxPackage
+    }
+
+    # Create a temp manifest with the dev publisher for -Register
+    $devRegDir = Join-Path ([System.IO.Path]::GetTempPath()) "PowerToysSparseDevReg"
+    if (Test-Path $devRegDir) { Remove-Item $devRegDir -Recurse -Force }
+    New-Item -ItemType Directory -Path $devRegDir -Force | Out-Null
+
+    try {
+        Copy-Item $manifestPath (Join-Path $devRegDir 'AppxManifest.xml')
+        if (Test-Path $ImagesDir) {
+            Copy-Item $ImagesDir (Join-Path $devRegDir 'Images') -Recurse
+        }
+
+        $devManifest = Join-Path $devRegDir 'AppxManifest.xml'
+        [xml]$devXml = Get-Content $devManifest -Raw
+        $devIdentity = $devXml.Package.Identity
+
+        if ($devIdentity.Publisher -ne $script:Config.CertSubject) {
+            Write-BuildLog "Rewriting publisher for dev registration" -Level Info
+            $devIdentity.SetAttribute('Publisher', $script:Config.CertSubject)
+            $devXml.Save($devManifest)
+        }
+
+        Write-BuildLog "Registering with ExternalLocation: $winUI3AppsDir" -Level Info
+        Add-AppxPackage -Register $devManifest -ExternalLocation $winUI3AppsDir
+
+        $pkg = Get-AppxPackage -Name $script:Config.IdentityName -ErrorAction SilentlyContinue
+        if ($pkg) {
+            Write-BuildLog "Dev registration successful:" -Level Success
+            Write-BuildLog "  Publisher:         $($pkg.Publisher)" -Level Info
+            Write-BuildLog "  PublisherId:       $($pkg.PublisherId)" -Level Info
+            Write-BuildLog "  IsDevelopmentMode: $($pkg.IsDevelopmentMode)" -Level Info
+            Write-BuildLog "  InstallLocation:   $($pkg.InstallLocation)" -Level Info
+
+            if ($pkg.PublisherId -ne 'djwsxzxb4ksa8') {
+                Write-BuildLog "PublisherId mismatch! Expected 'djwsxzxb4ksa8', got '$($pkg.PublisherId)'. LAF unlock will fail." -Level Warning
+            }
+        } else {
+            Write-BuildLog "Dev registration failed — package not found." -Level Error
+            exit 1
+        }
+    } finally {
+        if (Test-Path $devRegDir) {
+            Remove-Item $devRegDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}

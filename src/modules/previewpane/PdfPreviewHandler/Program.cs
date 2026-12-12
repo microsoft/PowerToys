@@ -2,9 +2,8 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 using System.Globalization;
-using System.Windows.Threading;
 
-using Common.UI;
+using ManagedCommon.Threading;
 using Microsoft.PowerToys.Telemetry;
 using PowerToys.Interop;
 
@@ -14,7 +13,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Pdf
     {
         private static CancellationTokenSource _tokenSource = new CancellationTokenSource();
 
-        private static PdfPreviewHandlerControl _previewHandlerControl;
+        private static PdfPreviewHandlerControl? _previewHandlerControl;
 
         /// <summary>
         ///  The main entry point for the application.
@@ -27,7 +26,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Pdf
             {
                 if (args.Length == 6)
                 {
-                    ETWTrace etwTrace = new ETWTrace(Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE"), "AppData", "LocalLow", "Microsoft", "PowerToys", "etw"));
+                    ETWTrace etwTrace = new ETWTrace(Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE")!, "AppData", "LocalLow", "Microsoft", "PowerToys", "etw"));
 
                     string filePath = args[0];
                     IntPtr hwnd = IntPtr.Parse(args[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
@@ -47,6 +46,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Pdf
 
                     _previewHandlerControl.DoPreview(filePath);
 
+                    var syncContext = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
                     NativeEventWaiter.WaitForEventLoop(
                         Constants.PdfPreviewResizeEvent(),
                         () =>
@@ -60,7 +60,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Pdf
                                 Environment.Exit(0);
                             }
                         },
-                        Dispatcher.CurrentDispatcher,
+                        action => syncContext.Post(_ => action(), null),
                         _tokenSource.Token);
 
                     etwTrace?.Dispose();

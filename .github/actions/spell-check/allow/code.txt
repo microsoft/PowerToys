@@ -171,6 +171,7 @@ thmutil
 uriutil
 VKTAB
 wcautil
+wcsnlen
 winkey
 wininet
 WMKEYDOWN
@@ -178,6 +179,11 @@ WMKEYUP
 WMSYSKEYDOWN
 WMSYSKEYUP
 XBUTTON
+GLOBALROOT
+Harddisk
+Lanman
+Mup
+WebDav
 XBUTTONDBLCLK
 XBUTTONDOWN
 XBUTTONUP
@@ -309,6 +315,11 @@ pwa
 AOT
 Aot
 ify
+LAF
+Laf
+languagemodel
+philm
+phisilica
 TFM
 
 # YML
@@ -330,6 +341,7 @@ xes
 PACKAGEVERSIONNUMBER
 APPXMANIFESTVERSION
 PROGMAN
+ROOTOWNER
 
 # MRU lists
 CACHEWRITE
@@ -400,6 +412,17 @@ HHH
 riday
 YYY
 
+# Release versioning identifiers and format fragments
+DAILYVERSIONSEQUENCE
+DDNNN
+Mdd
+SOURCEBRANCH
+SOURCEVERSION
+VERSIONDATE
+YDDD
+YDDDB
+YYMM
+
 # Unicode
 precomposed
 
@@ -435,3 +458,7 @@ WIDGETBOARD
 
 # URIs
 actioncenter
+
+# New+ shell PIDL type names
+PCUITEMID
+PITEMID

@@ -24,6 +24,7 @@ struct GeneralSettings
     PowerToysSettings::HotkeyObject quickAccessShortcut;
     bool showNewUpdatesToastNotification;
     bool downloadUpdatesAutomatically;
+    bool includePrereleaseUpdates;
     bool showWhatsNewAfterUpdates;
     bool enableExperimentation;
     DashboardSortOrder dashboardSortOrder;
@@ -32,11 +33,14 @@ struct GeneralSettings
     std::wstring powerToysVersion;
     json::JsonObject ignoredConflictProperties;
 
+    // Flag to indicate whether durable settings were successfully read from disk.
+    bool isDataLoadedSuccessfully = true;
+
     json::JsonObject to_json();
 };
 
 json::JsonObject load_general_settings();
 GeneralSettings get_general_settings();
 void apply_general_settings(const json::JsonObject& general_configs, bool save = true);
-void apply_module_status_update(const json::JsonObject& module_config, bool save = true);
+void apply_module_status_update(const json::JsonObject& module_config, bool save = true, bool strict = false);
 void start_enabled_powertoys();

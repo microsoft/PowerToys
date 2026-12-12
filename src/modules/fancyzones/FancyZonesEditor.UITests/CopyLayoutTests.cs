@@ -1,359 +1,213 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.Collections.Generic;
-using FancyZonesEditor.Models;
+using FancyZonesEditor.UITests.Utils;
 using FancyZonesEditorCommon.Data;
-using Microsoft.FancyZonesEditor.UnitTests.Utils;
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using static FancyZonesEditorCommon.Data.EditorParameters;
-using static Microsoft.FancyZonesEditor.UnitTests.Utils.FancyZonesEditorHelper;
 
-namespace Microsoft.FancyZonesEditor.UITests
+namespace FancyZonesEditor.UITests;
+
+[TestClass]
+public class CopyLayoutTests : FancyZonesEditorTestBase
 {
-    [TestClass]
-    public class CopyLayoutTests : UITestBase
+    private const string SourceCustomLayoutName = "Grid custom layout";
+    private const string SourceCustomLayoutUuid = "{0D6D2F58-9184-4804-81E4-4E4CC3476DC1}";
+
+    private static readonly DefaultLayouts.DefaultLayoutsListWrapper ExpectedDefaultLayouts = new()
     {
-        public CopyLayoutTests()
-            : base(PowerToysModule.FancyZone, WindowSize.UnSpecified)
-        {
-        }
-
-        private static readonly CustomLayouts.CustomLayoutListWrapper CustomLayouts = new CustomLayouts.CustomLayoutListWrapper
-        {
-            CustomLayouts = new List<CustomLayouts.CustomLayoutWrapper>
+        DefaultLayouts =
+        [
+            new DefaultLayouts.DefaultLayoutWrapper
             {
-                new CustomLayouts.CustomLayoutWrapper
+                MonitorConfiguration = "vertical",
+                Layout = new DefaultLayouts.DefaultLayoutWrapper.LayoutWrapper
                 {
-                    Uuid = "{0D6D2F58-9184-4804-81E4-4E4CC3476DC1}",
-                    Type = CustomLayout.Grid.TypeToString(),
-                    Name = "Grid custom layout",
-                    Info = new CustomLayouts().ToJsonElement(new CustomLayouts.GridInfoWrapper
-                    {
-                        Rows = 2,
-                        Columns = 3,
-                        RowsPercentage = new List<int> { 2967, 7033 },
-                        ColumnsPercentage = new List<int> { 2410, 6040, 1550 },
-                        CellChildMap = new int[][] { [0, 1, 1], [0, 2, 3] },
-                        SensitivityRadius = 30,
-                        Spacing = 26,
-                        ShowSpacing = false,
-                    }),
+                    Type = "custom",
+                    Uuid = SourceCustomLayoutUuid,
                 },
             },
-        };
+        ],
+    };
 
-        private static readonly LayoutHotkeys.LayoutHotkeysWrapper Hotkeys = new LayoutHotkeys.LayoutHotkeysWrapper
-        {
-            LayoutHotkeys = new List<LayoutHotkeys.LayoutHotkeyWrapper>
+    private static readonly LayoutHotkeys.LayoutHotkeysWrapper ExpectedHotkeys = new()
+    {
+        LayoutHotkeys =
+        [
+            new LayoutHotkeys.LayoutHotkeyWrapper
             {
-                new LayoutHotkeys.LayoutHotkeyWrapper
-                {
-                    LayoutId = CustomLayouts.CustomLayouts[0].Uuid,
-                    Key = 0,
-                },
+                LayoutId = SourceCustomLayoutUuid,
+                Key = 0,
             },
-        };
+        ],
+    };
 
-        private static readonly DefaultLayouts.DefaultLayoutsListWrapper DefaultLayouts = new DefaultLayouts.DefaultLayoutsListWrapper
-        {
-            DefaultLayouts = new List<DefaultLayouts.DefaultLayoutWrapper>
-            {
-                new DefaultLayouts.DefaultLayoutWrapper
-                {
-                    MonitorConfiguration = MonitorConfigurationType.Vertical.TypeToString(),
-                    Layout = new DefaultLayouts.DefaultLayoutWrapper.LayoutWrapper
-                    {
-                        Type = "custom",
-                        Uuid = CustomLayouts.CustomLayouts[0].Uuid,
-                    },
-                },
-            },
-        };
+    public CopyLayoutTests()
+    {
+        EditorTestData.WriteForCopyLayoutTests(Files);
+    }
 
-        [TestInitialize]
-        public void TestInitialize()
-        {
-            FancyZonesEditorHelper.Files.Restore();
-            EditorParameters editorParameters = new EditorParameters();
-            ParamsWrapper parameters = new ParamsWrapper
-            {
-                ProcessId = 1,
-                SpanZonesAcrossMonitors = false,
-                Monitors = new List<NativeMonitorDataWrapper>
-                {
-                    new NativeMonitorDataWrapper
-                    {
-                        Monitor = "monitor-1",
-                        MonitorInstanceId = "instance-id-1",
-                        MonitorSerialNumber = "serial-number-1",
-                        MonitorNumber = 1,
-                        VirtualDesktop = "{FF34D993-73F3-4B8C-AA03-73730A01D6A8}",
-                        Dpi = 192,
-                        LeftCoordinate = 0,
-                        TopCoordinate = 0,
-                        WorkAreaHeight = 1040,
-                        WorkAreaWidth = 1920,
-                        MonitorHeight = 1080,
-                        MonitorWidth = 1920,
-                        IsSelected = true,
-                    },
-                },
-            };
-            FancyZonesEditorHelper.Files.ParamsIOHelper.WriteData(editorParameters.Serialize(parameters));
+    [TestMethod("FancyZonesEditor.Basic.CopyTemplate_FromEditLayoutWindow")]
+    [TestCategory("FancyZones Editor #4")]
+    public void CopyTemplate_FromEditLayoutWindow()
+    {
+        const string sourceLayoutName = EditorUiTestHelper.TemplateLayoutName.Focus;
+        const string copiedLayoutName = EditorUiTestHelper.TemplateLayoutName.Focus + " (1)";
 
-            CustomLayouts customLayouts = new CustomLayouts();
-            FancyZonesEditorHelper.Files.CustomLayoutsIOHelper.WriteData(customLayouts.Serialize(CustomLayouts));
+        EditorUiTestHelper.EnsureEditorReady(this, Session);
+        EditorUiTestHelper.OpenEditLayoutDialog(this, Session, sourceLayoutName);
+        EditorUiTestHelper.ClickCopyOrDuplicate(this, Session);
 
-            LayoutTemplates layoutTemplates = new LayoutTemplates();
-            LayoutTemplates.TemplateLayoutsListWrapper templateLayoutsListWrapper = new LayoutTemplates.TemplateLayoutsListWrapper
-            {
-                LayoutTemplates = new List<LayoutTemplates.TemplateLayoutWrapper>
-                {
-                    new LayoutTemplates.TemplateLayoutWrapper
-                    {
-                        Type = LayoutType.Blank.TypeToString(),
-                    },
-                    new LayoutTemplates.TemplateLayoutWrapper
-                    {
-                        Type = LayoutType.Focus.TypeToString(),
-                        ZoneCount = 10,
-                    },
-                    new LayoutTemplates.TemplateLayoutWrapper
-                    {
-                        Type = LayoutType.Rows.TypeToString(),
-                        ZoneCount = 2,
-                        ShowSpacing = true,
-                        Spacing = 10,
-                        SensitivityRadius = 10,
-                    },
-                    new LayoutTemplates.TemplateLayoutWrapper
-                    {
-                        Type = LayoutType.Columns.TypeToString(),
-                        ZoneCount = 2,
-                        ShowSpacing = true,
-                        Spacing = 20,
-                        SensitivityRadius = 20,
-                    },
-                    new LayoutTemplates.TemplateLayoutWrapper
-                    {
-                        Type = LayoutType.Grid.TypeToString(),
-                        ZoneCount = 4,
-                        ShowSpacing = false,
-                        Spacing = 10,
-                        SensitivityRadius = 30,
-                    },
-                    new LayoutTemplates.TemplateLayoutWrapper
-                    {
-                        Type = LayoutType.PriorityGrid.TypeToString(),
-                        ZoneCount = 3,
-                        ShowSpacing = true,
-                        Spacing = 1,
-                        SensitivityRadius = 40,
-                    },
-                },
-            };
-            FancyZonesEditorHelper.Files.LayoutTemplatesIOHelper.WriteData(layoutTemplates.Serialize(templateLayoutsListWrapper));
+        Assert.IsNotNull(Session.Find<Element>(copiedLayoutName));
 
-            DefaultLayouts defaultLayouts = new DefaultLayouts();
-            FancyZonesEditorHelper.Files.DefaultLayoutsIOHelper.WriteData(defaultLayouts.Serialize(DefaultLayouts));
+        var data = EditorUiTestHelper.ReadCustomLayouts();
+        Assert.AreEqual(2, data.CustomLayouts.Count);
+        Assert.IsTrue(data.CustomLayouts.Exists(x => x.Name == copiedLayoutName));
+    }
 
-            LayoutHotkeys layoutHotkeys = new LayoutHotkeys();
-            FancyZonesEditorHelper.Files.LayoutHotkeysIOHelper.WriteData(layoutHotkeys.Serialize(Hotkeys));
+    [TestMethod("FancyZonesEditor.Basic.CopyTemplate_FromEditLayoutWindow")]
+    [TestCategory("FancyZones Editor #4")]
+    public void CopyTemplate_FromContextMenu()
+    {
+        const string sourceLayoutName = EditorUiTestHelper.TemplateLayoutName.Rows;
+        const string copiedLayoutName = EditorUiTestHelper.TemplateLayoutName.Rows + " (1)";
 
-            AppliedLayouts appliedLayouts = new AppliedLayouts();
-            AppliedLayouts.AppliedLayoutsListWrapper appliedLayoutsWrapper = new AppliedLayouts.AppliedLayoutsListWrapper
-            {
-                AppliedLayouts = new List<AppliedLayouts.AppliedLayoutWrapper> { },
-            };
-            FancyZonesEditorHelper.Files.AppliedLayoutsIOHelper.WriteData(appliedLayouts.Serialize(appliedLayoutsWrapper));
+        EditorUiTestHelper.EnsureEditorReady(this, Session);
 
-            this.RestartScopeExe();
-        }
+        var createItem = EditorUiTestHelper.OpenContextMenuAndFindItem(this, Session, sourceLayoutName, EditorUiTestHelper.ElementName.CreateCustomLayout);
+        EditorUiTestHelper.Step(this, "Invoking create-custom-layout from the context menu");
+        createItem.Invoke();
 
-        [TestMethod("FancyZonesEditor.Basic.CopyTemplate_FromEditLayoutWindow")]
-        [TestCategory("FancyZones Editor #4")]
-        public void CopyTemplate_FromEditLayoutWindow()
-        {
-            string copiedLayoutName = TestConstants.TemplateLayoutNames[LayoutType.Focus] + " (1)";
-            Session.Find<Element>(TestConstants.TemplateLayoutNames[LayoutType.Focus]).Find<Button>(By.AccessibilityId(AccessibilityId.EditLayoutButton)).Click();
-            ClickCopyLayout();
+        Assert.IsNotNull(Session.Find<Element>(copiedLayoutName));
 
-            // verify the layout is copied
-            Assert.IsNotNull(Session.Find<Element>(copiedLayoutName)); // new name is presented
+        var data = EditorUiTestHelper.ReadCustomLayouts();
+        Assert.AreEqual(2, data.CustomLayouts.Count);
+        Assert.IsTrue(data.CustomLayouts.Exists(x => x.Name == copiedLayoutName));
+    }
 
-            // verify the file
-            var customLayouts = new CustomLayouts();
-            var data = customLayouts.Read(customLayouts.File);
-            Assert.AreEqual(CustomLayouts.CustomLayouts.Count + 1, data.CustomLayouts.Count);
-            Assert.IsTrue(data.CustomLayouts.Exists(x => x.Name == copiedLayoutName));
-        }
+    [TestMethod("FancyZonesEditor.Basic.CopyTemplate_DefaultLayout")]
+    [TestCategory("FancyZones Editor #13")]
+    public void CopyTemplate_DefaultLayout()
+    {
+        const string sourceLayoutName = EditorUiTestHelper.TemplateLayoutName.PriorityGrid;
+        const string copiedLayoutName = EditorUiTestHelper.TemplateLayoutName.PriorityGrid + " (1)";
 
-        [TestMethod("FancyZonesEditor.Basic.CopyTemplate_FromEditLayoutWindow")]
-        [TestCategory("FancyZones Editor #4")]
-        public void CopyTemplate_FromContextMenu()
-        {
-            string copiedLayoutName = TestConstants.TemplateLayoutNames[LayoutType.Rows] + " (1)";
-            FancyZonesEditorHelper.ClickContextMenuItem(Session, TestConstants.TemplateLayoutNames[LayoutType.Rows], ElementName.CreateCustomLayout);
+        EditorUiTestHelper.EnsureEditorReady(this, Session);
+        EditorUiTestHelper.OpenEditLayoutDialog(this, Session, sourceLayoutName);
+        EditorUiTestHelper.ClickCopyOrDuplicate(this, Session);
 
-            // verify the layout is copied
-            Assert.IsNotNull(Session.Find<Element>(copiedLayoutName)); // new name is presented
+        Assert.IsNotNull(Session.Find<Element>(copiedLayoutName));
 
-            // verify the file
-            var customLayouts = new CustomLayouts();
-            var data = customLayouts.Read(customLayouts.File);
-            Assert.AreEqual(CustomLayouts.CustomLayouts.Count + 1, data.CustomLayouts.Count);
-            Assert.IsTrue(data.CustomLayouts.Exists(x => x.Name == copiedLayoutName));
-        }
+        var customLayoutsData = EditorUiTestHelper.ReadCustomLayouts();
+        Assert.AreEqual(2, customLayoutsData.CustomLayouts.Count);
 
-        [TestMethod("FancyZonesEditor.Basic.CopyTemplate_DefaultLayout")]
-        [TestCategory("FancyZones Editor #13")]
-        public void CopyTemplate_DefaultLayout()
-        {
-            string copiedLayoutName = TestConstants.TemplateLayoutNames[LayoutType.PriorityGrid] + " (1)";
-            Session.Find<Element>(TestConstants.TemplateLayoutNames[LayoutType.PriorityGrid]).Find<Button>(By.AccessibilityId(AccessibilityId.EditLayoutButton)).Click();
-            ClickCopyLayout();
+        EditorUiTestHelper.OpenEditLayoutDialog(this, Session, sourceLayoutName);
+        Assert.IsNotNull(Session.Find<Button>(By.AccessibilityId(EditorUiTestHelper.AccessibilityId.HorizontalDefaultButtonChecked)));
+        Session.Find<Button>(EditorUiTestHelper.ElementName.Cancel).Click();
 
-            // verify the layout is copied
-            Assert.IsNotNull(Session.Find<Element>(copiedLayoutName)); // new name is presented
+        EditorUiTestHelper.OpenEditLayoutDialog(this, Session, copiedLayoutName);
+        Assert.IsNotNull(Session.Find<Button>(By.AccessibilityId(EditorUiTestHelper.AccessibilityId.HorizontalDefaultButtonUnchecked)));
+        Session.Find<Button>(EditorUiTestHelper.ElementName.Cancel).Click();
 
-            // verify the file
-            var customLayouts = new CustomLayouts();
-            var data = customLayouts.Read(customLayouts.File);
-            Assert.AreEqual(CustomLayouts.CustomLayouts.Count + 1, data.CustomLayouts.Count);
+        var defaultLayouts = new DefaultLayouts();
+        var defaultLayoutsData = defaultLayouts.Read(defaultLayouts.File);
+        Assert.AreEqual(defaultLayouts.Serialize(ExpectedDefaultLayouts), defaultLayouts.Serialize(defaultLayoutsData));
+    }
 
-            // verify the default layout wasn't changed
-            Session.Find<Element>(TestConstants.TemplateLayoutNames[LayoutType.PriorityGrid]).Find<Button>(By.AccessibilityId(AccessibilityId.EditLayoutButton)).Click();
-            var horizontalDefaultButton = Session.Find<Button>(By.AccessibilityId(AccessibilityId.HorizontalDefaultButtonChecked));
-            Assert.IsNotNull(horizontalDefaultButton);
-            Session.Find<Button>(ElementName.Cancel).Click();
+    [TestMethod("FancyZonesEditor.Basic.CopyCustomLayout_FromEditLayoutWindow")]
+    [TestCategory("FancyZones Editor #4")]
+    public void CopyCustomLayout_FromEditLayoutWindow()
+    {
+        const string copiedLayoutName = SourceCustomLayoutName + " (1)";
 
-            Session.Find<Element>(copiedLayoutName).Find<Button>(By.AccessibilityId(AccessibilityId.EditLayoutButton)).Click();
-            horizontalDefaultButton = Session.Find<Button>(By.AccessibilityId(AccessibilityId.HorizontalDefaultButtonUnchecked));
-            Assert.IsNotNull(horizontalDefaultButton);
-            Session.Find<Button>(ElementName.Cancel).Click();
+        EditorUiTestHelper.EnsureEditorReady(this, Session);
+        EditorUiTestHelper.OpenEditLayoutDialog(this, Session, SourceCustomLayoutName);
+        EditorUiTestHelper.ClickCopyOrDuplicate(this, Session);
 
-            // verify the default layouts file wasn't changed
-            var defaultLayouts = new DefaultLayouts();
-            var defaultLayoutData = defaultLayouts.Read(defaultLayouts.File);
-            Assert.AreEqual(defaultLayouts.Serialize(DefaultLayouts), defaultLayouts.Serialize(defaultLayoutData));
-        }
+        Assert.IsNotNull(Session.Find<Element>(copiedLayoutName));
 
-        [TestMethod("FancyZonesEditor.Basic.CopyCustomLayout_FromEditLayoutWindow")]
-        [TestCategory("FancyZones Editor #4")]
-        public void CopyCustomLayout_FromEditLayoutWindow()
-        {
-            string copiedLayoutName = CustomLayouts.CustomLayouts[0].Name + " (1)";
-            Session.Find<Element>(CustomLayouts.CustomLayouts[0].Name).Find<Button>(By.AccessibilityId(AccessibilityId.EditLayoutButton)).Click();
-            ClickCopyLayout();
+        var data = EditorUiTestHelper.ReadCustomLayouts();
+        Assert.AreEqual(2, data.CustomLayouts.Count);
+        Assert.IsTrue(data.CustomLayouts.Exists(x => x.Name == copiedLayoutName));
+    }
 
-            // verify the layout is copied
-            Assert.IsNotNull(Session.Find<Element>(copiedLayoutName)); // new name is presented
+    [TestMethod("FancyZonesEditor.Basic.CopyCustomLayout_FromContextMenu")]
+    [TestCategory("FancyZones Editor #4")]
+    public void CopyCustomLayout_FromContextMenu()
+    {
+        const string copiedLayoutName = SourceCustomLayoutName + " (1)";
 
-            // verify the file
-            var customLayouts = new CustomLayouts();
-            var data = customLayouts.Read(customLayouts.File);
-            Assert.AreEqual(CustomLayouts.CustomLayouts.Count + 1, data.CustomLayouts.Count);
-            Assert.IsTrue(data.CustomLayouts.Exists(x => x.Name == copiedLayoutName));
-        }
+        EditorUiTestHelper.EnsureEditorReady(this, Session);
 
-        [TestMethod("FancyZonesEditor.Basic.CopyCustomLayout_FromContextMenu")]
-        [TestCategory("FancyZones Editor #4")]
-        public void CopyCustomLayout_FromContextMenu()
-        {
-            string copiedLayoutName = CustomLayouts.CustomLayouts[0].Name + " (1)";
-            FancyZonesEditorHelper.ClickContextMenuItem(Session, CustomLayouts.CustomLayouts[0].Name, ElementName.Duplicate);
+        var duplicateItem = EditorUiTestHelper.OpenContextMenuAndFindItem(this, Session, SourceCustomLayoutName, EditorUiTestHelper.ElementName.Duplicate);
+        EditorUiTestHelper.Step(this, "Invoking duplicate for custom layout from the context menu");
+        duplicateItem.Invoke();
 
-            // verify the layout is copied
-            Assert.IsNotNull(Session.Find<Element>(copiedLayoutName)); // new name is presented
+        Assert.IsNotNull(Session.Find<Element>(copiedLayoutName));
 
-            // verify the file
-            var customLayouts = new CustomLayouts();
-            var data = customLayouts.Read(customLayouts.File);
-            Assert.AreEqual(CustomLayouts.CustomLayouts.Count + 1, data.CustomLayouts.Count);
-            Assert.IsTrue(data.CustomLayouts.Exists(x => x.Name == copiedLayoutName));
-        }
+        var data = EditorUiTestHelper.ReadCustomLayouts();
+        Assert.AreEqual(2, data.CustomLayouts.Count);
+        Assert.IsTrue(data.CustomLayouts.Exists(x => x.Name == copiedLayoutName));
+    }
 
-        [TestMethod("FancyZonesEditor.Basic.CopyCustomLayout_DefaultLayout")]
-        [TestCategory("FancyZones Editor #13")]
-        public void CopyCustomLayout_DefaultLayout()
-        {
-            string copiedLayoutName = CustomLayouts.CustomLayouts[0].Name + " (1)";
-            Session.Find<Element>(CustomLayouts.CustomLayouts[0].Name).Find<Button>(By.AccessibilityId(AccessibilityId.EditLayoutButton)).Click();
-            ClickCopyLayout();
+    [TestMethod("FancyZonesEditor.Basic.CopyCustomLayout_DefaultLayout")]
+    [TestCategory("FancyZones Editor #13")]
+    public void CopyCustomLayout_DefaultLayout()
+    {
+        const string copiedLayoutName = SourceCustomLayoutName + " (1)";
 
-            // verify the layout is copied
-            Assert.IsNotNull(Session.Find<Element>(copiedLayoutName)); // new name is presented
+        EditorUiTestHelper.EnsureEditorReady(this, Session);
+        EditorUiTestHelper.OpenEditLayoutDialog(this, Session, SourceCustomLayoutName);
+        EditorUiTestHelper.ClickCopyOrDuplicate(this, Session);
 
-            // verify the file
-            var customLayouts = new CustomLayouts();
-            var data = customLayouts.Read(customLayouts.File);
-            Assert.AreEqual(CustomLayouts.CustomLayouts.Count + 1, data.CustomLayouts.Count);
+        Assert.IsNotNull(Session.Find<Element>(copiedLayoutName));
 
-            // verify the default layout wasn't changed
-            Session.Find<Element>(CustomLayouts.CustomLayouts[0].Name).Find<Button>(By.AccessibilityId(AccessibilityId.EditLayoutButton)).Click();
-            var verticalDefaultButton = Session.Find<Button>(By.AccessibilityId(AccessibilityId.VerticalDefaultButtonChecked));
-            Assert.IsNotNull(verticalDefaultButton);
-            Session.Find<Button>(ElementName.Cancel).Click();
+        var customLayoutsData = EditorUiTestHelper.ReadCustomLayouts();
+        Assert.AreEqual(2, customLayoutsData.CustomLayouts.Count);
 
-            Session.Find<Element>(copiedLayoutName).Find<Button>(By.AccessibilityId(AccessibilityId.EditLayoutButton)).Click();
-            verticalDefaultButton = Session.Find<Button>(By.AccessibilityId(AccessibilityId.VerticalDefaultButtonUnchecked));
-            Assert.IsNotNull(verticalDefaultButton);
-            Session.Find<Button>(ElementName.Cancel).Click();
+        EditorUiTestHelper.OpenEditLayoutDialog(this, Session, SourceCustomLayoutName);
+        Assert.IsNotNull(Session.Find<Button>(By.AccessibilityId(EditorUiTestHelper.AccessibilityId.VerticalDefaultButtonChecked)));
+        Session.Find<Button>(EditorUiTestHelper.ElementName.Cancel).Click();
 
-            // verify the default layouts file wasn't changed
-            var defaultLayouts = new DefaultLayouts();
-            var defaultLayoutData = defaultLayouts.Read(defaultLayouts.File);
-            Assert.AreEqual(defaultLayouts.Serialize(DefaultLayouts), defaultLayouts.Serialize(defaultLayoutData));
-        }
+        EditorUiTestHelper.OpenEditLayoutDialog(this, Session, copiedLayoutName);
+        Assert.IsNotNull(Session.Find<Button>(By.AccessibilityId(EditorUiTestHelper.AccessibilityId.VerticalDefaultButtonUnchecked)));
+        Session.Find<Button>(EditorUiTestHelper.ElementName.Cancel).Click();
 
-        [TestMethod("FancyZonesEditor.Basic.CopyCustomLayout_Hotkey")]
-        [TestCategory("FancyZones Editor #4")]
-        public void CopyCustomLayout_Hotkey()
-        {
-            string copiedLayoutName = CustomLayouts.CustomLayouts[0].Name + " (1)";
-            Session.Find<Element>(CustomLayouts.CustomLayouts[0].Name).Find<Button>(By.AccessibilityId(AccessibilityId.EditLayoutButton)).Click();
-            ClickCopyLayout();
+        var defaultLayouts = new DefaultLayouts();
+        var defaultLayoutsData = defaultLayouts.Read(defaultLayouts.File);
+        Assert.AreEqual(defaultLayouts.Serialize(ExpectedDefaultLayouts), defaultLayouts.Serialize(defaultLayoutsData));
+    }
 
-            // verify the layout is copied
-            Assert.IsNotNull(Session.Find<Element>(copiedLayoutName)); // new name is presented
+    [TestMethod("FancyZonesEditor.Basic.CopyCustomLayout_Hotkey")]
+    [TestCategory("FancyZones Editor #4")]
+    public void CopyCustomLayout_Hotkey()
+    {
+        const string copiedLayoutName = SourceCustomLayoutName + " (1)";
 
-            // verify the file
-            var customLayouts = new CustomLayouts();
-            var data = customLayouts.Read(customLayouts.File);
-            Assert.AreEqual(CustomLayouts.CustomLayouts.Count + 1, data.CustomLayouts.Count);
+        EditorUiTestHelper.EnsureEditorReady(this, Session);
+        EditorUiTestHelper.OpenEditLayoutDialog(this, Session, SourceCustomLayoutName);
+        EditorUiTestHelper.ClickCopyOrDuplicate(this, Session);
 
-            // verify the hotkey wasn't changed
-            Session.Find<Element>(CustomLayouts.CustomLayouts[0].Name).Find<Button>(By.AccessibilityId(AccessibilityId.EditLayoutButton)).Click();
-            var hotkeyComboBox = Session.Find<Element>(By.AccessibilityId(AccessibilityId.HotkeyComboBox));
-            Assert.IsNotNull(hotkeyComboBox);
-            Assert.AreEqual("0", hotkeyComboBox.Text);
-            Session.Find<Button>(ElementName.Cancel).Click();
+        Assert.IsNotNull(Session.Find<Element>(copiedLayoutName));
 
-            Session.Find<Element>(copiedLayoutName).Find<Button>(By.AccessibilityId(AccessibilityId.EditLayoutButton)).Click();
-            hotkeyComboBox = Session.Find<Element>(By.AccessibilityId(AccessibilityId.HotkeyComboBox));
-            Assert.IsNotNull(hotkeyComboBox);
-            Assert.AreEqual("None", hotkeyComboBox.Text);
-            Session.Find<Button>(ElementName.Cancel).Click();
+        var customLayoutsData = EditorUiTestHelper.ReadCustomLayouts();
+        Assert.AreEqual(2, customLayoutsData.CustomLayouts.Count);
 
-            // verify the hotkey file wasn't changed
-            var hotkeys = new LayoutHotkeys();
-            var hotkeyData = hotkeys.Read(hotkeys.File);
-            Assert.AreEqual(hotkeys.Serialize(Hotkeys), hotkeys.Serialize(hotkeyData));
-        }
+        EditorUiTestHelper.OpenEditLayoutDialog(this, Session, SourceCustomLayoutName);
+        var hotkeyComboBox = Session.Find<Element>(By.AccessibilityId(EditorUiTestHelper.AccessibilityId.HotkeyComboBox));
+        Assert.IsNotNull(hotkeyComboBox);
+        Assert.AreEqual("0", hotkeyComboBox.GetValue());
+        Session.Find<Button>(EditorUiTestHelper.ElementName.Cancel).Click();
 
-        public void ClickCopyLayout()
-        {
-            if (Session.FindAll<Element>(By.AccessibilityId(AccessibilityId.CopyTemplate)).Count != 0)
-            {
-                Session.Find<Element>(By.AccessibilityId(AccessibilityId.CopyTemplate)).Click();
-            }
-            else
-            {
-                Session.Find<Element>(By.AccessibilityId(AccessibilityId.DuplicateLayoutButton)).Click();
-            }
-        }
+        EditorUiTestHelper.OpenEditLayoutDialog(this, Session, copiedLayoutName);
+        hotkeyComboBox = Session.Find<Element>(By.AccessibilityId(EditorUiTestHelper.AccessibilityId.HotkeyComboBox));
+        Assert.IsNotNull(hotkeyComboBox);
+        Assert.AreEqual("None", hotkeyComboBox.GetValue());
+        Session.Find<Button>(EditorUiTestHelper.ElementName.Cancel).Click();
+
+        var hotkeys = new LayoutHotkeys();
+        var hotkeysData = hotkeys.Read(hotkeys.File);
+        Assert.AreEqual(hotkeys.Serialize(ExpectedHotkeys), hotkeys.Serialize(hotkeysData));
     }
 }

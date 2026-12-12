@@ -46,6 +46,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Keep the full Microsoft.WindowsDesktop.App runtime pack (including System.Windows.Forms) in
+         PowerToys.PowerLauncher.deps.json and self-contained publish output for precompiled third-party
+         PowerToys Run plugins, without re-enabling UseWindowsForms in Common.UI or PowerLauncher
+         (and without relying on System.Reactive transitively pulling it in). -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Interop.Microsoft.Office.Interop.OneNote" />
     <PackageReference Include="Mages" />
     <PackageReference Include="LazyCache" />

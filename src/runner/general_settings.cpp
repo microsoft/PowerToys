@@ -1,10 +1,13 @@
 #include "pch.h"
 #include "general_settings.h"
+#include "general_settings_reader.h"
+#include "general_settings_writer.h"
 #include "auto_start_helper.h"
 #include "tray_icon.h"
 #include "quick_access_host.h"
 #include "Generated files/resource.h"
 #include "hotkey_conflict_detector.h"
+#include "sparse_package_reconcile.h"
 
 #include <common/SettingsAPI/settings_helpers.h>
 #include "powertoy_module.h"
@@ -13,6 +16,7 @@
 #include "trace.h"
 #include "ai_detection.h"
 #include <common/utils/elevation.h>
+#include <common/utils/package.h>
 #include <common/version/version.h>
 #include <common/utils/resources.h>
 
@@ -28,6 +32,15 @@ namespace
         if (!json::has(obj, L"ignored_shortcuts", json::JsonValueType::Array))
         {
             obj.SetNamedValue(L"ignored_shortcuts", create_empty_shortcut_array_value());
+        }
+    }
+
+    // target_enabled must already have GPO applied (get_module_for_enabled_state does that).
+    void reconcile_sparse_package(const std::wstring& name, bool target_enabled)
+    {
+        if (const auto* registration = find_known_module(name))
+        {
+            request_sparse_package_reconcile(*registration, target_enabled);
         }
     }
 
@@ -62,6 +75,11 @@ namespace
 
         return fallback;
     }
+
+    std::optional<json::JsonObject> load_general_settings_checked()
+    {
+        return general_settings::load_from_file_checked(PTSettingsHelper::get_powertoys_general_save_file_location());
+    }
 }
 
 // TODO: would be nice to get rid of these globals, since they're basically cached json settings
@@ -71,6 +89,7 @@ static bool show_theme_adaptive_tray_icon = false;
 static bool run_as_elevated = false;
 static bool show_new_updates_toast_notification = true;
 static bool download_updates_automatically = true;
+static bool include_prerelease_updates = false;
 static bool show_whats_new_after_updates = true;
 static bool enable_experimentation = true;
 static bool enable_warnings_elevated_apps = true;
@@ -105,6 +124,7 @@ json::JsonObject GeneralSettings::to_json()
     result.SetNamedValue(L"run_elevated", json::value(isRunElevated));
     result.SetNamedValue(L"show_new_updates_toast_notification", json::value(showNewUpdatesToastNotification));
     result.SetNamedValue(L"download_updates_automatically", json::value(downloadUpdatesAutomatically));
+    result.SetNamedValue(L"include_prerelease_updates", json::value(includePrereleaseUpdates));
     result.SetNamedValue(L"show_whats_new_after_updates", json::value(showWhatsNewAfterUpdates));
     result.SetNamedValue(L"enable_experimentation", json::value(enableExperimentation));
     result.SetNamedValue(L"dashboard_sort_order", json::value(static_cast<int>(dashboardSortOrder)));
@@ -122,7 +142,13 @@ json::JsonObject GeneralSettings::to_json()
 
 json::JsonObject load_general_settings()
 {
-    auto loaded = PTSettingsHelper::load_general_settings();
+    auto loaded_opt = load_general_settings_checked();
+    if (!loaded_opt.has_value())
+    {
+        Logger::warn(L"load_general_settings: Skipping global state update due to transient read error on settings.json.");
+        return json::JsonObject{};
+    }
+    auto loaded = std::move(loaded_opt).value();
     settings_theme = loaded.GetNamedString(L"theme", L"system");
     if (settings_theme != L"dark" && settings_theme != L"light")
     {
@@ -133,6 +159,7 @@ json::JsonObject load_general_settings()
     run_as_elevated = loaded.GetNamedBoolean(L"run_elevated", false);
     show_new_updates_toast_notification = loaded.GetNamedBoolean(L"show_new_updates_toast_notification", true);
     download_updates_automatically = loaded.GetNamedBoolean(L"download_updates_automatically", true) && check_user_is_admin();
+    include_prerelease_updates = loaded.GetNamedBoolean(L"include_prerelease_updates", false);
     show_whats_new_after_updates = loaded.GetNamedBoolean(L"show_whats_new_after_updates", true);
     enable_experimentation = loaded.GetNamedBoolean(L"enable_experimentation", true);
     enable_warnings_elevated_apps = loaded.GetNamedBoolean(L"enable_warnings_elevated_apps", true);
@@ -172,6 +199,7 @@ GeneralSettings get_general_settings()
         .quickAccessShortcut = quick_access_shortcut,
         .showNewUpdatesToastNotification = show_new_updates_toast_notification,
         .downloadUpdatesAutomatically = download_updates_automatically && is_user_admin,
+        .includePrereleaseUpdates = include_prerelease_updates,
         .showWhatsNewAfterUpdates = show_whats_new_after_updates,
         .enableExperimentation = enable_experimentation,
     .dashboardSortOrder = dashboard_sort_order,
@@ -185,15 +213,70 @@ GeneralSettings get_general_settings()
 
     settings.isStartupEnabled = is_auto_start_task_active_for_this_user();
 
+    // Initialize module enabled map from durable settings.json so all modules, including
+    // those which are missing or which failed to load, are represented.
+    try
+    {
+        auto loaded_opt = load_general_settings_checked();
+        if (!loaded_opt.has_value())
+        {
+            settings.isDataLoadedSuccessfully = false;
+        }
+        else
+        {
+            const json::JsonObject& loaded = *loaded_opt;
+
+            if (json::has(loaded, L"enabled", json::JsonValueType::Object))
+            {
+                auto enabled_obj = loaded.GetNamedObject(L"enabled");
+                for (const auto& elem : enabled_obj)
+                {
+                    if (elem.Value().ValueType() == json::JsonValueType::Boolean)
+                    {
+                        settings.isModulesEnabledMap[std::wstring{ elem.Key() }] = elem.Value().GetBoolean();
+                    }
+                }
+            }
+        }
+    }
+    catch (...)
+    {
+        settings.isDataLoadedSuccessfully = false;
+    }
+
+    // Unloaded known modules are not running, so represent them explicitly instead of letting
+    // Settings fall back to its own defaults. This may run on update threads, so read under the lock.
+    std::scoped_lock lock(modules_mutex());
+    for (const auto& registration : known_modules())
+    {
+        const std::wstring name{ registration.key };
+        const std::wstring preferenceName{ registration.settings_key() };
+        if (name != preferenceName)
+        {
+            if (const auto legacy = settings.isModulesEnabledMap.find(name); legacy != settings.isModulesEnabledMap.end())
+            {
+                settings.isModulesEnabledMap.try_emplace(preferenceName, legacy->second);
+                settings.isModulesEnabledMap.erase(legacy);
+            }
+        }
+        if (!modules().contains(name))
+        {
+            const auto saved = settings.isModulesEnabledMap.find(preferenceName);
+            settings.isModulesEnabledMap[preferenceName] = registration.unloaded_state(saved != settings.isModulesEnabledMap.end() ? std::optional<bool>{ saved->second } : std::nullopt);
+        }
+    }
+
+    // Overlay the active runtime states from loaded modules.
     for (auto& [name, powertoy] : modules())
     {
-        settings.isModulesEnabledMap[name] = powertoy->is_enabled();
+        const auto* registration = find_known_module(name);
+        settings.isModulesEnabledMap[registration ? std::wstring{ registration->settings_key() } : name] = powertoy->is_enabled();
     }
 
     return settings;
 }
 
-void apply_module_status_update(const json::JsonObject& module_config, bool save)
+void apply_module_status_update(const json::JsonObject& module_config, bool save, bool strict)
 {
     Logger::info(L"apply_module_status_update: {}", std::wstring{ module_config.ToString() });
 
@@ -213,76 +296,130 @@ void apply_module_status_update(const json::JsonObject& module_config, bool save
         return;
     }
 
-    const std::wstring name{ element.Key().c_str() };
-    if (modules().find(name) == modules().end())
-    {
-        Logger::warn(L"apply_module_status_update: Module {} not found", name);
-        return;
-    }
-
-    PowertoyModule& powertoy = modules().at(name);
-    const bool module_inst_enabled = powertoy->is_enabled();
+    const std::wstring requestedName{ element.Key().c_str() };
     bool target_enabled = value.GetBoolean();
 
-    auto gpo_rule = powertoy->gpo_policy_enabled_configuration();
-    if (gpo_rule == powertoys_gpo::gpo_rule_configured_enabled || gpo_rule == powertoys_gpo::gpo_rule_configured_disabled)
+    const auto* registration = find_known_module(requestedName);
+    const std::wstring name{ registration ? registration->key : requestedName };
+    if (strict && !registration)
     {
-        // Apply the GPO Rule.
-        target_enabled = gpo_rule == powertoys_gpo::gpo_rule_configured_enabled;
+        throw std::runtime_error("Module is not available in the running PowerToys instance; no settings were changed.");
     }
-
-    if (module_inst_enabled == target_enabled)
+    if (strict && registration->gpoPolicy)
     {
-        Logger::info(L"apply_module_status_update: Module {} already in target state {}", name, target_enabled);
-        return;
-    }
-
-    if (target_enabled)
-    {
-        Logger::info(L"apply_module_status_update: Enabling powertoy {}", name);
-        powertoy->enable();
-        auto& hkmng = HotkeyConflictDetector::HotkeyConflictManager::GetInstance();
-        hkmng.EnableHotkeyByModule(name);
-
-        // Trigger AI capability detection when ImageResizer is enabled
-        if (name == L"Image Resizer")
+        const auto rule = registration->gpoPolicy();
+        if (rule == powertoys_gpo::gpo_rule_configured_enabled || rule == powertoys_gpo::gpo_rule_configured_disabled)
         {
-            Logger::info(L"ImageResizer enabled, triggering AI capability detection");
-            DetectAiCapabilitiesAsync(true);  // Skip settings check since we know it's being enabled
+            throw std::runtime_error("Module is controlled by Group Policy and cannot be modified.");
+        }
+    }
+    if (strict && !target_enabled && registration->has_required_preview_handler())
+    {
+        throw std::runtime_error("A File Explorer handler is enabled by Group Policy; the module cannot be disabled.");
+    }
+    if (strict && save && !load_general_settings_checked().has_value())
+    {
+        throw std::runtime_error("Cannot read settings.json; no module state was changed.");
+    }
+    auto* loaded = get_module_for_enabled_state(name, target_enabled, !strict);
+    reconcile_sparse_package(name, target_enabled);
+    if (loaded)
+    {
+        PowertoyModule& powertoy = *loaded;
+        const bool module_inst_enabled = powertoy->is_enabled();
+
+        if (module_inst_enabled != target_enabled)
+        {
+            if (target_enabled)
+            {
+                Logger::info(L"apply_module_status_update: Enabling powertoy {}", name);
+                powertoy->enable();
+                auto& hkmng = HotkeyConflictDetector::HotkeyConflictManager::GetInstance();
+                hkmng.EnableHotkeyByModule(name);
+
+                // Trigger AI capability detection when ImageResizer is enabled
+                if (name == L"Image Resizer")
+                {
+                    Logger::info(L"ImageResizer enabled, triggering AI capability detection");
+                    DetectAiCapabilitiesAsync(true);  // Skip settings check since we know it's being enabled
+                }
+            }
+            else
+            {
+                Logger::info(L"apply_module_status_update: Disabling powertoy {}", name);
+                powertoy->disable();
+                auto& hkmng = HotkeyConflictDetector::HotkeyConflictManager::GetInstance();
+                hkmng.DisableHotkeyByModule(name);
+            }
+            // Sync the hotkey state with the module state, so it can be removed for disabled modules.
+            powertoy.UpdateHotkeyEx();
+        }
+        if (strict && powertoy->is_enabled() != target_enabled)
+        {
+            throw std::runtime_error("Module did not reach the requested state.");
         }
     }
     else
     {
-        Logger::info(L"apply_module_status_update: Disabling powertoy {}", name);
-        powertoy->disable();
-        auto& hkmng = HotkeyConflictDetector::HotkeyConflictManager::GetInstance();
-        hkmng.DisableHotkeyByModule(name);
+        if (strict && target_enabled)
+        {
+            throw std::runtime_error("Module could not be loaded by the running PowerToys instance; no settings were changed.");
+        }
+        Logger::info(L"apply_module_status_update: Module {} not loaded in memory; updating configuration only", name);
     }
-    // Sync the hotkey state with the module state, so it can be removed for disabled modules.
-    powertoy.UpdateHotkeyEx();
 
     if (save)
     {
-        // Load existing settings and only update the specific module's enabled state
-        json::JsonObject current_settings = PTSettingsHelper::load_general_settings();
-        
+        // Load existing settings and only update the specific module's enabled state.
+        auto loaded_opt = load_general_settings_checked();
+        if (!loaded_opt.has_value())
+        {
+            if (strict)
+            {
+                throw std::runtime_error("Cannot read settings.json to persist the module state.");
+            }
+            Logger::warn(L"apply_module_status_update: Skipping save due to transient read error on settings.json.");
+            return;
+        }
+
+        // Use the successful read as the base for the update, or create a new settings
+        // object if the file doesn't exist.
+        json::JsonObject current_settings = std::move(loaded_opt).value();
+
         json::JsonObject enabled;
         if (current_settings.HasKey(L"enabled"))
         {
             enabled = current_settings.GetNamedObject(L"enabled");
         }
-        
-        // Check if the saved state is different from the requested state
-        bool current_saved = enabled.HasKey(name) ? enabled.GetNamedBoolean(name, true) : true;
-        
-        if (current_saved != target_enabled)
+
+        const bool changed = registration ? registration->update_saved_state(enabled, target_enabled) :
+                                            !json::has(enabled, name, json::JsonValueType::Boolean) || enabled.GetNamedBoolean(name, !target_enabled) != target_enabled;
+
+        if (changed)
         {
-            // Update only this module's enabled state
-            enabled.SetNamedValue(name, json::value(target_enabled));
+            // Update only this module's enabled state.
+            if (!registration)
+            {
+                enabled.SetNamedValue(name, json::value(target_enabled));
+            }
             current_settings.SetNamedValue(L"enabled", enabled);
-            
-            PTSettingsHelper::save_general_settings(current_settings);
-            
+
+            if (strict)
+            {
+                try
+                {
+                    general_settings::save_to_file_atomic(PTSettingsHelper::get_powertoys_general_save_file_location(), winrt::to_string(current_settings.Stringify()));
+                }
+                catch (...)
+                {
+                    throw std::runtime_error("Failed to persist settings.json; the previous file was retained. The runtime state may have changed. Check status before retrying.");
+                }
+            }
+            else
+            {
+                PTSettingsHelper::save_general_settings(current_settings);
+            }
+
             GeneralSettings settings_for_trace = get_general_settings();
             Trace::SettingsChanged(settings_for_trace);
         }
@@ -291,6 +428,12 @@ void apply_module_status_update(const json::JsonObject& module_config, bool save
 
 void apply_general_settings(const json::JsonObject& general_configs, bool save)
 {
+    if (general_configs.Size() == 0)
+    {
+        Logger::warn(L"apply_general_settings: Empty configuration provided; skipping application.");
+        return;
+    }
+
     std::wstring old_settings_json_string;
     if (save)
     {
@@ -335,6 +478,7 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
     show_new_updates_toast_notification = general_configs.GetNamedBoolean(L"show_new_updates_toast_notification", true);
 
     download_updates_automatically = general_configs.GetNamedBoolean(L"download_updates_automatically", true);
+    include_prerelease_updates = general_configs.GetNamedBoolean(L"include_prerelease_updates", false);
     show_whats_new_after_updates = general_configs.GetNamedBoolean(L"show_whats_new_after_updates", true);
 
     enable_experimentation = general_configs.GetNamedBoolean(L"enable_experimentation", true);
@@ -402,22 +546,18 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
             {
                 continue;
             }
-            const std::wstring name{ enabled_element.Key().c_str() };
-            const bool found = modules().find(name) != modules().end();
-            if (!found)
+            const std::wstring requestedName{ enabled_element.Key().c_str() };
+            const auto* registration = find_known_module(requestedName);
+            const std::wstring name{ registration ? registration->key : requestedName };
+            bool target_enabled = value.GetBoolean();
+            auto* loaded = get_module_for_enabled_state(name, target_enabled);
+            reconcile_sparse_package(name, target_enabled);
+            if (!loaded)
             {
                 continue;
             }
-            PowertoyModule& powertoy = modules().at(name);
+            PowertoyModule& powertoy = *loaded;
             const bool module_inst_enabled = powertoy->is_enabled();
-            bool target_enabled = value.GetBoolean();
-
-            auto gpo_rule = powertoy->gpo_policy_enabled_configuration();
-            if (gpo_rule == powertoys_gpo::gpo_rule_configured_enabled || gpo_rule == powertoys_gpo::gpo_rule_configured_disabled)
-            {
-                // Apply the GPO Rule.
-                target_enabled = gpo_rule == powertoys_gpo::gpo_rule_configured_enabled;
-            }
 
             if (module_inst_enabled == target_enabled)
             {
@@ -489,6 +629,42 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
     if (save)
     {
         GeneralSettings save_settings = get_general_settings();
+
+        if (!save_settings.isDataLoadedSuccessfully)
+        {
+            Logger::warn(L"apply_general_settings: Skipping save due to transient read error on settings.json.");
+            return;
+        }
+
+        // Ensure any unloaded module enabled states are preserved in the saved settings.
+        if (json::has(general_configs, L"enabled", json::JsonValueType::Object))
+        {
+            for (const auto& enabled_element : general_configs.GetNamedObject(L"enabled"))
+            {
+                const auto value = enabled_element.Value();
+                if (value.ValueType() != json::JsonValueType::Boolean)
+                {
+                    continue; // Skip malformed entries
+                }
+
+                const std::wstring requestedName{ enabled_element.Key().c_str() };
+                const auto* registration = find_known_module(requestedName);
+                const std::wstring name{ registration ? registration->key : requestedName };
+                const std::wstring preferenceName{ registration ? registration->settings_key() : requestedName };
+
+                if (!find_loaded_module(name))
+                {
+                    const bool target_enabled = registration ? registration->apply_policy(value.GetBoolean()) : value.GetBoolean();
+                    const auto saved_state = save_settings.isModulesEnabledMap.find(preferenceName);
+                    if (saved_state == save_settings.isModulesEnabledMap.end() || saved_state->second != target_enabled)
+                    {
+                        Logger::info(L"apply_general_settings: Module {} not loaded; updating saved configuration to {}", name, target_enabled);
+                        save_settings.isModulesEnabledMap[preferenceName] = target_enabled;
+                    }
+                }
+            }
+        }
+
         std::wstring new_settings_json_string = save_settings.to_json().Stringify().c_str();
         if (old_settings_json_string != new_settings_json_string)
         {
@@ -500,82 +676,23 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
 
 void start_enabled_powertoys()
 {
-    std::unordered_set<std::wstring> powertoys_to_disable;
-    std::unordered_map<std::wstring, powertoys_gpo::gpo_rule_configured_t> powertoys_gpo_configuration;
-    // Take into account default values supplied by modules themselves and gpo configurations
-    for (auto& [name, powertoy] : modules())
+    const auto general_settings = load_general_settings();
+    const auto startup_plan = plan_startup_modules(known_modules(), general_settings);
+    for (const auto& registration : known_modules())
     {
-        auto gpo_rule = powertoy->gpo_policy_enabled_configuration();
-        powertoys_gpo_configuration[name] = gpo_rule;
-        if (gpo_rule == powertoys_gpo::gpo_rule_configured_unavailable)
+        if (registration.has_sparse_package())
         {
-            Logger::warn(L"start_enabled_powertoys: couldn't read the gpo rule for Powertoy {}", name);
+            const bool enabled = std::ranges::find(startup_plan.enabledModules, &registration) != startup_plan.enabledModules.end();
+            request_sparse_package_reconcile(registration, enabled);
         }
-        if (gpo_rule == powertoys_gpo::gpo_rule_configured_wrong_value)
-        {
-            Logger::warn(L"start_enabled_powertoys: gpo rule for Powertoy {} is set to an unknown value", name);
-        }
-
-        if (!powertoy->is_enabled_by_default())
-            powertoys_to_disable.emplace(name);
     }
 
-    json::JsonObject general_settings;
-    try
+    for (const auto* registration : startup_plan.enabledModules)
     {
-        general_settings = load_general_settings();
-        if (general_settings.HasKey(L"enabled"))
+        const std::wstring name{ registration->key };
+        if (auto* loaded = load_known_module(name))
         {
-            json::JsonObject enabled = general_settings.GetNamedObject(L"enabled");
-            for (const auto& disabled_element : enabled)
-            {
-                std::wstring disable_module_name{ static_cast<std::wstring_view>(disabled_element.Key()) };
-
-                if (powertoys_gpo_configuration.find(disable_module_name) != powertoys_gpo_configuration.end() && (powertoys_gpo_configuration[disable_module_name] == powertoys_gpo::gpo_rule_configured_enabled || powertoys_gpo_configuration[disable_module_name] == powertoys_gpo::gpo_rule_configured_disabled))
-                {
-                    // If gpo forces the enabled setting, no need to check the setting for this PowerToy. It will be applied later on this function.
-                    continue;
-                }
-
-                // Disable explicitly disabled modules
-                if (!disabled_element.Value().GetBoolean())
-                {
-                    Logger::info(L"start_enabled_powertoys: Powertoy {} explicitly disabled", disable_module_name);
-                    powertoys_to_disable.emplace(std::move(disable_module_name));
-                }
-                // If module was scheduled for disable, but it's enabled in the settings - override default value
-                else if (auto it = powertoys_to_disable.find(disable_module_name); it != end(powertoys_to_disable))
-                {
-                    Logger::info(L"start_enabled_powertoys: Overriding default enabled value for {} powertoy", disable_module_name);
-                    powertoys_to_disable.erase(it);
-                }
-            }
-        }
-    }
-    catch (...)
-    {
-    }
-
-    for (auto& [name, powertoy] : modules())
-    {
-        bool should_powertoy_be_enabled = true;
-
-        auto gpo_rule = powertoys_gpo_configuration.find(name) != powertoys_gpo_configuration.end() ? powertoys_gpo_configuration[name] : powertoys_gpo::gpo_rule_configured_not_configured;
-
-        if (gpo_rule == powertoys_gpo::gpo_rule_configured_enabled || gpo_rule == powertoys_gpo::gpo_rule_configured_disabled)
-        {
-            // Apply the GPO Rule.
-            should_powertoy_be_enabled = gpo_rule == powertoys_gpo::gpo_rule_configured_enabled;
-            Logger::info(L"start_enabled_powertoys: GPO sets the enabled state for {} powertoy as {}", name, should_powertoy_be_enabled);
-        }
-        else if (powertoys_to_disable.contains(name))
-        {
-            // Apply the settings or default information provided by the PowerToy on first run.
-            should_powertoy_be_enabled = false;
-        }
-
-        if (should_powertoy_be_enabled)
-        {
+            auto& powertoy = *loaded;
             Logger::info(L"start_enabled_powertoys: Enabling powertoy {}", name);
             powertoy->enable();
             auto& hkmng = HotkeyConflictDetector::HotkeyConflictManager::GetInstance();
@@ -583,6 +700,9 @@ void start_enabled_powertoys()
             powertoy.UpdateHotkeyEx();
         }
     }
+
+    if (!startup_plan.disabledWin11ContextMenuPackages.empty() && package::IsWin11OrGreater())
+    {
+        package::UnRegisterPackages(startup_plan.disabledWin11ContextMenuPackages);
+    }
 }
-
-
