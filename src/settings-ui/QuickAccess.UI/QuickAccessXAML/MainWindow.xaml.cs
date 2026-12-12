@@ -10,6 +10,7 @@ using ManagedCommon;
 using Microsoft.PowerToys.Common.UI.Controls.Window;
 using Microsoft.PowerToys.QuickAccess.Services;
 using Microsoft.PowerToys.QuickAccess.ViewModels;
+using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -75,6 +76,7 @@ public sealed partial class MainWindow : WindowEx, IDisposable
         InitializeComponent();
         _launchContext = launchContext;
         _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+        SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default).SetReloadDispatcher(action => _dispatcherQueue.TryEnqueue(() => action()));
         _hwnd = WindowNative.GetWindowHandle(this);
         _appWindow = InitializeAppWindow(_hwnd);
         Title = "PowerToys Quick Access (Preview)";

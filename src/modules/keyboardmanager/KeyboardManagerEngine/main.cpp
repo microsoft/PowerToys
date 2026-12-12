@@ -9,6 +9,7 @@
 #include <common/utils/gpo.h>
 #include <keyboardmanager/common/KeyboardManagerConstants.h>
 #include <keyboardmanager/KeyboardManagerEngineLibrary/KeyboardManager.h>
+#include <keyboardmanager/KeyboardManagerEngineLibrary/ElevatedShortcutLaunch.h>
 #include <keyboardmanager/KeyboardManagerEngineLibrary/trace.h>
 #include <common/interop/shared_constants.h>
 
@@ -21,6 +22,10 @@ int WINAPI wWinMain(_In_ HINSTANCE /*hInstance*/,
 {
     winrt::init_apartment();
     LoggerHelpers::init_logger(KeyboardManagerConstants::ModuleName, L"Engine", LogSettings::keyboardManagerLoggerName);
+    if (const auto helperResult = ElevatedShortcutLaunch::RunElevationHelper(lpCmdLine))
+    {
+        return *helperResult;
+    }
 
     Shared::Trace::ETWTrace trace;
     trace.UpdateState(true);

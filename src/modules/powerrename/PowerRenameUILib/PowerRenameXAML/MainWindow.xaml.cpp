@@ -26,6 +26,8 @@
 #include <winrt/Microsoft.UI.Interop.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Microsoft.UI.Windowing.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.h>
+#include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
 #include <common/Themes/theme_helpers.h>
 #include <common/Themes/theme_listener.h>
 
@@ -80,6 +82,25 @@ winrt::Microsoft::UI::Xaml::Controls::ScrollViewer FindScrollViewer(winrt::Micro
     return nullptr;
 }
 
+static winrt::Microsoft::UI::Xaml::Controls::TextBox FindFirstTextBoxRecursive(winrt::Microsoft::UI::Xaml::DependencyObject const& startNode)
+{
+    if (auto textBox = startNode.try_as<winrt::Microsoft::UI::Xaml::Controls::TextBox>())
+    {
+        return textBox;
+    }
+
+    const int childCount = winrt::Microsoft::UI::Xaml::Media::VisualTreeHelper::GetChildrenCount(startNode);
+    for (int i = 0; i < childCount; ++i)
+    {
+        if (auto textBox = FindFirstTextBoxRecursive(winrt::Microsoft::UI::Xaml::Media::VisualTreeHelper::GetChild(startNode, i)))
+        {
+            return textBox;
+        }
+    }
+
+    return nullptr;
+}
+
 PowerRenameUI::ExplorerItem FindFirstExplorerItemRecursive(winrt::Microsoft::UI::Xaml::DependencyObject startNode)
 {
     auto explorerItem = startNode.try_as<PowerRenameUI::ExplorerItem>();
@@ -125,31 +146,67 @@ namespace winrt::PowerRenameUI::implementation
             Microsoft::UI::Windowing::AppWindow::GetFromWindowId(windowId);
         appWindow.SetIcon(PowerRenameUIIco);
 
+        Microsoft::UI::Windowing::DisplayArea displayArea{ nullptr };
         POINT cursorPosition{};
         if (GetCursorPos(&cursorPosition))
         {
-            ::Windows::Graphics::PointInt32 point{ cursorPosition.x, cursorPosition.y };
-            Microsoft::UI::Windowing::DisplayArea displayArea = Microsoft::UI::Windowing::DisplayArea::GetFromPoint(point, Microsoft::UI::Windowing::DisplayAreaFallback::Nearest);
+            winrt::Windows::Graphics::PointInt32 point{ cursorPosition.x, cursorPosition.y };
+            displayArea = Microsoft::UI::Windowing::DisplayArea::GetFromPoint(point, Microsoft::UI::Windowing::DisplayAreaFallback::Nearest);
+        }
+        if (!displayArea)
+        {
+            displayArea = Microsoft::UI::Windowing::DisplayArea::GetFromWindowId(windowId, Microsoft::UI::Windowing::DisplayAreaFallback::Primary);
+        }
 
-            HMONITOR hMonitor = MonitorFromPoint(cursorPosition, MONITOR_DEFAULTTOPRIMARY);
-            MONITORINFOEX monitorInfo;
-            monitorInfo.cbSize = sizeof(MONITORINFOEX);
-            GetMonitorInfo(hMonitor, &monitorInfo);
-            UINT x_dpi;
-            GetDpiForMonitor(hMonitor, MONITOR_DPI_TYPE::MDT_EFFECTIVE_DPI, &x_dpi, &x_dpi);
-            UINT window_dpi = GetDpiForWindow(m_window);
+        if (displayArea)
+        {
+            UINT targetDpi = USER_DEFAULT_SCREEN_DPI;
+            HMONITOR hMonitor = Microsoft::UI::GetMonitorFromDisplayId(displayArea.DisplayId());
+            if (hMonitor != nullptr)
+            {
+                UINT dpiX = USER_DEFAULT_SCREEN_DPI;
+                UINT dpiY = USER_DEFAULT_SCREEN_DPI;
+                if (SUCCEEDED(GetDpiForMonitor(hMonitor, MONITOR_DPI_TYPE::MDT_EFFECTIVE_DPI, &dpiX, &dpiY)) && dpiX > 0)
+                {
+                    targetDpi = dpiX;
+                }
+            }
 
-            const auto& [width, height] = LastRunSettingsInstance().GetLastWindowSize();
+            const auto [widthDip, heightDip] = LastRunSettingsInstance().GetLastWindowSize();
+            const auto workArea = displayArea.WorkArea();
+            const auto targetRect = CalculateCenteredWindowRect(
+                widthDip,
+                heightDip,
+                targetDpi,
+                workArea.X,
+                workArea.Y,
+                workArea.Width,
+                workArea.Height);
 
-            winrt::Windows::Graphics::RectInt32 rect;
-            // Scale window size
-            rect.Width = static_cast<int32_t>(width * static_cast<float>(window_dpi) / x_dpi);
-            rect.Height = static_cast<int32_t>(height * static_cast<float>(window_dpi) / x_dpi);
-            // Center to screen
-            rect.X = displayArea.WorkArea().X + displayArea.WorkArea().Width / 2 - width / 2;
-            rect.Y = displayArea.WorkArea().Y + displayArea.WorkArea().Height / 2 - height / 2;
+            const winrt::Windows::Graphics::RectInt32 rect{
+                targetRect.x,
+                targetRect.y,
+                targetRect.width,
+                targetRect.height
+            };
+
+            const auto currentDisplay = Microsoft::UI::Windowing::DisplayArea::GetFromWindowId(
+                windowId,
+                Microsoft::UI::Windowing::DisplayAreaFallback::Nearest);
+            if (!currentDisplay || currentDisplay.DisplayId().Value != displayArea.DisplayId().Value)
+            {
+                // Move the hidden window onto the target monitor first so its DPI updates
+                // before applying the final pre-scaled physical dimensions.
+                appWindow.MoveAndResize(winrt::Windows::Graphics::RectInt32{ workArea.X, workArea.Y, 1, 1 });
+            }
 
             appWindow.MoveAndResize(rect);
+        }
+
+        const auto actualSize = appWindow.Size();
+        if (actualSize.Width > 0 && actualSize.Height > 0)
+        {
+            m_initialWindowSize.emplace(actualSize.Width, actualSize.Height);
         }
 
         Title(hstring{ L"PowerRename" });
@@ -170,6 +227,7 @@ namespace winrt::PowerRenameUI::implementation
         m_searchRegExShortcuts = winrt::single_threaded_observable_vector<PowerRenameUI::PatternSnippet>();
         auto factory = winrt::get_activation_factory<ResourceManager, IResourceManagerFactory>();
         ResourceManager manager = factory.CreateInstance(L"PowerToys.PowerRename.pri");
+        m_searchValidationClearedMessage = manager.MainResourceMap().GetValue(L"Resources/SearchValidationCleared").ValueAsString();
 
         m_searchRegExShortcuts.Append(winrt::make<PatternSnippet>(L"^", manager.MainResourceMap().GetValue(L"Resources/RegExCheatSheet_StartOfString").ValueAsString()));
         m_searchRegExShortcuts.Append(winrt::make<PatternSnippet>(L"$", manager.MainResourceMap().GetValue(L"Resources/RegExCheatSheet_EndOfString").ValueAsString()));
@@ -232,6 +290,42 @@ namespace winrt::PowerRenameUI::implementation
         UpdateMetadataShortcuts(PowerRenameLib::MetadataType::EXIF);
 
         InitializeComponent();
+
+        m_searchValidationTimer = Microsoft::UI::Xaml::DispatcherTimer();
+        m_searchValidationTimer.Interval(std::chrono::milliseconds(300));
+        m_searchValidationTimer.Tick([weakThis = get_weak()](auto const&, auto const&) {
+            if (auto self = weakThis.get(); self && !self->m_isClosed)
+            {
+                self->m_searchValidationTimer.Stop();
+                if (!self->IsSearchTermValid() && self->searchValidationMessage().Visibility() != Microsoft::UI::Xaml::Visibility::Visible)
+                {
+                    // The editable TextBox, not its AutoSuggestBox wrapper, owns
+                    // keyboard focus and must expose the validation description.
+                    self->textBox_search().ApplyTemplate();
+                    self->m_searchValidationTextBox = FindFirstTextBoxRecursive(self->textBox_search());
+                    if (self->m_searchValidationTextBox)
+                    {
+                        self->m_searchValidationHelpText = Microsoft::UI::Xaml::Automation::AutomationProperties::GetHelpText(self->m_searchValidationTextBox);
+                        Microsoft::UI::Xaml::Automation::AutomationProperties::SetHelpText(self->m_searchValidationTextBox, self->searchValidationText().Text());
+                    }
+                    else
+                    {
+                        Logger::error(L"Unable to associate PowerRename search validation with its editable TextBox.");
+                    }
+
+                    self->searchValidationMessage().Visibility(Microsoft::UI::Xaml::Visibility::Visible);
+                    const auto peer = Microsoft::UI::Xaml::Automation::Peers::FrameworkElementAutomationPeer::CreatePeerForElement(self->textBox_search());
+                    if (peer)
+                    {
+                        peer.RaiseNotificationEvent(
+                            Microsoft::UI::Xaml::Automation::Peers::AutomationNotificationKind::ActionAborted,
+                            Microsoft::UI::Xaml::Automation::Peers::AutomationNotificationProcessing::MostRecent,
+                            self->searchValidationText().Text(),
+                            L"PowerRenameSearchValidation");
+                    }
+                }
+            }
+        });
 
         m_etwTrace.UpdateState(true);
 
@@ -324,15 +418,40 @@ namespace winrt::PowerRenameUI::implementation
 
     void MainWindow::OnSizeChanged(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::WindowSizeChangedEventArgs const& /*args*/)
     {
+        if (IsIconic(m_window) || IsZoomed(m_window))
+        {
+            return;
+        }
+
         const auto appWindow =
             Microsoft::UI::Windowing::AppWindow::GetFromWindowId(Microsoft::UI::GetWindowIdFromWindow(m_window));
         const auto [width, height] = appWindow.Size();
+        if (width <= 0 || height <= 0)
+        {
+            return;
+        }
 
-        m_updatedWindowSize.emplace(std::make_pair(width, height));
+        if (m_initialWindowSize && width == m_initialWindowSize->first && height == m_initialWindowSize->second)
+        {
+            return;
+        }
+
+        m_initialWindowSize.reset();
+
+        UINT windowDpi = GetDpiForWindow(m_window);
+        if (windowDpi == 0)
+        {
+            windowDpi = USER_DEFAULT_SCREEN_DPI;
+        }
+
+        const auto [widthDip, heightDip] = PhysicalPixelsToDips(width, height, windowDpi);
+        m_updatedWindowSize.emplace(widthDip, heightDip);
     }
 
     void MainWindow::OnClosed(winrt::Windows::Foundation::IInspectable const&, winrt::Microsoft::UI::Xaml::WindowEventArgs const&)
     {
+        m_isClosed = true;
+        m_searchValidationTimer.Stop();
         if (m_updatedWindowSize)
         {
             LastRunSettingsInstance().UpdateLastWindowSize(m_updatedWindowSize->first, m_updatedWindowSize->second);
@@ -485,6 +604,44 @@ namespace winrt::PowerRenameUI::implementation
         Windows::System::Launcher::LaunchUriAsync(winrt::Windows::Foundation::Uri{ L"https://aka.ms/PowerToysOverview_PowerRename" });
     }
 
+    void MainWindow::EscapeKeyboardAccelerator_Invoked(
+        winrt::Microsoft::UI::Xaml::Input::KeyboardAccelerator const&,
+        winrt::Microsoft::UI::Xaml::Input::KeyboardAcceleratorInvokedEventArgs const& args)
+    {
+        if (textBox_search().IsSuggestionListOpen() ||
+            textBox_replace().IsSuggestionListOpen() ||
+            comboBox_renameParts().IsDropDownOpen() ||
+            comboBox_fileTimeParts().IsDropDownOpen() ||
+            comboBox_metadataSource().IsDropDownOpen() ||
+            RegExFlyout().IsOpen() ||
+            DateTimeFlyout().IsOpen())
+        {
+            return;
+        }
+
+        if (const auto renameFlyout = button_rename().Flyout(); renameFlyout && renameFlyout.IsOpen())
+        {
+            return;
+        }
+
+        if (const auto content = Content())
+        {
+            if (const auto xamlRoot = content.XamlRoot())
+            {
+                for (const auto& popup : winrt::Microsoft::UI::Xaml::Media::VisualTreeHelper::GetOpenPopupsForXamlRoot(xamlRoot))
+                {
+                    if (popup && popup.IsLightDismissEnabled())
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+
+        args.Handled(true);
+        PostMessage(m_window, WM_CLOSE, static_cast<WPARAM>(0), static_cast<LPARAM>(0));
+    }
+
     HRESULT MainWindow::CreateShellItemArrayFromPaths(
         std::vector<std::wstring> files,
         IShellItemArray** shellItemArray)
@@ -608,6 +765,7 @@ namespace winrt::PowerRenameUI::implementation
 
             winrt::hstring replaceTerm = textBox_replace().Text();
             prRegEx->PutReplaceTerm(replaceTerm.c_str(), forceRenaming);
+            UpdateSearchValidation();
         }
     }
 
@@ -683,6 +841,7 @@ namespace winrt::PowerRenameUI::implementation
             m_prManager->PutFlags(flags);
         }
 
+        UpdateSearchValidation();
         InvalidateItemListViewState();
     }
 
@@ -1114,10 +1273,14 @@ namespace winrt::PowerRenameUI::implementation
 
         UINT selectedCount = 0;
         UINT renamingCount = 0;
+        const bool searchTermValid = IsSearchTermValid();
         if (m_prManager)
         {
             m_prManager->GetSelectedItemCount(&selectedCount);
-            m_prManager->GetRenameItemCount(&renamingCount);
+            if (searchTermValid)
+            {
+                m_prManager->GetRenameItemCount(&renamingCount);
+            }
         }
 
         if (m_selectedCount != selectedCount ||
@@ -1125,12 +1288,75 @@ namespace winrt::PowerRenameUI::implementation
         {
             m_selectedCount = selectedCount;
             m_renamingCount = renamingCount;
-
-            // Update Rename button state
-            button_rename().IsEnabled(renamingCount > 0);
         }
 
+        button_rename().IsEnabled(searchTermValid && renamingCount > 0);
         RenamedCount(hstring{ std::to_wstring(m_renamingCount) });
+    }
+
+    bool MainWindow::IsSearchTermValid()
+    {
+        CComPtr<IPowerRenameRegEx> regex;
+        bool valid = true;
+        if (m_prManager && SUCCEEDED(m_prManager->GetRenameRegEx(&regex)) && regex)
+        {
+            if (FAILED(regex->GetSearchTermValid(&valid)))
+            {
+                valid = true;
+            }
+        }
+
+        return valid;
+    }
+
+    void MainWindow::UpdateSearchValidation()
+    {
+        if (m_isClosed)
+        {
+            return;
+        }
+
+        const bool valid = IsSearchTermValid();
+
+        m_searchValidationTimer.Stop();
+        if (valid)
+        {
+            const bool errorWasVisible = searchValidationMessage().Visibility() == Microsoft::UI::Xaml::Visibility::Visible;
+            searchValidationMessage().Visibility(Microsoft::UI::Xaml::Visibility::Collapsed);
+            if (errorWasVisible)
+            {
+                if (m_searchValidationTextBox)
+                {
+                    Microsoft::UI::Xaml::Automation::AutomationProperties::SetHelpText(m_searchValidationTextBox, m_searchValidationHelpText);
+                    m_searchValidationTextBox = nullptr;
+                }
+
+                // Notify from a control that remains in the automation tree,
+                // rather than the now-hidden error banner.
+                const auto peer = Microsoft::UI::Xaml::Automation::Peers::FrameworkElementAutomationPeer::CreatePeerForElement(textBox_search());
+                if (peer)
+                {
+                    peer.RaiseNotificationEvent(
+                        Microsoft::UI::Xaml::Automation::Peers::AutomationNotificationKind::ActionCompleted,
+                        Microsoft::UI::Xaml::Automation::Peers::AutomationNotificationProcessing::MostRecent,
+                        m_searchValidationClearedMessage,
+                        L"PowerRenameSearchValidation");
+                }
+            }
+        }
+        else
+        {
+            // Invalidate Apply without scanning every item on each keystroke.
+            // The preview completion refreshes the counts after valid input.
+            button_rename().IsEnabled(false);
+            m_renamingCount = 0;
+            RenamedCount(hstring{ L"0" });
+            if (searchValidationMessage().Visibility() != Microsoft::UI::Xaml::Visibility::Visible)
+            {
+                // Delay only the message, not validation or Apply gating.
+                m_searchValidationTimer.Start();
+            }
+        }
     }
 
     void MainWindow::UpdateMetadataShortcuts(PowerRenameLib::MetadataType metadataType)

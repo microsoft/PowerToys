@@ -147,19 +147,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
-        public bool ShowThemeAdaptiveTrayIcon
-        {
-            get => ModuleSettings.Properties.ShowThemeAdaptiveTrayIcon;
-            set
-            {
-                if (ModuleSettings.Properties.ShowThemeAdaptiveTrayIcon != value)
-                {
-                    ModuleSettings.Properties.ShowThemeAdaptiveTrayIcon = value;
-                    NotifyPropertyChanged();
-                }
-            }
-        }
-
         public bool AllowDisplayOffWhileLocked
         {
             get => ModuleSettings.Properties.AllowDisplayOffWhileLocked;
@@ -168,6 +155,19 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 if (ModuleSettings.Properties.AllowDisplayOffWhileLocked != value)
                 {
                     ModuleSettings.Properties.AllowDisplayOffWhileLocked = value;
+                    NotifyPropertyChanged();
+                }
+            }
+        }
+
+        public bool ShowThemeAdaptiveTrayIcon
+        {
+            get => ModuleSettings.Properties.ShowThemeAdaptiveTrayIcon;
+            set
+            {
+                if (ModuleSettings.Properties.ShowThemeAdaptiveTrayIcon != value)
+                {
+                    ModuleSettings.Properties.ShowThemeAdaptiveTrayIcon = value;
                     NotifyPropertyChanged();
                 }
             }

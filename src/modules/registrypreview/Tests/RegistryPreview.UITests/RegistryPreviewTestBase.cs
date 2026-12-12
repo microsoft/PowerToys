@@ -7,7 +7,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
-using Microsoft.PowerToys.UITest.Next;
+using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Win32;
 
@@ -504,15 +504,15 @@ public abstract class RegistryPreviewTestBase : UITestBase
     private static bool WaitForEditorReadyStable(Session window)
     {
         var selector = By.AccessibilityId("Browser");
-        if (!window.WaitForElement(selector, EditorTimeoutMS))
-        {
-            return false;
-        }
 
-        // IsLoading starts false during initial layout, so require the peer to remain visible after
-        // Browser_Loaded has had time to switch into (or finish) the real WebView initialization.
-        Thread.Sleep(1_000);
-        return window.Has(selector, timeoutMS: 2_000);
+        // A single UIA search can take seconds on a constrained guest. Give both samples
+        // the editor's readiness budget rather than restarting an editor that already loaded.
+        return WaitHelper.WaitForStable(
+            () => window.Has(selector, timeoutMS: 0),
+            present => present,
+            timeoutMS: EditorTimeoutMS,
+            requiredConsecutiveMatches: 2,
+            pollIntervalMS: 250).Succeeded;
     }
 
     protected static void AssertExactElement(Session session, string name, string description, int timeoutMS = ActionTimeoutMS)

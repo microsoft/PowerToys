@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using ImageResizer.Cli;
 using ImageResizer.Models;
 using ImageResizer.Properties;
@@ -327,6 +328,145 @@ namespace ImageResizer.Tests.Cli
 
             Assert.AreEqual(settings.Sizes.Count, settings.SelectedSizeIndex);
             Assert.AreEqual(600.0, settings.CustomSize.Height);
+        }
+
+        [DataTestMethod]
+        [DataRow(true)]
+        [DataRow(false)]
+        public void Apply_WithOmittedBooleanOptions_InheritsExistingSettings(bool initialValue)
+        {
+            var options = CliOptions.ParseForCli(["test.jpg"]);
+            var settings = CreateSettingsWithBooleanFlags(initialValue);
+
+            CliSettingsApplier.Apply(options, settings);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.AreEqual(initialValue, settings.ShrinkOnly);
+            Assert.AreEqual(initialValue, settings.Replace);
+            Assert.AreEqual(initialValue, settings.IgnoreOrientation);
+            Assert.AreEqual(initialValue, settings.RemoveMetadata);
+            Assert.AreEqual(initialValue, settings.KeepDateModified);
+        }
+
+        [DataTestMethod]
+        [DataRow("--shrink-only", nameof(Settings.ShrinkOnly))]
+        [DataRow("--replace", nameof(Settings.Replace))]
+        [DataRow("-r", nameof(Settings.Replace))]
+        [DataRow("--ignore-orientation", nameof(Settings.IgnoreOrientation))]
+        [DataRow("--remove-metadata", nameof(Settings.RemoveMetadata))]
+        [DataRow("--keep-date-modified", nameof(Settings.KeepDateModified))]
+        public void Apply_WithBareBooleanFlag_OverridesFalseToTrue(string option, string settingName)
+        {
+            var options = CliOptions.ParseForCli([option, "test.jpg"]);
+            var settings = CreateSettingsWithBooleanFlags(false);
+
+            CliSettingsApplier.Apply(options, settings);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.IsTrue(GetBooleanSetting(settings, settingName));
+            AssertOtherBooleanSettingsEqual(settings, settingName, false);
+        }
+
+        [DataTestMethod]
+        [DataRow("--shrink-only=true", null, nameof(Settings.ShrinkOnly))]
+        [DataRow("--shrink-only", "true", nameof(Settings.ShrinkOnly))]
+        [DataRow("--replace=true", null, nameof(Settings.Replace))]
+        [DataRow("--replace", "true", nameof(Settings.Replace))]
+        [DataRow("-r=true", null, nameof(Settings.Replace))]
+        [DataRow("-r", "true", nameof(Settings.Replace))]
+        [DataRow("--ignore-orientation=true", null, nameof(Settings.IgnoreOrientation))]
+        [DataRow("--ignore-orientation", "true", nameof(Settings.IgnoreOrientation))]
+        [DataRow("--remove-metadata=true", null, nameof(Settings.RemoveMetadata))]
+        [DataRow("--remove-metadata", "true", nameof(Settings.RemoveMetadata))]
+        [DataRow("--keep-date-modified=true", null, nameof(Settings.KeepDateModified))]
+        [DataRow("--keep-date-modified", "true", nameof(Settings.KeepDateModified))]
+        public void Apply_WithExplicitTrueBooleanFlag_OverridesFalseToTrue(string option, string value, string settingName)
+        {
+            string[] args = value == null ? [option, "test.jpg"] : [option, value, "test.jpg"];
+            var options = CliOptions.ParseForCli(args);
+            var settings = CreateSettingsWithBooleanFlags(false);
+
+            CliSettingsApplier.Apply(options, settings);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.IsTrue(GetBooleanSetting(settings, settingName));
+            AssertOtherBooleanSettingsEqual(settings, settingName, false);
+        }
+
+        [DataTestMethod]
+        [DataRow("--shrink-only=false", null, nameof(Settings.ShrinkOnly))]
+        [DataRow("--shrink-only", "false", nameof(Settings.ShrinkOnly))]
+        [DataRow("--replace=false", null, nameof(Settings.Replace))]
+        [DataRow("--replace", "false", nameof(Settings.Replace))]
+        [DataRow("-r=false", null, nameof(Settings.Replace))]
+        [DataRow("-r", "false", nameof(Settings.Replace))]
+        [DataRow("--ignore-orientation=false", null, nameof(Settings.IgnoreOrientation))]
+        [DataRow("--ignore-orientation", "false", nameof(Settings.IgnoreOrientation))]
+        [DataRow("--remove-metadata=false", null, nameof(Settings.RemoveMetadata))]
+        [DataRow("--remove-metadata", "false", nameof(Settings.RemoveMetadata))]
+        [DataRow("--keep-date-modified=false", null, nameof(Settings.KeepDateModified))]
+        [DataRow("--keep-date-modified", "false", nameof(Settings.KeepDateModified))]
+        public void Apply_WithExplicitFalseBooleanFlag_OverridesTrueToFalse(string option, string value, string settingName)
+        {
+            string[] args = value == null ? [option, "test.jpg"] : [option, value, "test.jpg"];
+            var options = CliOptions.ParseForCli(args);
+            var settings = CreateSettingsWithBooleanFlags(true);
+
+            CliSettingsApplier.Apply(options, settings);
+
+            Assert.AreEqual(0, options.ParseErrors.Count);
+            Assert.IsFalse(GetBooleanSetting(settings, settingName));
+            AssertOtherBooleanSettingsEqual(settings, settingName, true);
+        }
+
+        private Settings CreateSettingsWithBooleanFlags(bool value)
+        {
+            var settings = CreateDefaultSettings();
+            settings.ShrinkOnly = value;
+            settings.Replace = value;
+            settings.IgnoreOrientation = value;
+            settings.RemoveMetadata = value;
+            settings.KeepDateModified = value;
+            return settings;
+        }
+
+        private static bool GetBooleanSetting(Settings settings, string settingName)
+            => settingName switch
+            {
+                nameof(Settings.ShrinkOnly) => settings.ShrinkOnly,
+                nameof(Settings.Replace) => settings.Replace,
+                nameof(Settings.IgnoreOrientation) => settings.IgnoreOrientation,
+                nameof(Settings.RemoveMetadata) => settings.RemoveMetadata,
+                nameof(Settings.KeepDateModified) => settings.KeepDateModified,
+                _ => throw new ArgumentOutOfRangeException(nameof(settingName), settingName, "Unknown boolean setting."),
+            };
+
+        private static void AssertOtherBooleanSettingsEqual(Settings settings, string excludedSettingName, bool expected)
+        {
+            if (excludedSettingName != nameof(Settings.ShrinkOnly))
+            {
+                Assert.AreEqual(expected, settings.ShrinkOnly);
+            }
+
+            if (excludedSettingName != nameof(Settings.Replace))
+            {
+                Assert.AreEqual(expected, settings.Replace);
+            }
+
+            if (excludedSettingName != nameof(Settings.IgnoreOrientation))
+            {
+                Assert.AreEqual(expected, settings.IgnoreOrientation);
+            }
+
+            if (excludedSettingName != nameof(Settings.RemoveMetadata))
+            {
+                Assert.AreEqual(expected, settings.RemoveMetadata);
+            }
+
+            if (excludedSettingName != nameof(Settings.KeepDateModified))
+            {
+                Assert.AreEqual(expected, settings.KeepDateModified);
+            }
         }
     }
 }

@@ -23,11 +23,13 @@ namespace Microsoft.CmdPal.UI.Dock;
 public sealed partial class DockPageControl : UserControl, IDisposable, ISearchBarHost
 {
     private readonly PageInteractionCoordinator _pageInteractions;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue _dispatcherQueue;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _detailsTimer;
     private IListInteractionSource? _listInteractionSource;
     private PageViewModel? _subscribedPage;
     private bool _isLoaded;
     private bool _isDisposed;
+    private bool _isDetailsVisible;
 
     /// <summary>
     /// Gets the page stack shown by this control. The creator owns and disposes it.
@@ -38,12 +40,23 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
 
     internal event EventHandler? CloseRequested;
 
+    /// <summary>
+    /// Raised when <see cref="DetailsPaneWidth"/> changes, so a fixed-size host can make room for the pane.
+    /// </summary>
+    internal event EventHandler? DetailsPaneWidthChanged;
+
+    /// <summary>
+    /// Gets the width, in whole DIPs (rounded up), that the details pane adds beside the page; 0 while it's hidden.
+    /// </summary>
+    internal int DetailsPaneWidth { get; private set; }
+
     internal DockPageControl(DockPageNavigationViewModel navigation)
     {
         Navigation = navigation;
         InitializeComponent();
 
-        _detailsTimer = DispatcherQueue.CreateTimer();
+        _dispatcherQueue = DispatcherQueue;
+        _detailsTimer = _dispatcherQueue.CreateTimer();
         _pageInteractions = new(PageCommandBar);
         _pageInteractions.FocusSearchRequested += PageInteractions_FocusSearchRequested;
         _pageInteractions.DetailsChanged += PageInteractions_DetailsChanged;
@@ -55,6 +68,8 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
         AddHandler(PreviewKeyDownEvent, new KeyEventHandler(OnPreviewKeyDown), false);
         AddHandler(KeyDownEvent, new KeyEventHandler(OnKeyDown), false);
         Loaded += OnLoaded;
+        DetailsContent.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, DetailsContent_LayoutPropertyChanged);
+        DetailsContent.RegisterPropertyChangedCallback(FrameworkElement.WidthProperty, DetailsContent_LayoutPropertyChanged);
     }
 
     internal bool HasOpenTransientUi => PageCommandBar.HasOpenTransientUi;
@@ -250,7 +265,9 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
 
     private void ShowDetails(PageViewModel? sourcePage, DetailsViewModel details)
     {
-        var wasVisible = DetailsContent.Visibility == Visibility.Visible;
+        // May be called off the UI thread (ListViewModel sends details from a
+        // background task), so don't touch XAML until ApplyDetails marshals.
+        var wasVisible = _isDetailsVisible;
 
         // Like ShellPage, coalesce rapid detail changes (GH #322). Show the first
         // details right away so the panel doesn't lag behind the selection.
@@ -259,9 +276,9 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
         void ApplyDetails()
         {
             // immediate=true runs synchronously, so we may not be on the UI thread yet.
-            if (!DispatcherQueue.HasThreadAccess)
+            if (!_dispatcherQueue.HasThreadAccess)
             {
-                if (!DispatcherQueue.TryEnqueue(ApplyDetails))
+                if (!_dispatcherQueue.TryEnqueue(ApplyDetails))
                 {
                     Logger.LogError("Failed to enqueue show details action on UI thread");
                 }
@@ -281,6 +298,7 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
                 DetailsView.SourcePage = sourcePage;
                 DetailsView.Details = details;
                 DetailsContent.Visibility = Visibility.Visible;
+                _isDetailsVisible = true;
             }
             catch (Exception ex)
             {
@@ -291,6 +309,7 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
 
     private void HideDetails()
     {
+        _isDetailsVisible = false;
         DetailsContent.Visibility = Visibility.Collapsed;
         DetailsView.Details = null;
         DetailsView.SourcePage = null;
@@ -302,6 +321,25 @@ public sealed partial class DockPageControl : UserControl, IDisposable, ISearchB
         ContentSize.Large => 480,
         _ => 280,
     };
+
+    private void DetailsContent_LayoutPropertyChanged(DependencyObject sender, DependencyProperty dp)
+    {
+        if (_isDisposed)
+        {
+            return;
+        }
+
+        var width = DetailsContent.Visibility == Visibility.Visible && !double.IsNaN(DetailsContent.Width)
+            ? (int)Math.Ceiling(DetailsContent.Width + DetailsContent.Margin.Left + DetailsContent.Margin.Right)
+            : 0;
+        if (width == DetailsPaneWidth)
+        {
+            return;
+        }
+
+        DetailsPaneWidth = width;
+        DetailsPaneWidthChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     private void SearchBox_BackRequested(object? sender, SearchBarBackRequestedEventArgs e) =>
         ApplyBackAction(e.Kind, e.FromBackspace);

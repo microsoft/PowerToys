@@ -25,7 +25,7 @@ internal sealed class EnableCommand : Command
         try
         {
             var moduleStatus = SettingsCliHelper.SetModuleEnabled(module, enabled: true);
-            Console.WriteLine($"Module '{moduleStatus.ModuleName}' is saved as Enabled. Start PowerToys to apply the module state.");
+            Console.WriteLine(SettingsCliHelper.GetModuleUpdateMessage(moduleStatus));
             return 0;
         }
         catch (Exception ex)

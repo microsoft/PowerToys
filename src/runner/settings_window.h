@@ -48,6 +48,8 @@ void open_settings_window(std::optional<std::wstring> settings_window);
 SettingsWindowStartup::Completion complete_settings_window_startup(bool openSettings, std::optional<std::wstring> settings_window);
 void cancel_settings_window_startup();
 void close_settings_window();
+void start_settings_cli_server();
+void stop_settings_cli_server();
 
 bool open_oobe_window();
 void open_scoobe_window();

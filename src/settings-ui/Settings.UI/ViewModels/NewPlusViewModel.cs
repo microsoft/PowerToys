@@ -8,11 +8,9 @@ using System.Globalization;
 using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
-using System.Windows;
 
 using global::PowerToys.GPOWrapper;
 using ManagedCommon;
-using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
@@ -29,6 +27,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         private GeneralSettings GeneralSettingsConfig { get; set; }
 
         private readonly SettingsUtils _settingsUtils;
+        private readonly Func<Task> _showBuiltInNewRegistryUpdateErrorAsync;
 
         private NewPlusSettings Settings { get; set; }
 
@@ -38,7 +37,11 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         private const string BuiltNewCOMGuid = "{D969A300-E7FF-11d0-A93B-00A0C90F2719}";
         private const string NewDisabledValuePrefix = "disabled_";
 
-        public NewPlusViewModel(SettingsUtils settingsUtils, ISettingsRepository<GeneralSettings> settingsRepository, Func<string, int> ipcMSGCallBackFunc)
+        public NewPlusViewModel(
+            SettingsUtils settingsUtils,
+            ISettingsRepository<GeneralSettings> settingsRepository,
+            Func<string, int> ipcMSGCallBackFunc,
+            Func<Task> showBuiltInNewRegistryUpdateErrorAsync = null)
         {
             _settingsUtils = settingsUtils ?? throw new ArgumentNullException(nameof(settingsUtils));
 
@@ -61,6 +64,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
             // set the callback functions value to handle outgoing IPC message.
             SendConfigMSG = ipcMSGCallBackFunc;
+            _showBuiltInNewRegistryUpdateErrorAsync = showBuiltInNewRegistryUpdateErrorAsync;
         }
 
         private void InitializeEnabledValue()
@@ -455,7 +459,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             catch (Exception ex)
             {
                 Logger.LogError("Failed to disable built-in New in the registry.", ex);
-                MessageBox.Show(ResourceLoaderInstance.ResourceLoader.GetString("NewPlus_BuiltInNewRegistryUpdateError"));
+                _ = NotifyBuiltInNewRegistryUpdateErrorAsync();
             }
 
             return false;
@@ -490,10 +494,30 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             catch (Exception ex)
             {
                 Logger.LogError("Failed to enable built-in New in the registry.", ex);
-                MessageBox.Show(ResourceLoaderInstance.ResourceLoader.GetString("NewPlus_BuiltInNewRegistryUpdateError"));
+                _ = NotifyBuiltInNewRegistryUpdateErrorAsync();
             }
 
             return false;
+        }
+
+        internal async Task NotifyBuiltInNewRegistryUpdateErrorAsync()
+        {
+            if (_showBuiltInNewRegistryUpdateErrorAsync is null)
+            {
+                return;
+            }
+
+            try
+            {
+                await _showBuiltInNewRegistryUpdateErrorAsync();
+            }
+            catch (Exception ex)
+            {
+                // ContentDialog.ShowAsync throws if another dialog is already open or the
+                // XamlRoot has been torn down. Log and swallow so the fire-and-forget task
+                // does not surface as an unobserved task exception.
+                Logger.LogError("Failed to display NewPlus built-in New registry update error dialog.", ex);
+            }
         }
     }
 }

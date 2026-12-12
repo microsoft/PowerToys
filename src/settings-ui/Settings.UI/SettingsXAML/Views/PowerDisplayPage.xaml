@@ -264,7 +264,10 @@
                                 </tkcontrols:SettingsExpander.Items>
 
                                 <!--  Add profile button  -->
-                                <Button x:Uid="PowerDisplay_AddProfileButton" Click="AddProfileButton_Click">
+                                <Button
+                                    x:Uid="PowerDisplay_AddProfileButton"
+                                    Click="AddProfileButton_Click"
+                                    IsEnabled="{x:Bind ViewModel.CanAddProfile, Mode=OneWay}">
                                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource PowerDisplayInlineIconSpacing}">
                                         <FontIcon FontSize="{StaticResource PowerDisplayPrimaryGlyphFontSize}" Glyph="&#xE710;" />
                                         <TextBlock x:Uid="PowerDisplay_AddProfile_Text" />
