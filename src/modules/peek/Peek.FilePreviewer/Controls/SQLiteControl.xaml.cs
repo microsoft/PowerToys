@@ -76,6 +76,10 @@ namespace Peek.FilePreviewer.Controls
             this.InitializeComponent();
         }
 
+        public static string GetNodeGlyph(object? content) => (content as SqliteTreeNode)?.Glyph ?? string.Empty;
+
+        public static string GetNodeName(object? content) => (content as SqliteTreeNode)?.Name ?? string.Empty;
+
         private static void OnTablesPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
             var control = (SqliteControl)d;
