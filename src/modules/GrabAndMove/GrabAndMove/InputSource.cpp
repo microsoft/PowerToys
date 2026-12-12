@@ -193,6 +193,7 @@ namespace GrabAndMoveInput
         m_framePoints = 0;
         m_fingerCount = 0;
         m_lastMotionTick = 0;
+        m_movedInLastReport = false;
         m_fingerDown = false;
         m_touchStartTick = 0;
         m_lastContactTick = 0;
@@ -312,6 +313,7 @@ namespace GrabAndMoveInput
         const ULONGLONG now = GetTickCount64();
         const bool wasDown = IsFingerOn(now);
         m_hasTipSwitch = !cache->fingerCollections.empty();
+        m_movedInLastReport = false;
         bool frameDone = false;
         const DWORD reportSize = raw->data.hid.dwSizeHid;
         BYTE* report = raw->data.hid.bRawData;
@@ -396,6 +398,7 @@ namespace GrabAndMoveInput
                              std::abs(m_fingers[g].y - m_frameFingers[f].y) >= noise))
                         {
                             m_lastMotionTick = now;
+                            m_movedInLastReport = true;
                         }
                     }
                 }
@@ -419,6 +422,21 @@ namespace GrabAndMoveInput
             m_touchStartTick = now;
         }
         return true;
+    }
+
+    TouchpadContactState TouchpadMonitor::GetContactState(ULONGLONG nowTick) const
+    {
+        if (!IsFingerOn(nowTick))
+        {
+            return {};
+        }
+
+        TouchpadContactState touch{ m_touchStartTick, m_contactCount, m_movedInLastReport, FingerMovedRecently(nowTick) };
+        if (m_width > 0 && TwoFingers(&touch.first, &touch.second))
+        {
+            touch.pinchWidth = m_width;
+        }
+        return touch;
     }
 
     bool TouchpadMonitor::TwoFingers(POINT* a, POINT* b) const

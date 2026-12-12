@@ -18,6 +18,22 @@ applications. Settings changes apply to the running module without a restart.
 | `.pipelines\umdf-hid-smoke` | Test-only driver build, signing, provisioning, cleanup and transport probe |
 | `.pipelines\umdf` | Shared UMDF build, fixture orchestration, ownership, trust and diagnostic primitives |
 
+## Touchpad drag
+
+With **Move windows with the touchpad** enabled, a fresh single-finger HID motion report
+qualifies the drag. The touchpad timer samples the Windows cursor and applies the normal drag
+threshold. This preserves pointer acceleration even on devices whose cursor updates are marked
+injected. The mouse hook still ignores injected events. Two-finger pinch continues to use
+the contact positions in the HID reports directly.
+
+The standalone state-machine regression test needs neither hardware input nor a driver.
+From a Visual Studio developer prompt in the repository root, run:
+
+```cmd
+cl /nologo /std:c++20 /EHsc /I src\modules\GrabAndMove\GrabAndMove src\modules\GrabAndMove\Tests\TouchpadMoveTests.cpp src\modules\GrabAndMove\GrabAndMove\TouchpadMove.cpp /Fo"%TEMP%\\" /Fe"%TEMP%\TouchpadMoveTests.exe" user32.lib
+"%TEMP%\TouchpadMoveTests.exe"
+```
+
 ## UI tests
 
 The suite uses `Microsoft.PowerToys.UITest` and winappcli, not WinAppDriver/Selenium. Its eight

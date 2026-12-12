@@ -137,6 +137,7 @@ struct InteractionState
     InteractionPhase phase = InteractionPhase::Idle;
     InteractionAction action = InteractionAction::None;
     MouseButton button = MouseButton::None;
+    GrabAndMoveInput::Source source = GrabAndMoveInput::Source::Mouse;
     HWND target = nullptr;
     POINT startPoint{};
     POINT lastPoint{};
@@ -2314,7 +2315,12 @@ static HookDisposition EnterModifierPassthrough(MouseButton button, bool latchHo
 // real drag/resize) or the button is released first (then the absorbed input is
 // replayed so the target application receives a normal modifier+click).
 // ---------------------------------------------------------------------------
-static bool BeginInteraction(InteractionAction action, MouseButton button, HWND hwnd, POINT pt)
+static bool BeginInteraction(
+    InteractionAction action,
+    MouseButton button,
+    HWND hwnd,
+    POINT pt,
+    GrabAndMoveInput::Source source = GrabAndMoveInput::Source::Mouse)
 {
     RECT windowRect{};
     if (!GetWindowRect(hwnd, &windowRect))
@@ -2325,6 +2331,7 @@ static bool BeginInteraction(InteractionAction action, MouseButton button, HWND 
     g_interaction.phase = InteractionPhase::Active;
     g_interaction.action = action;
     g_interaction.button = button;
+    g_interaction.source = source;
     g_interaction.target = hwnd;
     g_interaction.startPoint = pt;
     g_interaction.lastPoint = pt;
@@ -3065,6 +3072,7 @@ class TouchpadMoveHost final : public GrabAndMoveInput::TouchpadMoveHost
 public:
     bool IsModifierHeld() override { return IsActivationModifierPressed(); }
     bool IsIdle() override { return g_interaction.phase == InteractionPhase::Idle; }
+    bool TryGetCursorPosition(POINT& point) override { return GetCursorPos(&point) != FALSE; }
 
     bool BeginMove(POINT start) override
     {
@@ -3081,14 +3089,18 @@ public:
             return false;
         }
         // No button: the move ends when the finger lifts, not on a button-up.
-        return BeginInteraction(InteractionAction::Move, MouseButton::None, target.window, start);
+        return BeginInteraction(InteractionAction::Move, MouseButton::None, target.window, start, GrabAndMoveInput::Source::Touchpad);
     }
 
     bool IsMoveActive() override
     {
         return g_interaction.phase == InteractionPhase::Active &&
-               g_interaction.action == InteractionAction::Move &&
-               g_interaction.button == MouseButton::None;
+               g_interaction.source == GrabAndMoveInput::Source::Touchpad;
+    }
+
+    void UpdateMove(POINT point) override
+    {
+        HandleDragMove(point);
     }
 
     bool BeginPinch(RECT* current) override
@@ -3191,7 +3203,8 @@ private:
 };
 static TouchpadMoveHost g_touchpadHost;
 
-// Lifting the finger sends no mouse input: a short timer notices it.
+// Cursor updates can be marked injected. Sample the cursor here instead of using
+// the mouse hook, paced by the timer that already checks for finger lifts.
 static void EnsureTouchpadTimer()
 {
     if (!g_touchpadTimerOn && g_hMsgWnd && SetTimer(g_hMsgWnd, TOUCHPAD_TIMER_ID, TOUCHPAD_TIMER_MS, nullptr))
@@ -3202,7 +3215,11 @@ static void EnsureTouchpadTimer()
 
 static void OnTouchpadTimer()
 {
-    g_touchpadMove.OnTick(g_touchpadHost, g_touchpad, GetTickCount64());
+    if (g_interaction.source == GrabAndMoveInput::Source::Touchpad && !g_interaction.scaling)
+    {
+        ObserveTargetUpdate();
+    }
+    g_touchpadMove.OnTick(g_touchpadHost, g_touchpad.GetContactState(GetTickCount64()));
     if (!g_touchpadMove.Busy() && g_touchpadTimerOn)
     {
         KillTimer(g_hMsgWnd, TOUCHPAD_TIMER_ID);
@@ -3210,14 +3227,14 @@ static void OnTouchpadTimer()
     }
 }
 
-// Every touchpad report: two fingers may start, follow or end a pinch.
+// Raw reports qualify one-finger cursor motion and drive two-finger pinches.
 static void OnTouchpadReport()
 {
     if (!g_settings.touchpadMove)
     {
         return;
     }
-    g_touchpadMove.OnReport(g_touchpadHost, g_touchpad, g_settings.touchpadPinch, GetTickCount64());
+    g_touchpadMove.OnReport(g_touchpadHost, g_touchpad.GetContactState(GetTickCount64()), g_settings.touchpadPinch);
     if (g_touchpadMove.Busy())
     {
         EnsureTouchpadTimer();
@@ -3293,14 +3310,13 @@ public:
         }
         m_lastPoint = start;
         // No button: the move ends when the finger lifts, not on a button-up.
-        return BeginInteraction(InteractionAction::Move, MouseButton::None, target.window, start);
+        return BeginInteraction(InteractionAction::Move, MouseButton::None, target.window, start, GrabAndMoveInput::Source::Touch);
     }
 
     bool IsMoveActive() override
     {
         return g_interaction.phase == InteractionPhase::Active &&
-               g_interaction.action == InteractionAction::Move &&
-               g_interaction.button == MouseButton::None;
+               g_interaction.source == GrabAndMoveInput::Source::Touch;
     }
 
     void UpdateMove(POINT pt) override
@@ -3475,20 +3491,6 @@ static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mo
         return HookDisposition::Swallow;
     }
 
-    if (message == WM_MOUSEMOVE && g_settings.touchpadMove && g_touchpad.IsStarted())
-    {
-        if (g_touchpadMove.OnMouseMove(g_touchpadHost, g_touchpad, mouse.pt, GetTickCount64()))
-        {
-            EnsureTouchpadTimer();
-            HandleDragMove(mouse.pt);
-            return HookDisposition::PassWithoutChaining;
-        }
-        if (g_touchpadMove.Busy())
-        {
-            EnsureTouchpadTimer();
-        }
-    }
-
     if (message == WM_MOUSEMOVE && g_interaction.phase == InteractionPhase::Pending)
     {
         int dx = mouse.pt.x - g_interaction.startPoint.x;
@@ -3537,6 +3539,10 @@ static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mo
         {
             // Two fingers resize the window; the cursor does not move it.
             return HookDisposition::PassWithoutChaining;
+        }
+        if (g_interaction.source == GrabAndMoveInput::Source::Touchpad)
+        {
+            return HookDisposition::Chain; // the touchpad timer owns this move
         }
         ObserveTargetUpdate();
 

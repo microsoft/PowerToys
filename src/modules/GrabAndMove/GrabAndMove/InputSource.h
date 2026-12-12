@@ -58,6 +58,17 @@ namespace GrabAndMoveInput
     // Raw input devices and pointer devices (pen, touch, touchpad) present now.
     std::vector<DeviceInfo> EnumerateDevices();
 
+    struct TouchpadContactState
+    {
+        ULONGLONG startTick = 0;
+        UINT count = 0;
+        bool movedInLastReport = false;
+        bool movedRecently = false;
+        LONG pinchWidth = 0; // Nonzero only with two valid positions.
+        POINT first{};
+        POINT second{};
+    };
+
     // Follows the fingers on precision touchpads through raw input. Receives
     // reports for any app in the foreground (RIDEV_INPUTSINK); never blocks or
     // changes the input the system and the apps get.
@@ -71,6 +82,8 @@ namespace GrabAndMoveInput
 
         // Returns true when the report came from a touchpad.
         bool OnRawInput(HRAWINPUT input);
+
+        TouchpadContactState GetContactState(ULONGLONG nowTick) const;
 
         // At least one finger touches the touchpad now. Each finger's tip switch
         // tells when it lifts; without tip switches (or if reports stop), a finger
@@ -128,6 +141,7 @@ namespace GrabAndMoveInput
         LONG m_width = 0;
         bool m_fingerDown = false;
         bool m_hasTipSwitch = false; // the last report came from a device with finger collections
+        bool m_movedInLastReport = false;
         ULONGLONG m_touchStartTick = 0;
         ULONGLONG m_lastContactTick = 0;
         ULONGLONG m_reports = 0;

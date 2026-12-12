@@ -8,8 +8,8 @@
 //
 // A finger may already rest on the touchpad when the modifier is pressed: the
 // first slide with the modifier held starts the move, without a tap or a click.
-// Nothing is clicked or injected; Grab And Move runs the move exactly as a
-// modifier + drag with the mouse.
+// HID motion qualifies the drag; sampling the cursor preserves Windows pointer
+// acceleration without depending on whether the mouse hook accepts its events.
 //
 // With pinch on, two fingers resize the window under the cursor: spread them
 // apart to make it larger, bring them together to make it smaller (see
@@ -36,11 +36,13 @@ namespace GrabAndMoveInput
         virtual bool IsModifierHeld() = 0;
         // No move, resize or pending press in progress.
         virtual bool IsIdle() = 0;
+        virtual bool TryGetCursorPosition(POINT& point) = 0;
         // Starts a move of the window under `start`; false if it cannot be moved.
         virtual bool BeginMove(POINT start) = 0;
         // The move started by BeginMove is still running (the modifier release
-        // or a mouse click may end it first).
+        // may end it first).
         virtual bool IsMoveActive() = 0;
+        virtual void UpdateMove(POINT point) = 0;
         // Ends the move at `end`.
         virtual void CompleteMove(POINT end) = 0;
 
@@ -57,16 +59,12 @@ namespace GrabAndMoveInput
     class TouchpadMove
     {
     public:
-        // Every mouse move. Returns true when this move started a touchpad drag;
-        // the caller then handles it as the first move of the drag.
-        bool OnMouseMove(TouchpadMoveHost& host, const TouchpadMonitor& touchpad, POINT pt, ULONGLONG nowTick);
+        // Arms cursor sampling for a moving finger, or follows a pinch.
+        void OnReport(TouchpadMoveHost& host, const TouchpadContactState& touch, bool pinchEnabled);
 
-        // Every touchpad report: starts, follows and ends a pinch.
-        void OnReport(TouchpadMoveHost& host, const TouchpadMonitor& touchpad, bool pinchEnabled, ULONGLONG nowTick);
-
-        // Periodic check while Busy(): a lifted finger ends the drag (it sends no
-        // mouse move to notice it by).
-        void OnTick(TouchpadMoveHost& host, const TouchpadMonitor& touchpad, ULONGLONG nowTick);
+        // Periodic check while Busy(): samples cursor movement and handles lifts
+        // for which reports stopped without a release.
+        void OnTick(TouchpadMoveHost& host, const TouchpadContactState& touch);
 
         bool Busy() const { return m_phase != Phase::Idle; }
         bool IsDragging() const { return m_phase == Phase::Dragging; }
@@ -78,6 +76,7 @@ namespace GrabAndMoveInput
         {
             m_phase = Phase::Idle;
             m_pinchRefused = false;
+            m_movePending = false;
         }
 
     private:
@@ -90,8 +89,9 @@ namespace GrabAndMoveInput
             Spent, // no move for this touch (nothing movable); wait for the lift
         };
 
-        bool IsSameTouch(const TouchpadMonitor& touchpad, ULONGLONG nowTick) const;
-        void StartPinch(TouchpadMoveHost& host, const TouchpadMonitor& touchpad, POINT a, POINT b);
+        bool IsSameTouch(const TouchpadContactState& touch) const;
+        void SampleMove(TouchpadMoveHost& host, const TouchpadContactState& touch);
+        void StartPinch(TouchpadMoveHost& host, const TouchpadContactState& touch);
         // A point on the touchpad, on the screen.
         POINT Map(POINT pad) const;
 
@@ -99,6 +99,7 @@ namespace GrabAndMoveInput
         POINT m_start{};
         POINT m_last{};
         ULONGLONG m_touchStartTick = 0;
+        bool m_movePending = false;
 
         bool m_pinchRefused = false; // the window cannot be resized: only move it
         POINT m_anchor{}; // the cursor when the pinch began
