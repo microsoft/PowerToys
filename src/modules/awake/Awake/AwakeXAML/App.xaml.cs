@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Threading;
 using Awake.Core;
 using ManagedCommon;
 using Microsoft.UI.Dispatching;
@@ -21,6 +22,7 @@ namespace Awake
         private DispatcherQueue? _dispatcherQueue;
         private MainWindow? _mainWindow;
         private TrayIconService? _trayIconService;
+        private volatile bool _shuttingDown;
         private bool _disposed;
 
         public static new AwakeApp? Current { get; private set; }
@@ -81,6 +83,11 @@ namespace Awake
 
         public void UpdateTrayIcon(System.Drawing.Icon icon, string tooltip)
         {
+            if (_shuttingDown)
+            {
+                return;
+            }
+
             // Manager updates the icon from timer and settings-watcher threads; the tray window
             // belongs to the UI thread.
             if (_dispatcherQueue is null || _dispatcherQueue.HasThreadAccess)
@@ -112,11 +119,42 @@ namespace Awake
             Manager.CompleteExit(Environment.ExitCode);
         }
 
+        /// <summary>
+        /// Removes the tray icon before the process exits. Called from whichever thread ends Awake
+        /// (exit event, runner exit, timer completion, console close, or the flyout).
+        /// </summary>
         public void Shutdown()
         {
             Logger.LogInfo("AwakeApp.Shutdown");
-            _trayIconService?.Dispose();
-            _trayIconService = null;
+
+            // Stop icon updates first so a queued update can't re-add the icon after it's removed.
+            _shuttingDown = true;
+
+            TrayIconService? trayIconService = _trayIconService;
+            if (trayIconService is null)
+            {
+                return;
+            }
+
+            if (_dispatcherQueue is null || _dispatcherQueue.HasThreadAccess)
+            {
+                trayIconService.Dispose();
+                return;
+            }
+
+            // The tray window belongs to the UI thread; destroy it there, but don't let a busy or
+            // stuck UI thread keep a ghost icon in the notification area.
+            using var disposed = new ManualResetEventSlim(false);
+            bool queued = _dispatcherQueue.TryEnqueue(() =>
+            {
+                trayIconService.Dispose();
+                disposed.Set();
+            });
+
+            if (!queued || !disposed.Wait(TimeSpan.FromSeconds(1)))
+            {
+                trayIconService.RemoveIcon();
+            }
         }
 
         public void Dispose()

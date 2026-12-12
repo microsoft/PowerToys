@@ -181,6 +181,18 @@
     <value>No running apps found</value>
     <comment>Shown in the running-app picker when no apps match the search.</comment>
   </data>
+  <data name="AppSearchBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Search running apps</value>
+    <comment>Accessible name for the search box of the running-app picker.</comment>
+  </data>
+  <data name="AppListView.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Running apps</value>
+    <comment>Accessible name for the list of running apps the user can keep the PC awake for.</comment>
+  </data>
+  <data name="CustomTypeSelector.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Custom time type</value>
+    <comment>Accessible name for the selector that switches between a custom duration and an end date.</comment>
+  </data>
   <data name="CustomDurationRadio.Content" xml:space="preserve">
     <value>Duration</value>
     <comment>Option to keep awake for a custom number of hours and minutes.</comment>

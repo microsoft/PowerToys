@@ -49,6 +49,7 @@
             Spacing="12">
             <tkcontrols:Segmented
                 x:Name="CustomTypeSelector"
+                x:Uid="CustomTypeSelector"
                 HorizontalAlignment="Stretch"
                 SelectedIndex="0"
                 SelectionChanged="OnCustomTypeChanged">

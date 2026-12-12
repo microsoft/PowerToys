@@ -28,6 +28,9 @@ namespace Awake
         public AwakeCustomTimePage()
         {
             InitializeComponent();
+
+            // Keyboard users land on the duration/date selector rather than the flyout's previous focus.
+            Loaded += (_, _) => CustomTypeSelector.Focus(FocusState.Programmatic);
         }
 
         public AwakeFlyoutViewModel ViewModel { get; private set; } = default!;

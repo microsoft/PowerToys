@@ -9,6 +9,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
 using Awake.Core.Models;
@@ -24,8 +25,10 @@ namespace Awake.Core
     /// extraction are intended to run off the UI thread; the per-item XAML icon is built from the
     /// captured PNG bytes on the UI thread via <see cref="BuildIconAsync"/>.
     /// </summary>
-    internal static class RunningAppsProvider
+    internal static partial class RunningAppsProvider
     {
+        private const uint SYNCHRONIZE = 0x00100000;
+
         internal static Task<List<RunningAppInfo>> GetRunningAppsAsync() => Task.Run(() => GetRunningApps(windowedOnly: true));
 
         internal static Task<List<RunningAppInfo>> GetAllProcessesAsync() => Task.Run(() => GetRunningApps(windowedOnly: false));
@@ -52,6 +55,13 @@ namespace Awake.Core
                     }
 
                     if (process.Id == ownPid || !seen.Add(process.Id))
+                    {
+                        continue;
+                    }
+
+                    // Awake can only follow an app whose exit it is allowed to wait for (not, for
+                    // example, an elevated app); don't offer apps that would fail when picked.
+                    if (!CanWaitForExit(process.Id))
                     {
                         continue;
                     }
@@ -108,6 +118,25 @@ namespace Awake.Core
                 return false;
             }
         }
+
+        private static bool CanWaitForExit(int processId)
+        {
+            nint handle = OpenProcess(SYNCHRONIZE, false, (uint)processId);
+            if (handle == 0)
+            {
+                return false;
+            }
+
+            CloseHandle(handle);
+            return true;
+        }
+
+        [LibraryImport("kernel32.dll", SetLastError = true)]
+        private static partial nint OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);
+
+        [LibraryImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static partial bool CloseHandle(nint hObject);
 
         private static DateTime? TryGetStartTime(Process process)
         {

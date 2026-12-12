@@ -36,6 +36,9 @@ namespace Awake.Core
         private const int VkLButton = 0x01;
         private const int VkRButton = 0x02;
 
+        // NOTIFYICONDATAW.szTip holds 128 characters including the terminating NUL.
+        private const int MaxTooltipLength = 127;
+
         // Enter on a focused tray icon can deliver NIN_KEYSELECT twice; ignore repeats this close together.
         private const long ActivationDebounceMs = 250;
 
@@ -51,6 +54,7 @@ namespace Awake.Core
         private string _currentTooltip = string.Empty;
         private nint _currentIconHandle;
         private long _lastActivationTicks;
+        private volatile bool _disposed;
 
         public static readonly Icon DefaultIcon = new(Path.Combine(AppContext.BaseDirectory, "Assets", "Awake", "Awake.ico"));
         public static readonly Icon TimedIcon = new(Path.Combine(AppContext.BaseDirectory, "Assets", "Awake", "timed.ico"));
@@ -81,6 +85,11 @@ namespace Awake.Core
 
         public void UpdateIcon(Icon icon, string tooltip)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             _currentIconHandle = icon.Handle;
             _currentTooltip = tooltip;
 
@@ -101,8 +110,10 @@ namespace Awake.Core
         /// </summary>
         public bool IsIconBeingClicked()
         {
+            // A fast click or a touchpad/touch tap can be over by the time the flyout hears it lost
+            // activation, so also accept the taskbar (or the icon overflow) having become foreground.
             bool buttonDown = (GetAsyncKeyStateNative(VkLButton) & 0x8000) != 0 || (GetAsyncKeyStateNative(VkRButton) & 0x8000) != 0;
-            if (!buttonDown || !_iconAdded || !GetCursorPosNative(out var cursor))
+            if ((!buttonDown && !IsTaskbarForeground()) || !_iconAdded || !GetCursorPosNative(out var cursor))
             {
                 return false;
             }
@@ -122,14 +133,34 @@ namespace Awake.Core
             return cursor.X >= rect.Left && cursor.X < rect.Right && cursor.Y >= rect.Top && cursor.Y < rect.Bottom;
         }
 
+        /// <summary>
+        /// Removes the icon from the notification area. Unlike <see cref="Dispose"/> this may be
+        /// called from any thread (e.g. on exit when the UI thread does not respond in time).
+        /// </summary>
+        public void RemoveIcon()
+        {
+            _disposed = true;
+            if (_hwnd == 0)
+            {
+                return;
+            }
+
+            var data = new NOTIFYICONDATAW
+            {
+                cbSize = (uint)sizeof(NOTIFYICONDATAW),
+                hWnd = new HWND(_hwnd),
+                uID = MyNotifyId,
+            };
+            Shell_NotifyIconNative((uint)NOTIFY_ICON_MESSAGE.NIM_DELETE, &data);
+            _iconAdded = false;
+        }
+
+        /// <summary>
+        /// Removes the icon and destroys the hidden window. Must run on the UI thread that created it.
+        /// </summary>
         public void Dispose()
         {
-            if (_iconAdded)
-            {
-                var data = CreateIconData();
-                Shell_NotifyIconNative((uint)NOTIFY_ICON_MESSAGE.NIM_DELETE, &data);
-                _iconAdded = false;
-            }
+            RemoveIcon();
 
             if (_hwnd != 0)
             {
@@ -187,7 +218,7 @@ namespace Awake.Core
                 uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_MESSAGE | NOTIFY_ICON_DATA_FLAGS.NIF_ICON | NOTIFY_ICON_DATA_FLAGS.NIF_TIP | NOTIFY_ICON_DATA_FLAGS.NIF_SHOWTIP,
                 uCallbackMessage = WmTrayIcon,
                 hIcon = new HICON(_currentIconHandle),
-                szTip = _currentTooltip ?? string.Empty,
+                szTip = TruncateTooltip(_currentTooltip),
             };
             data.Anonymous.uVersion = NotifyIconVersion4;
             return data;
@@ -195,7 +226,7 @@ namespace Awake.Core
 
         private bool AddIcon()
         {
-            if (_hwnd == 0 || _currentIconHandle == 0)
+            if (_disposed || _hwnd == 0 || _currentIconHandle == 0)
             {
                 return false;
             }
@@ -210,8 +241,42 @@ namespace Awake.Core
             return _iconAdded;
         }
 
-        private bool HandleMessage(uint msg, nint lParam)
+        private static string TruncateTooltip(string? tooltip)
         {
+            tooltip ??= string.Empty;
+            return tooltip.Length <= MaxTooltipLength ? tooltip : string.Concat(tooltip.AsSpan(0, MaxTooltipLength - 1), "\u2026");
+        }
+
+        private static bool IsTaskbarForeground()
+        {
+            nint foreground = GetForegroundWindowNative();
+            if (foreground == 0)
+            {
+                return false;
+            }
+
+            char* className = stackalloc char[64];
+            int length = GetClassNameNative(foreground, className, 64);
+            var name = new ReadOnlySpan<char>(className, Math.Max(0, length));
+            return name.SequenceEqual("Shell_TrayWnd") || name.SequenceEqual("Shell_SecondaryTrayWnd")
+                || name.SequenceEqual("NotifyIconOverflowWindow") || name.SequenceEqual("TopLevelWindowForOverflowXamlIsland");
+        }
+
+        private bool HandleMessage(uint msg, nuint wParam, nint lParam)
+        {
+            if (msg == Native.Constants.WM_POWERBROADCAST)
+            {
+                // After resume or an AC/battery change, re-assert the keep-awake request.
+                int powerEvent = (int)wParam;
+                if (powerEvent is Native.Constants.PBT_APMRESUMEAUTOMATIC or Native.Constants.PBT_APMRESUMESUSPEND or Native.Constants.PBT_APMPOWERSTATUSCHANGE)
+                {
+                    Manager.ReapplyAwakeState();
+                }
+
+                // Let DefWindowProc return TRUE for the broadcast.
+                return false;
+            }
+
             if (msg == _wmTaskbarRestart)
             {
                 Logger.LogInfo("[Awake] TaskbarCreated received; re-adding tray icon");
@@ -244,7 +309,7 @@ namespace Awake.Core
         {
             try
             {
-                if (_instance is not null && _instance._hwnd == hwnd && _instance.HandleMessage(msg, lParam))
+                if (_instance is not null && _instance._hwnd == hwnd && _instance.HandleMessage(msg, wParam, lParam))
                 {
                     return 0;
                 }
@@ -322,6 +387,12 @@ namespace Awake.Core
 
         [LibraryImport("user32.dll", EntryPoint = "DefWindowProcW")]
         private static partial nint DefWindowProcNative(nint hWnd, uint msg, nuint wParam, nint lParam);
+
+        [LibraryImport("user32.dll", EntryPoint = "GetForegroundWindow")]
+        private static partial nint GetForegroundWindowNative();
+
+        [LibraryImport("user32.dll", EntryPoint = "GetClassNameW")]
+        private static partial int GetClassNameNative(nint hWnd, char* lpClassName, int nMaxCount);
 
         [LibraryImport("user32.dll", EntryPoint = "GetAsyncKeyState")]
         private static partial short GetAsyncKeyStateNative(int vKey);

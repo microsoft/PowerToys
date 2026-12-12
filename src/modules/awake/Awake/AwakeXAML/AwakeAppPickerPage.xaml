@@ -47,6 +47,7 @@
         <Grid Grid.Row="2">
             <ListView
                 x:Name="AppListView"
+                x:Uid="AppListView"
                 Padding="8,0,8,12"
                 IsItemClickEnabled="True"
                 ItemClick="OnAppSelected"

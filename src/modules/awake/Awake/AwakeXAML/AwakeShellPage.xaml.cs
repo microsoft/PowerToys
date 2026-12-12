@@ -23,10 +23,15 @@ namespace Awake
     {
         private AwakeFlyoutNavigationContext? _context;
 
+        // The cached launch page, kept so show/hide reaches it even while a sub-page is in front.
+        private AwakeLaunchPage? _launchPage;
+        private bool _flyoutVisible;
+
         public AwakeShellPage()
         {
             InitializeComponent();
             ContentFrame.NavigationFailed += OnNavigationFailed;
+            ContentFrame.Navigated += OnContentNavigated;
         }
 
         /// <summary>
@@ -76,9 +81,17 @@ namespace Awake
         /// </summary>
         public void SetFlyoutVisible(bool visible)
         {
-            if (ContentFrame.Content is AwakeLaunchPage launchPage)
+            _flyoutVisible = visible;
+            _launchPage?.SetFlyoutVisible(visible);
+        }
+
+        private void OnContentNavigated(object sender, NavigationEventArgs e)
+        {
+            if (e.Content is AwakeLaunchPage launchPage && !ReferenceEquals(launchPage, _launchPage))
             {
-                launchPage.SetFlyoutVisible(visible);
+                // First navigation (the page is created lazily, possibly after the flyout was shown).
+                _launchPage = launchPage;
+                launchPage.SetFlyoutVisible(_flyoutVisible);
             }
         }
 

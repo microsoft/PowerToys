@@ -375,13 +375,32 @@ namespace Awake.ViewModels
         {
             ArgumentNullException.ThrowIfNull(app);
 
+            (int Id, string Name, DateTime? StartTime, string Text, ImageSource? Icon) previous =
+                (PendingProcessId, PendingProcessName, PendingProcessStartTime, WhileAppCardText, WhileAppCardIcon);
+
             PendingSelection = FlyoutSelectionKind.WhileApp;
             PendingProcessId = app.ProcessId;
             PendingProcessName = app.ProcessName;
             PendingProcessStartTime = app.StartTime;
             WhileAppCardText = string.IsNullOrEmpty(app.DisplayName) ? Resources.AWAKE_FLYOUT_CARD_WHILE_APP : app.DisplayName;
             WhileAppCardIcon = app.Icon;
-            return ApplyPendingIfActive();
+
+            if (ApplyPendingIfActive())
+            {
+                return true;
+            }
+
+            if (IsProcessBound && previous.Id != 0 && previous.Id == Manager.ProcessId)
+            {
+                // Still bound to the previous app; keep showing it as it was.
+                PendingProcessId = previous.Id;
+                PendingProcessName = previous.Name;
+                PendingProcessStartTime = previous.StartTime;
+                WhileAppCardText = previous.Text;
+                WhileAppCardIcon = previous.Icon;
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -466,8 +485,8 @@ namespace Awake.ViewModels
                         return true;
 
                     case FlyoutSelectionKind.WhileApp:
-                        if (!RunningAppsProvider.IsSameProcessRunning(PendingProcessId, PendingProcessName, PendingProcessStartTime)
-                            || !Manager.SetProcessBoundKeepAwake(PendingProcessId, WhileAppCardText, KeepDisplayOn))
+                        if (PendingProcessId == 0
+                            || !Manager.SetProcessBoundKeepAwake(PendingProcessId, PendingProcessName, PendingProcessStartTime, WhileAppCardText, KeepDisplayOn))
                         {
                             ClearPendingApp(IsActive);
                             return false;
@@ -515,7 +534,17 @@ namespace Awake.ViewModels
         /// the selection updates the live session without forcing a stop and restart.
         /// </summary>
         /// <returns>False when a running session could not be updated.</returns>
-        public bool ApplyPendingIfActive() => !IsActive || ApplyPendingSelection();
+        public bool ApplyPendingIfActive()
+        {
+            if (!IsActive || ApplyPendingSelection())
+            {
+                return true;
+            }
+
+            // The running session is unchanged; keep the selection on what is actually running.
+            SyncPendingFromMode();
+            return false;
+        }
 
         /// <summary>
         /// Stops the running keep-awake session and returns to the system power plan.
@@ -645,6 +674,13 @@ namespace Awake.ViewModels
             Preset1 = presets[0];
             Preset2 = presets[1];
             Preset3 = presets[2];
+
+            if (IndexOfPreset(PendingMinutes) < 0)
+            {
+                // The previously selected quick duration no longer exists; don't let Start apply a
+                // duration that no card shows.
+                PendingMinutes = presets[1].Minutes;
+            }
         }
 
         /// <summary>

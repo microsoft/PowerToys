@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Awake.Core;
 using Awake.Core.Models;
 using Awake.ViewModels;
+using ManagedCommon;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -30,12 +31,17 @@ namespace Awake
         private List<RunningAppInfo> _windowedApps = new();
         private List<RunningAppInfo> _allProcesses = new();
         private bool _allProcessesLoaded;
+        private Task? _allProcessesTask;
+        private int _processLoadVersion;
         private int _filterVersion;
         private const int MaxResults = 100;
 
         public AwakeAppPickerPage()
         {
             InitializeComponent();
+
+            // Keyboard users land in the search box rather than on the flyout's previous focus.
+            Loaded += (_, _) => AppSearchBox.Focus(FocusState.Programmatic);
         }
 
         public AwakeFlyoutViewModel ViewModel { get; private set; } = default!;
@@ -55,6 +61,12 @@ namespace Awake
 
         private async Task LoadRunningAppsAsync()
         {
+            // A reload (e.g. after the picked app exited) re-enumerates every process on next search.
+            _allProcessesLoaded = false;
+            _allProcessesTask = null;
+            _processLoadVersion++;
+            _filterVersion++;
+
             AppSearchBox.Text = string.Empty;
             AppListView.ItemsSource = null;
             AppEmptyText.Visibility = Visibility.Collapsed;
@@ -73,14 +85,21 @@ namespace Awake
             _ = LoadAllProcessesAsync();
         }
 
-        private async Task LoadAllProcessesAsync()
+        // Shared by the background preload and the first search, so the process list is enumerated
+        // once even when the user starts typing before the preload finished.
+        private Task LoadAllProcessesAsync() => _allProcessesTask ??= LoadAllProcessesCoreAsync(_processLoadVersion);
+
+        private async Task LoadAllProcessesCoreAsync(int loadVersion)
         {
-            if (_allProcessesLoaded)
+            List<RunningAppInfo> processes = await RunningAppsProvider.GetAllProcessesAsync();
+
+            // A reload started while this one ran; its own load publishes the fresh list.
+            if (loadVersion != _processLoadVersion)
             {
                 return;
             }
 
-            _allProcesses = await RunningAppsProvider.GetAllProcessesAsync();
+            _allProcesses = processes;
             _allProcessesLoaded = true;
         }
 
@@ -128,18 +147,28 @@ namespace Awake
 
         private async void OnAppSearchTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
         {
-            if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
+            if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
+            {
+                return;
+            }
+
+            try
             {
                 // Invalidate any filter still in flight for the previous text.
                 _filterVersion++;
 
-                // If the user starts typing before the full list finished loading, fetch it now.
+                // If the user starts typing before the full list finished loading, wait for it.
                 if (!string.IsNullOrWhiteSpace(sender.Text) && !_allProcessesLoaded)
                 {
                     await LoadAllProcessesAsync();
                 }
 
                 await ApplyAppFilterAsync(sender.Text);
+            }
+            catch (Exception ex)
+            {
+                // An unhandled exception in an async void handler would take down the tray process.
+                Logger.LogError($"Filtering running apps failed: {ex.Message}");
             }
         }
 
@@ -150,7 +179,6 @@ namespace Awake
                 if (!ViewModel.SetPendingApp(app))
                 {
                     // The app exited after the list was built; refresh so the user can pick again.
-                    _allProcessesLoaded = false;
                     _ = LoadRunningAppsAsync();
                     return;
                 }

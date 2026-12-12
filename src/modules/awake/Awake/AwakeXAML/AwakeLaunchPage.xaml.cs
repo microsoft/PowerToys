@@ -37,6 +37,7 @@ namespace Awake
         private AwakeFlyoutNavigationContext? _context;
         private bool _subscribed;
         private bool _isFlyoutVisible;
+        private bool _isCurrentPage;
 
         public AwakeLaunchPage()
         {
@@ -81,6 +82,9 @@ namespace Awake
 
             HighlightSelectedCard();
             RefreshWhileAppVisuals();
+
+            _isCurrentPage = true;
+            UpdateGlow();
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -93,6 +97,10 @@ namespace Awake
                 ViewModel.Refreshed -= OnViewModelRefreshed;
                 _subscribed = false;
             }
+
+            // The page stays cached behind the sub-pages; stop the glow while it is covered.
+            _isCurrentPage = false;
+            UpdateGlow();
         }
 
         private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -340,7 +348,7 @@ namespace Awake
                 return;
             }
 
-            bool animate = _isFlyoutVisible && ViewModel?.IsActive == true && SystemUiSettings.AnimationsEnabled;
+            bool animate = _isFlyoutVisible && _isCurrentPage && ViewModel?.IsActive == true && SystemUiSettings.AnimationsEnabled;
 
             if (!animate || rebuild)
             {

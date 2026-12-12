@@ -352,8 +352,15 @@ internal sealed class AwakeUi(TestContext context)
     internal Session OpenFlyout(bool rightClick = false)
     {
         Step($"Opening the Awake flyout with a {(rightClick ? "right" : "left")} click.");
-        ShellMenu.Dismiss();
+
+        // Reuse a flyout that is already open. Dismissing shell menus first would deactivate it, and
+        // it would then close under the returned session.
         Session? flyout = TryGetFlyout();
+        if (flyout is null)
+        {
+            ShellMenu.Dismiss();
+        }
+
         for (var attempt = 1; attempt <= 3 && flyout is null; attempt++)
         {
             ClickTrayIcon(rightClick, attempt);
