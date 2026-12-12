@@ -205,18 +205,6 @@ public:
         return false;
     }
 
-    // Return JSON with the configuration options.
-    virtual bool get_config(wchar_t* buffer, int* buffer_size) override
-    {
-        HINSTANCE hinstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
-
-        // Create a Settings object.
-        PowerToysSettings::Settings settings(hinstance, get_name());
-        settings.set_description(MODULE_DESC);
-
-        return settings.serialize_to_buffer(buffer, buffer_size);
-    }
-
     // Pop open the app, if the OOBE page asks it to
     virtual void call_custom_action(const wchar_t* action) override
     {

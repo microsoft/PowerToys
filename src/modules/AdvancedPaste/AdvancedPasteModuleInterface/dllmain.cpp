@@ -965,19 +965,6 @@ public:
         return false;
     }
 
-    virtual bool get_config(wchar_t* buffer, int* buffer_size) override
-    {
-        HINSTANCE hinstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
-
-        // Create a Settings object.
-        PowerToysSettings::Settings settings(hinstance, get_name());
-        settings.set_description(GET_RESOURCE_STRING(IDS_ADVANCED_PASTE_SETTINGS_DESC));
-
-        settings.set_overview_link(L"https://aka.ms/PowerToysOverview_AdvancedPaste");
-
-        return settings.serialize_to_buffer(buffer, buffer_size);
-    }
-
     virtual void call_custom_action(const wchar_t* /*action*/) override
     {
     }

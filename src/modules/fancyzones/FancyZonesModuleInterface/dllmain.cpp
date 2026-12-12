@@ -57,13 +57,6 @@ public:
         return powertoys_gpo::getConfiguredFancyZonesEnabledValue();
     }
 
-    // Return JSON with the configuration options.
-    // These are the settings shown on the settings page along with their current values.
-    virtual bool get_config(_Out_ PWSTR /*buffer*/, _Out_ int* /*buffer_size*/) override
-    {
-        return false;
-    }
-
     // Passes JSON with the configuration settings for the powertoy.
     // This is called when the user hits Save on the settings page.
     virtual void set_config(PCWSTR /*config*/) override

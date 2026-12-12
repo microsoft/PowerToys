@@ -249,11 +249,6 @@ public:
         return false;
     }
 
-    virtual bool get_config(wchar_t* /*buffer*/, int* /*buffer_size*/) override
-    {
-        return false;
-    }
-
     virtual void call_custom_action(const wchar_t* /*action*/) override
     {
     }

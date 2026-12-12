@@ -63,32 +63,6 @@ namespace
             return powertoys_gpo::getConfiguredAutoHideCursorEnabledValue();
         }
 
-        bool get_config(wchar_t* buffer, int* bufferSize) override
-        {
-            const auto settingsSnapshot = GetSettingsSnapshot();
-            PowerToysSettings::Settings settings(
-                reinterpret_cast<HINSTANCE>(&__ImageBase),
-                get_name());
-            settings.set_description(IDS_AUTO_HIDE_CURSOR_NAME);
-            settings.set_icon_key(L"pt-auto-hide-cursor");
-            settings.add_bool_toggle(
-                jsonHideOnTyping,
-                IDS_AUTO_HIDE_CURSOR_HIDE_ON_TYPING,
-                settingsSnapshot.hideOnTyping);
-            settings.add_bool_toggle(
-                jsonHideOnIdle,
-                IDS_AUTO_HIDE_CURSOR_HIDE_ON_IDLE,
-                settingsSnapshot.hideOnIdle);
-            settings.add_int_spinner(
-                jsonIdleDelayMs,
-                IDS_AUTO_HIDE_CURSOR_IDLE_DELAY,
-                static_cast<int>(settingsSnapshot.idleDelayMs),
-                auto_hide_cursor::minimumIdleDelayMs,
-                auto_hide_cursor::maximumIdleDelayMs,
-                1000);
-            return settings.serialize_to_buffer(buffer, bufferSize);
-        }
-
         void call_custom_action(const wchar_t*) override
         {
         }

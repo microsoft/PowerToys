@@ -21,7 +21,6 @@
   While running, the runner might call the following methods between create_powertoy()
   and destroy():
     - disable()/enable()/is_enabled() to change or get the PowerToy's enabled state,
-    - get_config() to get the available configuration settings,
     - set_config() to set various settings,
     - call_custom_action() when the user selects clicks a custom action in settings,
     - get_hotkeys() when the settings change, to make sure the hotkey(s) are up to date.
@@ -89,12 +88,6 @@ public:
     virtual const wchar_t* get_name() = 0;
     /* Returns non localized name of the PowerToy, this will be cached by the runner. */
     virtual const wchar_t* get_key() = 0;
-    /* Fills a buffer with the available configuration settings.
-    * If 'buffer' is a null ptr or the buffer size is not large enough
-    * sets the required buffer size in 'buffer_size' and return false.
-    * Returns true if successful.
-    */
-    virtual bool get_config(wchar_t* buffer, int* buffer_size) = 0;
     /* Sets the configuration values. */
     virtual void set_config(const wchar_t* config) = 0;
     /* Call custom action from settings screen. */

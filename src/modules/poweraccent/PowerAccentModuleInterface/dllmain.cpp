@@ -93,16 +93,6 @@ public:
         return MODULE_NAME;
     }
 
-    virtual bool get_config(wchar_t* buffer, int* buffer_size) override
-    {
-        HINSTANCE hinstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
-
-        PowerToysSettings::Settings settings(hinstance, get_name());
-        settings.set_description(MODULE_DESC);
-
-        return settings.serialize_to_buffer(buffer, buffer_size);
-    }
-
     virtual const wchar_t* get_key() override
     {
         return app_key.c_str();
