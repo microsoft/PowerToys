@@ -424,6 +424,8 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
         {
             if (is_process_elevated())
             {
+                // Only an elevated process can set HighestAvailable, so the repair runs here.
+                Logger::info(L"Recreating the Autorun task with run_elevated={}", run_as_elevated);
                 delete_auto_start_task_for_this_user();
                 create_auto_start_task_for_this_user(run_as_elevated);
             }
