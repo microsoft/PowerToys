@@ -62,7 +62,7 @@
                 Spacing="8">
                 <Button
                     AutomationProperties.AutomationId="ReloadBtn"
-                    Command="{Binding LoadProcessesCommand}"
+                    Command="{x:Bind ViewModel.LoadProcessesCommand, Mode=OneWay}"
                     Content="{ui:FontIcon Glyph=&#xe72c;,
                                           FontSize=16}"
                     Style="{StaticResource SubtleButtonStyle}">
@@ -72,7 +72,7 @@
                 </Button>
                 <Button
                     x:Name="RestartAsAdminBtn"
-                    Command="{Binding RestartElevatedCommand}"
+                    Command="{x:Bind ViewModel.RestartElevatedCommand, Mode=OneWay}"
                     Content="{ui:FontIcon Glyph=&#xe7ef;,
                                           FontSize=16}"
                     Style="{StaticResource SubtleButtonStyle}"
@@ -165,7 +165,7 @@
                     Orientation="Vertical"
                     Spacing="8"
                     Visibility="{x:Bind ViewModel.Processes.Count, Mode=OneWay, Converter={StaticResource doubleToVisibilityConverter}}">
-                    <Button HorizontalAlignment="Center" Command="{Binding LoadProcessesCommand}">
+                    <Button HorizontalAlignment="Center" Command="{x:Bind ViewModel.LoadProcessesCommand, Mode=OneWay}">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <FontIcon FontSize="32" Glyph="&#xE9F3;" />
