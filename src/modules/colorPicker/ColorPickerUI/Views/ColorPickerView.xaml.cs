@@ -6,6 +6,7 @@ using System;
 using System.ComponentModel;
 
 using ColorPicker.ViewModelContracts;
+using ColorPicker.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -19,6 +20,7 @@ namespace ColorPicker.Views
     public sealed partial class ColorPickerView : UserControl
     {
         private INotifyPropertyChanged _subscribedViewModel;
+        private object _boundDataContext;
 
         internal event EventHandler DesiredSizeInvalidated;
 
@@ -29,6 +31,9 @@ namespace ColorPicker.Views
             Unloaded += OnUnloaded;
             DataContextChanged += OnDataContextChanged;
         }
+
+        // x:Bind source. App.OnLaunched assigns the view model through DataContext.
+        public MainViewModel ViewModel => DataContext as MainViewModel;
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
@@ -44,6 +49,15 @@ namespace ColorPicker.Views
 
         private void OnDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
         {
+            // ViewModel is derived from DataContext and raises no change notification; refresh
+            // x:Bind when the DataContext object changes, matching when the previous {Binding}s
+            // re-evaluated.
+            if (!ReferenceEquals(args.NewValue, _boundDataContext))
+            {
+                _boundDataContext = args.NewValue;
+                Bindings.Update();
+            }
+
             Unsubscribe();
             if (IsLoaded)
             {

@@ -27,12 +27,18 @@ namespace ColorPicker.Views
     {
         private bool _pickPending;
         private UIElement _keyUpRoot;
+        private object _boundDataContext;
 
         public ColorEditorView()
         {
             InitializeComponent();
             Loaded += OnLoaded;
+            DataContextChanged += OnDataContextChanged;
         }
+
+        // x:Bind source. The host assigns the view model through DataContext, which the context-menu,
+        // accelerator and CopyButton (ElementName) paths also read.
+        public ColorEditorViewModel ViewModel => DataContext as ColorEditorViewModel;
 
         // WinUI can duplicate value-type items in SelectedItems when selection is set before
         // the ListView loads. Snapshot distinct ARGB values so commands match the visible selection.
@@ -120,6 +126,19 @@ namespace ColorPicker.Views
             if (DataContext is IColorEditorViewModel viewModel && viewModel.OpenColorPickerCommand.CanExecute(null))
             {
                 viewModel.OpenColorPickerCommand.Execute(null);
+            }
+        }
+
+        private void OnDataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+        {
+            // ViewModel is derived from DataContext and raises no change notification; refresh
+            // x:Bind when the DataContext object changes, matching when the previous {Binding}s
+            // re-evaluated. Skip repeats for the same object (e.g. on entering the live tree) so the
+            // TwoWay SelectedIndex is not re-pushed and echoed back while the history is empty.
+            if (!ReferenceEquals(args.NewValue, _boundDataContext))
+            {
+                _boundDataContext = args.NewValue;
+                Bindings.Update();
             }
         }
 
