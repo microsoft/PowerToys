@@ -316,6 +316,11 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         private static Task _machinePollingThreadTask;
 
+        // Tracks whether the machine-status polling loop should be running. Kept separate
+        // from the task's completion state so a reload during an in-flight poll still
+        // restarts cleanly. Written only on the UI thread; read by the polling loop via token.
+        private static bool _machineStatusPollingActive;
+
         internal static class SettingsSyncRequests
         {
             internal static readonly VisualStudio.Threading.AsyncSemaphore Semaphore = new(1);
@@ -731,11 +736,44 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             // set the callback functions value to handle outgoing IPC message.
             SendConfigMSG = ipcMSGCallBackFunc;
 
-            _cancellationTokenSource?.Cancel();
+            // Polling is (re)started by OnPageLoaded when the page is visible. Starting it
+            // here too keeps the earlier constructor behavior for non-UI callers, but the
+            // idempotent guard prevents a duplicate loop when OnPageLoaded follows.
+            StartMachineStatusPolling();
+        }
 
+        /// <summary>
+        /// Starts the machine-status polling loop if it is not already active.
+        /// Idempotent and safe to call on every page load; a new loop is chained after the
+        /// previous one so requests in flight are allowed to finish and never two loops run.
+        /// </summary>
+        internal void StartMachineStatusPolling()
+        {
+            if (_machineStatusPollingActive)
+            {
+                return;
+            }
+
+            _machineStatusPollingActive = true;
+            _cancellationTokenSource?.Dispose();
             _cancellationTokenSource = new CancellationTokenSource();
-
             _machinePollingThreadTask = StartMachineStatusPollingThread(_machinePollingThreadTask, _cancellationTokenSource.Token);
+        }
+
+        /// <summary>
+        /// Cancels the machine-status polling loop without disposing the ViewModel, so the
+        /// page can be reused. The current in-flight request unwinds through its own timeout
+        /// and cancellation, and the loop is not restarted until StartMachineStatusPolling.
+        /// </summary>
+        internal void StopMachineStatusPolling()
+        {
+            if (!_machineStatusPollingActive)
+            {
+                return;
+            }
+
+            _machineStatusPollingActive = false;
+            _cancellationTokenSource?.Cancel();
         }
 
         private Task StartMachineStatusPollingThread(Task previousThreadTask, CancellationToken token)
@@ -749,8 +787,10 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                         {
                             await previousThreadTask;
                         }
-                        catch (OperationCanceledException)
+                        catch (Exception)
                         {
+                            // The previous loop may have faulted for reasons other than
+                            // cancellation. Do not let that prevent this loop from starting.
                         }
                     }
 
@@ -1589,6 +1629,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         public override void OnPageLoaded()
         {
             ResetPairingUiState();
+            StartMachineStatusPolling();
             base.OnPageLoaded();
         }
 
@@ -1641,11 +1682,10 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             {
                 if (disposing)
                 {
-                    // Cancel the cancellation token source
-                    _cancellationTokenSource?.Cancel();
-                    _cancellationTokenSource?.Dispose();
-
-                    // Wait for the machine polling task to complete
+                    // Stop the polling loop (idempotent) and let the in-flight poll unwind
+                    // before disposing its resources.
+                    StopMachineStatusPolling();
+                    _machineStatusPollingActive = false;
                     try
                     {
                         _machinePollingThreadTask?.Wait(TimeSpan.FromSeconds(1));
@@ -1654,6 +1694,10 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                     {
                         // Task was cancelled, which is expected
                     }
+
+                    _cancellationTokenSource?.Dispose();
+                    _cancellationTokenSource = null;
+                    _machinePollingThreadTask = null;
                 }
 
                 _disposed = true;

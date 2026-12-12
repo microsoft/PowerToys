@@ -279,7 +279,11 @@ public sealed class MouseWithoutBordersPairingPresentationTests
         StringAssert.Contains(clear, "ConnectPCNameTextBox.Text = string.Empty;");
         StringAssert.Contains(clear, "ConnectSecurityKeyTextBox.Text = string.Empty;");
         StringAssert.Contains(page, "Loaded += async (s, e) =>\n            {\n                ClearPairingUI();");
-        StringAssert.Contains(page, "Unloaded += (s, e) => ClearPairingUI();");
+        var unloadedStart = page.IndexOf("Unloaded += (s, e) =>", StringComparison.Ordinal);
+        Assert.IsTrue(unloadedStart >= 0, "MWB page must handle Unloaded");
+        var unloaded = page.Substring(unloadedStart, Math.Min(400, page.Length - unloadedStart));
+        StringAssert.Contains(unloaded, "ClearPairingUI();");
+        StringAssert.Contains(unloaded, "ViewModel.StopMachineStatusPolling();");
         StringAssert.Contains(page.Substring(end, clearStart - end), "ClearPairingUI();");
         var xaml = XDocument.Parse(ReadSource(@"src\settings-ui\Settings.UI\SettingsXAML\Views\MouseWithoutBordersPage.xaml"));
         var serviceToggle = xaml.Descendants().Single(element => (string)element.Attribute("IsOn") == "{x:Bind ViewModel.UseService, Mode=TwoWay}");
@@ -421,7 +425,11 @@ public sealed class MouseWithoutBordersPairingPresentationTests
         Assert.IsFalse(source.Contains("FromBase64String", StringComparison.Ordinal));
         Assert.IsFalse(source.Contains("Unprotect", StringComparison.Ordinal));
         var page = ReadSource(@"src\settings-ui\Settings.UI\SettingsXAML\Views\MouseWithoutBordersPage.xaml.cs");
-        StringAssert.Contains(page, "Unloaded += (s, e) => ClearPairingUI();");
+        var unloadedStart = page.IndexOf("Unloaded += (s, e) =>", StringComparison.Ordinal);
+        Assert.IsTrue(unloadedStart >= 0, "MWB page must handle Unloaded");
+        var unloaded = page.Substring(unloadedStart, Math.Min(400, page.Length - unloadedStart));
+        StringAssert.Contains(unloaded, "ClearPairingUI();");
+        StringAssert.Contains(unloaded, "ViewModel.StopMachineStatusPolling();");
     }
 
     [TestMethod]
