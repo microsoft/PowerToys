@@ -51,9 +51,9 @@ bool restart_if_scheduled()
     case RestartAsElevatedOpenSettings:
         return run_elevated(exe_path.get(), L"--restartedElevated --open-settings");
     case RestartAsNonElevatedOpenSettings:
-        return run_non_elevated(exe_path.get(), L"--open-settings", NULL);
+        return run_non_elevated(exe_path.get(), L"--restarted --open-settings", NULL);
     case RestartAsNonElevated:
-        return run_non_elevated(exe_path.get(), L"", NULL);
+        return run_non_elevated(exe_path.get(), L"--restarted", NULL);
     default:
         return false;
     }

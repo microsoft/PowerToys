@@ -656,7 +656,11 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
         // Old shortcuts may still pass --dont-elevate. This build ignores it on purpose:
         // the saved run_elevated setting is what decides the elevation.
         const bool run_elevated_setting = general_settings.GetNamedBoolean(L"run_elevated", false);
-        const bool with_restartedElevated_arg = cmdLine.find("--restartedElevated") != std::string::npos;
+        // Which restart started this process, if any. --restartedElevated also contains
+        // --restarted, so check it first.
+        const RestartOrigin restart_origin = cmdLine.find("--restartedElevated") != std::string::npos ? RestartOrigin::Elevated
+                                             : cmdLine.find("--restarted") != std::string::npos   ? RestartOrigin::NonElevated
+                                                                                                  : RestartOrigin::None;
 
         // Update scoobe behavior based on setting and gpo
         bool scoobeSettingDisabled = general_settings.GetNamedBoolean(L"show_whats_new_after_updates", true) == false;
@@ -705,13 +709,19 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
             return false;
         };
 
-        const auto action = elevation_action(run_elevated_setting, elevated, with_restartedElevated_arg);
+        const auto action = elevation_action(run_elevated_setting, elevated, restart_origin);
         if (action == ElevationAction::RunHere)
         {
             if (run_elevated_setting && !elevated)
             {
                 // #19307: the elevated restart came back non-elevated. Running here stops the loop.
                 Logger::info("Restart as elevated failed. Running non-elevated.");
+            }
+            else if (!run_elevated_setting && elevated)
+            {
+                // run_non_elevated() gives the child the shell token, so an elevated shell hands the
+                // restart an elevated token again. Restarting forever would never fix that.
+                Logger::warn(L"Non elevated restart still has an elevated token. Continuing in this process to avoid a restart loop.");
             }
 
             result = run_here();
