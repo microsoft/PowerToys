@@ -46,10 +46,11 @@ namespace Awake
                 _loading = true;
                 try
                 {
-                    IntervalHoursInput.Value = ViewModel.IntervalHours;
-                    IntervalMinutesInput.Value = ViewModel.IntervalMinutes;
-                    ExpirationDatePicker.Date = ViewModel.ExpirationDate;
-                    ExpirationTimePicker.Time = ViewModel.ExpirationTime;
+                    IntervalHoursInput.Value = ViewModel.CustomHours;
+                    IntervalMinutesInput.Value = ViewModel.CustomMinutes;
+                    DateTimeOffset until = ViewModel.CustomUntil.ToLocalTime();
+                    ExpirationDatePicker.Date = new DateTimeOffset(until.Date, until.Offset);
+                    ExpirationTimePicker.Time = new TimeSpan(until.Hour, until.Minute, 0);
 
                     // Open on the tab that matches the running session, otherwise the last choice.
                     // The SwitchPresenter swaps the duration/until panels off this selection in XAML.
@@ -78,7 +79,7 @@ namespace Awake
 
             if (IsUntilSelected)
             {
-                ViewModel.SetCustomUntil(ExpirationDatePicker.Date, ExpirationTimePicker.Time);
+                ViewModel.SetCustomUntil(AwakeFlyoutViewModel.CombineDateAndTime(ExpirationDatePicker.Date, ExpirationTimePicker.Time)!.Value);
             }
             else
             {
@@ -104,12 +105,14 @@ namespace Awake
             }
         }
 
-        // A zero duration or an end time in the past would end the session immediately.
+        // A zero duration or an end time in the past would end the session immediately; a local time
+        // skipped by a daylight saving change doesn't exist.
         private bool CanApply()
         {
             if (IsUntilSelected)
             {
-                return AwakeFlyoutViewModel.CombineDateAndTime(ExpirationDatePicker.Date, ExpirationTimePicker.Time) > DateTimeOffset.Now;
+                return AwakeFlyoutViewModel.CombineDateAndTime(ExpirationDatePicker.Date, ExpirationTimePicker.Time) is { } until
+                    && until > DateTimeOffset.Now;
             }
 
             return ReadWholeNumber(IntervalHoursInput) + ReadWholeNumber(IntervalMinutesInput) > 0;

@@ -130,7 +130,7 @@ namespace Awake
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated && !_isShowingWindow && this.Visible)
             {
-                if (AwakeApp.Current?.IsCursorOverTrayIcon() == true)
+                if (AwakeApp.Current?.IsTrayIconBeingClicked() == true)
                 {
                     _suppressToggleUntil = Environment.TickCount64 + TrayClickSuppressMs;
                 }

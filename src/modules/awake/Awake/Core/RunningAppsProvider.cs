@@ -62,6 +62,7 @@ namespace Awake.Core
                     {
                         ProcessId = process.Id,
                         ProcessName = process.ProcessName,
+                        StartTime = TryGetStartTime(process),
                         DisplayName = GetFriendlyName(process, executablePath),
                         WindowTitle = hasWindow ? title : string.Empty,
                         IconBytes = GetIconPngCached(executablePath, iconCache),
@@ -84,11 +85,11 @@ namespace Awake.Core
         }
 
         /// <summary>
-        /// Returns true when <paramref name="processId"/> still refers to a running process named
-        /// <paramref name="processName"/>, so a PID the OS has since reused for another program is
-        /// not mistaken for the app the user picked.
+        /// Returns true when <paramref name="processId"/> still refers to the process instance the
+        /// user picked: same process name and, when known, the same start time. A PID the OS has
+        /// since reused (even for another instance of the same program) doesn't match.
         /// </summary>
-        internal static bool IsSameProcessRunning(int processId, string processName)
+        internal static bool IsSameProcessRunning(int processId, string processName, DateTime? startTime = null)
         {
             if (processId <= 0)
             {
@@ -99,11 +100,25 @@ namespace Awake.Core
             {
                 using Process process = Process.GetProcessById(processId);
                 return !process.HasExited
-                    && (string.IsNullOrEmpty(processName) || string.Equals(process.ProcessName, processName, StringComparison.OrdinalIgnoreCase));
+                    && (string.IsNullOrEmpty(processName) || string.Equals(process.ProcessName, processName, StringComparison.OrdinalIgnoreCase))
+                    && (startTime is null || TryGetStartTime(process) == startTime);
             }
             catch (Exception)
             {
                 return false;
+            }
+        }
+
+        private static DateTime? TryGetStartTime(Process process)
+        {
+            try
+            {
+                return process.StartTime;
+            }
+            catch (Exception)
+            {
+                // Not readable for some protected processes; fall back to the PID + name check.
+                return null;
             }
         }
 

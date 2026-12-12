@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using Microsoft.UI.Xaml.Media;
 
 namespace Awake.Core.Models
@@ -20,6 +21,12 @@ namespace Awake.Core.Models
         /// before binding to an app the user picked earlier.
         /// </summary>
         public string ProcessName { get; init; } = string.Empty;
+
+        /// <summary>
+        /// Gets the process start time, when it can be read. Together with <see cref="ProcessId"/> it
+        /// identifies this process instance, even if the OS later reuses the PID for the same program.
+        /// </summary>
+        public DateTime? StartTime { get; init; }
 
         public string DisplayName { get; init; } = string.Empty;
 

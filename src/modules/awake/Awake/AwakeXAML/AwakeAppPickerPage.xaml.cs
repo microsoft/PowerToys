@@ -66,7 +66,8 @@ namespace Awake
             AppLoadingRing.IsActive = false;
             AppLoadingRing.Visibility = Visibility.Collapsed;
 
-            await ApplyAppFilterAsync(string.Empty);
+            // The user may have started typing while the list was loading.
+            await ApplyAppFilterAsync(AppSearchBox.Text);
 
             // Load the full process list in the background so the first search is responsive.
             _ = LoadAllProcessesAsync();
@@ -129,6 +130,9 @@ namespace Awake
         {
             if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
             {
+                // Invalidate any filter still in flight for the previous text.
+                _filterVersion++;
+
                 // If the user starts typing before the full list finished loading, fetch it now.
                 if (!string.IsNullOrWhiteSpace(sender.Text) && !_allProcessesLoaded)
                 {

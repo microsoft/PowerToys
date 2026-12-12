@@ -662,6 +662,13 @@ namespace Awake
 
         private static bool IsSameSessionAsRunning(AwakeProperties properties)
         {
+            // An app binding is session-only and not written to settings; keep it unless the
+            // session settings changed since it started (e.g. a new mode was picked in Settings).
+            if (Manager.IsProcessBound)
+            {
+                return Manager.IsProcessBindingUnchangedBy(properties);
+            }
+
             if (properties.Mode != Manager.CurrentOperatingMode)
             {
                 return false;

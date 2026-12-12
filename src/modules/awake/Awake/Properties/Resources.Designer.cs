@@ -377,5 +377,32 @@ namespace Awake.Properties {
                 return ResourceManager.GetString("AWAKE_FLYOUT_DURATION_SECONDS_SHORT", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to min.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_UNIT_MIN {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_UNIT_MIN", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to hour.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_UNIT_HOUR {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_UNIT_HOUR", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to hours.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_UNIT_HOURS {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_UNIT_HOURS", resourceCulture);
+            }
+        }
     }
 }

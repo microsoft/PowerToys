@@ -129,30 +129,6 @@
     <value>ACTIVE</value>
     <comment>Badge text shown in the flyout header while keep-awake is running.</comment>
   </data>
-  <data name="Card30Unit.Text" xml:space="preserve">
-    <value>min</value>
-    <comment>Unit label shown under the "30" on the 30-minute preset card.</comment>
-  </data>
-  <data name="Card60Unit.Text" xml:space="preserve">
-    <value>hour</value>
-    <comment>Unit label shown under the "1" on the 1-hour preset card.</comment>
-  </data>
-  <data name="Card120Unit.Text" xml:space="preserve">
-    <value>hours</value>
-    <comment>Unit label shown under the "2" on the 2-hour preset card.</comment>
-  </data>
-  <data name="Card30.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>30 minutes</value>
-    <comment>Accessible name of the preset card that keeps the PC awake for 30 minutes.</comment>
-  </data>
-  <data name="Card60.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>1 hour</value>
-    <comment>Accessible name of the preset card that keeps the PC awake for 1 hour.</comment>
-  </data>
-  <data name="Card120.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
-    <value>2 hours</value>
-    <comment>Accessible name of the preset card that keeps the PC awake for 2 hours.</comment>
-  </data>
   <data name="CardForever.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Forever</value>
     <comment>Accessible name of the preset card that keeps the PC awake until stopped.</comment>

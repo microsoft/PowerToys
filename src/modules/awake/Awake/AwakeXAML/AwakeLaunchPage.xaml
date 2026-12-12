@@ -305,61 +305,61 @@
 
                 <ToggleButton
                     x:Name="Card30"
-                    x:Uid="Card30"
+                    AutomationProperties.Name="{x:Bind ViewModel.Preset1.AccessibleName, Mode=OneWay}"
                     Click="OnDurationCardClick"
                     Style="{StaticResource DurationCardStyle}"
-                    Tag="30">
+                    Tag="0">
                     <StackPanel HorizontalAlignment="Center" Spacing="0">
                         <TextBlock
                             HorizontalAlignment="Center"
                             FontSize="14"
                             FontWeight="SemiBold"
-                            Text="30" />
+                            Text="{x:Bind ViewModel.Preset1.Value, Mode=OneWay}" />
                         <TextBlock
-                            x:Uid="Card30Unit"
                             HorizontalAlignment="Center"
                             FontSize="11"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind ViewModel.Preset1.Unit, Mode=OneWay}" />
                     </StackPanel>
                 </ToggleButton>
                 <ToggleButton
                     x:Name="Card60"
-                    x:Uid="Card60"
                     Grid.Column="1"
+                    AutomationProperties.Name="{x:Bind ViewModel.Preset2.AccessibleName, Mode=OneWay}"
                     Click="OnDurationCardClick"
                     Style="{StaticResource DurationCardStyle}"
-                    Tag="60">
+                    Tag="1">
                     <StackPanel HorizontalAlignment="Center" Spacing="0">
                         <TextBlock
                             HorizontalAlignment="Center"
                             FontSize="14"
                             FontWeight="SemiBold"
-                            Text="1" />
+                            Text="{x:Bind ViewModel.Preset2.Value, Mode=OneWay}" />
                         <TextBlock
-                            x:Uid="Card60Unit"
                             HorizontalAlignment="Center"
                             FontSize="11"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind ViewModel.Preset2.Unit, Mode=OneWay}" />
                     </StackPanel>
                 </ToggleButton>
                 <ToggleButton
                     x:Name="Card120"
-                    x:Uid="Card120"
                     Grid.Column="2"
+                    AutomationProperties.Name="{x:Bind ViewModel.Preset3.AccessibleName, Mode=OneWay}"
                     Click="OnDurationCardClick"
                     Style="{StaticResource DurationCardStyle}"
-                    Tag="120">
+                    Tag="2">
                     <StackPanel HorizontalAlignment="Center" Spacing="0">
                         <TextBlock
                             HorizontalAlignment="Center"
                             FontSize="14"
                             FontWeight="SemiBold"
-                            Text="2" />
+                            Text="{x:Bind ViewModel.Preset3.Value, Mode=OneWay}" />
                         <TextBlock
-                            x:Uid="Card120Unit"
                             HorizontalAlignment="Center"
                             FontSize="11"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind ViewModel.Preset3.Unit, Mode=OneWay}" />
                     </StackPanel>
                 </ToggleButton>
                 <ToggleButton
@@ -383,7 +383,7 @@
                     </StackPanel>
                 </ToggleButton>
             </Grid>
-            <!--  Custom: left toggle selects, right chevron navigates to the picker page  -->
+            <!--  Custom: left toggle selects (or opens the editor if nothing was chosen yet), right chevron opens the editor  -->
             <Grid Grid.Row="1">
                 <ToggleButton
                     x:Name="CardCustom"

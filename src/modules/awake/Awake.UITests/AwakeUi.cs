@@ -24,6 +24,8 @@ internal sealed class AwakeUi(TestContext context)
 
     private static readonly string[] ChevronNames = ["hidden icon", "Notification Chevron", "NotificationChevron"];
 
+    private (int X, int Y, bool Pinned)? lastIconClick;
+
     internal static string SettingsPath => Path.Combine(SettingsConfigHelper.PowerToysSettingsRoot, "Awake", "settings.json");
 
     internal Session Settings => Session.FromProcess("PowerToys.Settings");
@@ -366,11 +368,27 @@ internal sealed class AwakeUi(TestContext context)
         return flyout;
     }
 
-    /// <summary>Clicks the tray icon again; the open flyout must close rather than reopen.</summary>
+    /// <summary>
+    /// Closes the open flyout from the tray. With the icon pinned to the taskbar this clicks the same
+    /// icon again (it must close, not reopen). In the notification overflow the icon can't be clicked
+    /// without first opening the overflow, and that outside click is what dismisses the flyout.
+    /// </summary>
     internal void CloseFlyoutFromTray()
     {
         Assert.IsNotNull(TryGetFlyout(), "The Awake flyout is not open.");
-        ClickTrayIcon(rightClick: false, attempt: 1);
+        Assert.IsNotNull(lastIconClick, "The flyout was not opened from the tray icon.");
+        var (x, y, pinned) = lastIconClick.Value;
+        if (pinned)
+        {
+            Step($"Clicking the pinned tray icon at ({x}, {y}) again.");
+            MouseHelper.MoveTo(x, y);
+            MouseHelper.LeftClick();
+        }
+        else
+        {
+            Step("Awake's icon is in the notification overflow; reopening the overflow dismisses the flyout.");
+            _ = TrayIcon();
+        }
     }
 
     internal Session? TryGetFlyout() =>
@@ -396,8 +414,14 @@ internal sealed class AwakeUi(TestContext context)
     private void ClickTrayIcon(bool rightClick, int attempt)
     {
         var icon = TrayIcon();
-        Step($"Clicking tray icon '{icon.Name}' at ({icon.X}, {icon.Y}), attempt {attempt}.");
-        MouseHelper.MoveTo(icon.X + (icon.Width / 2), icon.Y + (icon.Height / 2));
+        var x = icon.X + (icon.Width / 2);
+        var y = icon.Y + (icon.Height / 2);
+        var pinned = WindowsFinder.ListByApp("explorer").Any(window =>
+            window.ClassName is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" &&
+            WindowControl.IsPointOwnedByWindow(new IntPtr(window.Hwnd), x, y));
+        lastIconClick = (x, y, pinned);
+        Step($"Clicking {(pinned ? "pinned" : "overflow")} tray icon '{icon.Name}' at ({icon.X}, {icon.Y}), attempt {attempt}.");
+        MouseHelper.MoveTo(x, y);
         if (rightClick)
         {
             MouseHelper.RightClick();

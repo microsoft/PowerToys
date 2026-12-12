@@ -32,4 +32,13 @@ public class RunningAppsProviderTests
     {
         Assert.IsFalse(RunningAppsProvider.IsSameProcessRunning(0, string.Empty));
     }
+
+    [TestMethod]
+    public void IsSameProcessRunning_WhenPidBelongsToANewerInstanceOfTheSameProgram_ReturnsFalse()
+    {
+        using Process current = Process.GetCurrentProcess();
+
+        Assert.IsTrue(RunningAppsProvider.IsSameProcessRunning(current.Id, current.ProcessName, current.StartTime));
+        Assert.IsFalse(RunningAppsProvider.IsSameProcessRunning(current.Id, current.ProcessName, current.StartTime.AddSeconds(-5)));
+    }
 }

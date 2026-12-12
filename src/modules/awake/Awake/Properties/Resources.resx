@@ -253,4 +253,16 @@
     <value>{0}s</value>
     <comment>Compact time left in the flyout header. {0} = seconds. Keep the unit short.</comment>
   </data>
+  <data name="AWAKE_FLYOUT_UNIT_MIN" xml:space="preserve">
+    <value>min</value>
+    <comment>Unit shown under the number on a minutes duration card, e.g. "30" / "min". Keep it short.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_UNIT_HOUR" xml:space="preserve">
+    <value>hour</value>
+    <comment>Unit shown under "1" on a one-hour duration card.</comment>
+  </data>
+  <data name="AWAKE_FLYOUT_UNIT_HOURS" xml:space="preserve">
+    <value>hours</value>
+    <comment>Unit shown under the number on a multi-hour duration card, e.g. "2" / "hours".</comment>
+  </data>
 </root>

@@ -102,6 +102,16 @@ namespace Awake.Core
         private static CancellationTokenSource _monitorTokenSource;
         private static IDisposable? _timerSubscription;
 
+        // Incremented (under StateLock) whenever a session is replaced or ended. Timer and
+        // process-exit callbacks capture it when their session starts and only act if it is still
+        // current, so a late callback from an old session can't end a newer one.
+        private static long _sessionGeneration;
+
+        // The PowerToys settings that were in effect when the current app binding started. The
+        // binding itself is session-only (a PID can't be persisted); settings reloads that leave
+        // these unchanged (e.g. only the screen options changed) keep it.
+        private static AwakeSettingsSnapshot? _bindingSettings;
+
         static Manager()
         {
             _monitorTokenSource = new CancellationTokenSource();
@@ -231,19 +241,23 @@ namespace Awake.Core
             lock (StateLock)
             {
                 _stateQueue.Add(ExecutionState.ES_CONTINUOUS);
+
+                // Any timer or process-exit callback of the session being replaced is now stale.
+                _sessionGeneration++;
+
+                // Clear any process binding. Callers that establish a new binding (the CLI --pid path
+                // and SetProcessBoundKeepAwake) re-set ProcessId afterwards, so this only clears stale
+                // bindings when switching to a non-process mode.
+                ProcessId = 0;
+                IsProcessBound = false;
+                BoundProcessName = string.Empty;
+                _bindingSettings = null;
             }
 
             // Dispose the timer subscription to stop any running timer. Deliberately kept outside
             // _stateLock to avoid holding the lock across Dispose (called from timer callbacks).
             _timerSubscription?.Dispose();
             _timerSubscription = null;
-
-            // Clear any process binding. Callers that establish a new binding (the CLI --pid path
-            // and SetProcessBoundKeepAwake) re-set ProcessId afterwards, so this only clears stale
-            // bindings when switching to a non-process mode.
-            ProcessId = 0;
-            IsProcessBound = false;
-            BoundProcessName = string.Empty;
 
             Logger.LogInfo("Timer subscription disposed.");
         }
@@ -345,20 +359,33 @@ namespace Awake.Core
         /// <summary>
         /// Keeps the system awake indefinitely while the process identified by <paramref name="processId"/>
         /// is running, automatically reverting to passive once it exits. This is the in-flyout
-        /// counterpart of the CLI <c>--pid</c> path: it reuses the same indefinite keep-awake plus
-        /// <see cref="RunnerHelper.WaitForPowerToysRunner"/> process-watch primitives, but the exit
-        /// callback reverts to passive instead of terminating Awake (the process must stay alive to host
-        /// the tray icon and flyout). A PID is not stable across restarts, so under PowerToys settings
-        /// the session is persisted as indefinite; <see cref="Program"/> keeps the binding when that
-        /// settings write is reloaded.
+        /// counterpart of the CLI <c>--pid</c> path, but the exit callback reverts to passive instead of
+        /// terminating Awake (the process must stay alive to host the tray icon and flyout). A PID is
+        /// not stable across restarts, so the binding is session-only and is not written to settings.
         /// </summary>
+        /// <returns>False when the process can't be watched (e.g. it already exited).</returns>
         internal static bool SetProcessBoundKeepAwake(int processId, string processName, bool keepDisplayOn = false, [CallerMemberName] string callerName = "")
         {
             Logger.LogInfo($"Process-bound keep-awake starting for PID {processId} ({processName}), invoked by {callerName}...");
             PowerToysTelemetry.Log.WriteEvent(new Telemetry.AwakeIndefinitelyKeepAwakeEvent());
 
+            AwakeSettingsSnapshot? bindingSettings = null;
+            if (IsUsingPowerToysConfig)
+            {
+                try
+                {
+                    AwakeSettings currentSettings = ModuleSettings!.GetSettings<AwakeSettings>(Constants.AppName) ?? new AwakeSettings();
+                    bindingSettings = AwakeSettingsSnapshot.From(currentSettings.Properties);
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogError($"Failed to read settings for process-bound keep-awake: {ex.Message}");
+                }
+            }
+
             CancelExistingThread();
 
+            long generation;
             lock (StateLock)
             {
                 _stateQueue.Add(ComputeAwakeState(keepDisplayOn));
@@ -368,15 +395,21 @@ namespace Awake.Core
                 ProcessId = processId;
                 IsProcessBound = true;
                 BoundProcessName = processName ?? string.Empty;
+                _bindingSettings = bindingSettings;
+                generation = _sessionGeneration;
             }
 
             // Watch the bound process only after the binding is in place, so an exit that races the
-            // registration still reverts to passive. The callback runs on a background thread and
-            // ignores stale watchers from earlier bindings.
+            // registration still reverts to passive. The callback runs on a background thread.
             bool watching = RunnerHelper.TryWaitForProcessExit(processId, () =>
             {
-                if (CurrentOperatingMode == AwakeMode.INDEFINITE && IsProcessBound && ProcessId == processId)
+                lock (StateLock)
                 {
+                    if (generation != _sessionGeneration)
+                    {
+                        return;
+                    }
+
                     Logger.LogInfo($"Bound process {processId} exited; reverting Awake to passive.");
                     SetPassiveKeepAwake();
                 }
@@ -391,26 +424,20 @@ namespace Awake.Core
                 return false;
             }
 
-            if (IsUsingPowerToysConfig)
-            {
-                try
-                {
-                    AwakeSettings currentSettings = ModuleSettings!.GetSettings<AwakeSettings>(Constants.AppName) ?? new AwakeSettings();
-                    if (currentSettings.Properties.Mode != AwakeMode.INDEFINITE || currentSettings.Properties.KeepDisplayOn != keepDisplayOn)
-                    {
-                        currentSettings.Properties.Mode = AwakeMode.INDEFINITE;
-                        currentSettings.Properties.KeepDisplayOn = keepDisplayOn;
-                        ModuleSettings!.SaveSettings(JsonSerializer.Serialize(currentSettings), Constants.AppName);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Logger.LogError($"Failed to persist process-bound keep-awake: {ex.Message}");
-                }
-            }
-
             SetModeShellIcon();
             return true;
+        }
+
+        /// <summary>
+        /// Returns true when an app binding is running and <paramref name="properties"/> describe the
+        /// same session settings as when it started, i.e. a reload must keep the binding.
+        /// </summary>
+        internal static bool IsProcessBindingUnchangedBy(AwakeProperties properties)
+        {
+            lock (StateLock)
+            {
+                return IsProcessBound && _bindingSettings is { } baseline && baseline == AwakeSettingsSnapshot.From(properties);
+            }
         }
 
         internal static void SetExpirableKeepAwake(DateTimeOffset expireAt, bool keepDisplayOn = true, [CallerMemberName] string callerName = "")
@@ -458,6 +485,7 @@ namespace Awake.Core
 
             Logger.LogInfo($"Starting expirable log for {expireAt}");
 
+            long expirableGeneration;
             lock (StateLock)
             {
                 _stateQueue.Add(ComputeAwakeState(keepDisplayOn));
@@ -465,6 +493,7 @@ namespace Awake.Core
                 IsDisplayOn = keepDisplayOn;
                 CurrentOperatingMode = AwakeMode.EXPIRABLE;
                 ExpireAt = expireAt;
+                expirableGeneration = _sessionGeneration;
             }
 
             SetModeShellIcon();
@@ -480,7 +509,7 @@ namespace Awake.Core
                 .TakeWhile(remaining => remaining.TotalSeconds > 0)
                 .Subscribe(
                     remainingTimeSpan => TimeRemaining = (uint)remainingTimeSpan.TotalSeconds,
-                    () => HandleTimerCompletion("expirable"));
+                    () => HandleTimerCompletion("expirable", expirableGeneration));
         }
 
         internal static void SetTimedKeepAwake(uint seconds, bool keepDisplayOn = true, [CallerMemberName] string callerName = "")
@@ -527,6 +556,7 @@ namespace Awake.Core
 
             Logger.LogInfo($"Timed keep-awake starting...");
 
+            long timedGeneration;
             lock (StateLock)
             {
                 _stateQueue.Add(ComputeAwakeState(keepDisplayOn));
@@ -536,6 +566,7 @@ namespace Awake.Core
                 TimedSessionSeconds = seconds;
                 TimeRemaining = seconds;
                 ExpireAt = DateTimeOffset.Now.AddSeconds(seconds);
+                timedGeneration = _sessionGeneration;
             }
 
             SetModeShellIcon();
@@ -554,28 +585,39 @@ namespace Awake.Core
                             TrayIconService.TimedIcon,
                             $"{Constants.FullAppName}\n{remainingTimeSpan.ToHumanReadableString()} {Resources.AWAKE_TRAY_REMAINING}\n{Resources.AWAKE_TRAY_DISPLAY}: {ScreenStateString}");
                     },
-                    () => HandleTimerCompletion("timed"));
+                    () => HandleTimerCompletion("timed", timedGeneration));
         }
 
         /// <summary>
         /// Handles the common logic that should execute when a keep-awake timer completes. Resets
         /// the application state to Passive if configured; otherwise it exits.
         /// </summary>
-        private static void HandleTimerCompletion(string timerType)
+        private static void HandleTimerCompletion(string timerType, long generation)
         {
-            Logger.LogInfo($"Completed {timerType} keep-awake.");
-            CancelExistingThread();
+            // Held across the check and the transition, so a session started concurrently (e.g. from
+            // the flyout) is never ended by the completion of the session it replaced.
+            lock (StateLock)
+            {
+                if (generation != _sessionGeneration)
+                {
+                    Logger.LogInfo($"Ignoring completion of a replaced {timerType} keep-awake.");
+                    return;
+                }
 
-            if (IsUsingPowerToysConfig)
-            {
-                // If running under PowerToys settings, just revert to the default Passive state.
-                SetPassiveKeepAwake();
-            }
-            else
-            {
-                // If running as a standalone process, exit cleanly.
-                Logger.LogInfo($"Exiting after {timerType} keep-awake.");
-                CompleteExit(Environment.ExitCode);
+                Logger.LogInfo($"Completed {timerType} keep-awake.");
+                CancelExistingThread();
+
+                if (IsUsingPowerToysConfig)
+                {
+                    // If running under PowerToys settings, just revert to the default Passive state.
+                    SetPassiveKeepAwake();
+                }
+                else
+                {
+                    // If running as a standalone process, exit cleanly.
+                    Logger.LogInfo($"Exiting after {timerType} keep-awake.");
+                    CompleteExit(Environment.ExitCode);
+                }
             }
         }
 

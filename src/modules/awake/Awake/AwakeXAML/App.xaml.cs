@@ -40,6 +40,21 @@ namespace Awake
 
             this.InitializeComponent();
             this.UnhandledException += OnUnhandledException;
+
+            // Use the PowerToys UI language for the flyout's x:Uid resources (Program already applies
+            // it to the .NET UI culture used by the tray tooltip).
+            try
+            {
+                string appLanguage = LanguageHelper.LoadLanguage();
+                if (!string.IsNullOrEmpty(appLanguage))
+                {
+                    Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = appLanguage;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning($"AwakeApp: failed to apply the PowerToys language: {ex.Message}");
+            }
         }
 
         protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -79,9 +94,9 @@ namespace Awake
         }
 
         /// <summary>
-        /// Returns true when the cursor is over the Awake tray icon.
+        /// Returns true while the Awake tray icon is being clicked.
         /// </summary>
-        internal bool IsCursorOverTrayIcon() => _trayIconService?.IsCursorOverIcon() ?? false;
+        internal bool IsTrayIconBeingClicked() => _trayIconService?.IsIconBeingClicked() ?? false;
 
         /// <summary>
         /// Exits a standalone Awake instance from the flyout. Ignored when PowerToys owns the process.

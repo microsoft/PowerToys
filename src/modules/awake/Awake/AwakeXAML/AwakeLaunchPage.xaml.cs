@@ -152,11 +152,11 @@ namespace Awake
             CardWhileAppGlyph.Visibility = hasIcon ? Visibility.Collapsed : Visibility.Visible;
         }
 
-        private ToggleButton? CardForMinutes(uint minutes) => minutes switch
+        private ToggleButton? CardForMinutes(uint minutes) => ViewModel.IndexOfPreset(minutes) switch
         {
-            30 => Card30,
-            60 => Card60,
-            120 => Card120,
+            0 => Card30,
+            1 => Card60,
+            2 => Card120,
             _ => null,
         };
 
@@ -172,9 +172,9 @@ namespace Awake
         {
             if (sender is ToggleButton button
                 && button.Tag is string tag
-                && uint.TryParse(tag, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint minutes))
+                && int.TryParse(tag, NumberStyles.Integer, CultureInfo.InvariantCulture, out int presetIndex))
             {
-                ViewModel.PendingMinutes = minutes;
+                ViewModel.PendingMinutes = ViewModel.GetPresetMinutes(presetIndex);
                 ViewModel.PendingSelection = FlyoutSelectionKind.Timed;
                 SetSelectedCard(button);
                 ViewModel.ApplyPendingIfActive();
@@ -188,17 +188,29 @@ namespace Awake
             ViewModel.ApplyPendingIfActive();
         }
 
-        // Left segment of the Custom split tile: select the custom duration (using whatever value
-        // was last configured) without leaving the launch page.
+        // Left segment of the Custom split tile: select the custom duration or end time shown on the
+        // card. With nothing chosen yet (or an end time that has passed), open the editor instead.
         private void OnCustomToggleClick(object sender, RoutedEventArgs e)
         {
+            if (!ViewModel.HasCustomChoice)
+            {
+                HighlightSelectedCard();
+                NavigateToCustomEditor();
+                return;
+            }
+
             ViewModel.PendingSelection = FlyoutSelectionKind.Custom;
             HighlightSelectedCard();
-            ViewModel.ApplyPendingIfActive();
+            if (!ViewModel.ApplyPendingIfActive())
+            {
+                NavigateToCustomEditor();
+            }
         }
 
-        // Right chevron of the Custom split tile: navigate to the custom-time picker.
-        private void OnCustomNavClick(object sender, RoutedEventArgs e)
+        // Right chevron of the Custom split tile: navigate to the custom-time editor.
+        private void OnCustomNavClick(object sender, RoutedEventArgs e) => NavigateToCustomEditor();
+
+        private void NavigateToCustomEditor()
         {
             if (_context != null && Frame != null)
             {
@@ -239,10 +251,20 @@ namespace Awake
 
         private void OnStartButtonClick(object sender, RoutedEventArgs e)
         {
-            bool startingWhileApp = ViewModel.PendingSelection == FlyoutSelectionKind.WhileApp;
-            if (!ViewModel.ApplyPendingSelection() && startingWhileApp)
+            FlyoutSelectionKind selection = ViewModel.PendingSelection;
+            if (ViewModel.ApplyPendingSelection())
+            {
+                return;
+            }
+
+            // Nothing started: take the user to what needs their input instead of failing silently.
+            if (selection == FlyoutSelectionKind.WhileApp)
             {
                 OnAppNoLongerRunning();
+            }
+            else if (selection == FlyoutSelectionKind.Custom)
+            {
+                NavigateToCustomEditor();
             }
         }
 

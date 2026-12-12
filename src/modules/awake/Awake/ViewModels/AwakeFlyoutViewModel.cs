@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using Awake.Core;
 using Awake.Core.Models;
@@ -32,12 +34,18 @@ namespace Awake.ViewModels
     }
 
     /// <summary>
-    /// Backs the Awake tray flyout. <see cref="Manager"/> is the single source of truth: this view
-    /// model mirrors its state (refreshed on <see cref="Manager.ModeChanged"/>) and turns user
-    /// actions into the same <c>SetXxxKeepAwake</c> calls the CLI and the settings file use.
+    /// Backs the Awake tray flyout. <see cref="Manager"/> is the single source of truth for what is
+    /// running: this view model mirrors it (refreshed on <see cref="Manager.ModeChanged"/>) and turns
+    /// user actions into the same <c>SetXxxKeepAwake</c> calls the CLI and the settings file use.
+    /// The user's pending choice (selected card, custom duration or end time, picked app) is kept
+    /// separately, so refreshes never change what Start would apply behind the user's back.
     /// </summary>
     public sealed partial class AwakeFlyoutViewModel : ObservableObject, IDisposable
     {
+        private const int PresetCount = 3;
+
+        private static readonly uint[] DefaultPresetMinutes = [30, 60, 120];
+
         private static readonly CompositeFormat AwakeUntilFormat = CompositeFormat.Parse(Resources.AWAKE_FLYOUT_AWAKE_UNTIL);
         private static readonly CompositeFormat AwakeWhileAppFormat = CompositeFormat.Parse(Resources.AWAKE_FLYOUT_WHILE_APP_RUNS);
         private static readonly CompositeFormat CustomUntilCardFormat = CompositeFormat.Parse(Resources.AWAKE_FLYOUT_CARD_CUSTOM_UNTIL);
@@ -48,12 +56,17 @@ namespace Awake.ViewModels
         private static readonly CompositeFormat HoursFormat = CompositeFormat.Parse(Resources.AWAKE_FLYOUT_DURATION_HOURS_SHORT);
         private static readonly CompositeFormat MinutesFormat = CompositeFormat.Parse(Resources.AWAKE_FLYOUT_DURATION_MINUTES_SHORT);
         private static readonly CompositeFormat SecondsFormat = CompositeFormat.Parse(Resources.AWAKE_FLYOUT_DURATION_SECONDS_SHORT);
+        private static readonly CompositeFormat MinuteNameFormat = CompositeFormat.Parse(Resources.AWAKE_MINUTE);
+        private static readonly CompositeFormat MinutesNameFormat = CompositeFormat.Parse(Resources.AWAKE_MINUTES);
+        private static readonly CompositeFormat HourNameFormat = CompositeFormat.Parse(Resources.AWAKE_HOUR);
+        private static readonly CompositeFormat HoursNameFormat = CompositeFormat.Parse(Resources.AWAKE_HOURS);
 
         private readonly SettingsUtils _settingsUtils;
         private readonly DispatcherQueue? _dispatcherQueue;
         private readonly bool _startedFromPowerToys;
         private bool _suppressApply;
         private FlyoutSelectionKind _pendingSelection = FlyoutSelectionKind.Timed;
+        private IReadOnlyList<FlyoutPreset> _presets = BuildPresets(null);
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsActive))]
@@ -64,18 +77,6 @@ namespace Awake.ViewModels
 
         [ObservableProperty]
         public partial bool AllowDisplayOffWhileLocked { get; set; }
-
-        [ObservableProperty]
-        public partial DateTimeOffset ExpirationDate { get; private set; }
-
-        [ObservableProperty]
-        public partial TimeSpan ExpirationTime { get; private set; }
-
-        [ObservableProperty]
-        public partial uint IntervalHours { get; private set; } = 1;
-
-        [ObservableProperty]
-        public partial uint IntervalMinutes { get; private set; }
 
         [ObservableProperty]
         public partial string CountdownTime { get; private set; } = string.Empty;
@@ -102,6 +103,15 @@ namespace Awake.ViewModels
         [NotifyPropertyChangedFor(nameof(ActiveCountdownVisibility))]
         public partial ImageSource? WhileAppCardIcon { get; private set; }
 
+        [ObservableProperty]
+        public partial FlyoutPreset Preset1 { get; private set; }
+
+        [ObservableProperty]
+        public partial FlyoutPreset Preset2 { get; private set; }
+
+        [ObservableProperty]
+        public partial FlyoutPreset Preset3 { get; private set; }
+
         public AwakeFlyoutViewModel(SettingsUtils settingsUtils, bool startedFromPowerToys)
         {
             _settingsUtils = settingsUtils ?? throw new ArgumentNullException(nameof(settingsUtils));
@@ -110,13 +120,22 @@ namespace Awake.ViewModels
             // Created on the UI thread; Manager raises ModeChanged from timer and watcher threads.
             _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
 
-            var defaultUntil = RoundUpToFiveMinutes(DateTimeOffset.Now.AddHours(1));
-            ExpirationDate = new DateTimeOffset(defaultUntil.Date, defaultUntil.Offset);
-            ExpirationTime = defaultUntil.TimeOfDay;
+            Preset1 = _presets[0];
+            Preset2 = _presets[1];
+            Preset3 = _presets[2];
+            PendingMinutes = Preset2.Minutes;
+            CustomUntil = DefaultCustomUntil();
 
             Manager.ModeChanged += OnManagerModeChanged;
             Refresh();
         }
+
+        /// <summary>
+        /// Raised after <see cref="Refresh"/> has applied a consistent snapshot of the Awake state.
+        /// Listeners that derive UI from several properties at once (e.g. which card is selected)
+        /// should react to this rather than to the individual property changes along the way.
+        /// </summary>
+        public event EventHandler? Refreshed;
 
         // True while a keep-awake session is running; drives the header's active visual state.
         public bool IsActive => Mode != AwakeMode.PASSIVE;
@@ -151,13 +170,48 @@ namespace Awake.ViewModels
             set => SetProperty(ref _pendingSelection, value);
         }
 
-        public uint PendingMinutes { get; set; } = 60;
+        public uint PendingMinutes { get; set; }
 
         public bool PendingCustomIsUntil { get; private set; }
+
+        /// <summary>
+        /// Gets a value indicating whether the user has chosen a custom duration or end time (or one is
+        /// running). Until then the Custom card opens the editor instead of starting a hidden value.
+        /// </summary>
+        public bool HasCustomChoice { get; private set; }
+
+        public uint CustomHours { get; private set; } = 1;
+
+        public uint CustomMinutes { get; private set; }
+
+        public DateTimeOffset CustomUntil { get; private set; }
 
         public int PendingProcessId { get; private set; }
 
         private string PendingProcessName { get; set; } = string.Empty;
+
+        private DateTime? PendingProcessStartTime { get; set; }
+
+        /// <summary>
+        /// Gets the minutes of the quick duration card at <paramref name="index"/> (0-based).
+        /// </summary>
+        public uint GetPresetMinutes(int index) => _presets[index].Minutes;
+
+        /// <summary>
+        /// Gets the index of the quick duration card for <paramref name="minutes"/>, or -1.
+        /// </summary>
+        public int IndexOfPreset(uint minutes)
+        {
+            for (int i = 0; i < _presets.Count; i++)
+            {
+                if (_presets[i].Minutes == minutes)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
 
         /// <summary>
         /// Re-reads the current Awake state from <see cref="Manager"/> and the
@@ -169,9 +223,9 @@ namespace Awake.ViewModels
             {
                 _suppressApply = true;
 
-                // Read everything from Manager first and assign Mode last, so bindings that react to
-                // Mode see a session whose duration, end time and app binding are already current.
-                // The launch page re-derives the selected card from the Refreshed event at the end.
+                // Read everything first and assign Mode last, so bindings that react to Mode see a
+                // session whose binding and options are already current. The launch page re-derives
+                // the selected card from the Refreshed event at the end.
                 AwakeMode mode = Manager.CurrentOperatingMode;
                 IsProcessBound = Manager.IsProcessBound;
                 BoundAppName = Manager.BoundProcessName;
@@ -190,24 +244,32 @@ namespace Awake.ViewModels
                     AllowDisplayOffWhileLocked = Manager.AllowDisplayOffWhileLocked;
                 }
 
-                if (mode == AwakeMode.TIMED && Manager.TimedSessionSeconds > 0)
+                UpdatePresets(settings?.Properties.CustomTrayTimes);
+
+                if (!HasCustomChoice && settings is not null)
                 {
-                    IntervalHours = Manager.TimedSessionSeconds / 3600;
-                    IntervalMinutes = (Manager.TimedSessionSeconds % 3600) / 60;
-                }
-                else if (settings is not null && (settings.Properties.IntervalHours > 0 || settings.Properties.IntervalMinutes > 0))
-                {
-                    IntervalHours = settings.Properties.IntervalHours;
-                    IntervalMinutes = settings.Properties.IntervalMinutes;
+                    // Pre-fill the custom editor with the last values saved in Settings.
+                    if (settings.Properties.IntervalHours > 0 || settings.Properties.IntervalMinutes > 0)
+                    {
+                        CustomHours = settings.Properties.IntervalHours;
+                        CustomMinutes = settings.Properties.IntervalMinutes;
+                    }
+
+                    if (settings.Properties.ExpirationDateTime > DateTimeOffset.Now)
+                    {
+                        CustomUntil = settings.Properties.ExpirationDateTime.ToLocalTime();
+                    }
                 }
 
-                if (mode == AwakeMode.EXPIRABLE && Manager.ExpireAt > DateTimeOffset.Now)
+                if (HasCustomChoice && PendingCustomIsUntil && CustomUntil <= DateTimeOffset.Now && mode != AwakeMode.EXPIRABLE)
                 {
-                    ExpirationDate = new DateTimeOffset(Manager.ExpireAt.Date, Manager.ExpireAt.Offset);
-                    ExpirationTime = Manager.ExpireAt.TimeOfDay;
+                    // The chosen end time has passed; ask for a new one instead of keeping a stale label.
+                    HasCustomChoice = false;
+                    CustomUntil = DefaultCustomUntil();
+                    UpdateCustomCardText();
                 }
 
-                if (!IsProcessBound && PendingProcessId != 0 && !RunningAppsProvider.IsSameProcessRunning(PendingProcessId, PendingProcessName))
+                if (!IsProcessBound && PendingProcessId != 0 && !RunningAppsProvider.IsSameProcessRunning(PendingProcessId, PendingProcessName, PendingProcessStartTime))
                 {
                     // The app picked earlier has exited; don't offer to bind to its stale PID.
                     ClearPendingApp(isActive: mode != AwakeMode.PASSIVE);
@@ -223,13 +285,6 @@ namespace Awake.ViewModels
 
             Refreshed?.Invoke(this, EventArgs.Empty);
         }
-
-        /// <summary>
-        /// Raised after <see cref="Refresh"/> has applied a consistent snapshot of the Awake state.
-        /// Listeners that derive UI from several properties at once (e.g. which card is selected)
-        /// should react to this rather than to the individual property changes along the way.
-        /// </summary>
-        public event EventHandler? Refreshed;
 
         private AwakeSettings? TryLoadSettings()
         {
@@ -287,11 +342,12 @@ namespace Awake.ViewModels
         /// <returns>False when a running session could not be updated.</returns>
         public bool SetCustomDuration(uint hours, uint minutes)
         {
-            IntervalHours = hours;
-            IntervalMinutes = minutes;
-            PendingSelection = FlyoutSelectionKind.Custom;
+            CustomHours = hours;
+            CustomMinutes = minutes;
             PendingCustomIsUntil = false;
-            CustomCardText = FormatInterval(hours, minutes);
+            HasCustomChoice = true;
+            PendingSelection = FlyoutSelectionKind.Custom;
+            UpdateCustomCardText();
             return ApplyPendingIfActive();
         }
 
@@ -300,13 +356,13 @@ namespace Awake.ViewModels
         /// updates the Custom card label.
         /// </summary>
         /// <returns>False when a running session could not be updated.</returns>
-        public bool SetCustomUntil(DateTimeOffset date, TimeSpan time)
+        public bool SetCustomUntil(DateTimeOffset until)
         {
-            ExpirationDate = date;
-            ExpirationTime = time;
-            PendingSelection = FlyoutSelectionKind.Custom;
+            CustomUntil = until;
             PendingCustomIsUntil = true;
-            CustomCardText = FormatCustomUntilLabel();
+            HasCustomChoice = true;
+            PendingSelection = FlyoutSelectionKind.Custom;
+            UpdateCustomCardText();
             return ApplyPendingIfActive();
         }
 
@@ -322,20 +378,16 @@ namespace Awake.ViewModels
             PendingSelection = FlyoutSelectionKind.WhileApp;
             PendingProcessId = app.ProcessId;
             PendingProcessName = app.ProcessName;
+            PendingProcessStartTime = app.StartTime;
             WhileAppCardText = string.IsNullOrEmpty(app.DisplayName) ? Resources.AWAKE_FLYOUT_CARD_WHILE_APP : app.DisplayName;
             WhileAppCardIcon = app.Icon;
             return ApplyPendingIfActive();
         }
 
         /// <summary>
-        /// Gets the end time currently configured for the custom "until" option.
-        /// </summary>
-        public DateTimeOffset GetCustomUntilTarget() => CombineDateAndTime(ExpirationDate, ExpirationTime);
-
-        /// <summary>
-        /// Realigns <see cref="PendingSelection"/> with the running mode so the launch page
-        /// highlights the matching card after a refresh or a fresh open. Non-preset durations and
-        /// expirations map to the Custom card; a process binding maps to the While-app card.
+        /// Realigns <see cref="PendingSelection"/> with the running session so the launch page
+        /// highlights the matching card after a refresh or a fresh open. Durations without a matching
+        /// card and end times map to the Custom card; an app binding maps to the While-app card.
         /// </summary>
         public void SyncPendingFromMode()
         {
@@ -348,6 +400,7 @@ namespace Awake.ViewModels
                         // Bound by another path (or the icon was lost); keep the name, drop the stale icon.
                         PendingProcessId = Manager.ProcessId;
                         PendingProcessName = string.Empty;
+                        PendingProcessStartTime = null;
                         WhileAppCardIcon = null;
                     }
 
@@ -363,23 +416,28 @@ namespace Awake.ViewModels
                     break;
 
                 case AwakeMode.EXPIRABLE:
-                    PendingSelection = FlyoutSelectionKind.Custom;
+                    CustomUntil = Manager.ExpireAt.ToLocalTime();
                     PendingCustomIsUntil = true;
-                    CustomCardText = FormatCustomUntilLabel();
+                    HasCustomChoice = true;
+                    UpdateCustomCardText();
+                    PendingSelection = FlyoutSelectionKind.Custom;
                     break;
 
-                case AwakeMode.TIMED:
-                    uint minutes = (IntervalHours * 60) + IntervalMinutes;
-                    if (minutes is 30 or 60 or 120)
+                case AwakeMode.TIMED when Manager.TimedSessionSeconds > 0:
+                    uint seconds = Manager.TimedSessionSeconds;
+                    if (seconds % 60 == 0 && IndexOfPreset(seconds / 60) >= 0)
                     {
+                        PendingMinutes = seconds / 60;
                         PendingSelection = FlyoutSelectionKind.Timed;
-                        PendingMinutes = minutes;
                     }
                     else
                     {
-                        PendingSelection = FlyoutSelectionKind.Custom;
+                        CustomHours = seconds / 3600;
+                        CustomMinutes = (seconds % 3600) / 60;
                         PendingCustomIsUntil = false;
-                        CustomCardText = FormatInterval(IntervalHours, IntervalMinutes);
+                        HasCustomChoice = true;
+                        UpdateCustomCardText();
+                        PendingSelection = FlyoutSelectionKind.Custom;
                     }
 
                     break;
@@ -394,8 +452,8 @@ namespace Awake.ViewModels
         /// Applies the pending selection, starting (or restarting) a keep-awake session.
         /// </summary>
         /// <returns>
-        /// False when the selection can't be applied; for "while app runs" this means the chosen app
-        /// is no longer running and the user needs to pick it again.
+        /// False when the selection can't be applied: the custom duration or end time needs to be
+        /// (re)entered, or the chosen app is no longer running and needs to be picked again.
         /// </returns>
         public bool ApplyPendingSelection()
         {
@@ -408,7 +466,7 @@ namespace Awake.ViewModels
                         return true;
 
                     case FlyoutSelectionKind.WhileApp:
-                        if (!RunningAppsProvider.IsSameProcessRunning(PendingProcessId, PendingProcessName)
+                        if (!RunningAppsProvider.IsSameProcessRunning(PendingProcessId, PendingProcessName, PendingProcessStartTime)
                             || !Manager.SetProcessBoundKeepAwake(PendingProcessId, WhileAppCardText, KeepDisplayOn))
                         {
                             ClearPendingApp(IsActive);
@@ -417,19 +475,21 @@ namespace Awake.ViewModels
 
                         return true;
 
+                    case FlyoutSelectionKind.Custom when !HasCustomChoice:
+                        return false;
+
                     case FlyoutSelectionKind.Custom when PendingCustomIsUntil:
-                        DateTimeOffset target = GetCustomUntilTarget();
-                        if (target <= DateTimeOffset.Now)
+                        if (CustomUntil <= DateTimeOffset.Now)
                         {
                             Logger.LogWarning("Custom end time is in the past; not starting.");
                             return false;
                         }
 
-                        Manager.SetExpirableKeepAwake(target, KeepDisplayOn);
+                        Manager.SetExpirableKeepAwake(CustomUntil, KeepDisplayOn);
                         return true;
 
                     case FlyoutSelectionKind.Custom:
-                        uint seconds = (IntervalHours * 3600u) + (IntervalMinutes * 60u);
+                        uint seconds = (CustomHours * 3600u) + (CustomMinutes * 60u);
                         if (seconds == 0)
                         {
                             return false;
@@ -496,7 +556,7 @@ namespace Awake.ViewModels
                 TimeSpan remaining = Manager.ExpireAt - DateTimeOffset.Now;
 
                 CountdownTime = FormatRemaining(remaining);
-                OffAtText = FormatAwakeUntil(Manager.ExpireAt);
+                OffAtText = string.Format(CultureInfo.CurrentCulture, AwakeUntilFormat, FormatLocalTime(Manager.ExpireAt));
             }
             else if (Mode == AwakeMode.INDEFINITE)
             {
@@ -512,6 +572,22 @@ namespace Awake.ViewModels
                 CountdownTime = Resources.AWAKE_FLYOUT_MODE_OFF;
                 OffAtText = string.Empty;
             }
+        }
+
+        /// <summary>
+        /// Combines a date picker value and a time picker value into a local end time, using the UTC
+        /// offset in effect on that date (so it stays correct across daylight saving changes).
+        /// </summary>
+        /// <returns>The end time, or null for a local time that doesn't exist (skipped by a DST change).</returns>
+        internal static DateTimeOffset? CombineDateAndTime(DateTimeOffset date, TimeSpan time)
+        {
+            var local = new DateTime(date.Year, date.Month, date.Day, time.Hours, time.Minutes, 0, DateTimeKind.Local);
+            if (TimeZoneInfo.Local.IsInvalidTime(local))
+            {
+                return null;
+            }
+
+            return new DateTimeOffset(local);
         }
 
         [RelayCommand]
@@ -531,6 +607,7 @@ namespace Awake.ViewModels
         {
             PendingProcessId = 0;
             PendingProcessName = string.Empty;
+            PendingProcessStartTime = null;
             WhileAppCardText = Resources.AWAKE_FLYOUT_CARD_WHILE_APP;
             WhileAppCardIcon = null;
 
@@ -540,31 +617,118 @@ namespace Awake.ViewModels
             }
         }
 
-        private string FormatCustomUntilLabel()
+        private void UpdateCustomCardText()
         {
-            DateTimeOffset target = GetCustomUntilTarget();
-            string when = target.LocalDateTime.Date == DateTime.Now.Date
-                ? target.ToString("t", CultureInfo.CurrentCulture)
-                : target.ToString("g", CultureInfo.CurrentCulture);
+            if (!HasCustomChoice)
+            {
+                CustomCardText = Resources.AWAKE_FLYOUT_CUSTOM;
+            }
+            else if (PendingCustomIsUntil)
+            {
+                CustomCardText = string.Format(CultureInfo.CurrentCulture, CustomUntilCardFormat, FormatLocalTime(CustomUntil));
+            }
+            else
+            {
+                CustomCardText = FormatInterval(CustomHours, CustomMinutes);
+            }
+        }
 
-            return string.Format(CultureInfo.CurrentCulture, CustomUntilCardFormat, when);
+        private void UpdatePresets(Dictionary<string, uint>? customTrayTimes)
+        {
+            IReadOnlyList<FlyoutPreset> presets = BuildPresets(customTrayTimes);
+            if (presets.SequenceEqual(_presets))
+            {
+                return;
+            }
+
+            _presets = presets;
+            Preset1 = presets[0];
+            Preset2 = presets[1];
+            Preset3 = presets[2];
         }
 
         /// <summary>
-        /// Combines a date picker value and a time picker value into a local end time, using the UTC
-        /// offset in effect on that date (so it stays correct across daylight saving changes).
+        /// Builds the three quick duration cards. Users who configured <c>customTrayTimes</c> in the
+        /// Awake settings (the tray shortcuts of the old menu) get up to three of those, shortest
+        /// first; any remaining cards use the defaults (30 minutes, 1 hour, 2 hours).
         /// </summary>
-        internal static DateTimeOffset CombineDateAndTime(DateTimeOffset date, TimeSpan time)
+        internal static IReadOnlyList<FlyoutPreset> BuildPresets(Dictionary<string, uint>? customTrayTimes)
         {
-            var local = new DateTime(date.Year, date.Month, date.Day, time.Hours, time.Minutes, 0, DateTimeKind.Local);
-            return new DateTimeOffset(local);
+            var presets = new List<FlyoutPreset>(PresetCount);
+
+            if (customTrayTimes is not null)
+            {
+                foreach (var entry in customTrayTimes
+                    .Where(entry => entry.Value >= 60 && entry.Value % 60 == 0)
+                    .OrderBy(entry => entry.Value))
+                {
+                    uint minutes = entry.Value / 60;
+                    if (presets.Count < PresetCount && presets.All(p => p.Minutes != minutes))
+                    {
+                        presets.Add(CreatePreset(minutes, entry.Key));
+                    }
+                }
+            }
+
+            foreach (uint minutes in DefaultPresetMinutes)
+            {
+                if (presets.Count < PresetCount && presets.All(p => p.Minutes != minutes))
+                {
+                    presets.Add(CreatePreset(minutes, name: null));
+                }
+            }
+
+            presets.Sort((a, b) => a.Minutes.CompareTo(b.Minutes));
+            return presets;
         }
 
-        private static DateTimeOffset RoundUpToFiveMinutes(DateTimeOffset value)
+        private static FlyoutPreset CreatePreset(uint minutes, string? name)
         {
+            string value;
+            string unit;
+            string accessibleName;
+
+            if (minutes % 60 == 0)
+            {
+                uint hours = minutes / 60;
+                value = hours.ToString(CultureInfo.CurrentCulture);
+                unit = hours == 1 ? Resources.AWAKE_FLYOUT_UNIT_HOUR : Resources.AWAKE_FLYOUT_UNIT_HOURS;
+                accessibleName = string.Format(CultureInfo.CurrentCulture, hours == 1 ? HourNameFormat : HoursNameFormat, hours);
+            }
+            else
+            {
+                value = minutes.ToString(CultureInfo.CurrentCulture);
+                unit = Resources.AWAKE_FLYOUT_UNIT_MIN;
+                accessibleName = string.Format(CultureInfo.CurrentCulture, minutes == 1 ? MinuteNameFormat : MinutesNameFormat, minutes);
+            }
+
+            // A named tray shortcut keeps its name for screen readers (the card shows the duration).
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                accessibleName = name;
+            }
+
+            return new FlyoutPreset(minutes, value, unit, accessibleName);
+        }
+
+        private static DateTimeOffset DefaultCustomUntil()
+        {
+            DateTimeOffset value = DateTimeOffset.Now.AddHours(1);
             long fiveMinutes = TimeSpan.FromMinutes(5).Ticks;
             long ticks = (value.Ticks + fiveMinutes - 1) / fiveMinutes * fiveMinutes;
             return new DateTimeOffset(ticks, value.Offset);
+        }
+
+        /// <summary>
+        /// Formats a point in time in the current time zone: a short time for today, date and time
+        /// otherwise, so multi-day sessions are unambiguous.
+        /// </summary>
+        private static string FormatLocalTime(DateTimeOffset value)
+        {
+            DateTimeOffset local = value.ToLocalTime();
+            return local.Date == DateTime.Today
+                ? local.ToString("t", CultureInfo.CurrentCulture)
+                : local.ToString("g", CultureInfo.CurrentCulture);
         }
 
         /// <summary>
@@ -589,19 +753,6 @@ namespace Awake.ViewModels
             }
 
             return string.Format(CultureInfo.CurrentCulture, SecondsFormat, remaining.Seconds);
-        }
-
-        /// <summary>
-        /// Builds the "Awake until …" line shown beneath the countdown. Uses a short time for sessions
-        /// ending today and a full date+time otherwise so multi-day sessions are unambiguous.
-        /// </summary>
-        private static string FormatAwakeUntil(DateTimeOffset expireAt)
-        {
-            string when = expireAt.LocalDateTime.Date == DateTime.Now.Date
-                ? expireAt.ToString("t", CultureInfo.CurrentCulture)
-                : expireAt.ToString("g", CultureInfo.CurrentCulture);
-
-            return string.Format(CultureInfo.CurrentCulture, AwakeUntilFormat, when);
         }
 
         private static string FormatInterval(uint hours, uint minutes)

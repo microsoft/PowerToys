@@ -33,6 +33,9 @@ namespace Awake.Core
         private const uint WmContextMenu = 0x007B;
         private const uint NotifyIconVersion4 = 4;
 
+        private const int VkLButton = 0x01;
+        private const int VkRButton = 0x02;
+
         // Enter on a focused tray icon can deliver NIN_KEYSELECT twice; ignore repeats this close together.
         private const long ActivationDebounceMs = 250;
 
@@ -92,12 +95,14 @@ namespace Awake.Core
         }
 
         /// <summary>
-        /// Returns true when the mouse cursor is over the tray icon. Lets the flyout tell a click on
-        /// the icon (which should close it) apart from a click anywhere else.
+        /// Returns true while a mouse button is held down over the tray icon, i.e. the icon is being
+        /// clicked. Lets the flyout tell a click on the icon (which should close it) apart from any
+        /// other way of losing activation, such as Alt+Tab with the pointer resting on the icon.
         /// </summary>
-        public bool IsCursorOverIcon()
+        public bool IsIconBeingClicked()
         {
-            if (!_iconAdded || !GetCursorPosNative(out var cursor))
+            bool buttonDown = (GetAsyncKeyStateNative(VkLButton) & 0x8000) != 0 || (GetAsyncKeyStateNative(VkRButton) & 0x8000) != 0;
+            if (!buttonDown || !_iconAdded || !GetCursorPosNative(out var cursor))
             {
                 return false;
             }
@@ -317,6 +322,9 @@ namespace Awake.Core
 
         [LibraryImport("user32.dll", EntryPoint = "DefWindowProcW")]
         private static partial nint DefWindowProcNative(nint hWnd, uint msg, nuint wParam, nint lParam);
+
+        [LibraryImport("user32.dll", EntryPoint = "GetAsyncKeyState")]
+        private static partial short GetAsyncKeyStateNative(int vKey);
 
         [LibraryImport("user32.dll", EntryPoint = "GetCursorPos")]
         [return: MarshalAs(UnmanagedType.Bool)]
