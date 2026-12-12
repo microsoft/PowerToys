@@ -54,7 +54,7 @@ namespace EnvironmentVariables
             }
             else
             {
-                Logger.LogWarning("Another instance of Environment Variables is running. Exiting.");
+                ModuleDirectLaunch.ActivateExistingInstance(instanceKey.ProcessId);
             }
         }
     }
