@@ -39,5 +39,10 @@ namespace RunnerUnitTests
         {
             Assert::IsTrue(ElevationAction::RunHere == elevation_action(true, false, true));
         }
+
+        TEST_METHOD (SettingOnElevatedAndRestartedElevatedRunsHere)
+        {
+            Assert::IsTrue(ElevationAction::RunHere == elevation_action(true, true, true));
+        }
     };
 }
