@@ -126,6 +126,29 @@ namespace KeyboardManagerEditorUI.Pages
         private bool _hasAnyData;
         private bool _isSelectionMode;
         private int _selectedCount;
+        private MappingSortOrder _sortOrder = SettingsManager.EditorSettings.SortOrder;
+
+        public MappingSortOrder SortOrder
+        {
+            get => _sortOrder;
+            private set
+            {
+                if (_sortOrder != value)
+                {
+                    _sortOrder = value;
+                    RaisePropertyChanged(nameof(SortOrder));
+                    RaisePropertyChanged(nameof(IsSortDefault));
+                    RaisePropertyChanged(nameof(IsSortAlphabeticalAscending));
+                    RaisePropertyChanged(nameof(IsSortAlphabeticalDescending));
+                }
+            }
+        }
+
+        public bool IsSortDefault => _sortOrder == MappingSortOrder.Default;
+
+        public bool IsSortAlphabeticalAscending => _sortOrder == MappingSortOrder.AlphabeticalAscending;
+
+        public bool IsSortAlphabeticalDescending => _sortOrder == MappingSortOrder.AlphabeticalDescending;
 
         public string SearchText
         {
@@ -1133,6 +1156,7 @@ namespace KeyboardManagerEditorUI.Pages
 
         private void LoadAllMappings()
         {
+            SortOrder = SettingsManager.EditorSettings.SortOrder;
             LoadRemappings();
             LoadTextMappings();
             LoadProgramShortcuts();
@@ -1384,13 +1408,29 @@ namespace KeyboardManagerEditorUI.Pages
             where T : IToggleableShortcut
         {
             view.Clear();
-            foreach (var item in source)
+            foreach (var item in MappingSortHelper.Sort(source.Where(item => RowMatches(item)), _sortOrder))
             {
-                if (RowMatches(item))
-                {
-                    view.Add(item);
-                }
+                view.Add(item);
             }
+        }
+
+        private void SortOrder_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not RadioMenuFlyoutItem item ||
+                item.Tag is not string tag ||
+                !Enum.TryParse(tag, out MappingSortOrder selectedOrder) ||
+                selectedOrder == _sortOrder)
+            {
+                return;
+            }
+
+            SortOrder = selectedOrder;
+            if (!SettingsManager.TrySetSortOrder(selectedOrder))
+            {
+                Logger.LogWarning($"Failed to persist Keyboard Manager sort order '{selectedOrder}'.");
+            }
+
+            ApplyFilter();
         }
 
         // Returns true when a row passes the active filters. Filter categories combine with AND;
