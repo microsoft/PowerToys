@@ -29,6 +29,7 @@ public sealed class GrabAndMoveTests : UITestBase
           "version": "1.0",
           "properties": {
             "modifierKey": { "value": 0 },
+            "oppositeResizeModifier": { "value": 0 },
             "shouldAbsorbAlt": { "value": true },
             "showGeometry": { "value": false },
             "useAltResize": { "value": true },
@@ -161,6 +162,56 @@ public sealed class GrabAndMoveTests : UITestBase
     }
 
     [TestMethod]
+    [DataRow(0, false, false)]
+    [DataRow(0, false, true)]
+    [DataRow(0, true, false)]
+    [DataRow(0, true, true)]
+    [DataRow(1, false, false)]
+    [DataRow(1, false, true)]
+    [DataRow(1, true, false)]
+    [DataRow(1, true, true)]
+    public void SelectedModifierResizesOppositeCornerWithoutMovingAnchor(int selection, bool rightButton, bool resizeModifierFirst)
+    {
+        SelectOppositeResizeModifier(selection);
+        DragAndAssert(Key.Alt, resize: rightButton, oppositeEdgeResize: true, resizeModifierFirst: resizeModifierFirst, resizeModifier: selection == 0 ? Key.Ctrl : Key.Shift);
+    }
+
+    [TestMethod]
+    [DataRow(0, 1)]
+    [DataRow(0, 9)]
+    [DataRow(1, 1)]
+    [DataRow(1, 9)]
+    public void ReleasingResizeModifierDoesNotChangePendingOrActiveResizeMode(int selection, int releaseModifierAtStep)
+    {
+        SelectOppositeResizeModifier(selection);
+        DragAndAssert(Key.Alt, resize: false, oppositeEdgeResize: true, releaseModifierAtStep: releaseModifierAtStep, resizeModifier: selection == 0 ? Key.Ctrl : Key.Shift);
+    }
+
+    [TestMethod]
+    public void ChangingOppositeResizeModifierHotReloadsAndDisabledPreservesOrdinaryGestures()
+    {
+        var processId = ModuleProcessId();
+        DragAndAssert(Key.Alt, resize: false, oppositeEdgeResize: true);
+        SelectOppositeResizeModifier(1);
+        WaitForUnacknowledgedReload();
+        DragAndAssert(Key.Alt, resize: false, oppositeEdgeResize: true, resizeModifier: Key.Shift);
+        DragAndAssert(Key.Alt, resize: true, oppositeEdgeResize: true, resizeModifier: Key.Shift);
+        DragAndAssert(Key.Alt, resize: false, expectedChange: false, oppositeEdgeResize: true);
+
+        SelectOppositeResizeModifier(2);
+        WaitForUnacknowledgedReload();
+        foreach (var key in new[] { Key.Ctrl, Key.Shift })
+        {
+            DragAndAssert(Key.Alt, resize: false, expectedChange: false, oppositeEdgeResize: true, resizeModifier: key);
+            DragAndAssert(Key.Alt, resize: true, expectedChange: false, oppositeEdgeResize: true, resizeModifier: key);
+        }
+
+        DragAndAssert(Key.Alt, resize: false);
+        DragAndAssert(Key.Alt, resize: true);
+        Assert.AreEqual(processId, ModuleProcessId(), "Changing the opposite-edge modifier must not restart the module.");
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void GeometryOverlayAppearsOnlyDuringGesture(bool resize)
@@ -215,6 +266,8 @@ public sealed class GrabAndMoveTests : UITestBase
 
         DragAndAssert(Key.LWin, resize: false);
         DragAndAssert(Key.LWin, resize: true);
+        DragAndAssert(Key.LWin, resize: false, oppositeEdgeResize: true);
+        DragAndAssert(Key.LWin, resize: true, oppositeEdgeResize: true, resizeModifierFirst: true);
         DragAndAssert(Key.Alt, resize: false, expectedChange: false);
         DragAndAssert(Key.Alt, resize: true, expectedChange: false);
         Assert.AreEqual(processId, ModuleProcessId(), "Changing the modifier must hot-reload without restarting the module.");
@@ -236,6 +289,8 @@ public sealed class GrabAndMoveTests : UITestBase
         WaitForUnacknowledgedReload();
         DragAndAssert(Key.Alt, resize: false, expectedChange: false);
         DragAndAssert(Key.Alt, resize: true, expectedChange: false);
+        DragAndAssert(Key.Alt, resize: false, expectedChange: false, oppositeEdgeResize: true);
+        DragAndAssert(Key.Alt, resize: true, expectedChange: false, oppositeEdgeResize: true);
 
         Step("Removing the application exclusion and verifying the same window works again");
         excluded.SetText(string.Empty);
@@ -285,6 +340,8 @@ public sealed class GrabAndMoveTests : UITestBase
         MouseHelper.RightUp();
         KeyboardHelper.ReleaseKey(Key.Alt);
         KeyboardHelper.ReleaseKey(Key.LWin);
+        KeyboardHelper.ReleaseKey(Key.Shift);
+        KeyboardHelper.ReleaseKey(Key.Ctrl);
     }
 
     private static void RecordPointerCleanup(TestContext context, string phase)
@@ -410,8 +467,23 @@ public sealed class GrabAndMoveTests : UITestBase
 
     private void SelectModifier(bool useWindowsKey)
     {
-        var text = useWindowsKey ? "Windows key" : "Alt";
-        var modifier = Find<ComboBox>(By.Name("Activation modifier key"));
+        SelectModifierOption("Activation modifier key", useWindowsKey ? "Windows key" : "Alt", "modifierKey", useWindowsKey ? 1 : 0);
+    }
+
+    private void SelectOppositeResizeModifier(int selection)
+    {
+        var text = selection switch
+        {
+            0 => "Ctrl",
+            1 => "Shift",
+            _ => "Disabled",
+        };
+        SelectModifierOption("Opposite-edge resize modifier", text, "oppositeResizeModifier", selection);
+    }
+
+    private void SelectModifierOption(string name, string text, string property, int value)
+    {
+        var modifier = Find<ComboBox>(By.Name(name));
         Step($"Selecting '{text}' through UIA while foreground is {WindowControl.GetForegroundWindowInfo()}");
         modifier.Invoke(msPostAction: 0);
 
@@ -436,13 +508,13 @@ public sealed class GrabAndMoveTests : UITestBase
 
         // Each fresh sample needs two CLI round trips, including on constrained CPUs.
         var selected = WaitHelper.WaitForStable(
-            () => Session.Find<ComboBox>(By.Name("Activation modifier key"), 500).SelectedText,
-            value => string.Equals(value, text, StringComparison.Ordinal),
+            () => Session.Find<ComboBox>(By.Name(name), 500).SelectedText,
+            selectedText => string.Equals(selectedText, text, StringComparison.Ordinal),
             30_000,
             requiredConsecutiveMatches: 3,
             shouldRetryException: ShellMenu.IsTransientElementException);
         Assert.IsTrue(selected.Succeeded, $"The modifier UI did not select '{text}'; last selection='{selected.LastObservation}', stable samples={selected.ConsecutiveMatches}/3, error={selected.LastException}.");
-        WaitForSetting("modifierKey", useWindowsKey ? 1 : 0);
+        WaitForSetting(property, value);
     }
 
     private ToggleSwitch EnableToggle() => Find<ToggleSwitch>(By.Name("Grab And Move"));
@@ -454,20 +526,33 @@ public sealed class GrabAndMoveTests : UITestBase
         fixture.Focus();
     }
 
-    private void DragAndAssert(Key modifier, bool resize, bool expectedChange = true, Action? duringDrag = null, bool retryUnclaimedMove = false)
+    private void DragAndAssert(
+        Key modifier,
+        bool resize,
+        bool expectedChange = true,
+        Action? duringDrag = null,
+        bool retryUnclaimedMove = false,
+        bool oppositeEdgeResize = false,
+        bool resizeModifierFirst = false,
+        int releaseModifierAtStep = 0,
+        Key resizeModifier = Key.Ctrl)
     {
         Assert.IsNotNull(fixture);
         FocusFixture();
         var before = fixture.Bounds;
-        var start = resize
-            ? new Point(before.Right - 60, before.Bottom - 60)
-            : new Point(before.Left + (before.Width / 2), before.Top + (before.Height / 2));
+        var start = oppositeEdgeResize
+            ? new Point(before.Left + (before.Width / 8), before.Top + (before.Height / 8))
+            : resize
+                ? new Point(before.Right - 60, before.Bottom - 60)
+                : new Point(before.Left + (before.Width / 2), before.Top + (before.Height / 2));
         var expected = expectedChange
-            ? resize
-                ? new Rectangle(before.X, before.Y, before.Width + DeltaX, before.Height + DeltaY)
-                : new Rectangle(before.X + DeltaX, before.Y + DeltaY, before.Width, before.Height)
+            ? oppositeEdgeResize
+                ? new Rectangle(before.X, before.Y, before.Width - DeltaX, before.Height - DeltaY)
+                : resize
+                    ? new Rectangle(before.X, before.Y, before.Width + DeltaX, before.Height + DeltaY)
+                    : new Rectangle(before.X + DeltaX, before.Y + DeltaY, before.Width, before.Height)
             : before;
-        Step($"{modifier}+{(resize ? "right" : "left")} drag from {start}; before={before}, expected={expected}");
+        Step($"{modifier}+{(oppositeEdgeResize ? $"{resizeModifier}+" : string.Empty)}{(resize ? "right" : "left")} drag from {start}; before={before}, expected={expected}");
         MouseHelper.MoveTo(start.X, start.Y);
         var cursor = WaitHelper.WaitForStable(
             MouseHelper.GetMousePosition,
@@ -480,7 +565,17 @@ public sealed class GrabAndMoveTests : UITestBase
         bool boundsChanged;
         try
         {
+            if (oppositeEdgeResize && resizeModifierFirst)
+            {
+                KeyboardHelper.PressKey(resizeModifier);
+            }
+
             KeyboardHelper.PressKey(modifier);
+            if (oppositeEdgeResize && !resizeModifierFirst)
+            {
+                KeyboardHelper.PressKey(resizeModifier);
+            }
+
             if (resize)
             {
                 MouseHelper.RightDown();
@@ -492,6 +587,11 @@ public sealed class GrabAndMoveTests : UITestBase
 
             for (var step = 1; step <= 16; step++)
             {
+                if (oppositeEdgeResize && step == releaseModifierAtStep)
+                {
+                    KeyboardHelper.ReleaseKey(resizeModifier);
+                }
+
                 MouseHelper.MoveTo(start.X + (DeltaX * step / 16), start.Y + (DeltaY * step / 16));
                 Thread.Sleep(30);
             }
@@ -518,6 +618,10 @@ public sealed class GrabAndMoveTests : UITestBase
             }
 
             KeyboardHelper.ReleaseKey(modifier);
+            if (oppositeEdgeResize)
+            {
+                KeyboardHelper.ReleaseKey(resizeModifier);
+            }
         }
 
         if (expectedChange)
