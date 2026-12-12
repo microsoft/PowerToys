@@ -107,7 +107,7 @@ struct SettingsSnapshot
     bool doNotActivateOnGameMode = true;
     bool useAltResize = true;
     bool touchpadMove = false; // move with one finger on the touchpad (opt-in)
-    bool touchpadPinch = true; // with touchpadMove: resize with two fingers
+    bool touchpadResize = true; // with touchpadMove: resize with two fingers
     std::shared_ptr<const std::vector<std::wstring>> excludedApps =
         std::make_shared<const std::vector<std::wstring>>();
     std::shared_ptr<const std::vector<std::wstring>> modifierExcludedApps =
@@ -554,7 +554,7 @@ static void ValidateInputState() noexcept
     const bool interactionStateIsValid =
         g_interaction.phase == InteractionPhase::Idle ||
         (g_interaction.action != InteractionAction::None &&
-         g_interaction.button != MouseButton::None &&
+         (g_interaction.source == GrabAndMoveInput::Source::Mouse) == (g_interaction.button != MouseButton::None) &&
          g_interaction.target != nullptr);
     const bool replayStateIsValid =
         !g_modifierSession.replayedDown || g_modifierSession.key.vk != 0;
@@ -783,9 +783,9 @@ static bool TryLoadSettingsFromFile(const SettingsSnapshot& current, SettingsSna
             updated.touchpadMove = *v;
         }
 
-        if (auto v = values.get_bool_value(L"touchpadPinch"))
+        if (auto v = values.get_bool_value(L"touchpadPinch")) // Keep the persisted key for two-finger resize.
         {
-            updated.touchpadPinch = *v;
+            updated.touchpadResize = *v;
         }
 
         if (auto v = values.get_int_value(L"modifierKey"))
@@ -2249,6 +2249,12 @@ static void FinalizeTargetUpdate()
     g_targetUpdate = {};
 }
 
+static void FinishResizeInteraction()
+{
+    RequestTargetUpdate(g_interaction.target, g_interaction.windowRect, InteractionAction::Resize, true);
+    StopInteraction();
+}
+
 static UINT ReplayCapturedModifier(ModifierReplay replay)
 {
     INPUT inputs[2] = {};
@@ -3055,7 +3061,7 @@ static void RecoverStaleInteraction(MouseButton incomingButton)
 }
 
 // ---------------------------------------------------------------------------
-// Touchpad one-finger move (opt-in, touchpadMove setting): see TouchpadMove.h.
+// Touchpad move and resize (opt-in, touchpadMove setting): see TouchpadMove.h.
 // The touchpad monitor runs only while the setting is on.
 // ---------------------------------------------------------------------------
 static GrabAndMoveInput::TouchpadMonitor g_touchpad;
@@ -3074,105 +3080,33 @@ public:
     bool IsIdle() override { return g_interaction.phase == InteractionPhase::Idle; }
     bool TryGetCursorPosition(POINT& point) override { return GetCursorPos(&point) != FALSE; }
 
-    bool BeginMove(POINT start) override
-    {
-        if (IsSuppressedByGameMode())
-        {
-            return false;
-        }
-        // The touch catcher (touch screen move) would be the window under the
-        // cursor: get it out of the way, as for a mouse button.
-        StepTouchCatcherAside();
-        const ActionTarget target = ResolveActionTarget(start, InteractionAction::Move);
-        if (target.eligibility != TargetEligibility::Eligible)
-        {
-            return false;
-        }
-        // No button: the move ends when the finger lifts, not on a button-up.
-        return BeginInteraction(InteractionAction::Move, MouseButton::None, target.window, start, GrabAndMoveInput::Source::Touchpad);
-    }
-
-    bool IsMoveActive() override
+    bool IsActive() override
     {
         return g_interaction.phase == InteractionPhase::Active &&
                g_interaction.source == GrabAndMoveInput::Source::Touchpad;
     }
+
+    bool BeginMove(POINT start) override { return BeginAction(InteractionAction::Move, start); }
+    bool BeginResize(POINT start) override { return BeginAction(InteractionAction::Resize, start); }
 
     void UpdateMove(POINT point) override
     {
         HandleDragMove(point);
     }
 
-    bool BeginPinch(RECT* current) override
+    void UpdateResize(POINT point) override
     {
-        if (!IsMoveActive() || !current)
-        {
-            return false;
-        }
-        const LONG_PTR style = GetWindowLongPtrW(g_interaction.target, GWL_STYLE);
-        if ((style & WS_THICKFRAME) == 0)
-        {
-            return false; // fixed-size window (dialog): keep moving it
-        }
-
-        // Apply the latest cursor position first; this also restores a
-        // maximized window, as on the first move.
-        POINT cursor{};
-        GetCursorPos(&cursor);
-        HandleDragMove(cursor);
-        *current = g_interaction.windowRect;
-        OffsetRect(current, cursor.x - g_interaction.startPoint.x, cursor.y - g_interaction.startPoint.y);
-        g_interaction.scaling = true;
-        // A pinch resizes: follow the window and tell it, as for a resize.
-        WatchTargetLocation(g_interaction.target);
-        EnterTargetSizeMove(g_interaction.target);
-        return true;
+        HandleDragResize(point);
     }
 
-    void UpdateRect(const RECT& rect) override
+    void CompleteResize() override
     {
-        if (!IsMoveActive())
-        {
-            return;
-        }
-        ObserveTargetUpdate();
-        const ULONGLONG now = QpcMs();
-        if (now - g_lastMoveTick >= THROTTLE_INTERVAL_MS)
-        {
-            g_lastMoveTick = now;
-            ApplyRect(rect, false);
-        }
-    }
-
-    void ContinueMove(POINT pt, const RECT& rect) override
-    {
-        if (!IsMoveActive())
-        {
-            return;
-        }
-        ApplyRect(rect, true);
-        // The one-finger move goes on from the new size and place, with the
-        // move overlay again.
-        g_interaction.scaling = false;
-        g_interaction.windowRect = rect;
-        g_interaction.startPoint = pt;
-        HideOverlay();
-        RepositionOverlay(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
-    }
-
-    void CompleteRect(const RECT& rect) override
-    {
-        if (!IsMoveActive())
-        {
-            return;
-        }
-        ApplyRect(rect, true);
-        StopInteraction();
+        FinishResizeInteraction();
     }
 
     void CompleteMove(POINT end) override
     {
-        if (!IsMoveActive())
+        if (!IsActive())
         {
             return;
         }
@@ -3189,16 +3123,16 @@ public:
     }
 
 private:
-    static void ApplyRect(const RECT& rect, bool isFinal)
+    static bool BeginAction(InteractionAction action, POINT start)
     {
-        // The frame follows the window as it applies each size (see
-        // ObserveTargetUpdate), not ahead of it.
-        RequestTargetUpdate(g_interaction.target, rect, InteractionAction::Resize, isFinal);
-        ObserveTargetUpdate();
-        if (isFinal)
+        if (IsSuppressedByGameMode())
         {
-            RepositionOverlay(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+            return false;
         }
+        StepTouchCatcherAside();
+        const ActionTarget target = ResolveActionTarget(start, action);
+        return target.eligibility == TargetEligibility::Eligible &&
+               BeginInteraction(action, MouseButton::None, target.window, start, GrabAndMoveInput::Source::Touchpad);
     }
 };
 static TouchpadMoveHost g_touchpadHost;
@@ -3215,11 +3149,11 @@ static void EnsureTouchpadTimer()
 
 static void OnTouchpadTimer()
 {
-    if (g_interaction.source == GrabAndMoveInput::Source::Touchpad && !g_interaction.scaling)
+    if (g_interaction.source == GrabAndMoveInput::Source::Touchpad && g_interaction.action == InteractionAction::Move)
     {
         ObserveTargetUpdate();
     }
-    g_touchpadMove.OnTick(g_touchpadHost, g_touchpad.GetContactState(GetTickCount64()));
+    g_touchpadMove.OnTick(g_touchpadHost, g_touchpad.GetContactState(GetTickCount64()), g_settings.touchpadResize);
     if (!g_touchpadMove.Busy() && g_touchpadTimerOn)
     {
         KillTimer(g_hMsgWnd, TOUCHPAD_TIMER_ID);
@@ -3227,14 +3161,14 @@ static void OnTouchpadTimer()
     }
 }
 
-// Raw reports qualify one-finger cursor motion and drive two-finger pinches.
+// Raw reports qualify one-finger cursor motion and drive two-finger resizing.
 static void OnTouchpadReport()
 {
     if (!g_settings.touchpadMove)
     {
         return;
     }
-    g_touchpadMove.OnReport(g_touchpadHost, g_touchpad.GetContactState(GetTickCount64()), g_settings.touchpadPinch);
+    g_touchpadMove.OnReport(g_touchpadHost, g_touchpad.GetContactState(GetTickCount64()), g_settings.touchpadResize);
     if (g_touchpadMove.Busy())
     {
         EnsureTouchpadTimer();
@@ -3247,14 +3181,11 @@ static void OnTouchpadReport()
 // at the same time is not theirs.
 static bool ShouldSwallowTouchpadScroll()
 {
-    if (!g_settings.touchpadMove || !g_settings.touchpadPinch || !g_touchpad.IsStarted() || !IsActivationModifierPressed())
+    if (!g_settings.touchpadMove || !g_settings.touchpadResize || !g_touchpad.IsStarted() || !IsActivationModifierPressed())
     {
         return false;
     }
-    // The pinch's wheel comes from moving fingers: with the fingers still, a
-    // wheel comes from another mouse and scrolls as usual, even mid-pinch.
-    const ULONGLONG now = GetTickCount64();
-    return (g_touchpadMove.IsPinching() || g_touchpad.ContactCount() >= 2) && g_touchpad.FingerMovedRecently(now);
+    return g_touchpad.ContactCount() == 2 && g_touchpad.FingerMovedRecently(GetTickCount64());
 }
 
 static void UpdateTouchpadMonitor()
@@ -3265,7 +3196,7 @@ static void UpdateTouchpadMonitor()
         return;
     }
 
-    // Turned off mid-gesture: end the move or pinch the touchpad runs.
+    // Turned off mid-gesture: end the current touchpad interaction.
     g_touchpadMove.Cancel(g_touchpadHost);
     g_touchpad.Stop();
 }
@@ -3542,7 +3473,7 @@ static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mo
         }
         if (g_interaction.source == GrabAndMoveInput::Source::Touchpad)
         {
-            return HookDisposition::Chain; // the touchpad timer owns this move
+            return HookDisposition::Chain; // the touchpad timer owns this gesture
         }
         ObserveTargetUpdate();
 
@@ -3591,17 +3522,13 @@ static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mo
                 finalRect,
                 InteractionAction::Move,
                 true);
+            StopInteraction();
         }
         else
         {
-            RequestTargetUpdate(
-                g_interaction.target,
-                g_interaction.windowRect,
-                InteractionAction::Resize,
-                true);
+            FinishResizeInteraction();
         }
 
-        StopInteraction();
         return HookDisposition::Swallow;
     }
 

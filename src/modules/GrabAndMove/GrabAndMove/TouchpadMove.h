@@ -1,6 +1,6 @@
 #pragma once
 
-// Touchpad move and pinch (opt-in, touchpadMove and touchpadPinch settings).
+// Touchpad move and two-finger resize.
 //
 // Hold the modifier, put a finger on the touchpad and slide: the window under
 // the cursor follows, without pressing the touchpad. Lifting the finger or
@@ -11,19 +11,15 @@
 // HID motion qualifies the drag; sampling the cursor preserves Windows pointer
 // acceleration without depending on whether the mouse hook accepts its events.
 //
-// With pinch on, two fingers resize the window under the cursor: spread them
-// apart to make it larger, bring them together to make it smaller (see
-// PinchMath.h). Two fingers do not move the cursor, so the fingers are read
-// from the touchpad's own reports; the whole width of the touchpad stands for
-// the width of the screen. Lifting one finger goes back to moving with the
-// other. While the modifier is held, Grab And Move's core keeps the scroll and
-// zoom of two fingers away from the apps.
+// With two-finger resize enabled, sliding both fingers drags the nearest edge
+// or corner of the window under the cursor. The fingers' midpoint is mapped
+// to screen pixels relative to the starting cursor position. Lifting either
+// finger ends the resize.
 //
-// This class only decides when a move or a pinch starts and ends. Grab And
+// This class only decides when a move or a resize starts and ends. Grab And
 // Move's core does the moving and resizing, through TouchpadMoveHost.
 
 #include "InputSource.h"
-#include "PinchMath.h"
 
 namespace GrabAndMoveInput
 {
@@ -39,45 +35,31 @@ namespace GrabAndMoveInput
         virtual bool TryGetCursorPosition(POINT& point) = 0;
         // Starts a move of the window under `start`; false if it cannot be moved.
         virtual bool BeginMove(POINT start) = 0;
-        // The move started by BeginMove is still running (the modifier release
-        // may end it first).
-        virtual bool IsMoveActive() = 0;
+        // The touchpad's interaction is still running.
+        virtual bool IsActive() = 0;
         virtual void UpdateMove(POINT point) = 0;
         // Ends the move at `end`.
         virtual void CompleteMove(POINT end) = 0;
 
-        // Pinch, during a move: the window rect now (a maximized window is
-        // restored first); false if the window cannot be resized.
-        virtual bool BeginPinch(RECT* current) = 0;
-        virtual void UpdateRect(const RECT& rect) = 0;
-        // One finger lifted: apply `rect`, then move on from the cursor at `pt`.
-        virtual void ContinueMove(POINT pt, const RECT& rect) = 0;
-        // Both fingers lifted: apply `rect` and end.
-        virtual void CompleteRect(const RECT& rect) = 0;
+        virtual bool BeginResize(POINT start) = 0;
+        virtual void UpdateResize(POINT point) = 0;
+        virtual void CompleteResize() = 0;
     };
 
     class TouchpadMove
     {
     public:
-        // Arms cursor sampling for a moving finger, or follows a pinch.
-        void OnReport(TouchpadMoveHost& host, const TouchpadContactState& touch, bool pinchEnabled);
+        // Arms cursor sampling or records the latest two-finger position.
+        void OnReport(TouchpadMoveHost& host, const TouchpadContactState& touch, bool resizeEnabled);
 
         // Periodic check while Busy(): samples cursor movement and handles lifts
         // for which reports stopped without a release.
-        void OnTick(TouchpadMoveHost& host, const TouchpadContactState& touch);
+        void OnTick(TouchpadMoveHost& host, const TouchpadContactState& touch, bool resizeEnabled);
 
         bool Busy() const { return m_phase != Phase::Idle; }
-        bool IsDragging() const { return m_phase == Phase::Dragging; }
-        bool IsPinching() const { return m_phase == Phase::Pinching; }
 
-        // The setting was turned off: end a move or a pinch this touch runs.
+        // The setting was turned off: end the current touchpad interaction.
         void Cancel(TouchpadMoveHost& host);
-        void Reset()
-        {
-            m_phase = Phase::Idle;
-            m_pinchRefused = false;
-            m_movePending = false;
-        }
 
     private:
         enum class Phase
@@ -85,15 +67,19 @@ namespace GrabAndMoveInput
             Idle,
             Armed, // finger on the touchpad with the modifier held, below the drag threshold
             Dragging, // the move runs
-            Pinching, // two fingers resize the window
-            Spent, // no move for this touch (nothing movable); wait for the lift
+            ResizeArmed, // two fingers are down, below the drag threshold
+            Resizing,
+            ResizeRejected, // wait for a different pair of contacts
+            Spent, // one-finger interaction ended; wait for lift or modifier release
         };
 
         bool IsSameTouch(const TouchpadContactState& touch) const;
+        void Reset();
         void SampleMove(TouchpadMoveHost& host, const TouchpadContactState& touch);
-        void StartPinch(TouchpadMoveHost& host, const TouchpadContactState& touch);
-        // A point on the touchpad, on the screen.
-        POINT Map(POINT pad) const;
+        void ArmResize(TouchpadMoveHost& host, const TouchpadContactState& touch);
+        bool IsSameResizeContacts(const TouchpadContactState& touch) const;
+        POINT ResizePoint(const TouchpadContactState& touch) const;
+        void SampleResize(TouchpadMoveHost& host);
 
         Phase m_phase = Phase::Idle;
         POINT m_start{};
@@ -101,11 +87,11 @@ namespace GrabAndMoveInput
         ULONGLONG m_touchStartTick = 0;
         bool m_movePending = false;
 
-        bool m_pinchRefused = false; // the window cannot be resized: only move it
-        POINT m_anchor{}; // the cursor when the pinch began
-        POINT m_padMid{}; // the point between the fingers then, on the touchpad
-        double m_scale = 1.0; // screen pixels per touchpad unit
-        PinchStart m_pinch{};
-        RECT m_lastRect{};
+        ULONG m_firstResizeId = 0;
+        ULONG m_secondResizeId = 0;
+        double m_midpointX = 0;
+        double m_midpointY = 0;
+        double m_resizeScale = 1.0; // screen pixels per touchpad unit
+        POINT m_resizePoint{};
     };
 }

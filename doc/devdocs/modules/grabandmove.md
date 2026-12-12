@@ -18,13 +18,21 @@ applications. Settings changes apply to the running module without a restart.
 | `.pipelines\umdf-hid-smoke` | Test-only driver build, signing, provisioning, cleanup and transport probe |
 | `.pipelines\umdf` | Shared UMDF build, fixture orchestration, ownership, trust and diagnostic primitives |
 
-## Touchpad drag
+## Touchpad move and resize
 
 With **Move windows with the touchpad** enabled, a fresh single-finger HID motion report
 qualifies the drag. The touchpad timer samples the Windows cursor and applies the normal drag
 threshold. This preserves pointer acceleration even on devices whose cursor updates are marked
-injected. The mouse hook still ignores injected events. Two-finger pinch continues to use
-the contact positions in the HID reports directly.
+injected. The mouse hook still ignores injected events.
+
+The HID contact count limits the slots read for each frame. Only valid slots with their tip
+switch set count as fingers; unused slots can still contain old contact data.
+
+With **Resize with two fingers** enabled, hold the modifier and slide two fingers in the same direction.
+Grab And Move maps the midpoint's movement to the existing right-drag resize path, starting
+from the cursor position at the start of the gesture. Changing only the distance between
+the fingers does not resize the window. Lift either finger or release the modifier to finish.
+This does not change touchscreen pinch.
 
 The standalone state-machine regression test needs neither hardware input nor a driver.
 From a Visual Studio developer prompt in the repository root, run:

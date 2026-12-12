@@ -7016,7 +7016,7 @@ Text uses the current drawing color.</value>
     <value>Resize with two fingers</value>
   </data>
   <data name="GrabAndMove_TouchpadPinch.Description" xml:space="preserve">
-    <value>Hold the modifier key and spread two fingers apart on the touchpad to make the window under the cursor larger, bring them together to make it smaller. While the modifier key is held, two fingers do not scroll or zoom</value>
+    <value>Hold the modifier key and slide two fingers in the same direction on the touchpad to drag the nearest edge or corner of the window under the cursor</value>
   </data>
   <data name="GrabAndMove_TouchMove.Header" xml:space="preserve">
     <value>Move windows with touch</value>

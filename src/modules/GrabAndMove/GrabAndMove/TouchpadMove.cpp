@@ -7,9 +7,29 @@
 
 namespace GrabAndMoveInput
 {
+    namespace
+    {
+        bool ReachedDragThreshold(POINT start, POINT point)
+        {
+            return std::abs(point.x - start.x) >= GetSystemMetrics(SM_CXDRAG) ||
+                   std::abs(point.y - start.y) >= GetSystemMetrics(SM_CYDRAG);
+        }
+
+        constexpr double Midpoint(LONG first, LONG second)
+        {
+            return (static_cast<double>(first) + second) / 2.0;
+        }
+    }
+
     bool TouchpadMove::IsSameTouch(const TouchpadContactState& touch) const
     {
         return touch.count != 0 && touch.startTick == m_touchStartTick;
+    }
+
+    void TouchpadMove::Reset()
+    {
+        m_phase = Phase::Idle;
+        m_movePending = false;
     }
 
     void TouchpadMove::SampleMove(TouchpadMoveHost& host, const TouchpadContactState& touch)
@@ -34,8 +54,7 @@ namespace GrabAndMoveInput
         m_movePending = false;
         if (m_phase == Phase::Armed)
         {
-            if (std::abs(pt.x - m_start.x) < GetSystemMetrics(SM_CXDRAG) &&
-                std::abs(pt.y - m_start.y) < GetSystemMetrics(SM_CYDRAG))
+            if (!ReachedDragThreshold(m_start, pt))
             {
                 return;
             }
@@ -49,8 +68,16 @@ namespace GrabAndMoveInput
         host.UpdateMove(pt);
     }
 
-    void TouchpadMove::OnReport(TouchpadMoveHost& host, const TouchpadContactState& touch, bool pinchEnabled)
+    void TouchpadMove::OnReport(TouchpadMoveHost& host, const TouchpadContactState& touch, bool resizeEnabled)
     {
+        if (!host.IsModifierHeld())
+        {
+            if (Busy())
+            {
+                Cancel(host);
+            }
+            return;
+        }
         if (Busy() && !IsSameTouch(touch))
         {
             Cancel(host);
@@ -60,35 +87,20 @@ namespace GrabAndMoveInput
             return;
         }
 
-        const bool pinch = pinchEnabled && touch.pinchWidth > 0;
         const bool singleFingerMotion = touch.count == 1 && touch.movedInLastReport;
 
         switch (m_phase)
         {
         case Phase::Idle:
         case Phase::Armed:
-            if (!host.IsModifierHeld() || !host.IsIdle())
+            if (!host.IsIdle())
             {
                 Reset();
                 return;
             }
-            if (pinch)
+            if (resizeEnabled && touch.twoFingerWidth > 0)
             {
-                POINT cursor{};
-                if (!host.TryGetCursorPosition(cursor))
-                {
-                    return;
-                }
-                m_touchStartTick = touch.startTick;
-                m_last = cursor;
-                m_movePending = false;
-                if (!host.BeginMove(cursor))
-                {
-                    m_phase = Phase::Spent;
-                    return;
-                }
-                m_phase = Phase::Dragging;
-                StartPinch(host, touch);
+                ArmResize(host, touch);
             }
             else if (singleFingerMotion)
             {
@@ -111,7 +123,7 @@ namespace GrabAndMoveInput
             return;
 
         case Phase::Dragging:
-            if (!host.IsMoveActive())
+            if (!host.IsActive())
             {
                 m_phase = Phase::Spent;
                 m_movePending = false;
@@ -125,39 +137,31 @@ namespace GrabAndMoveInput
             {
                 m_movePending = true;
             }
-            if (pinch && !m_pinchRefused)
-            {
-                StartPinch(host, touch);
-            }
             return;
 
-        case Phase::Pinching:
-            if (!host.IsMoveActive())
+        case Phase::ResizeArmed:
+        case Phase::Resizing:
+        case Phase::ResizeRejected:
+            if (!resizeEnabled || touch.count != 2)
             {
-                m_phase = Phase::Spent;
-                return;
+                Cancel(host);
             }
-            if (pinch)
+            else if (touch.twoFingerWidth > 0)
             {
-                const SIZE minSize{ GetSystemMetrics(SM_CXMINTRACK), GetSystemMetrics(SM_CYMINTRACK) };
-                const SIZE maxSize{ GetSystemMetrics(SM_CXMAXTRACK), GetSystemMetrics(SM_CYMAXTRACK) };
-                m_lastRect = PinchRect(m_pinch, Map(touch.first), Map(touch.second), minSize, maxSize);
-                host.UpdateRect(m_lastRect);
-                return;
-            }
-
-            if (touch.count == 1)
-            {
-                POINT cursor{};
-                if (host.TryGetCursorPosition(cursor))
+                if (!IsSameResizeContacts(touch))
                 {
-                    // Rebase at the surviving finger's cursor position.
-                    m_last = cursor;
-                    host.ContinueMove(cursor, m_lastRect);
-                    m_phase = Phase::Dragging;
+                    // Rebase if a contact was replaced without an intervening lift report.
+                    Cancel(host);
+                    if (host.IsIdle())
+                    {
+                        ArmResize(host, touch);
+                    }
+                }
+                else if (m_phase != Phase::ResizeRejected)
+                {
+                    m_resizePoint = ResizePoint(touch);
                 }
             }
-            // Three or more fingers: keep the last size until two or fewer touch.
             return;
 
         case Phase::Spent:
@@ -166,48 +170,75 @@ namespace GrabAndMoveInput
         }
     }
 
-    void TouchpadMove::StartPinch(TouchpadMoveHost& host, const TouchpadContactState& touch)
+    void TouchpadMove::ArmResize(TouchpadMoveHost& host, const TouchpadContactState& touch)
     {
-        POINT anchor{};
-        if (!host.TryGetCursorPosition(anchor))
+        if (!host.TryGetCursorPosition(m_start))
         {
-            return;
-        }
-        RECT current{};
-        if (!host.BeginPinch(&current))
-        {
-            m_pinchRefused = true; // fixed-size window: keep moving it
+            Reset();
             return;
         }
 
-        m_anchor = anchor;
         MONITORINFO monitor{ sizeof(monitor) };
         LONG screenWidth = GetSystemMetrics(SM_CXSCREEN);
-        if (GetMonitorInfoW(MonitorFromPoint(m_anchor, MONITOR_DEFAULTTONEAREST), &monitor))
+        if (GetMonitorInfoW(MonitorFromPoint(m_start, MONITOR_DEFAULTTONEAREST), &monitor))
         {
             screenWidth = monitor.rcMonitor.right - monitor.rcMonitor.left;
         }
-        m_scale = static_cast<double>(screenWidth) / touch.pinchWidth;
-        m_padMid = POINT{ (touch.first.x + touch.second.x) / 2, (touch.first.y + touch.second.y) / 2 };
 
-        m_pinch = PinchStart{ Map(touch.first), Map(touch.second), current };
-        m_lastRect = current;
-        m_phase = Phase::Pinching;
+        m_resizeScale = static_cast<double>(screenWidth) / touch.twoFingerWidth;
+        m_midpointX = Midpoint(touch.first.x, touch.second.x);
+        m_midpointY = Midpoint(touch.first.y, touch.second.y);
+        m_firstResizeId = touch.firstId;
+        m_secondResizeId = touch.secondId;
+        m_resizePoint = m_last = m_start;
+        m_touchStartTick = touch.startTick;
+        m_movePending = false;
+        m_phase = Phase::ResizeArmed;
     }
 
-    POINT TouchpadMove::Map(POINT pad) const
+    bool TouchpadMove::IsSameResizeContacts(const TouchpadContactState& touch) const
+    {
+        return touch.twoFingerWidth > 0 &&
+               ((touch.firstId == m_firstResizeId && touch.secondId == m_secondResizeId) ||
+                (touch.firstId == m_secondResizeId && touch.secondId == m_firstResizeId));
+    }
+
+    POINT TouchpadMove::ResizePoint(const TouchpadContactState& touch) const
     {
         return POINT{
-            m_anchor.x + std::lround((static_cast<double>(pad.x) - m_padMid.x) * m_scale),
-            m_anchor.y + std::lround((static_cast<double>(pad.y) - m_padMid.y) * m_scale)
+            m_start.x + std::lround((Midpoint(touch.first.x, touch.second.x) - m_midpointX) * m_resizeScale),
+            m_start.y + std::lround((Midpoint(touch.first.y, touch.second.y) - m_midpointY) * m_resizeScale)
         };
+    }
+
+    void TouchpadMove::SampleResize(TouchpadMoveHost& host)
+    {
+        if (m_phase == Phase::ResizeArmed)
+        {
+            if (!ReachedDragThreshold(m_start, m_resizePoint))
+            {
+                return;
+            }
+            if (!host.BeginResize(m_start))
+            {
+                m_phase = Phase::ResizeRejected;
+                return;
+            }
+            m_phase = Phase::Resizing;
+        }
+
+        if (m_last.x != m_resizePoint.x || m_last.y != m_resizePoint.y)
+        {
+            m_last = m_resizePoint;
+            host.UpdateResize(m_last);
+        }
     }
 
     void TouchpadMove::Cancel(TouchpadMoveHost& host)
     {
         const Phase phase = m_phase;
         Reset();
-        if (!host.IsMoveActive())
+        if (!host.IsActive())
         {
             return;
         }
@@ -215,15 +246,20 @@ namespace GrabAndMoveInput
         {
             host.CompleteMove(m_last);
         }
-        else if (phase == Phase::Pinching)
+        else if (phase == Phase::Resizing)
         {
-            host.CompleteRect(m_lastRect);
+            if (m_last.x != m_resizePoint.x || m_last.y != m_resizePoint.y)
+            {
+                // Apply the last report even if the lift beat the next timer tick.
+                host.UpdateResize(m_resizePoint);
+            }
+            host.CompleteResize();
         }
     }
 
-    void TouchpadMove::OnTick(TouchpadMoveHost& host, const TouchpadContactState& touch)
+    void TouchpadMove::OnTick(TouchpadMoveHost& host, const TouchpadContactState& touch, bool resizeEnabled)
     {
-        if (!IsSameTouch(touch))
+        if (!IsSameTouch(touch) || !host.IsModifierHeld())
         {
             Cancel(host);
             return;
@@ -232,7 +268,7 @@ namespace GrabAndMoveInput
         switch (m_phase)
         {
         case Phase::Armed:
-            if (!host.IsModifierHeld() || !host.IsIdle() || !touch.movedRecently)
+            if (!host.IsIdle() || !touch.movedRecently)
             {
                 Reset();
             }
@@ -243,7 +279,7 @@ namespace GrabAndMoveInput
             break;
 
         case Phase::Dragging:
-            if (!host.IsMoveActive())
+            if (!host.IsActive())
             {
                 m_phase = Phase::Spent;
                 m_movePending = false;
@@ -254,14 +290,24 @@ namespace GrabAndMoveInput
             }
             break;
 
-        case Phase::Pinching:
-            if (!host.IsMoveActive())
+        case Phase::ResizeArmed:
+        case Phase::Resizing:
+            if (!resizeEnabled || touch.count != 2)
             {
-                m_phase = Phase::Spent;
+                Cancel(host);
+            }
+            else if (m_phase == Phase::ResizeArmed ? !host.IsIdle() : !host.IsActive())
+            {
+                m_phase = Phase::ResizeRejected;
+            }
+            else if (touch.twoFingerWidth > 0)
+            {
+                SampleResize(host);
             }
             break;
 
         case Phase::Idle:
+        case Phase::ResizeRejected:
         case Phase::Spent:
         default:
             break;

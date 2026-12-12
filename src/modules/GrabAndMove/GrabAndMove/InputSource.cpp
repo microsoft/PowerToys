@@ -186,11 +186,8 @@ namespace GrabAndMoveInput
         RegisterRawInputDevices(&device, 1, sizeof(device));
         m_target = nullptr;
         m_devices.clear();
+        m_contactDevice = nullptr;
         m_contactCount = 0;
-        m_frameTips = 0;
-        m_frameExpected = 0;
-        m_frameSlots = 0;
-        m_framePoints = 0;
         m_fingerCount = 0;
         m_lastMotionTick = 0;
         m_movedInLastReport = false;
@@ -311,38 +308,41 @@ namespace GrabAndMoveInput
 
         ++m_reports;
         const ULONGLONG now = GetTickCount64();
-        const bool wasDown = IsFingerOn(now);
-        m_hasTipSwitch = !cache->fingerCollections.empty();
         m_movedInLastReport = false;
+        if (cache->fingerCollections.empty())
+        {
+            PublishContacts(*cache, 1, {}, now);
+            return true;
+        }
+
         bool frameDone = false;
         const DWORD reportSize = raw->data.hid.dwSizeHid;
         BYTE* report = raw->data.hid.bRawData;
         for (DWORD i = 0; i < raw->data.hid.dwCount; ++i, report += reportSize)
         {
-            // Hybrid mode splits one frame over several reports; only the first
-            // carries the contact count, the others report 0.
             ULONG contacts = 0;
-            const bool frameStart =
-                HidP_GetUsageValue(
+            const auto packet = reinterpret_cast<PCHAR>(report);
+            if (HidP_GetUsageValue(
                     HidP_Input,
                     DIGITIZER_PAGE,
                     0,
                     DIGITIZER_CONTACT_COUNT,
                     &contacts,
                     preparsed,
-                    reinterpret_cast<PCHAR>(report),
-                    reportSize) == HIDP_STATUS_SUCCESS &&
-                contacts > 0;
-            if (frameStart)
+                    packet,
+                    reportSize) != HIDP_STATUS_SUCCESS)
             {
-                m_frameTips = 0;
-                m_framePoints = 0;
-                m_frameSlots = 0;
-                m_frameExpected = contacts;
+                continue;
             }
 
+            auto& frame = cache->frame;
+            frame.BeginReport(contacts);
             for (const USHORT collection : cache->fingerCollections)
             {
+                if (frame.IsComplete())
+                {
+                    break;
+                }
                 USAGE usages[16]{};
                 ULONG usageCount = ARRAYSIZE(usages);
                 if (HidP_GetUsages(
@@ -352,76 +352,84 @@ namespace GrabAndMoveInput
                         usages,
                         &usageCount,
                         preparsed,
-                        reinterpret_cast<PCHAR>(report),
+                        packet,
                         reportSize) != HIDP_STATUS_SUCCESS)
                 {
                     continue; // this collection is not in this report
                 }
-                ++m_frameSlots;
-                for (ULONG u = 0; u < usageCount; ++u)
+                const auto end = usages + usageCount;
+                if (std::find(usages, end, DIGITIZER_TIP_SWITCH) == end)
                 {
-                    if (usages[u] == DIGITIZER_TIP_SWITCH)
-                    {
-                        // A position counts only when both axes were read: a
-                        // missing one would put the finger at 0.
-                        ULONG x = 0;
-                        ULONG y = 0;
-                        ULONG id = 0;
-                        if (m_framePoints < MAX_FINGERS &&
-                            HidP_GetUsageValue(HidP_Input, DESKTOP_PAGE, collection, DESKTOP_X, &x, preparsed, reinterpret_cast<PCHAR>(report), reportSize) == HIDP_STATUS_SUCCESS &&
-                            HidP_GetUsageValue(HidP_Input, DESKTOP_PAGE, collection, DESKTOP_Y, &y, preparsed, reinterpret_cast<PCHAR>(report), reportSize) == HIDP_STATUS_SUCCESS)
-                        {
-                            HidP_GetUsageValue(HidP_Input, DIGITIZER_PAGE, collection, DIGITIZER_CONTACT_ID, &id, preparsed, reinterpret_cast<PCHAR>(report), reportSize);
-                            m_frameFingers[m_framePoints] = POINT{ static_cast<LONG>(x), static_cast<LONG>(std::lround(y * cache->yScale)) };
-                            m_frameIds[m_framePoints] = id;
-                            ++m_framePoints;
-                        }
-                        ++m_frameTips;
-                        break;
-                    }
+                    frame.AddContact(false);
+                    continue;
+                }
+
+                ULONG x = 0;
+                ULONG y = 0;
+                ULONG id = 0;
+                if (HidP_GetUsageValue(HidP_Input, DESKTOP_PAGE, collection, DESKTOP_X, &x, preparsed, packet, reportSize) == HIDP_STATUS_SUCCESS &&
+                    HidP_GetUsageValue(HidP_Input, DESKTOP_PAGE, collection, DESKTOP_Y, &y, preparsed, packet, reportSize) == HIDP_STATUS_SUCCESS &&
+                    HidP_GetUsageValue(HidP_Input, DIGITIZER_PAGE, collection, DIGITIZER_CONTACT_ID, &id, preparsed, packet, reportSize) == HIDP_STATUS_SUCCESS)
+                {
+                    const TouchpadFinger finger{ { static_cast<LONG>(x), std::lround(y * cache->yScale) }, id };
+                    frame.AddContact(true, &finger);
+                }
+                else
+                {
+                    frame.AddContact(true);
                 }
             }
 
-            // A frame is complete once it has reported all the contacts it
-            // announced. In hybrid mode each report carries only some of them
-            // (often one): until the last one, the count would be too low.
-            if (m_frameExpected == 0 || m_frameSlots >= m_frameExpected)
+            if (frame.IsComplete())
             {
+                PublishContacts(*cache, frame.ContactCount(), frame.Fingers(), now);
                 frameDone = true;
-                const LONG noise = (std::max)(cache->width / MOTION_NOISE_DIVISOR, 1L);
-                for (UINT f = 0; f < m_framePoints; ++f)
+            }
+        }
+        return frameDone;
+    }
+
+    void TouchpadMonitor::PublishContacts(
+        const DeviceCache& device, UINT contacts, std::span<const TouchpadFinger> fingers, ULONGLONG now)
+    {
+        const bool sameTouch = contacts != 0 && m_contactDevice == device.device && IsFingerOn(now);
+        if (sameTouch)
+        {
+            const LONG noise = (std::max)(device.width / MOTION_NOISE_DIVISOR, 1L);
+            for (const auto& finger : fingers)
+            {
+                for (UINT i = 0; i < m_fingerCount; ++i)
                 {
-                    for (UINT g = 0; g < m_fingerCount; ++g)
+                    const auto& previous = m_fingers[i];
+                    if (previous.id == finger.id &&
+                        (std::abs(previous.position.x - finger.position.x) >= noise ||
+                         std::abs(previous.position.y - finger.position.y) >= noise))
                     {
-                        if (m_ids[g] == m_frameIds[f] &&
-                            (std::abs(m_fingers[g].x - m_frameFingers[f].x) >= noise ||
-                             std::abs(m_fingers[g].y - m_frameFingers[f].y) >= noise))
-                        {
-                            m_lastMotionTick = now;
-                            m_movedInLastReport = true;
-                        }
+                        m_lastMotionTick = now;
+                        m_movedInLastReport = true;
                     }
                 }
-                m_fingerCount = m_framePoints;
-                std::copy(m_frameFingers, m_frameFingers + m_fingerCount, m_fingers);
-                std::copy(m_frameIds, m_frameIds + m_fingerCount, m_ids);
-                m_width = cache->width;
+            }
+        }
+        else
+        {
+            m_lastMotionTick = 0;
+            m_movedInLastReport = false;
+            if (contacts != 0)
+            {
+                // Separate touches in a batch can have the same tick.
+                m_touchStartTick = (std::max)(now, m_touchStartTick + 1);
             }
         }
 
-        // A touchpad sends reports only while something touches it; the last
-        // frame of a touch reports the lifted fingers without their tip switch.
+        m_contactDevice = device.device;
+        m_contactCount = contacts;
+        m_fingerCount = static_cast<UINT>(fingers.size());
+        std::copy(fingers.begin(), fingers.end(), m_fingers);
+        m_width = device.width;
+        m_fingerDown = contacts != 0;
+        m_hasTipSwitch = !device.fingerCollections.empty();
         m_lastContactTick = now;
-        if (frameDone || !m_hasTipSwitch)
-        {
-            m_fingerDown = m_hasTipSwitch ? m_frameTips > 0 : true;
-            m_contactCount = m_hasTipSwitch ? m_frameTips : 1;
-        }
-        if (m_fingerDown && !wasDown)
-        {
-            m_touchStartTick = now;
-        }
-        return true;
     }
 
     TouchpadContactState TouchpadMonitor::GetContactState(ULONGLONG nowTick) const
@@ -432,22 +440,15 @@ namespace GrabAndMoveInput
         }
 
         TouchpadContactState touch{ m_touchStartTick, m_contactCount, m_movedInLastReport, FingerMovedRecently(nowTick) };
-        if (m_width > 0 && TwoFingers(&touch.first, &touch.second))
+        if (m_width > 0 && m_contactCount == 2 && m_fingerCount == 2)
         {
-            touch.pinchWidth = m_width;
+            touch.twoFingerWidth = m_width;
+            touch.first = m_fingers[0].position;
+            touch.second = m_fingers[1].position;
+            touch.firstId = m_fingers[0].id;
+            touch.secondId = m_fingers[1].id;
         }
         return touch;
-    }
-
-    bool TouchpadMonitor::TwoFingers(POINT* a, POINT* b) const
-    {
-        if (m_contactCount != 2 || m_fingerCount != 2 || !a || !b)
-        {
-            return false;
-        }
-        *a = m_fingers[0];
-        *b = m_fingers[1];
-        return true;
     }
 
     bool TouchpadMonitor::FingerMovedRecently(ULONGLONG nowTick) const

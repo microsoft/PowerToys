@@ -1,8 +1,7 @@
 #pragma once
 
-// Two-finger pinch on a window, shared by every device that can pinch (touch
-// screen now, touchpad later). Only arithmetic, no Windows calls, so it can be
-// tested without a device.
+// Two-finger touchscreen pinch on a window. Only arithmetic, no Windows calls,
+// so it can be tested without a device.
 
 #include <algorithm>
 #include <cmath>

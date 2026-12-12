@@ -12,6 +12,7 @@
 //   (raw input, precision touchpad collection) tell when a finger is on it; a
 //   mouse event that arrives while a finger is on the touchpad came from it.
 
+#include <span>
 #include <string>
 #include <vector>
 
@@ -64,9 +65,64 @@ namespace GrabAndMoveInput
         UINT count = 0;
         bool movedInLastReport = false;
         bool movedRecently = false;
-        LONG pinchWidth = 0; // Nonzero only with two valid positions.
+        LONG twoFingerWidth = 0; // Nonzero only with two valid positions.
         POINT first{};
         POINT second{};
+        ULONG firstId = 0;
+        ULONG secondId = 0;
+    };
+
+    struct TouchpadFinger
+    {
+        POINT position{};
+        ULONG id = 0;
+    };
+
+    // Contact Count describes valid slots, including lifted contacts. Extra
+    // slots in a parallel report can retain data from a previous frame.
+    class TouchpadFrame
+    {
+    public:
+        static constexpr UINT MaxFingers = 5;
+
+        constexpr void BeginReport(ULONG contactCount) noexcept
+        {
+            // A zero count continues a hybrid frame only while slots are owed.
+            if (contactCount != 0 || IsComplete())
+            {
+                m_remaining = contactCount;
+                m_contactCount = 0;
+                m_fingerCount = 0;
+            }
+        }
+
+        constexpr bool IsComplete() const noexcept { return m_remaining == 0; }
+
+        constexpr void AddContact(bool tipDown, const TouchpadFinger* finger = nullptr) noexcept
+        {
+            if (IsComplete())
+            {
+                return;
+            }
+            --m_remaining;
+            if (tipDown)
+            {
+                ++m_contactCount;
+                if (finger && m_fingerCount < MaxFingers)
+                {
+                    m_fingers[m_fingerCount++] = *finger;
+                }
+            }
+        }
+
+        constexpr UINT ContactCount() const noexcept { return m_contactCount; }
+        constexpr std::span<const TouchpadFinger> Fingers() const noexcept { return { m_fingers, m_fingerCount }; }
+
+    private:
+        ULONG m_remaining = 0;
+        UINT m_contactCount = 0;
+        UINT m_fingerCount = 0;
+        TouchpadFinger m_fingers[MaxFingers]{};
     };
 
     // Follows the fingers on precision touchpads through raw input. Receives
@@ -80,7 +136,7 @@ namespace GrabAndMoveInput
         void Stop();
         bool IsStarted() const { return m_target != nullptr; }
 
-        // Returns true when the report came from a touchpad.
+        // Returns true when a complete touchpad sample was published.
         bool OnRawInput(HRAWINPUT input);
 
         TouchpadContactState GetContactState(ULONGLONG nowTick) const;
@@ -101,12 +157,6 @@ namespace GrabAndMoveInput
         // Fingers touching in the last frame.
         UINT ContactCount() const { return m_contactCount; }
 
-        // Where the two fingers are, when exactly two touch the touchpad (in the
-        // last complete frame). Touchpad units, the same scale on both axes.
-        bool TwoFingers(POINT* a, POINT* b) const;
-
-        // Width of the touchpad in the units of TwoFingers (0 if unknown).
-        LONG Width() const { return m_width; }
         ULONGLONG Reports() const { return m_reports; }
 
     private:
@@ -118,24 +168,18 @@ namespace GrabAndMoveInput
             bool isTouchpad = false; // a precision touchpad collection
             LONG width = 0; // logical X range
             double yScale = 1.0; // Y units to X units (the axes may differ in resolution)
+            TouchpadFrame frame;
         };
 
-        static constexpr UINT MAX_FINGERS = 5;
-
         DeviceCache* CacheFor(HANDLE device);
+        void PublishContacts(const DeviceCache& device, UINT contacts, std::span<const TouchpadFinger> fingers, ULONGLONG now);
 
         HWND m_target = nullptr;
         std::vector<DeviceCache> m_devices;
         std::vector<BYTE> m_buffer;
+        HANDLE m_contactDevice = nullptr;
         UINT m_contactCount = 0;
-        UINT m_frameTips = 0; // fingers with the tip switch set in the current frame
-        ULONG m_frameExpected = 0; // contacts the current frame announced
-        ULONG m_frameSlots = 0; // contacts the current frame reported so far, touching or lifted
-        POINT m_frameFingers[MAX_FINGERS]{}; // the fingers of the current frame so far
-        ULONG m_frameIds[MAX_FINGERS]{}; // their contact ids
-        UINT m_framePoints = 0; // fingers of the current frame with a valid position
-        POINT m_fingers[MAX_FINGERS]{}; // the fingers of the last complete frame
-        ULONG m_ids[MAX_FINGERS]{};
+        TouchpadFinger m_fingers[TouchpadFrame::MaxFingers]{};
         UINT m_fingerCount = 0;
         ULONGLONG m_lastMotionTick = 0;
         LONG m_width = 0;
