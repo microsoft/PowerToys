@@ -79,6 +79,8 @@ EnvironmentVariableUILib            # Abstracted UI methods and implementations
 - Turning the module off removes the package, so Windows drops a taskbar pin. A Start pin comes back when the module is turned on again.
 - Runner launches are unchanged: the runner starts the exe directly, with `runas` when **Launch as administrator** is on. Elevated instances keep the identity.
 - Start launches go through `ModuleDirectLaunch.TryHandOff` in `Program.cs`: with **Launch as administrator** on, one UAC prompt, then the app runs elevated; if UAC is declined, System variables are read-only. If the module is off, Settings opens at the Environment Variables page instead.
+- A second launch requests foreground activation of the registered instance's main window, restoring it if minimized, without another elevation prompt. Window discovery waits up to five seconds for an instance still starting; activation failures are logged without starting a duplicate.
+- The running window restores and activates itself in response to a registered, payload-free message. Only that message is allowed through its UIPI filter, so an unelevated Start launch can reactivate an elevated instance. The sender grants foreground permission only to the registered process; Windows can still deny foreground activation, which is logged by the receiver.
 - Embedded manifests: `EnvironmentVariables.dev.manifest` for local builds, `EnvironmentVariables.prod.manifest` when `CIBuild` is `true`.
 - Variable writes still land in the real `HKCU\Environment` and `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment`.
 

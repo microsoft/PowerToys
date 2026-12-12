@@ -53,7 +53,7 @@ namespace Hosts
             }
             else
             {
-                Logger.LogWarning("Another instance of Hosts running. Exiting Hosts");
+                ModuleDirectLaunch.ActivateExistingInstance(instanceKey.ProcessId);
             }
 
             return;
