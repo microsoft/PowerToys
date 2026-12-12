@@ -156,6 +156,23 @@ public sealed class AwakeSettingsTests : UITestBase
     }
 
     [TestMethod]
+    public void ActivationShortcutTogglesFlyout()
+    {
+        var keys = ui.ReadActivationShortcut();
+        ShellMenu.Dismiss();
+        ui.WaitForFlyout(open: false);
+
+        ui.Step($"Pressing the activation shortcut ({string.Join('+', keys)}).");
+        KeyboardHelper.SendKeys(keys);
+        ui.WaitForFlyout(open: true, timeoutMS: 10_000);
+        Assert.IsTrue(ui.TryGetFlyout()!.Has(By.AccessibilityId("Card30"), 10_000), "The shortcut must open the flyout with its content.");
+
+        ui.Step("Pressing the activation shortcut again closes the flyout.");
+        KeyboardHelper.SendKeys(keys);
+        ui.WaitForFlyout(open: false);
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void TrayLeftAndRightClickOpenFlyoutWithIntegratedActions(bool rightClick)

@@ -82,6 +82,14 @@ Custom time intervals displayed in the system tray context menu for quick activa
 **Description:** A dictionary of custom time presets for quick access. Keys
 are display names, values are time specifications.
 
+### activationShortcut
+
+The keyboard shortcut that opens the Awake flyout.
+
+**Type:** object with `win`, `ctrl`, `alt` and `shift` (boolean) and `code`
+(integer virtual-key code)  
+**Default:** Win+Ctrl+Shift+A (`win`, `ctrl` and `shift` set to `true`, `code` `65`)
+
 ## Examples
 
 ### Example 1 - Keep awake indefinitely with display on

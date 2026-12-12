@@ -8,6 +8,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using ManagedCommon;
+using Microsoft.PowerToys.Settings.UI.Library;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.Shell;
@@ -18,7 +19,8 @@ namespace Awake.Core
     /// <summary>
     /// Owns the Awake notification-area icon. A hidden Win32 window (no XAML) receives the
     /// Shell_NotifyIcon callbacks, so the tray icon costs nothing until the flyout is first opened.
-    /// Left-click, right-click and keyboard activation (Enter/Space, Shift+F10) all toggle the flyout.
+    /// Left-click, right-click and keyboard activation (Enter/Space, Shift+F10) all toggle the flyout,
+    /// as does the activation shortcut, which is registered on the same window.
     /// Must be created and used on the UI thread.
     /// </summary>
     internal sealed unsafe partial class TrayIconService : IDisposable
@@ -32,6 +34,16 @@ namespace Awake.Core
         private const uint NinKeySelect = PInvoke.WM_USER + 1;
         private const uint WmContextMenu = 0x007B;
         private const uint NotifyIconVersion4 = 4;
+
+        private const uint WmHotkey = 0x0312;
+        private const int ActivationHotkeyId = 1;
+
+        // RegisterHotKey modifiers. MOD_NOREPEAT keeps a held shortcut from toggling repeatedly.
+        private const uint ModAlt = 0x0001;
+        private const uint ModControl = 0x0002;
+        private const uint ModShift = 0x0004;
+        private const uint ModWin = 0x0008;
+        private const uint ModNoRepeat = 0x4000;
 
         private const int VkLButton = 0x01;
         private const int VkRButton = 0x02;
@@ -54,6 +66,7 @@ namespace Awake.Core
         private string _currentTooltip = string.Empty;
         private nint _currentIconHandle;
         private long _lastActivationTicks;
+        private (uint Modifiers, uint Key)? _registeredHotkey;
         private volatile bool _disposed;
 
         public static readonly Icon DefaultIcon = new(Path.Combine(AppContext.BaseDirectory, "Assets", "Awake", "Awake.ico"));
@@ -101,6 +114,47 @@ namespace Awake.Core
 
             var data = CreateIconData();
             Shell_NotifyIconNative((uint)NOTIFY_ICON_MESSAGE.NIM_MODIFY, &data);
+        }
+
+        /// <summary>
+        /// Registers <paramref name="shortcut"/> as the system-wide shortcut that toggles the flyout,
+        /// replacing the previous one; an empty or invalid shortcut just removes it. Registering it
+        /// here rather than through the runner lets the flyout take focus when the shortcut is pressed.
+        /// </summary>
+        public void SetActivationShortcut(HotkeySettings? shortcut)
+        {
+            if (_disposed || _hwnd == 0)
+            {
+                return;
+            }
+
+            (uint Modifiers, uint Key)? requested = shortcut is not null && shortcut.IsValid()
+                ? (ModNoRepeat | (shortcut.Win ? ModWin : 0) | (shortcut.Ctrl ? ModControl : 0) | (shortcut.Alt ? ModAlt : 0) | (shortcut.Shift ? ModShift : 0), (uint)shortcut.Code)
+                : null;
+
+            // Settings are re-read on every write to the file; keep an unchanged registration.
+            if (requested == _registeredHotkey)
+            {
+                return;
+            }
+
+            UnregisterActivationShortcut();
+
+            if (requested is not { } hotkey)
+            {
+                return;
+            }
+
+            if (RegisterHotKeyNative(_hwnd, ActivationHotkeyId, hotkey.Modifiers, hotkey.Key))
+            {
+                _registeredHotkey = hotkey;
+                Logger.LogInfo($"[Awake] Registered the activation shortcut {shortcut}");
+            }
+            else
+            {
+                // Typically another app already owns this shortcut; try again on the next settings change.
+                Logger.LogWarning($"[Awake] Could not register the activation shortcut {shortcut}: {Marshal.GetLastPInvokeError()}");
+            }
         }
 
         /// <summary>
@@ -161,6 +215,7 @@ namespace Awake.Core
         public void Dispose()
         {
             RemoveIcon();
+            UnregisterActivationShortcut();
 
             if (_hwnd != 0)
             {
@@ -177,6 +232,17 @@ namespace Awake.Core
             {
                 _instance = null;
             }
+        }
+
+        private void UnregisterActivationShortcut()
+        {
+            if (_registeredHotkey is null || _hwnd == 0)
+            {
+                return;
+            }
+
+            UnregisterHotKeyNative(_hwnd, ActivationHotkeyId);
+            _registeredHotkey = null;
         }
 
         private nint CreateHiddenWindow()
@@ -282,6 +348,16 @@ namespace Awake.Core
                 Logger.LogInfo("[Awake] TaskbarCreated received; re-adding tray icon");
                 _iconAdded = false;
                 AddIcon();
+                return true;
+            }
+
+            if (msg == WmHotkey)
+            {
+                if ((int)wParam == ActivationHotkeyId)
+                {
+                    _toggleWindow();
+                }
+
                 return true;
             }
 
@@ -396,6 +472,14 @@ namespace Awake.Core
 
         [LibraryImport("user32.dll", EntryPoint = "GetAsyncKeyState")]
         private static partial short GetAsyncKeyStateNative(int vKey);
+
+        [LibraryImport("user32.dll", EntryPoint = "RegisterHotKey", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static partial bool RegisterHotKeyNative(nint hWnd, int id, uint fsModifiers, uint vk);
+
+        [LibraryImport("user32.dll", EntryPoint = "UnregisterHotKey")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static partial bool UnregisterHotKeyNative(nint hWnd, int id);
 
         [LibraryImport("user32.dll", EntryPoint = "GetCursorPos")]
         [return: MarshalAs(UnmanagedType.Bool)]

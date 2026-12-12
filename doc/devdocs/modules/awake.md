@@ -34,14 +34,15 @@ Awake is a PowerToys utility designed to keep your computer awake without perman
 Awake works by preventing system sleep through Windows power management APIs. The module runs as a background process that interfaces with the Windows power management system to keep the device awake according to user preferences.
 
 ## User Experience
-Users select the Awake icon in the notification area to open its flyout. From there, they can:
+Users select the Awake icon in the notification area, or press the activation shortcut
+(Win+Ctrl+Shift+A by default), to open its flyout. From there, they can:
 1. Keep the PC awake for 30 minutes, 1 hour, 2 hours, or until they stop it
 2. Set a custom duration or an end date and time
 3. Keep the PC awake while a chosen app runs
 4. Choose whether to keep the display on, and whether it may turn off while the PC is locked
 
-The Awake page in PowerToys Settings only turns the module on or off; sessions are started from the
-flyout or the command line.
+The Awake page in PowerToys Settings only turns the module on or off and sets the activation
+shortcut; sessions are started from the flyout or the command line.
 
 ## Command Line Support
 Awake includes command-line functionality for power users and automation scenarios, allowing programmatic control of the utility's features.

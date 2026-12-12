@@ -13,7 +13,7 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 {
     /// <summary>
     /// Awake is configured from its tray flyout (and the command line), so this page only turns the
-    /// module on or off and points users there.
+    /// module on or off, sets the shortcut that opens the flyout, and points users there.
     /// </summary>
     public sealed partial class AwakePage : NavigablePage, IRefreshablePage
     {
@@ -27,7 +27,7 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         {
             _sendConfigMsg = ShellPage.SendDefaultIPCMessage;
 
-            ViewModel = new AwakeViewModel();
+            ViewModel = new AwakeViewModel(SettingsUtils.Default, _sendConfigMsg);
             ViewModel.PropertyChanged += ViewModel_PropertyChanged;
 
             _generalSettingsRepository = SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default);
@@ -37,6 +37,9 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             DataContext = ViewModel;
 
             InitializeComponent();
+
+            Loaded += (s, e) => ViewModel.OnPageLoaded();
+            Unloaded += (s, e) => ViewModel?.Dispose();
         }
 
         private void ViewModel_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)

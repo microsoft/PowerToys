@@ -606,6 +606,8 @@ namespace Awake
 
                 Logger.LogInfo($"Identified custom time shortcuts for the tray: {settings.Properties.CustomTrayTimes.Count}");
 
+                AwakeApp.Current?.SetActivationShortcut(settings.Properties.ActivationShortcut);
+
                 Manager.SetAllowDisplayOffWhileLocked(settings.Properties.AllowDisplayOffWhileLocked);
 
                 // A settings write that only changes the screen options (from the flyout or from

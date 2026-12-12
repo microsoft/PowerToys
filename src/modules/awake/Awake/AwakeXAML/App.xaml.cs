@@ -6,6 +6,7 @@ using System;
 using System.Threading.Tasks;
 using Awake.Core;
 using ManagedCommon;
+using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -97,6 +98,28 @@ namespace Awake
             else
             {
                 _dispatcherQueue.TryEnqueue(() => _trayIconService?.UpdateIcon(icon, tooltip));
+            }
+        }
+
+        /// <summary>
+        /// Sets the shortcut that opens the flyout (empty removes it). May be called from any thread.
+        /// </summary>
+        public void SetActivationShortcut(HotkeySettings? shortcut)
+        {
+            if (_shuttingDown)
+            {
+                return;
+            }
+
+            // Settings changes arrive on the file watcher's thread; the hotkey belongs to the tray
+            // window on the UI thread.
+            if (_dispatcherQueue is null || _dispatcherQueue.HasThreadAccess)
+            {
+                _trayIconService?.SetActivationShortcut(shortcut);
+            }
+            else
+            {
+                _dispatcherQueue.TryEnqueue(() => _trayIconService?.SetActivationShortcut(shortcut));
             }
         }
 

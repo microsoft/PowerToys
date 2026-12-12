@@ -2607,12 +2607,23 @@ From there, simply click on one of the supported files in the File Explorer and 
     <value>Awake</value>
     <comment>Awake is a product name, do not loc</comment>
   </data>
+  <data name="Awake_ActivationShortcut.Header" xml:space="preserve">
+    <value>Activation shortcut</value>
+  </data>
+  <data name="Awake_ActivationShortcut.Description" xml:space="preserve">
+    <value>Open the Awake flyout from anywhere</value>
+    <comment>Description of the setting for the keyboard shortcut that opens the Awake flyout.</comment>
+  </data>
+  <data name="Awake_OpenFlyout" xml:space="preserve">
+    <value>Open Awake</value>
+    <comment>Label next to the Awake shortcut on the PowerToys home page.</comment>
+  </data>
   <data name="Awake_FlyoutInfoBar.Title" xml:space="preserve">
     <value>Use Awake from the notification area</value>
     <comment>Title of the info bar on the Awake settings page; "notification area" is the Windows taskbar area with app icons, also called the system tray.</comment>
   </data>
   <data name="Awake_FlyoutInfoBar.Message" xml:space="preserve">
-    <value>Select the Awake icon to keep your PC awake for a while, until a specific time, or while an app runs. You can also start Awake from the command line.</value>
+    <value>Select the Awake icon or press the activation shortcut to keep your PC awake for a while, until a specific time, or while an app runs. You can also start Awake from the command line.</value>
     <comment>Message of the info bar on the Awake settings page.</comment>
   </data>
   <data name="Oobe_Awake.Title" xml:space="preserve">
@@ -2626,6 +2637,10 @@ From there, simply click on one of the supported files in the File Explorer and 
   <data name="Oobe_Awake_HowToUse.Text" xml:space="preserve">
     <value>Select the **Awake icon** in the notification area to keep your PC awake for a while, until a specific time, or while an app runs.</value>
     <comment>Awake is a product name, do not localize</comment>
+  </data>
+  <data name="Oobe_Awake_Activation.Text" xml:space="preserve">
+    <value>to open the Awake flyout.</value>
+    <comment>Follows a keyboard shortcut, as in "Win + Ctrl + Shift + A to open the Awake flyout."</comment>
   </data>
   <data name="Oobe_Awake_TipsAndTricks.Text" xml:space="preserve">
     <value>You can also start Awake from the command line. For example, `PowerToys.Awake.exe --time-limit 3600` keeps your PC awake for an hour.</value>

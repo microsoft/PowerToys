@@ -115,6 +115,24 @@ internal sealed class AwakeUi(TestContext context)
         WaitForProcess(enabled);
     }
 
+    /// <summary>Reads the activation shortcut shown on the Awake settings page.</summary>
+    internal Key[] ReadActivationShortcut()
+    {
+        var shortcut = Settings.Find<Button>(By.AccessibilityId("EditButton")).HelpText;
+        Assert.IsFalse(string.IsNullOrWhiteSpace(shortcut), "The activation shortcut is not accessible.");
+        var keys = shortcut.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => part.ToUpperInvariant() switch
+            {
+                "WIN" or "WINDOWS" => Key.LWin,
+                "CTRL" or "CONTROL" => Key.Ctrl,
+                "SHIFT" => Key.Shift,
+                "ALT" => Key.Alt,
+                _ => Enum.Parse<Key>(part, ignoreCase: true),
+            }).ToArray();
+        Assert.IsTrue(keys.Length >= 2, $"Invalid shortcut: '{shortcut}'.");
+        return keys;
+    }
+
     /// <summary>Selects <paramref name="cardId"/> in the flyout and presses Start.</summary>
     internal void StartFromFlyout(string cardId)
     {
