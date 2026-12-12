@@ -163,7 +163,7 @@
                 ScrollViewer.VerticalScrollMode="Auto"
                 TabIndex="1">
                 <TreeView.ItemTemplate>
-                    <DataTemplate>
+                    <DataTemplate x:DataType="TreeViewNode">
                         <StackPanel
                             VerticalAlignment="Center"
                             IsTabStop="False"
@@ -171,16 +171,16 @@
                             Spacing="8">
                             <StackPanel.ContextFlyout>
                                 <MenuFlyout>
-                                    <MenuFlyoutItem x:Uid="ContextMenu_CopyKeyName" Command="{Binding Content.CopyToClipboardName_Click}" />
-                                    <MenuFlyoutItem x:Uid="ContextMenu_CopyKeyPath" Command="{Binding Content.CopyToClipboardKeyPath_Click}" />
+                                    <MenuFlyoutItem x:Uid="ContextMenu_CopyKeyName" Command="{x:Bind ((local:RegistryKey)Content).CopyToClipboardName_Click, Mode=OneWay}" />
+                                    <MenuFlyoutItem x:Uid="ContextMenu_CopyKeyPath" Command="{x:Bind ((local:RegistryKey)Content).CopyToClipboardKeyPath_Click, Mode=OneWay}" />
                                 </MenuFlyout>
                             </StackPanel.ContextFlyout>
                             <Image
                                 MaxWidth="16"
                                 MaxHeight="16"
-                                Source="{Binding Path=Content.Image}"
-                                ToolTipService.ToolTip="{Binding Path=Content.ToolTipText}" />
-                            <TextBlock Text="{Binding Path=Content.Name}" />
+                                Source="{x:Bind ((local:RegistryKey)Content).Image, Mode=OneWay}"
+                                ToolTipService.ToolTip="{x:Bind ((local:RegistryKey)Content).ToolTipText, Mode=OneWay}" />
+                            <TextBlock Text="{x:Bind ((local:RegistryKey)Content).Name, Mode=OneWay}" />
                         </StackPanel>
                     </DataTemplate>
                 </TreeView.ItemTemplate>
@@ -209,7 +209,7 @@
                         Width="Auto"
                         IsReadOnly="True">
                         <tk7controls:DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
+                            <DataTemplate x:DataType="local:RegistryValue">
                                 <StackPanel
                                     Margin="4"
                                     VerticalAlignment="Center"
@@ -219,28 +219,28 @@
                                         <MenuFlyout>
                                             <MenuFlyoutItem
                                                 x:Uid="ContextMenu_CopyName"
-                                                Command="{Binding CopyToClipboardName_Click}"
+                                                Command="{x:Bind CopyToClipboardName_Click, Mode=OneTime}"
                                                 Icon="Copy" />
-                                            <MenuFlyoutItem x:Uid="ContextMenu_CopyValue" Command="{Binding CopyToClipboardEntry_Click}" />
-                                            <MenuFlyoutItem x:Uid="ContextMenu_CopyValueWithPath" Command="{Binding CopyToClipboardWithPath_Click}" />
+                                            <MenuFlyoutItem x:Uid="ContextMenu_CopyValue" Command="{x:Bind CopyToClipboardEntry_Click, Mode=OneTime}" />
+                                            <MenuFlyoutItem x:Uid="ContextMenu_CopyValueWithPath" Command="{x:Bind CopyToClipboardWithPath_Click, Mode=OneTime}" />
                                             <MenuFlyoutSeparator />
                                             <MenuFlyoutItem
                                                 x:Uid="ContextMenu_DataPreview"
                                                 Click="MenuExtendedPreview_Click"
                                                 Icon="Zoom"
-                                                IsEnabled="{Binding ShowPreviewButton}" />
+                                                IsEnabled="{x:Bind ShowPreviewButton, Mode=OneTime}" />
                                         </MenuFlyout>
                                     </StackPanel.ContextFlyout>
                                     <Image
                                         MaxWidth="16"
                                         MaxHeight="16"
                                         IsTabStop="False"
-                                        Source="{Binding ImageUri}"
-                                        ToolTipService.ToolTip="{Binding ToolTipText}" />
+                                        Source="{x:Bind ImageUri.AbsoluteUri, Mode=OneTime}"
+                                        ToolTipService.ToolTip="{x:Bind ToolTipText, Mode=OneTime}" />
                                     <TextBlock
                                         IsTabStop="False"
                                         Style="{StaticResource CaptionTextBlockStyle}"
-                                        Text="{Binding Name}" />
+                                        Text="{x:Bind Name, Mode=OneTime}" />
                                 </StackPanel>
                             </DataTemplate>
                         </tk7controls:DataGridTemplateColumn.CellTemplate>
@@ -278,7 +278,7 @@
                         Width="Auto"
                         IsReadOnly="True">
                         <tk7controls:DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
+                            <DataTemplate x:DataType="local:RegistryValue">
                                 <StackPanel
                                     Margin="4"
                                     VerticalAlignment="Center"
@@ -288,16 +288,16 @@
                                         <MenuFlyout>
                                             <MenuFlyoutItem
                                                 x:Uid="ContextMenu_CopyData"
-                                                Command="{Binding CopyToClipboardData_Click}"
+                                                Command="{x:Bind CopyToClipboardData_Click, Mode=OneTime}"
                                                 Icon="Copy" />
-                                            <MenuFlyoutItem x:Uid="ContextMenu_CopyValue" Command="{Binding CopyToClipboardEntry_Click}" />
-                                            <MenuFlyoutItem x:Uid="ContextMenu_CopyValueWithPath" Command="{Binding CopyToClipboardWithPath_Click}" />
+                                            <MenuFlyoutItem x:Uid="ContextMenu_CopyValue" Command="{x:Bind CopyToClipboardEntry_Click, Mode=OneTime}" />
+                                            <MenuFlyoutItem x:Uid="ContextMenu_CopyValueWithPath" Command="{x:Bind CopyToClipboardWithPath_Click, Mode=OneTime}" />
                                             <MenuFlyoutSeparator />
                                             <MenuFlyoutItem
                                                 x:Uid="ContextMenu_DataPreview"
                                                 Click="MenuExtendedPreview_Click"
                                                 Icon="Zoom"
-                                                IsEnabled="{Binding ShowPreviewButton}" />
+                                                IsEnabled="{x:Bind ShowPreviewButton, Mode=OneTime}" />
                                         </MenuFlyout>
                                     </StackPanel.ContextFlyout>
                                     <Button
@@ -306,12 +306,12 @@
                                         Click="ButtonExtendedPreview_Click"
                                         Content="&#xe71e;"
                                         FontFamily="{StaticResource SymbolThemeFontFamily}"
-                                        Visibility="{Binding ShowPreviewButton, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        Visibility="{x:Bind ShowPreviewButton, Mode=OneTime, Converter={StaticResource BoolToVisibilityConverter}}" />
                                     <TextBlock
                                         VerticalAlignment="Center"
                                         IsTabStop="False"
                                         Style="{StaticResource CaptionTextBlockStyle}"
-                                        Text="{Binding ValueOneLine}" />
+                                        Text="{x:Bind ValueOneLine, Mode=OneTime}" />
                                 </StackPanel>
                             </DataTemplate>
                         </tk7controls:DataGridTemplateColumn.CellTemplate>
