@@ -155,12 +155,18 @@ namespace Awake
             try
             {
                 // Invalidate any filter still in flight for the previous text.
-                _filterVersion++;
+                int version = ++_filterVersion;
 
                 // If the user starts typing before the full list finished loading, wait for it.
                 if (!string.IsNullOrWhiteSpace(sender.Text) && !_allProcessesLoaded)
                 {
                     await LoadAllProcessesAsync();
+
+                    // Newer text or a reload took over while waiting.
+                    if (version != _filterVersion)
+                    {
+                        return;
+                    }
                 }
 
                 await ApplyAppFilterAsync(sender.Text);

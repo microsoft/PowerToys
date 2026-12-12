@@ -131,9 +131,9 @@ namespace Awake.Core
         // these unchanged (e.g. only the screen options changed) keep it.
         private static AwakeSettingsSnapshot? _bindingSettings;
 
-        // The app the current session is bound to, opened for exit notifications (released when the
-        // binding ends so no handle or wait outlives it).
-        private static Process? _boundProcess;
+        // Watches the app the current session is bound to (released when the binding ends so no
+        // handle or wait outlives it).
+        private static ProcessExitWatcher? _boundWatcher;
 
         private static DateTimeOffset _expireAt;
 
@@ -261,7 +261,7 @@ namespace Awake.Core
         {
             Logger.LogInfo("Canceling existing timer and resetting state...");
 
-            Process? boundProcess;
+            ProcessExitWatcher? boundWatcher;
             IDisposable? timer;
 
             // Reset the thread state. Kept under _stateLock so the ES_CONTINUOUS reset cannot
@@ -280,17 +280,17 @@ namespace Awake.Core
                 IsProcessBound = false;
                 BoundProcessName = string.Empty;
                 _bindingSettings = null;
-                boundProcess = _boundProcess;
-                _boundProcess = null;
+                boundWatcher = _boundWatcher;
+                _boundWatcher = null;
 
                 // Taken together with the generation change, so a countdown published for the new
                 // session (see PublishTimer) can't be picked up and disposed here.
                 timer = Interlocked.Exchange(ref _timerSubscription, null);
             }
 
-            // Disposed outside the lock: a timer callback may be waiting for it. Neither Dispose
-            // blocks on a callback that is already running.
-            boundProcess?.Dispose();
+            // Neither Dispose waits for a callback that is already running (they may be waiting for
+            // the lock this thread can still hold through a caller).
+            boundWatcher?.Dispose();
             timer?.Dispose();
 
             Logger.LogInfo("Timer subscription disposed.");
@@ -412,10 +412,10 @@ namespace Awake.Core
             Logger.LogInfo($"Process-bound keep-awake starting for PID {processId} ({displayName}), invoked by {callerName}...");
 
             // Validate and open the process for exit notifications before touching the running session.
-            Process? process = OpenForExitWatch(processId, processName, startTime);
-            if (process is null)
+            ProcessExitWatcher? watcher = ProcessExitWatcher.TryCreate(processId, processName, startTime);
+            if (watcher is null)
             {
-                Logger.LogWarning($"Cannot watch PID {processId}; keeping the current session.");
+                Logger.LogWarning($"Cannot watch PID {processId} (exited, not accessible, or a different app); keeping the current session.");
                 return false;
             }
 
@@ -437,7 +437,6 @@ namespace Awake.Core
 
             CancelExistingThread();
 
-            long generation;
             lock (StateLock)
             {
                 _stateQueue.Add(ComputeAwakeState(keepDisplayOn));
@@ -448,16 +447,12 @@ namespace Awake.Core
                 IsProcessBound = true;
                 BoundProcessName = displayName ?? string.Empty;
                 _bindingSettings = bindingSettings;
-                _boundProcess = process;
-                generation = _sessionGeneration;
-            }
+                _boundWatcher = watcher;
 
-            process.Exited += (_, _) => OnBoundProcessExited(processId, generation);
-
-            // The app may have exited before the handler was attached; handling it twice is harmless.
-            if (process.HasExited)
-            {
-                OnBoundProcessExited(processId, generation);
+                // Started together with publishing the binding: an exit that already happened is
+                // reported right away, and the callback waits for this lock, so it always sees it.
+                long generation = _sessionGeneration;
+                watcher.Start(() => OnBoundProcessExited(processId, generation));
             }
 
             SetModeShellIcon();
@@ -478,36 +473,6 @@ namespace Awake.Core
                 Logger.LogInfo($"Bound process {processId} exited; reverting Awake to passive.");
                 SetPassiveKeepAwake();
             }
-        }
-
-        private static Process? OpenForExitWatch(int processId, string processName, DateTime? startTime)
-        {
-            Process? process = null;
-            try
-            {
-                process = Process.GetProcessById(processId);
-
-                // Opens the process for SYNCHRONIZE and registers a wait (no thread is blocked). Throws
-                // when Awake isn't allowed to watch it, e.g. an elevated app.
-                process.EnableRaisingEvents = true;
-
-                // Checked on the same handle that is watched, so a reused PID can't slip in between.
-                bool sameApp = !process.HasExited
-                    && (string.IsNullOrEmpty(processName) || string.Equals(process.ProcessName, processName, StringComparison.OrdinalIgnoreCase))
-                    && (startTime is null || process.StartTime == startTime);
-
-                if (sameApp)
-                {
-                    return process;
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.LogInfo($"PID {processId} can't be watched: {ex.Message}");
-            }
-
-            process?.Dispose();
-            return null;
         }
 
         /// <summary>
@@ -724,14 +689,14 @@ namespace Awake.Core
                 {
                     // If running under PowerToys settings, just revert to the default Passive state.
                     SetPassiveKeepAwake();
-                }
-                else
-                {
-                    // If running as a standalone process, exit cleanly.
-                    Logger.LogInfo($"Exiting after {timerType} keep-awake.");
-                    CompleteExit(Environment.ExitCode);
+                    return;
                 }
             }
+
+            // Standalone: exit cleanly. Outside the lock, because shutting down waits for the UI
+            // thread, which may itself be waiting for the lock (e.g. reading ExpireAt).
+            Logger.LogInfo($"Exiting after {timerType} keep-awake.");
+            CompleteExit(Environment.ExitCode);
         }
 
         /// <summary>

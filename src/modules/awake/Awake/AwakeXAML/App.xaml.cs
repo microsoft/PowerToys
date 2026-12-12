@@ -3,7 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Threading;
+using System.Threading.Tasks;
 using Awake.Core;
 using ManagedCommon;
 using Microsoft.UI.Dispatching;
@@ -144,14 +144,16 @@ namespace Awake
 
             // The tray window belongs to the UI thread; destroy it there, but don't let a busy or
             // stuck UI thread keep a ghost icon in the notification area.
-            using var disposed = new ManualResetEventSlim(false);
+            // A TaskCompletionSource rather than an event: the queued callback may still run after the
+            // wait times out, and must not touch a disposed object then.
+            var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             bool queued = _dispatcherQueue.TryEnqueue(() =>
             {
                 trayIconService.Dispose();
-                disposed.Set();
+                disposed.TrySetResult();
             });
 
-            if (!queued || !disposed.Wait(TimeSpan.FromSeconds(1)))
+            if (!queued || !disposed.Task.Wait(TimeSpan.FromSeconds(1)))
             {
                 trayIconService.RemoveIcon();
             }
