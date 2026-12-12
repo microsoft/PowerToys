@@ -1736,6 +1736,7 @@ std::wstring OcrFromHBITMAP( HBITMAP hBitmap )
 //----------------------------------------------------------------------------
 #ifdef __ZOOMIT_POWERTOYS__
 static BOOLEAN g_TrayIconVisible = FALSE;
+static HICON g_TrayIconHandle = NULL;
 static ThemeListener g_trayThemeListener;
 
 static HICON GetZoomItTrayIconHandle()
@@ -1753,6 +1754,16 @@ static HICON GetZoomItTrayIconHandle()
         L"APPICON");
 }
 
+static void ReplaceZoomItTrayIconHandle(HICON hIcon)
+{
+    HICON previousIcon = g_TrayIconHandle;
+    g_TrayIconHandle = hIcon;
+    if (previousIcon != NULL)
+    {
+        DestroyIcon(previousIcon);
+    }
+}
+
 static void RefreshTrayIcon(HWND hWnd)
 {
     if (!g_TrayIconVisible || hWnd == nullptr)
@@ -1767,9 +1778,21 @@ static void RefreshTrayIcon(HWND hWnd)
     tNotifyIconData.uID = 1;
     tNotifyIconData.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     tNotifyIconData.uCallbackMessage = WM_USER_TRAY_ACTIVATE;
-    tNotifyIconData.hIcon = GetZoomItTrayIconHandle();
+    HICON newIcon = GetZoomItTrayIconHandle();
+    if (newIcon == NULL)
+    {
+        return;
+    }
+    tNotifyIconData.hIcon = newIcon;
     lstrcpyn(tNotifyIconData.szTip, APPNAME, sizeof(APPNAME));
-    Shell_NotifyIcon(NIM_MODIFY, &tNotifyIconData);
+    if (Shell_NotifyIcon(NIM_MODIFY, &tNotifyIconData))
+    {
+        ReplaceZoomItTrayIconHandle(newIcon);
+    }
+    else
+    {
+        DestroyIcon(newIcon);
+    }
 }
 
 static void HandleTraySystemThemeChange()
@@ -1797,7 +1820,20 @@ void EnableDisableTrayIcon( HWND hWnd, BOOLEAN Enable )
     tNotifyIconData.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     tNotifyIconData.uCallbackMessage = WM_USER_TRAY_ACTIVATE;
 #ifdef __ZOOMIT_POWERTOYS__
-    tNotifyIconData.hIcon = GetZoomItTrayIconHandle();
+    HICON newIcon = NULL;
+    if (Enable)
+    {
+        newIcon = GetZoomItTrayIconHandle();
+        if (newIcon == NULL)
+        {
+            return;
+        }
+        tNotifyIconData.hIcon = newIcon;
+    }
+    else
+    {
+        tNotifyIconData.hIcon = g_TrayIconHandle;
+    }
 #else
     tNotifyIconData.hIcon = LoadIcon( g_hInstance, L"APPICON" );
 #endif
@@ -1807,12 +1843,23 @@ void EnableDisableTrayIcon( HWND hWnd, BOOLEAN Enable )
     if (Enable)
     {
         const DWORD message = g_TrayIconVisible ? NIM_MODIFY : NIM_ADD;
-        g_TrayIconVisible = Shell_NotifyIcon(message, &tNotifyIconData) ? TRUE : FALSE;
+        if (Shell_NotifyIcon(message, &tNotifyIconData))
+        {
+            g_TrayIconVisible = TRUE;
+            ReplaceZoomItTrayIconHandle(newIcon);
+        }
+        else
+        {
+            DestroyIcon(newIcon);
+        }
     }
     else
     {
-        Shell_NotifyIcon(NIM_DELETE, &tNotifyIconData);
-        g_TrayIconVisible = FALSE;
+        if (Shell_NotifyIcon(NIM_DELETE, &tNotifyIconData))
+        {
+            g_TrayIconVisible = FALSE;
+            ReplaceZoomItTrayIconHandle(NULL);
+        }
     }
 #else
     Shell_NotifyIcon(Enable ? NIM_ADD : NIM_DELETE, &tNotifyIconData);
