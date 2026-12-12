@@ -1,21 +1,21 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.ComponentModel.Composition;
 using System.IO;
 using System.IO.Abstractions;
 using System.Threading;
 
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
+using Microsoft.PowerToys.Settings.UI.Library.Enumerations;
 using Microsoft.PowerToys.Settings.UI.Library.Utilities;
+using PowerOCR.Helpers;
 
 namespace PowerOCR.Settings
 {
-    [Export(typeof(IUserSettings))]
-    public class UserSettings : IUserSettings
+    public partial class UserSettings : IUserSettings
     {
         private readonly SettingsUtils _settingsUtils;
         private const string PowerOcrModuleName = "TextExtractor";
@@ -26,12 +26,12 @@ namespace PowerOCR.Settings
         private readonly IFileSystemWatcher _watcher;
         private readonly Lock _loadingSettingsLock = new();
 
-        [ImportingConstructor]
-        public UserSettings(Helpers.IThrottledActionInvoker throttledActionInvoker)
+        public UserSettings(IThrottledActionInvoker throttledActionInvoker)
         {
             _settingsUtils = SettingsUtils.Default;
             ActivationShortcut = new SettingItem<string>(DefaultActivationShortcut);
             PreferredLanguage = new SettingItem<string>(string.Empty);
+            DefaultCaptureMode = new SettingItem<PowerOcrCaptureMode>(PowerOcrCaptureMode.Normal);
 
             LoadSettingsFromJson();
 
@@ -42,6 +42,8 @@ namespace PowerOCR.Settings
         public SettingItem<string> ActivationShortcut { get; private set; }
 
         public SettingItem<string> PreferredLanguage { get; private set; }
+
+        public SettingItem<PowerOcrCaptureMode> DefaultCaptureMode { get; private set; }
 
         private void LoadSettingsFromJson()
         {
@@ -58,18 +60,14 @@ namespace PowerOCR.Settings
                         {
                             retryCount++;
 
-                            if (!_settingsUtils.SettingsExists(PowerOcrModuleName))
-                            {
-                                Logger.LogInfo("TextExtractor settings.json was missing, creating a new one");
-                                var defaultPowerOcrSettings = new PowerOcrSettings();
-                                defaultPowerOcrSettings.Save(_settingsUtils);
-                            }
-
+                            // This API also creates a source-generated, AOT-safe default file
+                            // when settings.json is missing or corrupt.
                             var settings = _settingsUtils.GetSettingsOrDefault<PowerOcrSettings>(PowerOcrModuleName);
                             if (settings != null)
                             {
                                 ActivationShortcut.Value = settings.Properties.ActivationShortcut.ToString();
                                 PreferredLanguage.Value = settings.Properties.PreferredLanguage.ToString();
+                                DefaultCaptureMode.Value = settings.Properties.DefaultCaptureMode;
                             }
 
                             retry = false;
@@ -99,6 +97,21 @@ namespace PowerOCR.Settings
             }
         }
 
+        public PowerOcrCaptureMode ReadDefaultCaptureMode()
+        {
+            try
+            {
+                // Read-only and fresh, so a capture started right after a Settings change uses the new mode
+                // instead of waiting for the debounced reload. Never writes the file and never takes the reload lock.
+                return _settingsUtils.GetSettingsOrDefaultReadOnly<PowerOcrSettings>(PowerOcrModuleName).Properties.DefaultCaptureMode;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Failed to read the default capture mode; using the last loaded value", ex);
+                return DefaultCaptureMode.Value;
+            }
+        }
+
         public void SendSettingsTelemetry()
         {
             Logger.LogInfo("Sending settings telemetry");
@@ -109,17 +122,12 @@ namespace PowerOCR.Settings
                 Logger.LogError("Failed to send settings telemetry");
                 return;
             }
+        }
 
-            // TODO: Send Telemetry when settings change
-            // var telemetrySettings = new Telemetry.PowerOcrSettings(properties.VisibleColorFormats)
-            // {
-            //     ActivationShortcut = properties.ActivationShortcut.ToString(),
-            //     ActivationBehavior = properties.ActivationAction.ToString(),
-            //     ColorFormatForClipboard = properties.CopiedColorRepresentation.ToString(),
-            //     ShowColorName = properties.ShowColorName,
-            // };
-            //
-            // PowerToysTelemetry.Log.WriteEvent(telemetrySettings);
+        public void Dispose()
+        {
+            _watcher?.Dispose();
+            GC.SuppressFinalize(this);
         }
     }
 }

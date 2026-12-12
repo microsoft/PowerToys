@@ -2,6 +2,7 @@
 #include "pch.h"
 
 #include <common/telemetry/EtwTrace/EtwTrace.h>
+#include <common/utils/context_menu_lifecycle.h>
 #include <common/utils/process_path.h>
 #include <common/utils/resources.h>
 #include <common/utils/elevation.h>
@@ -22,6 +23,31 @@ using namespace Microsoft::WRL;
 
 HINSTANCE g_hInst = 0;
 Shared::Trace::ETWTrace trace(L"FileLocksmithContextMenu");
+
+namespace
+{
+    void ensure_servicing_window()
+    {
+        context_menu_lifecycle::ensure_servicing_window(
+            &g_hInst,
+            L"Microsoft.PowerToys.FileLocksmithContextMenu_",
+            L"PowerToys.FileLocksmithContextMenu.ServicingWindow",
+            5000,
+            Trace::ServicingWindowInitialization);
+    }
+
+    const std::wstring& get_context_menu_caption()
+    {
+        static const std::wstring caption = GET_RESOURCE_STRING_FALLBACK(IDS_FILE_LOCKSMITH_CONTEXT_MENU_ENTRY, L"Unlock with File Locksmith");
+        return caption;
+    }
+
+    const std::wstring& get_icon_resource_path()
+    {
+        static const std::wstring path = get_module_folderpath(g_hInst) + L"\\Assets\\FileLocksmith\\FileLocksmith.ico";
+        return path;
+    }
+}
 
 BOOL APIENTRY DllMain( HMODULE hModule,
                        DWORD  ul_reason_for_call,
@@ -51,15 +77,12 @@ public:
     // IExplorerCommand
     IFACEMETHODIMP GetTitle(_In_opt_ IShellItemArray* items, _Outptr_result_nullonfailure_ PWSTR* name)
     {
-        return SHStrDup(context_menu_caption.c_str(), name);
+        return SHStrDup(get_context_menu_caption().c_str(), name);
     }
 
     IFACEMETHODIMP GetIcon(_In_opt_ IShellItemArray*, _Outptr_result_nullonfailure_ PWSTR* icon)
     {
-        std::wstring iconResourcePath = get_module_folderpath(g_hInst);
-        iconResourcePath += L"\\Assets\\FileLocksmith\\";
-        iconResourcePath += L"FileLocksmith.ico";
-        return SHStrDup(iconResourcePath.c_str(), icon);
+        return SHStrDup(get_icon_resource_path().c_str(), icon);
     }
 
     IFACEMETHODIMP GetToolTip(_In_opt_ IShellItemArray*, _Outptr_result_nullonfailure_ PWSTR* infoTip)
@@ -76,23 +99,25 @@ public:
 
     IFACEMETHODIMP GetState(_In_opt_ IShellItemArray* selection, _In_ BOOL okToBeSlow, _Out_ EXPCMDSTATE* cmdState)
     {
+        auto& settings = FileLocksmithSettingsInstance();
+        if (!settings.GetEnabled() || settings.GetShowInExtendedContextMenu())
+        {
+            *cmdState = ECS_HIDDEN;
+            return S_OK;
+        }
+
         *cmdState = ECS_ENABLED;
-
-        if (!FileLocksmithSettingsInstance().GetEnabled())
-        {
-            *cmdState = ECS_HIDDEN;
-        }
-
-        if (FileLocksmithSettingsInstance().GetShowInExtendedContextMenu())
-        {
-            *cmdState = ECS_HIDDEN;
-        }
-
         return S_OK;
     }
 
     IFACEMETHODIMP Invoke(_In_opt_ IShellItemArray* selection, _In_opt_ IBindCtx*) noexcept
     {
+        context_menu_lifecycle::activity_guard activity;
+        if (!activity)
+        {
+            return HRESULT_FROM_WIN32(ERROR_SHUTDOWN_IN_PROGRESS);
+        }
+
         trace.UpdateState(true);
 
         Trace::Invoked();
@@ -179,9 +204,6 @@ public:
 
 protected:
     ComPtr<IUnknown> m_site;
-
-private:
-    std::wstring context_menu_caption = GET_RESOURCE_STRING_FALLBACK(IDS_FILE_LOCKSMITH_CONTEXT_MENU_ENTRY, L"Unlock with File Locksmith");
 };
 
 CoCreatableClass(FileLocksmithContextMenuCommand)
@@ -190,6 +212,7 @@ CoCreatableClassWrlCreatorMapInclude(FileLocksmithContextMenuCommand)
 
 STDAPI DllGetActivationFactory(_In_ HSTRING activatableClassId, _COM_Outptr_ IActivationFactory** factory)
 {
+    ensure_servicing_window();
     return Module<ModuleType::InProc>::GetModule().GetActivationFactory(activatableClassId, factory);
 }
 
@@ -200,5 +223,6 @@ STDAPI DllCanUnloadNow()
 
 STDAPI DllGetClassObject(_In_ REFCLSID rclsid, _In_ REFIID riid, _COM_Outptr_ void** instance)
 {
+    ensure_servicing_window();
     return Module<InProc>::GetModule().GetClassObject(rclsid, riid, instance);
 }

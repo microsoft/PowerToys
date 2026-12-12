@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="windowing-and-layouts-frame" x1="0" y1="24" x2="112" y2="112" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2470B2"/>
+      <stop offset="1" stop-color="#14518A"/>
+    </linearGradient>
+    <linearGradient id="windowing-and-layouts-left" x1="8" y1="88" x2="82" y2="104" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#63C5F0"/>
+      <stop offset="1" stop-color="#22A4E4"/>
+    </linearGradient>
+    <linearGradient id="windowing-and-layouts-top" x1="105.5" y1="36.5" x2="161.5" y2="83.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#60C3F0"/>
+      <stop offset="1" stop-color="#27A7E5"/>
+    </linearGradient>
+    <linearGradient id="windowing-and-layouts-bottom" x1="98.5" y1="103" x2="168.5" y2="146" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#60C3F0"/>
+      <stop offset="1" stop-color="#27A7E5"/>
+    </linearGradient>
+    <filter id="windowing-and-layouts-shadow" x="0" y="24" width="192" height="144" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="1"/>
+    </filter>
+  </defs>
+  <rect y="24" width="192" height="144" rx="8" fill="url(#windowing-and-layouts-frame)"/>
+  <g fill="#000" fill-opacity="0.3" filter="url(#windowing-and-layouts-shadow)">
+    <rect x="15" y="40" width="60" height="114" rx="8"/>
+    <rect x="93" y="40" width="84" height="42" rx="8"/>
+    <rect x="93" y="97" width="84" height="57" rx="8"/>
+  </g>
+  <rect x="15" y="39" width="60" height="114" rx="8" fill="url(#windowing-and-layouts-left)"/>
+  <rect x="93" y="39" width="84" height="42" rx="8" fill="url(#windowing-and-layouts-top)"/>
+  <rect x="93" y="96" width="84" height="57" rx="8" fill="url(#windowing-and-layouts-bottom)"/>
+</svg>

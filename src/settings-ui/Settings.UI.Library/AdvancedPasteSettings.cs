@@ -75,6 +75,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 "FixSpellingAndGrammar",
                 "PasteAsTxtFile",
                 "PasteAsPngFile",
+                "PasteAsJpgFile",
                 "PasteAsHtmlFile",
                 "TranscodeToMp3",
                 "TranscodeToMp4",
@@ -101,7 +102,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                         hotkeyAccessors.Add(new HotkeyAccessor(
                             () => additionalAction.CoachingShortcut,
                             value => additionalAction.CoachingShortcut = value ?? new HotkeySettings(),
-                            "FixSpellingAndGrammarCoaching"));
+                            "FixSpellingAndGrammar_CoachingShortcut"));
                     }
                 }
             }
@@ -112,7 +113,10 @@ namespace Microsoft.PowerToys.Settings.UI.Library
                 hotkeyAccessors.Add(new HotkeyAccessor(
                     () => customAction.Shortcut,
                     value => customAction.Shortcut = value ?? new HotkeySettings(),
-                    customAction.Name));
+                    customAction.Name)
+                {
+                    IsHeaderLiteral = true,
+                });
             }
 
             return hotkeyAccessors.ToArray();

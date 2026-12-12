@@ -17,32 +17,6 @@ engine:
   args:
     - "--deny-tool"
     - "write"
-    - "--deny-tool"
-    - "shell(cat)"
-    - "--deny-tool"
-    - "shell(date)"
-    - "--deny-tool"
-    - "shell(echo)"
-    - "--deny-tool"
-    - "shell(grep)"
-    - "--deny-tool"
-    - "shell(head)"
-    - "--deny-tool"
-    - "shell(ls)"
-    - "--deny-tool"
-    - "shell(printf)"
-    - "--deny-tool"
-    - "shell(pwd)"
-    - "--deny-tool"
-    - "shell(sort)"
-    - "--deny-tool"
-    - "shell(tail)"
-    - "--deny-tool"
-    - "shell(uniq)"
-    - "--deny-tool"
-    - "shell(wc)"
-    - "--deny-tool"
-    - "shell(yq)"
 model: small
 max-turns: 5
 max-ai-credits: 10
@@ -54,10 +28,39 @@ permissions:
   issues: read
   copilot-requests: write
 tools:
-  bash: [safeoutputs]
+  bash: false
   edit: false
   github: false
-  cli-proxy: true
+  cli-proxy: false
+jobs:
+  activation:
+    steps:
+      - name: Require complete daily AI credit accounting
+        id: strict-daily-aic
+        uses: actions/github-script@v9.0.0
+        env:
+          GH_AW_WORKFLOW_NAME: AI Issue Triage
+          GH_AW_WORKFLOW_ID: issue-triage
+          GH_AW_GITHUB_TOKEN: ${{ github.token }}
+          GH_AW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GH_AW_MAX_DAILY_AI_CREDITS: "300"
+          # The runtime's fallback estimates the entire run from the agent cap,
+          # but detection has a separate budget. Recheck without that fallback.
+          GH_AW_MAX_AI_CREDITS: "0"
+        with:
+          github-token: ${{ github.token }}
+          script: |
+            const path = require('path');
+            const actionsDir = path.join(process.env.RUNNER_TEMP, 'gh-aw', 'actions');
+            const { setupGlobals } = require(path.join(actionsDir, 'setup_globals.cjs'));
+            setupGlobals(core, github, context, exec, io, getOctokit);
+            const { main } = require(path.join(actionsDir, 'check_daily_aic_workflow_guardrail.cjs'));
+            await main();
+      - name: Block activation without verified budget headroom
+        if: steps.strict-daily-aic.outputs.daily_ai_credits_guardrail_status != 'under_budget'
+        run: |
+          echo "::error::Daily AI credit accounting did not verify available budget; agent startup is blocked."
+          exit 1
 steps:
   - name: Set up Python
     uses: actions/setup-python@v7.0.0
@@ -80,6 +83,9 @@ steps:
       "/tmp/gh-aw/bug-report-context.md"
 safe-outputs:
   report-failure-as-issue: false
+  report-failed-jobs: false
+  report-incomplete:
+    create-issue: false
   noop:
     report-as-issue: false
   jobs:
@@ -171,6 +177,7 @@ safe-outputs:
           with:
             python-version: "3.12"
         - name: Rebuild current deterministic evidence
+          id: refresh
           env:
             GITHUB_TOKEN: ${{ github.token }}
             ISSUE_TRIAGE_FORCE_EVIDENCE: "true"
@@ -181,11 +188,13 @@ safe-outputs:
             "$RUNNER_TEMP/verified-triage-event.json"
             "$RUNNER_TEMP/verified-evidence.json"
         - name: Rebuild sanitized bug report context
+          if: steps.refresh.outputs.should_process == 'true'
           run: >-
             python .github/scripts/issue-triage/bug-report-analyzer.py
             "$RUNNER_TEMP/verified-triage-event.json"
             "$RUNNER_TEMP/verified-bug-report-context.md"
         - name: Verify agent output against current evidence
+          if: steps.refresh.outputs.should_process == 'true'
           run: >-
             python .github/scripts/issue-triage/verify-agent-output.py
             "$GH_AW_AGENT_OUTPUT"
@@ -193,6 +202,7 @@ safe-outputs:
             "$RUNNER_TEMP/verified-bug-report-context.md"
             "$RUNNER_TEMP/verified-triage-output.json"
         - name: Upsert canonical triage summary
+          if: steps.refresh.outputs.should_process == 'true'
           uses: actions/github-script@v9.0.0
           env:
             ISSUE_TRIAGE_VERIFIED_OUTPUT: ${{ runner.temp }}/verified-triage-output.json
@@ -402,6 +412,19 @@ safe-outputs:
               }
 
               const issueNumber = context.issue.number;
+              const getCurrentIssue = async () => {
+                const response = await github.rest.issues.get({
+                  ...context.repo,
+                  issue_number: issueNumber
+                });
+                return response.data;
+              };
+              const skipWriteIfClosed = async action => {
+                const currentIssue = await getCurrentIssue();
+                if (currentIssue.state === 'open') return false;
+                core.notice(`Issue is closed; ${action} was skipped.`);
+                return true;
+              };
               const allowedDuplicateNumbers = new Set(
                 verified.requested_duplicate_numbers
               );
@@ -591,6 +614,7 @@ safe-outputs:
               );
               const body = bodyLines.join('\n');
 
+              if (await skipWriteIfClosed('triage publication')) return;
               const comments = await github.paginate(github.rest.issues.listComments, {
                 ...context.repo,
                 issue_number: issueNumber,
@@ -604,6 +628,7 @@ safe-outputs:
                 )
                 .sort((left, right) => left.id - right.id)[0];
 
+              if (await skipWriteIfClosed('triage publication')) return;
               let comment;
               if (canonical) {
                 comment = await github.rest.issues.updateComment({
@@ -626,6 +651,7 @@ safe-outputs:
                 );
               }
 
+              if (await skipWriteIfClosed('triage label updates')) return;
               const needsAuthorFeedback =
                 needsEnglishTranslation || hasMissingInformation;
               const currentLabels = new Set(
@@ -657,7 +683,9 @@ safe-outputs:
                 });
               }
               if (verifiedDuplicates.length) {
+                if (await skipWriteIfClosed('the duplicate suggestion')) return;
                 const strongest = verifiedDuplicates[0];
+                const suggestionStartedAt = Math.floor(Date.now() / 1000);
                 const response = await github.request(
                   'PATCH /repos/{owner}/{repo}/issues/{issue_number}',
                   {
@@ -680,14 +708,27 @@ safe-outputs:
                 );
 
                 if (response.data?.state === 'closed') {
-                  await github.rest.issues.update({
-                    ...context.repo,
-                    issue_number: issueNumber,
-                    state: 'open'
-                  });
-                  core.setFailed(
-                    'GitHub applied the close instead of holding it for review; the issue was reopened'
-                  );
+                  const currentIssue = await getCurrentIssue();
+                  const closedAt = Date.parse(currentIssue.closed_at);
+                  const closedBySuggestion =
+                    currentIssue.state === 'closed' &&
+                    currentIssue.closed_by?.login === 'github-actions[bot]' &&
+                    Number.isFinite(closedAt) &&
+                    Math.floor(closedAt / 1000) >= suggestionStartedAt;
+                  if (closedBySuggestion) {
+                    await github.rest.issues.update({
+                      ...context.repo,
+                      issue_number: issueNumber,
+                      state: 'open'
+                    });
+                    core.setFailed(
+                      'GitHub applied the close instead of holding it for review; the issue was reopened'
+                    );
+                  } else {
+                    core.setFailed(
+                      'GitHub returned the issue as closed after the duplicate suggestion, but the workflow did not reopen it because the closure was not caused by this request'
+                    );
+                  }
                 }
               }
 ---
@@ -714,6 +755,11 @@ The `noop` tool is reserved exclusively for deterministic preprocessing before
 you start. Never call `noop`. Your final action must always be exactly one
 `publish_triage_summary` call, including when the issue is complete, no
 duplicate exists, and no author action is needed.
+
+Use the typed `safeoutputs` MCP tool exposed in your tool list, not a shell
+command or CLI proxy. Pass `has_missing_information` as a JSON boolean
+(`true` or `false`), never a quoted string. Do not construct shell commands,
+temporary files, or JSON serialization helpers to publish the result.
 
 ## Duplicate judgment
 
@@ -787,7 +833,7 @@ Call `publish_triage_summary` exactly once with:
 
 The deterministic publisher independently verifies the latest stable release.
 An outdated version is advisory and must not change missing-information status.
-- `has_missing_information`: true or false.
+- `has_missing_information`: the JSON boolean true or false, not a string.
 - `missing_information`: one concise sentence listing the important gaps, or
   `None`.
 - `duplicate_candidates_json`: a JSON string containing an array of zero to

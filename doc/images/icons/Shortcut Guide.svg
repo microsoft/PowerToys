@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="shortcut-guide-board" x1="8.5" y1="42.75" x2="76" y2="191" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#888F98"/>
+      <stop offset="1" stop-color="#65717C"/>
+    </linearGradient>
+    <linearGradient id="shortcut-guide-arrow" x1="122" y1="140" x2="166.6" y2="180.1" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#38C6F2"/>
+      <stop offset="1" stop-color="#22A8E6"/>
+    </linearGradient>
+    <filter id="shortcut-guide-shadow" x="100" y="95" width="100" height="100" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+  </defs>
+  <rect x="8.5" y="42.75" width="167.75" height="102.75" rx="8" fill="url(#shortcut-guide-board)"/>
+  <g fill="#CCD4DB">
+    <rect x="19.5" y="53.5" width="19.75" height="20" rx="3"/>
+    <rect x="44.5" y="53.5" width="20" height="20" rx="3"/>
+    <rect x="69.75" y="53.5" width="20" height="20" rx="3"/>
+    <rect x="95" y="53.5" width="20" height="20" rx="3"/>
+    <rect x="120.25" y="53.5" width="20" height="20" rx="3"/>
+    <rect x="145.5" y="53.5" width="20" height="20" rx="3"/>
+    <rect x="19.5" y="84.25" width="33.25" height="19.75" rx="3"/>
+    <rect x="58.25" y="84.25" width="19.75" height="19.75" rx="3"/>
+    <rect x="83.25" y="84.25" width="19.75" height="19.75" rx="3"/>
+    <rect x="108.5" y="84.25" width="20" height="19.75" rx="3"/>
+    <rect x="134" y="84.25" width="31.5" height="19.75" rx="3"/>
+    <rect x="19.5" y="115" width="33.25" height="19.75" rx="3"/>
+    <rect x="58.25" y="115" width="70.25" height="19.75" rx="3"/>
+  </g>
+  <g fill="#000" stroke="#000" fill-opacity="0.35" stroke-opacity="0.35" filter="url(#shortcut-guide-shadow)" transform="translate(0.5 2.5)">
+    <path d="M122.6 144.5A29.5 29.5 0 1 1 172.86 167.86" fill="none" stroke-width="11" stroke-linecap="round"/>
+    <path d="M160.3 157.84L181.16 178.7H160.3Z" stroke-width="5" stroke-linejoin="round"/>
+  </g>
+  <path d="M122.6 144.5A29.5 29.5 0 1 1 172.86 167.86" stroke="url(#shortcut-guide-arrow)" stroke-width="11" stroke-linecap="round"/>
+  <path d="M160.3 157.84L181.16 178.7H160.3Z" fill="url(#shortcut-guide-arrow)" stroke="url(#shortcut-guide-arrow)" stroke-width="5" stroke-linejoin="round"/>
+</svg>

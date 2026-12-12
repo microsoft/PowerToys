@@ -14,14 +14,14 @@ public:
     bool AllLaunchedAndMoved() noexcept;
     bool AllInstancesOfTheAppLaunchedAndMoved(const WorkspacesData::WorkspacesProject::Application& app) noexcept;
 
-    const WorkspacesData::LaunchingAppStateMap& Get() noexcept;
+    WorkspacesData::LaunchingAppStateMap Get();
     std::optional<WorkspacesData::LaunchingAppState> Get(const WorkspacesData::WorkspacesProject::Application& app) noexcept;
     std::optional<WorkspacesData::LaunchingAppState> GetNext(LaunchingState state) noexcept;
     
     bool IsWindowProcessed(HWND window) noexcept;
 
     void Update(const WorkspacesData::WorkspacesProject::Application& app, LaunchingState state);
-    void Update(const WorkspacesData::WorkspacesProject::Application& app, HWND window, LaunchingState state);
+    void Update(const WorkspacesData::WorkspacesProject::Application& app, HWND window, LaunchingState state, DWORD existingWindowProcessId = 0);
     void Cancel();
     
 private:

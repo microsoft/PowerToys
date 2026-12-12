@@ -159,11 +159,9 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             _runElevated = GeneralSettingsConfig.RunElevated;
             _enableWarningsElevatedApps = GeneralSettingsConfig.EnableWarningsElevatedApps;
             _enableQuickAccess = GeneralSettingsConfig.EnableQuickAccess;
-            _quickAccessShortcut = GeneralSettingsConfig.QuickAccessShortcut;
-            if (_quickAccessShortcut != null)
-            {
-                _quickAccessShortcut.PropertyChanged += QuickAccessShortcut_PropertyChanged;
-            }
+            _quickAccessShortcut = GeneralSettingsConfig.QuickAccessShortcut ?? GeneralSettings.DefaultQuickAccessShortcut;
+            GeneralSettingsConfig.QuickAccessShortcut = _quickAccessShortcut;
+            _quickAccessShortcut.PropertyChanged += QuickAccessShortcut_PropertyChanged;
 
             RunningAsUserDefaultText = runAsUserText;
             RunningAsAdminDefaultText = runAsAdminText;
@@ -539,13 +537,12 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                         _quickAccessShortcut.PropertyChanged -= QuickAccessShortcut_PropertyChanged;
                     }
 
-                    _quickAccessShortcut = value;
-                    if (_quickAccessShortcut != null)
-                    {
-                        _quickAccessShortcut.PropertyChanged += QuickAccessShortcut_PropertyChanged;
-                    }
+                    // Coalesce inside the branch so setting null (Reset) still raises PropertyChanged
+                    // even when the shortcut is already empty; ShortcutControl depends on this.
+                    _quickAccessShortcut = value ?? GeneralSettings.DefaultQuickAccessShortcut;
+                    _quickAccessShortcut.PropertyChanged += QuickAccessShortcut_PropertyChanged;
 
-                    GeneralSettingsConfig.QuickAccessShortcut = value;
+                    GeneralSettingsConfig.QuickAccessShortcut = _quickAccessShortcut;
                     NotifyPropertyChanged();
                 }
             }
@@ -967,7 +964,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 if (value != _isBugReportRunning)
                 {
                     _isBugReportRunning = value;
-                    NotifyPropertyChanged();
+                    OnPropertyChanged();
                 }
             }
         }
@@ -1041,7 +1038,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
-        public void NotifyPropertyChanged([CallerMemberName] string propertyName = null, bool reDoBackupDryRun = true)
+        public void NotifyPropertyChanged([CallerMemberName] string propertyName = null)
         {
             // Notify UI of property change
             OnPropertyChanged(propertyName);
@@ -1050,7 +1047,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
             SendConfigMSG(outsettings.ToString());
 
-            if (reDoBackupDryRun && DoBackupAndRestoreDryRun != null)
+            if (DoBackupAndRestoreDryRun != null)
             {
                 DoBackupAndRestoreDryRun(500);
             }
@@ -1142,13 +1139,13 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         public void NotifyAllBackupAndRestoreProperties()
         {
-            NotifyPropertyChanged(nameof(LastSettingsBackupDate), false);
-            NotifyPropertyChanged(nameof(LastSettingsBackupSource), false);
-            NotifyPropertyChanged(nameof(LastSettingsBackupFileName), false);
-            NotifyPropertyChanged(nameof(CurrentSettingMatchText), false);
-            NotifyPropertyChanged(nameof(SettingsBackupMessage), false);
-            NotifyPropertyChanged(nameof(BackupRestoreMessageSeverity), false);
-            NotifyPropertyChanged(nameof(SettingsBackupRestoreMessageVisible), false);
+            OnPropertyChanged(nameof(LastSettingsBackupDate));
+            OnPropertyChanged(nameof(LastSettingsBackupSource));
+            OnPropertyChanged(nameof(LastSettingsBackupFileName));
+            OnPropertyChanged(nameof(CurrentSettingMatchText));
+            OnPropertyChanged(nameof(SettingsBackupMessage));
+            OnPropertyChanged(nameof(BackupRestoreMessageSeverity));
+            OnPropertyChanged(nameof(SettingsBackupRestoreMessageVisible));
         }
 
         /// <summary>
@@ -1270,9 +1267,13 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         internal void RefreshSettingsOnExternalChange()
         {
-            EnableDataDiagnostics = DataDiagnosticsSettings.GetEnabledValue();
+            _enableDataDiagnostics = DataDiagnosticsSettings.GetEnabledValue();
+            if (!_enableDataDiagnostics)
+            {
+                EnableViewDataDiagnostics = false;
+            }
 
-            NotifyPropertyChanged(nameof(EnableDataDiagnostics));
+            OnPropertyChanged(nameof(EnableDataDiagnostics));
         }
 
         // Per retention policy
@@ -1364,6 +1365,11 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             if (_settingsRepository != null)
             {
                 _settingsRepository.SettingsChanged -= OnSettingsChanged;
+            }
+
+            if (_quickAccessShortcut != null)
+            {
+                _quickAccessShortcut.PropertyChanged -= QuickAccessShortcut_PropertyChanged;
             }
 
             GC.SuppressFinalize(this);

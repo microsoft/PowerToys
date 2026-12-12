@@ -6,6 +6,8 @@ using Microsoft.PowerToys.Settings.UI.Library;
 
 namespace AdvancedPaste.Models;
 
+// Values are sent as numbers in telemetry events (for example AdvancedPasteFormatClickedEvent),
+// so every member has an explicit value. Never change or reuse an existing value; give new members the next unused one.
 public enum PasteFormats
 {
     [PasteFormatMetadata(
@@ -20,21 +22,11 @@ public enum PasteFormats
 
     [PasteFormatMetadata(
         IsCoreAction = true,
-        ResourceId = "PasteAsSingleLine",
-        IconGlyph = "\uE8E9",
-        RequiresAIService = false,
-        CanPreview = false,
-        SupportedClipboardFormats = ClipboardFormat.Text,
-        KernelFunctionDescription = "Takes clipboard text and replaces line breaks with spaces to produce a single line.")]
-    SingleLine = 12,
-
-    [PasteFormatMetadata(
-        IsCoreAction = true,
         ResourceId = "PasteAsMarkdown",
         IconGlyph = "\ue8a5",
         RequiresAIService = false,
         CanPreview = false,
-        SupportedClipboardFormats = ClipboardFormat.Text,
+        SupportedClipboardFormats = ClipboardFormat.Text | ClipboardFormat.Html,
         KernelFunctionDescription = "Takes clipboard text and formats it as markdown text.")]
     Markdown = 1,
 
@@ -94,6 +86,17 @@ public enum PasteFormats
 
     [PasteFormatMetadata(
         IsCoreAction = false,
+        ResourceId = "PasteAsJpgFile",
+        IconGlyph = "\uE8B9",
+        RequiresAIService = false,
+        CanPreview = false,
+        SupportedClipboardFormats = ClipboardFormat.Image,
+        IPCKey = AdvancedPastePasteAsFileAction.PropertyNames.PasteAsJpgFile,
+        KernelFunctionDescription = "Takes an image in the clipboard and transforms it to a JPG (JPEG) file.")]
+    PasteAsJpgFile = 12,
+
+    [PasteFormatMetadata(
+        IsCoreAction = false,
         ResourceId = "PasteAsHtmlFile",
         IconGlyph = "\uF6FA",
         RequiresAIService = false,
@@ -139,8 +142,18 @@ public enum PasteFormats
         IconGlyph = "\uE945",
         RequiresAIService = true,
         CanPreview = true,
-        SupportedClipboardFormats = ClipboardFormat.Text | ClipboardFormat.Image,
+        SupportedClipboardFormats = ClipboardFormat.Text | ClipboardFormat.Html | ClipboardFormat.Image,
         KernelFunctionDescription = "Takes user instructions and applies them to the current clipboard content (text or image). Use this function for image analysis, description, or transformation tasks beyond simple OCR.",
         RequiresPrompt = true)]
     CustomTextTransformation = 11,
+
+    [PasteFormatMetadata(
+        IsCoreAction = true,
+        ResourceId = "PasteAsSingleLine",
+        IconGlyph = "\uE8E9",
+        RequiresAIService = false,
+        CanPreview = false,
+        SupportedClipboardFormats = ClipboardFormat.Text,
+        KernelFunctionDescription = "Takes clipboard text and replaces line breaks with spaces to produce a single line.")]
+    SingleLine = 13,
 }

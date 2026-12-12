@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Linq;
+using System.ComponentModel;
+using System.IO;
+using System.Security;
 using System.Windows;
 
 using ManagedCommon;
@@ -13,68 +15,64 @@ namespace Common.UI
 {
     public partial class ThemeManager : IDisposable
     {
-        private readonly Application _app;
-        private const string LightTheme = "Light.Accent1";
-        private const string DarkTheme = "Dark.Accent1";
-        private const string HighContrastOneTheme = "HighContrast.Accent2";
-        private const string HighContrastTwoTheme = "HighContrast.Accent3";
-        private const string HighContrastBlackTheme = "HighContrast.Accent4";
-        private const string HighContrastWhiteTheme = "HighContrast.Accent5";
+        private const string LightThemeUri = "pack://application:,,,/Themes/Light.xaml";
+        private const string DarkThemeUri = "pack://application:,,,/Themes/Dark.xaml";
+        private const string HighContrastOneThemeUri = "pack://application:,,,/Themes/HighContrast1.xaml";
+        private const string HighContrastTwoThemeUri = "pack://application:,,,/Themes/HighContrast2.xaml";
+        private const string HighContrastBlackThemeUri = "pack://application:,,,/Themes/HighContrastBlack.xaml";
+        private const string HighContrastWhiteThemeUri = "pack://application:,,,/Themes/HighContrastWhite.xaml";
 
+        private readonly Application _app;
+
+        private ResourceDictionary _currentThemeDictionary;
         private Theme _currentTheme;
         private Theme _settingsTheme;
-        private bool _disposed;
+        private volatile bool _disposed;
 
         public event ThemeChangedHandler ThemeChanged;
 
         public ThemeManager(Application app)
         {
+            ArgumentNullException.ThrowIfNull(app);
             _app = app;
 
-            Uri highContrastOneThemeUri = new Uri("pack://application:,,,/Themes/HighContrast1.xaml");
-            Uri highContrastTwoThemeUri = new Uri("pack://application:,,,/Themes/HighContrast2.xaml");
-            Uri highContrastBlackThemeUri = new Uri("pack://application:,,,/Themes/HighContrastWhite.xaml");
-            Uri highContrastWhiteThemeUri = new Uri("pack://application:,,,/Themes/HighContrastBlack.xaml");
-            Uri lightThemeUri = new Uri("pack://application:,,,/Themes/Light.xaml");
-            Uri darkThemeUri = new Uri("pack://application:,,,/Themes/Dark.xaml");
-
-            ControlzEx.Theming.ThemeManager.Current.AddLibraryTheme(
-                new ControlzEx.Theming.LibraryTheme(
-                    highContrastOneThemeUri,
-                    CustomLibraryThemeProvider.DefaultInstance));
-            ControlzEx.Theming.ThemeManager.Current.AddLibraryTheme(
-                new ControlzEx.Theming.LibraryTheme(
-                    highContrastTwoThemeUri,
-                    CustomLibraryThemeProvider.DefaultInstance));
-            ControlzEx.Theming.ThemeManager.Current.AddLibraryTheme(
-                new ControlzEx.Theming.LibraryTheme(
-                    highContrastBlackThemeUri,
-                    CustomLibraryThemeProvider.DefaultInstance));
-            ControlzEx.Theming.ThemeManager.Current.AddLibraryTheme(
-                new ControlzEx.Theming.LibraryTheme(
-                    highContrastWhiteThemeUri,
-                    CustomLibraryThemeProvider.DefaultInstance));
-            ControlzEx.Theming.ThemeManager.Current.AddLibraryTheme(
-                new ControlzEx.Theming.LibraryTheme(
-                    lightThemeUri,
-                    CustomLibraryThemeProvider.DefaultInstance));
-            ControlzEx.Theming.ThemeManager.Current.AddLibraryTheme(
-                new ControlzEx.Theming.LibraryTheme(
-                    darkThemeUri,
-                    CustomLibraryThemeProvider.DefaultInstance));
-
             ResetTheme();
-            ControlzEx.Theming.ThemeManager.Current.ThemeSyncMode = ControlzEx.Theming.ThemeSyncMode.SyncWithAppMode;
-            ControlzEx.Theming.ThemeManager.Current.ThemeChanged += Current_ThemeChanged;
+            SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
             SystemParameters.StaticPropertyChanged += SystemParameters_StaticPropertyChanged;
         }
 
-        private void SystemParameters_StaticPropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+        private void SystemParameters_StaticPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(SystemParameters.HighContrast))
             {
-                ResetTheme();
+                ScheduleResetTheme();
             }
+        }
+
+        private void SystemEvents_UserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+        {
+            if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Accessibility)
+            {
+                ScheduleResetTheme();
+            }
+        }
+
+        private void ScheduleResetTheme()
+        {
+            if (_disposed || _app.Dispatcher.HasShutdownStarted || _app.Dispatcher.HasShutdownFinished)
+            {
+                return;
+            }
+
+            _app.Dispatcher.BeginInvoke(() =>
+            {
+                if (_disposed || _app.Dispatcher.HasShutdownStarted || _app.Dispatcher.HasShutdownFinished)
+                {
+                    return;
+                }
+
+                ResetTheme();
+            });
         }
 
         public Theme GetCurrentTheme()
@@ -84,33 +82,81 @@ namespace Common.UI
 
         private static Theme GetHighContrastBaseType()
         {
-            string registryKey = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes";
-            string theme = (string)Registry.GetValue(registryKey, "CurrentTheme", string.Empty);
-            theme = theme.Split('\\').Last().Split('.').First().ToString();
-
-            switch (theme)
+            try
             {
-                case "hc1":
+                string registryKey = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes";
+                string themePath = Registry.GetValue(registryKey, "CurrentTheme", string.Empty) as string;
+                string theme = string.IsNullOrEmpty(themePath) ? string.Empty : Path.GetFileNameWithoutExtension(themePath);
+
+                if (string.Equals(theme, "hc1", StringComparison.OrdinalIgnoreCase))
+                {
                     return Theme.HighContrastOne;
-                case "hc2":
+                }
+
+                if (string.Equals(theme, "hc2", StringComparison.OrdinalIgnoreCase))
+                {
                     return Theme.HighContrastTwo;
-                case "hcwhite":
+                }
+
+                if (string.Equals(theme, "hcwhite", StringComparison.OrdinalIgnoreCase))
+                {
                     return Theme.HighContrastWhite;
-                case "hcblack":
+                }
+
+                if (string.Equals(theme, "hcblack", StringComparison.OrdinalIgnoreCase))
+                {
                     return Theme.HighContrastBlack;
-                default:
-                    return Theme.HighContrastOne;
+                }
+
+                return Theme.HighContrastOne;
             }
+            catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
+            {
+                return Theme.HighContrastOne;
+            }
+        }
+
+        private static Uri GetThemeUri(Theme theme)
+        {
+            string themeUri = theme switch
+            {
+                Theme.HighContrastOne => HighContrastOneThemeUri,
+                Theme.HighContrastTwo => HighContrastTwoThemeUri,
+                Theme.HighContrastBlack => HighContrastBlackThemeUri,
+                Theme.HighContrastWhite => HighContrastWhiteThemeUri,
+                Theme.Dark => DarkThemeUri,
+                _ => LightThemeUri,
+            };
+
+            return new Uri(themeUri, UriKind.Absolute);
+        }
+
+        private static Theme ResolveTheme(Theme theme)
+        {
+            if (theme != Theme.System)
+            {
+                return theme;
+            }
+
+            if (SystemParameters.HighContrast)
+            {
+                return GetHighContrastBaseType();
+            }
+
+            return ThemeHelpers.GetEffectiveAppTheme() == AppTheme.Dark ? Theme.Dark : Theme.Light;
         }
 
         private void ResetTheme()
         {
-            ChangeTheme(_settingsTheme == Theme.System ? Theme.System : _currentTheme);
+            if (_settingsTheme == Theme.System)
+            {
+                ChangeTheme(Theme.System);
+            }
         }
 
         public static string GetWindowsBaseColor()
         {
-            return ControlzEx.Theming.WindowsThemeHelper.GetWindowsBaseColor();
+            return ThemeHelpers.GetEffectiveAppTheme() == AppTheme.Dark ? "Dark" : "Light";
         }
 
         public void ChangeTheme(Theme theme, bool fromSettings = false)
@@ -120,67 +166,28 @@ namespace Common.UI
                 _settingsTheme = theme;
             }
 
+            Theme resolvedTheme = ResolveTheme(theme);
+            if (_currentThemeDictionary != null && resolvedTheme == _currentTheme)
+            {
+                return;
+            }
+
+            var newThemeDictionary = new ResourceDictionary { Source = GetThemeUri(resolvedTheme) };
+            var mergedDictionaries = _app.Resources.MergedDictionaries;
+            int existingIndex = _currentThemeDictionary != null ? mergedDictionaries.IndexOf(_currentThemeDictionary) : -1;
+            if (existingIndex >= 0)
+            {
+                mergedDictionaries[existingIndex] = newThemeDictionary;
+            }
+            else
+            {
+                mergedDictionaries.Add(newThemeDictionary);
+            }
+
             Theme oldTheme = _currentTheme;
-
-            if (theme == Theme.System)
-            {
-                _currentTheme = Theme.System;
-                if (ControlzEx.Theming.WindowsThemeHelper.IsHighContrastEnabled())
-                {
-                    Theme highContrastBaseType = GetHighContrastBaseType();
-                    ChangeTheme(highContrastBaseType, false);
-                }
-                else
-                {
-                    string baseColor = ControlzEx.Theming.WindowsThemeHelper.GetWindowsBaseColor();
-                    ChangeTheme((Theme)Enum.Parse(typeof(Theme), baseColor));
-                }
-            }
-            else if (theme == Theme.HighContrastOne)
-            {
-                _currentTheme = Theme.HighContrastOne;
-                ControlzEx.Theming.ThemeManager.Current.ChangeTheme(_app, HighContrastOneTheme);
-            }
-            else if (theme == Theme.HighContrastTwo)
-            {
-                _currentTheme = Theme.HighContrastTwo;
-                ControlzEx.Theming.ThemeManager.Current.ChangeTheme(_app, HighContrastTwoTheme);
-            }
-            else if (theme == Theme.HighContrastWhite)
-            {
-                _currentTheme = Theme.HighContrastWhite;
-                ControlzEx.Theming.ThemeManager.Current.ChangeTheme(_app, HighContrastWhiteTheme);
-            }
-            else if (theme == Theme.HighContrastBlack)
-            {
-                _currentTheme = Theme.HighContrastBlack;
-                ControlzEx.Theming.ThemeManager.Current.ChangeTheme(_app, HighContrastBlackTheme);
-            }
-            else if (theme == Theme.Light)
-            {
-                _currentTheme = Theme.Light;
-                ControlzEx.Theming.ThemeManager.Current.ChangeTheme(_app, LightTheme);
-            }
-            else if (theme == Theme.Dark)
-            {
-                _currentTheme = Theme.Dark;
-                ControlzEx.Theming.ThemeManager.Current.ChangeTheme(_app, DarkTheme);
-            }
-
+            _currentThemeDictionary = newThemeDictionary;
+            _currentTheme = resolvedTheme;
             ThemeChanged?.Invoke(oldTheme, _currentTheme);
-        }
-
-        private void Current_ThemeChanged(object sender, ControlzEx.Theming.ThemeChangedEventArgs e)
-        {
-            ControlzEx.Theming.ThemeManager.Current.ThemeChanged -= Current_ThemeChanged;
-            try
-            {
-                ResetTheme();
-            }
-            finally
-            {
-                ControlzEx.Theming.ThemeManager.Current.ThemeChanged += Current_ThemeChanged;
-            }
         }
 
         protected virtual void Dispose(bool disposing)
@@ -189,9 +196,11 @@ namespace Common.UI
             {
                 if (disposing)
                 {
-                    ControlzEx.Theming.ThemeManager.Current.ThemeChanged -= Current_ThemeChanged;
-                    _disposed = true;
+                    SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
+                    SystemParameters.StaticPropertyChanged -= SystemParameters_StaticPropertyChanged;
                 }
+
+                _disposed = true;
             }
         }
 

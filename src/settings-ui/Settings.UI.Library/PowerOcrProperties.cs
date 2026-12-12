@@ -3,7 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
+using Microsoft.PowerToys.Settings.UI.Library.Enumerations;
 using Settings.UI.Library.Attributes;
 
 namespace Microsoft.PowerToys.Settings.UI.Library
@@ -17,11 +19,15 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         {
             ActivationShortcut = DefaultActivationShortcut;
             PreferredLanguage = string.Empty;
+            DefaultCaptureMode = PowerOcrCaptureMode.Normal;
         }
 
         public HotkeySettings ActivationShortcut { get; set; }
 
         public string PreferredLanguage { get; set; }
+
+        [JsonConverter(typeof(PowerOcrCaptureModeConverter))]
+        public PowerOcrCaptureMode DefaultCaptureMode { get; set; }
 
         public override string ToString()
             => JsonSerializer.Serialize(this, SettingsSerializationContext.Default.PowerOcrProperties);

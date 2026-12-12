@@ -1,6 +1,7 @@
 ﻿// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
+using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 
@@ -40,7 +41,7 @@ namespace Microsoft.PowerToys.ThumbnailHandler.Gcode
         /// <param name="reader">The TextReader instance for the G-code content.</param>
         /// <param name="cx">The maximum thumbnail size, in pixels.</param>
         /// <returns>A thumbnail extracted from the G-code content.</returns>
-        public static Bitmap GetThumbnail(TextReader reader, uint cx)
+        public static Bitmap? GetThumbnail(TextReader? reader, uint cx)
         {
             if (cx > MaxThumbnailSize || reader == null)
             {
@@ -49,7 +50,7 @@ namespace Microsoft.PowerToys.ThumbnailHandler.Gcode
 
             var gcodeThumbnail = GcodeHelper.GetBestThumbnail(reader);
 
-            Bitmap thumbnail = null;
+            Bitmap? thumbnail = null;
 
             try
             {
@@ -82,7 +83,7 @@ namespace Microsoft.PowerToys.ThumbnailHandler.Gcode
         /// <param name="width">The width to resize to.</param>
         /// <param name="height">The height to resize to.</param>
         /// <returns>The resized image.</returns>
-        public static Bitmap ResizeImage(Image image, int width, int height)
+        public static Bitmap? ResizeImage(Image image, int width, int height)
         {
             if (width <= 0 ||
                 height <= 0 ||
@@ -118,7 +119,7 @@ namespace Microsoft.PowerToys.ThumbnailHandler.Gcode
         /// </summary>
         /// <param name="cx">Maximum thumbnail size, in pixels.</param>
         /// <returns>Generated bitmap</returns>
-        public Bitmap GetThumbnail(uint cx)
+        public Bitmap? GetThumbnail(uint cx)
         {
             if (cx == 0 || cx > MaxThumbnailSize)
             {
@@ -133,7 +134,7 @@ namespace Microsoft.PowerToys.ThumbnailHandler.Gcode
 
             using (var reader = new StreamReader(this.Stream))
             {
-                Bitmap thumbnail = GetThumbnail(reader, cx);
+                Bitmap? thumbnail = GetThumbnail(reader, cx);
                 if (thumbnail != null && thumbnail.Size.Width > 0 && thumbnail.Size.Height > 0)
                 {
                     return thumbnail;

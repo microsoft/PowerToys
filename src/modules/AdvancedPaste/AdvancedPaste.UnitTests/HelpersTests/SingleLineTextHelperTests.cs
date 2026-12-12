@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Linq;
 
 using AdvancedPaste.Helpers;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -21,6 +22,9 @@ public sealed class SingleLineTextHelperTests
     [DataRow("  First \r\n\t Second  ", "First Second")]
     [DataRow("Already on one line", "Already on one line")]
     [DataRow("Keep\tinternal\ttabs", "Keep\tinternal\ttabs")]
+    [DataRow("One\u00A0\r\n\u2003Two", "One Two")]
+    [DataRow("One\u2028\u202F\t\u2029\u3000Two", "One Two")]
+    [DataRow("Keep\u00A0internal\u2003spacing", "Keep\u00A0internal\u2003spacing")]
     [DataRow("", "")]
     [DataRow(" \t ", "")]
     public void Convert_ReplacesLineBreaksWithSingleSpace(string input, string expected)
@@ -44,6 +48,13 @@ public sealed class SingleLineTextHelperTests
         const string expected = "Caffè ☕ مرحبا 🌍";
 
         Assert.AreEqual(expected, SingleLineTextHelper.Convert(input));
+    }
+
+    [TestMethod]
+    public void Convert_CollapsesLongRunsOfIndentedBlankLines()
+    {
+        var input = "One" + string.Concat(Enumerable.Repeat("\u2003\r\n\t", 32_768)) + "Two";
+        Assert.AreEqual("One Two", SingleLineTextHelper.Convert(input));
     }
 
     [TestMethod]

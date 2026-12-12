@@ -3,6 +3,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <boost/scope/scope_exit.hpp>
 
 #include "Renaming.h"
 #include <Helpers.h>
@@ -10,8 +11,41 @@
 #include "PowerRenameRegEx.h"
 namespace fs = std::filesystem;
 
+// Names that differ only in Unicode normalization form (NFD vs. NFC) are the same name.
+// Unlike lstrcmp, linguistically equal names such as U+00DF (sharp s) and "ss" are different.
+static bool IsSameName(_In_ PCWSTR first, _In_ PCWSTR second)
+{
+    auto normalize = [](PCWSTR name) {
+        std::wstring normalized(name);
+        int size = NormalizeString(NormalizationC, name, -1, nullptr, 0);
+        if (size > 0)
+        {
+            std::wstring buffer(size, L'\0');
+            size = NormalizeString(NormalizationC, name, -1, buffer.data(), size);
+            if (size > 0)
+            {
+                buffer.resize(static_cast<size_t>(size) - 1);
+                normalized = std::move(buffer);
+            }
+        }
+        return normalized;
+    };
+    return normalize(first) == normalize(second);
+}
+
 bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnumIndex, CComPtr<IPowerRenameItem>& spItem)
 {
+    bool searchTermValid = false;
+    winrt::check_hresult(spRenameRegEx->GetSearchTermValid(&searchTermValid));
+    if (!searchTermValid)
+    {
+        // Invalid input is not an empty search: discard old candidates without
+        // entering the formatting-only fallback or extracting per-file metadata.
+        winrt::check_hresult(spItem->PutStatus(PowerRenameItemRenameStatus::Init));
+        winrt::check_hresult(spItem->PutNewName(nullptr));
+        return false;
+    }
+
     bool wouldRename = false;
     DWORD flags = 0;
     winrt::check_hresult(spRenameRegEx->GetFlags(&flags));
@@ -69,9 +103,11 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
     }
 
     PWSTR originalName = nullptr;
+    auto freeOriginalName = boost::scope::make_scope_exit([&] { CoTaskMemFree(originalName); });
     winrt::check_hresult(spItem->GetOriginalName(&originalName));
 
     PWSTR currentNewName = nullptr;
+    auto freeCurrentNewName = boost::scope::make_scope_exit([&] { CoTaskMemFree(currentNewName); });
     winrt::check_hresult(spItem->GetNewName(&currentNewName));
 
     wchar_t sourceName[MAX_PATH] = { 0 };
@@ -157,10 +193,9 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
     }
 
     PWSTR newName = nullptr;
+    auto freeNewName = boost::scope::make_scope_exit([&] { CoTaskMemFree(newName); });
 
-    // Failure here means we didn't match anything or had nothing to match
-    // Call put_newName with null in that case to reset it
-    winrt::check_hresult(spRenameRegEx->Replace(sourceName, &newName, itemEnumIndex));
+    const HRESULT replaceResult = spRenameRegEx->Replace(sourceName, &newName, itemEnumIndex);
 
     if (useFileTime)
     {
@@ -171,6 +206,16 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
     {
         winrt::check_hresult(spRenameRegEx->ResetMetadata());
     }
+
+    // The expression may have changed since the validity check above.
+    if (replaceResult == PowerRenameInvalidRegularExpression)
+    {
+        winrt::check_hresult(spItem->PutStatus(PowerRenameItemRenameStatus::Init));
+        winrt::check_hresult(spItem->PutNewName(nullptr));
+        return false;
+    }
+
+    winrt::check_hresult(replaceResult);
     wchar_t resultName[MAX_PATH] = { 0 };
 
     PWSTR newNameToUse = nullptr;
@@ -239,7 +284,7 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
 
     // No change from originalName so set newName to
     // null so we clear it from our UI as well.
-    if (lstrcmp(originalName, newNameToUse) == 0)
+    if (newNameToUse != nullptr && IsSameName(originalName, newNameToUse))
     {
         newNameToUse = nullptr;
     }
@@ -278,10 +323,6 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
     }
 
     winrt::check_hresult(spItem->PutNewName(newNameToUse));
-
-    CoTaskMemFree(newName);
-    CoTaskMemFree(currentNewName);
-    CoTaskMemFree(originalName);
 
     return wouldRename;
 }

@@ -4,6 +4,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -14,12 +15,10 @@ using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Input;
 using PowerToys.Interop;
 using ShortcutGuide.Helpers;
 using ShortcutGuide.Models;
 using ShortcutGuide.Telemetry;
-using KeyEventHandler = Microsoft.UI.Xaml.Input.KeyEventHandler;
 
 namespace ShortcutGuide
 {
@@ -38,16 +37,21 @@ namespace ShortcutGuide
         /// </summary>
         internal static OverlayWindow OverlayWindow { get; private set; } = null!;
 
-        private HotkeySettingsControlHook _winKeyUpKeyboardHook = null!;
+        private HotkeySettingsControlHook? _winKeyUpKeyboardHook;
 
         internal static string CurrentAppName { get; set; } = string.Empty;
 
         private readonly SemaphoreSlim _activationGate = new(1, 1);
+        private readonly ManualResetEvent _listenerShutdownEvent = new(false);
         private EventWaitHandle? _regularHotkeyEvent;
         private EventWaitHandle? _winKeyHoldEvent;
-        private Thread? _listenForActivationEventsThread;
+        private EventWaitHandle? _exitEvent;
+        private RegisteredWaitHandle? _runnerExitRegistration;
+        private Task? _listenForActivationEventsTask;
         private int _activeSource = (int)ShortcutGuideActivationSource.None;
         private int _activeSurface = (int)ShortcutGuideOverlaySurface.Hidden;
+        private int _disposed;
+        private int _shutdownStarted;
 
         private static readonly UIntPtr _ignoreKeyEventFlag = 0x5557;
 
@@ -68,6 +72,20 @@ namespace ShortcutGuide
         {
             try
             {
+                var dispatcher = DispatcherQueue.GetForCurrentThread();
+                _runnerExitRegistration = ThreadPool.RegisterWaitForSingleObject(
+                    Program.RunnerExitEvent,
+                    (_, _) =>
+                    {
+                        if (!dispatcher.TryEnqueue(Shutdown))
+                        {
+                            Logger.LogWarning("Failed to enqueue Shortcut Guide shutdown after the PowerToys runner exited.");
+                        }
+                    },
+                    null,
+                    Timeout.Infinite,
+                    true);
+
                 this.LoadData();
                 OverlayWindow = new OverlayWindow();
                 OverlayWindow.ClosingStarted += (_, _) => ResetActivationState();
@@ -79,23 +97,19 @@ namespace ShortcutGuide
                         OverlayWindow.SessionDurationMs,
                         OverlayWindow.CloseType));
 
-                    // WinUI3's dispatcher loop does not terminate when the last
-                    // window closes; without Exit() the SG.exe process stays
-                    // alive, holds the AppInstance single-instance lock, and
-                    // blocks the next launch (the well-known "every other
-                    // long-press works" bug).
-                    Current.Exit();
+                    Shutdown();
                 };
 
                 _regularHotkeyEvent = TryOpenActivationEvent(Constants.ShortcutGuideTriggerEvent());
                 _winKeyHoldEvent = TryOpenActivationEvent(Constants.ShortcutGuideWinKeyHoldEvent());
+                _exitEvent = TryOpenActivationEvent(Constants.ShortcutGuideExitEvent());
 
-                _listenForActivationEventsThread = new Thread(ListenForActivationEvents)
-                {
-                    IsBackground = true,
-                    Name = "ShortcutGuide-ActivationEventListener",
-                };
-                _listenForActivationEventsThread.Start();
+                _listenForActivationEventsTask = Task.Factory.StartNew(
+                    ListenForActivationEvents,
+                    CancellationToken.None,
+                    TaskCreationOptions.LongRunning,
+                    TaskScheduler.Default);
+
                 _winKeyUpKeyboardHook = new HotkeySettingsControlHook(
                 (int key) =>
                 {
@@ -133,7 +147,8 @@ namespace ShortcutGuide
                 // Any failure in launch is fatal for this short-lived overlay; log and exit
                 // cleanly rather than letting WinUI surface a generic crash dialog.
                 Logger.LogError("Failed to launch Shortcut Guide.", ex);
-                Environment.Exit(1);
+                Environment.ExitCode = 1;
+                Shutdown();
             }
         }
 
@@ -195,29 +210,42 @@ namespace ShortcutGuide
                 activationEvents.Add((_winKeyHoldEvent, ShortcutGuideActivationSource.WindowsKeyHold));
             }
 
-            if (activationEvents.Count == 0)
+            List<WaitHandle> handles = activationEvents.ConvertAll(item => item.Handle);
+            int exitEventIndex = -1;
+            if (_exitEvent != null)
             {
-                Logger.LogError("Failed to open any Shortcut Guide activation trigger events.");
+                exitEventIndex = handles.Count;
+                handles.Add(_exitEvent);
+            }
+
+            if (handles.Count == 0)
+            {
+                Logger.LogError("Failed to open any Shortcut Guide events.");
                 return;
             }
 
-            WaitHandle[] handles = activationEvents.ConvertAll(item => item.Handle).ToArray();
-            try
+            int listenerShutdownEventIndex = handles.Count;
+            handles.Add(_listenerShutdownEvent);
+            WaitHandle[] waitHandles = handles.ToArray();
+            Logger.LogInfo("Shortcut Guide activation-event listener started.");
+            while (true)
             {
-                Logger.LogInfo("Shortcut Guide activation-event listener started.");
-                while (true)
+                int eventIndex = WaitHandle.WaitAny(waitHandles);
+                if (eventIndex == listenerShutdownEventIndex)
                 {
-                    int eventIndex = WaitHandle.WaitAny(handles);
-                    var activationSource = activationEvents[eventIndex].Source;
-                    Logger.LogInfo($"Shortcut Guide trigger event signaled by {activationSource}.");
-                    OverlayWindow.DispatcherQueue.TryEnqueue(() => _ = HandleActivationAsync(activationSource));
+                    return;
                 }
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-            catch (ThreadInterruptedException)
-            {
+
+                if (eventIndex == exitEventIndex)
+                {
+                    Logger.LogInfo("Shortcut Guide exit event signaled.");
+                    OverlayWindow.DispatcherQueue.TryEnqueue(Shutdown);
+                    return;
+                }
+
+                var activationSource = activationEvents[eventIndex].Source;
+                Logger.LogInfo($"Shortcut Guide trigger event signaled by {activationSource}.");
+                OverlayWindow.DispatcherQueue.TryEnqueue(() => _ = HandleActivationAsync(activationSource));
             }
         }
 
@@ -279,10 +307,10 @@ namespace ShortcutGuide
                         }
 
                         Program.ForegroundWindowHandle = NativeMethods.GetForegroundWindow();
+                        _ = Task.Run(() => Program.LogForegroundCapture(Program.ForegroundWindowHandle));
                         OverlayWindow.MainPaneControl.Visibility = Visibility.Collapsed;
                         OverlayWindow.ShowOverlay();
-                        OverlayWindow.UpdateTaskbarPaneLayout();
-                        OverlayWindow.TaskbarPaneControl.Visibility = Visibility.Visible;
+                        OverlayWindow.ShowTaskbarIndicators();
                         break;
 
                     case ShortcutGuideActivationAction.ShowFullGuide:
@@ -302,9 +330,16 @@ namespace ShortcutGuide
                         if (!isOverlayVisible)
                         {
                             Program.ForegroundWindowHandle = NativeMethods.GetForegroundWindow();
+                            _ = Task.Run(() => Program.LogForegroundCapture(Program.ForegroundWindowHandle));
                         }
 
+                        var openStopwatch = Stopwatch.StartNew();
+
+                        // Show the overlay (which also force-activates the window) while
+                        // the main pane is still Collapsed, then prepare and lay out the
+                        // navigation items and shortcut data before revealing it.
                         OverlayWindow.MainPaneControl.Visibility = Visibility.Collapsed;
+                        OverlayWindow.HideTaskbarIndicators();
                         OverlayWindow.ShowOverlay();
                         await OverlayWindow.MainPaneControl.Open();
                         if ((ShortcutGuideActivationSource)Volatile.Read(ref _activeSource) != activationSource ||
@@ -313,9 +348,13 @@ namespace ShortcutGuide
                             return;
                         }
 
-                        OverlayWindow.UpdateTaskbarPaneLayout();
+                        long contentPreparedMs = openStopwatch.ElapsedMilliseconds;
+
                         OverlayWindow.MainPaneControl.Visibility = Visibility.Visible;
                         OverlayWindow.MainPaneControl.FocusSearch();
+
+                        openStopwatch.Stop();
+                        Logger.LogInfo($"Shortcut Guide first show timing: content prepared in {contentPreparedMs} ms, total show time: {openStopwatch.ElapsedMilliseconds} ms.");
                         break;
 
                     case ShortcutGuideActivationAction.Close:
@@ -390,7 +429,7 @@ namespace ShortcutGuide
                                         or UnauthorizedAccessException)
                 {
                     // Fall back to the empty default if the file is corrupt or unreadable.
-                    Logger.LogWarning($"Failed to load pinned shortcuts from '{pinnedPath}'. Falling back to empty list. Reason: {ex.Message}");
+                    Logger.LogWarning($"Failed to load pinned shortcuts from '{PathAnonymizer.Anonymize(pinnedPath)}'. Falling back to empty list. Reason: {ex.Message}");
                 }
             }
 
@@ -431,32 +470,56 @@ namespace ShortcutGuide
             e.SetObserved();
         }
 
-        public void Dispose()
+        private void Shutdown()
         {
-            _regularHotkeyEvent?.Dispose();
-            _winKeyHoldEvent?.Dispose();
-
-            if (_listenForActivationEventsThread == null)
+            if (Interlocked.Exchange(ref _shutdownStarted, 1) != 0)
             {
                 return;
             }
 
-            try
+            Dispose();
+            Current.Exit();
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
             {
-                if (!_listenForActivationEventsThread.Join(TimeSpan.FromMilliseconds(250)))
-                {
-                    _listenForActivationEventsThread.Interrupt();
-                    _listenForActivationEventsThread.Join(TimeSpan.FromMilliseconds(250));
-                }
-            }
-            catch (ThreadInterruptedException)
-            {
-            }
-            catch (ThreadStateException)
-            {
+                return;
             }
 
-            _listenForActivationEventsThread = null;
+            _winKeyUpKeyboardHook?.Dispose();
+            _runnerExitRegistration?.Unregister(null);
+
+            this.UnhandledException -= App_UnhandledException;
+            AppDomain.CurrentDomain.UnhandledException -= CurrentDomain_UnhandledException;
+            TaskScheduler.UnobservedTaskException -= TaskScheduler_UnobservedTaskException;
+
+            _listenerShutdownEvent.Set();
+
+            if (_listenForActivationEventsTask != null)
+            {
+                try
+                {
+                    if (!_listenForActivationEventsTask.Wait(TimeSpan.FromSeconds(1)))
+                    {
+                        Logger.LogWarning(
+                            "Shortcut Guide activation-event listener did not stop within the timeout.");
+                    }
+                }
+                catch (AggregateException ex)
+                {
+                    Logger.LogWarning(
+                        $"Failed to wait for Shortcut Guide activation-event listener to stop: {ex.InnerException?.Message}");
+                }
+
+                _listenForActivationEventsTask = null;
+            }
+
+            _regularHotkeyEvent?.Dispose();
+            _winKeyHoldEvent?.Dispose();
+            _exitEvent?.Dispose();
+            _listenerShutdownEvent.Dispose();
             GC.SuppressFinalize(this);
         }
     }

@@ -304,8 +304,69 @@ namespace Peek.UI
                 this.CenterOnMonitor(foregroundWindowHandle, desiredWindowWidth, desiredWindowHeight);
             }
 
+            // A hidden WinUI window has no frame yet; showing it directly flashes black. Keep it cloaked until XAML has rendered.
+            bool wasHidden = !AppWindow.IsVisible;
+            if (wasHidden)
+            {
+                SetCloaked(true);
+            }
+
             this.Show();
             WindowHelpers.BringToForeground(this.GetWindowHandle());
+
+            if (wasHidden)
+            {
+                UncloakAfterFirstFrames();
+            }
+        }
+
+        private EventHandler<object>? _uncloakOnRendering;
+
+        private void SetCloaked(bool cloaked)
+        {
+            int value = cloaked ? 1 : 0;
+            int hr = NativeMethods.DwmSetWindowAttribute(this.GetWindowHandle(), NativeMethods.DWMWA_CLOAK, ref value, sizeof(int));
+            if (hr != 0)
+            {
+                Logger.LogWarning($"DwmSetWindowAttribute(DWMWA_CLOAK={value}) failed: 0x{hr:X8}");
+            }
+        }
+
+        private void UncloakAfterFirstFrames()
+        {
+            if (_uncloakOnRendering != null)
+            {
+                Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= _uncloakOnRendering;
+            }
+
+            int frames = 0;
+            void Uncloak()
+            {
+                Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= _uncloakOnRendering;
+                _uncloakOnRendering = null;
+                SetCloaked(false);
+            }
+
+            // Rendering fires before a frame is drawn; the second one means the first frame is on its way to DWM.
+            _uncloakOnRendering = (_, _) =>
+            {
+                if (++frames >= 2)
+                {
+                    Uncloak();
+                }
+            };
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += _uncloakOnRendering;
+
+            // Fallback so the window can never stay invisible if XAML stops rendering.
+            var pending = _uncloakOnRendering;
+            DispatcherQueue.TryEnqueue(async () =>
+            {
+                await Task.Delay(250);
+                if (_uncloakOnRendering == pending)
+                {
+                    Uncloak();
+                }
+            });
         }
 
         private Size GetMonitorMaxContentSize(Size monitorSize, double scaling)
@@ -408,22 +469,22 @@ namespace Peek.UI
         private IntPtr LowLevelKeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
         {
             const int WM_KEYDOWN = 0x0100;
+            const int WM_SYSKEYDOWN = 0x0104;
             const uint VK_W = 0x57;
             const uint VK_ESCAPE = 0x1B;
             const uint VK_LEFT = 0x25;
-            const uint VK_UP = 0x26;
             const uint VK_RIGHT = 0x27;
-            const uint VK_DOWN = 0x28;
             const int VK_CONTROL = 0x11;
             const int VK_ALT = 0x12;
             const int VK_SHIFT = 0x10;
             const int VK_LWIN = 0x5B;
             const int VK_RWIN = 0x5C;
             const int KEY_PRESSED_MASK = 0x8000;
+            const uint LLKHF_ALTDOWN = 0x20;
 
             try
             {
-                if (nCode >= 0 && wParam == (IntPtr)WM_KEYDOWN && lParam != IntPtr.Zero)
+                if (nCode >= 0 && (wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN) && lParam != IntPtr.Zero)
                 {
                     // Only handle when our window is in the foreground (cheap check before marshaling)
                     var foreground = Windows.Win32.PInvoke_PeekUI.GetForegroundWindow();
@@ -434,16 +495,16 @@ namespace Peek.UI
 
                     var hookStruct = Marshal.PtrToStructure<NativeMethods.KBDLLHOOKSTRUCT>(lParam);
 
-                    // Fast-path: skip keys we never handle
-                    if (hookStruct.vkCode != VK_W && hookStruct.vkCode != VK_ESCAPE &&
-                        hookStruct.vkCode != VK_LEFT && hookStruct.vkCode != VK_RIGHT &&
-                        hookStruct.vkCode != VK_UP && hookStruct.vkCode != VK_DOWN)
+                    // Fast-path: skip keys we never handle. Only intercept Ctrl+W, Escape, and Alt+Left/Right
+                    // so that normal arrow keys and other inputs reach focused preview controls (e.g. WebView2).
+                    if (hookStruct.vkCode is not VK_W and not VK_ESCAPE and not VK_LEFT and not VK_RIGHT)
                     {
                         return NativeMethods.CallNextHookEx(_keyboardHookHandle, nCode, wParam, lParam);
                     }
 
                     bool ctrlPressed = (NativeMethods.GetAsyncKeyState(VK_CONTROL) & KEY_PRESSED_MASK) != 0;
-                    bool altPressed = (NativeMethods.GetAsyncKeyState(VK_ALT) & KEY_PRESSED_MASK) != 0;
+                    bool altPressed = (hookStruct.flags & LLKHF_ALTDOWN) != 0 ||
+                                      (NativeMethods.GetAsyncKeyState(VK_ALT) & KEY_PRESSED_MASK) != 0;
                     bool shiftPressed = (NativeMethods.GetAsyncKeyState(VK_SHIFT) & KEY_PRESSED_MASK) != 0;
                     bool winPressed = (NativeMethods.GetAsyncKeyState(VK_LWIN) & KEY_PRESSED_MASK) != 0 ||
                                       (NativeMethods.GetAsyncKeyState(VK_RWIN) & KEY_PRESSED_MASK) != 0;
@@ -475,28 +536,14 @@ namespace Peek.UI
                             }
                         });
                     }
-                    else if (!ctrlPressed && !altPressed && !shiftPressed && !winPressed && hookStruct.vkCode == VK_LEFT)
+                    else if (!ctrlPressed && altPressed && !shiftPressed && !winPressed && hookStruct.vkCode == VK_LEFT)
                     {
                         if (ViewModel.DisplayItemCount > 1)
                         {
                             handled = DispatcherQueue.TryEnqueue(() => ViewModel.AttemptPreviousNavigation());
                         }
                     }
-                    else if (!ctrlPressed && !altPressed && !shiftPressed && !winPressed && hookStruct.vkCode == VK_RIGHT)
-                    {
-                        if (ViewModel.DisplayItemCount > 1)
-                        {
-                            handled = DispatcherQueue.TryEnqueue(() => ViewModel.AttemptNextNavigation());
-                        }
-                    }
-                    else if (!ctrlPressed && !altPressed && !shiftPressed && !winPressed && hookStruct.vkCode == VK_UP)
-                    {
-                        if (ViewModel.DisplayItemCount > 1)
-                        {
-                            handled = DispatcherQueue.TryEnqueue(() => ViewModel.AttemptPreviousNavigation());
-                        }
-                    }
-                    else if (!ctrlPressed && !altPressed && !shiftPressed && !winPressed && hookStruct.vkCode == VK_DOWN)
+                    else if (!ctrlPressed && altPressed && !shiftPressed && !winPressed && hookStruct.vkCode == VK_RIGHT)
                     {
                         if (ViewModel.DisplayItemCount > 1)
                         {

@@ -608,6 +608,19 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
+        public int PasteAsJpgQuality
+        {
+            get => _advancedPasteSettings.Properties.PasteAsJpgQuality.Value;
+            set
+            {
+                if (value != _advancedPasteSettings.Properties.PasteAsJpgQuality.Value)
+                {
+                    _advancedPasteSettings.Properties.PasteAsJpgQuality.Value = value;
+                    NotifySettingsChanged();
+                }
+            }
+        }
+
         public bool AutoCopySelectionForCustomActionHotkey
         {
             get => _advancedPasteSettings.Properties.AutoCopySelectionForCustomActionHotkey;
@@ -1326,6 +1339,13 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 OnPropertyChanged(nameof(EnableClipboardPreview));
             }
 
+            var sourcePasteAsJpgQuality = source.PasteAsJpgQuality?.Value ?? AdvancedPasteProperties.DefaultPasteAsJpgQuality;
+            if (target.PasteAsJpgQuality.Value != sourcePasteAsJpgQuality)
+            {
+                target.PasteAsJpgQuality.Value = sourcePasteAsJpgQuality;
+                OnPropertyChanged(nameof(PasteAsJpgQuality));
+            }
+
             if (target.AutoCopySelectionForCustomActionHotkey != source.AutoCopySelectionForCustomActionHotkey)
             {
                 target.AutoCopySelectionForCustomActionHotkey = source.AutoCopySelectionForCustomActionHotkey;
@@ -1533,8 +1553,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 _advancedPasteSettings.Properties.PasteAIConfiguration = new PasteAIConfiguration();
                 pasteConfig = _advancedPasteSettings.Properties.PasteAIConfiguration;
             }
-
-            pasteConfig.Providers ??= new ObservableCollection<PasteAIProviderDefinition>();
 
             SyncProviderActiveFlags(pasteConfig);
             SubscribeToPasteAIProviders(pasteConfig);

@@ -1,6 +1,8 @@
 #include "pch.h"
 #include "trace.h"
 
+#include <deque>
+
 TRACELOGGING_DEFINE_PROVIDER(
     g_hProvider,
     "Microsoft.PowerToys",
@@ -62,10 +64,11 @@ void Trace::AdvancedPaste_SettingsTelemetry(const PowertoyModuleIface::Hotkey& p
                std::wstring(L"VK ") + std::to_wstring(hotKey.key);
     };
 
-    std::vector<std::wstring> hotkeyStrs;
+    // Keep previously captured string pointers valid as more hotkeys are formatted.
+    std::deque<std::wstring> hotkeyStrs;
     const auto getHotkeyCStr = [&](const PowertoyModuleIface::Hotkey& hotkey)
     {
-        hotkeyStrs.push_back(getHotKeyStr(hotkey)); // Probably unnecessary, but offers protection against the macro TraceLoggingWideString expanding to something that would invalidate the pointer
+        hotkeyStrs.push_back(getHotKeyStr(hotkey));
         return hotkeyStrs.back().c_str();
     };
 
@@ -90,6 +93,7 @@ void Trace::AdvancedPaste_SettingsTelemetry(const PowertoyModuleIface::Hotkey& p
         TraceLoggingWideString(getAdditionalActionHotkeyCStr(L"ImageToText"), "ImageToTextHotkey"),
         TraceLoggingWideString(getAdditionalActionHotkeyCStr(L"PasteAsTxtFile"), "PasteAsTxtFileHotkey"),
         TraceLoggingWideString(getAdditionalActionHotkeyCStr(L"PasteAsPngFile"), "PasteAsPngFileHotkey"),
+        TraceLoggingWideString(getAdditionalActionHotkeyCStr(L"PasteAsJpgFile"), "PasteAsJpgFileHotkey"),
         TraceLoggingWideString(getAdditionalActionHotkeyCStr(L"PasteAsHtmlFile"), "PasteAsHtmlFileHotkey"),
         TraceLoggingWideString(getAdditionalActionHotkeyCStr(L"TranscodeToMp3"), "TranscodeToMp3Hotkey"),
         TraceLoggingWideString(getAdditionalActionHotkeyCStr(L"TranscodeToMp4"), "TranscodeToMp4Hotkey")

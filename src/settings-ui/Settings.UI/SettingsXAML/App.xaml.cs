@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security.Principal;
 using System.Text.Json;
 using System.Threading.Tasks;
 using ManagedCommon;
@@ -37,6 +38,8 @@ namespace Microsoft.PowerToys.Settings.UI
         private ScoobeWindow scoobeWindow;
 
         private ShortcutConflictWindow shortcutConflictWindow;
+
+        private PowerAccentReferenceGuideWindow powerAccentReferenceGuideWindow;
 
         private enum Arguments
         {
@@ -138,6 +141,17 @@ namespace Microsoft.PowerToys.Settings.UI
             }
         }
 
+        internal static bool IsCurrentProcessElevated()
+        {
+            using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+            return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        }
+
+        internal static bool ResolveElevatedStatus(bool isProcessElevated, string elevatedStatusArg)
+        {
+            return isProcessElevated || string.Equals(elevatedStatusArg, "true", StringComparison.Ordinal);
+        }
+
         private void OnLaunchedToSetSetting(string[] cmdArgs)
         {
             var settingName = cmdArgs[2];
@@ -201,7 +215,7 @@ namespace Microsoft.PowerToys.Settings.UI
             _ = int.TryParse(cmdArgs[(int)Arguments.PTPid], out int powerToysPID);
             PowerToysPID = powerToysPID;
 
-            IsElevated = cmdArgs[(int)Arguments.ElevatedStatus] == "true";
+            IsElevated = ResolveElevatedStatus(IsElevated, cmdArgs[(int)Arguments.ElevatedStatus]);
             IsUserAnAdmin = cmdArgs[(int)Arguments.IsUserAdmin] == "true";
             ShowOobe = cmdArgs[(int)Arguments.ShowOobeWindow] == "true";
             ShowScoobe = cmdArgs[(int)Arguments.ShowScoobeWindow] == "true";
@@ -273,6 +287,8 @@ namespace Microsoft.PowerToys.Settings.UI
         /// <param name="args">Details about the launch request and process.</param>
         protected override void OnLaunched(LaunchActivatedEventArgs args)
         {
+            IsElevated = IsCurrentProcessElevated();
+
             var cmdArgs = Environment.GetCommandLineArgs();
 
             if (cmdArgs?.Length >= RequiredArgumentsLaunchedFromRunnerQty)
@@ -350,7 +366,7 @@ namespace Microsoft.PowerToys.Settings.UI
         public static bool IsSecondaryWindowOpen()
         {
             var app = (App)Current;
-            return app.oobeWindow != null || app.scoobeWindow != null || app.shortcutConflictWindow != null;
+            return app.oobeWindow != null || app.scoobeWindow != null || app.shortcutConflictWindow != null || app.powerAccentReferenceGuideWindow != null;
         }
 
         public void OpenScoobe()
@@ -414,6 +430,26 @@ namespace Microsoft.PowerToys.Settings.UI
             else
             {
                 WindowHelpers.BringToForeground(shortcutConflictWindow.GetWindowHandle());
+            }
+        }
+
+        public void OpenPowerAccentReferenceGuideWindow(string[] selectedLanguageCodes)
+        {
+            if (powerAccentReferenceGuideWindow == null)
+            {
+                powerAccentReferenceGuideWindow = new PowerAccentReferenceGuideWindow(selectedLanguageCodes);
+
+                powerAccentReferenceGuideWindow.Closed += (_, _) =>
+                {
+                    powerAccentReferenceGuideWindow = null;
+                    settingsWindow?.CloseHiddenWindow();
+                };
+
+                powerAccentReferenceGuideWindow.Activate();
+            }
+            else
+            {
+                WindowHelpers.BringToForeground(powerAccentReferenceGuideWindow.GetWindowHandle());
             }
         }
 
