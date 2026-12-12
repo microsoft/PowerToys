@@ -73,14 +73,14 @@
                 x:Name="NewColorName"
                 x:Uid="NewColorName"
                 IsSpellCheckEnabled="False"
-                Text="{x:Bind controls:ColorFormatEditor.AsText(ColorFormat.Name), Mode=TwoWay, BindBack=SetColorFormatName, UpdateSourceTrigger=PropertyChanged}"
+                Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                 TextChanged="NewColorName_TextChanged" />
 
             <TextBox
                 x:Name="NewColorFormatTextBox"
                 x:Uid="NewColorFormat"
                 IsSpellCheckEnabled="False"
-                Text="{x:Bind controls:ColorFormatEditor.AsText(ColorFormat.Format), Mode=TwoWay, BindBack=SetColorFormatFormat, UpdateSourceTrigger=PropertyChanged}"
+                Text="{Binding Format, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                 TextChanged="NewColorFormatTextBox_TextChanged" />
 
             <TextBlock
