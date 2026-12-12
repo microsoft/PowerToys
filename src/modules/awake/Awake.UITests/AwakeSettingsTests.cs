@@ -59,16 +59,19 @@ public sealed class AwakeSettingsTests : UITestBase
     [TestMethod]
     public void EnableDisableControlsTheRuntime()
     {
-        ui.SelectMode(AwakeUi.Indefinite, 1);
+        Assert.IsTrue(ui.Settings.Has(By.AccessibilityId("AwakeFlyoutInfoBar"), 5_000), "The Awake page must point to the flyout.");
+        Assert.IsFalse(ui.Settings.Has(By.Name("Mode"), 500), "Keep-awake modes are configured from the flyout, not Settings.");
+
+        ui.StartFromFlyout("CardForever");
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 1, "indefinite mode");
         AwakeUi.WaitForPowerState(true, false);
         ui.Enable(false);
-        Assert.IsFalse(ui.ModeCombo().IsEnabled, "Disabled Awake must disable mode configuration.");
-        Assert.IsFalse(ui.DisplayToggle().IsEnabled, "Disabled Awake must disable display configuration.");
         AwakeUi.WaitForPowerState(false, false);
+
+        // The session is persisted, so turning Awake back on resumes it.
         ui.Enable(true);
-        Assert.IsTrue(ui.ModeCombo().IsEnabled, "Enabling Awake must enable its mode selector.");
         AwakeUi.WaitForPowerState(true, false);
-        ui.SelectMode(AwakeUi.Passive, 0);
+        ui.StopFromFlyout();
         AwakeUi.WaitForPowerState(false, false);
     }
 
@@ -76,86 +79,79 @@ public sealed class AwakeSettingsTests : UITestBase
     public void IndefiniteAndDisplayModesReleaseRequestsWithoutChangingPowerPlan()
     {
         var powerPlan = AwakeUi.ReadPowerPlan();
-        Assert.IsFalse(ui.DisplayToggle().IsEnabled, "Passive mode must not allow keeping the screen on.");
         AwakeUi.WaitForPowerState(false, false);
-        ui.SelectMode(AwakeUi.Indefinite, 1);
+        ui.StartFromFlyout("CardForever");
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 1, "indefinite mode");
         AwakeUi.WaitForPowerState(true, false);
         ui.TrayIcon(name => name.Contains("Indefinite", StringComparison.Ordinal) && name.Contains("Screen: Off", StringComparison.Ordinal));
         ShellMenu.Dismiss();
-        ui.SetDisplay(true);
+        ui.SetDisplayFromFlyout(true);
         AwakeUi.WaitForPowerState(true, true);
         ui.TrayIcon(name => name.Contains("Screen: On", StringComparison.Ordinal));
         ShellMenu.Dismiss();
-        ui.SetDisplay(false);
+        ui.SetDisplayFromFlyout(false);
         AwakeUi.WaitForPowerState(true, false);
-        ui.SelectMode(AwakeUi.Passive, 0);
+        ui.StopFromFlyout();
         AwakeUi.WaitForPowerState(false, false);
-        Assert.IsFalse(ui.DisplayToggle().IsEnabled, "Returning to passive must disable display configuration.");
         Assert.AreEqual(powerPlan, AwakeUi.ReadPowerPlan(), "Awake must not alter the active power plan or its settings.");
     }
 
     [TestMethod]
-    public void TimedModeEditsHoursAndMinutesAndHidesExpirationControls()
+    public void CustomDurationStartsTimedSession()
     {
-        ui.SelectMode(AwakeUi.Timed, 2);
-        var interval = ui.Settings.Find<Element>(By.AccessibilityId("AwakeIntervalSettingsCard"));
-        var hours = interval.Find<TextBox>(By.Name("Hours"));
-        var minutes = interval.Find<TextBox>(By.Name("Minutes"));
-        ui.Step("Editing the interval to 1 hour and 2 minutes.");
-        hours.SetText("1");
-        minutes.Focus();
-        minutes.SetText("2");
-        hours.Focus();
-        ui.WaitForSettings(properties => properties["intervalHours"]!.GetValue<int>() == 1 && properties["intervalMinutes"]!.GetValue<int>() == 2, "interval=1h 2m");
+        var flyout = ui.OpenCustomPage();
+        ui.SetCustomDuration(flyout, hours: 1, minutes: 2);
+        Assert.IsFalse(flyout.Has(By.AccessibilityId("ExpirationDatePicker"), 500), "The duration tab must not show the end date.");
+        AwakeUi.InvokeInFlyout(flyout, "CustomApplyButton");
+        AwakeUi.InvokeInFlyout(flyout, "StartButton");
+        ui.WaitForSettings(
+            properties => properties["mode"]!.GetValue<int>() == 2 && properties["intervalHours"]!.GetValue<int>() == 1 &&
+                properties["intervalMinutes"]!.GetValue<int>() == 2,
+            "custom interval=1h 2m");
         AwakeUi.WaitForPowerState(true, false);
-        Assert.IsFalse(ui.Settings.Has(By.AccessibilityId("AwakeExpirationSettingsExpanderDate"), 500), "Timed mode must hide expiration controls.");
-        ui.SelectMode(AwakeUi.Passive, 0);
-        Assert.IsFalse(ui.Settings.Has(By.AccessibilityId("AwakeIntervalSettingsCard"), 500), "Passive mode must hide interval controls.");
+        Assert.IsTrue(AwakeUi.IsToggledOn(ui.OpenFlyout(), "CardCustom"), "The running custom duration must be the selected card.");
+        ui.StopFromFlyout();
         AwakeUi.WaitForPowerState(false, false);
     }
 
     [TestMethod]
     public void IntegratedTimerReturnsToPassiveWithoutStoppingAwake()
     {
-        ui.SelectMode(AwakeUi.Timed, 2);
-        ui.SetDisplay(true);
-        AwakeUi.WaitForPowerState(true, true);
+        var flyout = ui.OpenCustomPage();
+        ui.SetCustomDuration(flyout, hours: 0, minutes: 1);
+        AwakeUi.InvokeInFlyout(flyout, "CustomApplyButton");
+        AwakeUi.InvokeInFlyout(flyout, "StartButton");
         var activeTime = Stopwatch.StartNew();
+        ui.SetDisplayFromFlyout(true);
+        AwakeUi.WaitForPowerState(true, true);
         ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "timer completion returned to passive", 80_000);
         Assert.IsTrue(activeTime.Elapsed >= TimeSpan.FromSeconds(45), $"The one-minute integrated timer ended prematurely after {activeTime.Elapsed}.");
-        Assert.IsTrue(ui.ModeCombo().WaitForValue(AwakeUi.Passive, timeoutMS: 15_000), "The Settings mode selector did not reflect timer completion.");
         AwakeUi.WaitForPowerState(false, false);
         ui.WaitForProcess(true);
+        Assert.IsTrue(ui.OpenFlyout().Has(By.AccessibilityId("StartButton"), 5_000), "The flyout must show Awake as off once the timer ends.");
     }
 
     [TestMethod]
-    public void ExpirableModeEditsDateAndTimeAndAppliesDisplaySetting()
+    public void CustomEndDateStartsExpirableSessionAndAppliesDisplaySetting()
     {
-        ui.SelectMode(AwakeUi.Expirable, 3);
-        Assert.IsTrue(ui.Settings.Has(By.AccessibilityId("AwakeExpirationSettingsExpanderDate"), 5_000), "Expirable mode must expose the end date picker.");
-        Assert.IsTrue(ui.Settings.Has(By.AccessibilityId("AwakeExpirationSettingsExpanderTime"), 5_000), "Expirable mode must expose the end time picker.");
-        var original = DateTimeOffset.Parse(AwakeUi.ReadProperties()["expirationDateTime"]!.GetValue<string>(), CultureInfo.InvariantCulture);
-        ui.SetPickerPart("AwakeExpirationSettingsExpanderDate", "YearLoopingSelector", (original.Year + 1).ToString(CultureInfo.InvariantCulture));
+        var flyout = ui.OpenCustomPage();
+        AwakeUi.InvokeInFlyout(flyout, "CustomUntilSegment");
+        Assert.IsTrue(flyout.Has(By.AccessibilityId("ExpirationDatePicker"), 5_000), "The end date tab must expose the date picker.");
+        Assert.IsTrue(flyout.Has(By.AccessibilityId("ExpirationTimePicker"), 5_000), "The end date tab must expose the time picker.");
+        var nextYear = DateTime.Now.Year + 1;
+        ui.SetPickerPart(flyout, "ExpirationDatePicker", "YearLoopingSelector", nextYear.ToString(CultureInfo.InvariantCulture));
+        AwakeUi.InvokeInFlyout(flyout, "CustomApplyButton");
+        AwakeUi.InvokeInFlyout(flyout, "StartButton");
         ui.WaitForSettings(
-            properties => DateTimeOffset.Parse(properties["expirationDateTime"]!.GetValue<string>(), CultureInfo.InvariantCulture).Date == original.AddYears(1).Date,
-            "edited expiration date");
-        var expectedHour = (original.Hour + 1) % 24;
-        ui.SetPickerPart("AwakeExpirationSettingsExpanderTime", "HourLoopingSelector", expectedHour.ToString(CultureInfo.InvariantCulture));
-        ui.WaitForSettings(
-            properties =>
-            {
-                var expiration = DateTimeOffset.Parse(properties["expirationDateTime"]!.GetValue<string>(), CultureInfo.InvariantCulture);
-                return expiration.Date == original.AddYears(1).Date && expiration.Hour == expectedHour && expiration.Minute == original.Minute;
-            },
-            "edited expiration time");
-        Assert.IsFalse(ui.Settings.Has(By.AccessibilityId("AwakeIntervalSettingsCard"), 500), "Expirable mode must hide duration controls.");
-        ui.WaitForSettings(properties => DateTimeOffset.Parse(properties["expirationDateTime"]!.GetValue<string>(), CultureInfo.InvariantCulture) > DateTimeOffset.Now, "future expiration");
+            properties => properties["mode"]!.GetValue<int>() == 3 &&
+                DateTimeOffset.Parse(properties["expirationDateTime"]!.GetValue<string>(), CultureInfo.InvariantCulture).Year == nextYear,
+            "expirable mode ending next year");
         AwakeUi.WaitForPowerState(true, false);
         ui.TrayIcon(name => name.Contains("Until", StringComparison.Ordinal));
         ShellMenu.Dismiss();
-        ui.SetDisplay(true);
+        ui.SetDisplayFromFlyout(true);
         AwakeUi.WaitForPowerState(true, true);
-        ui.SelectMode(AwakeUi.Passive, 0);
+        ui.StopFromFlyout();
         AwakeUi.WaitForPowerState(false, false);
     }
 

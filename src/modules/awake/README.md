@@ -79,7 +79,7 @@ PowerToys.Awake.exe --pid 1234
 
 ### Design Highlights
 
-1. **WinUI 3 tray flyout** - The notification-area icon (`Shell_NotifyIcon`, owned by `TrayIconService`) opens a WinUI 3 flyout on left- or right-click. The flyout is created lazily on first use and hides when it loses activation. It offers quick durations (30 minutes, 1 hour, 2 hours, indefinitely), a custom duration or end time, keeping the PC awake while a chosen app runs, and the screen options. When Awake runs standalone (not launched by PowerToys), the flyout also offers Exit.
+1. **WinUI 3 tray flyout** - The notification-area icon (`Shell_NotifyIcon`, owned by `TrayIconService`) opens a WinUI 3 flyout on left- or right-click. The flyout is created lazily on first use and hides when it loses activation. It offers quick durations (30 minutes, 1 hour, 2 hours, indefinitely), a custom duration or end time, keeping the PC awake while a chosen app runs, and the screen options. When Awake runs standalone (not launched by PowerToys), the flyout offers Exit instead of a link to PowerToys Settings. The flyout and the command line are the ways to start a session: the Awake page in PowerToys Settings only turns the module on or off.
 
 2. **Reactive Extensions (Rx.NET)** - Used for timed operations via `Observable.Interval()`. File system watching uses 25ms throttle to debounce rapid config changes.
 
@@ -102,6 +102,7 @@ PowerToys.Awake.exe --pid 1234
 | `AwakeXAML/AwakeLaunchPage.xaml` | Main flyout page (status header, durations, screen options) |
 | `ViewModels/AwakeFlyoutViewModel.cs` | Flyout state, backed by `Manager` |
 | `Core/RunningAppsProvider.cs` | Running-app list for "While an app runs" |
+| `Core/ProcessExitWatcher.cs` | Waits for the app a session is bound to without blocking a thread |
 | `Core/Native/Bridge.cs` | Win32 P/Invoke declarations |
 
 ## Building
@@ -143,6 +144,10 @@ When running with PowerToys (`--use-pt-config`), settings are stored in:
 ```
 %LOCALAPPDATA%\Microsoft\PowerToys\Awake\settings.json
 ```
+
+The flyout writes the current session there, so it resumes when PowerToys restarts. Awake also reloads
+the file when it changes, which is how the Command Palette PowerToys extension and DSC change the mode.
+PowerToys Settings no longer edits these properties.
 
 ## Known Limitations
 

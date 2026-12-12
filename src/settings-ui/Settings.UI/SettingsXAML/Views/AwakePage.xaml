@@ -3,7 +3,6 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:Microsoft.PowerToys.Settings.UI.Controls"
-    xmlns:converters="using:Microsoft.PowerToys.Settings.UI.Converters"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:local="using:Microsoft.PowerToys.Settings.UI.Helpers"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -13,10 +12,6 @@
     d:DataContext="{d:DesignInstance Type=viewModels:AwakeViewModel}"
     AutomationProperties.LandmarkType="Main"
     mc:Ignorable="d">
-
-    <local:NavigablePage.Resources>
-        <converters:AwakeModeToIntConverter x:Key="AwakeModeToIntConverter" />
-    </local:NavigablePage.Resources>
 
     <controls:SettingsPageControl
         x:Uid="Awake"
@@ -34,79 +29,13 @@
                     </tkcontrols:SettingsCard>
                 </controls:GPOInfoControl>
 
-                <controls:SettingsGroup x:Uid="Awake_BehaviorSettingsGroup" IsEnabled="{x:Bind ViewModel.IsEnabled, Mode=OneWay}">
-                    <tkcontrols:SettingsCard
-                        Name="AwakeModeSettingsCard"
-                        x:Uid="Awake_ModeSettingsCard"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE945;}">
-                        <ComboBox MinWidth="{StaticResource SettingActionControlMinWidth}" SelectedIndex="{x:Bind Path=ViewModel.Mode, Mode=TwoWay, Converter={StaticResource AwakeModeToIntConverter}}">
-                            <ComboBoxItem x:Uid="Awake_NoKeepAwakeSelector" />
-                            <ComboBoxItem x:Uid="Awake_IndefiniteKeepAwakeSelector" />
-                            <ComboBoxItem x:Uid="Awake_TemporaryKeepAwakeSelector" />
-                            <ComboBoxItem x:Uid="Awake_ExpirableKeepAwakeSelector" />
-                        </ComboBox>
-                    </tkcontrols:SettingsCard>
-
-                    <tkcontrols:SettingsExpander
-                        Name="AwakeExpirationSettingsExpander"
-                        x:Uid="Awake_ExpirationSettingsExpander"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xEC92;}"
-                        IsExpanded="True"
-                        Visibility="{x:Bind ViewModel.IsExpirationConfigurationEnabled, Mode=OneWay}">
-                        <tkcontrols:SettingsExpander.Items>
-                            <tkcontrols:SettingsCard Name="AwakeExpirationSettingsExpanderDate" x:Uid="Awake_ExpirationSettingsExpander_Date">
-                                <DatePicker Date="{x:Bind ViewModel.ExpirationDateTime, Mode=TwoWay}" />
-                            </tkcontrols:SettingsCard>
-                            <tkcontrols:SettingsCard Name="AwakeExpirationSettingsExpanderTime" x:Uid="Awake_ExpirationSettingsExpander_Time">
-                                <TimePicker ClockIdentifier="24HourClock" Time="{x:Bind ViewModel.ExpirationTime, Mode=TwoWay}" />
-                            </tkcontrols:SettingsCard>
-                        </tkcontrols:SettingsExpander.Items>
-                    </tkcontrols:SettingsExpander>
-
-                    <tkcontrols:SettingsCard
-                        Name="AwakeIntervalSettingsCard"
-                        x:Uid="Awake_IntervalSettingsCard"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE916;}"
-                        Visibility="{x:Bind ViewModel.IsTimeConfigurationEnabled, Mode=OneWay}">
-
-                        <StackPanel MinWidth="{StaticResource SettingActionControlMinWidth}" Orientation="Horizontal">
-                            <NumberBox
-                                x:Uid="Awake_IntervalHoursInput"
-                                Width="96"
-                                HorizontalAlignment="Left"
-                                LargeChange="5"
-                                Minimum="0"
-                                SmallChange="1"
-                                SpinButtonPlacementMode="Compact"
-                                Value="{x:Bind ViewModel.IntervalHours, Mode=TwoWay}" />
-                            <NumberBox
-                                x:Uid="Awake_IntervalMinutesInput"
-                                Width="96"
-                                Margin="8,0,0,0"
-                                HorizontalAlignment="Left"
-                                LargeChange="5"
-                                Maximum="60"
-                                Minimum="0"
-                                SmallChange="1"
-                                SpinButtonPlacementMode="Compact"
-                                Value="{x:Bind ViewModel.IntervalMinutes, Mode=TwoWay}" />
-                        </StackPanel>
-                    </tkcontrols:SettingsCard>
-
-                    <tkcontrols:SettingsCard
-                        x:Uid="Awake_DisplaySettingsCard"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE7F4;}"
-                        IsEnabled="{x:Bind ViewModel.IsScreenConfigurationPossibleEnabled, Mode=OneWay}">
-                        <ToggleSwitch IsOn="{x:Bind ViewModel.KeepDisplayOn, Mode=TwoWay}" />
-                    </tkcontrols:SettingsCard>
-
-                    <tkcontrols:SettingsCard
-                        x:Uid="Awake_AllowDisplayOffWhileLockedSettingsCard"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE72E;}"
-                        IsEnabled="{x:Bind ViewModel.IsScreenConfigurationPossibleEnabled, Mode=OneWay}">
-                        <ToggleSwitch IsOn="{x:Bind ViewModel.AllowDisplayOffWhileLocked, Mode=TwoWay}" />
-                    </tkcontrols:SettingsCard>
-                </controls:SettingsGroup>
+                <InfoBar
+                    x:Name="AwakeFlyoutInfoBar"
+                    x:Uid="Awake_FlyoutInfoBar"
+                    IsClosable="False"
+                    IsOpen="True"
+                    IsTabStop="True"
+                    Severity="Informational" />
             </StackPanel>
         </controls:SettingsPageControl.ModuleContent>
 

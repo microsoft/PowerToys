@@ -15,10 +15,6 @@ namespace Microsoft.PowerToys.Awake.UITests;
 internal sealed class AwakeUi(TestContext context)
 {
     internal const string ProcessName = "PowerToys.Awake";
-    internal const string Passive = "Keep using the selected power plan";
-    internal const string Indefinite = "Keep awake indefinitely";
-    internal const string Timed = "Keep awake for a time interval";
-    internal const string Expirable = "Keep awake until expiration";
     internal const string FlyoutWindowClass = "WinUIDesktopWin32WindowClass";
     internal const string ExitEvent = @"Local\PowerToysAwakeExitEvent-c0d5e305-35fc-4fb5-83ec-f6070cfaf7fe";
 
@@ -112,10 +108,6 @@ internal sealed class AwakeUi(TestContext context)
 
     internal ToggleSwitch EnableToggle() => Settings.Find<ToggleSwitch>(By.Name("Awake"));
 
-    internal ComboBox ModeCombo() => Settings.Find<ComboBox>(By.Name("Mode"));
-
-    internal ToggleSwitch DisplayToggle() => Settings.Find<ToggleSwitch>(By.Name("Keep screen on"));
-
     internal void Enable(bool enabled)
     {
         Step($"Setting Awake enabled={enabled} through Settings IPC.");
@@ -123,51 +115,81 @@ internal sealed class AwakeUi(TestContext context)
         WaitForProcess(enabled);
     }
 
-    internal void SelectMode(string caption, int wireValue)
+    /// <summary>Selects <paramref name="cardId"/> in the flyout and presses Start.</summary>
+    internal void StartFromFlyout(string cardId)
     {
-        Step($"Selecting mode '{caption}'.");
-        var combo = ModeCombo();
-        if (combo.SelectedText != caption)
-        {
-            combo.Invoke(msPostAction: 0);
-            var item = Settings.FindAll<Element>(By.Name(caption), 5_000)
-                .FirstOrDefault(element => element.ControlType == "ListItem" && element.Name == caption &&
-                    element.ClassName.EndsWith("ComboBoxItem", StringComparison.Ordinal) &&
-                    element.Width > 0 && element.Height > 0 && element.Displayed);
-            Assert.IsNotNull(item, $"The mode dropdown did not expose '{caption}'.");
-            item.Invoke(msPostAction: 0);
-        }
-
-        Assert.IsTrue(combo.WaitForValue(caption, timeoutMS: 15_000), $"Selected mode did not become '{caption}'.");
-        WaitForSettings(properties => properties["mode"]!.GetValue<int>() == wireValue, $"mode={wireValue}");
+        Step($"Starting '{cardId}' from the flyout.");
+        var flyout = OpenFlyout();
+        InvokeInFlyout(flyout, cardId);
+        InvokeInFlyout(flyout, "StartButton");
     }
 
-    internal void SetDisplay(bool enabled)
+    internal void StopFromFlyout()
     {
-        Step($"Setting keep screen on={enabled}.");
-        SetToggle(DisplayToggle(), enabled);
+        Step("Stopping the session from the flyout.");
+        InvokeInFlyout(OpenFlyout(), "StopButton");
+        WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "passive mode");
+    }
+
+    internal void SetDisplayFromFlyout(bool enabled)
+    {
+        Step($"Setting keep screen on={enabled} from the flyout.");
+        var flyout = OpenFlyout();
+        if (IsToggledOn(flyout, "KeepDisplayOnToggle") != enabled)
+        {
+            InvokeInFlyout(flyout, "KeepDisplayOnToggle");
+        }
+
         WaitForSettings(properties => properties["keepDisplayOn"]!.GetValue<bool>() == enabled, $"keepDisplayOn={enabled}");
     }
 
-    internal void SetPickerPart(string cardId, string partId, string expectedValue)
+    /// <summary>Opens the flyout's Custom page and returns the flyout session.</summary>
+    internal Session OpenCustomPage()
     {
-        Step($"Opening {cardId} and selecting {partId}={expectedValue}.");
-        var settings = Settings;
-        var card = settings.Find<Element>(By.AccessibilityId(cardId));
-        var tree = WinappCli.InvokeJson("ui", "inspect", card.Selector, settings.TargetFlag, settings.TargetValue, "--json", "-d", "8");
+        Step("Opening the flyout's Custom page.");
+        var flyout = OpenFlyout();
+        InvokeInFlyout(flyout, "CardCustomNav");
+        Assert.IsTrue(flyout.Has(By.AccessibilityId("CustomApplyButton"), 5_000), "The Custom page did not open.");
+        return flyout;
+    }
+
+    internal void SetCustomDuration(Session flyout, int hours, int minutes)
+    {
+        Step($"Entering a custom duration of {hours} h {minutes} min.");
+        InvokeInFlyout(flyout, "CustomDurationSegment");
+        var hoursBox = flyout.Find<TextBox>(By.Name("Hours"));
+        var minutesBox = flyout.Find<TextBox>(By.Name("Minutes"));
+        hoursBox.SetText(hours.ToString(CultureInfo.InvariantCulture));
+        minutesBox.Focus();
+        minutesBox.SetText(minutes.ToString(CultureInfo.InvariantCulture));
+
+        // NumberBox commits its value when it loses focus.
+        hoursBox.Focus();
+        Assert.IsTrue(flyout.Find<Button>(By.AccessibilityId("CustomApplyButton")).IsEnabled, "Apply must be available for a duration above zero.");
+    }
+
+    /// <summary>
+    /// Opens the date or time picker <paramref name="hostId"/> (or the card that contains it) in
+    /// <paramref name="session"/> and selects <paramref name="expectedValue"/> in its <paramref name="partId"/> column.
+    /// </summary>
+    internal void SetPickerPart(Session session, string hostId, string partId, string expectedValue)
+    {
+        Step($"Opening {hostId} and selecting {partId}={expectedValue}.");
+        var host = session.Find<Element>(By.AccessibilityId(hostId));
+        var tree = WinappCli.InvokeJson("ui", "inspect", host.Selector, session.TargetFlag, session.TargetValue, "--json", "-d", "8");
         var button = Nodes(tree).Single(node => node.TryGetProperty("automationId", out var id) && id.GetString() == "FlyoutButton");
-        settings.Find<Button>(By.Slug(button.GetProperty("selector").GetString()!)).Invoke(msPostAction: 0);
-        var part = settings.Find<Element>(By.AccessibilityId(partId));
-        var choices = WinappCli.InvokeJson("ui", "inspect", part.Selector, settings.TargetFlag, settings.TargetValue, "--json", "-d", "2");
+        session.Find<Button>(By.Slug(button.GetProperty("selector").GetString()!)).Invoke(msPostAction: 0);
+        var part = session.Find<Element>(By.AccessibilityId(partId));
+        var choices = WinappCli.InvokeJson("ui", "inspect", part.Selector, session.TargetFlag, session.TargetValue, "--json", "-d", "2");
         var target = Nodes(choices).FirstOrDefault(node =>
             node.TryGetProperty("className", out var className) && className.GetString() == "LoopingSelectorItem" &&
             node.TryGetProperty("name", out var name) && new string(name.GetString()!.Where(char.IsDigit).ToArray()) == expectedValue);
         Assert.IsTrue(target.ValueKind == JsonValueKind.Object, $"{partId} did not expose {expectedValue}. Tree: {choices}");
-        var item = settings.Find<Element>(By.Slug(target.GetProperty("selector").GetString()!));
+        var item = session.Find<Element>(By.Slug(target.GetProperty("selector").GetString()!));
         item.Invoke(msPostAction: 0);
         Assert.IsTrue(item.WaitForProperty("IsSelected", "True", 10_000), $"{partId} did not select {expectedValue}.");
-        settings.Find<Button>(By.AccessibilityId("AcceptButton")).Invoke(msPostAction: 0);
-        Assert.IsTrue(settings.Find<Element>(By.AccessibilityId(cardId)).Displayed, "The expiration card disappeared after accepting the picker.");
+        session.Find<Button>(By.AccessibilityId("AcceptButton")).Invoke(msPostAction: 0);
+        Assert.IsTrue(session.Find<Element>(By.AccessibilityId(hostId)).Displayed, $"{hostId} disappeared after accepting the picker.");
     }
 
     internal static void SetToggle(ToggleSwitch toggle, bool enabled)

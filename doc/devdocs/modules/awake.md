@@ -26,7 +26,7 @@ Awake is a PowerToys utility designed to keep your computer awake without perman
 ## Architecture
 
 ### Components
-- **System Tray UI**: Provides user interface for controlling Awake settings
+- **Tray flyout**: The notification-area icon opens a WinUI 3 flyout for starting and stopping sessions
 - **Backend Threads**: Manages the power state prevention functionality
 - **Command Line Interface**: Supports various commands for controlling Awake functionality programmatically
 
@@ -34,11 +34,14 @@ Awake is a PowerToys utility designed to keep your computer awake without perman
 Awake works by preventing system sleep through Windows power management APIs. The module runs as a background process that interfaces with the Windows power management system to keep the device awake according to user preferences.
 
 ## User Experience
-Users can access Awake through the PowerToys system tray icon. From there, they can:
-1. Toggle Awake on/off
-2. Set a specific duration for keeping the system awake
-3. Choose whether to keep the display on or allow it to turn off
-4. Access additional configuration options
+Users select the Awake icon in the notification area to open its flyout. From there, they can:
+1. Keep the PC awake for 30 minutes, 1 hour, 2 hours, or until they stop it
+2. Set a custom duration or an end date and time
+3. Keep the PC awake while a chosen app runs
+4. Choose whether to keep the display on, and whether it may turn off while the PC is locked
+
+The Awake page in PowerToys Settings only turns the module on or off; sessions are started from the
+flyout or the command line.
 
 ## Command Line Support
 Awake includes command-line functionality for power users and automation scenarios, allowing programmatic control of the utility's features.
@@ -46,9 +49,9 @@ Awake includes command-line functionality for power users and automation scenari
 ## UI tests
 
 `src\modules\awake\Awake.UITests` uses `Microsoft.PowerToys.UITest` and winappcli.
-The suite covers Settings lifecycle and modes, display requests, duration and expiration edits,
-native tray actions, and standalone CLI help, errors, timers, process binding, and configuration
-hot reload. Timer checks include minimum durations, and power-state checks read the Windows kernel's
+The suite covers enabling and disabling Awake from Settings, flyout sessions (quick durations,
+custom durations and end dates), display requests, the tray flyout, and standalone CLI help, errors,
+timers, process binding, and configuration hot reload. Timer checks include minimum durations, and power-state checks read the Windows kernel's
 execution-state requests without changing the active power plan.
 
 Build the project with the repository script:

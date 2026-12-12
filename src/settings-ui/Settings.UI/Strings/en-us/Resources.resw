@@ -2607,50 +2607,13 @@ From there, simply click on one of the supported files in the File Explorer and 
     <value>Awake</value>
     <comment>Awake is a product name, do not loc</comment>
   </data>
-  <data name="Awake_NoKeepAwakeSelector.Content" xml:space="preserve">
-    <value>Keep using the selected power plan</value>
+  <data name="Awake_FlyoutInfoBar.Title" xml:space="preserve">
+    <value>Use Awake from the notification area</value>
+    <comment>Title of the info bar on the Awake settings page; "notification area" is the Windows taskbar area with app icons, also called the system tray.</comment>
   </data>
-  <data name="Awake_IndefiniteKeepAwakeSelector.Content" xml:space="preserve">
-    <value>Keep awake indefinitely</value>
-  </data>
-  <data name="Awake_TemporaryKeepAwakeSelector.Content" xml:space="preserve">
-    <value>Keep awake for a time interval</value>
-  </data>
-  <data name="Awake_ExpirableKeepAwakeSelector.Content" xml:space="preserve">
-    <value>Keep awake until expiration</value>
-  </data>
-  <data name="Awake_DisplaySettingsCard.Header" xml:space="preserve">
-    <value>Keep screen on</value>
-  </data>
-  <data name="Awake_DisplaySettingsCard.Description" xml:space="preserve">
-    <value>This setting is only available when keeping the PC awake</value>
-  </data>
-  <data name="Awake_AllowDisplayOffWhileLockedSettingsCard.Header" xml:space="preserve">
-    <value>Allow screen to turn off while locked</value>
-  </data>
-  <data name="Awake_AllowDisplayOffWhileLockedSettingsCard.Description" xml:space="preserve">
-    <value>When off, "Keep screen on" stays in effect while Windows is locked. On Modern Standby systems, Windows may still turn off the display.</value>
-  </data>
-  <data name="Awake_ExpirationSettingsExpander.Description" xml:space="preserve">
-    <value>Keep custom awake state until a specific date and time</value>
-  </data>
-  <data name="Awake_ModeSettingsCard.Header" xml:space="preserve">
-    <value>Mode</value>
-  </data>
-  <data name="Awake_BehaviorSettingsGroup.Header" xml:space="preserve">
-    <value>Behavior</value>
-  </data>
-  <data name="Awake_IntervalHoursInput.Header" xml:space="preserve">
-    <value>Hours</value>
-  </data>
-  <data name="Awake_IntervalMinutesInput.Header" xml:space="preserve">
-    <value>Minutes</value>
-  </data>
-  <data name="Awake_ExpirationSettingsExpander_Date.Header" xml:space="preserve">
-    <value>End date</value>
-  </data>
-  <data name="Awake_ExpirationSettingsExpander_Time.Header" xml:space="preserve">
-    <value>End time</value>
+  <data name="Awake_FlyoutInfoBar.Message" xml:space="preserve">
+    <value>Select the Awake icon to keep your PC awake for a while, until a specific time, or while an app runs. You can also start Awake from the command line.</value>
+    <comment>Message of the info bar on the Awake settings page.</comment>
   </data>
   <data name="Oobe_Awake.Title" xml:space="preserve">
     <value>Awake</value>
@@ -2661,11 +2624,11 @@ From there, simply click on one of the supported files in the File Explorer and 
     <comment>Awake is a product name, do not localize</comment>
   </data>
   <data name="Oobe_Awake_HowToUse.Text" xml:space="preserve">
-    <value>Open **PowerToys Settings** and enable Awake</value>
+    <value>Select the **Awake icon** in the notification area to keep your PC awake for a while, until a specific time, or while an app runs.</value>
     <comment>Awake is a product name, do not localize</comment>
   </data>
   <data name="Oobe_Awake_TipsAndTricks.Text" xml:space="preserve">
-    <value>You can always change modes quickly by **right-clicking the Awake icon** in the system tray.</value>
+    <value>You can also start Awake from the command line. For example, `PowerToys.Awake.exe --time-limit 3600` keeps your PC awake for an hour.</value>
     <comment>Awake is a product name, do not localize</comment>
   </data>
   <data name="General_FailedToDownloadTheNewVersion.Title" xml:space="preserve">
@@ -2754,10 +2717,6 @@ From there, simply click on one of the supported files in the File Explorer and 
   </data>
   <data name="SeeWhatsNew.Content" xml:space="preserve">
     <value>See what's new</value>
-  </data>
-  <data name="Awake_ModeSettingsCard.Description" xml:space="preserve">
-    <value>Manage the state of your device when Awake is active</value>
-    <comment>Awake is a product name, do not localize</comment>
   </data>
   <data name="ExcludedApps.Header" xml:space="preserve">
     <value>Excluded apps</value>
@@ -3142,12 +3101,6 @@ Right-click to remove the key combination, thereby deactivating the shortcut.</v
   <data name="ImageResizer_DefaultSize_NewSizePrefix" xml:space="preserve">
     <value>New size</value>
     <comment>First part of the default name of new sizes that can be added in PT's settings ui.</comment>
-  </data>
-  <data name="Awake_IntervalSettingsCard.Header" xml:space="preserve">
-    <value>Interval before returning to the previous awake state</value>
-  </data>
-  <data name="Awake_ExpirationSettingsExpander.Header" xml:space="preserve">
-    <value>End date and time</value>
   </data>
   <data name="MouseUtils.ModuleTitle" xml:space="preserve">
     <value>Mouse utilities</value>

@@ -147,6 +147,12 @@ namespace Awake.ViewModels
         public bool CanExit => !_startedFromPowerToys;
 
         /// <summary>
+        /// Gets a value indicating whether the flyout offers a link to PowerToys Settings, which only
+        /// applies when PowerToys runs Awake.
+        /// </summary>
+        public bool CanOpenSettings => _startedFromPowerToys;
+
+        /// <summary>
         /// Gets or sets a value indicating whether the flyout is on screen. While hidden, mode changes
         /// are not mirrored; <see cref="Refresh"/> runs when the flyout is shown again.
         /// </summary>

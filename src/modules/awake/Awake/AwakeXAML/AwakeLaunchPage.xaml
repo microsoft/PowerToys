@@ -530,7 +530,8 @@
                 x:Uid="OpenSettingsButton"
                 HorizontalAlignment="Right"
                 Click="OnOpenSettingsClick"
-                Style="{StaticResource FlyoutIconButtonStyle}">
+                Style="{StaticResource FlyoutIconButtonStyle}"
+                Visibility="{x:Bind ViewModel.CanOpenSettings}">
                 <AnimatedIcon x:Name="SettingsAnimatedIcon">
                     <AnimatedIcon.Source>
                         <animatedVisuals:AnimatedSettingsVisualSource />

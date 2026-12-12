@@ -32,6 +32,7 @@ namespace Awake
     public sealed partial class AwakeLaunchPage : Page
     {
         private static readonly UISettings SystemUiSettings = new();
+        private static readonly AccessibilitySettings SystemAccessibilitySettings = new();
 
         private ContainerVisual? _glowRoot;
         private AwakeFlyoutNavigationContext? _context;
@@ -339,7 +340,8 @@ namespace Awake
         }
 
         // Runs the looping glow animations only while the active header is on screen, and not at all
-        // when the user turned off animation effects in Windows. Otherwise the visuals are removed, which
+        // when the user turned off animation effects in Windows or uses a high contrast theme (which replaces
+        // the accent colors the glow is made of). Otherwise the visuals are removed, which
         // stops their animations and releases the composition resources.
         private void UpdateGlow(bool rebuild = false)
         {
@@ -348,7 +350,8 @@ namespace Awake
                 return;
             }
 
-            bool animate = _isFlyoutVisible && _isCurrentPage && ViewModel?.IsActive == true && SystemUiSettings.AnimationsEnabled;
+            bool animate = _isFlyoutVisible && _isCurrentPage && ViewModel?.IsActive == true
+                && SystemUiSettings.AnimationsEnabled && !SystemAccessibilitySettings.HighContrast;
 
             if (!animate || rebuild)
             {
