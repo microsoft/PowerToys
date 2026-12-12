@@ -7,6 +7,50 @@
 
     <x:Double x:Key="SettingsCardSpacing">4</x:Double>
 
+    <Style x:Key="ReorderGripStyle" TargetType="ContentControl">
+        <Setter Property="Width" Value="10" />
+        <Setter Property="Height" Value="16" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContentControl">
+                    <Path Fill="{ThemeResource TextFillColorSecondaryBrush}" Stretch="Uniform">
+                        <Path.Data>
+                            <GeometryGroup>
+                                <EllipseGeometry
+                                    Center="1.5,1.5"
+                                    RadiusX="1.5"
+                                    RadiusY="1.5" />
+                                <EllipseGeometry
+                                    Center="8.5,1.5"
+                                    RadiusX="1.5"
+                                    RadiusY="1.5" />
+                                <EllipseGeometry
+                                    Center="1.5,8.5"
+                                    RadiusX="1.5"
+                                    RadiusY="1.5" />
+                                <EllipseGeometry
+                                    Center="8.5,8.5"
+                                    RadiusX="1.5"
+                                    RadiusY="1.5" />
+                                <EllipseGeometry
+                                    Center="1.5,15.5"
+                                    RadiusX="1.5"
+                                    RadiusY="1.5" />
+                                <EllipseGeometry
+                                    Center="8.5,15.5"
+                                    RadiusX="1.5"
+                                    RadiusY="1.5" />
+                            </GeometryGroup>
+                        </Path.Data>
+                    </Path>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!--  Style (inc. the correct spacing) of a section header  -->
     <Style
         x:Key="SettingsSectionHeaderTextBlockStyle"

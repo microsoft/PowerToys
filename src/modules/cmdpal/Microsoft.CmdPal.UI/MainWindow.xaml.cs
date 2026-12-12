@@ -232,7 +232,7 @@ public sealed partial class MainWindow : WindowEx,
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Collapsed;
         SizeChanged += WindowSizeChanged;
         RootElement.Loaded += RootElementLoaded;
-        RootElement.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(RootElement_PointerPressed), true);
+        WindowLayout.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(WindowLayout_PointerPressed), true);
 
         // Load our settings, and then also wire up a settings changed handler
         HotReloadSettings();
@@ -253,6 +253,7 @@ public sealed partial class MainWindow : WindowEx,
 
         // Force window to be created, and then cloaked. This will offset initial animation when the window is shown.
         HideWindow();
+        ApplyDock2GoSettings(initialSettings);
 
         try
         {
@@ -318,10 +319,15 @@ public sealed partial class MainWindow : WindowEx,
         }
     }
 
-    private void RootElement_PointerPressed(object sender, PointerRoutedEventArgs e) => _accessKeyMode.Exit();
+    private void WindowLayout_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        _accessKeyMode.Exit();
+    }
 
     private void SettingsChangedHandler(ISettingsService sender, SettingsModel args)
     {
+        UpdateDock2GoSettings(sender, args);
+
         // Only rebuild window state when a setting HotReloadSettings actually consumes has
         // changed. Most SettingsChanged notifications (theme, provider config, aliases, ...)
         // don't affect the host window, so hot-reloading on every one is wasteful.
@@ -361,7 +367,15 @@ public sealed partial class MainWindow : WindowEx,
 
     private void CardElement_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateRegionsForCustomTitleBar();
 
-    private void WindowSizeChanged(object sender, WindowSizeChangedEventArgs args) => UpdateRegionsForCustomTitleBar();
+    private void WindowSizeChanged(object sender, WindowSizeChangedEventArgs args)
+    {
+        if (_dock2GoPlacementLimit is { } limit && limit.GetRequestedHeight(AppWindow.Size.Height, this.GetDpiForWindow() / 96.0) is null)
+        {
+            _dock2GoPlacementLimit = null;
+        }
+
+        UpdateRegionsForCustomTitleBar();
+    }
 
     private void PositionCentered()
     {
@@ -419,7 +433,7 @@ public sealed partial class MainWindow : WindowEx,
                 }
             }
 
-            MoveAndResizeDpiAware(finalRect);
+            MovePaletteWindow(finalRect, displayArea);
         }
     }
 
@@ -493,7 +507,7 @@ public sealed partial class MainWindow : WindowEx,
             new SizeInt32(savedPosition.ScreenWidth, savedPosition.ScreenHeight),
             savedPosition.Dpi);
 
-        MoveAndResizeDpiAware(newRect);
+        MovePaletteWindow(newRect);
     }
 
     private void RestoreWindowPositionFromSavedSettings()
@@ -512,9 +526,8 @@ public sealed partial class MainWindow : WindowEx,
     /// The caller is expected to provide a rect already scaled for the target display's DPI.
     /// Without suppression, the framework would apply its own DPI scaling on top, double-scaling the window.
     /// </summary>
-    private void MoveAndResizeDpiAware(RectInt32 rect)
+    private void MoveAndResizeDpiAware(RectInt32 rect, double minHeight)
     {
-        var originalMinHeight = MinHeight;
         var originalMinWidth = MinWidth;
 
         _suppressDpiChange = true;
@@ -528,7 +541,7 @@ public sealed partial class MainWindow : WindowEx,
         }
         finally
         {
-            MinHeight = originalMinHeight;
+            MinHeight = minHeight;
             MinWidth = originalMinWidth;
             _suppressDpiChange = false;
         }
@@ -554,14 +567,21 @@ public sealed partial class MainWindow : WindowEx,
         // WS_EX_TOOLWINDOW failed or isn't applied while debugging.
         var workArea = displayArea.WorkArea;
         var isToolWindow = this.HasExtendedStyle(WINDOW_EX_STYLE.WS_EX_TOOLWINDOW);
+        var dpi = (int)this.GetDpiForWindow();
+        var windowBounds = new RectInt32(
+            rect.X + (isToolWindow ? 0 : workArea.X),
+            rect.Y + (isToolWindow ? 0 : workArea.Y),
+            rect.Width,
+            rect.Height);
+        var paletteBounds = Dock2GoLayout.GetPaletteBounds(windowBounds, GetDock2GoHeightInPixels(dpi), dpi / 96.0, _dock2GoPlacementLimit, workArea);
 
         _currentWindowPosition = new WindowPosition
         {
-            X = rect.X + (isToolWindow ? 0 : workArea.X),
-            Y = rect.Y + (isToolWindow ? 0 : workArea.Y),
-            Width = rect.Width,
-            Height = rect.Height,
-            Dpi = (int)this.GetDpiForWindow(),
+            X = paletteBounds.X,
+            Y = paletteBounds.Y,
+            Width = paletteBounds.Width,
+            Height = paletteBounds.Height,
+            Dpi = dpi,
             ScreenWidth = workArea.Width,
             ScreenHeight = workArea.Height,
         };
@@ -791,6 +811,7 @@ public sealed partial class MainWindow : WindowEx,
             var hasColorization = _themeService.Current.HasColorization;
 
             RootElement.ApplyBackdrop(backdrop, config.ControllerKind, isImageMode, hasColorization);
+            _dock2Go?.ApplyBackdrop(backdrop, config.ControllerKind, isImageMode, hasColorization);
         }
         catch (Exception ex)
         {
@@ -810,7 +831,7 @@ public sealed partial class MainWindow : WindowEx,
             {
                 var originalScreen = new SizeInt32(_currentWindowPosition.ScreenWidth, _currentWindowPosition.ScreenHeight);
                 var newRect = WindowPositionHelper.AdjustRectForVisibility(_currentWindowPosition.ToPhysicalWindowRectangle(), originalScreen, _currentWindowPosition.Dpi);
-                MoveAndResizeDpiAware(newRect);
+                MovePaletteWindow(newRect);
             }
             else
             {
@@ -892,6 +913,7 @@ public sealed partial class MainWindow : WindowEx,
     private void ShowHwndCore(IntPtr hwndValue, Action<HWND>? positionWindow)
     {
         StopAutoGoHome();
+        _dock2GoRevealBandCount = null;
 
         var hwnd = new HWND(hwndValue != 0 ? hwndValue : _hwnd);
 
@@ -930,7 +952,6 @@ public sealed partial class MainWindow : WindowEx,
         // which left the faint OS outline visible until the chrome was toggled.
         ApplyHwndBorderAttributes(_hwndFrameVisible ?? false);
 
-        // Once we're done, uncloak to avoid all animations
         Uncloak();
 
         PInvoke.SetForegroundWindow(hwnd);
@@ -957,6 +978,7 @@ public sealed partial class MainWindow : WindowEx,
         // Treat the overall show/hide lifecycle as the authoritative
         // visibility transition, not the lower-level cloak/uncloak helpers.
         SetIsVisibleToUser(true);
+        _dock2Go?.ScrollToFirstRow();
     }
 
     private static void RedrawWindow(HWND hwnd)
@@ -1227,9 +1249,16 @@ public sealed partial class MainWindow : WindowEx,
 
     private void SetIsVisibleToUser(bool isVisibleToUser)
     {
+        if (_dock2Go is { } dock)
+        {
+            dock.IsPaletteVisible = isVisibleToUser && Dock2GoHost.Visibility == Visibility.Visible;
+        }
+
         if (!isVisibleToUser)
         {
             _accessKeyMode.Exit();
+            _dock2Go?.CancelBandDrag();
+            _dock2Go?.CloseMenu();
         }
 
         if (IsVisibleToUser == isVisibleToUser)
@@ -1238,6 +1267,23 @@ public sealed partial class MainWindow : WindowEx,
         }
 
         IsVisibleToUser = isVisibleToUser;
+        if (!isVisibleToUser)
+        {
+            _dock2GoRevealBandCount = null;
+            if (_lastDock2GoSettings is { EnableDock2Go: false })
+            {
+                DetachDock2Go();
+                if (_dock2GoHeight > 0)
+                {
+                    MovePaletteWindow(GetPaletteBoundsFromCurrentWindow(), reserveDockSpace: false);
+                }
+            }
+            else
+            {
+                _dock2Go?.OnPaletteHidden();
+            }
+        }
+
         IsVisibleToUserChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1247,6 +1293,7 @@ public sealed partial class MainWindow : WindowEx,
         _keyboardListener.Dispose();
         _copilotKeyRegistration?.Dispose();
         SaveWindowPosition();
+        DetachDock2Go();
 
         var extensionServices = App.Current.Services.GetServices<IExtensionService>();
         foreach (var extensionService in extensionServices)
@@ -1407,11 +1454,13 @@ public sealed partial class MainWindow : WindowEx,
         // regions above.
         var interiorWidth = Math.Max(0, w - (2 * grip));
         var interiorHeight = Math.Max(0, h - dragHeight - grip);
-        var passthrough = new RectInt32[]
-        {
-            CardRect(grip, dragHeight, interiorWidth, interiorHeight),
-        };
-        nonClientInputSrc.SetRegionRects(NonClientRegionKind.Passthrough, passthrough);
+        var cardInterior = CardRect(grip, dragHeight, interiorWidth, interiorHeight);
+        _dock2GoClientBounds = Dock2GoHost.Visibility == Visibility.Visible && _dock2Go is { XamlRoot: not null } dock
+            ? [.. dock.GetContentBounds().Select(bounds => GetRect(bounds, scaleAdjustment)).Where(rect => rect.Width > 0 && rect.Height > 0)]
+            : [];
+        nonClientInputSrc.SetRegionRects(
+            NonClientRegionKind.Passthrough,
+            [cardInterior, .. _dock2GoClientBounds]);
 
         // Clip the HWND to the card + its shadow. Card is inset by
         // ShadowPadding on each side, so card + full padding lands flush with
@@ -1427,7 +1476,7 @@ public sealed partial class MainWindow : WindowEx,
         var windowHeightPx = AppWindow.Size.Height;
 
         var clipLeft = EdgeInsetPx;
-        var clipTop = EdgeInsetPx;
+        var clipTop = (int)Math.Round(_dock2GoHeight * scaleAdjustment) + EdgeInsetPx;
         var clipRight = windowWidthPx - EdgeInsetPx;
 
         var bottomShadowPx = (int)Math.Round(shadowPadding.Bottom * scaleAdjustment);
@@ -1435,22 +1484,18 @@ public sealed partial class MainWindow : WindowEx,
             cardPhysical.Y + cardPhysical.Height + bottomShadowPx,
             windowHeightPx - EdgeInsetPx);
 
-        ApplyCardWindowRegion(new RectInt32(
-            clipLeft,
-            clipTop,
-            Math.Max(0, clipRight - clipLeft),
-            Math.Max(0, clipBottom - clipTop)));
+        // Include the band shadows in the window region while hit testing against the band content.
+        ApplyWindowRegion(
+            new RectInt32(clipLeft, clipTop, Math.Max(0, clipRight - clipLeft), Math.Max(0, clipBottom - clipTop)),
+            new RectInt32(clipLeft, EdgeInsetPx, Math.Max(0, clipRight - clipLeft), Math.Max(0, clipBottom - EdgeInsetPx)),
+            bottomShadowPx);
     }
 
     /// <summary>
-    /// Restricts the HWND's visible / hit-testable area to the supplied
-    /// rectangle (in physical client pixels), which covers the visible card and
-    /// its drop-shadow margin. Everything outside — the empty transparent area
-    /// of the (larger) HWND — becomes click-through and is excluded from the
-    /// window region. When the debug HWND frame is enabled the clip is removed
-    /// so the full window stays visible.
+    /// Restricts the HWND to the palette card, its shadow, and the optional Dock 2 Go panel.
+    /// Coordinates are in physical client pixels.
     /// </summary>
-    private void ApplyCardWindowRegion(RectInt32 regionPhysical)
+    private void ApplyWindowRegion(RectInt32 card, RectInt32 clip, int shadowPadding)
     {
         nint hwnd;
         unsafe
@@ -1469,13 +1514,30 @@ public sealed partial class MainWindow : WindowEx,
         // borderless popup the client origin coincides with the window origin, so the
         // region's client-space physical rect maps directly into window space.
         var region = CreateRectRgn(
-            regionPhysical.X,
-            regionPhysical.Y,
-            regionPhysical.X + regionPhysical.Width,
-            regionPhysical.Y + regionPhysical.Height);
+            card.X,
+            card.Y,
+            card.X + card.Width,
+            card.Y + card.Height);
         if (region == IntPtr.Zero)
         {
             return;
+        }
+
+        foreach (var bounds in _dock2GoClientBounds)
+        {
+            var dock = Dock2GoLayout.GetShadowBounds(bounds, clip, shadowPadding);
+            if (dock.Width <= 0 || dock.Height <= 0)
+            {
+                continue;
+            }
+
+            var dockRegion = CreateRectRgn(dock.X, dock.Y, dock.X + dock.Width, dock.Y + dock.Height);
+            if (dockRegion != IntPtr.Zero)
+            {
+                const int RgnOr = 2;
+                _ = CombineRgn(region, region, dockRegion, RgnOr);
+                _ = DeleteObject(dockRegion);
+            }
         }
 
         // On success SetWindowRgn takes ownership of the region (the OS frees it), so we
@@ -1505,6 +1567,9 @@ public sealed partial class MainWindow : WindowEx,
     private static extern IntPtr CreateRectRgn(int nLeftRect, int nTopRect, int nRightRect, int nBottomRect);
 
     [DllImport("gdi32.dll")]
+    private static extern int CombineRgn(IntPtr dest, IntPtr first, IntPtr second, int mode);
+
+    [DllImport("gdi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DeleteObject(IntPtr hObject);
 
@@ -1514,9 +1579,12 @@ public sealed partial class MainWindow : WindowEx,
 
     internal void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
     {
-        _localKeyboardListener.EnableRaisingEvents = args.WindowActivationState != WindowActivationState.Deactivated;
+        var isActive = args.WindowActivationState != WindowActivationState.Deactivated;
+        _localKeyboardListener.EnableRaisingEvents = isActive;
+        RootElement?.SetIsInputActive(isActive);
+        _dock2Go?.SetIsInputActive(isActive);
 
-        if (!_themeServiceInitialized && args.WindowActivationState != WindowActivationState.Deactivated)
+        if (!_themeServiceInitialized && isActive)
         {
             try
             {
@@ -1529,7 +1597,7 @@ public sealed partial class MainWindow : WindowEx,
             }
         }
 
-        if (args.WindowActivationState == WindowActivationState.Deactivated)
+        if (!isActive)
         {
             _accessKeyMode.Exit();
 
@@ -1573,11 +1641,6 @@ public sealed partial class MainWindow : WindowEx,
             // This fallback is a footgun I'd rather remove entirely, but it must remain when Copilot fast path registration fails.
             // If Copilot key fast-path is not registered, external activation (e.g. the Copilot key) must restore search selection and focus.
             Summon(string.Empty);
-        }
-
-        if (RootElement is not null)
-        {
-            RootElement.SetIsInputActive(args.WindowActivationState != WindowActivationState.Deactivated);
         }
     }
 
@@ -2045,9 +2108,19 @@ public sealed partial class MainWindow : WindowEx,
         var padding = RootElement.ShadowPadding;
 
         var cardLeft = windowRect.left + (int)Math.Round(padding.Left * scale);
-        var cardTop = windowRect.top + (int)Math.Round(padding.Top * scale);
+        var cardTop = windowRect.top + (int)Math.Round((padding.Top + _dock2GoHeight) * scale);
         var cardRight = windowRect.right - (int)Math.Round(padding.Right * scale);
         var cardBottom = windowRect.bottom - (int)Math.Round(padding.Bottom * scale);
+
+        var clientX = ptX - windowRect.left;
+        var clientY = ptY - windowRect.top;
+        foreach (var dock in _dock2GoClientBounds)
+        {
+            if (clientX >= dock.X && clientX < dock.X + dock.Width && clientY >= dock.Y && clientY < dock.Y + dock.Height)
+            {
+                return 0;
+            }
+        }
 
         // Width of the resize grip around the card's visible border, in screen pixels.
         // Shared with the InputNonClientPointerSource region registration in
@@ -2131,6 +2204,7 @@ public sealed partial class MainWindow : WindowEx,
         _shellIconCacheInvalidator = null;
         _localKeyboardListener.Dispose();
         _windowThemeSynchronizer.Dispose();
+        DetachDock2Go();
         DisposeAcrylic();
     }
 
@@ -2201,6 +2275,7 @@ public sealed partial class MainWindow : WindowEx,
         this.DispatcherQueue.TryEnqueue(() =>
         {
             _dialogFullExpandActive = message.Maximize;
+            RefreshDock2GoPlacement(repositionWindow: true);
 
             // Re-run with the last requested state: when maximizing this fills the window; when
             // the dialog closes it restores the normal compact/expanded layout.
@@ -2248,7 +2323,7 @@ public sealed partial class MainWindow : WindowEx,
         var scale = dpi / 96.0;
 
         var padding = RootElement.ShadowPadding;
-        var cardTopPhysical = AppWindow.Position.Y + (padding.Top * scale);
+        var cardTopPhysical = AppWindow.Position.Y + ((padding.Top + _dock2GoHeight) * scale);
 
         // Select the display from the visible card rather than from the HWND. An oversized HWND
         // can overlap another display (or have its center below the intended display), causing

@@ -8,6 +8,8 @@ namespace Microsoft.CmdPal.UI.ViewModels;
 
 public interface IContextMenuFactory
 {
+    int Version => 0;
+
     List<IContextItemViewModel> UnsafeBuildAndInitMoreCommands(IContextItem[] items, CommandItemViewModel commandItem);
 
     void AddMoreCommandsToTopLevel(

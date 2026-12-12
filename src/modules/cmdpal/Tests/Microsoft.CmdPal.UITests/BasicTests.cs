@@ -13,6 +13,26 @@ public class BasicTests : CommandPaletteTestBase
 {
     [TestMethod]
     [TestCategory("CmdPal")]
+    public void SearchBoxContextMenu_OffersEditOnlyWhenDock2GoIsEnabled()
+    {
+        EnsureCommandPaletteForeground();
+        CommandPaletteSession.Find<TextBox>(By.AccessibilityId("MainSearchBox")).Focus();
+        KeyboardHelper.SendChord(Key.Shift, Key.F10);
+
+        var visibility = CommandPaletteSession.Find(By.AccessibilityId("SearchBoxContextMenu_Dock2GoVisibility"));
+        var editDock2GoId = By.AccessibilityId("SearchBoxContextMenu_EditDock2Go");
+        if (visibility.Name == "Show Dock 2 Go")
+        {
+            Assert.IsFalse(CommandPaletteSession.Has(editDock2GoId, timeoutMS: 0));
+            return;
+        }
+
+        Assert.AreEqual("Hide Dock 2 Go", visibility.Name);
+        Assert.IsNotNull(CommandPaletteSession.Find(editDock2GoId));
+    }
+
+    [TestMethod]
+    [TestCategory("CmdPal")]
     public void HiddenPaletteCanBeReattachedWithoutRestart()
     {
         Assert.IsNotNull(Session.Find<TextBox>(By.AccessibilityId("MainSearchBox"), timeoutMS: 0));
