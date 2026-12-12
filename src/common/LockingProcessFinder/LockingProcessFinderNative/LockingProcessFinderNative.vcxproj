@@ -88,7 +88,7 @@
       <Project>{7347683e-9669-4969-8925-2294db7dd35f}</Project>
     </ProjectReference>
     <ProjectReference Include="..\..\version\version.vcxproj">
-      <Project>{1248566c-272a-43c0-88d6-e6675d569a09}</Project>
+      <Project>{cc6e41ac-8174-4e8a-8d22-85dd7f4851df}</Project>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

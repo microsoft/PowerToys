@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <vector>
 #include <map>
+#include <memory>
 #include <string>
 #include <set>
 #include <algorithm>

@@ -80,7 +80,10 @@ namespace LockingProcessFinder.UnitTests
         {
             string path = ProcessFinder.PidToFullPath((uint)Environment.ProcessId);
 
-            Assert.IsTrue(string.Equals(Environment.ProcessPath, path, StringComparison.OrdinalIgnoreCase), $"Expected {Environment.ProcessPath}, got {path}.");
+            // Compare by name and existence: the kernel reports the resolved path, which differs from
+            // Environment.ProcessPath when the process was started through a SUBST drive or a junction.
+            Assert.IsTrue(File.Exists(path), $"{path} should exist.");
+            Assert.IsTrue(string.Equals(Path.GetFileName(Environment.ProcessPath), Path.GetFileName(path), StringComparison.OrdinalIgnoreCase), $"Expected {Environment.ProcessPath}, got {path}.");
         }
 
         [TestMethod]

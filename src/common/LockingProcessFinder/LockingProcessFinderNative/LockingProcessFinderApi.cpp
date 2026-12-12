@@ -29,6 +29,20 @@ namespace
             return E_FAIL;
         }
     }
+
+    // A scan can leave a stalled handle-query worker thread running in this DLL after it returns, so the
+    // DLL must never be unloaded once a scan has started.
+    void pin_module() noexcept
+    {
+        static const bool pinned = [] {
+            HMODULE module = nullptr;
+            return GetModuleHandleExW(
+                       GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                       reinterpret_cast<LPCWSTR>(&pin_module),
+                       &module) != FALSE;
+        }();
+        (void)pinned;
+    }
 }
 
 HRESULT __stdcall LockingProcessFinder_FindProcessesRecursive(
@@ -42,6 +56,7 @@ HRESULT __stdcall LockingProcessFinder_FindProcessesRecursive(
     }
 
     *result = nullptr;
+    pin_module();
 
     try
     {
