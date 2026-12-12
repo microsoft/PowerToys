@@ -442,12 +442,6 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
                     delete_auto_start_task_for_this_user();
                     create_auto_start_task_for_this_user(false);
                 }
-                else if (const auto task_elevated = is_auto_start_task_elevated(); task_elevated && !*task_elevated)
-                {
-                    // Only an elevated process can replace a limited task with an elevated one.
-                    // The elevation restart that follows this call runs that repair.
-                    Logger::warn(L"Autorun task is limited although run_elevated is on; the elevated instance will recreate it");
-                }
             }
         }
         else
