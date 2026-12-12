@@ -237,7 +237,6 @@ src/modules/powerdisplay/
 │   │   ├── MonitorManager.cs         # Discovery orchestrator
 │   │   ├── NativeEventWaiter.cs      # Windows Event waiting
 │   │   ├── ResourceLoaderInstance.cs # Resource loader singleton
-│   │   ├── SettingsDeepLink.cs       # Deep link to Settings UI
 │   │   ├── TrayIconService.cs        # System tray integration
 │   │   ├── TypePreservation.cs       # AOT type preservation
 │   │   └── WindowHelper.cs           # Window utilities

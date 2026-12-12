@@ -34,8 +34,7 @@ public sealed partial class OCROverlay : WindowEx
     public OCROverlay(
         DisplayCapture capture,
         OverlaySessionViewModel viewModel,
-        IOverlayManager manager,
-        SettingsDeepLink settingsDeepLink)
+        IOverlayManager manager)
     {
         _capture = capture;
         _manager = manager;
@@ -58,7 +57,7 @@ public sealed partial class OCROverlay : WindowEx
 
         try
         {
-            OverlayContent.Initialize(this, capture, manager, viewModel, settingsDeepLink);
+            OverlayContent.Initialize(this, capture, manager, viewModel);
             PositionOnDisplay();
             AppWindow.Closing += OnAppWindowClosing;
         }

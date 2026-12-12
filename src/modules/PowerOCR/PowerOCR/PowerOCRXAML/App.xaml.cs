@@ -80,7 +80,6 @@ public partial class App : Application, IDisposable
         services.AddSingleton<IThrottledActionInvoker, ThrottledActionInvoker>();
         services.AddSingleton<IUserSettings, UserSettings>();
         services.AddSingleton<KeyboardMonitor>();
-        services.AddSingleton<SettingsDeepLink>();
 
         // Overlay services (Task 4)
         services.AddSingleton<IScreenCaptureService, ScreenCaptureService>();
