@@ -73,37 +73,37 @@
                 x:Uid="WorkspaceReadFailureBar"
                 AutomationProperties.AutomationId="WorkspaceReadFailureBar"
                 IsClosable="False"
-                IsOpen="{Binding WorkspaceReadFailed, Mode=OneWay}"
+                IsOpen="{x:Bind ViewModel.WorkspaceReadFailed, Mode=OneWay}"
                 Severity="Error">
                 <InfoBar.ActionButton>
                     <Button
                         x:Uid="ReloadWorkspacesAction"
                         AutomationProperties.AutomationId="ReloadWorkspacesAction"
-                        Command="{Binding ReloadWorkspacesCommand}" />
+                        Command="{x:Bind ViewModel.ReloadWorkspacesCommand, Mode=OneWay}" />
                 </InfoBar.ActionButton>
             </InfoBar>
             <InfoBar
                 x:Uid="WorkspaceSaveConflictBar"
                 AutomationProperties.AutomationId="WorkspaceSaveConflictBar"
                 IsClosable="False"
-                IsOpen="{Binding WorkspaceSaveConflict, Mode=OneWay}"
+                IsOpen="{x:Bind ViewModel.WorkspaceSaveConflict, Mode=OneWay}"
                 Severity="Warning">
                 <InfoBar.ActionButton>
                     <Button
                         x:Uid="DiscardAndReloadWorkspaceAction"
                         AutomationProperties.AutomationId="DiscardAndReloadWorkspaceAction"
-                        Command="{Binding DiscardAndReloadWorkspaceCommand}" />
+                        Command="{x:Bind ViewModel.DiscardAndReloadWorkspaceCommand, Mode=OneWay}" />
                 </InfoBar.ActionButton>
             </InfoBar>
             <InfoBar
                 x:Uid="WorkspaceSaveError"
                 IsClosable="False"
-                IsOpen="{Binding SaveFailed, Mode=OneWay}"
+                IsOpen="{x:Bind ViewModel.SaveFailed, Mode=OneWay}"
                 Severity="Error" />
             <InfoBar
                 CloseButtonClick="ShortcutNotice_CloseButtonClick"
-                IsOpen="{Binding HasShortcutNotice, Mode=OneWay}"
-                Message="{Binding ShortcutNotice, Mode=OneWay}"
+                IsOpen="{x:Bind ViewModel.HasShortcutNotice, Mode=OneWay}"
+                Message="{x:Bind ViewModel.ShortcutNotice, Mode=OneWay}"
                 Severity="Warning" />
         </StackPanel>
         <Grid Grid.Row="2">
