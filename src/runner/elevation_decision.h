@@ -8,16 +8,28 @@ enum class ElevationAction
     RestartNonElevated, // The setting asks for a normal user and this process is elevated.
 };
 
+// Which restart started this process, if any.
+enum class RestartOrigin
+{
+    None,
+    Elevated, // --restartedElevated
+    NonElevated, // --restarted
+};
+
 // The saved run_elevated setting decides how PowerToys runs. The token this process inherited
 // does not: an upgrade, an installer relaunch or the updater can hand it the wrong one
-// (#32595, #36377). restarted_elevated is set when an elevated restart came back non-elevated,
-// which would otherwise loop (#19307).
-constexpr ElevationAction elevation_action(bool run_elevated_setting, bool is_elevated, bool restarted_elevated)
+// (#32595, #36377).
+//
+// A restart repeats only when it can change something. An elevated restart that came back
+// non-elevated runs here (#19307), and so does a non-elevated restart that came back elevated:
+// run_non_elevated() gives the child the shell token, so an elevated shell would otherwise
+// restart it forever.
+constexpr ElevationAction elevation_action(bool run_elevated_setting, bool is_elevated, RestartOrigin origin)
 {
     if (run_elevated_setting)
     {
-        return is_elevated || restarted_elevated ? ElevationAction::RunHere : ElevationAction::RestartElevated;
+        return is_elevated || origin == RestartOrigin::Elevated ? ElevationAction::RunHere : ElevationAction::RestartElevated;
     }
 
-    return is_elevated ? ElevationAction::RestartNonElevated : ElevationAction::RunHere;
+    return is_elevated && origin != RestartOrigin::NonElevated ? ElevationAction::RestartNonElevated : ElevationAction::RunHere;
 }

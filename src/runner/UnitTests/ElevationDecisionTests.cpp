@@ -16,33 +16,38 @@ namespace RunnerUnitTests
     public:
         TEST_METHOD (SettingOffRunsHereWhenNotElevated)
         {
-            Assert::IsTrue(ElevationAction::RunHere == elevation_action(false, false, false));
+            Assert::IsTrue(ElevationAction::RunHere == elevation_action(false, false, RestartOrigin::None));
         }
 
         TEST_METHOD (SettingOffRestartsNonElevatedWhenElevated)
         {
-            Assert::IsTrue(ElevationAction::RestartNonElevated == elevation_action(false, true, false));
-            Assert::IsTrue(ElevationAction::RestartNonElevated == elevation_action(false, true, true));
+            Assert::IsTrue(ElevationAction::RestartNonElevated == elevation_action(false, true, RestartOrigin::None));
+            Assert::IsTrue(ElevationAction::RestartNonElevated == elevation_action(false, true, RestartOrigin::Elevated));
         }
 
         TEST_METHOD (SettingOnRunsHereWhenElevated)
         {
-            Assert::IsTrue(ElevationAction::RunHere == elevation_action(true, true, false));
+            Assert::IsTrue(ElevationAction::RunHere == elevation_action(true, true, RestartOrigin::None));
         }
 
         TEST_METHOD (SettingOnRestartsElevatedWhenNotElevated)
         {
-            Assert::IsTrue(ElevationAction::RestartElevated == elevation_action(true, false, false));
+            Assert::IsTrue(ElevationAction::RestartElevated == elevation_action(true, false, RestartOrigin::None));
         }
 
         TEST_METHOD (ElevatedRestartLoopRunsHere)
         {
-            Assert::IsTrue(ElevationAction::RunHere == elevation_action(true, false, true));
+            Assert::IsTrue(ElevationAction::RunHere == elevation_action(true, false, RestartOrigin::Elevated));
         }
 
         TEST_METHOD (SettingOnElevatedAndRestartedElevatedRunsHere)
         {
-            Assert::IsTrue(ElevationAction::RunHere == elevation_action(true, true, true));
+            Assert::IsTrue(ElevationAction::RunHere == elevation_action(true, true, RestartOrigin::Elevated));
+        }
+
+        TEST_METHOD (NonElevatedRestartStillElevatedRunsHere)
+        {
+            Assert::IsTrue(ElevationAction::RunHere == elevation_action(false, true, RestartOrigin::NonElevated));
         }
     };
 }
