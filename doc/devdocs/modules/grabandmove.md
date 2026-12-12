@@ -30,9 +30,10 @@ switch set count as fingers; unused slots can still contain old contact data.
 
 With **Resize with two fingers** enabled, hold the modifier and slide two fingers in the same direction.
 Grab And Move maps the midpoint's movement to the existing right-drag resize path, starting
-from the cursor position at the start of the gesture. Changing only the distance between
-the fingers does not resize the window. Lift either finger or release the modifier to finish.
-This does not change touchscreen pinch.
+from the cursor position at the start of the gesture. After the drag threshold, the cursor
+follows the resize and stays at the final position when either finger or the modifier is
+released. Changing only the distance between the fingers does not resize the window.
+This does not change touchscreen pinch or unmodified two-finger scrolling.
 
 The standalone state-machine regression test needs neither hardware input nor a driver.
 From a Visual Studio developer prompt in the repository root, run:

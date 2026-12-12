@@ -3087,7 +3087,12 @@ public:
     }
 
     bool BeginMove(POINT start) override { return BeginAction(InteractionAction::Move, start); }
-    bool BeginResize(POINT start) override { return BeginAction(InteractionAction::Resize, start); }
+
+    bool BeginResize(POINT start) override
+    {
+        m_cursorTrackingFailed = false;
+        return BeginAction(InteractionAction::Resize, start);
+    }
 
     void UpdateMove(POINT point) override
     {
@@ -3096,6 +3101,22 @@ public:
 
     void UpdateResize(POINT point) override
     {
+        if (!m_cursorTrackingFailed)
+        {
+            POINT cursor{};
+            if (SetCursorPos(point.x, point.y) && GetCursorPos(&cursor))
+            {
+                point = cursor; // Use the actual position if Windows clipped it.
+            }
+            else
+            {
+                const DWORD error = GetLastError();
+                wchar_t message[128]{};
+                swprintf_s(message, L"GrabAndMove touchpad resize cursor update failed (error=%lu).\n", error);
+                OutputDebugStringW(message);
+                m_cursorTrackingFailed = true;
+            }
+        }
         HandleDragResize(point);
     }
 
@@ -3134,6 +3155,8 @@ private:
         return target.eligibility == TargetEligibility::Eligible &&
                BeginInteraction(action, MouseButton::None, target.window, start, GrabAndMoveInput::Source::Touchpad);
     }
+
+    bool m_cursorTrackingFailed = false;
 };
 static TouchpadMoveHost g_touchpadHost;
 
