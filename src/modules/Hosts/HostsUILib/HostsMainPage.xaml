@@ -426,13 +426,9 @@
         <ContentDialog
             x:Name="EntryDialog"
             x:Uid="EntryDialog"
-            x:DataType="models:Entry"
-            IsPrimaryButtonEnabled="{Binding Valid, Mode=OneWay}"
+            IsPrimaryButtonEnabled="{x:Bind DialogEntry.Valid, Mode=OneWay}"
             Loaded="ContentDialog_Loaded_ApplyMargin"
             PrimaryButtonStyle="{StaticResource AccentButtonStyle}">
-            <ContentDialog.DataContext>
-                <models:Entry />
-            </ContentDialog.DataContext>
             <ScrollViewer>
                 <StackPanel
                     MinWidth="320"
@@ -441,13 +437,13 @@
                     <TextBox
                         x:Uid="Address"
                         IsSpellCheckEnabled="False"
-                        Text="{Binding Address, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                        Text="{x:Bind DialogEntry.Address, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
                         <TextBox.Description>
                             <StackPanel
                                 Margin="0,4"
                                 Orientation="Horizontal"
                                 Spacing="4"
-                                Visibility="{Binding IsAddressValid, Converter={StaticResource BoolToInvertedVisibilityConverter}}">
+                                Visibility="{x:Bind DialogEntry.IsAddressValid, Mode=OneWay, Converter={StaticResource BoolToInvertedVisibilityConverter}}">
                                 <FontIcon
                                     Margin="0,0,0,0"
                                     AutomationProperties.AccessibilityView="Raw"
@@ -465,14 +461,14 @@
                         ScrollViewer.IsVerticalRailEnabled="True"
                         ScrollViewer.VerticalScrollBarVisibility="Visible"
                         ScrollViewer.VerticalScrollMode="Enabled"
-                        Text="{Binding Hosts, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        Text="{x:Bind DialogEntry.Hosts, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                         TextWrapping="Wrap">
                         <TextBox.Description>
                             <StackPanel
                                 Margin="0,4"
                                 Orientation="Horizontal"
                                 Spacing="4"
-                                Visibility="{Binding IsHostsValid, Converter={StaticResource BoolToInvertedVisibilityConverter}}">
+                                Visibility="{x:Bind DialogEntry.IsHostsValid, Mode=OneWay, Converter={StaticResource BoolToInvertedVisibilityConverter}}">
                                 <FontIcon
                                     AutomationProperties.AccessibilityView="Raw"
                                     FontSize="14"
@@ -489,11 +485,11 @@
                         ScrollViewer.IsVerticalRailEnabled="True"
                         ScrollViewer.VerticalScrollBarVisibility="Visible"
                         ScrollViewer.VerticalScrollMode="Enabled"
-                        Text="{Binding Comment, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        Text="{x:Bind DialogEntry.Comment, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                         TextWrapping="Wrap" />
                     <ToggleSwitch
                         x:Uid="Active"
-                        IsOn="{Binding Active, Mode=TwoWay}"
+                        IsOn="{x:Bind DialogEntry.Active, Mode=TwoWay}"
                         OffContent=""
                         OnContent="" />
                 </StackPanel>
