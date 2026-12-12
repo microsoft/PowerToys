@@ -52,9 +52,6 @@ namespace Microsoft.PowerToys.Settings.UI.Views
              * so after InitializeComponent() the ItemSource is still empty and can't automatically select an entry.
              * Selection via SelectedItem and SelectedValue is still not working too
              */
-
-            // x:Bind skips TwoWay write-back during its initial update, so sync a selection the ComboBox cleared itself.
-            ViewModel.ColorFormatsPreviewIndex = ColorPicker_ComboBox.SelectedIndex;
             ViewModel.SetPreviewSelectedIndex();
         }
 
