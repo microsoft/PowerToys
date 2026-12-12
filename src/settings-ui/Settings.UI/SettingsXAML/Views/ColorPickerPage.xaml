@@ -97,15 +97,15 @@
                             x:Name="ColorPicker_ComboBox"
                             MinWidth="{StaticResource SettingActionControlMinWidth}"
                             DisplayMemberPath="Value"
-                            ItemsSource="{Binding ColorFormatsPreview, Mode=OneWay}"
+                            ItemsSource="{x:Bind ViewModel.ColorFormatsPreview, Mode=OneWay}"
                             Loaded="ColorPicker_ComboBox_Loaded"
-                            SelectedIndex="{Binding ColorFormatsPreviewIndex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                            SelectedValue="{Binding SelectedColorRepresentationValue, Mode=TwoWay}"
+                            SelectedIndex="{x:Bind ViewModel.ColorFormatsPreviewIndex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            SelectedValue="{x:Bind ViewModel.SelectedColorRepresentationValue, Mode=TwoWay}"
                             SelectedValuePath="Key" />
                     </tkcontrols:SettingsCard>
 
                     <tkcontrols:SettingsCard Name="ColorPickerShowColorName" x:Uid="ColorPicker_ShowColorName">
-                        <ToggleSwitch x:Uid="ToggleSwitch" IsOn="{Binding ShowColorName, Mode=TwoWay}" />
+                        <ToggleSwitch x:Uid="ToggleSwitch" IsOn="{x:Bind ViewModel.ShowColorName, Mode=TwoWay}" />
                     </tkcontrols:SettingsCard>
                     <!--
                 Disabling this until we have a safer way to reset cursor as
@@ -136,7 +136,7 @@
                         HorizontalAlignment="Stretch"
                         AutomationProperties.Name="{Binding ElementName=ColorFormatsSetting, Path=Header}"
                         IsTabStop="False"
-                        ItemsSource="{Binding ColorFormats, Mode=TwoWay}">
+                        ItemsSource="{x:Bind ViewModel.ColorFormats, Mode=OneWay}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="models:ColorFormatModel">
                                 <tkcontrols:SettingsCard
@@ -199,7 +199,7 @@
                     x:Name="ColorFormatDialog"
                     x:Uid="ColorFormatDialog"
                     Closed="ColorFormatDialog_Closed"
-                    IsPrimaryButtonEnabled="{Binding IsValid, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    IsPrimaryButtonEnabled="{x:Bind ((models:ColorFormatModel)ColorFormatDialog.DataContext).IsValid, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                     PrimaryButtonStyle="{ThemeResource AccentButtonStyle}">
                     <ContentDialog.DataContext>
                         <models:ColorFormatModel />

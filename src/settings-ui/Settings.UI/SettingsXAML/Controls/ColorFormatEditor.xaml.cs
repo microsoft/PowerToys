@@ -23,8 +23,13 @@ namespace Microsoft.PowerToys.Settings.UI.Controls
         public ColorFormatEditor()
         {
             this.InitializeComponent();
+
+            // The page swaps the dialog's DataContext to the format being added or edited; the editor inherits it.
+            DataContextChanged += (s, e) => Bindings.Update();
             LoadParameters();
         }
+
+        public ColorFormatModel ColorFormat => DataContext as ColorFormatModel;
 
         public void LoadParameters()
         {
