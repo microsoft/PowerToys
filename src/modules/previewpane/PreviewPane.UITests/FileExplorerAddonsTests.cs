@@ -6,7 +6,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
-using Microsoft.PowerToys.UITest.Next;
+using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Microsoft.Win32;
 
@@ -45,7 +45,7 @@ public class FileExplorerAddonsTests : UITestBase
     private const double PreviewRegionDifferenceThreshold = 0.75;
     private static readonly TimeSpan FailureRecordingTail = TimeSpan.FromSeconds(2);
 
-    private static readonly string[] FileExplorerModule = { "File Explorer" };
+    private static readonly string[] FileExplorerModule = { "File Explorer Preview" };
     private static readonly (string Extension, string Clsid)[] ThumbnailProviders =
     {
         (".svg", SvgThumbnailProvider),

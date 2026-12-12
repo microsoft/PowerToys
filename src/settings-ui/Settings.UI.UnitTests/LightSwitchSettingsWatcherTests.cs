@@ -7,6 +7,7 @@ using System.IO;
 using System.IO.Abstractions;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
@@ -147,6 +148,82 @@ public class LightSwitchSettingsWatcherTests
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    [TestMethod]
+    [Timeout(15000)]
+    public async Task DisposingSettingsWatcherStopsFurtherNotificationsAsync()
+    {
+        var directory = Directory.CreateTempSubdirectory("PowerToys-LightSwitchWatcherDispose-");
+        try
+        {
+            var settingsPath = Path.Combine(directory.FullName, "settings.json");
+            var temporaryPath = Path.Combine(directory.FullName, "settings.json.cli.tmp");
+            File.WriteAllText(settingsPath, "{\"properties\":{\"scheduleMode\":{\"value\":\"FixedHours\"}}}");
+
+            var firstChange = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int monitoringAfterDispose = 0;
+            int postDisposeNotifications = 0;
+
+            void OnChanged()
+            {
+                if (Volatile.Read(ref monitoringAfterDispose) != 0)
+                {
+                    Interlocked.Increment(ref postDisposeNotifications);
+                }
+                else
+                {
+                    firstChange.TrySetResult();
+                }
+            }
+
+            using (var watcher = LightSwitchPage.CreateSettingsWatcher(new FileSystem(), settingsPath, OnChanged))
+            {
+                File.WriteAllText(settingsPath, "{\"properties\":{\"scheduleMode\":{\"value\":\"Off\"}}}");
+                await firstChange.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                watcher.EnableRaisingEvents = false;
+            }
+
+            await Task.Delay(50);
+            Volatile.Write(ref monitoringAfterDispose, 1);
+
+            File.WriteAllText(settingsPath, "{\"properties\":{\"scheduleMode\":{\"value\":\"SunsetToSunrise\"}}}");
+            File.WriteAllText(temporaryPath, "{\"properties\":{\"scheduleMode\":{\"value\":\"FollowNightLight\"}}}");
+            ReplaceSettingsFile(temporaryPath, settingsPath);
+
+            await Task.Delay(300);
+            Assert.AreEqual(0, Volatile.Read(ref postDisposeNotifications));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void InitializeSettingsDisposesWatcherWhenReloadThrows()
+    {
+        var watcher = new Mock<IFileSystemWatcher>();
+        var watcherFactory = new Mock<IFileSystemWatcherFactory>();
+        watcherFactory.Setup(factory => factory.New()).Returns(watcher.Object);
+
+        var fileSystem = new Mock<IFileSystem>();
+        fileSystem.SetupGet(fs => fs.FileSystemWatcher).Returns(watcherFactory.Object);
+        fileSystem.SetupGet(fs => fs.Path).Returns(new FileSystem().Path);
+
+        var repository = new Mock<ISettingsRepository<LightSwitchSettings>>();
+        var expectedException = new InvalidOperationException("Reload failed.");
+        repository.Setup(r => r.ReloadSettings()).Throws(expectedException);
+
+        var actualException = Assert.ThrowsException<InvalidOperationException>(() =>
+            LightSwitchPage.InitializeSettings(
+                fileSystem.Object,
+                @"C:\PowerToys\LightSwitch\settings.json",
+                repository.Object,
+                () => { }));
+
+        Assert.AreSame(expectedException, actualException);
+        watcher.Verify(w => w.Dispose(), Times.Once);
     }
 
     private static void ReplaceSettingsFile(string temporaryPath, string settingsPath)

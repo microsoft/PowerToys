@@ -13,9 +13,12 @@ using global::PowerToys.GPOWrapper;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
+using Microsoft.PowerToys.Settings.UI.Library.Enumerations;
 using Microsoft.PowerToys.Settings.UI.Library.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 using Microsoft.PowerToys.Settings.UI.SerializationContext;
+using Microsoft.PowerToys.Settings.UI.Services;
+using Microsoft.UI.Dispatching;
 using Windows.Globalization;
 using Windows.Media.Ocr;
 
@@ -32,11 +35,16 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         private GeneralSettings GeneralSettingsConfig { get; set; }
 
+        // Always the repository's current instance: it is replaced each time settings.json changes.
+        private PowerOcrSettings PowerOcrSettingsConfig => _powerOcrSettingsRepository.SettingsConfig;
+
         private readonly SettingsUtils _settingsUtils;
         private readonly System.Threading.Lock _delayedActionLock = new System.Threading.Lock();
 
-        private readonly PowerOcrSettings _powerOcrSettings;
+        private readonly ISettingsRepository<PowerOcrSettings> _powerOcrSettingsRepository;
+        private readonly DispatcherQueue _dispatcherQueue;
         private Timer _delayedTimer;
+        private PowerOcrSettings _lastAppliedSettings;
 
         private GpoRuleConfigured _enabledGpoRuleConfiguration;
         private bool _enabledStateIsGPOConfigured;
@@ -58,9 +66,10 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 if (value != _languageIndex)
                 {
                     _languageIndex = value;
-                    if (_powerOcrSettings != null && _languageIndex < possibleOcrLanguages.Count && _languageIndex >= 0)
+                    var settings = PowerOcrSettingsConfig;
+                    if (settings != null && _languageIndex < possibleOcrLanguages.Count && _languageIndex >= 0)
                     {
-                        _powerOcrSettings.Properties.PreferredLanguage = possibleOcrLanguages[_languageIndex].NativeName;
+                        settings.Properties.PreferredLanguage = possibleOcrLanguages[_languageIndex].NativeName;
                         NotifySettingsChanged();
                     }
 
@@ -76,6 +85,16 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             ISettingsRepository<GeneralSettings> settingsRepository,
             ISettingsRepository<PowerOcrSettings> powerOcrsettingsRepository,
             Func<string, int> ipcMSGCallBackFunc)
+            : this(settingsUtils, settingsRepository, powerOcrsettingsRepository, ipcMSGCallBackFunc, DispatcherQueue.GetForCurrentThread())
+        {
+        }
+
+        internal PowerOcrViewModel(
+            SettingsUtils settingsUtils,
+            ISettingsRepository<GeneralSettings> settingsRepository,
+            ISettingsRepository<PowerOcrSettings> powerOcrsettingsRepository,
+            Func<string, int> ipcMSGCallBackFunc,
+            DispatcherQueue dispatcherQueue)
         {
             // To obtain the general settings configurations of PowerToys Settings.
             ArgumentNullException.ThrowIfNull(settingsRepository);
@@ -89,7 +108,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
             ArgumentNullException.ThrowIfNull(powerOcrsettingsRepository);
 
-            _powerOcrSettings = powerOcrsettingsRepository.SettingsConfig;
+            _powerOcrSettingsRepository = powerOcrsettingsRepository;
 
             InitializeEnabledValue();
 
@@ -100,6 +119,10 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             _delayedTimer.Interval = SaveSettingsDelayInMs;
             _delayedTimer.Elapsed += DelayedTimer_Tick;
             _delayedTimer.AutoReset = false;
+
+            _dispatcherQueue = dispatcherQueue;
+            _lastAppliedSettings = PowerOcrSettingsConfig;
+            _powerOcrSettingsRepository.SettingsChanged += OnPowerOcrSettingsChanged;
         }
 
         private void InitializeEnabledValue()
@@ -164,18 +187,117 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         public HotkeySettings ActivationShortcut
         {
-            get => _powerOcrSettings.Properties.ActivationShortcut;
+            get => PowerOcrSettingsConfig.Properties.ActivationShortcut;
             set
             {
-                if (_powerOcrSettings.Properties.ActivationShortcut != value)
+                var settings = PowerOcrSettingsConfig;
+                if (settings.Properties.ActivationShortcut != value)
                 {
-                    _powerOcrSettings.Properties.ActivationShortcut = value ?? _powerOcrSettings.Properties.DefaultActivationShortcut;
+                    settings.Properties.ActivationShortcut = value ?? settings.Properties.DefaultActivationShortcut;
                     OnPropertyChanged(nameof(ActivationShortcut));
 
-                    _settingsUtils.SaveSettings(_powerOcrSettings.ToJsonString(), PowerOcrSettings.ModuleName);
+                    _settingsUtils.SaveSettings(settings.ToJsonString(), PowerOcrSettings.ModuleName);
                     NotifySettingsChanged();
                 }
             }
+        }
+
+        public int DefaultCaptureMode
+        {
+            get => (int)PowerOcrSettingsConfig.Properties.DefaultCaptureMode;
+            set
+            {
+                var settings = PowerOcrSettingsConfig;
+                var mode = (PowerOcrCaptureMode)value;
+                if (Enum.IsDefined(mode) && mode != settings.Properties.DefaultCaptureMode)
+                {
+                    settings.Properties.DefaultCaptureMode = mode;
+                    OnPropertyChanged(nameof(DefaultCaptureMode));
+
+                    _settingsUtils.SaveSettings(settings.ToJsonString(), PowerOcrSettings.ModuleName);
+                }
+            }
+        }
+
+        // Runs on a FileSystemWatcher thread, so it only hands the work to the UI thread.
+        private void OnPowerOcrSettingsChanged(PowerOcrSettings newSettings)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (_dispatcherQueue == null || _dispatcherQueue.HasThreadAccess)
+            {
+                ApplyReloadedSettings();
+            }
+            else if (!_dispatcherQueue.TryEnqueue(ApplyReloadedSettings))
+            {
+                Logger.LogWarning("Failed to queue a Text Extractor settings refresh.");
+            }
+        }
+
+        // Refreshes the bindings only. It must never save, send IPC or touch the language list,
+        // because our own saves come back through here.
+        private void ApplyReloadedSettings()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            // Reads the newest settings, so reload events that are still queued become no-ops.
+            var latest = PowerOcrSettingsConfig;
+            var previous = _lastAppliedSettings;
+            if (latest.Properties is null)
+            {
+                // A hand-edited or DSC "properties": null would crash every getter, so keep the shown properties in memory.
+                latest.Properties = previous.Properties;
+            }
+
+            if (ReferenceEquals(previous, latest))
+            {
+                return;
+            }
+
+            _lastAppliedSettings = latest;
+
+            if (previous.Properties.DefaultCaptureMode != latest.Properties.DefaultCaptureMode)
+            {
+                OnPropertyChanged(nameof(DefaultCaptureMode));
+            }
+
+            var shownShortcut = previous.Properties.ActivationShortcut;
+            var latestShortcut = latest.Properties.ActivationShortcut;
+            if (latestShortcut is null)
+            {
+                // A hand-edited null would crash the binding and the next conflict update, so keep the shown shortcut in memory.
+                latest.Properties.ActivationShortcut = shownShortcut;
+            }
+            else if (!ReferenceEquals(shownShortcut, latestShortcut))
+            {
+                if (HasSameKeys(shownShortcut, latestShortcut))
+                {
+                    // Same shortcut in a new object: carry the conflict state over before the control rebinds to it.
+                    latestShortcut.HasConflict = shownShortcut.HasConflict;
+                    latestShortcut.IsSystemConflict = shownShortcut.IsSystemConflict;
+                    latestShortcut.ConflictDescription = shownShortcut.ConflictDescription;
+                }
+                else
+                {
+                    GlobalHotkeyConflictManager.Instance?.RequestAllConflicts();
+                }
+
+                // GetAllHotkeySettings() now returns the new object, so the control must show that one.
+                OnPropertyChanged(nameof(ActivationShortcut));
+            }
+        }
+
+        // HotkeySettings is a record, so == also compares the conflict state and event handlers.
+        private static bool HasSameKeys(HotkeySettings a, HotkeySettings b)
+        {
+            return a is not null && b is not null
+                && a.Win == b.Win && a.Ctrl == b.Ctrl && a.Alt == b.Alt && a.Shift == b.Shift && a.Code == b.Code;
         }
 
         internal void UpdateLanguages()
@@ -195,7 +317,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             foreach (Language language in possibleOcrLanguages)
             {
                 // PreferredLanguage is persisted as NativeName (see LanguageIndex) and matched the same way by Text Extractor.
-                if (_powerOcrSettings.Properties.PreferredLanguage?.Equals(language.NativeName, StringComparison.OrdinalIgnoreCase) == true)
+                if (PowerOcrSettingsConfig.Properties.PreferredLanguage?.Equals(language.NativeName, StringComparison.OrdinalIgnoreCase) == true)
                 {
                     preferredLanguageIndex = AvailableLanguages.Count;
                 }
@@ -256,7 +378,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                        CultureInfo.InvariantCulture,
                        "{{ \"powertoys\": {{ \"{0}\": {1} }} }}",
                        PowerOcrSettings.ModuleName,
-                       JsonSerializer.Serialize(_powerOcrSettings, SourceGenerationContextContext.Default.PowerOcrSettings)));
+                       JsonSerializer.Serialize(PowerOcrSettingsConfig, SourceGenerationContextContext.Default.PowerOcrSettings)));
         }
 
         public void RefreshEnabledState()
@@ -271,6 +393,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             {
                 if (disposing)
                 {
+                    _powerOcrSettingsRepository.SettingsChanged -= OnPowerOcrSettingsChanged;
                     _delayedTimer?.Dispose();
                     _delayedTimer = null;
                 }

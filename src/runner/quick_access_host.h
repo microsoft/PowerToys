@@ -2,6 +2,7 @@
 
 #include <Windows.h>
 #include <optional>
+#include <string>
 
 namespace QuickAccessHost
 {
@@ -11,4 +12,5 @@ namespace QuickAccessHost
     bool is_visible();
     void stop();
     bool is_running();
+    void send(const std::wstring& message);
 }

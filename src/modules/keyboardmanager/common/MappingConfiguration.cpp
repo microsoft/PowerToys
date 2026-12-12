@@ -7,11 +7,19 @@
 
 #include "KeyboardManagerConstants.h"
 #include "Shortcut.h"
+#include "ShortcutMappingText.h"
 #include "RemapShortcut.h"
 #include "Helpers.h"
 
 namespace
 {
+    std::wstring NormalizeApplicationName(std::wstring_view app)
+    {
+        std::wstring processName(app);
+        std::transform(processName.begin(), processName.end(), processName.begin(), towlower);
+        return processName;
+    }
+
     bool WriteJsonAtomically(const std::wstring& filePath, const json::JsonObject& object)
     {
         const std::wstring temporaryPath = filePath + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetCurrentThreadId()) + L".tmp";
@@ -144,9 +152,7 @@ bool MappingConfiguration::AddSingleKeyToTextRemap(const DWORD originalKey, cons
 bool MappingConfiguration::AddAppSpecificShortcut(const std::wstring& app, const Shortcut& originalSC, const KeyShortcutTextUnion& newSC)
 {
     // Convert app name to lowercase
-    std::wstring process_name;
-    process_name.resize(app.length());
-    std::transform(app.begin(), app.end(), process_name.begin(), towlower);
+    const auto process_name = NormalizeApplicationName(app);
 
     // Check if there are any app specific shortcuts for this app
     auto appIt = appSpecificShortcutReMap.find(process_name);
@@ -279,17 +285,21 @@ bool MappingConfiguration::LoadSingleKeyToTextRemaps(const json::JsonObject& jso
     return result;
 }
 
-bool MappingConfiguration::LoadAppSpecificShortcutRemaps(const json::JsonObject& remapShortcutsData)
+bool MappingConfiguration::LoadAppSpecificShortcutRemaps(const json::JsonObject& remapShortcutsData,
+                                                          const std::vector<std::wstring_view>& entries,
+                                                          std::wstring_view section,
+                                                          ElevatedShortcutApproval::Mappings& nextElevatedShortcuts)
 {
     bool result = true;
 
     try
     {
         auto appSpecificRemapShortcuts = remapShortcutsData.GetNamedArray(KeyboardManagerConstants::AppSpecificRemapShortcutsSettingName);
-        for (const auto& it : appSpecificRemapShortcuts)
+        for (uint32_t index = 0; index < appSpecificRemapShortcuts.Size(); ++index)
         {
             try
             {
+                const auto it = appSpecificRemapShortcuts.GetAt(index);
                 auto originalKeys = it.GetObjectW().GetNamedString(KeyboardManagerConstants::OriginalKeysSettingName);
                 auto newRemapKeys = it.GetObjectW().GetNamedString(KeyboardManagerConstants::NewRemapKeysSettingName, {});
                 auto newRemapText = it.GetObjectW().GetNamedString(KeyboardManagerConstants::NewTextSettingName, {});
@@ -323,7 +333,15 @@ bool MappingConfiguration::LoadAppSpecificShortcutRemaps(const json::JsonObject&
                     tempShortcut.alreadyRunningAction = static_cast<Shortcut::ProgramAlreadyRunningAction>(runProgramAlreadyRunningAction);
                     tempShortcut.startWindowType = static_cast<Shortcut::StartWindowType>(runProgramStartWindowType);
 
-                    AddAppSpecificShortcut(targetApp.c_str(), originalShortcut, tempShortcut);
+                    if (AddAppSpecificShortcut(targetApp.c_str(), originalShortcut, tempShortcut) &&
+                        tempShortcut.elevationLevel == Shortcut::ElevationLevel::Elevated)
+                    {
+                        auto& added = std::get<Shortcut>(appSpecificShortcutReMap.at(NormalizeApplicationName(targetApp.c_str())).at(originalShortcut).targetShortcut);
+                        if (entries.size() == appSpecificRemapShortcuts.Size())
+                        {
+                            added.elevatedProgramApproval = nextElevatedShortcuts.ReuseOrCreateApproval(section, entries[index], elevatedShortcuts);
+                        }
+                    }
                 }
                 else if (operationType == 2)
                 {
@@ -369,7 +387,8 @@ bool MappingConfiguration::LoadAppSpecificShortcutRemaps(const json::JsonObject&
     return result;
 }
 
-bool MappingConfiguration::LoadShortcutRemaps(const json::JsonObject& jsonData, const std::wstring& objectName)
+bool MappingConfiguration::LoadShortcutRemaps(const json::JsonObject& jsonData, const std::wstring& objectName,
+                                              std::wstring_view source, ElevatedShortcutApproval::Mappings& nextElevatedShortcuts)
 {
     bool result = true;
 
@@ -382,10 +401,13 @@ bool MappingConfiguration::LoadShortcutRemaps(const json::JsonObject& jsonData, 
             try
             {
                 auto globalRemapShortcuts = remapShortcutsData.GetNamedArray(KeyboardManagerConstants::GlobalRemapShortcutsSettingName);
-                for (const auto& it : globalRemapShortcuts)
+                const auto entries = ShortcutMappingText::ReadEntries(source, objectName, KeyboardManagerConstants::GlobalRemapShortcutsSettingName);
+                const auto section = currentConfig + L":" + objectName + L":global";
+                for (uint32_t index = 0; index < globalRemapShortcuts.Size(); ++index)
                 {
                     try
                     {
+                        const auto it = globalRemapShortcuts.GetAt(index);
                         auto originalKeys = it.GetObjectW().GetNamedString(KeyboardManagerConstants::OriginalKeysSettingName);
                         auto newRemapKeys = it.GetObjectW().GetNamedString(KeyboardManagerConstants::NewRemapKeysSettingName, {});
                         auto newRemapText = it.GetObjectW().GetNamedString(KeyboardManagerConstants::NewTextSettingName, {});
@@ -418,7 +440,13 @@ bool MappingConfiguration::LoadShortcutRemaps(const json::JsonObject& jsonData, 
                             tempShortcut.alreadyRunningAction = static_cast<Shortcut::ProgramAlreadyRunningAction>(runProgramAlreadyRunningAction);
                             tempShortcut.startWindowType = static_cast<Shortcut::StartWindowType>(runProgramStartWindowType);
 
-                            AddOSLevelShortcut(originalShortcut, tempShortcut);
+                            if (AddOSLevelShortcut(originalShortcut, tempShortcut) &&
+                                tempShortcut.elevationLevel == Shortcut::ElevationLevel::Elevated &&
+                                entries.size() == globalRemapShortcuts.Size())
+                            {
+                                std::get<Shortcut>(osLevelShortcutReMap.at(originalShortcut).targetShortcut).elevatedProgramApproval =
+                                    nextElevatedShortcuts.ReuseOrCreateApproval(section, entries[index], elevatedShortcuts);
+                            }
                         }
                         else if (operationType == 2)
                         {
@@ -460,7 +488,10 @@ bool MappingConfiguration::LoadShortcutRemaps(const json::JsonObject& jsonData, 
             }
 
             // Load app specific shortcut remaps
-            result = result && LoadAppSpecificShortcutRemaps(remapShortcutsData);
+            result = result && LoadAppSpecificShortcutRemaps(
+                remapShortcutsData,
+                ShortcutMappingText::ReadEntries(source, objectName, KeyboardManagerConstants::AppSpecificRemapShortcutsSettingName),
+                currentConfig + L":" + objectName + L":appSpecific", nextElevatedShortcuts);
         }
     }
     catch (...)
@@ -487,22 +518,27 @@ bool MappingConfiguration::LoadSettings()
         }
 
         currentConfig = *current_config;
-    configurationNameResolved = true;
+        configurationNameResolved = true;
 
         // Read the config file and load the remaps.
-        auto configFile = json::from_file(PTSettingsHelper::get_module_save_folder_location(KeyboardManagerConstants::ModuleName) + L"\\" + *current_config + L".json");
-        if (!configFile)
+        std::ifstream file(PTSettingsHelper::get_module_save_folder_location(KeyboardManagerConstants::ModuleName) + L"\\" + *current_config + L".json", std::ios::binary);
+        if (!file)
         {
             return false;
         }
+        const std::string bytes{ std::istreambuf_iterator<char>{ file }, std::istreambuf_iterator<char>{} };
+        const auto source = winrt::to_hstring(bytes);
+        const auto configFile = json::JsonObject::Parse(source);
+        ElevatedShortcutApproval::Mappings nextElevatedShortcuts;
 
-        bool result = LoadSingleKeyRemaps(*configFile);
+        bool result = LoadSingleKeyRemaps(configFile);
         ClearOSLevelShortcuts();
         ClearAppSpecificShortcuts();
-        result = LoadShortcutRemaps(*configFile, KeyboardManagerConstants::RemapShortcutsSettingName) && result;
-        result = LoadShortcutRemaps(*configFile, KeyboardManagerConstants::RemapShortcutsToTextSettingName) && result;
-        result = LoadSingleKeyToTextRemaps(*configFile) && result;
+        result = LoadShortcutRemaps(configFile, KeyboardManagerConstants::RemapShortcutsSettingName, source, nextElevatedShortcuts) && result;
+        result = LoadShortcutRemaps(configFile, KeyboardManagerConstants::RemapShortcutsToTextSettingName, source, nextElevatedShortcuts) && result;
+        result = LoadSingleKeyToTextRemaps(configFile) && result;
 
+        elevatedShortcuts.ReplaceWith(std::move(nextElevatedShortcuts));
         return result;
     }
     catch (...)

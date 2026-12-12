@@ -4,12 +4,14 @@ This document explains the purpose of the project, the rationale for using speci
 
 ## Overview
 
-This project demonstrates fuzz testing for .NET applications. It uses a `.NET 8 (Windows)` project where a code file is linked to the project. The linked file contains the functions required for fuzz testing.
+This project demonstrates fuzz testing for .NET applications. It uses a `.NET 10 (Windows)` project where the production converter source is linked into the fuzz target.
 
-## Why Use .NET 8 (Windows)?
+## Why Use .NET 10 (Windows)?
 
-1. **Current Support**: At the time of writing, OneFuzz supports only .NET 8 projects. The Fuzz team is actively working on .NET 9 support.
-2. **Interim Solution**: Until .NET 9 support is available, .NET 8 serves as a robust and temporary solution for fuzz testing, enabling direct code linking for efficient development.
+1. **Loader Compatibility**: The OneFuzz managed loader bundles .NET 10. `src\Common.Dotnet.FuzzTest.props` pins fuzz targets independently of the product framework.
+2. **Shared Production Source**: Linking `AdvancedPaste.Core\JsonConverter.cs` exercises the production converter without referencing the newer-framework Core project. Keep its package dependencies in the fuzz project and its deployment dependencies in `OneFuzzConfig.json`.
+
+Validate the OneFuzz loader and worker before upgrading the fuzz target framework. See the [shared fuzzing guide](../../../../doc/devdocs/tools/fuzzingtesting.md) for project setup and trial submissions without automatic bug filing.
 
 ## Requesting Access
 

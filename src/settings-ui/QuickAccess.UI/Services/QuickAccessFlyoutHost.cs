@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using DesktopFlyouts;
 using Microsoft.PowerToys.QuickAccess.Flyout;
 using Microsoft.PowerToys.QuickAccess.ViewModels;
+using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
@@ -40,6 +41,7 @@ internal sealed class QuickAccessFlyoutHost : IDisposable
         _launchContext = launchContext;
         _exitApplication = exitApplication;
         _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+        SettingsRepository<GeneralSettings>.GetInstance(SettingsUtils.Default).SetReloadDispatcher(action => _dispatcherQueue.TryEnqueue(() => action()));
 
         _coordinator = new QuickAccessCoordinator(_launchContext, RequestHide);
         _launcherViewModel = new LauncherViewModel(_coordinator);

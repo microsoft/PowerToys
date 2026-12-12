@@ -90,6 +90,10 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         private async void RemoveButton_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         {
             ColorFormatModel color = ((MenuFlyoutItem)sender).DataContext as ColorFormatModel;
+            if (color == null || ViewModel.ColorFormats.Count <= 1)
+            {
+                return;
+            }
 
             ContentDialog dialog = new ContentDialog();
             dialog.XamlRoot = RootPage.XamlRoot;
@@ -101,7 +105,10 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             dialog.PrimaryButtonClick += (s, args) =>
             {
                 var deleteIndex = ViewModel.DeleteModel(color);
-                SetColorFormatsFocus(deleteIndex < ViewModel.ColorFormats.Count ? deleteIndex : ViewModel.ColorFormats.Count - 1);
+                if (deleteIndex >= 0)
+                {
+                    SetColorFormatsFocus(deleteIndex < ViewModel.ColorFormats.Count ? deleteIndex : ViewModel.ColorFormats.Count - 1);
+                }
             };
             var result = await dialog.ShowAsync();
         }
@@ -169,9 +176,16 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 
         private void SetColorFormatsFocus(int index)
         {
+            if (index < 0 || index >= ColorFormats.Items.Count)
+            {
+                return;
+            }
+
             ColorFormats.UpdateLayout();
-            var colorFormat = ColorFormats.ContainerFromIndex(index) as ContentPresenter;
-            colorFormat.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+            if (ColorFormats.ContainerFromIndex(index) is ContentPresenter colorFormat)
+            {
+                colorFormat.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+            }
         }
     }
 }

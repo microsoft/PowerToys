@@ -11,6 +11,7 @@ using System.Threading;
 using System.Windows;
 
 using ManagedCommon;
+using ManagedCommon.Threading;
 using Microsoft.PowerLauncher.Telemetry;
 using Microsoft.PowerToys.Telemetry;
 using PowerLauncher.Helper;
@@ -97,7 +98,8 @@ namespace PowerLauncher
             {
                 application.InitializeComponent();
 
-                Common.UI.NativeEventWaiter.WaitForEventLoop(
+                var dispatcher = application.Dispatcher;
+                NativeEventWaiter.WaitForEventLoop(
                     Constants.RunExitEvent(),
                     () =>
                     {
@@ -106,7 +108,7 @@ namespace PowerLauncher
                         application.etwTrace = null;
                         ExitPowerToys(application);
                     },
-                    Application.Current.Dispatcher,
+                    action => dispatcher.BeginInvoke(action),
                     NativeThreadCTS.Token);
 
                 if (powerToysPid != 0)

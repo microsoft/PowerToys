@@ -27,6 +27,8 @@ public partial class FallbackSettingsViewModel : ObservableObject
 
     public bool HasResultSettings { get; private set; }
 
+    public bool HasGlobalResultsSetting => !HasResultSettings;
+
     //// Limits for the number boxes, so the view and the model clamp to the same values.
 
     public double QueryDelayUpperBound => FallbackSettings.MaximumQueryDelayMilliseconds;
@@ -43,7 +45,7 @@ public partial class FallbackSettingsViewModel : ObservableObject
         set
         {
             var newSettings = _fallbackSettings with { IsEnabled = value };
-            var disableGlobalResults = !value && _fallbackSettings.IncludeInGlobalResults;
+            var disableGlobalResults = !value && IncludeInGlobalResults;
             if (disableGlobalResults)
             {
                 newSettings = newSettings with { IncludeInGlobalResults = false };
@@ -59,9 +61,14 @@ public partial class FallbackSettingsViewModel : ObservableObject
 
     public bool IncludeInGlobalResults
     {
-        get => _fallbackSettings.IncludeInGlobalResults;
+        get => HasGlobalResultsSetting && _fallbackSettings.IncludeInGlobalResults;
         set
         {
+            if (!HasGlobalResultsSetting)
+            {
+                return;
+            }
+
             var newSettings = _fallbackSettings with { IncludeInGlobalResults = value };
             var enableFallback = value && !_fallbackSettings.IsEnabled;
             if (enableFallback)

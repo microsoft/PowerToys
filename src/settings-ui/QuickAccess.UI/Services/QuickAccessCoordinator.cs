@@ -3,12 +3,15 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Common.UI;
 using ManagedCommon;
 using Microsoft.PowerToys.QuickAccess.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Helpers;
+using Microsoft.UI.Dispatching;
 using PowerToys.Interop;
 
 namespace Microsoft.PowerToys.QuickAccess.Services;
@@ -16,6 +19,7 @@ namespace Microsoft.PowerToys.QuickAccess.Services;
 internal sealed class QuickAccessCoordinator : IQuickAccessCoordinator, IDisposable
 {
     private readonly Action _hideFlyout;
+    private readonly DispatcherQueue _dispatcherQueue;
     private readonly QuickAccessLaunchContext _launchContext;
     private readonly SettingsUtils _settingsUtils = SettingsUtils.Default;
     private readonly object _generalSettingsLock = new();
@@ -26,6 +30,7 @@ internal sealed class QuickAccessCoordinator : IQuickAccessCoordinator, IDisposa
     public QuickAccessCoordinator(QuickAccessLaunchContext launchContext, Action hideFlyout)
     {
         _hideFlyout = hideFlyout;
+        _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
         _launchContext = launchContext;
         InitializeIpc();
     }
@@ -100,12 +105,31 @@ internal sealed class QuickAccessCoordinator : IQuickAccessCoordinator, IDisposa
     private void OnIpcMessageReceived(string message)
     {
         Logger.LogDebug($"QuickAccessCoordinator received IPC payload: {message}");
+        try
+        {
+            if (JsonNode.Parse(message) is JsonObject response &&
+                response["settings_applied"] is JsonValue applied && applied.TryGetValue<string>(out var requestId))
+            {
+                _dispatcherQueue.TryEnqueue(() =>
+                {
+                    var repository = SettingsRepository<GeneralSettings>.GetInstance(_settingsUtils);
+                    if (repository.AcknowledgeGeneralSettingsMessage(requestId))
+                    {
+                        repository.ReloadSettingsAndNotify();
+                    }
+                });
+            }
+        }
+        catch (JsonException ex)
+        {
+            Logger.LogError("QuickAccessCoordinator: invalid IPC response.", ex);
+        }
     }
 
     public void SendSortOrderUpdate(GeneralSettings generalSettings)
     {
-        var outgoing = new OutGoingGeneralSettings(generalSettings);
-        TrySendIpcMessage(outgoing.ToString(), "sort order update");
+        var repository = SettingsRepository<GeneralSettings>.GetInstance(_settingsUtils);
+        TrySendIpcMessage(repository.PrepareGeneralSettingsMessage($"{{\"quick_access_sort_order\": {(int)generalSettings.DashboardSortOrder}}}"), "sort order update");
     }
 
     private bool TrySendIpcMessage(string payload, string operationDescription)

@@ -392,7 +392,14 @@ LRESULT __stdcall tray_icon_window_proc(HWND window, UINT message, WPARAM wparam
                     quick_access_visible_on_press = false;
                     std::thread([doubleClickTime, hide_quick_access]() {
                         std::this_thread::sleep_for(std::chrono::milliseconds(doubleClickTime));
-                        click_timer_elapsed(hide_quick_access);
+                        if (hide_quick_access)
+                        {
+                            dispatch_run_on_main_ui_thread([](PVOID) { click_timer_elapsed(true); }, nullptr);
+                        }
+                        else
+                        {
+                            dispatch_run_on_main_ui_thread([](PVOID) { click_timer_elapsed(false); }, nullptr);
+                        }
                     }).detach();
                 }
                 break;

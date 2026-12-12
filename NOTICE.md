@@ -2528,7 +2528,6 @@ SOFTWARE.
 - CommunityToolkit.WinUI.Converters
 - CommunityToolkit.WinUI.Extensions
 - CommunityToolkit.WinUI.UI.Controls.DataGrid
-- ControlzEx
 - DesktopFlyouts.WinUI
 - HelixToolkit
 - HelixToolkit.Core.Wpf

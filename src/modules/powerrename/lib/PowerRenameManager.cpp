@@ -1,4 +1,6 @@
 #include "pch.h"
+#include <boost/scope/scope_exit.hpp>
+#include <common/logger/logger.h>
 #include "PowerRenameManager.h"
 #include "PowerRenameRegEx.h" // Default RegEx handler
 #include <algorithm>
@@ -344,6 +346,16 @@ IFACEMETHODIMP CPowerRenameManager::GetSelectedItemCount(_Out_ UINT* count)
 IFACEMETHODIMP CPowerRenameManager::GetRenameItemCount(_Out_ UINT* count)
 {
     *count = 0;
+    if (m_spRegEx)
+    {
+        bool searchTermValid = false;
+        const HRESULT hr = m_spRegEx->GetSearchTermValid(&searchTermValid);
+        if (FAILED(hr) || !searchTermValid)
+        {
+            return hr;
+        }
+    }
+
     CSRWSharedAutoLock lock(&m_lockItems);
 
     for (auto it : m_renameItems)
@@ -648,6 +660,24 @@ void CPowerRenameManager::_LogOperationTelemetry()
 
 HRESULT CPowerRenameManager::_PerformFileOperation()
 {
+    // Apply must use a finished preview of the current expression, never stale
+    // candidates left by a previous edit (including programmatic Apply calls).
+    _WaitForRegExWorkerThread();
+    bool searchTermValid = true;
+    if (m_spRegEx)
+    {
+        const HRESULT hr = m_spRegEx->GetSearchTermValid(&searchTermValid);
+        if (FAILED(hr))
+        {
+            return hr;
+        }
+    }
+
+    if (!searchTermValid)
+    {
+        return PowerRenameInvalidRegularExpression;
+    }
+
     // Do we have items to rename?
     UINT renameItemCount = 0;
     if (FAILED(GetRenameItemCount(&renameItemCount)) || renameItemCount == 0)
@@ -656,9 +686,6 @@ HRESULT CPowerRenameManager::_PerformFileOperation()
     }
 
     _LogOperationTelemetry();
-
-    // Wait for existing regex thread to finish
-    _WaitForRegExWorkerThread();
 
     // Create worker thread which will perform the actual rename
     HRESULT hr = _CreateFileOpWorkerThread();
@@ -931,10 +958,14 @@ HRESULT CPowerRenameManager::_CreateRegExWorkerThread()
 
 DWORD WINAPI CPowerRenameManager::s_regexWorkerThread(_In_ void* pv)
 {
+    std::unique_ptr<WorkerThreadData> pwtd(static_cast<WorkerThreadData*>(pv));
+    const HWND hwndManager = pwtd ? pwtd->hwndManager : nullptr;
     try
     {
         winrt::check_hresult(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE));
-        WorkerThreadData* pwtd = static_cast<WorkerThreadData*>(pv);
+        auto uninitialize = boost::scope::make_scope_exit([] { CoUninitialize(); });
+        // Release WorkerThreadData (which holds a COM pointer) before CoUninitialize().
+        auto releaseThreadData = boost::scope::make_scope_exit([&] { pwtd.reset(); });
         if (pwtd)
         {
             PostMessage(pwtd->hwndManager, SRM_REGEX_STARTED, GetCurrentThreadId(), 0);
@@ -967,19 +998,16 @@ DWORD WINAPI CPowerRenameManager::s_regexWorkerThread(_In_ void* pv)
                     DoRename(spRenameRegEx, itemEnumIndex, spItem);
                 }
             }
-
-            // Send the manager thread the completion message
-            PostMessage(pwtd->hwndManager, SRM_REGEX_COMPLETE, GetCurrentThreadId(), 0);
-
-            delete pwtd;
         }
-        CoUninitialize();
     }
     catch (...)
     {
-        // TODO: an exception can happen while typing the expression and the syntax is not correct yet,
-        // we need to be more granular and raise an exception only when a real problem happened.
-        // MessageBox(NULL, L"RegexWorkerThread failed to execute.\nPlease report the bug to https://aka.ms/powerToysReportBug", L"PowerRename Error", MB_OK);
+        // Syntax validation is handled normally; exceptions here are unexpected failures.
+        Logger::error(L"PowerRename preview failed: HRESULT {:#010x}", static_cast<uint32_t>(winrt::to_hresult().value));
+    }
+    if (hwndManager)
+    {
+        PostMessage(hwndManager, SRM_REGEX_COMPLETE, GetCurrentThreadId(), 0);
     }
 
     return 0;
