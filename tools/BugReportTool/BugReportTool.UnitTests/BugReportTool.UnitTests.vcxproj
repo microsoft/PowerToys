@@ -29,8 +29,10 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="ReportSanitizerTests.cpp" />
+    <ClCompile Include="ReportSettingsCopyTests.cpp" />
     <ClCompile Include="..\BugReportTool\ReportSanitizer.cpp" />
     <ClInclude Include="..\BugReportTool\ReportSanitizer.h" />
+    <ClInclude Include="..\BugReportTool\ReportSettingsCopy.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

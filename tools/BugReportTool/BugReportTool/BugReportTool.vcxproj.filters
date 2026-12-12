@@ -30,6 +30,7 @@
     <ClInclude Include="..\..\..\common\utils\json.h" />
     <ClInclude Include="ReportMonitorInfo.h" />
     <ClInclude Include="ReportSanitizer.h" />
+    <ClInclude Include="ReportSettingsCopy.h" />
     <ClInclude Include="RegistryUtils.h" />
     <ClInclude Include="EventViewer.h" />
     <ClInclude Include="XmlDocumentEx.h" />
