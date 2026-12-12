@@ -2,7 +2,8 @@
 
 #include "ProcessResult.h"
 
-// Second version, checks handles towards files and all subfiles and folders of given dirs, if any.
+// Finds the processes that hold a handle to, or have loaded a module from, any of the given
+// paths. Directories are searched recursively.
 std::vector<ProcessResult> find_processes_recursive(const std::vector<std::wstring>& paths);
 
 // Gives the full path of the executable, given the process id

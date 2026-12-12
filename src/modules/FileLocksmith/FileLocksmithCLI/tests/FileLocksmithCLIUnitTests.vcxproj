@@ -55,6 +55,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="$(RepoRoot)src\common\LockingProcessFinder\LockingProcessFinderLib\LockingProcessFinderLib.vcxproj">
+      <Project>{7347683e-9669-4969-8925-2294db7dd35f}</Project>
+    </ProjectReference>
     <ProjectReference Include="..\..\FileLocksmithLib\FileLocksmithLib.vcxproj">
       <Project>{9d52fd25-ef90-4f9a-a015-91efc5daf54f}</Project>
     </ProjectReference>

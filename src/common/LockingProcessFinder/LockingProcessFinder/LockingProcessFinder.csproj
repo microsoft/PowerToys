@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Look at Directory.Build.props in root for common stuff as well -->
+  <Import Project="$(RepoRoot)src\Common.Dotnet.props" />
+
+  <PropertyGroup>
+    <Description>PowerToys Locking Process Finder</Description>
+    <AssemblyName>PowerToys.LockingProcessFinder</AssemblyName>
+    <RootNamespace>PowerToys.LockingProcessFinder</RootNamespace>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Plain P/Invoke only. Target net-windows without a Windows SDK version so the projection doesn't pull in
+         CsWinRT, and any .NET Windows app (including NativeAOT apps) can reference it. -->
+    <TargetFramework>$(CoreTargetFramework)-windows</TargetFramework>
+    <TargetPlatformMinVersion></TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion></SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="LockingProcessFinder.UnitTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LockingProcessFinderNative\LockingProcessFinderNative.vcxproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <BuildProject>true</BuildProject>
+    </ProjectReference>
+    <!-- Native implementation DLL. Flows to the output of every project that references this one. -->
+    <None Include="$(RepoRoot)$(Platform)\$(Configuration)\LockingProcessFinder\PowerToys.LockingProcessFinder.Native.dll">
+      <Link>PowerToys.LockingProcessFinder.Native.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Visible>false</Visible>
+    </None>
+  </ItemGroup>
+</Project>

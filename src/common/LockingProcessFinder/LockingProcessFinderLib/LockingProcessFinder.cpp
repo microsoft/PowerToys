@@ -1,6 +1,6 @@
 #include "pch.h"
 
-#include "FileLocksmith.h"
+#include "LockingProcessFinder.h"
 #include "NtdllExtensions.h"
 
 static bool is_directory(const std::wstring path)

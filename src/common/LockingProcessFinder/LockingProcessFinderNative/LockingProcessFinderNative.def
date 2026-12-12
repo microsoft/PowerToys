@@ -1,0 +1,7 @@
+EXPORTS
+    LockingProcessFinder_FindProcessesRecursive
+    LockingProcessFinder_GetProcessCount
+    LockingProcessFinder_GetProcess
+    LockingProcessFinder_GetFile
+    LockingProcessFinder_FreeResult
+    LockingProcessFinder_PidToFullPath

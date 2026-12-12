@@ -1,6 +1,7 @@
 #pragma once
 
-#include "pch.h"
+#include <Windows.h>
+#include <winternl.h>
 
 #define DECLARE_NTDLL_FUNCTION(name, ...)       \
 private:                                        \

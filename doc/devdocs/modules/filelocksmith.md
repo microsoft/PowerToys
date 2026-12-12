@@ -24,7 +24,8 @@ File Locksmith follows a similar architecture to the ImageResizer and NewPlus mo
 
 2. **Core Components**:
    - `FileLocksmithLib` - Handles IPC between shell extensions and UI
-   - `FileLocksmithLibInterop` - Core functionality for finding processes locking files
+   - `FileLocksmithLibInterop` - WinRT helpers for the UI (selected paths, elevation, debug privilege)
+   - [`LockingProcessFinder`](/src/common/LockingProcessFinder) - Shared library that finds the processes locking files (used by the UI and the CLI)
    - `FileLocksmithUI` - WinUI 3 user interface component
 
 3. **Settings Integration**:
@@ -46,12 +47,12 @@ The module adds "Unlock with File Locksmith" to the context menu in File Explore
 3. The shell extension writes the selected file path to a temporary file (file-based IPC)
 4. The shell extension launches `PowerToys.FileLocksmithUI.exe`
 5. The UI reads the file path from the temporary file
-6. The UI uses `FileLocksmithLibInterop` to scan for processes with handles to the file
+6. The UI uses the shared `LockingProcessFinder` library to scan for processes with handles to the file
 7. Results are displayed in the UI, showing process information and allowing user action
 
 ### Core Functionality
 
-The core functionality to find processes locking files is implemented in [FileLocksmith.cpp](/src/modules/FileLocksmith/FileLocksmithLibInterop/FileLocksmith.cpp), which:
+The core functionality to find processes locking files is the shared [LockingProcessFinder](/src/common/LockingProcessFinder) library ([LockingProcessFinder.cpp](/src/common/LockingProcessFinder/LockingProcessFinderLib/LockingProcessFinder.cpp)), which:
 
 - Uses low-level Windows APIs via `NtdllExtensions` to iterate through file handles
 - Examines all running processes to find handles to the specified files
@@ -77,11 +78,14 @@ The UI is built with WinUI 3 and uses MVVM architecture:
 ### Core Libraries
 - [IPC.cpp](/src/modules/FileLocksmith/FileLocksmithLib/IPC.cpp): File-based inter-process communication between shell extensions and UI
 - [Settings.cpp](/src/modules/FileLocksmith/FileLocksmithLib/Settings.cpp): Settings management for File Locksmith module
-- [FileLocksmith.cpp](/src/modules/FileLocksmith/FileLocksmithLibInterop/FileLocksmith.cpp): Core process scanning implementation to find processes locking files
-- [NativeMethods.cpp](/src/modules/FileLocksmith/FileLocksmithLibInterop/NativeMethods.cpp): Interop layer bridging native C++ with WinRT-based UI
-- [NtdllBase.cpp](/src/modules/FileLocksmith/FileLocksmithLibInterop/NtdllBase.cpp): Interface to native Windows NT APIs
-- [NtdllExtensions.cpp](/src/modules/FileLocksmith/FileLocksmithLibInterop/NtdllExtensions.cpp): Process and handle querying utilities using NtQuerySystemInformation
-- [ProcessResult.cpp](/src/modules/FileLocksmith/FileLocksmithLibInterop/ProcessResult.cpp): Class for storing process information (name, PID, user, file list)
+- [NativeMethods.cpp](/src/modules/FileLocksmith/FileLocksmithLibInterop/NativeMethods.cpp): WinRT helpers for the UI: selected paths, restart as elevated, debug privilege
+
+### Shared finder library (src/common/LockingProcessFinder)
+- [LockingProcessFinder.cpp](/src/common/LockingProcessFinder/LockingProcessFinderLib/LockingProcessFinder.cpp): Core process scanning implementation to find processes locking files
+- [NtdllBase.cpp](/src/common/LockingProcessFinder/LockingProcessFinderLib/NtdllBase.cpp): Interface to native Windows NT APIs
+- [NtdllExtensions.cpp](/src/common/LockingProcessFinder/LockingProcessFinderLib/NtdllExtensions.cpp): Process and handle querying utilities using NtQuerySystemInformation
+- [LockingProcessFinderApi.h](/src/common/LockingProcessFinder/LockingProcessFinderNative/LockingProcessFinderApi.h): Flat C API exported by `PowerToys.LockingProcessFinder.Native.dll`
+- [ProcessFinder.cs](/src/common/LockingProcessFinder/LockingProcessFinder/ProcessFinder.cs): NativeAOT-compatible .NET projection (`PowerToys.LockingProcessFinder.dll`)
 
 ### UI Components
 - [FileCountConverter.cs](/src/modules/FileLocksmith/FileLocksmithUI/Converters/FileCountConverter.cs): Converts file counts for UI display

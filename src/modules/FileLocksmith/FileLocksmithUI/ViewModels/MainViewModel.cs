@@ -14,6 +14,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ManagedCommon;
 using PowerToys.FileLocksmithLib.Interop;
+using PowerToys.LockingProcessFinder;
 
 namespace PowerToys.FileLocksmithUI.ViewModels
 {
@@ -29,7 +30,7 @@ namespace PowerToys.FileLocksmithUI.ViewModels
         private bool _disposed;
         private CancellationTokenSource _cancelProcessWatching;
 
-        public ObservableCollection<ProcessResult> Processes { get; } = new();
+        public ObservableCollection<LockingProcess> Processes { get; } = new();
 
         public bool IsLoading
         {
@@ -99,7 +100,7 @@ namespace PowerToys.FileLocksmithUI.ViewModels
             var processes_found = await FindProcesses(paths);
             if (processes_found is not null)
             {
-                foreach (ProcessResult p in processes_found)
+                foreach (LockingProcess p in processes_found)
                 {
                     Processes.Add(p);
                     WatchProcess(p, _cancelProcessWatching.Token);
@@ -109,21 +110,21 @@ namespace PowerToys.FileLocksmithUI.ViewModels
             IsLoading = false;
         }
 
-        private async Task<List<ProcessResult>> FindProcesses(string[] paths)
+        private async Task<List<LockingProcess>> FindProcesses(string[] paths)
         {
-            var results = new List<ProcessResult>();
+            var results = new List<LockingProcess>();
             await Task.Run(() =>
             {
-                results = NativeMethods.FindProcessesRecursive(paths)?.ToList();
+                results = ProcessFinder.FindProcessesRecursive(paths).ToList();
             });
             return results;
         }
 
-        private async void WatchProcess(ProcessResult process, CancellationToken token)
+        private async void WatchProcess(LockingProcess process, CancellationToken token)
         {
             try
             {
-                Process handle = Process.GetProcessById((int)process.pid);
+                Process handle = Process.GetProcessById((int)process.Pid);
                 try
                 {
                     await handle.WaitForExitAsync(token);
@@ -140,29 +141,29 @@ namespace PowerToys.FileLocksmithUI.ViewModels
             }
             catch (Exception ex)
             {
-                Logger.LogError($"Couldn't add a waiter to wait for a process to exit. PID = {process.pid} and Name = {process.name}.", ex);
+                Logger.LogError($"Couldn't add a waiter to wait for a process to exit. PID = {process.Pid} and Name = {process.Name}.", ex);
                 Processes.Remove(process); // If we couldn't get a handle to the process or it has exited in the meanwhile, don't show it.
             }
         }
 
         [RelayCommand]
-        public void EndTask(ProcessResult selectedProcess)
+        public void EndTask(LockingProcess selectedProcess)
         {
             try
             {
-                Process handle = Process.GetProcessById((int)selectedProcess.pid);
+                Process handle = Process.GetProcessById((int)selectedProcess.Pid);
                 try
                 {
                     handle.Kill();
                 }
                 catch (Exception ex)
                 {
-                    Logger.LogError($"Couldn't kill process {selectedProcess.name} with PID {selectedProcess.pid}.", ex);
+                    Logger.LogError($"Couldn't kill process {selectedProcess.Name} with PID {selectedProcess.Pid}.", ex);
                 }
             }
             catch (Exception ex)
             {
-                Logger.LogError($"Couldn't get a handle to kill process {selectedProcess.name} with PID {selectedProcess.pid}. Likely has been killed already.", ex);
+                Logger.LogError($"Couldn't get a handle to kill process {selectedProcess.Name} with PID {selectedProcess.Pid}. Likely has been killed already.", ex);
                 Processes.Remove(selectedProcess); // If we couldn't get a handle to the process, remove it from the list, since it's likely been killed already.
             }
         }

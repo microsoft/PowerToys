@@ -1,6 +1,7 @@
 #pragma once
 
-#include "pch.h"
+#include <string>
+#include <vector>
 
 #include "NtdllBase.h"
 

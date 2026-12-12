@@ -9,6 +9,7 @@ using System.IO;
 using ManagedCommon;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Media.Imaging;
+using PowerToys.LockingProcessFinder;
 
 namespace PowerToys.FileLocksmithUI.Converters
 {
@@ -16,7 +17,7 @@ namespace PowerToys.FileLocksmithUI.Converters
     {
         public object Convert(object value, Type targetType, object parameter, string language)
         {
-            var y = PowerToys.FileLocksmithLib.Interop.NativeMethods.PidToFullPath((uint)value);
+            var y = ProcessFinder.PidToFullPath((uint)value);
             Icon icon = null;
 
             if (!string.IsNullOrEmpty(y))

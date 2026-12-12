@@ -1,9 +1,8 @@
 #include "pch.h"
 #include "CppUnitTest.h"
 
-#define FILELOCKSMITH_LIB_STATIC
-#include "FileLocksmithLibInterop/NtdllExtensions.h"
-#include "FileLocksmithLib/FileLocksmith.h"
+#include <common/LockingProcessFinder/LockingProcessFinderLib/NtdllExtensions.h>
+#include <common/LockingProcessFinder/LockingProcessFinderLib/LockingProcessFinder.h>
 
 #include <algorithm>
 #include <chrono>
