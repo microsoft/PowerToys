@@ -35,7 +35,8 @@ namespace WorkspacesLauncherUI
             _request = request;
             InitializeComponent();
 
-            // Window x:Bind bindings otherwise wait for the first Activated event.
+            // Window x:Bind bindings otherwise wait for the first Activated event. The request is
+            // immutable, so the OneTime bindings are evaluated here, where DataContext used to be set.
             Bindings.Update();
             Title = request.Title;
             Root.Language = CultureInfo.CurrentUICulture.IetfLanguageTag;
