@@ -66,6 +66,7 @@ namespace Awake
                 if (!_subscribed)
                 {
                     ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+                    ViewModel.Refreshed += OnViewModelRefreshed;
                     _subscribed = true;
                 }
             }
@@ -89,23 +90,37 @@ namespace Awake
             if (_subscribed && ViewModel is not null)
             {
                 ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+                ViewModel.Refreshed -= OnViewModelRefreshed;
                 _subscribed = false;
             }
         }
 
         private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(AwakeFlyoutViewModel.Mode))
+            switch (e.PropertyName)
             {
-                ViewModel?.SyncPendingFromMode();
-                HighlightSelectedCard();
-                RefreshWhileAppVisuals();
-                UpdateGlow();
+                case nameof(AwakeFlyoutViewModel.Mode):
+                    UpdateGlow();
+                    break;
+
+                case nameof(AwakeFlyoutViewModel.WhileAppCardIcon):
+                    RefreshWhileAppVisuals();
+                    break;
+
+                case nameof(AwakeFlyoutViewModel.PendingSelection):
+                    HighlightSelectedCard();
+                    break;
             }
-            else if (e.PropertyName == nameof(AwakeFlyoutViewModel.WhileAppCardIcon))
-            {
-                RefreshWhileAppVisuals();
-            }
+        }
+
+        // Re-derive the selected card once the view model holds a consistent snapshot (mode, duration,
+        // end time and app binding together); reacting to each property change in between could pair
+        // a new duration with a stale mode.
+        private void OnViewModelRefreshed(object? sender, EventArgs e)
+        {
+            ViewModel?.SyncPendingFromMode();
+            HighlightSelectedCard();
+            RefreshWhileAppVisuals();
         }
 
         // Highlights the card matching the current pending selection so the buttons and the header
@@ -159,8 +174,8 @@ namespace Awake
                 && button.Tag is string tag
                 && uint.TryParse(tag, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint minutes))
             {
-                ViewModel.PendingSelection = FlyoutSelectionKind.Timed;
                 ViewModel.PendingMinutes = minutes;
+                ViewModel.PendingSelection = FlyoutSelectionKind.Timed;
                 SetSelectedCard(button);
                 ViewModel.ApplyPendingIfActive();
             }

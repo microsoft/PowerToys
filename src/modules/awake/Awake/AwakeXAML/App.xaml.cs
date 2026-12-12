@@ -54,6 +54,9 @@ namespace Awake
 
                 // Apply the current Awake mode (this also updates the tray icon to match).
                 Manager.SetModeShellIcon(forceAdd: true);
+
+                // Nothing else happens until the tray icon is clicked; let startup pages go.
+                MemoryTrimmer.Schedule(TimeSpan.FromSeconds(3));
             }
             catch (Exception ex)
             {

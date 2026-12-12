@@ -53,6 +53,7 @@ namespace Awake.ViewModels
         private readonly DispatcherQueue? _dispatcherQueue;
         private readonly bool _startedFromPowerToys;
         private bool _suppressApply;
+        private FlyoutSelectionKind _pendingSelection = FlyoutSelectionKind.Timed;
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsActive))]
@@ -142,8 +143,13 @@ namespace Awake.ViewModels
 
         // The duration the user has selected in the flyout but may not have applied yet (the
         // Start button applies it). Kept on the view model so the launch page and the custom-time
-        // page share one source of truth across frame navigation.
-        public FlyoutSelectionKind PendingSelection { get; set; } = FlyoutSelectionKind.Timed;
+        // page share one source of truth across frame navigation. Raises PropertyChanged so the
+        // launch page re-highlights when the view model changes it (e.g. a picked app exited).
+        public FlyoutSelectionKind PendingSelection
+        {
+            get => _pendingSelection;
+            set => SetProperty(ref _pendingSelection, value);
+        }
 
         public uint PendingMinutes { get; set; } = 60;
 
@@ -163,12 +169,12 @@ namespace Awake.ViewModels
             {
                 _suppressApply = true;
 
-                // Set the process-bound state *before* Mode. Setting Mode raises PropertyChanged
-                // synchronously, and listeners (e.g. the launch page) re-run SyncPendingFromMode,
-                // which needs the correct IsProcessBound to map INDEFINITE to "While app" vs. "Forever".
+                // Read everything from Manager first and assign Mode last, so bindings that react to
+                // Mode see a session whose duration, end time and app binding are already current.
+                // The launch page re-derives the selected card from the Refreshed event at the end.
+                AwakeMode mode = Manager.CurrentOperatingMode;
                 IsProcessBound = Manager.IsProcessBound;
                 BoundAppName = Manager.BoundProcessName;
-                Mode = Manager.CurrentOperatingMode;
 
                 AwakeSettings? settings = TryLoadSettings();
                 if (Manager.IsUsingPowerToysConfig && settings is not null)
@@ -184,7 +190,7 @@ namespace Awake.ViewModels
                     AllowDisplayOffWhileLocked = Manager.AllowDisplayOffWhileLocked;
                 }
 
-                if (Mode == AwakeMode.TIMED && Manager.TimedSessionSeconds > 0)
+                if (mode == AwakeMode.TIMED && Manager.TimedSessionSeconds > 0)
                 {
                     IntervalHours = Manager.TimedSessionSeconds / 3600;
                     IntervalMinutes = (Manager.TimedSessionSeconds % 3600) / 60;
@@ -195,7 +201,7 @@ namespace Awake.ViewModels
                     IntervalMinutes = settings.Properties.IntervalMinutes;
                 }
 
-                if (Mode == AwakeMode.EXPIRABLE && Manager.ExpireAt > DateTimeOffset.Now)
+                if (mode == AwakeMode.EXPIRABLE && Manager.ExpireAt > DateTimeOffset.Now)
                 {
                     ExpirationDate = new DateTimeOffset(Manager.ExpireAt.Date, Manager.ExpireAt.Offset);
                     ExpirationTime = Manager.ExpireAt.TimeOfDay;
@@ -204,16 +210,26 @@ namespace Awake.ViewModels
                 if (!IsProcessBound && PendingProcessId != 0 && !RunningAppsProvider.IsSameProcessRunning(PendingProcessId, PendingProcessName))
                 {
                     // The app picked earlier has exited; don't offer to bind to its stale PID.
-                    ClearPendingApp();
+                    ClearPendingApp(isActive: mode != AwakeMode.PASSIVE);
                 }
 
+                Mode = mode;
                 UpdateCountdown();
             }
             finally
             {
                 _suppressApply = false;
             }
+
+            Refreshed?.Invoke(this, EventArgs.Empty);
         }
+
+        /// <summary>
+        /// Raised after <see cref="Refresh"/> has applied a consistent snapshot of the Awake state.
+        /// Listeners that derive UI from several properties at once (e.g. which card is selected)
+        /// should react to this rather than to the individual property changes along the way.
+        /// </summary>
+        public event EventHandler? Refreshed;
 
         private AwakeSettings? TryLoadSettings()
         {
@@ -395,7 +411,7 @@ namespace Awake.ViewModels
                         if (!RunningAppsProvider.IsSameProcessRunning(PendingProcessId, PendingProcessName)
                             || !Manager.SetProcessBoundKeepAwake(PendingProcessId, WhileAppCardText, KeepDisplayOn))
                         {
-                            ClearPendingApp();
+                            ClearPendingApp(IsActive);
                             return false;
                         }
 
@@ -511,14 +527,14 @@ namespace Awake.ViewModels
             }
         }
 
-        private void ClearPendingApp()
+        private void ClearPendingApp(bool isActive)
         {
             PendingProcessId = 0;
             PendingProcessName = string.Empty;
             WhileAppCardText = Resources.AWAKE_FLYOUT_CARD_WHILE_APP;
             WhileAppCardIcon = null;
 
-            if (PendingSelection == FlyoutSelectionKind.WhileApp && !IsActive)
+            if (PendingSelection == FlyoutSelectionKind.WhileApp && !isActive)
             {
                 PendingSelection = FlyoutSelectionKind.Timed;
             }

@@ -4,9 +4,7 @@
 
 using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.InteropServices;
-using System.Threading;
-using System.Threading.Tasks;
+using Awake.Core;
 using Awake.Properties;
 using Awake.ViewModels;
 using ManagedCommon;
@@ -38,7 +36,7 @@ namespace Awake
         // Delay the working-set trim after hide so quick toggles don't trigger aggressive
         // GC; cancel it on re-show. The trim only releases idle UI/heap pages back to the OS —
         // it has no effect on the keep-awake state (driven by SetThreadExecutionState in Manager).
-        private const int MemoryTrimDelayMs = 2000;
+        private static readonly TimeSpan MemoryTrimDelay = TimeSpan.FromSeconds(2);
 
         // Clicking the tray icon while the flyout is open first deactivates (and hides) the flyout,
         // then delivers the click. Within this window, that click must not reopen it.
@@ -48,7 +46,6 @@ namespace Awake
         private readonly int _designWidthDip;
         private readonly int _designHeightDip;
         private readonly DispatcherTimer _countdownTimer;
-        private CancellationTokenSource? _trimCts;
         private bool _isShowingWindow;
         private long _suppressToggleUntil;
         private bool _disposed;
@@ -153,7 +150,7 @@ namespace Awake
             _isShowingWindow = true;
             try
             {
-                CancelMemoryTrim();
+                MemoryTrimmer.Cancel();
                 _viewModel.IsViewVisible = true;
                 _viewModel.Refresh();
                 ShellHost.NavigateToLaunch();
@@ -184,45 +181,12 @@ namespace Awake
                 _viewModel.IsViewVisible = false;
                 ShellHost.SetFlyoutVisible(false);
                 this.Hide();
-                ScheduleMemoryTrim();
+                MemoryTrimmer.Schedule(MemoryTrimDelay);
             }
             catch (Exception ex)
             {
                 Logger.LogError($"HideWindow failed: {ex}");
             }
-        }
-
-        // Releases idle pages back to the OS ~2s after the flyout is hidden so the background
-        // working set drops. Cancelled on re-show to avoid GC churn during quick toggles.
-        private void ScheduleMemoryTrim()
-        {
-            CancelMemoryTrim();
-            _trimCts = new CancellationTokenSource();
-            var token = _trimCts.Token;
-
-            Task.Delay(MemoryTrimDelayMs, token).ContinueWith(
-                _ =>
-                {
-                    if (token.IsCancellationRequested)
-                    {
-                        return;
-                    }
-
-                    GC.Collect();
-                    GC.WaitForPendingFinalizers();
-                    GC.Collect();
-                    SetProcessWorkingSetSize(System.Diagnostics.Process.GetCurrentProcess().Handle, -1, -1);
-                },
-                token,
-                TaskContinuationOptions.OnlyOnRanToCompletion,
-                TaskScheduler.Default);
-        }
-
-        private void CancelMemoryTrim()
-        {
-            _trimCts?.Cancel();
-            _trimCts?.Dispose();
-            _trimCts = null;
         }
 
         public void ToggleWindow()
@@ -271,17 +235,11 @@ namespace Awake
             }
 
             _disposed = true;
-            CancelMemoryTrim();
+            MemoryTrimmer.Cancel();
             _countdownTimer.Stop();
             _countdownTimer.Tick -= OnCountdownTick;
             ShellHost.CloseRequested -= OnFlyoutCloseRequested;
             _viewModel.Dispose();
         }
-
-        // SIZE_T parameters: passing -1 as a 32-bit int would arrive as 0xFFFFFFFF on x64 instead of
-        // (SIZE_T)-1, which is the value that asks the OS to trim the working set.
-        [LibraryImport("kernel32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static partial bool SetProcessWorkingSetSize(nint hProcess, nint dwMinimumWorkingSetSize, nint dwMaximumWorkingSetSize);
     }
 }

@@ -171,6 +171,7 @@
 
             <Button
                 x:Name="StartButton"
+                x:Uid="StartButton"
                 Grid.RowSpan="3"
                 Grid.Column="1"
                 HorizontalAlignment="Right"
@@ -263,7 +264,8 @@
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Text="{x:Bind ViewModel.OffAtText, Mode=OneWay}" />
                     <Button
-                        x:Name="ActionButton"
+                        x:Name="StopButton"
+                        x:Uid="StopButton"
                         Grid.RowSpan="3"
                         HorizontalAlignment="Right"
                         VerticalAlignment="Center"

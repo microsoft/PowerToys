@@ -237,6 +237,14 @@
     <value>Keep screen on</value>
     <comment>Checkbox to also keep the display awake.</comment>
   </data>
+  <data name="StartButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Start</value>
+    <comment>Accessible name of the button that starts keeping the PC awake with the selected duration.</comment>
+  </data>
+  <data name="StopButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Stop</value>
+    <comment>Accessible name of the button that stops keeping the PC awake.</comment>
+  </data>
   <data name="ActionStartText.Text" xml:space="preserve">
     <value>Start</value>
     <comment>Text on the action button that starts keeping the PC awake.</comment>
