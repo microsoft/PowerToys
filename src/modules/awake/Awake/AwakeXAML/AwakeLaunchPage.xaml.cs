@@ -19,6 +19,7 @@ using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.System;
 using Windows.UI;
+using Windows.UI.ViewManagement;
 
 namespace Awake
 {
@@ -30,9 +31,12 @@ namespace Awake
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)]
     public sealed partial class AwakeLaunchPage : Page
     {
+        private static readonly UISettings SystemUiSettings = new();
+
         private ContainerVisual? _glowRoot;
         private AwakeFlyoutNavigationContext? _context;
         private bool _subscribed;
+        private bool _isFlyoutVisible;
 
         public AwakeLaunchPage()
         {
@@ -96,6 +100,7 @@ namespace Awake
                 ViewModel?.SyncPendingFromMode();
                 HighlightSelectedCard();
                 RefreshWhileAppVisuals();
+                UpdateGlow();
             }
             else if (e.PropertyName == nameof(AwakeFlyoutViewModel.WhileAppCardIcon))
             {
@@ -180,9 +185,6 @@ namespace Awake
         // Right chevron of the Custom split tile: navigate to the custom-time picker.
         private void OnCustomNavClick(object sender, RoutedEventArgs e)
         {
-            // Keep the custom page's tab in sync with the running session (duration vs. until-date).
-            ViewModel.RefreshPendingCustomSubMode();
-
             if (_context != null && Frame != null)
             {
                 Frame.Navigate(typeof(AwakeCustomTimePage), _context, new SlideNavigationTransitionInfo { Effect = SlideNavigationTransitionEffect.FromRight });
@@ -197,7 +199,10 @@ namespace Awake
             {
                 ViewModel.PendingSelection = FlyoutSelectionKind.WhileApp;
                 HighlightSelectedCard();
-                ViewModel.ApplyPendingIfActive();
+                if (!ViewModel.ApplyPendingIfActive())
+                {
+                    OnAppNoLongerRunning();
+                }
             }
             else
             {
@@ -219,18 +224,35 @@ namespace Awake
 
         private void OnStartButtonClick(object sender, RoutedEventArgs e)
         {
-            ViewModel.ApplyPendingSelection();
+            bool startingWhileApp = ViewModel.PendingSelection == FlyoutSelectionKind.WhileApp;
+            if (!ViewModel.ApplyPendingSelection() && startingWhileApp)
+            {
+                OnAppNoLongerRunning();
+            }
+        }
+
+        // The app picked earlier has exited: reset the card and let the user pick a running app.
+        private void OnAppNoLongerRunning()
+        {
+            HighlightSelectedCard();
+            RefreshWhileAppVisuals();
+            NavigateToAppPicker();
         }
 
         private void OnStopButtonClick(object sender, RoutedEventArgs e)
         {
-            ViewModel.Mode = AwakeMode.PASSIVE;
+            ViewModel.Stop();
         }
 
         private void OnOpenSettingsClick(object sender, RoutedEventArgs e)
         {
             ViewModel.OpenSettingsCommand.Execute(null);
             _context?.RequestClose();
+        }
+
+        private void OnExitClick(object sender, RoutedEventArgs e)
+        {
+            ViewModel.Exit();
         }
 
         private void OnKeyDown(object sender, KeyRoutedEventArgs e)
@@ -246,8 +268,17 @@ namespace Awake
 
         private void OnHeaderGlowSizeChanged(object sender, SizeChangedEventArgs e) => LayoutGlow();
 
-        // Builds a couple of soft accent-tinted radial "blobs" that slowly drift and pulse behind
-        // the active header, giving a subtle organic glow without a flat colored fill.
+        /// <summary>
+        /// Called by the shell when the flyout is shown or hidden. The glow only animates while it can
+        /// be seen, and is rebuilt on show so it picks up accent or theme changes made while hidden.
+        /// </summary>
+        public void SetFlyoutVisible(bool visible)
+        {
+            _isFlyoutVisible = visible;
+            UpdateGlow(rebuild: visible);
+        }
+
+        // Creates the composition root for the header glow once; UpdateGlow fills it.
         private void BuildGlow()
         {
             if (_glowRoot != null)
@@ -259,22 +290,31 @@ namespace Awake
             _glowRoot = compositor.CreateContainerVisual();
             ElementCompositionPreview.SetElementChildVisual(HeaderGlowHost, _glowRoot);
 
-            PopulateGlowBlobs(compositor);
-            LayoutGlow();
+            UpdateGlow();
         }
 
-        // Clears and re-creates the glow blobs with the current accent color. Called when the
-        // flyout opens so the glow picks up any accent/theme change that happened while hidden.
-        public void RefreshGlow()
+        // Runs the looping glow animations only while the active header is on screen, and not at all
+        // when the user turned off animation effects in Windows. Otherwise the visuals are removed, which
+        // stops their animations and releases the composition resources.
+        private void UpdateGlow(bool rebuild = false)
         {
             if (_glowRoot == null)
             {
                 return;
             }
 
-            _glowRoot.Children.RemoveAll();
-            PopulateGlowBlobs(_glowRoot.Compositor);
-            LayoutGlow();
+            bool animate = _isFlyoutVisible && ViewModel?.IsActive == true && SystemUiSettings.AnimationsEnabled;
+
+            if (!animate || rebuild)
+            {
+                _glowRoot.Children.RemoveAll();
+            }
+
+            if (animate && _glowRoot.Children.Count == 0)
+            {
+                PopulateGlowBlobs(_glowRoot.Compositor);
+                LayoutGlow();
+            }
         }
 
         // Builds a layered, animated Fluent "aurora" behind the active header: drifting/breathing

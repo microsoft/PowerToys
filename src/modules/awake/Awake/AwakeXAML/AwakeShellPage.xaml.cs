@@ -44,8 +44,8 @@ namespace Awake
 
         /// <summary>
         /// Resets the frame to the launch page (clearing any sub-page and the back stack) so each
-        /// time the flyout is summoned it opens on the main view. A fresh navigation also rebuilds
-        /// the header glow with the current accent color.
+        /// time the flyout is summoned it opens on the main view. The launch page is cached, so this
+        /// reuses it rather than re-creating it on every open.
         /// </summary>
         public void NavigateToLaunch()
         {
@@ -71,13 +71,14 @@ namespace Awake
         }
 
         /// <summary>
-        /// Forwards a glow rebuild to the launch page when it is the active content.
+        /// Tells the launch page whether the flyout is on screen, so the header glow only animates
+        /// while it can be seen (and picks up accent changes when it reappears).
         /// </summary>
-        public void RefreshGlow()
+        public void SetFlyoutVisible(bool visible)
         {
             if (ContentFrame.Content is AwakeLaunchPage launchPage)
             {
-                launchPage.RefreshGlow();
+                launchPage.SetFlyoutVisible(visible);
             }
         }
 

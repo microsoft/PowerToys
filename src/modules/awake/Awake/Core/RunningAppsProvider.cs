@@ -61,15 +61,16 @@ namespace Awake.Core
                     apps.Add(new RunningAppInfo
                     {
                         ProcessId = process.Id,
+                        ProcessName = process.ProcessName,
                         DisplayName = GetFriendlyName(process, executablePath),
                         WindowTitle = hasWindow ? title : string.Empty,
                         IconBytes = GetIconPngCached(executablePath, iconCache),
                     });
                 }
-                catch (Exception ex)
+                catch (Exception)
                 {
-                    // Inaccessible/elevated/system processes throw on property access; skip them.
-                    Logger.LogInfo($"Skipping process during enumeration: {ex.Message}");
+                    // Inaccessible, elevated, or already-exited processes throw on property access.
+                    // This is expected for many system processes, so skip them without logging.
                 }
                 finally
                 {
@@ -80,6 +81,30 @@ namespace Awake.Core
             return apps
                 .OrderBy(a => a.DisplayName, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
+        }
+
+        /// <summary>
+        /// Returns true when <paramref name="processId"/> still refers to a running process named
+        /// <paramref name="processName"/>, so a PID the OS has since reused for another program is
+        /// not mistaken for the app the user picked.
+        /// </summary>
+        internal static bool IsSameProcessRunning(int processId, string processName)
+        {
+            if (processId <= 0)
+            {
+                return false;
+            }
+
+            try
+            {
+                using Process process = Process.GetProcessById(processId);
+                return !process.HasExited
+                    && (string.IsNullOrEmpty(processName) || string.Equals(process.ProcessName, processName, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         private static string TryGetExecutablePath(Process process)

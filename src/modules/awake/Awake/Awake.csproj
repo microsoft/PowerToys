@@ -22,6 +22,8 @@
     <ProjectPriFileName>PowerToys.Awake.pri</ProjectPriFileName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>enable</Nullable>
+    <!-- Partial [ObservableProperty] properties (required for WinRT-compatible MVVM Toolkit codegen). -->
+    <LangVersion>preview</LangVersion>
     <UseWindowsForms>False</UseWindowsForms>
     <!--Per documentation: https://learn.microsoft.com/dotnet/core/compatibility/windows-forms/5.0/automatically-infer-winexe-output-type#outputtype-set-to-winexe-for-wpf-and-winforms-apps -->
     <DisableWinExeOutputInference>true</DisableWinExeOutputInference>

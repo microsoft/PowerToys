@@ -89,7 +89,8 @@ internal sealed class AwakeTerminal : IDisposable
 
     internal void Start(string arguments, bool waitForCommandExit = false, int? expirationDelaySeconds = null)
     {
-        var executable = Path.Combine(Path.GetDirectoryName(SessionHelper.GetExecutablePath(PowerToysModule.Runner))!, "PowerToys.Awake.exe");
+        var runnerDirectory = Path.GetDirectoryName(SessionHelper.GetExecutablePath(PowerToysModule.Runner))!;
+        var executable = Path.Combine(runnerDirectory, "WinUI3Apps", "PowerToys.Awake.exe");
         Assert.IsTrue(File.Exists(executable), $"The build under test is missing {executable}.");
         var nativeArguments = Quote(arguments);
         if (expirationDelaySeconds is int seconds)

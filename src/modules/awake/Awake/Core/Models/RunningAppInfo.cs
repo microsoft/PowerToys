@@ -15,6 +15,12 @@ namespace Awake.Core.Models
     {
         public int ProcessId { get; init; }
 
+        /// <summary>
+        /// Gets the process name (executable name without extension). Used to detect a reused PID
+        /// before binding to an app the user picked earlier.
+        /// </summary>
+        public string ProcessName { get; init; } = string.Empty;
+
         public string DisplayName { get; init; } = string.Empty;
 
         public string WindowTitle { get; init; } = string.Empty;
@@ -22,5 +28,8 @@ namespace Awake.Core.Models
         public byte[]? IconBytes { get; init; }
 
         public ImageSource? Icon { get; set; }
+
+        // ListView uses ToString() for the item's UI Automation name.
+        public override string ToString() => DisplayName;
     }
 }

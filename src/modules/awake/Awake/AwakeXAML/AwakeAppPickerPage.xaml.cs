@@ -30,6 +30,7 @@ namespace Awake
         private List<RunningAppInfo> _windowedApps = new();
         private List<RunningAppInfo> _allProcesses = new();
         private bool _allProcessesLoaded;
+        private int _filterVersion;
         private const int MaxResults = 100;
 
         public AwakeAppPickerPage()
@@ -84,6 +85,9 @@ namespace Awake
 
         private async Task ApplyAppFilterAsync(string query)
         {
+            // Typing fires overlapping async filters; only the latest one may update the list.
+            int version = ++_filterVersion;
+
             // Empty query shows the curated windowed-app list; typing searches every process.
             bool searching = !string.IsNullOrWhiteSpace(query);
             List<RunningAppInfo> source = searching && _allProcessesLoaded ? _allProcesses : _windowedApps;
@@ -105,7 +109,16 @@ namespace Awake
                 if (app.Icon is null && app.IconBytes is not null)
                 {
                     app.Icon = await RunningAppsProvider.BuildIconAsync(app.IconBytes);
+                    if (version != _filterVersion)
+                    {
+                        return;
+                    }
                 }
+            }
+
+            if (version != _filterVersion)
+            {
+                return;
             }
 
             AppListView.ItemsSource = list;
@@ -130,7 +143,14 @@ namespace Awake
         {
             if (e.ClickedItem is RunningAppInfo app)
             {
-                ViewModel.SetPendingApp(app.ProcessId, app.DisplayName, app.Icon);
+                if (!ViewModel.SetPendingApp(app))
+                {
+                    // The app exited after the list was built; refresh so the user can pick again.
+                    _allProcessesLoaded = false;
+                    _ = LoadRunningAppsAsync();
+                    return;
+                }
+
                 GoBack();
             }
         }

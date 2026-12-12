@@ -50,7 +50,8 @@
             <tkcontrols:Segmented
                 x:Name="CustomTypeSelector"
                 HorizontalAlignment="Stretch"
-                SelectedIndex="0">
+                SelectedIndex="0"
+                SelectionChanged="OnCustomTypeChanged">
                 <tkcontrols:SegmentedItem x:Name="CustomDurationSegment" x:Uid="CustomDurationRadio" />
                 <tkcontrols:SegmentedItem x:Name="CustomUntilSegment" x:Uid="CustomUntilRadio" />
             </tkcontrols:Segmented>
@@ -68,11 +69,11 @@
                             x:Uid="IntervalHoursInput"
                             Grid.Column="0"
                             LargeChange="5"
-                            Maximum="23"
+                            Maximum="999"
                             Minimum="0"
                             SmallChange="1"
                             SpinButtonPlacementMode="Compact"
-                            Value="{x:Bind ViewModel.IntervalHours, Mode=TwoWay}" />
+                            ValueChanged="OnCustomValueChanged" />
                         <NumberBox
                             x:Name="IntervalMinutesInput"
                             x:Uid="IntervalMinutesInput"
@@ -82,7 +83,7 @@
                             Minimum="0"
                             SmallChange="1"
                             SpinButtonPlacementMode="Compact"
-                            Value="{x:Bind ViewModel.IntervalMinutes, Mode=TwoWay}" />
+                            ValueChanged="OnCustomValueChanged" />
                     </Grid>
                 </tkcontrols:Case>
                 <!--  Case 1 = until a specific date/time  -->
@@ -92,14 +93,13 @@
                             x:Name="ExpirationDatePicker"
                             x:Uid="ExpirationDatePicker"
                             HorizontalAlignment="Stretch"
-                            Date="{x:Bind ViewModel.ExpirationDate, Mode=TwoWay}" />
+                            DateChanged="OnCustomDateChanged" />
                         <TimePicker
                             x:Name="ExpirationTimePicker"
                             x:Uid="ExpirationTimePicker"
                             HorizontalAlignment="Stretch"
-                            ClockIdentifier="24HourClock"
                             MinuteIncrement="5"
-                            Time="{x:Bind ViewModel.ExpirationTime, Mode=TwoWay}" />
+                            TimeChanged="OnCustomTimeChanged" />
                     </StackPanel>
                 </tkcontrols:Case>
             </tkcontrols:SwitchPresenter>

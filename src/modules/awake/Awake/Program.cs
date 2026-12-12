@@ -140,8 +140,12 @@ namespace Awake
             Logger.LogInfo(JsonSerializer.Serialize(_powerCapabilities, _serializerOptions));
 
             // Hand control to the WinUI runtime. The callback runs on the dispatcher thread;
-            // we create the AwakeApp there (which creates the tray icon and the hidden flyout)
-            // and then invoke the existing System.CommandLine handler from the UI thread.
+            // we create the AwakeApp there (which creates the tray icon) and then invoke the
+            // existing System.CommandLine handler from the UI thread. The handler only runs after
+            // the app exists, so resolve the PID binding (which decides whether the flyout may
+            // offer Exit) from the parse result up front.
+            _startedFromPowerToys = parseResult.GetValue<int>("--pid") != 0 || parseResult.GetValue<bool>("--use-parent-pid");
+
             WinRT.ComWrappersSupport.InitializeComWrappers();
 
             Microsoft.UI.Xaml.Application.Start((_) =>
@@ -604,6 +608,15 @@ namespace Awake
 
                 Manager.SetAllowDisplayOffWhileLocked(settings.Properties.AllowDisplayOffWhileLocked);
 
+                // A settings write that only changes the screen options (from the flyout or from
+                // Settings) must not restart the running countdown or drop an app binding, so keep the
+                // current session and just update its display requirement when the mode is unchanged.
+                if (IsSameSessionAsRunning(settings.Properties))
+                {
+                    Manager.ApplyDisplaySetting(settings.Properties.KeepDisplayOn);
+                    return;
+                }
+
                 switch (settings.Properties.Mode)
                 {
                     case AwakeMode.PASSIVE:
@@ -645,6 +658,23 @@ namespace Awake
             {
                 Logger.LogError($"There was a problem reading the configuration file. Error: {ex.GetType()} {ex.Message}");
             }
+        }
+
+        private static bool IsSameSessionAsRunning(AwakeProperties properties)
+        {
+            if (properties.Mode != Manager.CurrentOperatingMode)
+            {
+                return false;
+            }
+
+            return properties.Mode switch
+            {
+                AwakeMode.INDEFINITE => true,
+                AwakeMode.TIMED => Manager.HasActiveTimer
+                    && Manager.TimedSessionSeconds == (properties.IntervalHours * 3600) + (properties.IntervalMinutes * 60),
+                AwakeMode.EXPIRABLE => Manager.HasActiveTimer && Manager.ExpireAt == properties.ExpirationDateTime,
+                _ => false,
+            };
         }
     }
 }

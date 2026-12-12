@@ -118,7 +118,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="HeaderTitle.Text" xml:space="preserve">
-    <value>Awake is not running</value>
+    <value>Awake is off</value>
     <comment>Title shown in the flyout header while keep-awake is not active.</comment>
   </data>
   <data name="HeaderSubtitle.Text" xml:space="preserve">
@@ -141,21 +141,33 @@
     <value>hours</value>
     <comment>Unit label shown under the "2" on the 2-hour preset card.</comment>
   </data>
-  <data name="Card30.Content" xml:space="preserve">
-    <value>30 min</value>
-    <comment>Duration preset button that keeps the PC awake for 30 minutes.</comment>
+  <data name="Card30.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>30 minutes</value>
+    <comment>Accessible name of the preset card that keeps the PC awake for 30 minutes.</comment>
   </data>
-  <data name="Card60.Content" xml:space="preserve">
+  <data name="Card60.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>1 hour</value>
-    <comment>Duration preset button that keeps the PC awake for 1 hour.</comment>
+    <comment>Accessible name of the preset card that keeps the PC awake for 1 hour.</comment>
   </data>
-  <data name="Card120.Content" xml:space="preserve">
+  <data name="Card120.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>2 hours</value>
-    <comment>Duration preset button that keeps the PC awake for 2 hours.</comment>
+    <comment>Accessible name of the preset card that keeps the PC awake for 2 hours.</comment>
   </data>
-  <data name="CardForever.Content" xml:space="preserve">
+  <data name="CardForever.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Forever</value>
-    <comment>Duration preset button that keeps the PC awake indefinitely.</comment>
+    <comment>Accessible name of the preset card that keeps the PC awake until stopped.</comment>
+  </data>
+  <data name="AllowDisplayOffWhileLockedToggle.Content" xml:space="preserve">
+    <value>Allow screen to turn off while locked</value>
+    <comment>Checkbox under "Keep screen on". When checked, the screen can turn off while the PC is locked.</comment>
+  </data>
+  <data name="ExitButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Exit Awake</value>
+    <comment>Tooltip for the button that closes Awake. Only shown when Awake runs on its own, outside PowerToys.</comment>
+  </data>
+  <data name="ExitButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Exit Awake</value>
+    <comment>Accessible name for the button that closes Awake.</comment>
   </data>
   <data name="CardForeverText.Text" xml:space="preserve">
     <value>Forever</value>

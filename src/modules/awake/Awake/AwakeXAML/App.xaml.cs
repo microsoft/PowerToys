@@ -5,18 +5,20 @@
 using System;
 using Awake.Core;
 using ManagedCommon;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 
 namespace Awake
 {
     /// <summary>
-    /// WinUI application host for Awake. Owns the (initially hidden) flyout window
-    /// and the tray icon service that toggles its visibility.
+    /// WinUI application host for Awake. Owns the tray icon service and the flyout window, which is
+    /// created on first use so an idle Awake doesn't pay for a XAML window it may never show.
     /// </summary>
     public partial class AwakeApp : Application, IDisposable
     {
         private readonly bool _startedFromPowerToys;
 
+        private DispatcherQueue? _dispatcherQueue;
         private MainWindow? _mainWindow;
         private TrayIconService? _trayIconService;
         private bool _disposed;
@@ -24,6 +26,12 @@ namespace Awake
         public static new AwakeApp? Current { get; private set; }
 
         public MainWindow? MainWindow => _mainWindow;
+
+        /// <summary>
+        /// Gets a value indicating whether Awake was launched by PowerToys (or bound to another
+        /// process). The flyout only offers Exit when this is false.
+        /// </summary>
+        public bool StartedFromPowerToys => _startedFromPowerToys;
 
         public AwakeApp(bool startedFromPowerToys)
         {
@@ -38,12 +46,10 @@ namespace Awake
         {
             try
             {
-                Logger.LogInfo("AwakeApp.OnLaunched: creating MainWindow");
-                _mainWindow = new MainWindow(_startedFromPowerToys);
+                _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
 
                 Logger.LogInfo("AwakeApp.OnLaunched: creating TrayIconService");
-                _trayIconService = new TrayIconService(toggleWindow: () => _mainWindow?.ToggleWindow());
-
+                _trayIconService = new TrayIconService(toggleWindow: ToggleFlyout);
                 _trayIconService.SetupTrayIcon(Constants.FullAppName, TrayIconService.DefaultIcon);
 
                 // Apply the current Awake mode (this also updates the tray icon to match).
@@ -57,13 +63,41 @@ namespace Awake
 
         public void UpdateTrayIcon(System.Drawing.Icon icon, string tooltip)
         {
-            _trayIconService?.UpdateIcon(icon, tooltip);
+            // Manager updates the icon from timer and settings-watcher threads; the tray window
+            // belongs to the UI thread.
+            if (_dispatcherQueue is null || _dispatcherQueue.HasThreadAccess)
+            {
+                _trayIconService?.UpdateIcon(icon, tooltip);
+            }
+            else
+            {
+                _dispatcherQueue.TryEnqueue(() => _trayIconService?.UpdateIcon(icon, tooltip));
+            }
+        }
+
+        /// <summary>
+        /// Returns true when the cursor is over the Awake tray icon.
+        /// </summary>
+        internal bool IsCursorOverTrayIcon() => _trayIconService?.IsCursorOverIcon() ?? false;
+
+        /// <summary>
+        /// Exits a standalone Awake instance from the flyout. Ignored when PowerToys owns the process.
+        /// </summary>
+        internal void RequestExit()
+        {
+            if (_startedFromPowerToys)
+            {
+                return;
+            }
+
+            Logger.LogInfo("Exit requested from the Awake flyout.");
+            Manager.CompleteExit(Environment.ExitCode);
         }
 
         public void Shutdown()
         {
             Logger.LogInfo("AwakeApp.Shutdown");
-            _trayIconService?.Destroy();
+            _trayIconService?.Dispose();
             _trayIconService = null;
         }
 
@@ -77,9 +111,27 @@ namespace Awake
             _disposed = true;
             _mainWindow?.Dispose();
             _mainWindow = null;
-            _trayIconService?.Destroy();
+            _trayIconService?.Dispose();
             _trayIconService = null;
             GC.SuppressFinalize(this);
+        }
+
+        private void ToggleFlyout()
+        {
+            try
+            {
+                if (_mainWindow is null)
+                {
+                    Logger.LogInfo("AwakeApp: creating the flyout window on first use");
+                    _mainWindow = new MainWindow();
+                }
+
+                _mainWindow.ToggleWindow();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"AwakeApp: failed to toggle the flyout: {ex}");
+            }
         }
 
         private static void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)

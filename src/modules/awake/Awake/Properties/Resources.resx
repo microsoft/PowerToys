@@ -117,9 +117,6 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
-  <data name="AWAKE_EXIT" xml:space="preserve">
-    <value>Exit</value>
-  </data>
   <data name="AWAKE_HOUR" xml:space="preserve">
     <value>{0} hour</value>
     <comment>{0} shouldn't be removed. It will be replaced by the number 1 at runtime by the application. Used for defining a period to keep the PC awake.</comment>
@@ -128,24 +125,6 @@
     <value>{0} hours</value>
     <comment>{0} shouldn't be removed. It will be replaced by a number greater than 1 at runtime by the application. Used for defining a period to keep the PC awake.</comment>
   </data>
-  <data name="AWAKE_KEEP_INDEFINITELY" xml:space="preserve">
-    <value>Keep awake indefinitely</value>
-    <comment>Keep the system awake forever</comment>
-  </data>
-  <data name="AWAKE_KEEP_ON_INTERVAL" xml:space="preserve">
-    <value>Keep awake on interval</value>
-    <comment>Keep the system awake for a given time</comment>
-  </data>
-  <data name="AWAKE_KEEP_SCREEN_ON" xml:space="preserve">
-    <value>Keep screen on</value>
-  </data>
-  <data name="AWAKE_ALLOW_DISPLAY_OFF_LOCKED" xml:space="preserve">
-    <value>Allow screen to turn off while locked</value>
-  </data>
-  <data name="AWAKE_KEEP_UNTIL_EXPIRATION" xml:space="preserve">
-    <value>Keep awake until expiration date and time</value>
-    <comment>Keep the system awake until expiration date and time</comment>
-  </data>
   <data name="AWAKE_MINUTE" xml:space="preserve">
     <value>{0} minute</value>
     <comment>{0} shouldn't be removed. It will be replaced by the number 1 at runtime by the application. Used for defining a period to keep the PC awake.</comment>
@@ -153,10 +132,6 @@
   <data name="AWAKE_MINUTES" xml:space="preserve">
     <value>{0} minutes</value>
     <comment>{0} shouldn't be removed. It will be replaced by a number greater than 1 at runtime by the application. Used for defining a period to keep the PC awake.</comment>
-  </data>
-  <data name="AWAKE_OFF" xml:space="preserve">
-    <value>Off (keep using the selected power plan)</value>
-    <comment>Don't keep the system awake, use the selected system power plan</comment>
   </data>
   <data name="AWAKE_CMD_HELP_CONFIG_OPTION" xml:space="preserve">
     <value>Specifies whether Awake will be using the PowerToys configuration file for managing the state.</value>
@@ -182,14 +157,8 @@
   <data name="AWAKE_EXIT_SIGNAL_MESSAGE" xml:space="preserve">
     <value>Received a signal to end the process. Making sure we quit...</value>
   </data>
-  <data name="AWAKE_TRAY_TEXT_EXPIRATION" xml:space="preserve">
-    <value>Expiring</value>
-  </data>
   <data name="AWAKE_TRAY_TEXT_INDEFINITE" xml:space="preserve">
     <value>Indefinite</value>
-  </data>
-  <data name="AWAKE_TRAY_TEXT_OFF" xml:space="preserve">
-    <value>Passive</value>
   </data>
   <data name="AWAKE_TRAY_TEXT_TIMED" xml:space="preserve">
     <value>Timed</value>
@@ -228,49 +197,9 @@
     <value>PowerToys Awake</value>
     <comment>Title shown at the top of the Awake tray flyout.</comment>
   </data>
-  <data name="AWAKE_FLYOUT_MODE_HEADER" xml:space="preserve">
-    <value>Mode</value>
-    <comment>Header label above the mode selector (Off / Indefinite / Timed / Until expiration).</comment>
-  </data>
   <data name="AWAKE_FLYOUT_MODE_OFF" xml:space="preserve">
     <value>Off</value>
     <comment>Short label for the Passive (no keep-awake) mode in the flyout's mode selector.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_MODE_INDEFINITE" xml:space="preserve">
-    <value>Indefinite</value>
-    <comment>Short label for the Indefinite keep-awake mode in the flyout's mode selector.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_MODE_TIMED" xml:space="preserve">
-    <value>Timed</value>
-    <comment>Short label for the Timed keep-awake mode in the flyout's mode selector.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_MODE_EXPIRABLE" xml:space="preserve">
-    <value>Until date</value>
-    <comment>Short label for the Expirable keep-awake mode (active until a specified date and time) in the flyout's mode selector.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_DURATION_DAY" xml:space="preserve">
-    <value>{0} day</value>
-    <comment>Subtext under the countdown ring for a single remaining day. {0} is the number 1.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_DURATION_DAYS" xml:space="preserve">
-    <value>{0} days</value>
-    <comment>Subtext under the countdown ring for the number of remaining days. {0} is the day count.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_DURATION_WEEK" xml:space="preserve">
-    <value>{0} week</value>
-    <comment>Subtext under the countdown ring for a single remaining week. {0} is the number 1.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_DURATION_WEEKS" xml:space="preserve">
-    <value>{0} weeks</value>
-    <comment>Subtext under the countdown ring for the number of remaining weeks. {0} is the week count.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_DURATION_MONTH" xml:space="preserve">
-    <value>{0} month</value>
-    <comment>Subtext under the countdown ring for a single remaining month. {0} is the number 1.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_DURATION_MONTHS" xml:space="preserve">
-    <value>{0} months</value>
-    <comment>Subtext under the countdown ring for the number of remaining months. {0} is the month count.</comment>
   </data>
   <data name="AWAKE_FLYOUT_AWAKE_UNTIL" xml:space="preserve">
     <value>Awake until {0}</value>
@@ -284,10 +213,6 @@
     <value>Awake while {0} runs</value>
     <comment>Status line shown while keep-awake is bound to a running app. {0} is the app name.</comment>
   </data>
-  <data name="AWAKE_FLYOUT_FOREVER" xml:space="preserve">
-    <value>Forever</value>
-    <comment>Label for the flyout chip that keeps the machine awake indefinitely.</comment>
-  </data>
   <data name="AWAKE_FLYOUT_CUSTOM" xml:space="preserve">
     <value>Custom</value>
     <comment>Label for the flyout chip that opens a popup to set a custom duration or end date/time.</comment>
@@ -300,96 +225,32 @@
     <value>Until {0}</value>
     <comment>Custom card label when keeping awake until a specific time. {0} is a time or date/time.</comment>
   </data>
-  <data name="AWAKE_FLYOUT_CUSTOM_DURATION" xml:space="preserve">
-    <value>Duration</value>
-    <comment>Label for the option in the Custom popup that keeps the machine awake for a specified hours/minutes duration.</comment>
+  <data name="AWAKE_FLYOUT_DURATION_DAYS_HOURS" xml:space="preserve">
+    <value>{0}d {1}h</value>
+    <comment>Compact time left in the flyout header. {0} = days, {1} = hours. Keep the units short.</comment>
   </data>
-  <data name="AWAKE_FLYOUT_STOP" xml:space="preserve">
-    <value>Stop</value>
-    <comment>Label for the button that stops keeping the machine awake and returns to following the power plan.</comment>
+  <data name="AWAKE_FLYOUT_DURATION_HOURS_MINUTES_SECONDS" xml:space="preserve">
+    <value>{0}h {1}m {2}s</value>
+    <comment>Compact time left in the flyout header. {0} = hours, {1} = minutes, {2} = seconds. Keep the units short.</comment>
   </data>
-  <data name="AWAKE_FLYOUT_START" xml:space="preserve">
-    <value>Start</value>
-    <comment>Label for the button that starts keeping the machine awake using the selected duration.</comment>
+  <data name="AWAKE_FLYOUT_DURATION_HOURS_MINUTES" xml:space="preserve">
+    <value>{0}h {1}m</value>
+    <comment>Compact custom duration, e.g. on the Custom card. {0} = hours, {1} = minutes. Keep the units short.</comment>
   </data>
-  <data name="AWAKE_FLYOUT_ACTIVE_UNTIL" xml:space="preserve">
-    <value>Active until {0}</value>
-    <comment>Preview line stating when keep-awake will end. {0} is a time or date/time.</comment>
+  <data name="AWAKE_FLYOUT_DURATION_MINUTES_SECONDS" xml:space="preserve">
+    <value>{0}m {1}s</value>
+    <comment>Compact time left in the flyout header. {0} = minutes, {1} = seconds. Keep the units short.</comment>
   </data>
-  <data name="AWAKE_FLYOUT_UNIT_MIN" xml:space="preserve">
-    <value>min</value>
-    <comment>Short unit label for minutes shown under a duration preset (e.g. "15 min").</comment>
+  <data name="AWAKE_FLYOUT_DURATION_HOURS_SHORT" xml:space="preserve">
+    <value>{0}h</value>
+    <comment>Compact custom duration in whole hours. {0} = hours. Keep the unit short.</comment>
   </data>
-  <data name="AWAKE_FLYOUT_UNIT_HOUR" xml:space="preserve">
-    <value>hour</value>
-    <comment>Singular unit label for an hour shown under a duration preset (e.g. "1 hour").</comment>
+  <data name="AWAKE_FLYOUT_DURATION_MINUTES_SHORT" xml:space="preserve">
+    <value>{0}m</value>
+    <comment>Compact custom duration in minutes. {0} = minutes. Keep the unit short.</comment>
   </data>
-  <data name="AWAKE_FLYOUT_UNIT_HOURS" xml:space="preserve">
-    <value>hours</value>
-    <comment>Plural unit label for hours shown under a duration preset (e.g. "2 hours").</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_SUBTITLE" xml:space="preserve">
-    <value>Choose a duration to prevent sleep.</value>
-    <comment>Subtitle shown in the flyout header while keep-awake is not active.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_ACTIVE" xml:space="preserve">
-    <value>ACTIVE</value>
-    <comment>Badge text shown in the flyout header while keep-awake is running.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_KEEP_SCREEN_ON_DESC" xml:space="preserve">
-    <value>Prevent your display from going to sleep.</value>
-    <comment>Description shown beneath the "Keep screen on" checkbox.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_TIMED_HEADER" xml:space="preserve">
-    <value>Keep awake for</value>
-    <comment>Header above the list of preset timed durations.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_EXPIRABLE_HEADER" xml:space="preserve">
-    <value>Keep awake until</value>
-    <comment>Header above the date and time pickers for expirable mode.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_EXPIRABLE_DATE" xml:space="preserve">
-    <value>Date</value>
-    <comment>Label next to the date picker.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_EXPIRABLE_TIME" xml:space="preserve">
-    <value>Time</value>
-    <comment>Label next to the time picker.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_EXPIRABLE_APPLY" xml:space="preserve">
-    <value>Apply</value>
-    <comment>Button that confirms the chosen expiration date/time.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_EDIT_PRESETS" xml:space="preserve">
-    <value>Edit presets in Settings</value>
-    <comment>Link that opens the Awake page in PowerToys Settings to edit the list of preset durations.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_OPEN_SETTINGS" xml:space="preserve">
-    <value>Open settings</value>
-    <comment>Footer button that opens the Awake page in PowerToys Settings.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_STATUS_OFF" xml:space="preserve">
-    <value>Using the system power plan</value>
-    <comment>Status line shown below the title when Awake is in Passive (Off) mode.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_STATUS_INDEFINITE" xml:space="preserve">
-    <value>Keeping your PC awake indefinitely</value>
-    <comment>Status line shown below the title when Awake is in Indefinite mode.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_STATUS_TIMED" xml:space="preserve">
-    <value>Keeping your PC awake for {0}</value>
-    <comment>Status line shown below the title when Awake is in Timed mode. {0} is the duration, e.g. "30 minutes".</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_STATUS_EXPIRABLE" xml:space="preserve">
-      <value>Keeping your PC awake until {0}</value>
-      <comment>Status line shown below the title when Awake is in Expirable mode. {0} is the formatted date/time.</comment>
-    </data>
-  <data name="AWAKE_FLYOUT_INTERVAL_HOURS" xml:space="preserve">
-    <value>Hours</value>
-    <comment>Header above the hours number input in the flyout's Timed mode section.</comment>
-  </data>
-  <data name="AWAKE_FLYOUT_INTERVAL_MINUTES" xml:space="preserve">
-    <value>Minutes</value>
-    <comment>Header above the minutes number input in the flyout's Timed mode section.</comment>
+  <data name="AWAKE_FLYOUT_DURATION_SECONDS_SHORT" xml:space="preserve">
+    <value>{0}s</value>
+    <comment>Compact time left in the flyout header. {0} = seconds. Keep the unit short.</comment>
   </data>
 </root>

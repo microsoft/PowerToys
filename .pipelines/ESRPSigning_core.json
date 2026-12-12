@@ -63,8 +63,8 @@
             "WinUI3Apps\\PowerToys.AdvancedPaste.Cli.dll",
 
             "PowerToys.AwakeModuleInterface.dll",
-            "PowerToys.Awake.exe",
-            "PowerToys.Awake.dll",
+            "WinUI3Apps\\PowerToys.Awake.exe",
+            "WinUI3Apps\\PowerToys.Awake.dll",
 
             "PowerToys.FancyZonesEditor.exe",
             "PowerToys.FancyZonesEditor.dll",

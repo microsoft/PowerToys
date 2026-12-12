@@ -3,52 +3,51 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using ManagedCommon;
-using Microsoft.UI.Xaml;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.UI.Shell;
 using Windows.Win32.UI.WindowsAndMessaging;
-using WinRT.Interop;
 
 namespace Awake.Core
 {
     /// <summary>
-    /// Window-procedure delegate exposed via primitive types so it can interop with
-    /// CsWin32's SetWindowLongPtr without accessibility issues.
+    /// Owns the Awake notification-area icon. A hidden Win32 window (no XAML) receives the
+    /// Shell_NotifyIcon callbacks, so the tray icon costs nothing until the flyout is first opened.
+    /// Left-click, right-click and keyboard activation (Enter/Space, Shift+F10) all toggle the flyout.
+    /// Must be created and used on the UI thread.
     /// </summary>
-    /// <param name="hwnd">Handle to the window.</param>
-    /// <param name="msg">The message identifier.</param>
-    /// <param name="wParam">Additional message information.</param>
-    /// <param name="lParam">Additional message information.</param>
-    /// <returns>The result of the message processing.</returns>
-    internal delegate nint AwakeTrayWndProcDelegate(nint hwnd, uint msg, nuint wParam, nint lParam);
-
-    /// <summary>
-    /// Owns the Awake notification-area icon. Mirrors PowerDisplay's TrayIconService:
-    /// a hidden helper Window receives Shell_NotifyIcon callbacks; both left- and
-    /// right-clicks toggle the WinUI flyout. The legacy HMENU is gone.
-    /// </summary>
-    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods | DynamicallyAccessedMemberTypes.PublicProperties)]
-    internal sealed partial class TrayIconService
+    internal sealed unsafe partial class TrayIconService : IDisposable
     {
         private const uint MyNotifyId = 1000;
         private const uint WmTrayIcon = PInvoke.WM_USER + 1;
 
+        // With NOTIFYICON_VERSION_4 the shell reports the event in LOWORD(lParam): NIN_SELECT for a
+        // left click, NIN_KEYSELECT for Enter/Space and WM_CONTEXTMENU for a right click/Shift+F10.
+        private const uint NinSelect = PInvoke.WM_USER;
+        private const uint NinKeySelect = PInvoke.WM_USER + 1;
+        private const uint WmContextMenu = 0x007B;
+        private const uint NotifyIconVersion4 = 4;
+
+        // Enter on a focused tray icon can deliver NIN_KEYSELECT twice; ignore repeats this close together.
+        private const long ActivationDebounceMs = 250;
+
+        private const string WindowClassName = "PowerToys.Awake.TrayIconWindow";
+
+        private static TrayIconService? _instance;
+
         private readonly Action _toggleWindow;
         private readonly uint _wmTaskbarRestart;
-
-        private Window? _window;
+        private readonly nint _hInstance;
         private nint _hwnd;
-        private nint _originalWndProc;
-        private AwakeTrayWndProcDelegate? _trayWndProc;
-        private NOTIFYICONDATAW? _trayIconData;
+        private bool _iconAdded;
         private string _currentTooltip = string.Empty;
         private nint _currentIconHandle;
+        private long _lastActivationTicks;
 
         public static readonly Icon DefaultIcon = new(Path.Combine(AppContext.BaseDirectory, "Assets", "Awake", "Awake.ico"));
         public static readonly Icon TimedIcon = new(Path.Combine(AppContext.BaseDirectory, "Assets", "Awake", "timed.ico"));
@@ -60,30 +59,20 @@ namespace Awake.Core
         {
             _toggleWindow = toggleWindow ?? throw new ArgumentNullException(nameof(toggleWindow));
             _wmTaskbarRestart = RegisterWindowMessageNative("TaskbarCreated");
+            _hInstance = GetModuleHandleNative(null);
+            _instance = this;
+            _hwnd = CreateHiddenWindow();
         }
 
         public void SetupTrayIcon(string tooltip, Icon icon)
         {
-            if (_window is null)
-            {
-                _window = new Window();
-                _hwnd = WindowNative.GetWindowHandle(_window);
-
-                // LOAD BEARING: store the delegate in a field so the marshaled pointer
-                // we hand to SetWindowLongPtr survives past this stack frame.
-                _trayWndProc = WindowProc;
-                var trayWndProcPointer = Marshal.GetFunctionPointerForDelegate(_trayWndProc);
-                _originalWndProc = SetWindowLongPtrNative(_hwnd, GwlWndproc, trayWndProcPointer);
-            }
-
             _currentTooltip = tooltip;
             _currentIconHandle = icon.Handle;
 
-            if (!CreateOrUpdateTrayIcon(isAdd: true))
+            if (!AddIcon())
             {
-                // Shell can refuse NIM_ADD during explorer startup; we'll retry from WM_WINDOWPOSCHANGING / TaskbarCreated.
-                Logger.LogWarning("[Awake] Shell_NotifyIcon(NIM_ADD) failed; will retry when shell is ready");
-                _trayIconData = null;
+                // The shell can refuse NIM_ADD while Explorer is starting; TaskbarCreated retries it.
+                Logger.LogWarning("[Awake] Shell_NotifyIcon(NIM_ADD) failed; will retry when the taskbar is created");
             }
         }
 
@@ -92,121 +81,252 @@ namespace Awake.Core
             _currentIconHandle = icon.Handle;
             _currentTooltip = tooltip;
 
-            if (_trayIconData is null)
+            if (!_iconAdded)
             {
-                // No icon registered yet; try to add it now.
-                CreateOrUpdateTrayIcon(isAdd: true);
+                AddIcon();
                 return;
             }
 
-            CreateOrUpdateTrayIcon(isAdd: false);
+            var data = CreateIconData();
+            Shell_NotifyIconNative((uint)NOTIFY_ICON_MESSAGE.NIM_MODIFY, &data);
         }
 
-        public void Destroy()
+        /// <summary>
+        /// Returns true when the mouse cursor is over the tray icon. Lets the flyout tell a click on
+        /// the icon (which should close it) apart from a click anywhere else.
+        /// </summary>
+        public bool IsCursorOverIcon()
         {
-            if (_trayIconData is not null)
+            if (!_iconAdded || !GetCursorPosNative(out var cursor))
             {
-                var d = (NOTIFYICONDATAW)_trayIconData;
-                unsafe
-                {
-                    if (Shell_NotifyIconNative((uint)NOTIFY_ICON_MESSAGE.NIM_DELETE, &d))
-                    {
-                        _trayIconData = null;
-                    }
-                }
+                return false;
             }
 
-            if (_window is not null)
+            var identifier = new NotifyIconIdentifier
             {
-                _window.Close();
-                _window = null;
+                CbSize = (uint)sizeof(NotifyIconIdentifier),
+                HWnd = _hwnd,
+                UId = MyNotifyId,
+            };
+
+            if (Shell_NotifyIconGetRectNative(&identifier, out var rect) != 0)
+            {
+                return false;
+            }
+
+            return cursor.X >= rect.Left && cursor.X < rect.Right && cursor.Y >= rect.Top && cursor.Y < rect.Bottom;
+        }
+
+        public void Dispose()
+        {
+            if (_iconAdded)
+            {
+                var data = CreateIconData();
+                Shell_NotifyIconNative((uint)NOTIFY_ICON_MESSAGE.NIM_DELETE, &data);
+                _iconAdded = false;
+            }
+
+            if (_hwnd != 0)
+            {
+                DestroyWindowNative(_hwnd);
                 _hwnd = 0;
             }
+
+            fixed (char* className = WindowClassName)
+            {
+                UnregisterClassNative(className, _hInstance);
+            }
+
+            if (ReferenceEquals(_instance, this))
+            {
+                _instance = null;
+            }
         }
 
-        private bool CreateOrUpdateTrayIcon(bool isAdd)
+        private nint CreateHiddenWindow()
         {
-            unsafe
+            fixed (char* className = WindowClassName)
             {
-                var data = new NOTIFYICONDATAW
+                var windowClass = new WndClassExW
                 {
-                    cbSize = (uint)sizeof(NOTIFYICONDATAW),
-                    hWnd = new HWND(_hwnd),
-                    uID = MyNotifyId,
-                    uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_MESSAGE | NOTIFY_ICON_DATA_FLAGS.NIF_ICON | NOTIFY_ICON_DATA_FLAGS.NIF_TIP,
-                    uCallbackMessage = WmTrayIcon,
-                    hIcon = new HICON(_currentIconHandle),
-                    szTip = _currentTooltip ?? string.Empty,
+                    CbSize = (uint)sizeof(WndClassExW),
+                    LpfnWndProc = (nint)(delegate* unmanaged[Stdcall]<nint, uint, nuint, nint, nint>)&WindowProc,
+                    HInstance = _hInstance,
+                    LpszClassName = (nint)className,
                 };
 
-                bool success = Shell_NotifyIconNative(
-                    isAdd ? (uint)NOTIFY_ICON_MESSAGE.NIM_ADD : (uint)NOTIFY_ICON_MESSAGE.NIM_MODIFY,
-                    &data);
+                // A second registration (e.g. after a restart within the same process) fails harmlessly.
+                RegisterClassExNative(&windowClass);
 
-                if (success)
+                // A hidden top-level window rather than HWND_MESSAGE: only top-level windows receive
+                // the TaskbarCreated broadcast used to restore the icon after Explorer restarts.
+                nint hwnd = CreateWindowExNative(0, className, className, 0, 0, 0, 0, 0, 0, 0, _hInstance, 0);
+                if (hwnd == 0)
                 {
-                    _trayIconData = data;
+                    Logger.LogError($"[Awake] Failed to create the tray icon window: {Marshal.GetLastPInvokeError()}");
                 }
 
-                return success;
+                return hwnd;
             }
         }
 
-        private nint WindowProc(nint hwnd, uint uMsg, nuint wParam, nint lParam)
+        private NOTIFYICONDATAW CreateIconData()
         {
-            switch (uMsg)
+            var data = new NOTIFYICONDATAW
             {
-                // Shell can refuse NIM_ADD during explorer startup; WM_WINDOWPOSCHANGING is the first
-                // reliable signal that the shell is ready, so re-attempt the add there.
-                case PInvoke.WM_WINDOWPOSCHANGING:
-                    if (_trayIconData is null && _currentIconHandle != 0)
-                    {
-                        CreateOrUpdateTrayIcon(isAdd: true);
-                    }
+                cbSize = (uint)sizeof(NOTIFYICONDATAW),
+                hWnd = new HWND(_hwnd),
+                uID = MyNotifyId,
 
-                    break;
-
-                default:
-                    if (uMsg == _wmTaskbarRestart)
-                    {
-                        Logger.LogInfo("[Awake] TaskbarCreated received; re-adding tray icon");
-                        _trayIconData = null;
-                        if (_currentIconHandle != 0)
-                        {
-                            CreateOrUpdateTrayIcon(isAdd: true);
-                        }
-                    }
-                    else if (uMsg == WmTrayIcon)
-                    {
-                        // Per Awake spec (#28530): both buttons open the flyout, no Win32 menu.
-                        switch ((uint)lParam)
-                        {
-                            case PInvoke.WM_LBUTTONUP:
-                            case PInvoke.WM_RBUTTONUP:
-                                _toggleWindow?.Invoke();
-                                break;
-                        }
-                    }
-
-                    break;
-            }
-
-            return CallWindowProcIntPtr(_originalWndProc, hwnd, uMsg, wParam, lParam);
+                // NIF_SHOWTIP keeps the standard tooltip, which NOTIFYICON_VERSION_4 otherwise suppresses.
+                uFlags = NOTIFY_ICON_DATA_FLAGS.NIF_MESSAGE | NOTIFY_ICON_DATA_FLAGS.NIF_ICON | NOTIFY_ICON_DATA_FLAGS.NIF_TIP | NOTIFY_ICON_DATA_FLAGS.NIF_SHOWTIP,
+                uCallbackMessage = WmTrayIcon,
+                hIcon = new HICON(_currentIconHandle),
+                szTip = _currentTooltip ?? string.Empty,
+            };
+            data.Anonymous.uVersion = NotifyIconVersion4;
+            return data;
         }
 
-        [LibraryImport("user32.dll", EntryPoint = "CallWindowProcW")]
-        private static partial nint CallWindowProcIntPtr(IntPtr lpPrevWndFunc, nint hWnd, uint msg, nuint wParam, nint lParam);
+        private bool AddIcon()
+        {
+            if (_hwnd == 0 || _currentIconHandle == 0)
+            {
+                return false;
+            }
+
+            var data = CreateIconData();
+            _iconAdded = Shell_NotifyIconNative((uint)NOTIFY_ICON_MESSAGE.NIM_ADD, &data);
+            if (_iconAdded)
+            {
+                Shell_NotifyIconNative((uint)NOTIFY_ICON_MESSAGE.NIM_SETVERSION, &data);
+            }
+
+            return _iconAdded;
+        }
+
+        private bool HandleMessage(uint msg, nint lParam)
+        {
+            if (msg == _wmTaskbarRestart)
+            {
+                Logger.LogInfo("[Awake] TaskbarCreated received; re-adding tray icon");
+                _iconAdded = false;
+                AddIcon();
+                return true;
+            }
+
+            if (msg != WmTrayIcon)
+            {
+                return false;
+            }
+
+            uint trayEvent = (uint)(lParam & 0xFFFF);
+            if (trayEvent is NinSelect or NinKeySelect or WmContextMenu)
+            {
+                long now = Environment.TickCount64;
+                if (now - _lastActivationTicks >= ActivationDebounceMs)
+                {
+                    _lastActivationTicks = now;
+                    _toggleWindow();
+                }
+            }
+
+            return true;
+        }
+
+        [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+        private static nint WindowProc(nint hwnd, uint msg, nuint wParam, nint lParam)
+        {
+            try
+            {
+                if (_instance is not null && _instance._hwnd == hwnd && _instance.HandleMessage(msg, lParam))
+                {
+                    return 0;
+                }
+            }
+            catch (Exception ex)
+            {
+                // Exceptions must not cross the native window procedure boundary.
+                Logger.LogError($"[Awake] Tray icon message {msg} failed: {ex}");
+            }
+
+            return DefWindowProcNative(hwnd, msg, wParam, lParam);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WndClassExW
+        {
+            public uint CbSize;
+            public uint Style;
+            public nint LpfnWndProc;
+            public int CbClsExtra;
+            public int CbWndExtra;
+            public nint HInstance;
+            public nint HIcon;
+            public nint HCursor;
+            public nint HbrBackground;
+            public nint LpszMenuName;
+            public nint LpszClassName;
+            public nint HIconSm;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NotifyIconIdentifier
+        {
+            public uint CbSize;
+            public nint HWnd;
+            public uint UId;
+            public Guid GuidItem;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeRect
+        {
+            public int Left;
+            public int Top;
+            public int Right;
+            public int Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativePoint
+        {
+            public int X;
+            public int Y;
+        }
 
         [LibraryImport("user32.dll", EntryPoint = "RegisterWindowMessageW", StringMarshalling = StringMarshalling.Utf16)]
         private static partial uint RegisterWindowMessageNative(string lpString);
 
-        [LibraryImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
-        private static partial nint SetWindowLongPtrNative(nint hWnd, int nIndex, nint dwNewLong);
+        [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW", StringMarshalling = StringMarshalling.Utf16)]
+        private static partial nint GetModuleHandleNative(string? lpModuleName);
+
+        [LibraryImport("user32.dll", EntryPoint = "RegisterClassExW")]
+        private static partial ushort RegisterClassExNative(WndClassExW* lpwcx);
+
+        [LibraryImport("user32.dll", EntryPoint = "UnregisterClassW")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static partial bool UnregisterClassNative(char* lpClassName, nint hInstance);
+
+        [LibraryImport("user32.dll", EntryPoint = "CreateWindowExW", SetLastError = true)]
+        private static partial nint CreateWindowExNative(uint dwExStyle, char* lpClassName, char* lpWindowName, uint dwStyle, int x, int y, int nWidth, int nHeight, nint hWndParent, nint hMenu, nint hInstance, nint lpParam);
+
+        [LibraryImport("user32.dll", EntryPoint = "DestroyWindow")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static partial bool DestroyWindowNative(nint hWnd);
+
+        [LibraryImport("user32.dll", EntryPoint = "DefWindowProcW")]
+        private static partial nint DefWindowProcNative(nint hWnd, uint msg, nuint wParam, nint lParam);
+
+        [LibraryImport("user32.dll", EntryPoint = "GetCursorPos")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static partial bool GetCursorPosNative(out NativePoint lpPoint);
 
         [LibraryImport("shell32.dll", EntryPoint = "Shell_NotifyIconW")]
         [return: MarshalAs(UnmanagedType.Bool)]
-        private static unsafe partial bool Shell_NotifyIconNative(uint dwMessage, NOTIFYICONDATAW* lpData);
+        private static partial bool Shell_NotifyIconNative(uint dwMessage, NOTIFYICONDATAW* lpData);
 
-        private const int GwlWndproc = -4;
+        [LibraryImport("shell32.dll", EntryPoint = "Shell_NotifyIconGetRect")]
+        private static partial int Shell_NotifyIconGetRectNative(NotifyIconIdentifier* identifier, out NativeRect iconLocation);
     }
 }

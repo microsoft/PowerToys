@@ -342,8 +342,6 @@ function Test-CoreFiles {
         'PowerToys.PowerOCRModuleInterface.dll',
         'PowerToys.AdvancedPasteModuleInterface.dll',
         'PowerToys.AwakeModuleInterface.dll',
-        'PowerToys.Awake.exe',
-        'PowerToys.Awake.dll',
         
         # FancyZones
         'PowerToys.FancyZonesEditor.exe',
@@ -499,12 +497,17 @@ function Test-CoreFiles {
         # PowerOCR (Text Extractor) - managed app moved to WinUI3Apps
         'PowerToys.PowerOCR.Core.dll',
         'PowerToys.PowerOCR.dll',
-        'PowerToys.PowerOCR.exe'
+        'PowerToys.PowerOCR.exe',
+
+        # Awake - tray flyout moved from the install root to WinUI3Apps
+        'PowerToys.Awake.dll',
+        'PowerToys.Awake.exe'
     )
 
     # Required unsigned files in the WinUI3Apps subdirectory
     $winUI3RequiredUnsignedFiles = @(
-        'PowerToys.PowerOCR.pri'
+        'PowerToys.PowerOCR.pri',
+        'PowerToys.Awake.pri'
     )
     
     # Tools signed files (in Tools subdirectory)

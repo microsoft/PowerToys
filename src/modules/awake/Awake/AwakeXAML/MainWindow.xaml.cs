@@ -19,7 +19,7 @@ using WinUIEx;
 namespace Awake
 {
     /// <summary>
-    /// The Awake tray flyout window. Hidden at startup; shown when the user clicks the tray icon.
+    /// The Awake tray flyout window. Created on the first tray click; shown/hidden by the tray icon.
     /// Auto-hides when it loses activation (same behavior as the PowerDisplay flyout).
     /// The flyout body lives in <see cref="AwakeShellPage"/> (a navigation frame whose root
     /// is <see cref="AwakeLaunchPage"/>); this window owns the
@@ -40,21 +40,26 @@ namespace Awake
         // it has no effect on the keep-awake state (driven by SetThreadExecutionState in Manager).
         private const int MemoryTrimDelayMs = 2000;
 
+        // Clicking the tray icon while the flyout is open first deactivates (and hides) the flyout,
+        // then delivers the click. Within this window, that click must not reopen it.
+        private const long TrayClickSuppressMs = 1000;
+
         private readonly AwakeFlyoutViewModel _viewModel;
         private readonly int _designWidthDip;
         private readonly int _designHeightDip;
         private readonly DispatcherTimer _countdownTimer;
         private CancellationTokenSource? _trimCts;
         private bool _isShowingWindow;
+        private long _suppressToggleUntil;
         private bool _disposed;
 
         public AwakeFlyoutViewModel ViewModel => _viewModel;
 
-        public MainWindow(bool startedFromPowerToys)
+        public MainWindow()
         {
             try
             {
-                _viewModel = new AwakeFlyoutViewModel(SettingsUtils.Default, startedFromPowerToys);
+                _viewModel = new AwakeFlyoutViewModel(SettingsUtils.Default, AwakeApp.Current?.StartedFromPowerToys ?? true);
 
                 this.InitializeComponent();
 
@@ -80,10 +85,6 @@ namespace Awake
                 _countdownTimer.Tick += OnCountdownTick;
 
                 this.SetIsShownInSwitchers(false);
-
-                // Window starts hidden at launch; trim the initial working set so the idle
-                // background footprint drops without waiting for a first show/hide cycle.
-                ScheduleMemoryTrim();
             }
             catch (Exception ex)
             {
@@ -130,8 +131,13 @@ namespace Awake
 
         private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
         {
-            if (args.WindowActivationState == WindowActivationState.Deactivated && !_isShowingWindow)
+            if (args.WindowActivationState == WindowActivationState.Deactivated && !_isShowingWindow && this.Visible)
             {
+                if (AwakeApp.Current?.IsCursorOverTrayIcon() == true)
+                {
+                    _suppressToggleUntil = Environment.TickCount64 + TrayClickSuppressMs;
+                }
+
                 HideWindow();
             }
         }
@@ -148,14 +154,15 @@ namespace Awake
             try
             {
                 CancelMemoryTrim();
+                _viewModel.IsViewVisible = true;
                 _viewModel.Refresh();
                 ShellHost.NavigateToLaunch();
-                ShellHost.RefreshGlow();
                 PositionFlyout();
                 this.Activate();
                 this.Show();
                 this.IsAlwaysOnTop = true;
                 this.BringToFront();
+                ShellHost.SetFlyoutVisible(true);
                 ShellHost.FocusContent();
                 _countdownTimer.Start();
             }
@@ -174,6 +181,8 @@ namespace Awake
             try
             {
                 _countdownTimer.Stop();
+                _viewModel.IsViewVisible = false;
+                ShellHost.SetFlyoutVisible(false);
                 this.Hide();
                 ScheduleMemoryTrim();
             }
@@ -221,11 +230,17 @@ namespace Awake
             if (this.Visible)
             {
                 HideWindow();
+                return;
             }
-            else
+
+            if (Environment.TickCount64 < _suppressToggleUntil)
             {
-                ShowWindow();
+                // This click on the tray icon is what just closed the flyout.
+                _suppressToggleUntil = 0;
+                return;
             }
+
+            ShowWindow();
         }
 
         private void PositionFlyout()
@@ -263,7 +278,10 @@ namespace Awake
             _viewModel.Dispose();
         }
 
-        [DllImport("kernel32.dll")]
-        private static extern bool SetProcessWorkingSetSize(IntPtr hProcess, int dwMinimumWorkingSetSize, int dwMaximumWorkingSetSize);
+        // SIZE_T parameters: passing -1 as a 32-bit int would arrive as 0xFFFFFFFF on x64 instead of
+        // (SIZE_T)-1, which is the value that asks the OS to trim the working set.
+        [LibraryImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static partial bool SetProcessWorkingSetSize(nint hProcess, nint dwMinimumWorkingSetSize, nint dwMaximumWorkingSetSize);
     }
 }

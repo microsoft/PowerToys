@@ -16,7 +16,7 @@ The Awake module consists of three projects:
 
 | Project | Purpose |
 |---------|---------|
-| `Awake/` | Main WinExe application with CLI support |
+| `Awake/` | Main WinUI 3 application (tray icon, flyout) with CLI support |
 | `Awake.ModuleServices/` | Service layer for PowerToys integration |
 | `AwakeModuleInterface/` | C++ native module bridge |
 
@@ -39,10 +39,10 @@ The module uses the Win32 `SetThreadExecutionState()` API to signal Windows that
 
 ## Command-Line Usage
 
-Awake can be run standalone with the following options:
+Awake can be run standalone with the following options. The executable lives in the `WinUI3Apps` folder of the PowerToys installation:
 
 ```
-PowerToys.Awake.exe [options]
+WinUI3Apps\PowerToys.Awake.exe [options]
 
 Options:
   -c, --use-pt-config    Use PowerToys configuration file
@@ -79,11 +79,11 @@ PowerToys.Awake.exe --pid 1234
 
 ### Design Highlights
 
-1. **Pure Win32 API for Tray UI** - No WPF/WinForms dependencies, keeping the binary small. Uses direct `Shell_NotifyIcon` API for tray icon management.
+1. **WinUI 3 tray flyout** - The notification-area icon (`Shell_NotifyIcon`, owned by `TrayIconService`) opens a WinUI 3 flyout on left- or right-click. The flyout is created lazily on first use and hides when it loses activation. It offers quick durations (30 minutes, 1 hour, 2 hours, indefinitely), a custom duration or end time, keeping the PC awake while a chosen app runs, and the screen options. When Awake runs standalone (not launched by PowerToys), the flyout also offers Exit.
 
-2. **Reactive Extensions (Rx.NET)** - Used for timed operations via `Observable.Interval()` and `Observable.Timer()`. File system watching uses 25ms throttle to debounce rapid config changes.
+2. **Reactive Extensions (Rx.NET)** - Used for timed operations via `Observable.Interval()`. File system watching uses 25ms throttle to debounce rapid config changes.
 
-3. **Custom SynchronizationContext** - Queue-based message dispatch ensures tray operations run on a dedicated thread for thread-safe UI updates.
+3. **Single UI thread** - The WinUI dispatcher owns the tray icon and flyout. `Manager` raises `ModeChanged` from whichever thread changed the state; the flyout view model marshals it to the dispatcher.
 
 4. **Dual-Mode Operation**
    - Standalone: Command-line arguments only
@@ -97,9 +97,12 @@ PowerToys.Awake.exe --pid 1234
 |------|---------|
 | `Program.cs` | Entry point & CLI parsing |
 | `Core/Manager.cs` | State orchestration & power management |
-| `Core/TrayHelper.cs` | System tray UI management |
+| `Core/TrayIconService.cs` | Notification-area icon; toggles the flyout |
+| `AwakeXAML/MainWindow.xaml` | Flyout window (positioning, show/hide) |
+| `AwakeXAML/AwakeLaunchPage.xaml` | Main flyout page (status header, durations, screen options) |
+| `ViewModels/AwakeFlyoutViewModel.cs` | Flyout state, backed by `Manager` |
+| `Core/RunningAppsProvider.cs` | Running-app list for "While an app runs" |
 | `Core/Native/Bridge.cs` | Win32 P/Invoke declarations |
-| `Core/Threading/SingleThreadSynchronizationContext.cs` | Threading utilities |
 
 ## Building
 

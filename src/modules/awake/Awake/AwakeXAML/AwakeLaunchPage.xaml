@@ -5,7 +5,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:animatedVisuals="using:Microsoft.UI.Xaml.Controls.AnimatedVisuals"
     xmlns:animations="using:CommunityToolkit.WinUI.Animations"
-    KeyDown="OnKeyDown">
+    KeyDown="OnKeyDown"
+    NavigationCacheMode="Required">
 
     <Page.Resources>
         <Style
@@ -33,6 +34,8 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadius}" />
+            <Setter Property="UseSystemFocusVisuals" Value="{StaticResource UseSystemFocusVisuals}" />
+            <Setter Property="FocusVisualMargin" Value="-3" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ToggleButton">
@@ -300,6 +303,7 @@
 
                 <ToggleButton
                     x:Name="Card30"
+                    x:Uid="Card30"
                     Click="OnDurationCardClick"
                     Style="{StaticResource DurationCardStyle}"
                     Tag="30">
@@ -318,6 +322,7 @@
                 </ToggleButton>
                 <ToggleButton
                     x:Name="Card60"
+                    x:Uid="Card60"
                     Grid.Column="1"
                     Click="OnDurationCardClick"
                     Style="{StaticResource DurationCardStyle}"
@@ -337,6 +342,7 @@
                 </ToggleButton>
                 <ToggleButton
                     x:Name="Card120"
+                    x:Uid="Card120"
                     Grid.Column="2"
                     Click="OnDurationCardClick"
                     Style="{StaticResource DurationCardStyle}"
@@ -356,6 +362,7 @@
                 </ToggleButton>
                 <ToggleButton
                     x:Name="CardForever"
+                    x:Uid="CardForever"
                     Grid.Column="3"
                     Click="OnForeverCardClick"
                     FontSize="16"
@@ -381,6 +388,7 @@
                     MinHeight="48"
                     Padding="8,4,40,4"
                     HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="{x:Bind ViewModel.CustomCardText, Mode=OneWay}"
                     Click="OnCustomToggleClick"
                     Style="{StaticResource DurationCardStyle}">
                     <Grid HorizontalAlignment="Stretch" ColumnSpacing="8">
@@ -431,6 +439,7 @@
                     MinHeight="48"
                     Padding="8,4,40,4"
                     HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="{x:Bind ViewModel.WhileAppCardText, Mode=OneWay}"
                     Click="OnWhileAppToggleClick"
                     Style="{StaticResource DurationCardStyle}">
                     <Grid HorizontalAlignment="Stretch" ColumnSpacing="8">
@@ -491,21 +500,32 @@
                 x:Uid="KeepDisplayOnToggle"
                 Grid.Row="3"
                 Margin="0,4,0,0"
-                IsChecked="{x:Bind ViewModel.KeepDisplayOn, Mode=TwoWay}"
-                IsEnabled="{x:Bind ViewModel.KeepDisplayOnEnabled, Mode=OneWay}" />
+                IsChecked="{x:Bind ViewModel.KeepDisplayOn, Mode=TwoWay}" />
 
-            <!--  Keep awake with lid closed  -->
+            <!--  Only relevant while the screen is kept on  -->
             <CheckBox
+                x:Name="AllowDisplayOffWhileLockedToggle"
+                x:Uid="AllowDisplayOffWhileLockedToggle"
                 Grid.Row="4"
+                Margin="28,-8,0,0"
                 VerticalAlignment="Top"
-                Content="Keep awake when lid is closed" />
+                IsChecked="{x:Bind ViewModel.AllowDisplayOffWhileLocked, Mode=TwoWay}"
+                IsEnabled="{x:Bind ViewModel.KeepDisplayOn, Mode=OneWay}" />
         </Grid>
 
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="2" Padding="12,0">
+            <Button
+                x:Name="ExitButton"
+                x:Uid="ExitButton"
+                HorizontalAlignment="Left"
+                Click="OnExitClick"
+                Style="{StaticResource FlyoutIconButtonStyle}"
+                Visibility="{x:Bind ViewModel.CanExit}">
+                <FontIcon FontSize="16" Glyph="&#xE7E8;" />
+            </Button>
             <Button
                 x:Name="OpenSettingsButton"
                 x:Uid="OpenSettingsButton"
-                Margin="0,0,12,0"
                 HorizontalAlignment="Right"
                 Click="OnOpenSettingsClick"
                 Style="{StaticResource FlyoutIconButtonStyle}">

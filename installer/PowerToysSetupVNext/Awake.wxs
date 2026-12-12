@@ -3,12 +3,12 @@
   <?include $(sys.CURRENTDIR)\Common.wxi?>
 
   <?define AwakeImagesFiles=?>
-  <?define AwakeImagesFilesPath=$(var.BinDir)\Assets\Awake\?>
+  <?define AwakeImagesFilesPath=$(var.BinDir)WinUI3Apps\Assets\Awake\?>
 
   <Fragment>
     <!-- Awake images -->
 
-    <DirectoryRef Id="BaseApplicationsAssetsFolder">
+    <DirectoryRef Id="WinUI3AppsAssetsFolder">
       <Directory Id="AwakeImagesFolder" Name="Awake" />
     </DirectoryRef>
 
