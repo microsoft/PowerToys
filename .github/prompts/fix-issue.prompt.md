@@ -46,6 +46,7 @@ For **#{{issue_number}}**:
 4) If any ambiguity exists, add:
 // TODO(Human input needed): <clarification needed>
 5) Verify locally: build & tests run successfully.
+6) Run the issue sweep in AGENTS.md "Issue sweep before opening a PR" for the touched `Product-*` labels.
 
 # pr-description.md (author notes, NOT a PR body)
 A human must write the visible PR body in their own words. Do not write a ready-to-paste description. Structure the file as follows:
@@ -58,7 +59,8 @@ A human must write the visible PR body in their own words. Do not write a ready-
    - Telemetry behavior (if applicable)
    - Validation / reproduction steps performed
    - `Closes #{{issue_number}}`
-3. Any explanatory prose (what changed and why the fix works) ONLY inside:
+   - `Closes #x` for each other issue the sweep classified as FIXES (verified by a test or a repro)
+3. Any explanatory prose (what changed and why the fix works), and the sweep's PARTIAL, RELATED, and OBSOLETE issues with one line of evidence each, ONLY inside:
    ```markdown
    <details>
    <summary>AI-generated summary</summary>
