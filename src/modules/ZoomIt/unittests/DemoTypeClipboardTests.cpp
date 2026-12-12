@@ -1,5 +1,6 @@
 #include "pch.h"
 #include <CppUnitTest.h>
+#include "..\ZoomIt\Utility.h"
 
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -10,6 +11,19 @@ namespace
     SIZE_T clipboardBytes = 0;
     bool canOpen = true;
     bool hasText = true;
+    bool foregroundAboveIntegrity = false;
+    int sentInputs = 0;
+
+    UINT TestSendInput( UINT count, LPINPUT, int )
+    {
+        sentInputs += static_cast<int>( count );
+        return count;
+    }
+
+    bool TestForegroundAboveIntegrity()
+    {
+        return foregroundAboveIntegrity;
+    }
     bool hasData = true;
     bool canLock = true;
     int openCount = 0;
@@ -91,6 +105,8 @@ namespace
 #define GlobalLock TestGlobalLock
 #define GlobalUnlock TestGlobalUnlock
 #define GetClipboardSequenceNumber TestGetClipboardSequenceNumber
+#define SendInput TestSendInput
+#define IsForegroundAboveOurIntegrity TestForegroundAboveIntegrity
 // Keep production CRT diagnostics separate from the test code.
 #pragma warning(push)
 #pragma warning(disable : 4996)
@@ -104,6 +120,8 @@ namespace
 #undef GlobalLock
 #undef GlobalUnlock
 #undef GetClipboardSequenceNumber
+#undef SendInput
+#undef IsForegroundAboveOurIntegrity
 
 namespace DemoTypeClipboardTests
 {
@@ -313,5 +331,50 @@ namespace DemoTypeClipboardTests
                     Assert::AreEqual(1, lockCount);
                     Assert::AreEqual(0, unlockCount);
                 }
+    };
+}
+
+namespace DemoTypeInjectionTests
+{
+    TEST_CLASS (InjectionGuardTests)
+    {
+    public:
+        TEST_METHOD_INITIALIZE(Initialize)
+        {
+            g_Injections.clear();
+            g_Notepad = false;
+            sentInputs = 0;
+            foregroundAboveIntegrity = false;
+        }
+
+        TEST_METHOD_CLEANUP(Cleanup)
+        {
+            g_Injections.clear();
+            foregroundAboveIntegrity = false;
+        }
+
+        TEST_METHOD (SkippedKeyDownLeavesNoInjectionRecord)
+        {
+            foregroundAboveIntegrity = true;
+            SendUnicodeKeyDown( L'a' );
+            SendVirtualKeyDown( VK_LSHIFT );
+            Assert::AreEqual( 0, sentInputs );
+            Assert::IsTrue( g_Injections.empty(), L"A skipped key-down must not leave an injection record." );
+        }
+
+        TEST_METHOD (KeyUpIsSentAndRecordedForHigherIntegrityTarget)
+        {
+            foregroundAboveIntegrity = true;
+            SendVirtualKeyUp( VK_LSHIFT );
+            Assert::AreEqual( 1, sentInputs );
+            Assert::AreEqual( static_cast<size_t>( 1 ), g_Injections.size() );
+        }
+
+        TEST_METHOD (AllowedKeyDownIsSentAndRecorded)
+        {
+            SendUnicodeKeyDown( L'a' );
+            Assert::AreEqual( 1, sentInputs );
+            Assert::AreEqual( static_cast<size_t>( 1 ), g_Injections.size() );
+        }
     };
 }
