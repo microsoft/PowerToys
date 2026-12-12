@@ -14,3 +14,5 @@
 #define IDS_TIMEOUT                     111
 #define IDS_ERROR_INVALID_TIMEOUT       112
 #define IDS_ERROR_TIMEOUT_ARG           113
+#define IDS_ERROR_UNKNOWN_OPTION        114
+#define IDS_ERROR_VERSION_WITH_ARGS     115

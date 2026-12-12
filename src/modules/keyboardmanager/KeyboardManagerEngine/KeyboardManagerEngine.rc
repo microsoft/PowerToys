@@ -55,6 +55,13 @@ END
 // remains consistent on all systems.
 IDI_ICON1               ICON                    "Keyboard.ico"
 
+STRINGTABLE
+BEGIN
+    IDS_KBM_ELEVATED_CONFIRM_TITLE   "Keyboard Manager: Run as administrator?"
+    IDS_KBM_ELEVATED_CONFIRM_TEXT    "Allow this shortcut to run the following command as administrator until Keyboard Manager restarts?\n\nProgram: {0}\nArguments: {1}\nStart in: {2}"
+    IDS_KBM_ELEVATED_UNVERIFIED      "Keyboard Manager could not verify this entire command. Continue only if you trust the program and its arguments."
+END
+
 
 /////////////////////////////////////////////////////////////////////////////
 //

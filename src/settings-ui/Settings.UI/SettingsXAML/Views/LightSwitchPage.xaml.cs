@@ -9,7 +9,6 @@ using System.IO.Abstractions;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Common.UI;
 using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -25,7 +24,7 @@ using Windows.Devices.Geolocation;
 
 namespace Microsoft.PowerToys.Settings.UI.Views
 {
-    public sealed partial class LightSwitchPage : NavigablePage, IRefreshablePage
+    public sealed partial class LightSwitchPage : NavigablePage, IRefreshablePage, IDisposable
     {
         private static readonly TimeSpan GeoLocationTimeout = TimeSpan.FromSeconds(10);
 
@@ -37,9 +36,12 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         private readonly SettingsRepository<LightSwitchSettings> moduleSettingsRepository;
 
         private readonly IFileSystem fileSystem;
-        private readonly IFileSystemWatcher fileSystemWatcher;
         private readonly DispatcherQueue dispatcherQueue;
+        private readonly LocationDialogController locationDialogController = new();
+        private IFileSystemWatcher fileSystemWatcher;
+        private CancellationTokenSource geoLocationCts;
         private bool suppressViewModelUpdates;
+        private int disposed;
 
         private LightSwitchViewModel ViewModel { get; set; }
 
@@ -69,12 +71,65 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 
             this.InitializeComponent();
             Loaded += LightSwitchPage_Loaded;
-            Loaded += (s, e) => this.ViewModel.OnPageLoaded();
+            Loaded += (s, e) =>
+            {
+                if (Volatile.Read(ref this.disposed) == 0)
+                {
+                    this.ViewModel.OnPageLoaded();
+                }
+            };
+            Unloaded += LightSwitchPage_Unloaded;
         }
 
         public void RefreshEnabledState()
         {
+            if (Volatile.Read(ref this.disposed) != 0)
+            {
+                return;
+            }
+
             this.ViewModel.RefreshEnabledState();
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref this.disposed, 1) != 0)
+            {
+                return;
+            }
+
+            var requestCts = this.geoLocationCts;
+            if (requestCts is not null)
+            {
+                this.geoLocationCts = null;
+                try
+                {
+                    requestCts.Cancel();
+                }
+                catch (Exception)
+                {
+                    // Ignore cancellation failures during disposal.
+                }
+                finally
+                {
+                    requestCts.Dispose();
+                }
+            }
+
+            if (this.fileSystemWatcher is not null)
+            {
+                this.fileSystemWatcher.EnableRaisingEvents = false;
+                this.fileSystemWatcher.Dispose();
+                this.fileSystemWatcher = null;
+            }
+
+            if (this.ViewModel is not null)
+            {
+                this.ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
+                this.ViewModel.Dispose();
+            }
+
+            GC.SuppressFinalize(this);
         }
 
         internal static (IFileSystemWatcher Watcher, LightSwitchSettings Settings) InitializeSettings(
@@ -117,9 +172,115 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             void SettingsChanged(object sender, FileSystemEventArgs e) => onChanged();
         }
 
+        internal static async Task<GeoLocationDetectionResult> DetectGeoLocationAsync(
+            Func<Task<GeolocationAccessStatus>> requestAccessAsync,
+            Func<CancellationToken, Task<(double Latitude, double Longitude)>> getPositionAsync,
+            TimeSpan timeout,
+            CancellationToken cancellationToken,
+            Action<string> logWarning = null,
+            Action<string> logInfo = null)
+        {
+            ArgumentNullException.ThrowIfNull(requestAccessAsync);
+            ArgumentNullException.ThrowIfNull(getPositionAsync);
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return GeoLocationDetectionResult.CreateCancelled();
+            }
+
+            GeolocationAccessStatus accessStatus;
+            try
+            {
+                accessStatus = await requestAccessAsync();
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return GeoLocationDetectionResult.CreateCancelled();
+            }
+            catch (Exception ex)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return GeoLocationDetectionResult.CreateCancelled();
+                }
+
+                logWarning?.Invoke($"Location detection access request failed: {ex.Message}");
+                return GeoLocationDetectionResult.CreateError(GeoLocationErrorKind.Unavailable);
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return GeoLocationDetectionResult.CreateCancelled();
+            }
+
+            if (accessStatus != GeolocationAccessStatus.Allowed)
+            {
+                logWarning?.Invoke($"Location detection access request returned {accessStatus}.");
+                return GeoLocationDetectionResult.CreateError(GeoLocationErrorKind.Unavailable);
+            }
+
+            try
+            {
+                using var timeoutCts = new CancellationTokenSource(timeout);
+                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
+                var (rawLatitude, rawLongitude) = await getPositionAsync(linkedCts.Token);
+
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return GeoLocationDetectionResult.CreateCancelled();
+                }
+
+                if (!double.IsFinite(rawLatitude) || !double.IsFinite(rawLongitude))
+                {
+                    logInfo?.Invoke($"Location detection returned non-finite coordinates ({rawLatitude}, {rawLongitude}).");
+                    return GeoLocationDetectionResult.CreateError(GeoLocationErrorKind.Timeout);
+                }
+
+                return GeoLocationDetectionResult.CreateSuccess(Math.Round(rawLatitude), Math.Round(rawLongitude));
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return GeoLocationDetectionResult.CreateCancelled();
+            }
+            catch (OperationCanceledException)
+            {
+                return GeoLocationDetectionResult.CreateError(GeoLocationErrorKind.Timeout);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return GeoLocationDetectionResult.CreateCancelled();
+                }
+
+                logWarning?.Invoke($"Location detection access denied: {ex.Message}");
+                return GeoLocationDetectionResult.CreateError(GeoLocationErrorKind.Unavailable);
+            }
+            catch (Exception ex)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return GeoLocationDetectionResult.CreateCancelled();
+                }
+
+                logInfo?.Invoke($"Location error: {ex.Message}");
+                return GeoLocationDetectionResult.CreateError(GeoLocationErrorKind.Timeout);
+            }
+        }
+
         private async void LightSwitchPage_Loaded(object sender, RoutedEventArgs e)
         {
+            if (Volatile.Read(ref this.disposed) != 0)
+            {
+                return;
+            }
+
             await ViewModel.InitializeProfilesAsync();
+
+            if (Volatile.Read(ref this.disposed) != 0)
+            {
+                return;
+            }
 
             if (this.ViewModel.SearchLocations.Count == 0)
             {
@@ -132,38 +293,71 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             this.ViewModel.InitializeScheduleMode();
         }
 
+        private void LightSwitchPage_Unloaded(object sender, RoutedEventArgs e)
+        {
+            this.Dispose();
+            this.locationDialogController.TryHideOpenDialog(
+                hideDialog: () => this.LocationDialog?.Hide(),
+                logWarning: message => Logger.LogWarning(message));
+        }
+
         private async void GetGeoLocation_Click(object sender, RoutedEventArgs e)
         {
+            if (Volatile.Read(ref this.disposed) != 0 ||
+                !this.IsLoaded ||
+                !this.locationDialogController.IsDialogOpen ||
+                this.geoLocationCts is not null)
+            {
+                return;
+            }
+
             this.LatitudeBox.IsEnabled = false;
             this.LongitudeBox.IsEnabled = false;
             this.SyncButton.IsEnabled = false;
             this.SyncLoader.IsActive = true;
             this.SyncLoader.Visibility = Visibility.Visible;
             this.LocationResultPanel.Visibility = Visibility.Collapsed;
+            this.LocationErrorText.Text = string.Empty;
             this.LocationErrorText.Visibility = Visibility.Collapsed;
+
+            this.geoLocationCts = new CancellationTokenSource();
+            var requestCts = this.geoLocationCts;
+            var requestToken = requestCts.Token;
 
             try
             {
-                // Request access
-                var accessStatus = await Geolocator.RequestAccessAsync();
-                if (accessStatus != GeolocationAccessStatus.Allowed)
+                var detection = await DetectGeoLocationAsync(
+                    requestAccessAsync: () => Geolocator.RequestAccessAsync().AsTask(),
+                    getPositionAsync: GetCurrentGeoPositionAsync,
+                    timeout: GeoLocationTimeout,
+                    cancellationToken: requestToken,
+                    logWarning: message => Logger.LogWarning(message),
+                    logInfo: message => Logger.LogInfo(message));
+
+                if (detection.Cancelled ||
+                    requestToken.IsCancellationRequested ||
+                    !ReferenceEquals(this.geoLocationCts, requestCts) ||
+                    Volatile.Read(ref this.disposed) != 0 ||
+                    !this.IsLoaded ||
+                    !this.locationDialogController.IsDialogOpen)
                 {
-                    Logger.LogWarning($"Location detection access request returned {accessStatus}.");
-                    ShowLocationError(ResourceLoaderInstance.ResourceLoader.GetString("LightSwitch_LocationError_Unavailable"));
                     return;
                 }
 
-                var geolocator = new Geolocator { DesiredAccuracy = PositionAccuracy.Default };
+                if (!detection.Succeeded)
+                {
+                    string resourceKey = detection.ErrorKind == GeoLocationErrorKind.Unavailable
+                        ? "LightSwitch_LocationError_Unavailable"
+                        : "LightSwitch_LocationError_Timeout";
+                    this.ShowLocationError(GetLocationErrorMessage(resourceKey));
+                    return;
+                }
 
-                using var cts = new CancellationTokenSource(GeoLocationTimeout);
-                var positionTask = geolocator.GetGeopositionAsync().AsTask(cts.Token);
-                Geoposition pos = await positionTask;
+                double latitude = detection.Latitude;
+                double longitude = detection.Longitude;
 
-                double latitude = Math.Round(pos.Coordinate.Point.Position.Latitude);
-                double longitude = Math.Round(pos.Coordinate.Point.Position.Longitude);
-
-                ViewModel.LocationPanelLatitude = latitude;
-                ViewModel.LocationPanelLongitude = longitude;
+                this.ViewModel.LocationPanelLatitude = latitude;
+                this.ViewModel.LocationPanelLongitude = longitude;
 
                 var result = SunCalc.CalculateSunriseSunset(latitude, longitude, DateTime.Now.Year, DateTime.Now.Month, DateTime.Now.Day);
 
@@ -181,14 +375,80 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                 this.LongitudeBox.IsEnabled = true;
                 this.LocationResultPanel.Visibility = Visibility.Visible;
             }
-            catch (OperationCanceledException)
+            catch (Exception ex)
             {
-                ShowLocationError(ResourceLoaderInstance.ResourceLoader.GetString("LightSwitch_LocationError_Timeout"));
+                Logger.LogError("Failed to apply detected Light Switch location.", ex);
+
+                try
+                {
+                    if (!requestToken.IsCancellationRequested &&
+                        ReferenceEquals(this.geoLocationCts, requestCts) &&
+                        Volatile.Read(ref this.disposed) == 0 &&
+                        this.IsLoaded &&
+                        this.locationDialogController.IsDialogOpen)
+                    {
+                        this.ShowLocationError(GetLocationErrorMessage("LightSwitch_LocationError_Timeout"));
+                    }
+                }
+                catch (Exception restoreEx)
+                {
+                    Logger.LogError("Failed to restore Light Switch location dialog state.", restoreEx);
+                }
+            }
+            finally
+            {
+                if (ReferenceEquals(this.geoLocationCts, requestCts))
+                {
+                    this.geoLocationCts = null;
+                    requestCts.Dispose();
+                }
+            }
+        }
+
+        private static async Task<(double Latitude, double Longitude)> GetCurrentGeoPositionAsync(CancellationToken cancellationToken)
+        {
+            var geolocator = new Geolocator { DesiredAccuracy = PositionAccuracy.Default };
+            Geoposition pos = await geolocator.GetGeopositionAsync().AsTask(cancellationToken);
+            return (pos.Coordinate.Point.Position.Latitude, pos.Coordinate.Point.Position.Longitude);
+        }
+
+        private static string GetLocationErrorMessage(string resourceKey)
+        {
+            try
+            {
+                return ResourceLoaderInstance.ResourceLoader.GetString(resourceKey);
             }
             catch (Exception ex)
             {
-                ShowLocationError(ResourceLoaderInstance.ResourceLoader.GetString("LightSwitch_LocationError_Timeout"));
-                Logger.LogInfo($"Location error: " + ex.Message);
+                Logger.LogError($"Failed to load Light Switch location error resource '{resourceKey}'.", ex);
+                return string.Empty;
+            }
+        }
+
+        private void CancelGeoLocationRequest()
+        {
+            var requestCts = this.geoLocationCts;
+            if (requestCts is null)
+            {
+                return;
+            }
+
+            this.geoLocationCts = null;
+            try
+            {
+                requestCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Ignore cancellation races if the request already completed and disposed its token source.
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning($"Failed to cancel Light Switch location detection: {ex.Message}");
+            }
+            finally
+            {
+                requestCts.Dispose();
             }
         }
 
@@ -200,8 +460,8 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             this.LocationResultPanel.Visibility = Visibility.Collapsed;
             this.LatitudeBox.IsEnabled = true;
             this.LongitudeBox.IsEnabled = true;
-            this.LocationErrorText.Text = message;
-            this.LocationErrorText.Visibility = Visibility.Visible;
+            this.LocationErrorText.Text = message ?? string.Empty;
+            this.LocationErrorText.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void LatLonBox_ValueChanged(NumberBox sender, NumberBoxValueChangedEventArgs args)
@@ -219,6 +479,8 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             this.ViewModel.LocationPanelLightTimeMinutes = (result.SunriseHour * 60) + result.SunriseMinute;
             this.ViewModel.LocationPanelDarkTimeMinutes = (result.SunsetHour * 60) + result.SunsetMinute;
 
+            this.LocationErrorText.Text = string.Empty;
+            this.LocationErrorText.Visibility = Visibility.Collapsed;
             this.LocationResultPanel.Visibility = Visibility.Visible;
             if (this.LocationDialog != null)
             {
@@ -243,7 +505,7 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 
         private void ViewModel_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (this.suppressViewModelUpdates || this.ViewModel.IsRefreshingModuleSettings)
+            if (Volatile.Read(ref this.disposed) != 0 || this.suppressViewModelUpdates || this.ViewModel.IsRefreshingModuleSettings)
             {
                 return;
             }
@@ -326,8 +588,18 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 
         private void OnSettingsChanged()
         {
+            if (Volatile.Read(ref this.disposed) != 0)
+            {
+                return;
+            }
+
             this.dispatcherQueue.TryEnqueue(() =>
             {
+                if (Volatile.Read(ref this.disposed) != 0)
+                {
+                    return;
+                }
+
                 this.suppressViewModelUpdates = true;
                 try
                 {
@@ -348,25 +620,28 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 
         private async void SyncLocationButton_Click(object sender, RoutedEventArgs e)
         {
+            await this.locationDialogController.TryOpenAsync(
+                isLoaded: this.IsLoaded,
+                hasXamlRoot: this.LocationDialog is not null && this.XamlRoot is not null,
+                isDisposed: Volatile.Read(ref this.disposed) != 0,
+                prepareDialog: this.PrepareLocationDialog,
+                showDialogAsync: () => this.LocationDialog.ShowAsync().AsTask(),
+                onDialogClosed: this.CancelGeoLocationRequest,
+                logError: (message, ex) => Logger.LogError(message, ex));
+        }
+
+        private void PrepareLocationDialog()
+        {
+            this.LocationDialog.XamlRoot ??= this.XamlRoot;
             this.LocationDialog.IsPrimaryButtonEnabled = false;
             this.LocationResultPanel.Visibility = Visibility.Collapsed;
+            this.LocationErrorText.Text = string.Empty;
             this.LocationErrorText.Visibility = Visibility.Collapsed;
-
-            // Pre-check location services availability
-            var accessStatus = await Geolocator.RequestAccessAsync();
-            if (accessStatus != GeolocationAccessStatus.Allowed)
-            {
-                Logger.LogWarning($"Location dialog access precheck returned {accessStatus}.");
-                this.SyncButton.IsEnabled = false;
-                this.LocationErrorText.Text = ResourceLoaderInstance.ResourceLoader.GetString("LightSwitch_LocationError_Unavailable");
-                this.LocationErrorText.Visibility = Visibility.Visible;
-            }
-            else
-            {
-                this.SyncButton.IsEnabled = true;
-            }
-
-            await this.LocationDialog.ShowAsync();
+            this.SyncButton.IsEnabled = true;
+            this.SyncLoader.IsActive = false;
+            this.SyncLoader.Visibility = Visibility.Collapsed;
+            this.LatitudeBox.IsEnabled = true;
+            this.LongitudeBox.IsEnabled = true;
         }
 
         private void CityAutoSuggestBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
@@ -450,6 +725,95 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         private void NavigatePowerDisplaySettings_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         {
             ShellPage.Navigate(typeof(PowerDisplayPage));
+        }
+
+        internal enum GeoLocationErrorKind
+        {
+            None,
+            Unavailable,
+            Timeout,
+        }
+
+        internal readonly record struct GeoLocationDetectionResult(double Latitude, double Longitude, GeoLocationErrorKind ErrorKind, bool Cancelled)
+        {
+            public bool Succeeded => !this.Cancelled && this.ErrorKind == GeoLocationErrorKind.None;
+
+            public static GeoLocationDetectionResult CreateSuccess(double latitude, double longitude)
+            {
+                return new GeoLocationDetectionResult(latitude, longitude, GeoLocationErrorKind.None, false);
+            }
+
+            public static GeoLocationDetectionResult CreateError(GeoLocationErrorKind errorKind)
+            {
+                return new GeoLocationDetectionResult(0, 0, errorKind, false);
+            }
+
+            public static GeoLocationDetectionResult CreateCancelled()
+            {
+                return new GeoLocationDetectionResult(0, 0, GeoLocationErrorKind.None, true);
+            }
+        }
+
+        internal sealed class LocationDialogController
+        {
+            public bool IsDialogOpen { get; private set; }
+
+            public async Task<bool> TryOpenAsync(
+                bool isLoaded,
+                bool hasXamlRoot,
+                bool isDisposed,
+                Action prepareDialog,
+                Func<Task> showDialogAsync,
+                Action onDialogClosed = null,
+                Action<string, Exception> logError = null)
+            {
+                ArgumentNullException.ThrowIfNull(prepareDialog);
+                ArgumentNullException.ThrowIfNull(showDialogAsync);
+
+                if (this.IsDialogOpen || isDisposed || !isLoaded || !hasXamlRoot)
+                {
+                    return false;
+                }
+
+                this.IsDialogOpen = true;
+                try
+                {
+                    prepareDialog();
+                    await showDialogAsync();
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    logError?.Invoke("Failed to show Light Switch location dialog.", ex);
+                    return false;
+                }
+                finally
+                {
+                    this.IsDialogOpen = false;
+                    onDialogClosed?.Invoke();
+                }
+            }
+
+            public bool TryHideOpenDialog(Action hideDialog, Action<string> logWarning = null)
+            {
+                ArgumentNullException.ThrowIfNull(hideDialog);
+
+                if (!this.IsDialogOpen)
+                {
+                    return false;
+                }
+
+                try
+                {
+                    hideDialog();
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    logWarning?.Invoke($"Failed to hide Light Switch location dialog: {ex.Message}");
+                    return false;
+                }
+            }
         }
     }
 }

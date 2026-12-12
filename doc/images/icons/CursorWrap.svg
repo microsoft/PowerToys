@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="cursor-wrap-bg" x1="78.5" y1="16" x2="113.5" y2="178" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#26B5F5"/>
+      <stop offset="1" stop-color="#0061B9"/>
+    </linearGradient>
+    <clipPath id="cursor-wrap-clip">
+      <rect y="33" width="192" height="128" rx="8"/>
+    </clipPath>
+    <path id="cursor-wrap-cursor" d="M96 96.2A7 7 0 0 1 107.17 90.57L168.39 135.93A6 6 0 0 1 164.82 146.75H129.8A1.5 1.5 0 0 0 128.65 147.29L106.62 173.82A6 6 0 0 1 96 169.99Z"/>
+    <filter id="cursor-wrap-shadow" x="-60" y="-100" width="260" height="300" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="1"/>
+      <feOffset dy="1"/>
+      <feComponentTransfer result="cursor-wrap-s1">
+        <feFuncA type="linear" slope="0.3"/>
+      </feComponentTransfer>
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3.5"/>
+      <feOffset dy="2.5"/>
+      <feComponentTransfer result="cursor-wrap-s2">
+        <feFuncA type="linear" slope="0.35"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="cursor-wrap-s2"/>
+        <feMergeNode in="cursor-wrap-s1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect y="33" width="192" height="128" rx="8" fill="url(#cursor-wrap-bg)"/>
+  <g clip-path="url(#cursor-wrap-clip)">
+    <use href="#cursor-wrap-cursor" transform="translate(-56 -92)" fill="#FFF" filter="url(#cursor-wrap-shadow)"/>
+  </g>
+  <g filter="url(#cursor-wrap-shadow)">
+    <use href="#cursor-wrap-cursor" fill="#FFF" clip-path="url(#cursor-wrap-clip)"/>
+  </g>
+</svg>

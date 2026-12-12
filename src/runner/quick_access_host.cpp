@@ -101,6 +101,15 @@ namespace
 
 namespace QuickAccessHost
 {
+    void send(const std::wstring& message)
+    {
+        std::scoped_lock lock(quick_access_mutex);
+        if (quick_access_ipc)
+        {
+            quick_access_ipc->send(message);
+        }
+    }
+
     bool is_running()
     {
         std::scoped_lock lock(quick_access_mutex);

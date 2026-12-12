@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="194" viewBox="0 0 192 194" fill="none">
+  <defs>
+    <linearGradient id="hosts-file-editor-page" x1="32.5" y1="-3" x2="160.5" y2="199" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#138CD8"/>
+      <stop offset="1" stop-color="#0B60AB"/>
+    </linearGradient>
+    <linearGradient id="hosts-file-editor-fold" x1="115" y1="-3.5" x2="159" y2="71.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#53C7F2"/>
+      <stop offset="1" stop-color="#37BCEF"/>
+    </linearGradient>
+    <linearGradient id="hosts-file-editor-globe" x1="62.5" y1="71" x2="129.5" y2="179" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#51C6F2"/>
+      <stop offset="1" stop-color="#37BCEF"/>
+    </linearGradient>
+    <path id="hosts-file-editor-page-shape" d="M24 9.75A8 8 0 0 1 32 1.75H105.25V2.15L168.6 65.5V185.5A8 8 0 0 1 160.6 193.5H32A8 8 0 0 1 24 185.5Z"/>
+    <path id="hosts-file-editor-fold-shape" d="M105.25 1.75L168.6 65.1V65.5H113.25A8 8 0 0 1 105.25 57.5Z"/>
+    <clipPath id="hosts-file-editor-clip">
+      <use href="#hosts-file-editor-page-shape"/>
+    </clipPath>
+    <filter id="hosts-file-editor-shadow" x="90" y="-10" width="90" height="90" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feOffset dy="1"/>
+      <feGaussianBlur stdDeviation="0.75"/>
+    </filter>
+  </defs>
+  <use href="#hosts-file-editor-page-shape" fill="url(#hosts-file-editor-page)"/>
+  <g clip-path="url(#hosts-file-editor-clip)">
+    <use href="#hosts-file-editor-fold-shape" fill="#000" fill-opacity="0.25" filter="url(#hosts-file-editor-shadow)"/>
+    <use href="#hosts-file-editor-fold-shape" fill="url(#hosts-file-editor-fold)"/>
+  </g>
+  <g stroke="url(#hosts-file-editor-globe)" stroke-width="5.5">
+    <circle cx="96.25" cy="125.25" r="42.5"/>
+    <ellipse cx="96.25" cy="125.25" rx="20" ry="42.5"/>
+    <path d="M56.25 111.5H136.25M56.25 139.75H136.25"/>
+  </g>
+</svg>

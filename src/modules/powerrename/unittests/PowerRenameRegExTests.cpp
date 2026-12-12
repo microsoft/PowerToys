@@ -201,7 +201,7 @@ TEST_METHOD(VerifyLookbehindFails)
         Assert::IsTrue(renameRegEx->PutSearchTerm(sreTable[i].search) == S_OK);
         Assert::IsTrue(renameRegEx->PutReplaceTerm(sreTable[i].replace) == S_OK);
         unsigned long index = {};
-        Assert::IsTrue(renameRegEx->Replace(sreTable[i].test, &result, index) == E_FAIL);
+        Assert::IsTrue(renameRegEx->Replace(sreTable[i].test, &result, index) == PowerRenameInvalidRegularExpression);
         Assert::AreEqual(sreTable[i].expected, result);
         CoTaskMemFree(result);
     }

@@ -244,6 +244,10 @@ public sealed partial class MainWindow : TransparentWindow, IDisposable
     {
         _powerAccent.SaveUsageInfo();
         _powerAccent.Dispose();
+
+        // Close the overlay before application shutdown closes its hidden owner.
+        // Otherwise Windows can destroy the overlay's HWND before XAML teardown.
+        Close();
         GC.SuppressFinalize(this);
     }
 }

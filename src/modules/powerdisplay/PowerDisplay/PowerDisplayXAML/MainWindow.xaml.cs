@@ -12,13 +12,13 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using PowerDisplay.Common.Models;
 using PowerDisplay.Configuration;
 using PowerDisplay.Helpers;
 using PowerDisplay.Models;
 using PowerDisplay.ViewModels;
 using Windows.Graphics;
-using Windows.System;
 using WinUIEx;
 using Monitor = PowerDisplay.Common.Models.Monitor;
 
@@ -357,13 +357,33 @@ namespace PowerDisplay
             SettingsDeepLink.OpenSettings(true);
         }
 
-        private void RootGrid_KeyDown(object sender, KeyRoutedEventArgs e)
+        private void EscapeAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
-            if (e.Key == VirtualKey.Escape)
+            if (!IsWindowVisible() || HasOpenLightDismissPopup())
             {
-                HideWindow();
-                e.Handled = true;
+                return;
             }
+
+            HideWindow();
+            args.Handled = true;
+        }
+
+        private bool HasOpenLightDismissPopup()
+        {
+            if (RootGrid.XamlRoot is not { } xamlRoot)
+            {
+                return false;
+            }
+
+            foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(xamlRoot))
+            {
+                if (popup.IsOpen && popup.IsLightDismissEnabled)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
