@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <clipPath id="registry-preview-clip">
+      <path d="M0 56A8 8 0 0 1 8 48H40A8 8 0 0 1 48 56V96H88A8 8 0 0 1 96 104V144H136A8 8 0 0 1 144 152V184A8 8 0 0 1 136 192H8A8 8 0 0 1 0 184Z"/>
+    </clipPath>
+    <linearGradient id="registry-preview-c1" x1="4" y1="54" x2="44" y2="96" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#24ACE8"/>
+      <stop offset="1" stop-color="#1EA3E5"/>
+    </linearGradient>
+    <linearGradient id="registry-preview-c2" x1="2.5" y1="97.5" x2="45.5" y2="142.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1695DA"/>
+      <stop offset="1" stop-color="#057FD6"/>
+    </linearGradient>
+    <linearGradient id="registry-preview-c3" x1="2.5" y1="145.5" x2="45.5" y2="190.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0B579A"/>
+      <stop offset="1" stop-color="#145189"/>
+    </linearGradient>
+    <linearGradient id="registry-preview-c4" x1="50.5" y1="97.5" x2="93.5" y2="142.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1DA0E1"/>
+      <stop offset="1" stop-color="#1792CE"/>
+    </linearGradient>
+    <linearGradient id="registry-preview-c5" x1="50.5" y1="145.5" x2="93.5" y2="190.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#047CD2"/>
+      <stop offset="1" stop-color="#0066B2"/>
+    </linearGradient>
+    <linearGradient id="registry-preview-c6" x1="98.5" y1="145.5" x2="140" y2="189" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#158FCE"/>
+      <stop offset="1" stop-color="#0376C6"/>
+    </linearGradient>
+    <linearGradient id="registry-preview-d1" x1="72.5" y1="21.5" x2="106" y2="53.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0C5696"/>
+      <stop offset="1" stop-color="#12518C"/>
+    </linearGradient>
+    <linearGradient id="registry-preview-d2" x1="140" y1="12" x2="184" y2="47" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#138FD5"/>
+      <stop offset="1" stop-color="#026BB7"/>
+    </linearGradient>
+    <linearGradient id="registry-preview-d3" x1="143.5" y1="84" x2="163.5" y2="128" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#22AAE7"/>
+      <stop offset="1" stop-color="#1FA5E5"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#registry-preview-clip)">
+    <rect y="48" width="48" height="48" fill="url(#registry-preview-c1)"/>
+    <rect y="96" width="48" height="48" fill="url(#registry-preview-c2)"/>
+    <rect y="144" width="48" height="48" fill="url(#registry-preview-c3)"/>
+    <rect x="48" y="96" width="48" height="48" fill="url(#registry-preview-c4)"/>
+    <rect x="48" y="144" width="48" height="48" fill="url(#registry-preview-c5)"/>
+    <rect x="96" y="144" width="48" height="48" fill="url(#registry-preview-c6)"/>
+  </g>
+  <rect x="65.7" y="13.9" width="48" height="48" rx="8" transform="rotate(45.8 89.7 37.9)" fill="url(#registry-preview-d1)"/>
+  <rect x="137.8" y="6.2" width="48" height="48" rx="8" transform="rotate(-18 161.8 30.2)" fill="url(#registry-preview-d2)"/>
+  <rect x="129.8" y="82.2" width="48" height="48" rx="8" transform="rotate(17.8 153.8 106.2)" fill="url(#registry-preview-d3)"/>
+</svg>

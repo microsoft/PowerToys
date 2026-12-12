@@ -6,7 +6,10 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 #include <common/logger/logger.h>
 #include <common/utils/gpo.h>
 #include <common/utils/json.h>
@@ -26,11 +29,58 @@ struct ModuleRegistration
     std::wstring_view dllPath;
     DefaultEnabled defaultEnabled;
     powertoys_gpo::gpo_rule_configured_t (*gpoPolicy)() = nullptr;
+    // Optional per-module sparse package (exact package name, msix path relative to the install root).
+    // Runner registers it for the current user only while the module is enabled; see sparse_package_reconcile.h.
+    std::wstring_view sparsePackageName{};
+    std::wstring_view sparsePackageMsix{};
+
+    bool has_sparse_package() const
+    {
+        return !sparsePackageName.empty() && !sparsePackageMsix.empty();
+    }
+
+    std::wstring_view settings_key() const
+    {
+        // File Explorer's persisted preference predates its runtime module key.
+        return key == L"File Explorer" ? std::wstring_view{ L"File Explorer Preview" } : key;
+    }
 
     bool enabled_by_default() const;
 
+    bool has_required_preview_handler() const
+    {
+        if (key != L"File Explorer")
+        {
+            return false;
+        }
+        for (const auto policy : { powertoys_gpo::getConfiguredSvgPreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredMarkdownPreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredMonacoPreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredPdfPreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredGcodePreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredBgcodePreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredSvgThumbnailsEnabledValue,
+                                   powertoys_gpo::getConfiguredPdfThumbnailsEnabledValue,
+                                   powertoys_gpo::getConfiguredGcodeThumbnailsEnabledValue,
+                                   powertoys_gpo::getConfiguredBgcodeThumbnailsEnabledValue,
+                                   powertoys_gpo::getConfiguredStlThumbnailsEnabledValue,
+                                   powertoys_gpo::getConfiguredQoiPreviewEnabledValue,
+                                   powertoys_gpo::getConfiguredQoiThumbnailsEnabledValue })
+        {
+            if (policy() == powertoys_gpo::gpo_rule_configured_enabled)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool apply_policy(bool preferredState) const
     {
+        if (has_required_preview_handler())
+        {
+            return true;
+        }
         const auto rule = gpoPolicy ? gpoPolicy() : powertoys_gpo::gpo_rule_configured_not_configured;
         if (rule == powertoys_gpo::gpo_rule_configured_enabled || rule == powertoys_gpo::gpo_rule_configured_disabled)
         {
@@ -61,11 +111,12 @@ struct ModuleRegistration
             if (json::has(settings, L"enabled", json::JsonValueType::Object))
             {
                 const auto enabled = settings.GetNamedObject(L"enabled");
-                if (json::has(enabled, key, json::JsonValueType::Boolean))
+                const auto preferenceKey = enabled.HasKey(settings_key()) ? settings_key() : key;
+                if (json::has(enabled, preferenceKey, json::JsonValueType::Boolean))
                 {
-                    return apply_policy(enabled.GetNamedBoolean(key));
+                    return apply_policy(enabled.GetNamedBoolean(preferenceKey));
                 }
-                if (!enabled.HasKey(key))
+                if (!enabled.HasKey(preferenceKey))
                 {
                     return apply_policy(enabled_by_default());
                 }
@@ -74,4 +125,66 @@ struct ModuleRegistration
         }
         return apply_policy(enabled_by_default());
     }
+
+    bool update_saved_state(json::JsonObject& enabled, bool state) const
+    {
+        const auto preferenceKey = settings_key();
+        const bool legacy = preferenceKey != key && enabled.HasKey(key);
+        const bool changed = !json::has(enabled, preferenceKey, json::JsonValueType::Boolean) || enabled.GetNamedBoolean(preferenceKey, !state) != state;
+        if (legacy)
+        {
+            enabled.Remove(key);
+        }
+        if (changed)
+        {
+            enabled.SetNamedValue(preferenceKey, json::value(state));
+        }
+        return legacy || changed;
+    }
 };
+
+constexpr std::wstring_view win11_context_menu_package_name(std::wstring_view key) noexcept
+{
+    if (key == L"Image Resizer")
+    {
+        return L"ImageResizerContextMenu";
+    }
+    if (key == L"PowerRename")
+    {
+        return L"PowerRenameContextMenu";
+    }
+    if (key == L"File Locksmith")
+    {
+        return L"FileLocksmithContextMenu";
+    }
+    if (key == L"NewPlus")
+    {
+        return L"NewPlusContextMenu";
+    }
+    return {};
+}
+
+struct StartupModulePlan
+{
+    std::vector<const ModuleRegistration*> enabledModules;
+    std::vector<std::wstring> disabledWin11ContextMenuPackages;
+};
+
+inline StartupModulePlan plan_startup_modules(
+    std::span<const ModuleRegistration> registrations,
+    const json::JsonObject& settings)
+{
+    StartupModulePlan plan;
+    for (const auto& registration : registrations)
+    {
+        if (registration.is_enabled(settings))
+        {
+            plan.enabledModules.push_back(&registration);
+        }
+        else if (const auto packageName = win11_context_menu_package_name(registration.key); !packageName.empty())
+        {
+            plan.disabledWin11ContextMenuPackages.emplace_back(packageName);
+        }
+    }
+    return plan;
+}

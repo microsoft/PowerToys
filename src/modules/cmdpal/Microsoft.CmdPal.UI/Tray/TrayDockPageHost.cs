@@ -15,12 +15,36 @@ internal sealed partial class TrayDockPageHost(ContentControl host) : IDockPageH
 
     public event EventHandler? Closed;
 
+    /// <summary>
+    /// Raised when the hosted page's details pane needs a different width.
+    /// </summary>
+    public event EventHandler? DetailsPaneWidthChanged;
+
     public bool IsOpen { get; private set; }
+
+    public int DetailsPaneWidth => Content?.DetailsPaneWidth ?? 0;
 
     public DockPageControl? Content
     {
         get => host.Content as DockPageControl;
-        set => host.Content = value;
+        set
+        {
+            if (Content is { } previous)
+            {
+                previous.DetailsPaneWidthChanged -= Content_DetailsPaneWidthChanged;
+            }
+
+            host.Content = value;
+            if (value is not null)
+            {
+                value.DetailsPaneWidthChanged += Content_DetailsPaneWidthChanged;
+            }
+        }
+    }
+
+    private void Content_DetailsPaneWidthChanged(object? sender, EventArgs e)
+    {
+        DetailsPaneWidthChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void Show(FrameworkElement anchor, FlyoutPlacementMode placement)

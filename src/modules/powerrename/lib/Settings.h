@@ -2,11 +2,13 @@
 
 #include <common/utils/json.h>
 #include <common/utils/gpo.h>
+#include <utility>
 
 class CSettings
 {
 public:
     CSettings();
+    CSettings(const std::wstring& generalJsonPath, const std::wstring& moduleFolderPath);
 
     inline bool GetEnabled()
     {
@@ -82,12 +84,17 @@ public:
 
     inline unsigned int GetFlags() const
     {
+        if (!flagsLoaded)
+        {
+            ReadFlags();
+        }
         return settings.flags;
     }
 
     inline void SetFlags(unsigned int flags)
     {
         settings.flags = flags;
+        flagsLoaded = true;
         WriteFlags();
     }
 
@@ -104,7 +111,7 @@ private:
         bool useBoostLib{ false }; // Disabled by default.
         bool MRUEnabled{ true };
         unsigned int maxMRUSize{ 10 };
-        unsigned int flags{ 0 };
+        mutable unsigned int flags{ 0 };
     };
 
     void Reload();
@@ -112,10 +119,11 @@ private:
     void MigrateFromRegistry();
     void ParseJson();
 
-    void ReadFlags();
+    void ReadFlags() const;
     void WriteFlags();
 
     Settings settings;
+    mutable bool flagsLoaded{ false };
     std::wstring generalJsonFilePath;
     std::wstring moduleJsonFilePath;
     std::wstring UIFlagsFilePath;
@@ -125,22 +133,26 @@ private:
 
 CSettings& CSettingsInstance();
 
+struct WindowRect
+{
+    int x{};
+    int y{};
+    int width{};
+    int height{};
+};
+
+WindowRect CalculateCenteredWindowRect(int widthDip, int heightDip, unsigned int targetDpi, int workAreaX, int workAreaY, int workAreaWidth, int workAreaHeight) noexcept;
+std::pair<int, int> PhysicalPixelsToDips(int widthPx, int heightPx, unsigned int windowDpi) noexcept;
+
 class LastRunSettings
 {
+public:
+    // Stored in 96-DPI device-independent pixels (DIPs).
     static constexpr inline int DEFAULT_WINDOW_WIDTH = 1400;
     static constexpr inline int DEFAULT_WINDOW_HEIGHT = 800;
 
-    int lastWindowWidth{ DEFAULT_WINDOW_WIDTH };
-    int lastWindowHeight{ DEFAULT_WINDOW_HEIGHT };
-
-    std::wstring searchText{};
-    std::wstring replaceText{};
-
-public:
-    inline LastRunSettings()
-    {
-        Load();
-    }
+    LastRunSettings();
+    explicit LastRunSettings(const std::wstring& settingsFilePath);
 
     inline std::tuple<int, int> GetLastWindowSize() const
     {
@@ -178,6 +190,14 @@ public:
 
     void Load();
     void Save();
+
+private:
+    std::wstring lastRunSettingsFilePath{};
+    int lastWindowWidth{ DEFAULT_WINDOW_WIDTH };
+    int lastWindowHeight{ DEFAULT_WINDOW_HEIGHT };
+
+    std::wstring searchText{};
+    std::wstring replaceText{};
 };
 
 LastRunSettings& LastRunSettingsInstance();

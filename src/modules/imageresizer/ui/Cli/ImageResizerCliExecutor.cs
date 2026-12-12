@@ -19,6 +19,18 @@ namespace ImageResizer.Cli
     /// </summary>
     public class ImageResizerCliExecutor
     {
+        private readonly Settings _settings;
+
+        public ImageResizerCliExecutor()
+            : this(settings: null)
+        {
+        }
+
+        internal ImageResizerCliExecutor(Settings settings)
+        {
+            _settings = settings;
+        }
+
         /// <summary>
         /// Gets the name of the last CLI operation that was executed.
         /// </summary>
@@ -55,7 +67,7 @@ namespace ImageResizer.Cli
 
             if (cliOptions.ShowConfig)
             {
-                CliOptions.PrintConfig(Settings.Default);
+                CliOptions.PrintConfig(_settings ?? Settings.Default);
                 CommandName = "show-config";
                 return 0;
             }
@@ -85,7 +97,7 @@ namespace ImageResizer.Cli
                 return 1;
             }
 
-            var settings = Settings.Default;
+            var settings = _settings ?? Settings.Default;
             var sizeIndexValidationError = GetSizeIndexValidationError(cliOptions, settings);
             if (sizeIndexValidationError != null)
             {
