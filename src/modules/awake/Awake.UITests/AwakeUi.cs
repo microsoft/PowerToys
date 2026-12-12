@@ -19,9 +19,7 @@ internal sealed class AwakeUi(TestContext context)
     internal const string Indefinite = "Keep awake indefinitely";
     internal const string Timed = "Keep awake for a time interval";
     internal const string Expirable = "Keep awake until expiration";
-    internal const string TrayPassive = "Off (keep using the selected power plan)";
-    internal const string TrayTimed = "Keep awake on interval";
-    internal const string TrayExpiration = "Keep awake until expiration date and time";
+    internal const string FlyoutWindowClass = "WinUIDesktopWin32WindowClass";
     internal const string ExitEvent = @"Local\PowerToysAwakeExitEvent-c0d5e305-35fc-4fb5-83ec-f6070cfaf7fe";
 
     private static readonly string[] ChevronNames = ["hidden icon", "Notification Chevron", "NotificationChevron"];
@@ -345,75 +343,69 @@ internal sealed class AwakeUi(TestContext context)
         return result.LastObservation!;
     }
 
-    internal Session OpenTrayMenu(bool rightClick = true)
+    /// <summary>
+    /// Opens Awake's tray flyout with a real click on its notification icon and returns a session bound
+    /// to the flyout window. Both buttons open the flyout.
+    /// </summary>
+    internal Session OpenFlyout(bool rightClick = false)
     {
-        Step($"Opening Awake tray menu with {(rightClick ? "right" : "left")} click.");
+        Step($"Opening the Awake flyout with a {(rightClick ? "right" : "left")} click.");
         ShellMenu.Dismiss();
-        Session? menu = null;
-        for (var attempt = 1; attempt <= 3 && menu is null; attempt++)
+        Session? flyout = TryGetFlyout();
+        for (var attempt = 1; attempt <= 3 && flyout is null; attempt++)
         {
-            var icon = TrayIcon();
-            Step($"Clicking tray icon '{icon.Name}' at ({icon.X}, {icon.Y}), attempt {attempt}.");
-            MouseHelper.MoveTo(icon.X + (icon.Width / 2), icon.Y + (icon.Height / 2));
-            if (rightClick)
-            {
-                MouseHelper.RightClick();
-            }
-            else
-            {
-                MouseHelper.LeftClick();
-            }
+            ClickTrayIcon(rightClick, attempt);
 
             // A crashed previous process can leave a ghost icon that Shell removes on hover.
-            // Re-resolve only when no menu opened; never toggle an already-open menu.
-            menu = ShellMenu.WaitForWindow(ShellMenu.ClassicWindowClassName, 5_000, ProcessName);
+            // Re-resolve only when the flyout did not open; never toggle an already-open flyout.
+            flyout = ShellMenu.WaitForWindow(FlyoutWindowClass, 5_000, ProcessName);
         }
 
-        Assert.IsNotNull(menu, "Awake did not open its real tray menu.");
-        var (left, top, right, bottom) = WindowHelper.GetWindowBounds(new IntPtr(menu.WindowHandle));
-        Assert.IsTrue(right > left && bottom > top, "Awake's native menu has no visible bounds.");
-        MouseHelper.MoveTo(left + ((right - left) / 2), top + ((bottom - top) / 2));
-        return menu;
+        Assert.IsNotNull(flyout, "Awake did not open its tray flyout.");
+        Assert.IsTrue(flyout.Has(By.AccessibilityId("Card30"), 10_000), "The Awake flyout content did not load.");
+        return flyout;
     }
 
-    internal void TrayCommand(string caption)
+    /// <summary>Clicks the tray icon again; the open flyout must close rather than reopen.</summary>
+    internal void CloseFlyoutFromTray()
     {
-        Step($"Invoking Awake tray command '{caption}'.");
-        var menu = OpenTrayMenu();
-        var item = ShellMenu.FindVisibleMenuItem(menu, caption);
-        Assert.IsNotNull(item, $"Awake tray menu is missing '{caption}'.");
-        ClickMenuItem(menu, item);
+        Assert.IsNotNull(TryGetFlyout(), "The Awake flyout is not open.");
+        ClickTrayIcon(rightClick: false, attempt: 1);
     }
 
-    internal static void ClickMenuItem(Session menu, Element item)
-    {
-        // Focusing the popup HWND dismisses Awake's MNS_AUTO_DISMISS menu. Keep its owner active.
-        // The retained Shell tooltip can cover either side or the middle of the menu row.
-        var padding = Math.Min(8, item.Width / 2);
-        int[] candidates = [item.X + padding, item.X + item.Width - padding, item.X + (item.Width / 2)];
-        var y = item.Y + (item.Height / 2);
-        var ready = WaitHelper.WaitForStable(
-            () =>
-            {
-                foreach (var candidate in candidates)
-                {
-                    if (WindowControl.IsPointOwnedByWindow(new IntPtr(menu.WindowHandle), candidate, y))
-                    {
-                        MouseHelper.MoveTo(candidate, y);
-                        if (WindowControl.IsPointOwnedByWindow(new IntPtr(menu.WindowHandle), candidate, y))
-                        {
-                            return true;
-                        }
-                    }
-                }
+    internal Session? TryGetFlyout() =>
+        WindowsFinder.ListByApp(ProcessName).Any(window => string.Equals(window.ClassName, FlyoutWindowClass, StringComparison.Ordinal))
+            ? ShellMenu.WaitForWindow(FlyoutWindowClass, 1_000, ProcessName)
+            : null;
 
-                return false;
-            },
-            owned => owned,
-            10_000,
-            2);
-        Assert.IsTrue(ready.Succeeded, $"The native Awake menu has no unoccluded click point on row y={y} at x=[{string.Join(", ", candidates)}].");
-        MouseHelper.LeftClick();
+    internal void WaitForFlyout(bool open, int timeoutMS = 5_000)
+    {
+        var result = WaitHelper.WaitForStable(() => TryGetFlyout() is not null, isOpen => isOpen == open, timeoutMS, 2);
+        Assert.IsTrue(result.Succeeded, $"The Awake flyout should be {(open ? "open" : "closed")}.");
+    }
+
+    /// <summary>Invokes a flyout control by AutomationId through UI Automation (no focus change).</summary>
+    internal static void InvokeInFlyout(Session flyout, string automationId)
+    {
+        flyout.Find<Element>(By.AccessibilityId(automationId), 5_000).Invoke(msPostAction: 300);
+    }
+
+    internal static bool IsToggledOn(Session flyout, string automationId) =>
+        string.Equals(flyout.Find<Element>(By.AccessibilityId(automationId), 5_000).GetProperty("ToggleState"), "On", StringComparison.OrdinalIgnoreCase);
+
+    private void ClickTrayIcon(bool rightClick, int attempt)
+    {
+        var icon = TrayIcon();
+        Step($"Clicking tray icon '{icon.Name}' at ({icon.X}, {icon.Y}), attempt {attempt}.");
+        MouseHelper.MoveTo(icon.X + (icon.Width / 2), icon.Y + (icon.Height / 2));
+        if (rightClick)
+        {
+            MouseHelper.RightClick();
+        }
+        else
+        {
+            MouseHelper.LeftClick();
+        }
     }
 
     [DllImport("powrprof.dll")]

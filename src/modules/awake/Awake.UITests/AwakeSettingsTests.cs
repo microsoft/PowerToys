@@ -13,7 +13,6 @@ namespace Microsoft.PowerToys.Awake.UITests;
 [TestCategory("Awake")]
 public sealed class AwakeSettingsTests : UITestBase
 {
-    private static readonly string[] DefaultTrayIntervals = ["30 minutes", "1 hour", "2 hours"];
     private static IDisposable? snapshot;
     private AwakeUi ui = null!;
 
@@ -163,47 +162,53 @@ public sealed class AwakeSettingsTests : UITestBase
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void TrayLeftAndRightClickExposeIntegratedActions(bool rightClick)
+    public void TrayLeftAndRightClickOpenFlyoutWithIntegratedActions(bool rightClick)
     {
-        var menu = ui.OpenTrayMenu(rightClick);
-        var names = ShellMenu.ReadMenuNames(menu);
-        foreach (var caption in new[] { AwakeUi.TrayTimed, AwakeUi.TrayExpiration, AwakeUi.Indefinite, AwakeUi.TrayPassive, "Keep screen on" })
+        var flyout = ui.OpenFlyout(rightClick);
+        foreach (var id in new[] { "Card30", "Card60", "Card120", "CardForever", "CardCustom", "CardWhileApp", "KeepDisplayOnToggle", "AllowDisplayOffWhileLockedToggle", "StartButton", "OpenSettingsButton" })
         {
-            CollectionAssert.Contains(names.ToArray(), caption, $"Awake's integrated tray menu is missing '{caption}'.");
+            Assert.IsTrue(flyout.Has(By.AccessibilityId(id), 2_000), $"Awake's flyout is missing '{id}'.");
         }
 
-        CollectionAssert.DoesNotContain(names.ToArray(), "Exit", "Runner-owned Awake must not offer standalone Exit.");
-        var expiration = ShellMenu.FindVisibleMenuItem(menu, AwakeUi.TrayExpiration);
-        Assert.IsNotNull(expiration);
-        Assert.IsFalse(expiration.IsEnabled, "Expiration must be configured in Settings, not through a disabled tray action.");
+        Assert.IsFalse(flyout.Has(By.AccessibilityId("ExitButton"), 500), "Runner-owned Awake must not offer standalone Exit.");
+        Assert.IsFalse(
+            flyout.Find<Element>(By.AccessibilityId("AllowDisplayOffWhileLockedToggle")).IsEnabled,
+            "The lock-screen option only applies while the screen is kept on.");
+
+        ui.CloseFlyoutFromTray();
+        ui.WaitForFlyout(open: false);
     }
 
     [TestMethod]
-    public void TrayModesDisplayAndDefaultIntervalsUpdateSettingsLive()
+    public void FlyoutModesDisplayAndPresetsUpdateSettingsLive()
     {
-        ui.TrayCommand(AwakeUi.Indefinite);
-        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 1, "tray indefinite mode");
+        var flyout = ui.OpenFlyout();
+        AwakeUi.InvokeInFlyout(flyout, "CardForever");
+        AwakeUi.InvokeInFlyout(flyout, "StartButton");
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 1, "flyout indefinite mode");
         AwakeUi.WaitForPowerState(true, false);
-        ui.TrayCommand("Keep screen on");
-        ui.WaitForSettings(properties => properties["keepDisplayOn"]!.GetValue<bool>(), "tray display on");
+
+        flyout = ui.OpenFlyout();
+        if (!AwakeUi.IsToggledOn(flyout, "KeepDisplayOnToggle"))
+        {
+            AwakeUi.InvokeInFlyout(flyout, "KeepDisplayOnToggle");
+        }
+
+        ui.WaitForSettings(properties => properties["keepDisplayOn"]!.GetValue<bool>(), "flyout display on");
         AwakeUi.WaitForPowerState(true, true);
-        var menu = ui.OpenTrayMenu();
-        var timed = ShellMenu.FindVisibleMenuItem(menu, AwakeUi.TrayTimed);
-        Assert.IsNotNull(timed);
-        AwakeUi.ClickMenuItem(menu, timed);
-        var submenu = ShellMenu.WaitForSubmenu(menu, "30 minutes", 10_000);
-        Assert.IsNotNull(submenu, "Awake did not open the default interval submenu.");
-        CollectionAssert.AreEquivalent(DefaultTrayIntervals, ShellMenu.ReadMenuNames(submenu).ToArray());
-        var interval = ShellMenu.FindVisibleMenuItem(submenu, "30 minutes");
-        Assert.IsNotNull(interval, "The default interval submenu is missing 30 minutes.");
-        AwakeUi.ClickMenuItem(submenu, interval);
+        Assert.IsTrue(flyout.Find<Element>(By.AccessibilityId("AllowDisplayOffWhileLockedToggle")).IsEnabled, "The lock-screen option must be available while the screen is kept on.");
+
+        // Picking a preset while a session runs switches the running session.
+        AwakeUi.InvokeInFlyout(flyout, "Card30");
         ui.WaitForSettings(
             properties => properties["mode"]!.GetValue<int>() == 2 && properties["intervalHours"]!.GetValue<int>() == 0 &&
                 properties["intervalMinutes"]!.GetValue<int>() == 30,
-            "tray interval=30 minutes");
+            "flyout interval=30 minutes");
         AwakeUi.WaitForPowerState(true, true);
-        ui.TrayCommand(AwakeUi.TrayPassive);
-        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "tray passive mode");
+        Assert.IsTrue(AwakeUi.IsToggledOn(ui.OpenFlyout(), "Card30"), "The running 30-minute session must be the selected card.");
+
+        AwakeUi.InvokeInFlyout(ui.OpenFlyout(), "StopButton");
+        ui.WaitForSettings(properties => properties["mode"]!.GetValue<int>() == 0, "flyout passive mode");
         AwakeUi.WaitForPowerState(false, false);
         ui.WaitForProcess(true);
     }
