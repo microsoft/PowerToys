@@ -6,10 +6,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
+using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
 using Microsoft.PowerToys.Settings.UI.Views;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using StreamJsonRpc;
 
 namespace Microsoft.PowerToys.Settings.UI.UnitTests
 {
@@ -18,10 +18,10 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
     {
         [DataTestMethod]
         [DataRow(typeof(IOException))]
+        [DataRow(typeof(InvalidDataException))]
         [DataRow(typeof(TimeoutException))]
-        [DataRow(typeof(ConnectionLostException))]
         [DataRow(typeof(UnauthorizedAccessException))]
-        [DataRow(typeof(RemoteInvocationException))]
+        [DataRow(typeof(JsonRpcRemoteException))]
         [DataRow(typeof(InvalidOperationException))]
         [DataRow(typeof(ObjectDisposedException))]
         public async Task ExpectedIpcFailureShowsErrorWithoutClearingInputsOrReplaying(Type exceptionType)
@@ -31,8 +31,8 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             var invocationCount = 0;
             var successfulCompletions = 0;
             var errorNotifications = new List<bool>();
-            var failure = exceptionType == typeof(RemoteInvocationException)
-                ? new RemoteInvocationException("Fixture remote failure", -32603, (object)null)
+            var failure = exceptionType == typeof(JsonRpcRemoteException)
+                ? new JsonRpcRemoteException("Fixture remote failure", -32603)
                 : (Exception)Activator.CreateInstance(exceptionType, "Fixture IPC failure")!;
 
             var succeeded = await MouseWithoutBordersPage.TryExecuteSettingsCommandAsync(
@@ -146,7 +146,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             try
             {
                 Assert.IsFalse(operation.IsCompleted);
-                acknowledgement.SetException(new ConnectionLostException("Fixture lost acknowledgement"));
+                acknowledgement.SetException(new IOException("Fixture lost acknowledgement"));
 
                 Assert.IsFalse(await operation.WaitAsync(TimeSpan.FromSeconds(5)));
                 Assert.IsTrue(errorVisible);
