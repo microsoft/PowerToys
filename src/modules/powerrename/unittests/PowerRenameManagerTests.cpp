@@ -386,11 +386,8 @@ namespace PowerRenameManagerTests
             {
                 for (const auto errorStatus : errorStatuses)
                 {
-                    CComPtr<IPowerRenameManager> mgr;
-                    Assert::IsTrue(CPowerRenameManager::s_CreateInstance(&mgr) == S_OK);
-
                     CComPtr<IPowerRenameRegEx> renRegEx;
-                    Assert::IsTrue(mgr->GetRenameRegEx(&renRegEx) == S_OK);
+                    Assert::IsTrue(CPowerRenameRegEx::s_CreateInstance(&renRegEx) == S_OK);
                     Assert::IsTrue(renRegEx->PutFlags(testCase.flags) == S_OK);
                     Assert::IsTrue(renRegEx->PutSearchTerm(L"foo") == S_OK);
                     Assert::IsTrue(renRegEx->PutReplaceTerm(L"bar") == S_OK);
@@ -422,8 +419,6 @@ namespace PowerRenameManagerTests
                     bool shouldRename = true;
                     Assert::IsTrue(item->ShouldRenameItem(testCase.flags, &shouldRename) == S_OK);
                     Assert::IsFalse(shouldRename);
-
-                    Assert::IsTrue(mgr->Shutdown() == S_OK);
                 }
             }
         }
@@ -761,10 +756,8 @@ namespace PowerRenameManagerTests
                 const std::wstring path = std::wstring(volumePath) + original;
                 Assert::IsTrue(path.size() + 1 <= MAX_PATH, L"The expanded target path must fit so component validation is exercised.");
 
-                CComPtr<IPowerRenameManager> manager;
-                Assert::IsTrue(SUCCEEDED(CPowerRenameManager::s_CreateInstance(&manager)));
                 CComPtr<IPowerRenameRegEx> regex;
-                Assert::IsTrue(SUCCEEDED(manager->GetRenameRegEx(&regex)));
+                Assert::IsTrue(SUCCEEDED(CPowerRenameRegEx::s_CreateInstance(&regex)));
                 Assert::IsTrue(SUCCEEDED(regex->PutFlags(SentenceCase)));
                 Assert::IsTrue(SUCCEEDED(regex->PutSearchTerm(L"")));
                 Assert::IsTrue(SUCCEEDED(regex->PutReplaceTerm(L"")));
@@ -786,7 +779,6 @@ namespace PowerRenameManagerTests
                 CoTaskMemFree(proposed);
                 Assert::IsTrue(proposedName.size() == originalLength + 1);
                 Assert::IsTrue(proposedName == L"Ss" + std::wstring(originalLength - 5, L'a') + L".txt");
-                Assert::IsTrue(SUCCEEDED(manager->Shutdown()));
             }
         }
 
