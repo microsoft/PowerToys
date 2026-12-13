@@ -76,7 +76,7 @@ namespace Awake
         }
 
         /// <summary>
-        /// Tells the launch page whether the flyout is on screen, so the header glow only animates
+        /// Tells the launch page whether the flyout is on screen, so the header sunrise only runs
         /// while it can be seen (and picks up accent changes when it reappears).
         /// </summary>
         public void SetFlyoutVisible(bool visible)

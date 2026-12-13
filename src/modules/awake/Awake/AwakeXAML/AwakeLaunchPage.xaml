@@ -184,7 +184,7 @@
             </Button>
         </Grid>
 
-        <!--  Active header: translucent accent base + animated accent glow + countdown  -->
+        <!--  Active header: translucent accent base + the sunrise (AwakeSunriseEffect) + countdown  -->
         <Border
             x:Name="ActiveHeader"
             Grid.Row="0"
@@ -195,20 +195,21 @@
                     <GradientStop Offset="1.0" Color="Transparent" />
                 </LinearGradientBrush>
             </Border.Background>
+            <!--  The reveal is animated from code (the header unfolds from the Start button). This only puts back the opacity the hide animation leaves at 0, with no fade that would dim the ignition. Hiding leaves time for the sun to set.  -->
             <animations:Implicit.ShowAnimations>
                 <animations:OpacityAnimation
-                    From="0.0"
+                    From="1.0"
                     To="1.0"
-                    Duration="0:0:0.4" />
+                    Duration="0:0:0.01" />
             </animations:Implicit.ShowAnimations>
             <animations:Implicit.HideAnimations>
                 <animations:OpacityAnimation
                     From="1.0"
                     To="0.0"
-                    Duration="0:0:0.25" />
+                    Duration="0:0:0.4" />
             </animations:Implicit.HideAnimations>
             <Grid>
-                <!--  Subtle, organic accent glow (Composition-animated) — fills the whole header  -->
+                <!--  The sunrise (Composition-animated) fills the whole header  -->
                 <Grid
                     x:Name="HeaderGlowHost"
                     IsHitTestVisible="False" />
@@ -224,6 +225,7 @@
                     </Grid.RowDefinitions>
 
                     <Border
+                        x:Name="ActiveBadge"
                         Padding="8,2"
                         HorizontalAlignment="Left"
                         CornerRadius="4">
@@ -237,6 +239,7 @@
                             Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                     </Border>
                     <StackPanel
+                        x:Name="ActiveValuePanel"
                         Grid.Row="1"
                         HorizontalAlignment="Left"
                         VerticalAlignment="Bottom"
@@ -257,6 +260,7 @@
                             Visibility="{x:Bind ViewModel.ActiveCountdownVisibility, Mode=OneWay}" />
                     </StackPanel>
                     <TextBlock
+                        x:Name="OffAtText"
                         Grid.Row="2"
                         HorizontalAlignment="Left"
                         VerticalAlignment="Bottom"

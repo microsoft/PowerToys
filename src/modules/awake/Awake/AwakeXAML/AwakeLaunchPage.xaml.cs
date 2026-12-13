@@ -17,6 +17,7 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Navigation;
+using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
 using Windows.UI.ViewManagement;
@@ -35,6 +36,12 @@ namespace Awake
         private static readonly AccessibilitySettings SystemAccessibilitySettings = new();
 
         private ContainerVisual? _glowRoot;
+        private AwakeSunriseEffect? _sunrise;
+        private SunriseIntro? _pendingIntro;
+        private Vector2? _startClickOrigin;
+        private Vector2 _burstOrigin;
+        private CompositionGeometricClip? _revealClip;
+        private bool _wasActive;
         private AwakeFlyoutNavigationContext? _context;
         private bool _subscribed;
         private bool _isFlyoutVisible;
@@ -85,6 +92,7 @@ namespace Awake
             RefreshWhileAppVisuals();
 
             _isCurrentPage = true;
+            _wasActive = ViewModel?.IsActive == true;
             UpdateGlow();
         }
 
@@ -109,7 +117,10 @@ namespace Awake
             switch (e.PropertyName)
             {
                 case nameof(AwakeFlyoutViewModel.Mode):
-                    UpdateGlow();
+                    // Awake turning on while the flyout is open gets the full sunrise.
+                    bool started = ViewModel.IsActive && !_wasActive;
+                    _wasActive = ViewModel.IsActive;
+                    UpdateGlow(started ? SunriseIntro.Ignite : SunriseIntro.None);
                     break;
 
                 case nameof(AwakeFlyoutViewModel.WhileAppCardIcon):
@@ -260,6 +271,10 @@ namespace Awake
 
         private void OnStartButtonClick(object sender, RoutedEventArgs e)
         {
+            // The sunrise bursts from where the user pressed Start.
+            Point center = StartButton.TransformToVisual(IdleHeader).TransformPoint(new Point(StartButton.ActualWidth / 2, StartButton.ActualHeight / 2));
+            _startClickOrigin = new Vector2((float)center.X, (float)center.Y);
+
             FlyoutSelectionKind selection = ViewModel.PendingSelection;
             if (ViewModel.ApplyPendingSelection())
             {
@@ -312,19 +327,35 @@ namespace Awake
 
         private void OnHeaderGlowLoaded(object sender, RoutedEventArgs e) => BuildGlow();
 
-        private void OnHeaderGlowSizeChanged(object sender, SizeChangedEventArgs e) => LayoutGlow();
+        private void OnHeaderGlowSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            // The header collapses (size 0) after Awake stops; only rebuild for a visible, active header.
+            if (e.NewSize.Width <= 0 || e.NewSize.Height <= 0 || ViewModel?.IsActive != true)
+            {
+                return;
+            }
+
+            if (_pendingIntro is { } intro)
+            {
+                ShowSunrise(intro);
+            }
+            else if (_sunrise?.IsShown == true && e.PreviousSize != e.NewSize)
+            {
+                ShowSunrise(SunriseIntro.None);
+            }
+        }
 
         /// <summary>
-        /// Called by the shell when the flyout is shown or hidden. The glow only animates while it can
+        /// Called by the shell when the flyout is shown or hidden. The sunrise only runs while it can
         /// be seen, and is rebuilt on show so it picks up accent or theme changes made while hidden.
         /// </summary>
         public void SetFlyoutVisible(bool visible)
         {
             _isFlyoutVisible = visible;
-            UpdateGlow(rebuild: visible);
+            UpdateGlow(visible ? SunriseIntro.Rise : SunriseIntro.None, rebuild: visible);
         }
 
-        // Creates the composition root for the header glow once; UpdateGlow fills it.
+        // Creates the composition root for the header's sunrise once; UpdateGlow fills it.
         private void BuildGlow()
         {
             if (_glowRoot != null)
@@ -335,310 +366,167 @@ namespace Awake
             Compositor compositor = ElementCompositionPreview.GetElementVisual(HeaderGlowHost).Compositor;
             _glowRoot = compositor.CreateContainerVisual();
             ElementCompositionPreview.SetElementChildVisual(HeaderGlowHost, _glowRoot);
+            _sunrise = new AwakeSunriseEffect(_glowRoot);
 
             UpdateGlow();
         }
 
-        // Runs the looping glow animations only while the active header is on screen, and not at all
-        // when the user turned off animation effects in Windows or uses a high contrast theme (which replaces
-        // the accent colors the glow is made of). Otherwise the visuals are removed, which
-        // stops their animations and releases the composition resources.
-        private void UpdateGlow(bool rebuild = false)
+        // Shows the sunrise behind the active header while it is on screen, and sets it when Awake
+        // stops with the flyout open. With animation effects turned off in Windows the sunrise is a
+        // still image; with a high contrast theme (which replaces the accent colors) it is not drawn.
+        // Removing the visuals stops their animations and releases the composition resources.
+        private void UpdateGlow(SunriseIntro intro = SunriseIntro.None, bool rebuild = false)
         {
-            if (_glowRoot == null)
+            if (_glowRoot is null || _sunrise is null)
             {
                 return;
             }
 
-            bool animate = _isFlyoutVisible && _isCurrentPage && ViewModel?.IsActive == true
-                && SystemUiSettings.AnimationsEnabled && !SystemAccessibilitySettings.HighContrast;
+            bool onScreen = _isFlyoutVisible && _isCurrentPage;
+            bool animate = SystemUiSettings.AnimationsEnabled;
 
-            if (!animate || rebuild)
+            if (!onScreen || ViewModel?.IsActive != true)
             {
-                _glowRoot.Children.RemoveAll();
+                _pendingIntro = null;
+                ClearHeaderReveal();
+                _sunrise.Hide(sunset: onScreen && animate);
+                return;
             }
 
-            if (animate && _glowRoot.Children.Count == 0)
+            if (!animate)
             {
-                PopulateGlowBlobs(_glowRoot.Compositor);
-                LayoutGlow();
+                intro = SunriseIntro.None;
             }
-        }
 
-        // Builds a layered, animated Fluent "aurora" behind the active header: drifting/breathing
-        // accent light clouds, brighter drifting light streaks, twinkling sparkles, and periodic
-        // bright shine sweeps that glint diagonally across for a lively, premium feel.
-        private void PopulateGlowBlobs(Compositor compositor)
-        {
-            Color accent = (Application.Current.Resources["SystemAccentColor"] is Color a) ? a : Colors.White;
-            Color accentLight1 = (Application.Current.Resources["SystemAccentColorLight1"] is Color l1) ? l1 : accent;
-            Color accentLight2 = (Application.Current.Resources["SystemAccentColorLight2"] is Color l2) ? l2 : accent;
-            Color white = Colors.White;
+            if (intro == SunriseIntro.Ignite)
+            {
+                _burstOrigin = _startClickOrigin ?? DefaultBurstOrigin();
+                _startClickOrigin = null;
+                RevealActiveHeader(_burstOrigin);
+                AnimateActiveContentIn();
+            }
 
-            // Aurora clouds (bottom layer): (color, sizeRel, startRel, endRel, maxOpacity, seconds, delay)
-            AddAurora(compositor, accentLight1, new Vector2(0.95f, 1.30f), new Vector2(0.15f, 0.30f), new Vector2(0.52f, 0.20f), 0.60f, 9, 0f);
-            AddAurora(compositor, accentLight2, new Vector2(0.85f, 1.15f), new Vector2(0.82f, 0.42f), new Vector2(0.44f, 0.30f), 0.52f, 11, 2f);
-            AddAurora(compositor, accent, new Vector2(0.70f, 1.00f), new Vector2(0.52f, 0.16f), new Vector2(0.74f, 0.34f), 0.34f, 13, 4f);
+            if (SystemAccessibilitySettings.HighContrast)
+            {
+                _sunrise.Hide(sunset: false);
+                return;
+            }
 
-            // Soft, blurred drifting light streaks: (color, sizeRel, startRel, endRel, maxOpacity, minOpacity, seconds, delay, angle)
-            AddStreak(compositor, white, new Vector2(1.60f, 1.05f), new Vector2(0.10f, 0.20f), new Vector2(0.55f, 0.12f), 0.42f, 0.14f, 16, 0f, -18f);
-            AddStreak(compositor, accentLight2, new Vector2(1.75f, 1.20f), new Vector2(0.60f, 0.46f), new Vector2(0.98f, 0.32f), 0.40f, 0.12f, 20, 2f, -24f);
-
-            // Shine sweeps (the "pop"): bright bands that glint across, then pause. (color, maxOpacity, seconds, delay, angle)
-            AddSweep(compositor, white, 0.85f, 4.2f, 0.4f, -20f);
-            AddSweep(compositor, accentLight1, 0.60f, 5.3f, 2.1f, -14f);
-            AddSweep(compositor, white, 0.70f, 6.1f, 3.6f, -26f);
-
-            // Sparkles (top layer): (color, posRel, maxOpacity, diameter, delay)
-            AddSparkle(compositor, white, new Vector2(0.70f, 0.20f), 1.0f, 3.6f, 0f);
-            AddSparkle(compositor, white, new Vector2(0.86f, 0.38f), 0.85f, 3.0f, 1.1f);
-            AddSparkle(compositor, white, new Vector2(0.58f, 0.30f), 0.75f, 2.6f, 0.6f);
-            AddSparkle(compositor, accentLight1, new Vector2(0.78f, 0.52f), 0.70f, 2.4f, 1.7f);
-        }
-
-        // A soft vertical fade (transparent top/bottom, opaque middle) used to give layers soft
-        // edges and keep the glow concentrated away from the header's bottom text.
-        private CompositionLinearGradientBrush VerticalFade(Compositor compositor)
-        {
-            var fade = compositor.CreateLinearGradientBrush();
-            fade.StartPoint = new Vector2(0.5f, 0f);
-            fade.EndPoint = new Vector2(0.5f, 1f);
-            fade.ColorStops.Add(compositor.CreateColorGradientStop(0f, Color.FromArgb(0, 255, 255, 255)));
-            fade.ColorStops.Add(compositor.CreateColorGradientStop(0.18f, Colors.White));
-            fade.ColorStops.Add(compositor.CreateColorGradientStop(0.6f, Colors.White));
-            fade.ColorStops.Add(compositor.CreateColorGradientStop(1f, Color.FromArgb(0, 255, 255, 255)));
-            return fade;
-        }
-
-        // A large, soft accent cloud that slowly drifts (LayoutGlow) and gently breathes (scale).
-        private void AddAurora(Compositor compositor, Color color, Vector2 sizeRel, Vector2 startRel, Vector2 endRel, float maxOpacity, int seconds, float delay)
-        {
-            var radial = compositor.CreateRadialGradientBrush();
-            radial.ColorStops.Add(compositor.CreateColorGradientStop(0f, Color.FromArgb((byte)(maxOpacity * 255), color.R, color.G, color.B)));
-            radial.ColorStops.Add(compositor.CreateColorGradientStop(0.55f, Color.FromArgb((byte)(maxOpacity * 0.45f * 255), color.R, color.G, color.B)));
-            radial.ColorStops.Add(compositor.CreateColorGradientStop(1f, Color.FromArgb(0, color.R, color.G, color.B)));
-
-            var mask = compositor.CreateMaskBrush();
-            mask.Source = radial;
-            mask.Mask = VerticalFade(compositor);
-
-            var blob = compositor.CreateSpriteVisual();
-            blob.Brush = mask;
-            blob.AnchorPoint = new Vector2(0.5f, 0.5f);
-            blob.Properties.InsertVector2("Start", startRel);
-            blob.Properties.InsertVector2("End", endRel);
-            blob.Properties.InsertVector2("SizeRel", sizeRel);
-            blob.Properties.InsertScalar("Seconds", seconds);
-            blob.Properties.InsertScalar("Delay", delay);
-            _glowRoot!.Children.InsertAtTop(blob);
-
-            var breathe = compositor.CreateVector3KeyFrameAnimation();
-            breathe.InsertKeyFrame(0f, new Vector3(0.9f, 0.9f, 1f));
-            breathe.InsertKeyFrame(0.5f, new Vector3(1.15f, 1.15f, 1f));
-            breathe.InsertKeyFrame(1f, new Vector3(0.9f, 0.9f, 1f));
-            breathe.Duration = TimeSpan.FromSeconds(seconds);
-            breathe.IterationBehavior = AnimationIterationBehavior.Forever;
-            breathe.DelayTime = TimeSpan.FromSeconds(delay);
-            blob.StartAnimation("Scale", breathe);
-        }
-
-        // A bright, narrow diagonal band that periodically sweeps across the header and then pauses,
-        // producing a Fluent "reveal" shimmer. Offset is driven in LayoutGlow (needs host size).
-        private void AddSweep(Compositor compositor, Color color, float maxOpacity, float seconds, float delay, float angle)
-        {
-            byte core = (byte)(maxOpacity * 255);
-            byte soft = (byte)(maxOpacity * 0.5f * 255);
-
-            var band = compositor.CreateLinearGradientBrush();
-            band.StartPoint = new Vector2(0f, 0.5f);
-            band.EndPoint = new Vector2(1f, 0.5f);
-            band.ColorStops.Add(compositor.CreateColorGradientStop(0f, Color.FromArgb(0, color.R, color.G, color.B)));
-            band.ColorStops.Add(compositor.CreateColorGradientStop(0.42f, Color.FromArgb(soft, color.R, color.G, color.B)));
-            band.ColorStops.Add(compositor.CreateColorGradientStop(0.5f, Color.FromArgb(core, 255, 255, 255)));
-            band.ColorStops.Add(compositor.CreateColorGradientStop(0.58f, Color.FromArgb(soft, color.R, color.G, color.B)));
-            band.ColorStops.Add(compositor.CreateColorGradientStop(1f, Color.FromArgb(0, color.R, color.G, color.B)));
-
-            var mask = compositor.CreateMaskBrush();
-            mask.Source = band;
-            mask.Mask = VerticalFade(compositor);
-
-            var sweep = compositor.CreateSpriteVisual();
-            sweep.Brush = mask;
-            sweep.AnchorPoint = new Vector2(0.5f, 0.5f);
-            sweep.RotationAngleInDegrees = angle;
-            sweep.Opacity = 0f;
-            sweep.Properties.InsertScalar("Sweep", 1f);
-            sweep.Properties.InsertScalar("Seconds", seconds);
-            sweep.Properties.InsertScalar("Delay", delay);
-            _glowRoot!.Children.InsertAtTop(sweep);
-
-            // Flash the band on only while it crosses, then stay dark, with soft eased fade in/out.
-            var flashEase = compositor.CreateCubicBezierEasingFunction(new Vector2(0.33f, 0f), new Vector2(0.67f, 1f));
-            var flash = compositor.CreateScalarKeyFrameAnimation();
-            flash.InsertKeyFrame(0f, 0f);
-            flash.InsertKeyFrame(0.05f, 0f);
-            flash.InsertKeyFrame(0.18f, maxOpacity, flashEase);
-            flash.InsertKeyFrame(0.30f, maxOpacity);
-            flash.InsertKeyFrame(0.42f, 0f, flashEase);
-            flash.InsertKeyFrame(1f, 0f);
-            flash.Duration = TimeSpan.FromSeconds(seconds);
-            flash.IterationBehavior = AnimationIterationBehavior.Forever;
-            flash.DelayTime = TimeSpan.FromSeconds(delay);
-            sweep.StartAnimation("Opacity", flash);
-        }
-
-        // A soft, rotated band of light (transparent -> color -> transparent) that slowly drifts
-        // and twinkles. Size/position are resolved against the host in LayoutGlow.
-        private void AddStreak(Compositor compositor, Color color, Vector2 sizeRel, Vector2 startRel, Vector2 endRel, float maxOpacity, float minOpacity, int seconds, float delay, float angle)
-        {
-            var band = compositor.CreateLinearGradientBrush();
-            band.StartPoint = new Vector2(0f, 0.5f);
-            band.EndPoint = new Vector2(1f, 0.5f);
-            band.ColorStops.Add(compositor.CreateColorGradientStop(0f, Color.FromArgb(0, color.R, color.G, color.B)));
-            band.ColorStops.Add(compositor.CreateColorGradientStop(0.25f, Color.FromArgb((byte)(maxOpacity * 0.35f * 255), color.R, color.G, color.B)));
-            band.ColorStops.Add(compositor.CreateColorGradientStop(0.5f, Color.FromArgb((byte)(maxOpacity * 255), color.R, color.G, color.B)));
-            band.ColorStops.Add(compositor.CreateColorGradientStop(0.75f, Color.FromArgb((byte)(maxOpacity * 0.35f * 255), color.R, color.G, color.B)));
-            band.ColorStops.Add(compositor.CreateColorGradientStop(1f, Color.FromArgb(0, color.R, color.G, color.B)));
-
-            var mask = compositor.CreateMaskBrush();
-            mask.Source = band;
-            mask.Mask = VerticalFade(compositor);
-
-            var streak = compositor.CreateSpriteVisual();
-            streak.Brush = mask;
-            streak.AnchorPoint = new Vector2(0.5f, 0.5f);
-            streak.RotationAngleInDegrees = angle;
-            streak.Opacity = minOpacity;
-            streak.Properties.InsertVector2("Start", startRel);
-            streak.Properties.InsertVector2("End", endRel);
-            streak.Properties.InsertVector2("SizeRel", sizeRel);
-            streak.Properties.InsertScalar("Seconds", seconds);
-            streak.Properties.InsertScalar("Delay", delay);
-            _glowRoot!.Children.InsertAtTop(streak);
-
-            var twinkleEase = compositor.CreateCubicBezierEasingFunction(new Vector2(0.42f, 0f), new Vector2(0.58f, 1f));
-            var twinkle = compositor.CreateScalarKeyFrameAnimation();
-            twinkle.InsertKeyFrame(0f, minOpacity);
-            twinkle.InsertKeyFrame(0.5f, maxOpacity, twinkleEase);
-            twinkle.InsertKeyFrame(1f, minOpacity, twinkleEase);
-            twinkle.Duration = TimeSpan.FromSeconds(seconds * 0.6);
-            twinkle.IterationBehavior = AnimationIterationBehavior.Forever;
-            twinkle.DelayTime = TimeSpan.FromSeconds(delay);
-            streak.StartAnimation("Opacity", twinkle);
-        }
-
-        // A tiny radial highlight that fades and pulses in place to read as a shimmer/sparkle.
-        private void AddSparkle(Compositor compositor, Color color, Vector2 posRel, float maxOpacity, float diameter, float delay)
-        {
-            var radial = compositor.CreateRadialGradientBrush();
-            radial.ColorStops.Add(compositor.CreateColorGradientStop(0f, Color.FromArgb(255, color.R, color.G, color.B)));
-            radial.ColorStops.Add(compositor.CreateColorGradientStop(1f, Color.FromArgb(0, color.R, color.G, color.B)));
-
-            var sparkle = compositor.CreateSpriteVisual();
-            sparkle.Brush = radial;
-            sparkle.Size = new Vector2(diameter, diameter);
-            sparkle.AnchorPoint = new Vector2(0.5f, 0.5f);
-            sparkle.CenterPoint = new Vector3(diameter / 2f, diameter / 2f, 0);
-            sparkle.Opacity = 0f;
-            sparkle.Properties.InsertVector2("Pos", posRel);
-            _glowRoot!.Children.InsertAtTop(sparkle);
-
-            var twinkle = compositor.CreateScalarKeyFrameAnimation();
-            twinkle.InsertKeyFrame(0f, 0f);
-            twinkle.InsertKeyFrame(0.5f, maxOpacity);
-            twinkle.InsertKeyFrame(1f, 0f);
-            twinkle.Duration = TimeSpan.FromSeconds(2.6);
-            twinkle.IterationBehavior = AnimationIterationBehavior.Forever;
-            twinkle.DelayTime = TimeSpan.FromSeconds(delay);
-            sparkle.StartAnimation("Opacity", twinkle);
-
-            var pulse = compositor.CreateVector3KeyFrameAnimation();
-            pulse.InsertKeyFrame(0f, new Vector3(0.4f, 0.4f, 1f));
-            pulse.InsertKeyFrame(0.5f, new Vector3(1f, 1f, 1f));
-            pulse.InsertKeyFrame(1f, new Vector3(0.4f, 0.4f, 1f));
-            pulse.Duration = TimeSpan.FromSeconds(2.6);
-            pulse.IterationBehavior = AnimationIterationBehavior.Forever;
-            pulse.DelayTime = TimeSpan.FromSeconds(delay);
-            sparkle.StartAnimation("Scale", pulse);
-        }
-
-        private void LayoutGlow()
-        {
-            if (_glowRoot == null)
+            if (_sunrise.IsShown && !rebuild && intro == SunriseIntro.None)
             {
                 return;
             }
 
+            ShowSunrise(intro);
+        }
+
+        private void ShowSunrise(SunriseIntro intro)
+        {
             var size = new Vector2((float)HeaderGlowHost.ActualWidth, (float)HeaderGlowHost.ActualHeight);
             if (size.X <= 0 || size.Y <= 0)
             {
+                // The active header was collapsed until now; build once it has been laid out.
+                _pendingIntro = intro;
                 return;
             }
 
-            Compositor compositor = _glowRoot.Compositor;
-            _glowRoot.Size = size;
-            _glowRoot.Clip = compositor.CreateInsetClip();
+            _pendingIntro = null;
+            _sunrise?.Show(size, GetSunrisePalette(), intro, _burstOrigin, SystemUiSettings.AnimationsEnabled);
+        }
 
-            foreach (var child in _glowRoot.Children)
+        private SunrisePalette GetSunrisePalette()
+        {
+            var resources = Application.Current.Resources;
+            Color accent = resources["SystemAccentColor"] is Color a ? a : Color.FromArgb(255, 0, 120, 212);
+            Color light1 = resources["SystemAccentColorLight1"] is Color l1 ? l1 : accent;
+            Color light2 = resources["SystemAccentColorLight2"] is Color l2 ? l2 : light1;
+            Color light3 = resources["SystemAccentColorLight3"] is Color l3 ? l3 : light2;
+            return new SunrisePalette(accent, light1, light2, light3, ActualTheme == ElementTheme.Dark);
+        }
+
+        // Without a click on Start (e.g. Awake was started elsewhere), burst from where Start sits.
+        private Vector2 DefaultBurstOrigin() =>
+            new((float)Math.Max(RootGrid.ActualWidth - 72, 0), (float)Math.Max(IdleHeader.ActualHeight / 2, 40));
+
+        // The active header unfolds as a circle growing out of the Start button. Applied in the same
+        // UI-thread turn that makes the header visible, so its first frame is already clipped.
+        private void RevealActiveHeader(Vector2 origin)
+        {
+            Visual header = ElementCompositionPreview.GetElementVisual(ActiveHeader);
+            Compositor compositor = header.Compositor;
+
+            float width = (float)Math.Max(RootGrid.ActualWidth, 320);
+            float height = (float)Math.Max(IdleHeader.ActualHeight, 120) * 1.6f;
+            float radius = new Vector2(Math.Max(origin.X, width - origin.X), Math.Max(origin.Y, height - origin.Y)).Length() * 1.05f;
+
+            var ellipse = compositor.CreateEllipseGeometry();
+            ellipse.Center = origin;
+            ellipse.Radius = Vector2.Zero;
+            var clip = compositor.CreateGeometricClip(ellipse);
+            header.Clip = clip;
+            _revealClip = clip;
+
+            var grow = compositor.CreateVector2KeyFrameAnimation();
+            grow.InsertKeyFrame(0f, Vector2.Zero);
+            grow.InsertKeyFrame(1f, new Vector2(radius, radius), compositor.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0.85f), new Vector2(0.3f, 1f)));
+            grow.Duration = TimeSpan.FromMilliseconds(680);
+
+            var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
+            ellipse.StartAnimation("Radius", grow);
+            batch.End();
+            batch.Completed += (_, _) =>
             {
-                if (child is not SpriteVisual visual)
+                if (ReferenceEquals(header.Clip, clip))
                 {
-                    continue;
+                    header.Clip = null;
                 }
+            };
+        }
 
-                // Sparkles: fixed-size dots anchored at a relative point.
-                if (visual.Properties.TryGetVector2("Pos", out Vector2 pos) == CompositionGetValueStatus.Succeeded)
-                {
-                    visual.Offset = new Vector3(pos.X * size.X, pos.Y * size.Y, 0);
-                    continue;
-                }
+        private void ClearHeaderReveal()
+        {
+            if (_revealClip is null)
+            {
+                return;
+            }
 
-                // Shine sweep: narrow band that races across in the first third of the cycle, then holds.
-                if (visual.Properties.TryGetScalar("Sweep", out float sweepFlag) == CompositionGetValueStatus.Succeeded && sweepFlag > 0f)
-                {
-                    visual.Size = new Vector2(size.X * 0.5f, size.Y * 1.9f);
-                    visual.CenterPoint = new Vector3(visual.Size.X / 2f, visual.Size.Y / 2f, 0);
+            Visual header = ElementCompositionPreview.GetElementVisual(ActiveHeader);
+            if (ReferenceEquals(header.Clip, _revealClip))
+            {
+                header.Clip = null;
+            }
 
-                    visual.Properties.TryGetScalar("Seconds", out float sweepSecs);
-                    visual.Properties.TryGetScalar("Delay", out float sweepDelay);
+            _revealClip = null;
+        }
 
-                    float midY = size.Y * 0.5f;
-                    var ease = compositor.CreateCubicBezierEasingFunction(new Vector2(0.45f, 0f), new Vector2(0.35f, 1f));
-                    var run = compositor.CreateVector3KeyFrameAnimation();
-                    run.InsertKeyFrame(0f, new Vector3(-0.45f * size.X, midY, 0));
-                    run.InsertKeyFrame(0.42f, new Vector3(1.45f * size.X, midY, 0), ease);
-                    run.InsertKeyFrame(1f, new Vector3(1.45f * size.X, midY, 0));
-                    run.Duration = TimeSpan.FromSeconds(sweepSecs > 0 ? sweepSecs : 5);
-                    run.DelayTime = TimeSpan.FromSeconds(sweepDelay);
-                    run.IterationBehavior = AnimationIterationBehavior.Forever;
-                    visual.Offset = new Vector3(-0.45f * size.X, midY, 0);
-                    visual.StartAnimation("Offset", run);
-                    continue;
-                }
+        // The badge, countdown, end time and Stop button float up into place one after another as
+        // the light spreads.
+        private void AnimateActiveContentIn()
+        {
+            UIElement[] elements = [ActiveBadge, ActiveValuePanel, OffAtText, StopButton];
+            for (int i = 0; i < elements.Length; i++)
+            {
+                ElementCompositionPreview.SetIsTranslationEnabled(elements[i], true);
+                Visual visual = ElementCompositionPreview.GetElementVisual(elements[i]);
+                Compositor compositor = visual.Compositor;
+                var delay = TimeSpan.FromMilliseconds(260 + (i * 70));
 
-                // Aurora clouds & streaks: size relative to the host, rotate about their center,
-                // and gently drift back and forth between two points.
-                if (visual.Properties.TryGetVector2("SizeRel", out Vector2 sizeRel) == CompositionGetValueStatus.Succeeded
-                    && visual.Properties.TryGetVector2("Start", out Vector2 start) == CompositionGetValueStatus.Succeeded
-                    && visual.Properties.TryGetVector2("End", out Vector2 end) == CompositionGetValueStatus.Succeeded)
-                {
-                    visual.Size = new Vector2(sizeRel.X * size.X, sizeRel.Y * size.Y);
-                    visual.CenterPoint = new Vector3(visual.Size.X / 2f, visual.Size.Y / 2f, 0);
+                var fade = compositor.CreateScalarKeyFrameAnimation();
+                fade.InsertKeyFrame(0f, 0f);
+                fade.InsertKeyFrame(1f, 1f);
+                fade.Duration = TimeSpan.FromMilliseconds(420);
+                fade.DelayTime = delay;
+                fade.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
 
-                    visual.Properties.TryGetScalar("Seconds", out float secs);
-                    visual.Properties.TryGetScalar("Delay", out float delay);
+                var lift = compositor.CreateVector3KeyFrameAnimation();
+                lift.InsertKeyFrame(0f, new Vector3(0, 14, 0));
+                lift.InsertKeyFrame(1f, Vector3.Zero, compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1f), new Vector2(0.3f, 1f)));
+                lift.Duration = TimeSpan.FromMilliseconds(700);
+                lift.DelayTime = delay;
+                lift.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
 
-                    var driftEase = compositor.CreateCubicBezierEasingFunction(new Vector2(0.42f, 0f), new Vector2(0.58f, 1f));
-                    var drift = compositor.CreateVector3KeyFrameAnimation();
-                    drift.InsertKeyFrame(0f, new Vector3(start.X * size.X, start.Y * size.Y, 0));
-                    drift.InsertKeyFrame(1f, new Vector3(end.X * size.X, end.Y * size.Y, 0), driftEase);
-                    drift.Duration = TimeSpan.FromSeconds(secs > 0 ? secs : 20);
-                    drift.DelayTime = TimeSpan.FromSeconds(delay);
-                    drift.IterationBehavior = AnimationIterationBehavior.Forever;
-                    drift.Direction = Microsoft.UI.Composition.AnimationDirection.Alternate;
-                    visual.Offset = new Vector3(start.X * size.X, start.Y * size.Y, 0);
-                    visual.StartAnimation("Offset", drift);
-                }
+                visual.StartAnimation("Opacity", fade);
+                visual.StartAnimation("Translation", lift);
             }
         }
     }
