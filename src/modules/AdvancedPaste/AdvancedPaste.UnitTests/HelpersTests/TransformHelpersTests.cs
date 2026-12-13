@@ -13,6 +13,7 @@ using AdvancedPaste.Models;
 using AdvancedPaste.UnitTests.Mocks;
 using AdvancedPaste.UnitTests.Utils;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
 
@@ -21,6 +22,17 @@ namespace AdvancedPaste.UnitTests.HelpersTests;
 [TestClass]
 public sealed class TransformHelpersTests
 {
+    [TestMethod]
+    public async Task TransformToSingleLineCollapsesIndentedLineBreaks()
+    {
+        var inputPackage = new DataPackage();
+        inputPackage.SetText("a\r\n\tb");
+
+        var outputPackage = await TransformHelpers.TransformAsync(PasteFormats.SingleLine, inputPackage.GetView(), CancellationToken.None, new NoOpProgress());
+
+        Assert.AreEqual("a b", await outputPackage.GetView().GetTextAsync());
+    }
+
     [TestMethod]
     public async Task TransformToJpgFileProducesJpegFileAndRespectsQuality()
     {

@@ -21,15 +21,44 @@ public sealed class SingleLineTextHelperTests
     [DataRow("First\n  \nSecond", "First Second")]
     [DataRow("  First \r\n\t Second  ", "First Second")]
     [DataRow("Already on one line", "Already on one line")]
+    [DataRow("  indented", "indented")]
+    [DataRow("\u200B\nX", "\u200B X")]
     [DataRow("Keep\tinternal\ttabs", "Keep\tinternal\ttabs")]
     [DataRow("One\u00A0\r\n\u2003Two", "One Two")]
     [DataRow("One\u2028\u202F\t\u2029\u3000Two", "One Two")]
     [DataRow("Keep\u00A0internal\u2003spacing", "Keep\u00A0internal\u2003spacing")]
     [DataRow("", "")]
     [DataRow(" \t ", "")]
+    [DataRow("\r\n\u2028 \t\u0085", "")]
+    [DataRow("a\0\r\n\u200B\uFEFFb", "a\0 \u200B\uFEFFb")]
     public void Convert_ReplacesLineBreaksWithSingleSpace(string input, string expected)
     {
         Assert.AreEqual(expected, SingleLineTextHelper.Convert(input));
+    }
+
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("Already on one line")]
+    [DataRow("Keep\tinternal\u00A0spacing")]
+    public void Convert_UnchangedInput_ReturnsEqualString(string input)
+    {
+        Assert.AreEqual(input, SingleLineTextHelper.Convert(input));
+    }
+
+    [TestMethod]
+    [DataRow("  First \r\n\t Second  ")]
+    [DataRow("One\u2028\u202F\t\u2029\u3000Two")]
+    [DataRow("  trimmed only  ")]
+    public void Convert_IsIdempotent(string input)
+    {
+        var once = SingleLineTextHelper.Convert(input);
+        Assert.AreEqual(once, SingleLineTextHelper.Convert(once));
+    }
+
+    [TestMethod]
+    public void Convert_PreservesUnpairedSurrogates()
+    {
+        Assert.AreEqual("a\uD800 b\uDC00", SingleLineTextHelper.Convert("a\uD800\nb\uDC00"));
     }
 
     [TestMethod]

@@ -7,6 +7,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $tempDirectory = Join-Path ([System.IO.Path]::GetTempPath()) "AdvancedPasteCliSmoke-$([guid]::NewGuid().ToString('N'))"
 
 function Assert-ExitCode([int] $Expected, [string] $Scenario) {

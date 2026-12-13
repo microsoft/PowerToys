@@ -101,7 +101,7 @@ namespace CommonLibTest
             var expected = ExpectedHotkeySlots.ToList();
             if (coachingEnabled)
             {
-                expected.Insert(expected.IndexOf("FixSpellingAndGrammar") + 1, "FixSpellingAndGrammar_CoachingShortcut");
+                expected.Insert(expected.IndexOf("FixSpellingAndGrammar") + 1, "FixSpellingAndGrammarCoaching");
             }
 
             CollectionAssert.AreEqual(expected.ToArray(), accessors[..^1].Select(accessor => accessor.LocalizationHeaderKey).ToArray());
@@ -124,6 +124,31 @@ namespace CommonLibTest
             var restored = JsonSerializer.Deserialize(json, SettingsSerializationContext.Default.AdvancedPasteSettings);
             Assert.IsNotNull(restored);
             Assert.AreEqual(settings.Properties.PasteAsSingleLineShortcut, restored.Properties.PasteAsSingleLineShortcut);
+        }
+
+        [TestMethod]
+        [DataRow("", 0, DisplayName = "Missing property")]
+        [DataRow("null", 0, DisplayName = "Explicit null")]
+        [DataRow("""{ "win": false, "ctrl": false, "alt": false, "shift": false, "code": 0, "key": "" }""", 0, DisplayName = "Cleared shortcut")]
+        [DataRow("""{ "win": true, "ctrl": false, "alt": false, "shift": true, "code": 76, "key": "L" }""", 76, DisplayName = "Assigned shortcut")]
+        public void SingleLineShortcutIsNeverNullAfterDeserialization(string shortcutJson, int expectedCode)
+        {
+            var property = shortcutJson.Length == 0 ? string.Empty : $"\"paste-as-single-line-hotkey\": {shortcutJson}";
+            var json = $$"""{ "name": "AdvancedPaste", "version": "1", "properties": { {{property}} } }""";
+
+            var settings = JsonSerializer.Deserialize(json, SettingsSerializationContext.Default.AdvancedPasteSettings);
+            Assert.IsNotNull(settings);
+
+            var shortcut = settings.Properties.PasteAsSingleLineShortcut;
+            Assert.IsNotNull(shortcut);
+            Assert.AreEqual(expectedCode, shortcut.Code);
+            Assert.AreEqual(expectedCode != 0, shortcut.IsValid());
+            Assert.IsNotNull(shortcut.GetKeysList());
+
+            using var document = JsonDocument.Parse(JsonSerializer.Serialize(settings, SettingsSerializationContext.Default.AdvancedPasteSettings));
+            var written = document.RootElement.GetProperty("properties").GetProperty("paste-as-single-line-hotkey");
+            Assert.AreEqual(JsonValueKind.Object, written.ValueKind);
+            Assert.AreEqual(expectedCode, written.GetProperty("code").GetInt32());
         }
 
         [TestMethod]

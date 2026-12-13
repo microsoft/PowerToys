@@ -64,7 +64,7 @@ internal sealed class AdvancedPasteRuntime(
     private static string GetBuiltInActionDescription(string name) => name switch
     {
         "plain-text" => "Remove formatting and return plain text.",
-        "single-line" => "Replace line breaks and surrounding whitespace with a single space.",
+        "single-line" => "Join lines with single spaces and trim leading and trailing whitespace.",
         "markdown" => "Convert HTML content to Markdown; plain text passes through.",
         "json" => "Convert CSV, XML, or INI to JSON; existing JSON passes through; other text becomes an array of lines.",
         "fix-spelling-and-grammar" => "Correct text using a configured AI provider.",

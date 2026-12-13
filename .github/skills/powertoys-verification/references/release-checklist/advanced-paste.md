@@ -37,11 +37,11 @@ Each item is annotated with two metadata tags:
 - [ ] **[ADMIN: NO]** (L874) Open Settings, set the Paste-as-Markdown direct hotkey - chord saved to settings.json
 - [ ] **[ADMIN: NO]** (L876) Copy HTML (Markdown-convertible); paste with the set hotkey - converted to Markdown
 - [ ] **[ADMIN: NO]** (L878) Copy HTML; open AP, click "Paste as markdown" - converted to Markdown
-- [ ] **[ADMIN: NO]** (L880) Copy HTML; open AP, press Ctrl+3 - converted to Markdown
+- [ ] **[ADMIN: NO]** (L880) Copy HTML that also carries plain text (e.g. from a browser), so Plain text and Single Line are enabled; open AP, press Ctrl+3 - converted to Markdown. HTML-only data enables neither Plain text nor Single Line, so Markdown is then Ctrl+1
 - [ ] **[ADMIN: NO]** (L882) Open Settings, set the Paste-as-JSON direct hotkey - chord saved to settings.json
 - [ ] **[ADMIN: NO]** (L884) Copy XML or CSV; paste with the set hotkey - converted to JSON
 - [ ] **[ADMIN: NO]** (L886) Copy XML or CSV; open AP, click "Paste as JSON" - converted to JSON
-- [ ] **[ADMIN: NO]** (L888) Copy XML or CSV; open AP, press Ctrl+4 - converted to JSON
+- [ ] **[ADMIN: NO]** (L888) Copy XML or CSV as plain text, so Plain text, Single Line and Markdown are enabled ahead of JSON; open AP, press Ctrl+4 - converted to JSON
 
 ### AI custom format (baseline)
 

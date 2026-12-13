@@ -188,7 +188,7 @@ public sealed class AdvancedPasteSettingsTests : AdvancedPasteTestBase
         const string property = "paste-as-markdown-hotkey";
         NavigateToSettings();
         var original = ReadShortcutFromUI(card);
-        var otherBindings = new[] { MainShortcutProperty, "paste-as-plain-hotkey", "paste-as-json-hotkey" }
+        var otherBindings = new[] { MainShortcutProperty, "paste-as-plain-hotkey", SingleLineShortcutProperty, "paste-as-json-hotkey" }
             .ToDictionary(name => name, name => ReadProperties()[name]!.DeepClone());
 
         return RunAndRestoreAsync(
