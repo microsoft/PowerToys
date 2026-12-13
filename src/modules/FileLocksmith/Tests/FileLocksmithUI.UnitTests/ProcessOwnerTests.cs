@@ -13,13 +13,17 @@ public sealed class ProcessOwnerTests
 {
     private const string CurrentUser = "S-1-5-21-111-222-333-1001";
 
-    // Two accounts can have the same short name, for example a local and a domain account
+    // Entra ID (Azure AD) user SIDs start with S-1-12-1-, not S-1-5-.
+    private const string EntraUser = "S-1-12-1-1111111111-2222222222-3333333333-4111111111";
+
+    // Two accounts can have the same short name, for example a local account and a domain or Entra ID account
     // both named "Admin". Their SIDs differ, often only in the domain part, so they must not match.
     [TestMethod]
     [DataRow("S-1-5-21-444-555-666-1001", CurrentUser)]
     [DataRow("S-1-5-21-111-222-334-1001", CurrentUser)]
     [DataRow("S-1-5-21-111-222-333-1002", CurrentUser)]
     [DataRow("S-1-5-21-444-555-666-500", "S-1-5-21-111-222-333-500")]
+    [DataRow(CurrentUser, EntraUser)]
     public void Classify_SameAccountNameDifferentSid_IsOtherUser(string ownerSid, string currentUserSid)
     {
         Assert.AreEqual(ProcessOwnerKind.OtherUser, ProcessOwner.Classify(ownerSid, currentUserSid));
@@ -39,6 +43,7 @@ public sealed class ProcessOwnerTests
     [TestMethod]
     [DataRow(CurrentUser, CurrentUser)]
     [DataRow("s-1-5-21-111-222-333-1001", CurrentUser)]
+    [DataRow(EntraUser, EntraUser)]
     public void Classify_SameSid_IsCurrentUser(string ownerSid, string currentUserSid)
     {
         Assert.AreEqual(ProcessOwnerKind.CurrentUser, ProcessOwner.Classify(ownerSid, currentUserSid));
@@ -122,7 +127,7 @@ public sealed class ProcessOwnerTests
         using var identity = WindowsIdentity.GetCurrent();
 
         Assert.IsNotNull(ProcessOwner.CurrentUserSid);
-        Assert.IsTrue(ProcessOwner.CurrentUserSid.StartsWith("S-1-5-", StringComparison.Ordinal));
+        Assert.IsTrue(ProcessOwner.CurrentUserSid.StartsWith("S-1-", StringComparison.Ordinal));
         Assert.AreEqual(identity.User.Value, ProcessOwner.CurrentUserSid);
     }
 }
