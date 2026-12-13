@@ -97,6 +97,7 @@ public sealed class PowerAccentEndToEndTests : UITestBase
             ShowUnicodeDescription: true));
 
         var singleItemWithDescription = default((double WidthDip, double HeightDip));
+        var singleItemDescription = (Text: string.Empty, HeightDip: 0d);
         Assert.AreEqual(
             "ñ",
             RunTriggeredGesture(
@@ -104,10 +105,18 @@ public sealed class PowerAccentEndToEndTests : UITestBase
                 notepad,
                 Key.N,
                 Key.Space,
-                toolbar => singleItemWithDescription = MeasureToolbarSizeDip(this, toolbar)));
+                toolbar =>
+                {
+                    singleItemWithDescription = MeasureToolbarSizeDip(this, toolbar);
+                    singleItemDescription = MeasureDescriptionDip(this, toolbar);
+                }));
 
         const double legacyDescriptionMinWidthDip = 648;
         const double expectedToolbarHeightDip = 92 + 36;
+
+        // CharacterName uses FontSize=12 (~16 DIPs on one line vs ~32 DIPs when wrapped under
+        // MaxHeight=36).
+        const double maxSingleLineDescriptionHeightDip = 24;
         const double roundingToleranceDip = 2;
 
         Assert.IsTrue(
@@ -121,11 +130,16 @@ public sealed class PowerAccentEndToEndTests : UITestBase
             singleItemWithDescription.HeightDip,
             roundingToleranceDip,
             "Single-character description should fit on one line without increasing toolbar height.");
+        Assert.IsTrue(
+            singleItemDescription.HeightDip < maxSingleLineDescriptionHeightDip,
+            $"Single-character description should render on one line without wrapping: height={singleItemDescription.HeightDip} DIPs.");
 
         // Two-item Spanish U ("ú", "ü") where the second description ("...DIAERESIS") is wider than
-        // the first ("...ACUTE"): width should stay stable across navigation and still fit on one line.
+        // the first ("...ACUTE"): width and single-line description height should stay stable across navigation.
         var firstItemSize = default((double WidthDip, double HeightDip));
         var secondItemSize = default((double WidthDip, double HeightDip));
+        var firstDescription = (Text: string.Empty, HeightDip: 0d);
+        var secondDescription = (Text: string.Empty, HeightDip: 0d);
         var committed = RunTriggeredGesture(
             this,
             notepad,
@@ -135,13 +149,18 @@ public sealed class PowerAccentEndToEndTests : UITestBase
             {
                 Assert.AreEqual("ú", GetSelectedCharacter(toolbar, ["ú", "ü"]));
                 firstItemSize = MeasureToolbarSizeDip(this, toolbar);
+                firstDescription = MeasureDescriptionDip(this, toolbar);
 
                 KeyboardHelper.SendKey(Key.Space);
                 Assert.AreEqual("ü", GetSelectedCharacter(toolbar, ["ú", "ü"]));
                 secondItemSize = MeasureToolbarSizeDip(this, toolbar);
+                secondDescription = MeasureDescriptionDip(this, toolbar, firstDescription.Text);
             });
 
         Assert.AreEqual("ü", committed, "Stepping to the second Spanish U character should commit it.");
+        Assert.IsTrue(
+            secondDescription.Text.Length > firstDescription.Text.Length,
+            $"Second character should have a longer description to exercise widest-candidate sizing: first='{firstDescription.Text}', second='{secondDescription.Text}'.");
         Assert.IsTrue(
             firstItemSize.WidthDip < legacyDescriptionMinWidthDip,
             $"Two-character bar with Unicode description should also stay below {legacyDescriptionMinWidthDip} DIPs: actual={firstItemSize.WidthDip} DIPs.");
@@ -155,6 +174,17 @@ public sealed class PowerAccentEndToEndTests : UITestBase
             secondItemSize.HeightDip,
             roundingToleranceDip,
             "Widest candidate description should still fit on one line without increasing toolbar height.");
+        Assert.IsTrue(
+            firstDescription.HeightDip < maxSingleLineDescriptionHeightDip,
+            $"First description should render on one line without wrapping: height={firstDescription.HeightDip} DIPs.");
+        Assert.IsTrue(
+            secondDescription.HeightDip < maxSingleLineDescriptionHeightDip,
+            $"Wider second description should render on one line without wrapping: height={secondDescription.HeightDip} DIPs.");
+        Assert.AreEqual(
+            firstDescription.HeightDip,
+            secondDescription.HeightDip,
+            roundingToleranceDip,
+            $"Stepping to a wider description should preserve single-line description height: first={firstDescription.HeightDip} DIPs, second={secondDescription.HeightDip} DIPs.");
     }
 
     [TestMethod]
