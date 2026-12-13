@@ -12,11 +12,12 @@ namespace Awake
 {
     /// <summary>
     /// The "sunrise" behind the active header: Awake keeps the PC from sleeping, so turning it on
-    /// raises a sun over the header's bottom edge. Starting Awake ignites it with a flash and a
-    /// shockwave from the Start button and light spreads along the horizon; while Awake runs the sun
-    /// breathes, soft light beams turn slowly around it and a few motes drift up; stopping it sets
-    /// the sun. Everything is made of composition visuals and animations, so it costs no UI-thread
-    /// work while it runs.
+    /// raises a sun out of the haze at the bottom of the header. Starting Awake ignites it with a
+    /// flash and a shockwave from the Start button and a streak of light spreads out from the sun;
+    /// while Awake runs the sun breathes, soft light beams turn slowly around it and a few motes
+    /// drift up; stopping it sets the sun. The scene fades out toward the bottom of the header, so it
+    /// never ends in a hard line. Everything is made of composition visuals and animations, so it
+    /// costs no UI-thread work while it runs.
     /// </summary>
     internal sealed class AwakeSunriseEffect
     {
@@ -29,6 +30,9 @@ namespace Awake
 
         private readonly Compositor _compositor;
         private readonly ContainerVisual _root;
+        private readonly ContainerVisual _scene;
+        private readonly CompositionVisualSurface _surface;
+        private readonly SpriteVisual _view;
         private readonly CubicBezierEasingFunction _easeOutExpo;
         private readonly CubicBezierEasingFunction _easeInOut;
         private readonly CubicBezierEasingFunction _easeIn;
@@ -36,7 +40,7 @@ namespace Awake
         private ContainerVisual? _sunGroup;
         private ContainerVisual? _beamGroup;
         private ContainerVisual? _moteGroup;
-        private ContainerVisual? _horizonGroup;
+        private ContainerVisual? _streakGroup;
         private Vector2 _size;
         private Vector2 _sunCenter;
         private float _sunDiameter;
@@ -49,9 +53,35 @@ namespace Awake
             _easeOutExpo = _compositor.CreateCubicBezierEasingFunction(new Vector2(0.16f, 1f), new Vector2(0.3f, 1f));
             _easeInOut = _compositor.CreateCubicBezierEasingFunction(new Vector2(0.45f, 0f), new Vector2(0.55f, 1f));
             _easeIn = _compositor.CreateCubicBezierEasingFunction(new Vector2(0.4f, 0f), new Vector2(1f, 1f));
+
+            // The scene is drawn through a vertical alpha mask, so it dissolves toward the bottom of
+            // the header instead of being cut off where the content below begins.
+            _scene = _compositor.CreateContainerVisual();
+            _surface = _compositor.CreateVisualSurface();
+            _surface.SourceVisual = _scene;
+
+            var sceneBrush = _compositor.CreateSurfaceBrush(_surface);
+            sceneBrush.Stretch = CompositionStretch.Fill;
+
+            var fade = _compositor.CreateLinearGradientBrush();
+            fade.StartPoint = new Vector2(0.5f, 0f);
+            fade.EndPoint = new Vector2(0.5f, 1f);
+            fade.ColorStops.Add(Stop(0f, Colors.White, 1f));
+            fade.ColorStops.Add(Stop(0.66f, Colors.White, 1f));
+            fade.ColorStops.Add(Stop(0.83f, Colors.White, 0.6f));
+            fade.ColorStops.Add(Stop(0.94f, Colors.White, 0.18f));
+            fade.ColorStops.Add(Stop(1f, Colors.White, 0f));
+
+            var masked = _compositor.CreateMaskBrush();
+            masked.Source = sceneBrush;
+            masked.Mask = fade;
+
+            _view = _compositor.CreateSpriteVisual();
+            _view.Brush = masked;
+            _root.Children.InsertAtTop(_view);
         }
 
-        public bool IsShown => _root.Children.Count > 0;
+        public bool IsShown => _scene.Children.Count > 0;
 
         /// <summary>
         /// Builds the scene for a header of <paramref name="size"/>. With <paramref name="animate"/>
@@ -72,10 +102,12 @@ namespace Awake
 
             _size = size;
             _root.Size = size;
-            _root.Clip = _compositor.CreateInsetClip();
+            _scene.Size = size;
+            _surface.SourceSize = size;
+            _view.Size = size;
 
             _sunDiameter = MathF.Max(size.X * 0.95f, size.Y * 2.3f);
-            _sunCenter = new Vector2(size.X * 0.8f, size.Y * 0.97f);
+            _sunCenter = new Vector2(size.X * 0.8f, size.Y * 0.84f);
 
             if (!animate)
             {
@@ -85,7 +117,7 @@ namespace Awake
             float strength = palette.IsDark ? 0.75f : 1f;
             BuildBeams(palette, strength, animate);
             BuildSun(palette, strength, animate);
-            BuildHorizon(palette, strength, animate);
+            BuildStreak(palette, strength, animate);
             if (animate)
             {
                 BuildMotes(palette);
@@ -128,8 +160,8 @@ namespace Awake
 
             _beamGroup.StartAnimation("Scale", Vector3To(new Vector3(0.55f, 0.55f, 1f), 320, _easeIn));
             _beamGroup.StartAnimation("Opacity", ScalarTo(0f, 320, _easeIn));
-            _horizonGroup?.StartAnimation("Scale", Vector3To(new Vector3(0f, 1f, 1f), 400, _easeIn));
-            _horizonGroup?.StartAnimation("Opacity", ScalarTo(0f, 400, _easeIn));
+            _streakGroup?.StartAnimation("Scale", Vector3To(new Vector3(0f, 1f, 1f), 400, _easeIn));
+            _streakGroup?.StartAnimation("Opacity", ScalarTo(0f, 400, _easeIn));
             _moteGroup?.StartAnimation("Opacity", ScalarTo(0f, 220, _easeIn));
 
             batch.End();
@@ -146,11 +178,11 @@ namespace Awake
         public void Clear()
         {
             _generation++;
-            _root.Children.RemoveAll();
+            _scene.Children.RemoveAll();
             _sunGroup = null;
             _beamGroup = null;
             _moteGroup = null;
-            _horizonGroup = null;
+            _streakGroup = null;
         }
 
         // The sun: a bright core fading through the accent ramp, plus a wide, faint corona. The
@@ -159,7 +191,7 @@ namespace Awake
         {
             _sunGroup = _compositor.CreateContainerVisual();
             _sunGroup.Offset = new Vector3(_sunCenter, 0);
-            _root.Children.InsertAtTop(_sunGroup);
+            _scene.Children.InsertAtTop(_sunGroup);
 
             var corona = CreateDisc(_sunDiameter * 1.9f, RadialBrush(
                 (0f, palette.Light2, 0.42f * strength),
@@ -191,7 +223,7 @@ namespace Awake
         {
             _beamGroup = _compositor.CreateContainerVisual();
             _beamGroup.Offset = new Vector3(_sunCenter, 0);
-            _root.Children.InsertAtTop(_beamGroup);
+            _scene.Children.InsertAtTop(_beamGroup);
 
             var rotor = _compositor.CreateContainerVisual();
             _beamGroup.Children.InsertAtTop(rotor);
@@ -247,57 +279,47 @@ namespace Awake
             }
         }
 
-        // The horizon catching the first light: a crisp line along the header's bottom edge with a
-        // soft glow above it, both brightest under the sun. It breathes with the sun.
-        private void BuildHorizon(SunrisePalette palette, float strength, bool animate)
+        // A soft streak of light running sideways through the sun, brightest at its core. It
+        // breathes with the sun.
+        private void BuildStreak(SunrisePalette palette, float strength, bool animate)
         {
-            _horizonGroup = _compositor.CreateContainerVisual();
-            _horizonGroup.Size = _size;
-            _horizonGroup.CenterPoint = new Vector3(_sunCenter.X, _size.Y, 0);
-            _root.Children.InsertAtTop(_horizonGroup);
+            _streakGroup = _compositor.CreateContainerVisual();
+            _streakGroup.Size = _size;
+            _streakGroup.CenterPoint = new Vector3(_sunCenter, 0);
+            _scene.Children.InsertAtTop(_streakGroup);
 
             float sun = _sunCenter.X / _size.X;
+            var across = _compositor.CreateLinearGradientBrush();
+            across.StartPoint = new Vector2(0f, 0.5f);
+            across.EndPoint = new Vector2(1f, 0.5f);
+            across.ColorStops.Add(Stop(0f, palette.Light3, 0f));
+            across.ColorStops.Add(Stop(sun * 0.45f, palette.Light3, 0.1f * strength));
+            across.ColorStops.Add(Stop(sun - 0.1f, palette.Light3, 0.35f * strength));
+            across.ColorStops.Add(Stop(sun, Colors.White, 0.85f * strength));
+            across.ColorStops.Add(Stop(MathF.Min(1f, sun + 0.1f), palette.Light3, 0.35f * strength));
+            across.ColorStops.Add(Stop(1f, palette.Light3, 0.1f * strength));
 
-            CompositionLinearGradientBrush Across(float edge, float shoulder, float peak)
-            {
-                var brush = _compositor.CreateLinearGradientBrush();
-                brush.StartPoint = new Vector2(0f, 0.5f);
-                brush.EndPoint = new Vector2(1f, 0.5f);
-                brush.ColorStops.Add(Stop(0f, palette.Light2, edge * strength));
-                brush.ColorStops.Add(Stop(sun * 0.5f, palette.Light2, shoulder * strength));
-                brush.ColorStops.Add(Stop(sun, Colors.White, peak * strength));
-                brush.ColorStops.Add(Stop(MathF.Min(1f, sun + 0.13f), palette.Light2, shoulder * strength));
-                brush.ColorStops.Add(Stop(1f, palette.Light2, edge * strength));
-                return brush;
-            }
+            var band = _compositor.CreateLinearGradientBrush();
+            band.StartPoint = new Vector2(0.5f, 0f);
+            band.EndPoint = new Vector2(0.5f, 1f);
+            band.ColorStops.Add(Stop(0f, Colors.White, 0f));
+            band.ColorStops.Add(Stop(0.5f, Colors.White, 1f));
+            band.ColorStops.Add(Stop(1f, Colors.White, 0f));
 
-            const float glowHeight = 22f;
-            var up = _compositor.CreateLinearGradientBrush();
-            up.StartPoint = new Vector2(0.5f, 1f);
-            up.EndPoint = new Vector2(0.5f, 0f);
-            up.ColorStops.Add(Stop(0f, Colors.White, 1f));
-            up.ColorStops.Add(Stop(0.35f, Colors.White, 0.35f));
-            up.ColorStops.Add(Stop(1f, Colors.White, 0f));
+            var brush = _compositor.CreateMaskBrush();
+            brush.Source = across;
+            brush.Mask = band;
 
-            var glowBrush = _compositor.CreateMaskBrush();
-            glowBrush.Source = Across(0f, 0.18f, 0.7f);
-            glowBrush.Mask = up;
-
-            var glow = _compositor.CreateSpriteVisual();
-            glow.Brush = glowBrush;
-            glow.Size = new Vector2(_size.X, glowHeight);
-            glow.Offset = new Vector3(0, _size.Y - glowHeight, 0);
-            _horizonGroup.Children.InsertAtTop(glow);
-
-            var line = _compositor.CreateSpriteVisual();
-            line.Brush = Across(0.05f, 0.45f, 1f);
-            line.Size = new Vector2(_size.X, 1.5f);
-            line.Offset = new Vector3(0, _size.Y - 1.5f, 0);
-            _horizonGroup.Children.InsertAtTop(line);
+            const float height = 14f;
+            var streak = _compositor.CreateSpriteVisual();
+            streak.Brush = brush;
+            streak.Size = new Vector2(_size.X, height);
+            streak.Offset = new Vector3(0, _sunCenter.Y - (height / 2f), 0);
+            _streakGroup.Children.InsertAtTop(streak);
 
             if (animate)
             {
-                glow.StartAnimation("Opacity", Pulse(0.65f, 1f, 5.2f, 0f));
+                streak.StartAnimation("Opacity", Pulse(0.6f, 1f, 5.2f, 0f));
             }
         }
 
@@ -305,7 +327,7 @@ namespace Awake
         private void BuildMotes(SunrisePalette palette)
         {
             _moteGroup = _compositor.CreateContainerVisual();
-            _root.Children.InsertAtTop(_moteGroup);
+            _scene.Children.InsertAtTop(_moteGroup);
 
             for (int i = 0; i < MoteCount; i++)
             {
@@ -355,7 +377,7 @@ namespace Awake
             var flash = CreateDisc(_size.Y * 1.1f, RadialBrush((0f, Colors.White, 0.95f), (0.35f, palette.Light2, 0.6f), (1f, palette.Light1, 0f)));
             flash.Offset = new Vector3(origin, 0);
             flash.Opacity = 0f;
-            _root.Children.InsertAtTop(flash);
+            _scene.Children.InsertAtTop(flash);
             flash.StartAnimation("Scale", Vector3From(new Vector3(0.15f, 0.15f, 1f), new Vector3(1.9f, 1.9f, 1f), 520, 0, _easeOutExpo));
             flash.StartAnimation("Opacity", Keys((0f, 1f), (0.15f, 1f), (1f, 0f), 560, 0));
 
@@ -367,7 +389,7 @@ namespace Awake
                 (1f, palette.Light1, 0f)));
             ring.Offset = new Vector3(origin, 0);
             ring.Opacity = 0f;
-            _root.Children.InsertAtTop(ring);
+            _scene.Children.InsertAtTop(ring);
             ring.StartAnimation("Scale", Vector3From(new Vector3(0.03f, 0.03f, 1f), new Vector3(1f, 1f, 1f), 820, 30, _easeOutExpo));
             ring.StartAnimation("Opacity", Keys((0f, 0.95f), (0.35f, 0.75f), (1f, 0f), 860, 30));
 
@@ -376,9 +398,9 @@ namespace Awake
             _beamGroup!.StartAnimation("Scale", Vector3From(new Vector3(0.15f, 0.15f, 1f), Vector3.One, 1300, 300, _easeOutExpo));
             _beamGroup.StartAnimation("Opacity", Keys((0f, 0f), (1f, 1f), 900, 300));
 
-            // The first light races along the horizon in both directions from the sun.
-            _horizonGroup!.StartAnimation("Scale", Vector3From(new Vector3(0f, 1f, 1f), Vector3.One, 1100, 220, _easeOutExpo));
-            _horizonGroup.StartAnimation("Opacity", Keys((0f, 0f), (0.2f, 1f), 1100, 220));
+            // The first light shoots out sideways from the sun.
+            _streakGroup!.StartAnimation("Scale", Vector3From(new Vector3(0f, 1f, 1f), Vector3.One, 1100, 220, _easeOutExpo));
+            _streakGroup.StartAnimation("Opacity", Keys((0f, 0f), (0.2f, 1f), 1100, 220));
 
             _moteGroup?.StartAnimation("Opacity", Keys((0f, 0f), (1f, 1f), 600, 1100));
         }
@@ -388,8 +410,8 @@ namespace Awake
         {
             RiseSun(fromDepth: 0.3f, milliseconds: 750, delayMs: 0, fromScale: 0.9f);
             _beamGroup!.StartAnimation("Opacity", Keys((0f, 0f), (1f, 1f), 650, 80));
-            _horizonGroup!.StartAnimation("Scale", Vector3From(new Vector3(0.35f, 1f, 1f), Vector3.One, 800, 0, _easeOutExpo));
-            _horizonGroup.StartAnimation("Opacity", Keys((0f, 0f), (1f, 1f), 500, 0));
+            _streakGroup!.StartAnimation("Scale", Vector3From(new Vector3(0.35f, 1f, 1f), Vector3.One, 800, 0, _easeOutExpo));
+            _streakGroup.StartAnimation("Opacity", Keys((0f, 0f), (1f, 1f), 500, 0));
             _moteGroup?.StartAnimation("Opacity", Keys((0f, 0f), (1f, 1f), 500, 400));
         }
 
