@@ -7034,7 +7034,7 @@ Text uses the current drawing color.</value>
     <value>Use pinch to resize</value>
   </data>
   <data name="GrabAndMove_TouchResizeWithPinch.Description" xml:space="preserve">
-    <value>When on, spread or pinch two fingers to resize proportionally. When off, slide both fingers in the same direction to drag the nearest edge or corner</value>
+    <value>When on, spread or pinch two fingers horizontally to change the width and vertically to change the height. When off, slide both fingers in the same direction to drag the nearest edge or corner</value>
   </data>
   <data name="GrabAndMove_UseAltResize.Header" xml:space="preserve">
     <value>Resize windows with the modifier key + right-click</value>

@@ -52,12 +52,21 @@ switches the touchscreen gesture for the next resize without restarting the modu
 - **Off (default):** Place the first finger near the edge or corner and add a second before
   dragging. The midpoint drives the same resize logic as right-drag. Lifting either finger
   ends the resize.
-- **On:** Spread or pinch the fingers to resize proportionally. You can add a second
-  finger during a one-finger move, and lift either finger to continue moving with the other.
+- **On:** Spread or pinch the fingers to resize in the direction of the gesture. Horizontal
+  separation changes width, vertical separation changes height, and the midpoint anchors
+  the resize. You can add a second finger during a one-finger move, and lift either finger
+  to continue moving with the other.
 
 Both modes read the two contacts from the same Windows pointer frame, leave the mouse
 pointer in place, and stop resizing when the modifier is released. The touchpad settings
 and gestures are independent.
+
+To run the standalone pinch geometry regression checks from a Visual Studio developer prompt:
+
+```cmd
+cl /nologo /std:c++20 /EHsc /I src\modules\GrabAndMove\GrabAndMove src\modules\GrabAndMove\Tests\PinchMathTests.cpp /Fo"%TEMP%\PinchMathTests.obj" /Fe"%TEMP%\PinchMathTests.exe"
+"%TEMP%\PinchMathTests.exe"
+```
 
 ## UI tests
 

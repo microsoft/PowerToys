@@ -14,16 +14,8 @@ namespace GrabAndMoveInput
         RECT window{};
     };
 
-    inline double PinchDistance(POINT a, POINT b)
-    {
-        const double dx = static_cast<double>(b.x) - a.x;
-        const double dy = static_cast<double>(b.y) - a.y;
-        return std::sqrt(dx * dx + dy * dy);
-    }
-
-    // Apply the change in finger separation to the window's diagonal rather
-    // than multiplying by the ratio of the two distances. This avoids large
-    // jumps and keeps the aspect ratio and the point under the midpoint.
+    // Apply the change in separation in screen pixels on each axis. Using
+    // deltas rather than ratios avoids jumps when the initial span is small.
     inline RECT PinchRect(const PinchStart& start, POINT a, POINT b, SIZE minSize, SIZE maxSize)
     {
         const double width = static_cast<double>(start.window.right) - start.window.left;
@@ -33,18 +25,20 @@ namespace GrabAndMoveInput
             return start.window;
         }
 
-        const double diagonal = std::sqrt(width * width + height * height);
-        double scale = (diagonal + PinchDistance(a, b) - PinchDistance(start.a, start.b)) / diagonal;
-        scale = (std::max)({ scale, minSize.cx / width, minSize.cy / height });
-        scale = (std::min)({ scale, maxSize.cx / width, maxSize.cy / height });
+        const double deltaX = std::abs(static_cast<double>(b.x) - a.x) -
+                              std::abs(static_cast<double>(start.b.x) - start.a.x);
+        const double deltaY = std::abs(static_cast<double>(b.y) - a.y) -
+                              std::abs(static_cast<double>(start.b.y) - start.a.y);
+        const double newWidth = std::clamp(width + deltaX, static_cast<double>(minSize.cx), static_cast<double>(maxSize.cx));
+        const double newHeight = std::clamp(height + deltaY, static_cast<double>(minSize.cy), static_cast<double>(maxSize.cy));
 
         const double startMidX = (static_cast<double>(start.a.x) + start.b.x) / 2.0;
         const double startMidY = (static_cast<double>(start.a.y) + start.b.y) / 2.0;
         const double midX = (static_cast<double>(a.x) + b.x) / 2.0;
         const double midY = (static_cast<double>(a.y) + b.y) / 2.0;
 
-        const LONG left = std::lround(midX + (start.window.left - startMidX) * scale);
-        const LONG top = std::lround(midY + (start.window.top - startMidY) * scale);
-        return RECT{ left, top, left + std::lround(width * scale), top + std::lround(height * scale) };
+        const LONG left = std::lround(midX + (start.window.left - startMidX) * (newWidth / width));
+        const LONG top = std::lround(midY + (start.window.top - startMidY) * (newHeight / height));
+        return RECT{ left, top, left + std::lround(newWidth), top + std::lround(newHeight) };
     }
 }
