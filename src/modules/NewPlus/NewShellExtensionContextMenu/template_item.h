@@ -18,7 +18,8 @@ namespace newplus
     class template_item
     {
     public:
-        template_item(const std::filesystem::path entry);
+        template_item(std::filesystem::path entry);
+        template_item(std::filesystem::path entry, DWORD file_attributes);
 
         std::wstring get_menu_title(const bool show_extension, const bool show_starting_digits, const bool show_resolved_variables) const;
 
@@ -35,6 +36,8 @@ namespace newplus
         void enter_rename_mode(const std::filesystem::path target_fullpath, const POINT mouse_position_at_invoke, const context_menu_lifecycle::activity_guard& activity) const;
 
         std::filesystem::path path;
+        bool is_dir = false;
+        DWORD file_attributes = INVALID_FILE_ATTRIBUTES;
 
     private:
         static DWORD WINAPI rename_worker_thread_proc(void* parameter);

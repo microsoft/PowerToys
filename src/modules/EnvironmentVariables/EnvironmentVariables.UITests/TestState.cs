@@ -104,12 +104,6 @@ internal sealed class TestState : IDisposable
         return key?.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
     }
 
-    internal static string? ReadSystemVariable(string name)
-    {
-        using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager\Environment");
-        return key?.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
-    }
-
     internal static void StopEditor()
     {
         Assert.IsTrue(

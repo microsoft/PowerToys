@@ -2,7 +2,7 @@
 
 #include <WorkspacesLib/WorkspacesData.h>
 #include <WorkspacesLib/IPCHelper.h>
-#include <WorkspacesLib/SignatureVerification.h>
+#include <common/utils/SignatureVerification.h>
 
 class LauncherUIHelper
 {

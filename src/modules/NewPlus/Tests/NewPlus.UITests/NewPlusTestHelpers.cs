@@ -125,12 +125,28 @@ public sealed partial class NewPlusTests
             root => root?["enabled"]?[ModuleName]?.GetValue<bool>() == enabled,
             $"enabled.NewPlus={enabled}");
 
-        var registration = WaitHelper.WaitForStable(
-            observe: () =>
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        {
+            var classicHandler = WaitHelper.WaitForStable(
+                observe: ReadClassicHandlerRegistration,
+                isMatch: value => value is null,
+                timeoutMS: TimeoutMS,
+                requiredConsecutiveMatches: 2,
+                pollIntervalMS: 250);
+            Assert.IsTrue(
+                classicHandler.Succeeded,
+                $"Windows 11 should not register New+'s classic Win10 handler. Last value: {classicHandler.LastObservation}.");
+
+            if (enabled)
             {
-                using var key = Registry.CurrentUser.OpenSubKey(HandlerKey);
-                return key?.GetValue(null) as string;
-            },
+                WaitForSparsePackageRegistration();
+            }
+
+            return;
+        }
+
+        var registration = WaitHelper.WaitForStable(
+            observe: ReadClassicHandlerRegistration,
             isMatch: value => enabled ? value == "{FF90D477-E32A-4BE8-8CC5-A502A97F5401}" : value is null,
             timeoutMS: TimeoutMS,
             requiredConsecutiveMatches: 2,
@@ -139,6 +155,27 @@ public sealed partial class NewPlusTests
             $"Runner did not {(enabled ? "register" : "unregister")} New+'s handler. Last value: {registration.LastObservation}. " +
             "Classic-handler registration requires a Release (NDEBUG) product runtime or ENABLE_REGISTRATION.";
         Assert.IsTrue(registration.Succeeded, registrationMessage);
+    }
+
+    private static string? ReadClassicHandlerRegistration()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(HandlerKey);
+        return key?.GetValue(null) as string;
+    }
+
+    private static void WaitForSparsePackageRegistration()
+    {
+        var packageManager = new Windows.Management.Deployment.PackageManager();
+        var registered = WaitHelper.WaitForStable(
+            observe: () => packageManager.FindPackagesForUser(string.Empty)
+                .Any(package => package.Id.Name == "Microsoft.PowerToys.NewPlusContextMenu"),
+            isMatch: value => value,
+            timeoutMS: TimeoutMS,
+            requiredConsecutiveMatches: 2,
+            pollIntervalMS: 250);
+        Assert.IsTrue(
+            registered.Succeeded,
+            "NewPlusPackage.msix did not register. Windows 11 requires the signed, trusted tier-1 package; a classic-menu fallback would not test New+.");
     }
 
     private void SetDisplayOption(string caption, string property, bool enabled)
@@ -246,15 +283,7 @@ public sealed partial class NewPlusTests
     {
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
-            var packageManager = new Windows.Management.Deployment.PackageManager();
-            var registered = WaitHelper.WaitForStable(
-                observe: () => packageManager.FindPackagesForUser(string.Empty)
-                    .Any(package => package.Id.Name == "Microsoft.PowerToys.NewPlusContextMenu"),
-                isMatch: value => value,
-                timeoutMS: TimeoutMS,
-                requiredConsecutiveMatches: 2,
-                pollIntervalMS: 250);
-            Assert.IsTrue(registered.Succeeded, "NewPlusPackage.msix did not register. Windows 11 requires the signed, trusted tier-1 package; a classic-menu fallback would not test New+.");
+            WaitForSparsePackageRegistration();
         }
 
         if (explorerRestarted)

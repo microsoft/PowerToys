@@ -81,6 +81,7 @@ public sealed partial class TrayPaletteWindow : WindowEx,
             () => { },
             ShowQuickActions);
         _pageHost.Opened += PageHost_Opened;
+        _pageHost.DetailsPaneWidthChanged += PageHost_DetailsPaneWidthChanged;
         _pageController.Closed += PageController_Closed;
         WeakReferenceMessenger.Default.Register<RequestShowPaletteAtMessage>(this);
         WeakReferenceMessenger.Default.Register<HideWindowMessage>(this);
@@ -160,7 +161,10 @@ public sealed partial class TrayPaletteWindow : WindowEx,
         var currentScale = Root.XamlRoot?.RasterizationScale ?? scale;
         var borderWidth = (int)Math.Ceiling((AppWindow.Size.Width - AppWindow.ClientSize.Width) * scale / currentScale);
         var borderHeight = (int)Math.Ceiling((AppWindow.Size.Height - AppWindow.ClientSize.Height) * scale / currentScale);
-        var width = Math.Min(FlyoutWindowHelper.ScaleToPhysicalPixels(_pageHost.IsOpen ? 500 : 360, scale) + borderWidth, work.Width);
+
+        // An open page widens to the left for its details pane, like the dock flyout does.
+        var widthDip = _pageHost.IsOpen ? 500 + _pageHost.DetailsPaneWidth : 360;
+        var width = Math.Min(FlyoutWindowHelper.ScaleToPhysicalPixels(widthDip, scale) + borderWidth, work.Width);
         var height = Math.Min(FlyoutWindowHelper.ScaleToPhysicalPixels(heightDip, scale) + borderHeight, work.Height - FlyoutWindowHelper.ScaleToPhysicalPixels(16, scale));
         var gap = FlyoutWindowHelper.ScaleToPhysicalPixels(8, scale);
         var x = Math.Clamp(_anchor.right - width, work.X, work.X + work.Width - width);
@@ -373,6 +377,14 @@ public sealed partial class TrayPaletteWindow : WindowEx,
     {
         QuickActions.Visibility = Visibility.Collapsed;
         PositionWindow();
+    }
+
+    private void PageHost_DetailsPaneWidthChanged(object? sender, EventArgs e)
+    {
+        if (_visible && !_closed && _pageHost.IsOpen)
+        {
+            PositionWindow();
+        }
     }
 
     private void PageController_Closed(object? sender, EventArgs e)

@@ -39,6 +39,29 @@ private:
         }
     }
 
+    // Update Win11 sparse MSIX package registration based on whether top-level Win11 menu should be active
+    void UpdateWin11PackageRegistration(bool shouldBeRegistered)
+    {
+        if (!package::IsWin11OrGreater())
+        {
+            return;
+        }
+
+        if (shouldBeRegistered)
+        {
+            std::wstring path = get_module_folderpath(globals::instance);
+            std::wstring packageUri = path + L"\\FileLocksmithContextMenuPackage.msix";
+            if (!package::IsPackageRegisteredWithPowerToysVersion(constants::nonlocalizable::ContextMenuPackageName))
+            {
+                package::RegisterSparsePackage(path, packageUri);
+            }
+        }
+        else
+        {
+            package::UnRegisterPackage(constants::nonlocalizable::ContextMenuPackageName);
+        }
+    }
+
 public:
     FileLocksmithModule()
     {
@@ -104,17 +127,9 @@ public:
     {
         Logger::info(L"File Locksmith enabled");
 
-        if (package::IsWin11OrGreater())
-        {
-            std::wstring path = get_module_folderpath(globals::instance);
-            std::wstring packageUri = path + L"\\FileLocksmithContextMenuPackage.msix";
-            if (!package::IsPackageRegisteredWithPowerToysVersion(constants::nonlocalizable::ContextMenuPackageName))
-            {
-                package::RegisterSparsePackage(path, packageUri);
-            }
-        }
-
         m_enabled = true;
+        m_extended_only = FileLocksmithSettingsInstance().GetShowInExtendedContextMenu();
+        UpdateWin11PackageRegistration(m_enabled && !m_extended_only);
         UpdateRegistration(m_enabled);
     }
 
@@ -122,6 +137,7 @@ public:
     {
         Logger::info(L"File Locksmith disabled");
         m_enabled = false;
+        UpdateWin11PackageRegistration(false);
         UpdateRegistration(m_enabled);
     }
 
@@ -133,8 +149,13 @@ public:
     virtual void toggle_extended_only(bool extended_only)
     {
         Logger::info(L"File Locksmith toggle extended only");
+        const bool changed = (m_extended_only != extended_only);
         m_extended_only = extended_only;
         save_settings();
+        if (changed)
+        {
+            UpdateWin11PackageRegistration(m_enabled && !m_extended_only);
+        }
     }
 
     virtual bool is_extended_only()
@@ -149,7 +170,7 @@ public:
 
 private:
     bool m_enabled = false;
-    bool m_extended_only;
+    bool m_extended_only = false;
     bool m_confirm_only_for_others{ false };
 
     void init_settings()

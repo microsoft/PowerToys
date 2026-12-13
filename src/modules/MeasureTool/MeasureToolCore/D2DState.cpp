@@ -1,6 +1,7 @@
 #include "pch.h"
 
 #include "constants.h"
+#include "D2DRenderingHelpers.h"
 #include "D2DState.h"
 #include "DxgiAPI.h"
 
@@ -22,9 +23,38 @@ namespace
 
 D2DState::D2DState(const DxgiAPI* dxgi,
                    HWND window,
-                   std::vector<D2D1::ColorF> solidBrushesColors)
+                   const std::vector<D2D1::ColorF>& solidBrushesColors) :
+    dxgiAPI{ dxgi }
 {
-    dxgiAPI = dxgi;
+    Initialize(window, solidBrushesColors);
+}
+
+void D2DState::Reset() noexcept
+{
+    shadowEffect = nullptr;
+    textRenderer = nullptr;
+    solidBrushes.clear();
+    textFormat = nullptr;
+    shadowBrush = nullptr;
+    shadowCommandContext = nullptr;
+    if (dxgiWindowState.compositionTarget)
+    {
+        dxgiWindowState.compositionTarget->SetRoot(nullptr);
+    }
+    dxgiWindowState = {};
+
+    if (dxgiAPI && dxgiAPI->compositionDevice)
+    {
+        dxgiAPI->compositionDevice->Commit();
+    }
+}
+
+void D2DState::Initialize(HWND window, const std::vector<D2D1::ColorF>& solidBrushesColors)
+{
+    if (!dxgiAPI || solidBrushesColors.size() <= Brush::border)
+    {
+        winrt::throw_hresult(E_INVALIDARG);
+    }
 
     unsigned dpi = DPIAware::DEFAULT_DPI;
     DPIAware::GetScreenDPIForWindow(window, dpi);
@@ -32,7 +62,8 @@ D2DState::D2DState(const DxgiAPI* dxgi,
 
     dxgiWindowState = dxgiAPI->CreateD2D1RenderTarget(window);
 
-    winrt::check_hresult(dxgiWindowState.rt->CreateCompatibleRenderTarget(bitmapRt.put()));
+    winrt::check_hresult(dxgiAPI->d2dDevice1->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, shadowCommandContext.put()));
+    winrt::check_hresult(shadowCommandContext->CreateSolidColorBrush(solidBrushesColors[Brush::border], shadowBrush.put()));
 
     winrt::check_hresult(dxgiAPI->writeFactory->CreateTextFormat(L"Segoe UI Variable Text",
                                                                  nullptr,
@@ -46,6 +77,7 @@ D2DState::D2DState(const DxgiAPI* dxgi,
     winrt::check_hresult(textFormat->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER));
     winrt::check_hresult(textFormat->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP));
 
+    solidBrushes.clear();
     solidBrushes.resize(solidBrushesColors.size());
     for (size_t i = 0; i < solidBrushes.size(); ++i)
     {
@@ -57,10 +89,21 @@ D2DState::D2DState(const DxgiAPI* dxgi,
     winrt::check_hresult(shadowEffect->SetValue(D2D1_SHADOW_PROP_BLUR_STANDARD_DEVIATION, consts::SHADOW_RADIUS));
     winrt::check_hresult(shadowEffect->SetValue(D2D1_SHADOW_PROP_COLOR, D2D1::ColorF(0.f, 0.f, 0.f, consts::SHADOW_OPACITY)));
 
-    winrt::check_hresult(deviceContext->CreateEffect(CLSID_D2D12DAffineTransform, affineTransformEffect.put()));
-    affineTransformEffect->SetInputEffect(0, shadowEffect.get());
+    textRenderer = winrt::make_self<PerGlyphOpacityTextRender>(dxgiAPI->d2dFactory2, dxgiWindowState.rt, solidBrushes[Brush::foreground]);
+}
 
-    textRenderer = winrt::make_self<PerGlyphOpacityTextRender>(dxgi->d2dFactory2, dxgiWindowState.rt, solidBrushes[Brush::foreground]);
+void D2DState::Recreate(HWND window, const std::vector<D2D1::ColorF>& solidBrushesColors)
+{
+    Reset();
+    try
+    {
+        Initialize(window, solidBrushesColors);
+    }
+    catch (...)
+    {
+        Reset();
+        throw;
+    }
 }
 
 void D2DState::DrawTextBox(const wchar_t* text,
@@ -114,26 +157,21 @@ void D2DState::DrawTextBox(const wchar_t* text,
     }
 
     // Draw shadow
-    bitmapRt->BeginDraw();
-    bitmapRt->Clear(D2D1::ColorF(0.f, 0.f, 0.f, 0.f));
-    D2D1_ROUNDED_RECT textBoxRect;
-    textBoxRect.radiusX = textBoxRect.radiusY = consts::TEXT_BOX_CORNER_RADIUS * dpiScale;
-    textBoxRect.rect.bottom = textRect.bottom;
-    textBoxRect.rect.top = textRect.top;
-    textBoxRect.rect.left = textRect.left;
-    textBoxRect.rect.right = textRect.right;
-    bitmapRt->FillRoundedRectangle(textBoxRect, solidBrushes[Brush::border].get());
-    bitmapRt->EndDraw();
+    D2D1_ROUNDED_RECT textBoxRect{
+        .rect = textRect,
+        .radiusX = consts::TEXT_BOX_CORNER_RADIUS * dpiScale,
+        .radiusY = consts::TEXT_BOX_CORNER_RADIUS * dpiScale
+    };
 
-    wil::com_ptr<ID2D1Bitmap> rtBitmap;
-    bitmapRt->GetBitmap(&rtBitmap);
-
-    shadowEffect->SetInput(0, rtBitmap.get());
-    const auto shadowMatrix = D2D1::Matrix3x2F::Translation(SHADOW_OFFSET, SHADOW_OFFSET);
-    winrt::check_hresult(affineTransformEffect->SetValue(D2D1_2DAFFINETRANSFORM_PROP_TRANSFORM_MATRIX,
-                                                         shadowMatrix));
-    auto deviceContext = dxgiWindowState.rt.as<ID2D1DeviceContext>();
-    deviceContext->DrawImage(affineTransformEffect.get(), D2D1_INTERPOLATION_MODE_LINEAR);
+    const auto deviceContext = dxgiWindowState.rt.as<ID2D1DeviceContext>();
+    // Shadow is best-effort: failures must not abort drawing the text box itself.
+    static_cast<void>(D2DRenderingHelpers::DrawRoundedRectShadow(
+        deviceContext.get(),
+        shadowCommandContext.get(),
+        shadowBrush.get(),
+        shadowEffect.get(),
+        textBoxRect,
+        SHADOW_OFFSET));
 
     // Draw text box border rectangle
     dxgiWindowState.rt->DrawRoundedRectangle(textBoxRect, solidBrushes[Brush::border].get());

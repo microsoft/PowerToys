@@ -779,53 +779,45 @@ BOOL GetEnumeratedFileName(__out_ecount(cchMax) PWSTR pszUniqueName, UINT cchMax
 // We do not enumerate child items - only items the user selected.
 bool ShellItemArrayContainsRenamableItem(_In_ IShellItemArray* shellItemArray)
 {
-    bool hasRenamable = false;
-    IEnumShellItems* spesi;
-    if (SUCCEEDED(shellItemArray->EnumItems(&spesi)))
+    if (!shellItemArray)
     {
-        ULONG celtFetched;
-        IShellItem* spsi;
-        while ((S_OK == spesi->Next(1, &spsi, &celtFetched)))
+        return false;
+    }
+
+    CComPtr<IEnumShellItems> spesi;
+    if (SUCCEEDED(shellItemArray->EnumItems(&spesi)) && spesi)
+    {
+        while (true)
         {
-            SFGAOF attrs;
-            if (SUCCEEDED(spsi->GetAttributes(SFGAO_CANRENAME, &attrs)) &&
-                attrs & SFGAO_CANRENAME)
+            ULONG celtFetched = 0;
+            CComPtr<IShellItem> spsi;
+            if (S_OK != spesi->Next(1, &spsi, &celtFetched))
             {
-                hasRenamable = true;
                 break;
+            }
+
+            SFGAOF attrs = 0;
+            if (spsi && SUCCEEDED(spsi->GetAttributes(SFGAO_CANRENAME, &attrs)) &&
+                (attrs & SFGAO_CANRENAME))
+            {
+                return true;
             }
         }
     }
 
-    return hasRenamable;
+    return false;
 }
 
 // Iterate through the data source and checks if at least 1 item has SFGAO_CANRENAME.
 // We do not enumerate child items - only items the user selected.
 bool DataObjectContainsRenamableItem(_In_ IUnknown* dataSource)
 {
-    bool hasRenamable = false;
     CComPtr<IShellItemArray> spsia;
-    if (dataSource && SUCCEEDED(GetShellItemArrayFromDataObject(dataSource, &spsia)))
+    if (dataSource && SUCCEEDED(GetShellItemArrayFromDataObject(dataSource, &spsia)) && spsia)
     {
-        CComPtr<IEnumShellItems> spesi;
-        if (SUCCEEDED(spsia->EnumItems(&spesi)))
-        {
-            ULONG celtFetched;
-            CComPtr<IShellItem> spsi;
-            while ((S_OK == spesi->Next(1, &spsi, &celtFetched)))
-            {
-                SFGAOF attrs;
-                if (SUCCEEDED(spsi->GetAttributes(SFGAO_CANRENAME, &attrs)) &&
-                    attrs & SFGAO_CANRENAME)
-                {
-                    hasRenamable = true;
-                    break;
-                }
-            }
-        }
+        return ShellItemArrayContainsRenamableItem(spsia);
     }
-    return hasRenamable;
+    return false;
 }
 
 HWND CreateMsgWindow(_In_ HINSTANCE hInst, _In_ WNDPROC pfnWndProc, _In_ void* p)

@@ -28,7 +28,7 @@ const ModuleRegistration* find_known_module(std::wstring_view key)
 {
     for (const auto& registration : known_modules())
     {
-        if (registration.key == key)
+        if (registration.key == key || registration.settings_key() == key)
         {
             return &registration;
         }
@@ -61,16 +61,21 @@ PowertoyModule* find_loaded_module(const std::wstring& key)
     return loaded != modules().end() ? &loaded->second : nullptr;
 }
 
-PowertoyModule* load_known_module(const std::wstring& key)
+PowertoyModule* load_known_module(const std::wstring& key, [[maybe_unused]] bool showLoadError)
 {
     const auto* registration = find_known_module(key);
+    if (!registration)
+    {
+        return nullptr;
+    }
+    const std::wstring runtimeKey{ registration->key };
     {
         std::scoped_lock lock(modules_mutex());
-        if (const auto loaded = modules().find(key); loaded != modules().end())
+        if (const auto loaded = modules().find(runtimeKey); loaded != modules().end())
         {
             return &loaded->second;
         }
-        if (!registration || !loadingAllowed)
+        if (!loadingAllowed)
         {
             return nullptr;
         }
@@ -83,7 +88,7 @@ PowertoyModule* load_known_module(const std::wstring& key)
     {
         auto module = load_powertoy(path);
         std::scoped_lock lock(modules_mutex());
-        return &modules().emplace(key, std::move(module)).first->second;
+        return &modules().emplace(runtimeKey, std::move(module)).first->second;
     }
     catch (const winrt::hresult_error& error)
     {
@@ -95,13 +100,16 @@ PowertoyModule* load_known_module(const std::wstring& key)
     }
 
 #ifndef _DEBUG
-    const std::wstring message = L"Failed to load " + std::wstring(path);
-    MessageBoxW(nullptr, message.c_str(), L"PowerToys", MB_OK | MB_ICONERROR);
+    if (showLoadError)
+    {
+        const std::wstring message = L"Failed to load " + std::wstring(path);
+        MessageBoxW(nullptr, message.c_str(), L"PowerToys", MB_OK | MB_ICONERROR);
+    }
 #endif
     return nullptr;
 }
 
-PowertoyModule* get_module_for_enabled_state(const std::wstring& key, bool& enabled)
+PowertoyModule* get_module_for_enabled_state(const std::wstring& key, bool& enabled, bool showLoadError)
 {
     const auto* registration = find_known_module(key);
     if (!registration)
@@ -109,11 +117,11 @@ PowertoyModule* get_module_for_enabled_state(const std::wstring& key, bool& enab
         return nullptr;
     }
     enabled = registration->apply_policy(enabled);
-    if (auto* loaded = find_loaded_module(key))
+    if (auto* loaded = find_loaded_module(std::wstring{ registration->key }))
     {
         return loaded;
     }
-    return enabled ? load_known_module(key) : nullptr;
+    return enabled ? load_known_module(key, showLoadError) : nullptr;
 }
 
 PowertoyModule load_powertoy(const std::wstring_view filename)

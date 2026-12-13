@@ -374,7 +374,9 @@ LRESULT __stdcall tray_icon_window_proc(HWND window, UINT message, WPARAM wparam
                     UINT doubleClickTime = GetDoubleClickTime();
                     std::thread([doubleClickTime]() {
                         std::this_thread::sleep_for(std::chrono::milliseconds(doubleClickTime));
-                        click_timer_elapsed();
+                        dispatch_run_on_main_ui_thread([](PVOID) {
+                            click_timer_elapsed();
+                        }, nullptr);
                     }).detach();
                 }
                 break;
