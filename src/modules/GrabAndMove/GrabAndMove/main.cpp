@@ -103,7 +103,7 @@ struct SettingsSnapshot
     bool shouldAbsorbAlt = true;
     bool showGeometry = false;
     bool touchMove = false; // move with one finger on a touch screen (opt-in)
-    bool touchPinch = true; // with touchMove: resize with two fingers
+    bool touchResize = true; // with touchMove: resize with two fingers
     bool doNotActivateOnGameMode = true;
     bool useAltResize = true;
     bool touchpadMove = false; // move with one finger on the touchpad (opt-in)
@@ -144,7 +144,6 @@ struct InteractionState
     RECT windowRect{};
     ResizeHandle resizeHandle = ResizeHandle::None;
     bool firstUpdate = false;
-    bool scaling = false; // two-finger pinch during a move: the overlay is drawn as for a resize
 };
 
 struct ActionTarget
@@ -764,9 +763,9 @@ static bool TryLoadSettingsFromFile(const SettingsSnapshot& current, SettingsSna
             updated.touchMove = *v;
         }
 
-        if (auto v = values.get_bool_value(L"touchPinch"))
+        if (auto v = values.get_bool_value(L"touchPinch")) // Keep the persisted key for two-finger resize.
         {
-            updated.touchPinch = *v;
+            updated.touchResize = *v;
         }
 
         if (auto v = values.get_bool_value(L"doNotActivateOnGameMode"))
@@ -1617,8 +1616,6 @@ static void RenderResizeGeometryOverlay()
     ReleaseDC(nullptr, screenDC);
 }
 
-static bool OverlayShowsResize();
-
 static void RepositionResizeOverlay(int x, int y, int width, int height, HCURSOR cursor)
 {
     EnsureResizeOverlayWindows();
@@ -1641,7 +1638,7 @@ static void RepositionResizeOverlay(int x, int y, int width, int height, HCURSOR
         return;
     }
 
-    if (OverlayShowsResize())
+    if (g_interaction.action == InteractionAction::Resize)
     {
         if (g_hOverlay)
         {
@@ -1804,13 +1801,6 @@ static void RepositionResizeOverlay(int x, int y, int width, int height, HCURSOR
     RenderResizeGeometryOverlay();
 }
 
-// The overlay changes size with the window: drawn with the segmented windows,
-// which do not repaint all of their surface on every frame.
-static bool OverlayShowsResize()
-{
-    return g_interaction.action == InteractionAction::Resize || g_interaction.scaling;
-}
-
 // Ensures the persistent overlay window exists (created once, reused).
 static void EnsureOverlayWindow()
 {
@@ -1837,7 +1827,7 @@ static void ShowOverlay(const RECT& rc, HCURSOR hCursor)
     const int width = rc.right - rc.left;
     const int height = rc.bottom - rc.top;
     const bool useSegmentedOverlay =
-        OverlayShowsResize() ||
+        g_interaction.action == InteractionAction::Resize ||
         (g_interaction.action == InteractionAction::Move && g_settings.showGeometry);
     if (useSegmentedOverlay)
     {
@@ -1871,7 +1861,7 @@ static void ShowOverlay(const RECT& rc, HCURSOR hCursor)
 static void RepositionOverlay(int x, int y, int w, int h)
 {
     const bool useSegmentedOverlay =
-        OverlayShowsResize() ||
+        g_interaction.action == InteractionAction::Resize ||
         (g_interaction.action == InteractionAction::Move && g_settings.showGeometry);
     if (useSegmentedOverlay)
     {
@@ -2129,7 +2119,7 @@ static void ObserveTargetUpdate()
     // ahead of it looks out of step.)
     if (haveCurrentRect &&
         g_interaction.phase == InteractionPhase::Active &&
-        OverlayShowsResize() &&
+        g_interaction.action == InteractionAction::Resize &&
         g_interaction.target == g_targetUpdate.target)
     {
         RepositionOverlay(current.left, current.top, current.right - current.left, current.bottom - current.top);
@@ -3225,7 +3215,7 @@ static void UpdateTouchpadMonitor()
 }
 
 // ---------------------------------------------------------------------------
-// Touch screen one-finger move (opt-in, touchMove setting): see TouchMove.h.
+// Touch screen move and resize (opt-in, touchMove setting): see TouchMove.h.
 // ---------------------------------------------------------------------------
 static GrabAndMoveInput::TouchMove g_touchMove;
 
@@ -3251,48 +3241,42 @@ public:
                ResolveActionTarget(pt, InteractionAction::Move).eligibility == TargetEligibility::Eligible;
     }
 
-    bool BeginMove(POINT start) override
-    {
-        if (IsSuppressedByGameMode())
-        {
-            return false;
-        }
-        const ActionTarget target = ResolveActionTarget(start, InteractionAction::Move);
-        if (target.eligibility != TargetEligibility::Eligible)
-        {
-            return false;
-        }
-        m_lastPoint = start;
-        // No button: the move ends when the finger lifts, not on a button-up.
-        return BeginInteraction(InteractionAction::Move, MouseButton::None, target.window, start, GrabAndMoveInput::Source::Touch);
-    }
+    bool BeginMove(POINT start) override { return BeginAction(InteractionAction::Move, start); }
+    bool BeginResize(POINT start) override { return BeginAction(InteractionAction::Resize, start); }
 
-    bool IsMoveActive() override
+    bool IsActive() override
     {
         return g_interaction.phase == InteractionPhase::Active &&
                g_interaction.source == GrabAndMoveInput::Source::Touch;
     }
 
-    void UpdateMove(POINT pt) override
+    void UpdateDrag(POINT pt) override
     {
-        if (!IsMoveActive())
+        if (!IsActive())
         {
             return;
         }
-        m_lastPoint = pt;
         // Same pace as a mouse move.
         ObserveTargetUpdate();
         const ULONGLONG now = QpcMs();
-        if (now - g_lastMoveTick >= THROTTLE_INTERVAL_MS)
+        const bool resize = g_interaction.action == InteractionAction::Resize;
+        if ((resize && g_interaction.firstUpdate) || now - g_lastMoveTick >= THROTTLE_INTERVAL_MS)
         {
             g_lastMoveTick = now;
-            HandleDragMove(pt);
+            if (resize)
+            {
+                HandleDragResize(pt);
+            }
+            else
+            {
+                HandleDragMove(pt);
+            }
         }
     }
 
     void CompleteMove(POINT end) override
     {
-        if (!IsMoveActive())
+        if (!IsActive())
         {
             return;
         }
@@ -3308,94 +3292,36 @@ public:
         StopInteraction();
     }
 
-    bool BeginPinch(RECT* current) override
+    void CompleteResize(POINT end) override
     {
-        if (!IsMoveActive() || !current)
-        {
-            return false;
-        }
-        const LONG_PTR style = GetWindowLongPtrW(g_interaction.target, GWL_STYLE);
-        if ((style & WS_THICKFRAME) == 0)
-        {
-            return false; // fixed-size window (dialog): keep moving it
-        }
-
-        // Apply the latest finger position first; this also restores a
-        // maximized window, as on the first move.
-        HandleDragMove(m_lastPoint);
-        const int dx = m_lastPoint.x - g_interaction.startPoint.x;
-        const int dy = m_lastPoint.y - g_interaction.startPoint.y;
-        *current = g_interaction.windowRect;
-        OffsetRect(current, dx, dy);
-        g_interaction.scaling = true;
-        // A pinch resizes: follow the window and tell it, as for a resize.
-        WatchTargetLocation(g_interaction.target);
-        EnterTargetSizeMove(g_interaction.target);
-        return true;
-    }
-
-    void UpdateRect(const RECT& rect) override
-    {
-        if (!IsMoveActive())
+        if (!IsActive())
         {
             return;
         }
-        ObserveTargetUpdate();
-        const ULONGLONG now = QpcMs();
-        if (now - g_lastMoveTick >= THROTTLE_INTERVAL_MS)
+        if (end.x != g_interaction.lastPoint.x || end.y != g_interaction.lastPoint.y)
         {
-            g_lastMoveTick = now;
-            ApplyRect(rect, false);
+            HandleDragResize(end);
         }
-    }
-
-    void ContinueMove(POINT pt, const RECT& rect) override
-    {
-        if (!IsMoveActive())
-        {
-            return;
-        }
-        ApplyRect(rect, true);
-        // The one-finger move goes on from the new size and place, with the
-        // move overlay again.
-        g_interaction.scaling = false;
-        g_interaction.windowRect = rect;
-        g_interaction.startPoint = pt;
-        m_lastPoint = pt;
-        HideOverlay();
-        RepositionOverlay(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
-    }
-
-    void CompleteRect(const RECT& rect) override
-    {
-        if (!IsMoveActive())
-        {
-            return;
-        }
-        ApplyRect(rect, true);
-        StopInteraction();
+        FinishResizeInteraction();
     }
 
 private:
-    static void ApplyRect(const RECT& rect, bool isFinal)
+    static bool BeginAction(InteractionAction action, POINT start)
     {
-        // The frame follows the window as it applies each size (see
-        // ObserveTargetUpdate), not ahead of it.
-        RequestTargetUpdate(g_interaction.target, rect, InteractionAction::Resize, isFinal);
-        ObserveTargetUpdate();
-        if (isFinal)
+        if (IsSuppressedByGameMode())
         {
-            RepositionOverlay(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+            return false;
         }
+        const ActionTarget target = ResolveActionTarget(start, action);
+        return target.eligibility == TargetEligibility::Eligible &&
+               BeginInteraction(action, MouseButton::None, target.window, start, GrabAndMoveInput::Source::Touch);
     }
-
-    POINT m_lastPoint{};
 };
 static TouchMoveHost g_touchMoveHost;
 
 static void UpdateTouchMove()
 {
-    g_touchMove.Update(g_settings.touchMove, g_settings.touchPinch);
+    g_touchMove.Update(g_settings.touchMove, g_settings.touchResize);
 }
 static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mouse)
 {
@@ -3489,14 +3415,9 @@ static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mo
 
     if (message == WM_MOUSEMOVE && g_interaction.phase == InteractionPhase::Active)
     {
-        if (g_interaction.scaling)
+        if (g_interaction.source != GrabAndMoveInput::Source::Mouse)
         {
-            // Two fingers resize the window; the cursor does not move it.
-            return HookDisposition::PassWithoutChaining;
-        }
-        if (g_interaction.source == GrabAndMoveInput::Source::Touchpad)
-        {
-            return HookDisposition::Chain; // the touchpad timer owns this gesture
+            return HookDisposition::Chain; // touch gestures update from their own input
         }
         ObserveTargetUpdate();
 

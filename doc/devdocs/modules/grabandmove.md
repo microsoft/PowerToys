@@ -33,7 +33,7 @@ Grab And Move maps the midpoint's movement to the existing right-drag resize pat
 from the cursor position at the start of the gesture. After the drag threshold, the cursor
 follows the resize and stays at the final position when either finger or the modifier is
 released. Changing only the distance between the fingers does not resize the window.
-This does not change touchscreen pinch or unmodified two-finger scrolling.
+This does not change unmodified two-finger scrolling.
 
 The standalone state-machine regression test needs neither hardware input nor a driver.
 From a Visual Studio developer prompt in the repository root, run:
@@ -42,6 +42,15 @@ From a Visual Studio developer prompt in the repository root, run:
 cl /nologo /std:c++20 /EHsc /I src\modules\GrabAndMove\GrabAndMove src\modules\GrabAndMove\Tests\TouchpadMoveTests.cpp src\modules\GrabAndMove\GrabAndMove\TouchpadMove.cpp /Fo"%TEMP%\\" /Fe"%TEMP%\TouchpadMoveTests.exe" user32.lib
 "%TEMP%\TouchpadMoveTests.exe"
 ```
+
+## Touchscreen move and resize
+
+With **Move windows with touch** enabled, hold the modifier and drag the window with one
+finger to move it. With **Resize with two fingers** enabled, place the first finger near the
+edge or corner you want to resize and add a second finger before dragging. Grab And Move uses
+the same resize logic as right-drag, driven by the midpoint of the two contacts in each
+Windows pointer frame. Changing only their separation does not resize the window. Lifting
+either finger or releasing the modifier finishes the resize. The mouse pointer stays put.
 
 ## UI tests
 

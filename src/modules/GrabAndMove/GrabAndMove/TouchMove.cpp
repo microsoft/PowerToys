@@ -4,7 +4,7 @@
 
 #include <windowsx.h>
 #include <cstdlib>
-#include <vector>
+#include <numeric>
 
 namespace GrabAndMoveInput
 {
@@ -13,6 +13,12 @@ namespace GrabAndMoveInput
         constexpr wchar_t CATCHER_CLASS_NAME[] = L"GrabAndMove_TouchCatcher";
         // Window property the shell reads to not treat a window as a full-screen ("rude") app.
         constexpr wchar_t NON_RUDE_PROP[] = L"NonRudeHWND";
+
+        bool ReachedDragThreshold(POINT start, POINT point)
+        {
+            return std::abs(point.x - start.x) >= GetSystemMetrics(SM_CXDRAG) ||
+                   std::abs(point.y - start.y) >= GetSystemMetrics(SM_CYDRAG);
+        }
     }
 
     bool TouchMove::Create(HINSTANCE instance, TouchMoveHost* host)
@@ -104,35 +110,37 @@ namespace GrabAndMoveInput
         }
     }
 
-    bool TouchMove::IsContactAlive() const
+    bool TouchMove::IsContactAlive(UINT32 pointerId)
     {
         // If the pointer data is not available the state is uncertain: keep the
         // contact; WM_POINTERUP, cancel, capture loss or a mouse click end it.
         POINTER_INFO info{};
-        return !GetPointerInfo(m_pointerId, &info) || (info.pointerFlags & POINTER_FLAG_INCONTACT) != 0;
+        return !GetPointerInfo(pointerId, &info) || (info.pointerFlags & POINTER_FLAG_INCONTACT) != 0;
     }
 
-    void TouchMove::Update(bool enabled, bool pinchEnabled)
+    void TouchMove::Update(bool enabled, bool resizeEnabled)
     {
         m_enabled = enabled;
-        m_pinchEnabled = pinchEnabled;
+        m_resizeEnabled = resizeEnabled;
         if (!m_window || !m_host)
         {
             return;
         }
 
-        // Safety net: a contact the system dropped without WM_POINTERUP.
-        if (IsContactInProgress() && !IsContactAlive())
+        const bool modifierHeld = m_host->IsModifierHeld();
+        // A resize requires both contacts. Also recover if Windows dropped one without an up event.
+        if (IsContactInProgress() &&
+            (!IsContactAlive(m_pointerId) ||
+             (IsResizeGesture() && (!enabled || !resizeEnabled || !modifierHeld || !IsContactAlive(m_secondId)))))
         {
-            EndContact(true);
+            EndContact();
         }
 
-        const bool modifierHeld = m_host->IsModifierHeld();
         if (!modifierHeld)
         {
             m_suppressed = false;
             // Below the drag threshold when the modifier is released: no move.
-            if (m_phase == Phase::Pending)
+            if (m_phase == Phase::MovePending)
             {
                 m_phase = Phase::None;
             }
@@ -152,7 +160,7 @@ namespace GrabAndMoveInput
         }
         if (IsContactInProgress())
         {
-            EndContact(true);
+            EndContact();
         }
         if (m_visible)
         {
@@ -193,40 +201,38 @@ namespace GrabAndMoveInput
     void TouchMove::StepAside()
     {
         m_phase = Phase::None;
-        m_hasSecond = false;
-        m_pinching = false;
         m_suppressed = true;
         SetVisible(false);
     }
 
-    void TouchMove::EndContact(bool complete)
+    bool TouchMove::IsResizeGesture() const
+    {
+        return m_phase == Phase::ResizePending || m_phase == Phase::Resizing;
+    }
+
+    void TouchMove::EndContact()
     {
         const Phase phase = m_phase;
-        const bool pinching = m_pinching;
         m_phase = Phase::None;
-        m_hasSecond = false;
-        m_pinching = false;
-        if (complete && phase == Phase::Active && m_host->IsMoveActive())
+        if (phase == Phase::Moving && m_host->IsActive())
         {
-            if (pinching)
-            {
-                m_host->CompleteRect(m_lastRect);
-            }
-            else
-            {
-                m_host->CompleteMove(m_last);
-            }
+            m_host->CompleteMove(m_last);
+        }
+        else if (phase == Phase::Resizing && m_host->IsActive())
+        {
+            m_host->CompleteResize(m_last);
         }
     }
 
-    bool TouchMove::StartMove()
+    bool TouchMove::StartDrag()
     {
-        if (!BelowCatcher([&] { return m_host->BeginMove(m_start); }))
+        const bool resize = m_phase == Phase::ResizePending;
+        if (!BelowCatcher([&] { return resize ? m_host->BeginResize(m_start) : m_host->BeginMove(m_start); }))
         {
             StepAside();
             return false;
         }
-        m_phase = Phase::Active;
+        m_phase = resize ? Phase::Resizing : Phase::Moving;
         return true;
     }
 
@@ -237,9 +243,14 @@ namespace GrabAndMoveInput
 
         if (IsContactInProgress())
         {
-            if (touch)
+            if (m_phase == Phase::MovePending && touch && pointerId != m_pointerId &&
+                m_resizeEnabled && m_host->IsModifierHeld())
             {
-                OnSecondFingerDown(pointerId, pt);
+                m_secondId = pointerId;
+                m_resizeOrigin.reset();
+                m_last = m_start;
+                m_phase = Phase::ResizePending;
+                UpdateResize(pointerId);
             }
             return; // one owner: other contacts do not take over
         }
@@ -260,64 +271,81 @@ namespace GrabAndMoveInput
         }
 
         m_pointerId = pointerId;
-        m_phase = Phase::Pending;
+        m_phase = Phase::MovePending;
         m_start = pt;
         m_last = pt;
     }
 
-    void TouchMove::OnSecondFingerDown(UINT32 pointerId, POINT pt)
+    std::optional<POINT> TouchMove::ReadResizeMidpoint(UINT32 pointerId)
     {
-        if (!m_pinchEnabled || m_hasSecond || (m_phase != Phase::Pending && m_phase != Phase::Active))
+        // Read both fingers from the same frame so spreading them around a
+        // stationary midpoint cannot appear to translate it.
+        UINT32 count = 0;
+        if (!GetPointerFrameInfo(pointerId, &count, nullptr) || count < 2)
         {
-            return; // a third finger, or pinch is off: ignored
+            return std::nullopt;
         }
-        if (m_phase == Phase::Pending && !StartMove())
+        m_pointerFrame.resize(count);
+        if (!GetPointerFrameInfo(pointerId, &count, m_pointerFrame.data()))
         {
-            return;
-        }
-
-        RECT current{};
-        if (!m_host->BeginPinch(&current))
-        {
-            return; // this window is not resized: keep moving with one finger
+            return std::nullopt;
         }
 
-        m_hasSecond = true;
-        m_secondId = pointerId;
-        m_secondLast = pt;
-        m_pinching = true;
-        m_pinch = PinchStart{ m_last, pt, current };
-        m_lastRect = current;
+        const POINTER_INFO* first = nullptr;
+        const POINTER_INFO* second = nullptr;
+        for (UINT32 i = 0; i < count; ++i)
+        {
+            const auto& pointer = m_pointerFrame[i];
+            if ((pointer.pointerFlags & (POINTER_FLAG_INCONTACT | POINTER_FLAG_CANCELED)) != POINTER_FLAG_INCONTACT)
+            {
+                continue;
+            }
+            if (pointer.pointerId == m_pointerId)
+            {
+                first = &pointer;
+            }
+            else if (pointer.pointerId == m_secondId)
+            {
+                second = &pointer;
+            }
+        }
+
+        if (!first || !second)
+        {
+            return std::nullopt;
+        }
+        return POINT{
+            std::midpoint(first->ptPixelLocation.x, second->ptPixelLocation.x),
+            std::midpoint(first->ptPixelLocation.y, second->ptPixelLocation.y)
+        };
     }
 
-    void TouchMove::ApplyPinch()
+    void TouchMove::UpdateResize(UINT32 pointerId)
     {
-        if (!m_host->IsMoveActive())
+        if (!m_host->IsModifierHeld() || (m_phase == Phase::Resizing && !m_host->IsActive()))
         {
-            // Ended elsewhere (modifier released): these touches are done.
-            m_phase = Phase::Spent;
-            m_pinching = false;
+            EndContact();
             return;
         }
-
-        const SIZE minSize{ GetSystemMetrics(SM_CXMINTRACK), GetSystemMetrics(SM_CYMINTRACK) };
-        const SIZE maxSize{ GetSystemMetrics(SM_CXMAXTRACK), GetSystemMetrics(SM_CYMAXTRACK) };
-        m_lastRect = PinchRect(m_pinch, m_last, m_secondLast, minSize, maxSize);
-        m_host->UpdateRect(m_lastRect);
-    }
-
-    // One of the two fingers lifted: the other one moves the window on.
-    void TouchMove::EndPinch()
-    {
-        m_hasSecond = false;
-        if (!m_pinching)
+        const auto midpoint = ReadResizeMidpoint(pointerId);
+        if (!midpoint)
         {
             return;
         }
-        m_pinching = false;
-        if (m_phase == Phase::Active && m_host->IsMoveActive())
+        if (!m_resizeOrigin)
         {
-            m_host->ContinueMove(m_last, m_lastRect);
+            m_resizeOrigin = midpoint;
+            return;
+        }
+        const POINT pt{ m_start.x + (midpoint->x - m_resizeOrigin->x), m_start.y + (midpoint->y - m_resizeOrigin->y) };
+        if (m_phase == Phase::ResizePending && (!ReachedDragThreshold(m_start, pt) || !StartDrag()))
+        {
+            return;
+        }
+        if (pt.x != m_last.x || pt.y != m_last.y)
+        {
+            m_last = pt;
+            m_host->UpdateDrag(pt);
         }
     }
 
@@ -328,12 +356,11 @@ namespace GrabAndMoveInput
             return;
         }
 
-        if (m_hasSecond && pointerId == m_secondId)
+        if (IsResizeGesture())
         {
-            m_secondLast = pt;
-            if (m_pinching && m_phase == Phase::Active)
+            if (pointerId == m_pointerId || pointerId == m_secondId)
             {
-                ApplyPinch();
+                UpdateResize(pointerId);
             }
             return;
         }
@@ -345,36 +372,26 @@ namespace GrabAndMoveInput
         m_last = pt;
         switch (m_phase)
         {
-        case Phase::Pending:
+        case Phase::MovePending:
             if (!m_host->IsModifierHeld())
             {
                 m_phase = Phase::Spent;
                 return;
             }
-            if (std::abs(pt.x - m_start.x) < GetSystemMetrics(SM_CXDRAG) &&
-                std::abs(pt.y - m_start.y) < GetSystemMetrics(SM_CYDRAG))
+            if (ReachedDragThreshold(m_start, pt) && StartDrag())
             {
-                return;
-            }
-            if (StartMove())
-            {
-                m_host->UpdateMove(pt);
+                m_host->UpdateDrag(pt);
             }
             return;
 
-        case Phase::Active:
-            if (m_pinching)
-            {
-                ApplyPinch();
-                return;
-            }
-            if (!m_host->IsMoveActive())
+        case Phase::Moving:
+            if (!m_host->IsActive())
             {
                 // Ended elsewhere (modifier released): this touch is done.
                 m_phase = Phase::Spent;
                 return;
             }
-            m_host->UpdateMove(pt);
+            m_host->UpdateDrag(pt);
             return;
 
         default:
@@ -389,27 +406,19 @@ namespace GrabAndMoveInput
             return;
         }
 
-        if (m_hasSecond && pointerId == m_secondId)
+        if (IsResizeGesture())
         {
-            m_secondLast = pt;
-            EndPinch();
+            if (pointerId == m_pointerId || pointerId == m_secondId)
+            {
+                EndContact();
+            }
             return;
         }
-        if (pointerId != m_pointerId)
+        if (pointerId == m_pointerId)
         {
-            return;
+            m_last = pt;
+            EndContact();
         }
-
-        m_last = pt;
-        if (m_hasSecond)
-        {
-            // The first finger lifted: the second one carries on.
-            m_pointerId = m_secondId;
-            m_last = m_secondLast;
-            EndPinch();
-            return;
-        }
-        EndContact(true);
     }
 
     // Canceled by the system or capture lost.
@@ -419,13 +428,9 @@ namespace GrabAndMoveInput
         {
             return;
         }
-        if (m_hasSecond && pointerId == m_secondId)
+        if (pointerId == m_pointerId || (IsResizeGesture() && pointerId == m_secondId))
         {
-            EndPinch();
-        }
-        else if (pointerId == m_pointerId)
-        {
-            EndContact(true);
+            EndContact();
         }
     }
 
@@ -457,7 +462,7 @@ namespace GrabAndMoveInput
         // Handled without DefWindowProc, so the touch is not turned into mouse input.
         case WM_POINTERDOWN:
             OnPointerDown(pointerId, pt);
-            Update(m_enabled, m_pinchEnabled);
+            Update(m_enabled, m_resizeEnabled);
             return 0;
 
         case WM_POINTERUPDATE:
@@ -480,7 +485,7 @@ namespace GrabAndMoveInput
             {
                 OnPointerUp(pointerId, pt);
             }
-            Update(m_enabled, m_pinchEnabled); // hide once the modifier is no longer held
+            Update(m_enabled, m_resizeEnabled); // hide once the modifier is no longer held
             return 0;
 
         case WM_POINTERCAPTURECHANGED:
