@@ -113,9 +113,9 @@ public:
             const bool extended_only = values.get_bool_value(L"bool_show_extended_menu").value();
             const bool confirm_only_for_others = values.get_bool_value(L"bool_confirm_only_for_others").value_or(false);
 
-            m_extended_only = extended_only;
             m_confirm_only_for_others = confirm_only_for_others;
-            save_settings();
+            // Saves both values once and keeps the Win11 menu package in sync.
+            toggle_extended_only(extended_only);
         }
         catch (std::exception& e)
         {
