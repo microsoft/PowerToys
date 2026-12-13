@@ -7028,7 +7028,13 @@ Text uses the current drawing color.</value>
     <value>Resize with two fingers</value>
   </data>
   <data name="GrabAndMove_TouchPinch.Description" xml:space="preserve">
-    <value>Hold the modifier key, touch the window near an edge or corner, then slide two fingers in the same direction to resize it</value>
+    <value>Hold the modifier key and use two fingers to resize windows on the touchscreen</value>
+  </data>
+  <data name="GrabAndMove_TouchResizeWithPinch.Header" xml:space="preserve">
+    <value>Use pinch to resize</value>
+  </data>
+  <data name="GrabAndMove_TouchResizeWithPinch.Description" xml:space="preserve">
+    <value>When on, spread or pinch two fingers to resize proportionally. When off, slide both fingers in the same direction to drag the nearest edge or corner</value>
   </data>
   <data name="GrabAndMove_UseAltResize.Header" xml:space="preserve">
     <value>Resize windows with the modifier key + right-click</value>

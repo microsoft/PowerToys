@@ -46,11 +46,18 @@ cl /nologo /std:c++20 /EHsc /I src\modules\GrabAndMove\GrabAndMove src\modules\G
 ## Touchscreen move and resize
 
 With **Move windows with touch** enabled, hold the modifier and drag the window with one
-finger to move it. With **Resize with two fingers** enabled, place the first finger near the
-edge or corner you want to resize and add a second finger before dragging. Grab And Move uses
-the same resize logic as right-drag, driven by the midpoint of the two contacts in each
-Windows pointer frame. Changing only their separation does not resize the window. Lifting
-either finger or releasing the modifier finishes the resize. The mouse pointer stays put.
+finger to move it. **Resize with two fingers** enables resizing, and **Use pinch to resize**
+switches the touchscreen gesture for the next resize without restarting the module.
+
+- **Off (default):** Place the first finger near the edge or corner and add a second before
+  dragging. The midpoint drives the same resize logic as right-drag. Lifting either finger
+  ends the resize.
+- **On:** Spread or pinch the fingers to resize proportionally. You can add a second
+  finger during a one-finger move, and lift either finger to continue moving with the other.
+
+Both modes read the two contacts from the same Windows pointer frame, leave the mouse
+pointer in place, and stop resizing when the modifier is released. The touchpad settings
+and gestures are independent.
 
 ## UI tests
 

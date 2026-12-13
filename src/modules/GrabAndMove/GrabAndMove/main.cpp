@@ -104,6 +104,7 @@ struct SettingsSnapshot
     bool showGeometry = false;
     bool touchMove = false; // move with one finger on a touch screen (opt-in)
     bool touchResize = true; // with touchMove: resize with two fingers
+    bool touchResizeWithPinch = false;
     bool doNotActivateOnGameMode = true;
     bool useAltResize = true;
     bool touchpadMove = false; // move with one finger on the touchpad (opt-in)
@@ -144,6 +145,7 @@ struct InteractionState
     RECT windowRect{};
     ResizeHandle resizeHandle = ResizeHandle::None;
     bool firstUpdate = false;
+    bool pinching = false; // pinch temporarily resizes a one-finger move
 };
 
 struct ActionTarget
@@ -766,6 +768,11 @@ static bool TryLoadSettingsFromFile(const SettingsSnapshot& current, SettingsSna
         if (auto v = values.get_bool_value(L"touchPinch")) // Keep the persisted key for two-finger resize.
         {
             updated.touchResize = *v;
+        }
+
+        if (auto v = values.get_bool_value(L"touchResizeWithPinch"))
+        {
+            updated.touchResizeWithPinch = *v;
         }
 
         if (auto v = values.get_bool_value(L"doNotActivateOnGameMode"))
@@ -1616,6 +1623,11 @@ static void RenderResizeGeometryOverlay()
     ReleaseDC(nullptr, screenDC);
 }
 
+static bool OverlayShowsResize()
+{
+    return g_interaction.action == InteractionAction::Resize || g_interaction.pinching;
+}
+
 static void RepositionResizeOverlay(int x, int y, int width, int height, HCURSOR cursor)
 {
     EnsureResizeOverlayWindows();
@@ -1638,7 +1650,7 @@ static void RepositionResizeOverlay(int x, int y, int width, int height, HCURSOR
         return;
     }
 
-    if (g_interaction.action == InteractionAction::Resize)
+    if (OverlayShowsResize())
     {
         if (g_hOverlay)
         {
@@ -1827,7 +1839,7 @@ static void ShowOverlay(const RECT& rc, HCURSOR hCursor)
     const int width = rc.right - rc.left;
     const int height = rc.bottom - rc.top;
     const bool useSegmentedOverlay =
-        g_interaction.action == InteractionAction::Resize ||
+        OverlayShowsResize() ||
         (g_interaction.action == InteractionAction::Move && g_settings.showGeometry);
     if (useSegmentedOverlay)
     {
@@ -1861,7 +1873,7 @@ static void ShowOverlay(const RECT& rc, HCURSOR hCursor)
 static void RepositionOverlay(int x, int y, int w, int h)
 {
     const bool useSegmentedOverlay =
-        g_interaction.action == InteractionAction::Resize ||
+        OverlayShowsResize() ||
         (g_interaction.action == InteractionAction::Move && g_settings.showGeometry);
     if (useSegmentedOverlay)
     {
@@ -2119,7 +2131,7 @@ static void ObserveTargetUpdate()
     // ahead of it looks out of step.)
     if (haveCurrentRect &&
         g_interaction.phase == InteractionPhase::Active &&
-        g_interaction.action == InteractionAction::Resize &&
+        OverlayShowsResize() &&
         g_interaction.target == g_targetUpdate.target)
     {
         RepositionOverlay(current.left, current.top, current.right - current.left, current.bottom - current.top);
@@ -3305,6 +3317,53 @@ public:
         FinishResizeInteraction();
     }
 
+    bool BeginPinch(POINT point, RECT& current) override
+    {
+        if (!IsActive() || g_interaction.action != InteractionAction::Move ||
+            (GetWindowLongPtrW(g_interaction.target, GWL_STYLE) & WS_THICKFRAME) == 0)
+        {
+            return false;
+        }
+
+        // Bring the target to the last move position before taking the pinch baseline.
+        HandleDragMove(point);
+        current = g_interaction.windowRect;
+        OffsetRect(&current, point.x - g_interaction.startPoint.x, point.y - g_interaction.startPoint.y);
+        g_interaction.pinching = true;
+        WatchTargetLocation(g_interaction.target);
+        EnterTargetSizeMove(g_interaction.target);
+        return true;
+    }
+
+    void UpdatePinch(const RECT& rect) override
+    {
+        ObserveTargetUpdate();
+        const ULONGLONG now = QpcMs();
+        if (now - g_lastMoveTick >= THROTTLE_INTERVAL_MS)
+        {
+            g_lastMoveTick = now;
+            RequestTargetUpdate(g_interaction.target, rect, InteractionAction::Resize, false);
+        }
+    }
+
+    void CompletePinch(const RECT& rect) override
+    {
+        RequestTargetUpdate(g_interaction.target, rect, InteractionAction::Resize, true);
+        StopInteraction();
+    }
+
+    void ResumeMoveAfterPinch(POINT point, const RECT& rect) override
+    {
+        RequestTargetUpdate(g_interaction.target, rect, InteractionAction::Resize, true);
+        UnwatchTargetLocation();
+        ExitTargetSizeMove();
+        g_interaction.pinching = false;
+        g_interaction.windowRect = rect;
+        g_interaction.startPoint = point;
+        HideOverlay();
+        RepositionOverlay(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+    }
+
 private:
     static bool BeginAction(InteractionAction action, POINT start)
     {
@@ -3321,7 +3380,10 @@ static TouchMoveHost g_touchMoveHost;
 
 static void UpdateTouchMove()
 {
-    g_touchMove.Update(g_settings.touchMove, g_settings.touchResize);
+    using GrabAndMoveInput::TouchResizeMode;
+    const auto mode = !g_settings.touchResize ? TouchResizeMode::Disabled :
+                      g_settings.touchResizeWithPinch ? TouchResizeMode::Pinch : TouchResizeMode::Drag;
+    g_touchMove.Update(g_settings.touchMove, mode);
 }
 static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mouse)
 {
@@ -3738,7 +3800,7 @@ static void ApplyPendingSettings()
 
     if (geometryChanged && g_interaction.phase == InteractionPhase::Active)
     {
-        if (g_interaction.action == InteractionAction::Resize)
+        if (OverlayShowsResize())
         {
             RenderResizeGeometryOverlay();
         }

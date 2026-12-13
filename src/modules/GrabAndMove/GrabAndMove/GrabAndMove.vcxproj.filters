@@ -8,6 +8,9 @@
     <ClInclude Include="InputSource.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="PinchMath.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="TouchMove.h">
       <Filter>Header Files</Filter>
     </ClInclude>

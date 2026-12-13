@@ -173,6 +173,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                     _moduleSettings.Properties.TouchMove.Value = value;
                     NotifyModuleSettingsChanged();
                     OnPropertyChanged(nameof(TouchMove));
+                    OnPropertyChanged(nameof(CanChooseTouchResizeMode));
                 }
             }
         }
@@ -188,6 +189,24 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                     _moduleSettings.Properties.TouchPinch.Value = value;
                     NotifyModuleSettingsChanged();
                     OnPropertyChanged(nameof(TouchPinch));
+                    OnPropertyChanged(nameof(CanChooseTouchResizeMode));
+                }
+            }
+        }
+
+        public bool CanChooseTouchResizeMode => TouchMove && TouchPinch;
+
+        public bool TouchResizeWithPinch
+        {
+            get => _moduleSettings.Properties.TouchResizeWithPinch.Value;
+
+            set
+            {
+                if (_moduleSettings.Properties.TouchResizeWithPinch.Value != value)
+                {
+                    _moduleSettings.Properties.TouchResizeWithPinch.Value = value;
+                    NotifyModuleSettingsChanged();
+                    OnPropertyChanged(nameof(TouchResizeWithPinch));
                 }
             }
         }

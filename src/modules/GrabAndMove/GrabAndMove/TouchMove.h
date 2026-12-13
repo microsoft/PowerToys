@@ -3,8 +3,8 @@
 // Touch screen move and two-finger resize.
 //
 // Hold the modifier and drag a window with one finger on a touch screen (touch
-// laptops, pen displays with touch). With two-finger resize enabled, the first
-// contact picks an edge or corner, and sliding both fingers drags that handle.
+// laptops, pen displays with touch). Two fingers can drag the nearest resize
+// handle or pinch the window, depending on the selected mode.
 //
 // The low-level mouse hook does not see touch, and many apps (browsers, modern
 // apps) pan, scroll or zoom on touch instead of letting Windows turn it into a
@@ -25,8 +25,17 @@
 #include <optional>
 #include <vector>
 
+#include "PinchMath.h"
+
 namespace GrabAndMoveInput
 {
+    enum class TouchResizeMode
+    {
+        Disabled,
+        Drag,
+        Pinch,
+    };
+
     // What the touch move needs from Grab And Move's core.
     class TouchMoveHost
     {
@@ -49,6 +58,11 @@ namespace GrabAndMoveInput
         virtual void CompleteMove(POINT end) = 0;
 
         virtual void CompleteResize(POINT end) = 0;
+
+        virtual bool BeginPinch(POINT point, RECT& current) = 0;
+        virtual void UpdatePinch(const RECT& rect) = 0;
+        virtual void CompletePinch(const RECT& rect) = 0;
+        virtual void ResumeMoveAfterPinch(POINT point, const RECT& rect) = 0;
     };
 
     class TouchMove
@@ -59,7 +73,7 @@ namespace GrabAndMoveInput
 
         // After every input event and settings change: shows the catcher while it
         // is wanted, hides it otherwise.
-        void Update(bool enabled, bool resizeEnabled);
+        void Update(bool enabled, TouchResizeMode resizeMode);
 
         // A real mouse button went down: end any touch move and stay hidden until
         // the modifier is released.
@@ -78,7 +92,14 @@ namespace GrabAndMoveInput
             Moving,
             ResizePending,
             Resizing,
+            Pinching,
             Spent, // the move ended elsewhere; wait for the lift
+        };
+
+        struct ResizeContacts
+        {
+            POINT first;
+            POINT second;
         };
 
         static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -90,8 +111,11 @@ namespace GrabAndMoveInput
         void OnPointerLost(UINT32 pointerId);
         bool StartDrag();
         bool IsResizeGesture() const;
-        std::optional<POINT> ReadResizeMidpoint(UINT32 pointerId);
+        std::optional<ResizeContacts> ReadResizeContacts(UINT32 pointerId);
         void UpdateResize(UINT32 pointerId);
+        void StartPinch(UINT32 pointerId, POINT pt);
+        void ApplyPinch(const ResizeContacts& contacts);
+        void EndPinch(UINT32 liftedId);
         void EndContact();
         void StepAside();
         void SetVisible(bool visible);
@@ -113,7 +137,7 @@ namespace GrabAndMoveInput
         HINSTANCE m_instance = nullptr;
         TouchMoveHost* m_host = nullptr;
         bool m_enabled = false; // the settings, as of the last Update
-        bool m_resizeEnabled = false;
+        TouchResizeMode m_resizeMode = TouchResizeMode::Disabled;
         bool m_visible = false;
         bool m_suppressed = false; // stepped aside until the modifier is released
         bool m_hasTouchScreen = false;
@@ -125,6 +149,9 @@ namespace GrabAndMoveInput
 
         UINT32 m_secondId = 0;
         std::optional<POINT> m_resizeOrigin;
+        POINT m_secondLast{};
+        std::optional<PinchStart> m_pinchOrigin;
+        RECT m_lastPinchRect{};
         std::vector<POINTER_INFO> m_pointerFrame;
     };
 }

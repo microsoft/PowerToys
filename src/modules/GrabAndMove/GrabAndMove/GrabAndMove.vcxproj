@@ -170,6 +170,7 @@
   <ItemGroup>
     <ClInclude Include="InputSource.h" />
     <ClInclude Include="TouchpadMove.h" />
+    <ClInclude Include="PinchMath.h" />
     <ClInclude Include="TouchMove.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="resource.h" />

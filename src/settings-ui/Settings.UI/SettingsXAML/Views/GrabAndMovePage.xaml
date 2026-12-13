@@ -79,6 +79,11 @@
                             <tkcontrols:SettingsCard x:Uid="GrabAndMove_TouchPinch" IsEnabled="{x:Bind ViewModel.TouchMove, Mode=OneWay}">
                                 <ToggleSwitch IsOn="{x:Bind ViewModel.TouchPinch, Mode=TwoWay}" />
                             </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="GrabAndMove_TouchResizeWithPinch" IsEnabled="{x:Bind ViewModel.CanChooseTouchResizeMode, Mode=OneWay}">
+                                <ToggleSwitch
+                                    AutomationProperties.AutomationId="ToggleSwitch_GrabAndMove_TouchResizeWithPinch"
+                                    IsOn="{x:Bind ViewModel.TouchResizeWithPinch, Mode=TwoWay}" />
+                            </tkcontrols:SettingsCard>
                         </tkcontrols:SettingsExpander.Items>
                     </tkcontrols:SettingsExpander>
                 </controls:SettingsGroup>

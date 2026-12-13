@@ -17,6 +17,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             TouchpadPinch = new BoolProperty(true);
             TouchMove = new BoolProperty(false);
             TouchPinch = new BoolProperty(true);
+            TouchResizeWithPinch = new BoolProperty(false);
             UseAltResize = new BoolProperty(true);
             ExcludedApps = new StringProperty();
             ExcludedAppsForModifier = new StringProperty();
@@ -34,6 +35,9 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         [JsonPropertyName("touchPinch")]
         public BoolProperty TouchPinch { get; set; }
+
+        [JsonPropertyName("touchResizeWithPinch")]
+        public BoolProperty TouchResizeWithPinch { get; set; }
 
         [JsonPropertyName("modifierKey")]
         public IntProperty ModifierKey { get; set; }
