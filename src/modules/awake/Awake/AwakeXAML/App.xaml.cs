@@ -9,26 +9,27 @@ using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 
 namespace Awake
 {
     /// <summary>
-    /// WinUI application host for Awake. Owns the tray icon service and the flyout window, which is
-    /// created on first use so an idle Awake doesn't pay for a XAML window it may never show.
+    /// WinUI application host for Awake. Owns the tray icon service and the flyout, which is created
+    /// on first use so an idle Awake doesn't pay for XAML it may never show.
     /// </summary>
     public partial class AwakeApp : Application, IDisposable
     {
         private readonly bool _startedFromPowerToys;
 
         private DispatcherQueue? _dispatcherQueue;
-        private MainWindow? _mainWindow;
+        private AwakeFlyoutHost? _flyoutHost;
+        private Task? _flyoutCreation;
+        private Window? _xamlWindow;
         private TrayIconService? _trayIconService;
         private volatile bool _shuttingDown;
         private bool _disposed;
 
         public static new AwakeApp? Current { get; private set; }
-
-        public MainWindow? MainWindow => _mainWindow;
 
         /// <summary>
         /// Gets a value indicating whether Awake was launched by PowerToys (or bound to another
@@ -129,6 +130,11 @@ namespace Awake
         internal bool IsTrayIconBeingClicked() => _trayIconService?.IsIconBeingClicked() ?? false;
 
         /// <summary>
+        /// Returns where the Awake tray icon is on screen (physical pixels), or null when unknown.
+        /// </summary>
+        internal System.Drawing.Rectangle? GetTrayIconBounds() => _trayIconService?.GetIconBounds();
+
+        /// <summary>
         /// Exits a standalone Awake instance from the flyout. Ignored when PowerToys owns the process.
         /// </summary>
         internal void RequestExit()
@@ -190,28 +196,69 @@ namespace Awake
             }
 
             _disposed = true;
-            _mainWindow?.Dispose();
-            _mainWindow = null;
+            _flyoutHost?.Dispose();
+            _flyoutHost = null;
+            _xamlWindow?.Close();
+            _xamlWindow = null;
             _trayIconService?.Dispose();
             _trayIconService = null;
             GC.SuppressFinalize(this);
         }
 
-        private void ToggleFlyout()
+        private async void ToggleFlyout()
         {
             try
             {
-                if (_mainWindow is null)
+                if (_flyoutHost is null)
                 {
-                    Logger.LogInfo("AwakeApp: creating the flyout window on first use");
-                    _mainWindow = new MainWindow();
+                    // Ignore clicks while the flyout is still being created; the first one opens it.
+                    if (_flyoutCreation is not null)
+                    {
+                        return;
+                    }
+
+                    _flyoutCreation = CreateFlyoutAsync();
+                    await _flyoutCreation;
                 }
 
-                _mainWindow.ToggleWindow();
+                _flyoutHost?.Toggle();
             }
             catch (Exception ex)
             {
                 Logger.LogError($"AwakeApp: failed to toggle the flyout: {ex}");
+            }
+        }
+
+        private async Task CreateFlyoutAsync()
+        {
+            try
+            {
+                Logger.LogInfo("AwakeApp: creating the flyout on first use");
+
+                // The flyout applies its template as soon as it creates its host, which fails until
+                // WinUI has loaded its default styles. Like Quick Access, first load XAML content in a
+                // window that is never shown. It stays until Awake exits: closing the last window
+                // can shut down the UI thread's dispatcher (DispatcherShutdownMode.OnLastWindowClose).
+                var content = new Grid();
+                var contentLoaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                content.Loaded += OnContentLoaded;
+                _xamlWindow = new Window { Content = content };
+                await contentLoaded.Task;
+
+                if (!_disposed)
+                {
+                    _flyoutHost = new AwakeFlyoutHost();
+                }
+
+                void OnContentLoaded(object sender, RoutedEventArgs e)
+                {
+                    content.Loaded -= OnContentLoaded;
+                    contentLoaded.TrySetResult();
+                }
+            }
+            finally
+            {
+                _flyoutCreation = null;
             }
         }
 

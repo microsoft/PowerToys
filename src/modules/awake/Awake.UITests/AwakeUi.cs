@@ -15,7 +15,10 @@ namespace Microsoft.PowerToys.Awake.UITests;
 internal sealed class AwakeUi(TestContext context)
 {
     internal const string ProcessName = "PowerToys.Awake";
-    internal const string FlyoutWindowClass = "WinUIDesktopWin32WindowClass";
+
+    // The flyout is a DesktopFlyouts flyout; the library registers its host window class with a
+    // per-process suffix. The host is visible only while the flyout is open.
+    internal const string FlyoutWindowClassPrefix = "DesktopFlyoutHostClass.";
     internal const string ExitEvent = @"Local\PowerToysAwakeExitEvent-c0d5e305-35fc-4fb5-83ec-f6070cfaf7fe";
 
     private static readonly string[] ChevronNames = ["hidden icon", "Notification Chevron", "NotificationChevron"];
@@ -407,7 +410,7 @@ internal sealed class AwakeUi(TestContext context)
 
             // A crashed previous process can leave a ghost icon that Shell removes on hover.
             // Re-resolve only when the flyout did not open; never toggle an already-open flyout.
-            flyout = ShellMenu.WaitForWindow(FlyoutWindowClass, 5_000, ProcessName);
+            flyout = WindowsFinder.WaitForWindowByApp(ProcessName, IsFlyoutWindow, 5_000, pollIntervalMS: 100);
         }
 
         Assert.IsNotNull(flyout, "Awake did not open its tray flyout.");
@@ -439,9 +442,12 @@ internal sealed class AwakeUi(TestContext context)
     }
 
     internal Session? TryGetFlyout() =>
-        WindowsFinder.ListByApp(ProcessName).Any(window => string.Equals(window.ClassName, FlyoutWindowClass, StringComparison.Ordinal))
-            ? ShellMenu.WaitForWindow(FlyoutWindowClass, 1_000, ProcessName)
+        WindowsFinder.ListByApp(ProcessName).Any(IsFlyoutWindow)
+            ? WindowsFinder.WaitForWindowByApp(ProcessName, IsFlyoutWindow, 1_000, pollIntervalMS: 100)
             : null;
+
+    private static bool IsFlyoutWindow(WindowsFinder.WindowInfo window) =>
+        window.ClassName.StartsWith(FlyoutWindowClassPrefix, StringComparison.Ordinal);
 
     internal void WaitForFlyout(bool open, int timeoutMS = 5_000)
     {

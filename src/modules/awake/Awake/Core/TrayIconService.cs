@@ -167,9 +167,23 @@ namespace Awake.Core
             // A fast click or a touchpad/touch tap can be over by the time the flyout hears it lost
             // activation, so also accept the taskbar (or the icon overflow) having become foreground.
             bool buttonDown = (GetAsyncKeyStateNative(VkLButton) & 0x8000) != 0 || (GetAsyncKeyStateNative(VkRButton) & 0x8000) != 0;
-            if ((!buttonDown && !IsTaskbarForeground()) || !_iconAdded || !GetCursorPosNative(out var cursor))
+            if ((!buttonDown && !IsTaskbarForeground()) || !GetCursorPosNative(out var cursor) || GetIconBounds() is not { } bounds)
             {
                 return false;
+            }
+
+            return bounds.Contains(cursor.X, cursor.Y);
+        }
+
+        /// <summary>
+        /// Returns where the icon is on screen, in physical pixels, or null when the shell can't say
+        /// (for example while the icon has not been added yet).
+        /// </summary>
+        public Rectangle? GetIconBounds()
+        {
+            if (!_iconAdded || _hwnd == 0)
+            {
+                return null;
             }
 
             var identifier = new NotifyIconIdentifier
@@ -179,12 +193,12 @@ namespace Awake.Core
                 UId = MyNotifyId,
             };
 
-            if (Shell_NotifyIconGetRectNative(&identifier, out var rect) != 0)
+            if (Shell_NotifyIconGetRectNative(&identifier, out var rect) != 0 || rect.Right <= rect.Left || rect.Bottom <= rect.Top)
             {
-                return false;
+                return null;
             }
 
-            return cursor.X >= rect.Left && cursor.X < rect.Right && cursor.Y >= rect.Top && cursor.Y < rect.Bottom;
+            return Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
         }
 
         /// <summary>

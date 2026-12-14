@@ -79,7 +79,7 @@ PowerToys.Awake.exe --pid 1234
 
 ### Design Highlights
 
-1. **WinUI 3 tray flyout** - The notification-area icon (`Shell_NotifyIcon`, owned by `TrayIconService`) opens a WinUI 3 flyout on left- or right-click, as does the activation shortcut (Win+Ctrl+Shift+A by default, `activationShortcut` in settings.json). Awake registers the shortcut itself with `RegisterHotKey` on the tray window, like Command Palette and Power Display, so the flyout can take focus; the runner does not handle it. The flyout is created lazily on first use and hides when it loses activation. It offers quick durations (30 minutes, 1 hour, 2 hours, indefinitely), a custom duration or end time, keeping the PC awake while a chosen app runs, and the screen options. When Awake runs standalone (not launched by PowerToys), the flyout offers Exit instead of a link to PowerToys Settings. The flyout and the command line are the ways to start a session: the Awake page in PowerToys Settings only turns the module on or off.
+1. **WinUI 3 tray flyout** - The notification-area icon (`Shell_NotifyIcon`, owned by `TrayIconService`) opens a WinUI 3 flyout on left- or right-click, as does the activation shortcut (Win+Ctrl+Shift+A by default, `activationShortcut` in settings.json). Awake registers the shortcut itself with `RegisterHotKey` on the tray window, like Command Palette and Power Display, so the flyout can take focus; the runner does not handle it. The flyout is a `DesktopFlyout` from the DesktopFlyouts.WinUI package (the same host as Quick Access): it opens above the tray icon with the Windows shell flyout transitions and closes when it loses activation. It is created lazily on first use. It offers quick durations (30 minutes, 1 hour, 2 hours, indefinitely), a custom duration or end time, keeping the PC awake while a chosen app runs, and the screen options. When Awake runs standalone (not launched by PowerToys), the flyout offers Exit instead of a link to PowerToys Settings. The flyout and the command line are the ways to start a session: the Awake page in PowerToys Settings only turns the module on or off.
 
 2. **Reactive Extensions (Rx.NET)** - Used for timed operations via `Observable.Interval()`. File system watching uses 25ms throttle to debounce rapid config changes.
 
@@ -98,7 +98,8 @@ PowerToys.Awake.exe --pid 1234
 | `Program.cs` | Entry point & CLI parsing |
 | `Core/Manager.cs` | State orchestration & power management |
 | `Core/TrayIconService.cs` | Notification-area icon; toggles the flyout |
-| `AwakeXAML/MainWindow.xaml` | Flyout window (positioning, show/hide) |
+| `AwakeXAML/AwakeFlyout.xaml` | The flyout (a `DesktopFlyout` hosting `AwakeShellPage`) |
+| `AwakeXAML/AwakeFlyoutHost.cs` | Shows and hides the flyout, runs its countdown |
 | `AwakeXAML/AwakeLaunchPage.xaml` | Main flyout page (status header, durations, screen options) |
 | `ViewModels/AwakeFlyoutViewModel.cs` | Flyout state, backed by `Manager` |
 | `Core/RunningAppsProvider.cs` | Running-app list for "While an app runs" |

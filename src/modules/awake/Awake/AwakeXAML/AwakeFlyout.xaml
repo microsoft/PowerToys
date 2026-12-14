@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<desktopflyouts:DesktopFlyout
+    x:Class="Awake.AwakeFlyout"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:desktopflyouts="using:DesktopFlyouts"
+    xmlns:local="using:Awake"
+    Width="364"
+    ActivationMode="Activate">
+
+    <desktopflyouts:DesktopFlyoutIsland Height="486">
+        <local:AwakeShellPage x:Name="ShellHost" />
+    </desktopflyouts:DesktopFlyoutIsland>
+</desktopflyouts:DesktopFlyout>
