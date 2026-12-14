@@ -386,6 +386,12 @@ namespace
             return DuckingMode::ReduceBy80;
         }
 
+        if (value > static_cast<DWORD>(DuckingMode::DoNothing))
+        {
+            // Windows holds a value the module does not know, so the default is used instead.
+            return DuckingMode::ReduceBy80;
+        }
+
         return static_cast<DuckingMode>(value);
     }
 
@@ -769,12 +775,23 @@ bool AudioEngine::SetDefaultDevice(const std::wstring& deviceId, bool communicat
                 continue;
             }
 
-            // Windows keeps two roles for every flow, one for everything and one for calls and chats. The calls role is the one it reads back.
-            const ERole role = communications ? eCommunications : eMultimedia;
+            // Windows keeps three roles for every flow: one for the sounds of the system, one for everything else and one for calls and chats.
+            // The first two belong together, because a program that asks for one of them expects the other one to be the same device.
+            bool done = true;
 
-            const bool done = SetDefaultEndpoint(deviceId, role);
-            Logger::trace(L"Set default device flow={} role={} communications={} result={} device={}",
-                          flow == eRender ? L"output" : L"input", static_cast<int>(role), communications, done, deviceId);
+            if (communications)
+            {
+                done = SetDefaultEndpoint(deviceId, eCommunications);
+            }
+            else
+            {
+                const bool console = SetDefaultEndpoint(deviceId, eConsole);
+                const bool multimedia = SetDefaultEndpoint(deviceId, eMultimedia);
+                done = console && multimedia;
+            }
+
+            Logger::trace(L"Set default device flow={} communications={} result={} device={}",
+                          flow == eRender ? L"output" : L"input", communications, done, deviceId);
             return done;
         }
     }

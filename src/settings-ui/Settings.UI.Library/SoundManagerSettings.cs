@@ -59,6 +59,12 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             {
                 foreach (var muteShortcut in Properties.MuteShortcuts.Value)
                 {
+                    // A shortcut without a program is left out of the module too, so that the numbers of the shortcuts are the same on both sides.
+                    if (string.IsNullOrEmpty(muteShortcut.Program))
+                    {
+                        continue;
+                    }
+
                     hotkeyAccessors.Add(new HotkeyAccessor(
                         () => muteShortcut.Shortcut,
                         value => muteShortcut.Shortcut = value ?? new HotkeySettings(),

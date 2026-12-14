@@ -100,7 +100,15 @@ namespace Microsoft.PowerToys.Settings.UI.Helpers
                 return -1;
             }
 
-            return value.GetValue<int>();
+            try
+            {
+                return value.GetValue<int>();
+            }
+            catch (FormatException)
+            {
+                // A number that is not a whole number is not a choice that Windows knows.
+                return -1;
+            }
         }
 
         // Reads the answer of a change out of the answer of the module interface.

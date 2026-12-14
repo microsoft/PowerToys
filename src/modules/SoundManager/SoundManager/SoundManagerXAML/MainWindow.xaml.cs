@@ -249,6 +249,19 @@ namespace SoundManager
             await RunAsync();
         }
 
+        // The window waits before it looks for the module interface again. The wait ends when the window is closed.
+        private async Task WaitBeforeRetryAsync()
+        {
+            try
+            {
+                await Task.Delay(ReconnectDelay, _cancellation.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                // The window was closed while it was waiting.
+            }
+        }
+
         // Keeps talking to the module interface. When it is not there the window waits for it, and carries on where it left off when it comes back.
         private async Task RunAsync()
         {
@@ -291,7 +304,7 @@ namespace SoundManager
                     // The window keeps looking for the module interface, because it may well come back.
                     Logger.LogError($"Sound Manager lost the connection to the module interface: {ex.Message}");
                     SetStatus(ModuleClosedMessage);
-                    await Task.Delay(ReconnectDelay, _cancellation.Token);
+                    await WaitBeforeRetryAsync();
                 }
             }
         }
@@ -331,6 +344,12 @@ namespace SoundManager
         // Hands the levels the module interface measured to the applications they belong to.
         private void ApplyPeaks(MixerPeaks peaks)
         {
+            foreach (var app in Apps)
+            {
+                // An application that is not in the list is not making a sound, so its meter is put back to silence.
+                app.PeakLevel = 0;
+            }
+
             foreach (var peak in peaks.Peaks)
             {
                 var app = FindApp(peak.SessionId);
@@ -1017,7 +1036,6 @@ namespace SoundManager
                 flyout.Items.Add(entry);
             }
 
-            button.Flyout = flyout;
             flyout.ShowAt(button);
         }
 

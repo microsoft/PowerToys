@@ -19,6 +19,9 @@ namespace
     // The piece of a message that is read at once.
     constexpr DWORD READ_BUFFER_SIZE = 4096;
 
+    // A message that is longer than this is not from the PowerToys clients, so it is not read any further.
+    constexpr size_t MAX_MESSAGE_SIZE = 1024 * 1024;
+
     // The pipe is only for the user who runs PowerToys and for the system itself.
     constexpr wchar_t PIPE_SECURITY[] = L"D:P(A;;GA;;;OW)(A;;GA;;;SY)";
 
@@ -110,6 +113,13 @@ namespace
             if (GetLastError() == ERROR_MORE_DATA)
             {
                 message.append(buffer, bytesRead);
+
+                if (message.size() > MAX_MESSAGE_SIZE)
+                {
+                    Logger::error(L"Sound Manager received a message that is too long");
+                    return false;
+                }
+
                 continue;
             }
 
@@ -124,7 +134,7 @@ namespace
         {
             command = json::JsonValue::Parse(winrt::to_hstring(text)).GetObjectW();
         }
-        catch (const winrt::hresult_error&)
+        catch (...)
         {
             Logger::error(L"Sound Manager received a message that is not valid JSON");
         }
@@ -427,7 +437,14 @@ namespace
                 return false;
             }
 
-            return engine.SetDuckingMode(static_cast<DuckingMode>(static_cast<int>(value)));
+            const int mode = static_cast<int>(value);
+            if (mode < 0 || mode > static_cast<int>(DuckingMode::DoNothing))
+            {
+                Logger::error(L"Sound Manager received a ducking command with a value it does not know");
+                return false;
+            }
+
+            return engine.SetDuckingMode(static_cast<DuckingMode>(mode));
         }
 
         Logger::error(L"Sound Manager received a command it does not know: {}", name);
@@ -631,10 +648,15 @@ void PipeServer::Serve()
 
 void PipeServer::ServeClient(HANDLE pipe, AudioEngine& engine)
 {
+    // The thread asks the audio devices for itself, so it needs an apartment of its own.
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
     HandleClient(pipe, engine);
 
     DisconnectNamedPipe(pipe);
     CloseHandle(pipe);
+
+    CoUninitialize();
 }
 
 void PipeServer::HandleClient(HANDLE pipe, AudioEngine& engine)

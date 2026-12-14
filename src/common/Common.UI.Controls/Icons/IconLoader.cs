@@ -44,7 +44,8 @@ namespace Microsoft.PowerToys.Common.UI.Controls
 
             try
             {
-                var bits = IconReader.ReadIcon(path, size);
+                // The file is read on another thread, so that a slow disk does not hold up the window that is waiting for it.
+                var bits = await Task.Run(() => IconReader.ReadIcon(path, size));
                 if (bits != null)
                 {
                     // The bitmap is left to the garbage collector, which frees it when the picture has been drawn.

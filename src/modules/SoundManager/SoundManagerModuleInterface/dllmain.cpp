@@ -459,7 +459,11 @@ public:
     {
         try
         {
-            ParseSettings(PowerToysSettings::PowerToyValues::from_json_string(config, MODULE_KEY));
+            auto values = PowerToysSettings::PowerToyValues::from_json_string(config, MODULE_KEY);
+            ParseSettings(values);
+
+            // The keyboard shortcut window leaves the writing of the file to the module, so it is written here.
+            values.save_to_settings_file();
         }
         catch (...)
         {
@@ -552,10 +556,12 @@ public:
         if (hotkeys && buffer_size >= count)
         {
             hotkeys[0] = m_activationHotkey;
+            hotkeys[0].id = 0;
 
             for (size_t i = 0; i < m_muteShortcuts.size(); i++)
             {
                 hotkeys[i + 1] = m_muteShortcuts[i].hotkey;
+                hotkeys[i + 1].id = static_cast<int>(i + 1);
             }
         }
 

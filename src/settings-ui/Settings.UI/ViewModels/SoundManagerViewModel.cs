@@ -419,7 +419,16 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 }
             }
 
-            // Everything was taken, so the first letter is used and the conflict is shown.
+            // Every letter was taken by another module, so a letter that is free in this module is used and the clash is left to the user.
+            foreach (var letter in letters)
+            {
+                var candidate = CreateShortcut(letter);
+                if (!IsTakenLocally(candidate))
+                {
+                    return candidate;
+                }
+            }
+
             return CreateShortcut(letters[0]);
         }
 
@@ -500,7 +509,12 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
             try
             {
-                var finished = await Task.WhenAny(answer.Task, Task.Delay(ConflictTimeout));
+                using var timeout = new CancellationTokenSource();
+                var finished = await Task.WhenAny(answer.Task, Task.Delay(ConflictTimeout, timeout.Token));
+
+                // The timer is only needed while the answer is still on its way.
+                timeout.Cancel();
+
                 if (finished != answer.Task)
                 {
                     return false;
