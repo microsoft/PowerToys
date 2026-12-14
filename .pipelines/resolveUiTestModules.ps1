@@ -26,9 +26,13 @@ $touchedModules = @(
         Sort-Object -Unique
 )
 
-$fixtureModules = @(
+$relatedModules = @(
     $ChangedFile | ForEach-Object {
-        if (($_ -replace '\\', '/') -match '^\.pipelines/(?:powerdisplay-idd-poc/|v2/templates/steps-build-umdf-display\.yml$)') {
+        # Monaco is bundled by FilePreviewCommon (Peek and File Explorer add-ons) and Registry Preview.
+        if (($_ -replace '\\', '/') -match '^src/(?:Monaco/|Monaco\.props$)') {
+            'peek', 'previewpane', 'registrypreview'
+        }
+        elseif (($_ -replace '\\', '/') -match '^\.pipelines/(?:powerdisplay-idd-poc/|v2/templates/steps-build-umdf-display\.yml$)') {
             'powerdisplay'
         }
         elseif (($_ -replace '\\', '/') -match '^\.pipelines/(?:umdf-hid-smoke/|v2/templates/steps-build-umdf-hid\.yml$)') {
@@ -39,7 +43,7 @@ $fixtureModules = @(
         }
     }
 )
-$touchedModules = @(@($touchedModules) + $fixtureModules | Sort-Object -Unique)
+$touchedModules = @(@($touchedModules) + $relatedModules | Sort-Object -Unique)
 
 $uiTestModules = foreach ($module in $touchedModules) {
     $moduleRoot = Join-Path $RepoRoot "src\modules\$module"
@@ -52,14 +56,14 @@ $uiTestModules = foreach ($module in $touchedModules) {
             [xml] $project = Get-Content -LiteralPath $_.FullName -Raw
             @($project.SelectNodes("//*[local-name()='ProjectReference']")) |
                 Where-Object {
-                    ($_.Include -replace '\\', '/') -match '/UITestAutomation\.Next/UITestAutomation\.Next\.csproj$'
+                    ($_.Include -replace '\\', '/') -match '/UITestAutomation/UITestAutomation\.csproj$'
                 }
         } |
         ForEach-Object { $_.BaseName }
 }
 
 # Changes to the shared UI-test infrastructure (test job, resolver, install/sign/cleanup scripts,
-# UITestAutomation.Next) can break every suite without touching a module, so run a small smoke set
+# UITestAutomation) can break every suite without touching a module, so run a small smoke set
 # that covers a non-elevated suite with an MSIX fixture (CropAndLock) and an elevated suite (Hosts).
 $uiTestInfrastructurePatterns = @(
     '^\.pipelines/resolveUiTestModules\.ps1$',
@@ -68,12 +72,13 @@ $uiTestInfrastructurePatterns = @(
     '^\.pipelines/removeTestSigningCertificates\.ps1$',
     '^\.pipelines/stopPowerToysProcesses\.ps1$',
     '^\.pipelines/configureLightSwitchLocation\.ps1$',
+    '^\.pipelines/UiTestArtifacts\.Common\.ps1$',
     '^\.pipelines/v2/templates/job-test-project\.yml$',
     '^\.pipelines/v2/templates/job-resolve-ui-tests\.yml$',
     '^\.pipelines/v2/templates/steps-download-artifacts-with-azure-cli\.yml$',
-    '^src/common/UITestAutomation\.Next/'
+    '^src/common/UITestAutomation/'
 )
-$smokeUiTestModules = @('CropAndLock.UITests', 'Hosts.UITests.Next')
+$smokeUiTestModules = @('CropAndLock.UITests', 'Hosts.UITests')
 
 $infrastructureChanged = @(
     $ChangedFile |

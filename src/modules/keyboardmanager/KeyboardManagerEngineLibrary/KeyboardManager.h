@@ -3,6 +3,7 @@
 #include <common/utils/EventWaiter.h>
 #include <keyboardmanager/common/Input.h>
 #include "State.h"
+#include <mutex>
 
 class KeyboardManager
 {
@@ -14,6 +15,7 @@ public:
 
     ~KeyboardManager()
     {
+        settingsEventWaiter.stop();
         if (editorIsRunningEvent)
         {
             CloseHandle(editorIsRunningEvent);
@@ -64,6 +66,7 @@ private:
     EventWaiter settingsEventWaiter;
 
     std::atomic_bool loadingSettings = false;
+    std::recursive_mutex remappingsMutex;
 
     HANDLE editorIsRunningEvent = nullptr;
 

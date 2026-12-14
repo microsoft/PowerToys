@@ -36,7 +36,7 @@ private:
     Settings settings;
     std::wstring jsonFilePath;
     std::wstring generalJsonFilePath;
-    FILETIME lastLoadedTime;
+    FILETIME lastLoadedTime{};
     FILETIME lastLoadedGeneralSettingsTime{};
 };
 

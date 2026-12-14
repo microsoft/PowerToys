@@ -15,11 +15,15 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.ApplicationModel.Resources;
 using WinUIEx;
+using WinUIEx.Messaging;
 
 namespace Hosts
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "The activation monitor is owned by the WinUI window and disposed in its Closed handler.")]
     public sealed partial class MainWindow : WindowEx
     {
+        private readonly WindowMessageMonitor _activationMonitor;
+
         private HostsMainPage MainPage { get; }
 
         public MainWindow()
@@ -53,6 +57,17 @@ namespace Hosts
 
             var handle = this.GetWindowHandle();
 
+            _activationMonitor = new WindowMessageMonitor(this);
+            _activationMonitor.WindowMessageReceived += (_, e) =>
+            {
+                if (ModuleDirectLaunch.HandleActivationMessage(handle, e.Message.MessageId))
+                {
+                    e.Result = 0;
+                    e.Handled = true;
+                }
+            };
+            ModuleDirectLaunch.RegisterActivationWindow(handle);
+
             WindowHelpers.ForceTopBorder1PixelInsetOnWindows10(handle);
             WindowHelpers.BringToForeground(handle);
 
@@ -69,6 +84,7 @@ namespace Hosts
 
         private void WindowEx_Closed(object sender, WindowEventArgs args)
         {
+            _activationMonitor.Dispose();
             (Application.Current as App).EtwTrace?.Dispose();
         }
     }

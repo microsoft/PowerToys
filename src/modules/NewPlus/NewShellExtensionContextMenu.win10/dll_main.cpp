@@ -17,7 +17,6 @@ BOOL APIENTRY DllMain(HMODULE module_handle, DWORD ul_reason_for_call, LPVOID re
     case DLL_PROCESS_ATTACH:
         module_instance_handle = module_handle;
         Trace::RegisterProvider();
-        newplus::utilities::init_logger();
         break;
 
     case DLL_PROCESS_DETACH:

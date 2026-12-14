@@ -217,6 +217,15 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
         }
     }
 
+    public bool MultilineSearchInput
+    {
+        get => _settingsService.Settings.MultilineSearchInput;
+        set
+        {
+            _settingsService.UpdateSettings(s => s with { MultilineSearchInput = value });
+        }
+    }
+
     public int MonitorPositionIndex
     {
         get => (int)_settingsService.Settings.SummonOn;
@@ -363,6 +372,18 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
 
             var limit = (int)Math.Round(value, MidpointRounding.AwayFromZero);
             _settingsService.UpdateSettings(s => s with { RecentCommandsDisplayLimit = limit });
+        }
+    }
+
+    public int TrayIconClickActionIndex
+    {
+        get => (int)_settingsService.Settings.TrayIconClickAction;
+        set
+        {
+            if (Enum.IsDefined(typeof(TrayIconClickAction), value))
+            {
+                _settingsService.UpdateSettings(s => s with { TrayIconClickAction = (TrayIconClickAction)value });
+            }
         }
     }
 
@@ -768,6 +789,7 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UseLowLevelGlobalHotkey)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanEditLowLevelGlobalHotkey)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Hotkey)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MultilineSearchInput)));
             },
             CancellationToken.None,
             TaskCreationOptions.None,

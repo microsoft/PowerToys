@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="always-on-top-back" x1="12" y1="41" x2="100" y2="180" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#99A2AB"/>
+      <stop offset="1" stop-color="#7E8890"/>
+    </linearGradient>
+    <linearGradient id="always-on-top-dark" x1="102" y1="119" x2="160" y2="180" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#505558"/>
+      <stop offset="1" stop-color="#3C3F40"/>
+    </linearGradient>
+    <linearGradient id="always-on-top-front" x1="75" y1="12" x2="180" y2="119" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5ACBF5"/>
+      <stop offset="1" stop-color="#34BAEE"/>
+    </linearGradient>
+    <filter id="always-on-top-shadow" x="60" y="0" width="132" height="134" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="2"/>
+    </filter>
+    <clipPath id="always-on-top-clip"><rect x="12" y="41" width="148" height="139" rx="8"/></clipPath>
+  </defs>
+  <rect x="12" y="41" width="148" height="139" rx="8" fill="url(#always-on-top-back)"/>
+  <g clip-path="url(#always-on-top-clip)">
+    <rect x="102" y="119" width="58" height="61" fill="url(#always-on-top-dark)"/>
+    <rect x="73" y="12" width="107" height="109" rx="8" fill="#000" fill-opacity="0.2" filter="url(#always-on-top-shadow)"/>
+  </g>
+  <rect x="75" y="12" width="105" height="107" rx="8" fill="url(#always-on-top-front)"/>
+</svg>

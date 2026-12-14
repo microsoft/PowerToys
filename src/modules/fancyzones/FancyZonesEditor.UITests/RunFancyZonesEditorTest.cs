@@ -1,232 +1,112 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.Collections.Generic;
-using FancyZonesEditor.Models;
-using FancyZonesEditorCommon.Data;
-using Microsoft.FancyZonesEditor.UITests;
-using Microsoft.FancyZonesEditor.UnitTests.Utils;
+using FancyZonesEditor.UITests.Utils;
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using OpenQA.Selenium.Appium.Windows;
-using static Microsoft.FancyZonesEditor.UnitTests.Utils.FancyZonesEditorHelper;
 
-namespace Microsoft.FancyZonesEditor.UITests
+namespace FancyZonesEditor.UITests;
+
+[TestClass]
+public class RunFancyZonesEditorTest : FancyZonesEditorTestBase
 {
-    [TestClass]
-    public class RunFancyZonesEditorTest : UITestBase
+    public RunFancyZonesEditorTest()
     {
-        public RunFancyZonesEditorTest()
-            : base(PowerToysModule.FancyZone, WindowSize.UnSpecified)
-        {
-        }
+        EditorTestData.WriteForRunFancyZonesEditorTests(Files);
+    }
 
-        [TestInitialize]
-        public void TestInitialize()
-        {
-            FancyZonesEditorHelper.Files.Restore();
+    [TestMethod]
+    public void OpenNewLayoutDialog()
+    {
+        EditorUiTestHelper.EnsureEditorReady(this, Session);
 
-            // prepare test editor parameters with 2 monitors before launching the editor
-            EditorParameters editorParameters = new EditorParameters();
-            EditorParameters.ParamsWrapper parameters = new EditorParameters.ParamsWrapper
-            {
-                ProcessId = 1,
-                SpanZonesAcrossMonitors = false,
-                Monitors = new List<EditorParameters.NativeMonitorDataWrapper>
-                {
-                    new EditorParameters.NativeMonitorDataWrapper
-                    {
-                        Monitor = "monitor-1",
-                        MonitorInstanceId = "instance-id-1",
-                        MonitorSerialNumber = "serial-number-1",
-                        MonitorNumber = 1,
-                        VirtualDesktop = "{FF34D993-73F3-4B8C-AA03-73730A01D6A8}",
-                        Dpi = 96,
-                        LeftCoordinate = 0,
-                        TopCoordinate = 0,
-                        WorkAreaHeight = 1040,
-                        WorkAreaWidth = 1920,
-                        MonitorHeight = 1080,
-                        MonitorWidth = 1920,
-                        IsSelected = true,
-                    },
-                    new EditorParameters.NativeMonitorDataWrapper
-                    {
-                        Monitor = "monitor-2",
-                        MonitorInstanceId = "instance-id-2",
-                        MonitorSerialNumber = "serial-number-2",
-                        MonitorNumber = 2,
-                        VirtualDesktop = "{FF34D993-73F3-4B8C-AA03-73730A01D6A8}",
-                        Dpi = 96,
-                        LeftCoordinate = 1920,
-                        TopCoordinate = 0,
-                        WorkAreaHeight = 1040,
-                        WorkAreaWidth = 1920,
-                        MonitorHeight = 1080,
-                        MonitorWidth = 1920,
-                        IsSelected = false,
-                    },
-                },
-            };
-            FancyZonesEditorHelper.Files.ParamsIOHelper.WriteData(editorParameters.Serialize(parameters));
+        EditorUiTestHelper.Step(this, "Opening the new layout dialog");
+        Session.Find<Button>(By.AccessibilityId(EditorUiTestHelper.AccessibilityId.NewLayoutButton)).Click();
 
-            LayoutTemplates layoutTemplates = new LayoutTemplates();
-            LayoutTemplates.TemplateLayoutsListWrapper templateLayoutsListWrapper = new LayoutTemplates.TemplateLayoutsListWrapper
-            {
-                LayoutTemplates = new List<LayoutTemplates.TemplateLayoutWrapper>
-                {
-                    new LayoutTemplates.TemplateLayoutWrapper
-                    {
-                        Type = LayoutType.Blank.TypeToString(),
-                    },
-                    new LayoutTemplates.TemplateLayoutWrapper
-                    {
-                        Type = LayoutType.Focus.TypeToString(),
-                        ZoneCount = 10,
-                    },
-                    new LayoutTemplates.TemplateLayoutWrapper
-                    {
-                        Type = LayoutType.Rows.TypeToString(),
-                        ZoneCount = 2,
-                        ShowSpacing = true,
-                        Spacing = 10,
-                        SensitivityRadius = 10,
-                    },
-                    new LayoutTemplates.TemplateLayoutWrapper
-                    {
-                        Type = LayoutType.Columns.TypeToString(),
-                        ZoneCount = 2,
-                        ShowSpacing = true,
-                        Spacing = 20,
-                        SensitivityRadius = 20,
-                    },
-                    new LayoutTemplates.TemplateLayoutWrapper
-                    {
-                        Type = LayoutType.Grid.TypeToString(),
-                        ZoneCount = 4,
-                        ShowSpacing = false,
-                        Spacing = 10,
-                        SensitivityRadius = 30,
-                    },
-                    new LayoutTemplates.TemplateLayoutWrapper
-                    {
-                        Type = LayoutType.PriorityGrid.TypeToString(),
-                        ZoneCount = 3,
-                        ShowSpacing = true,
-                        Spacing = 1,
-                        SensitivityRadius = 40,
-                    },
-                },
-            };
-            FancyZonesEditorHelper.Files.LayoutTemplatesIOHelper.WriteData(layoutTemplates.Serialize(templateLayoutsListWrapper));
+        Assert.IsNotNull(Session.Find<Element>("Choose layout type"));
+    }
 
-            CustomLayouts customLayouts = new CustomLayouts();
-            CustomLayouts.CustomLayoutListWrapper customLayoutListWrapper = new CustomLayouts.CustomLayoutListWrapper
-            {
-                CustomLayouts = new List<CustomLayouts.CustomLayoutWrapper>
-                {
-                    new CustomLayouts.CustomLayoutWrapper
-                    {
-                        Uuid = "{E7807D0D-6223-4883-B15B-1F3883944C09}",
-                        Type = CustomLayout.Canvas.TypeToString(),
-                        Name = "Custom layout",
-                        Info = new CustomLayouts().ToJsonElement(new CustomLayouts.CanvasInfoWrapper
-                        {
-                            RefHeight = 952,
-                            RefWidth = 1500,
-                            SensitivityRadius = 10,
-                            Zones = new List<CustomLayouts.CanvasInfoWrapper.CanvasZoneWrapper> { },
-                        }),
-                    },
-                },
-            };
-            FancyZonesEditorHelper.Files.CustomLayoutsIOHelper.WriteData(customLayouts.Serialize(customLayoutListWrapper));
+    [TestMethod]
+    public void OpenEditLayoutDialog()
+    {
+        EditorUiTestHelper.EnsureEditorReady(this, Session);
 
-            DefaultLayouts defaultLayouts = new DefaultLayouts();
-            DefaultLayouts.DefaultLayoutsListWrapper defaultLayoutsListWrapper = new DefaultLayouts.DefaultLayoutsListWrapper
-            {
-                DefaultLayouts = new List<DefaultLayouts.DefaultLayoutWrapper> { },
-            };
-            FancyZonesEditorHelper.Files.DefaultLayoutsIOHelper.WriteData(defaultLayouts.Serialize(defaultLayoutsListWrapper));
+        EditorUiTestHelper.Step(this, $"Opening edit dialog for '{EditorUiTestHelper.TemplateLayoutName.Grid}' from the layout card");
+        Session.Find<Button>(EditorUiTestHelper.TemplateLayoutName.Grid).Click();
 
-            LayoutHotkeys layoutHotkeys = new LayoutHotkeys();
-            LayoutHotkeys.LayoutHotkeysWrapper layoutHotkeysWrapper = new LayoutHotkeys.LayoutHotkeysWrapper
-            {
-                LayoutHotkeys = new List<LayoutHotkeys.LayoutHotkeyWrapper> { },
-            };
-            FancyZonesEditorHelper.Files.LayoutHotkeysIOHelper.WriteData(layoutHotkeys.Serialize(layoutHotkeysWrapper));
+        Assert.IsNotNull(Session.Find<Element>(By.AccessibilityId(EditorUiTestHelper.AccessibilityId.DialogTitle)));
+        Assert.IsNotNull(Session.Find<Element>($"Edit '{EditorUiTestHelper.TemplateLayoutName.Grid}'"));
+    }
 
-            AppliedLayouts appliedLayouts = new AppliedLayouts();
-            AppliedLayouts.AppliedLayoutsListWrapper appliedLayoutsWrapper = new AppliedLayouts.AppliedLayoutsListWrapper
-            {
-                AppliedLayouts = new List<AppliedLayouts.AppliedLayoutWrapper> { },
-            };
-            FancyZonesEditorHelper.Files.AppliedLayoutsIOHelper.WriteData(appliedLayouts.Serialize(appliedLayoutsWrapper));
+    [TestMethod]
+    public void OpenEditLayoutDialog_ByContextMenu_TemplateLayout()
+    {
+        EditorUiTestHelper.EnsureEditorReady(this, Session);
 
-            this.RestartScopeExe();
-        }
+        var editItem = EditorUiTestHelper.OpenContextMenuAndFindItem(
+            this,
+            Session,
+            EditorUiTestHelper.TemplateLayoutName.Grid,
+            EditorUiTestHelper.ElementName.Edit);
 
-        [TestMethod]
-        public void OpenNewLayoutDialog() // verify the new layout dialog is opened
-        {
-            Session.Find<Button>(By.AccessibilityId(AccessibilityId.NewLayoutButton)).Click();
-            Assert.IsNotNull(Session.Find<Element>("Choose layout type")); // check the pane header
-        }
+        EditorUiTestHelper.Step(this, "Invoking Edit from the context menu");
+        editItem.Invoke();
 
-        [TestMethod]
-        public void OpenEditLayoutDialog() // verify the edit layout dialog is opened
-        {
-            Session.Find<Button>(TestConstants.TemplateLayoutNames[LayoutType.Grid]).Click();
-            Assert.IsNotNull(Session.Find<Element>(By.AccessibilityId(FancyZonesEditorHelper.AccessibilityId.DialogTitle))); // check the pane header
-            Assert.IsNotNull(Session.Find<Element>($"Edit '{TestConstants.TemplateLayoutNames[LayoutType.Grid]}'")); // verify it's opened for the correct layout
-        }
+        Assert.IsNotNull(Session.Find<Element>(By.AccessibilityId(EditorUiTestHelper.AccessibilityId.DialogTitle)));
+        Assert.IsNotNull(Session.Find<Element>($"Edit '{EditorUiTestHelper.TemplateLayoutName.Grid}'"));
+    }
 
-        [TestMethod]
-        public void OpenEditLayoutDialog_ByContextMenu_TemplateLayout() // verify the edit layout dialog is opened
-        {
-            Session.Find<Button>(TestConstants.TemplateLayoutNames[LayoutType.Grid]).Click(true);
-            var menu = Session.Find<Element>(By.ClassName(ClassName.ContextMenu));
-            menu.Find<Element>(FancyZonesEditorHelper.ElementName.Edit).Click();
+    [TestMethod]
+    public void OpenEditLayoutDialog_ByContextMenu_CustomLayout()
+    {
+        const string layoutName = "Custom layout";
+        EditorUiTestHelper.EnsureEditorReady(this, Session);
 
-            Assert.IsNotNull(Session.Find<Element>(By.AccessibilityId(FancyZonesEditorHelper.AccessibilityId.DialogTitle))); // check the pane header
-            Assert.IsNotNull(Session.Find<Element>($"Edit '{TestConstants.TemplateLayoutNames[LayoutType.Grid]}'")); // verify it's opened for the correct layout
-        }
+        var editItem = EditorUiTestHelper.OpenContextMenuAndFindItem(
+            this,
+            Session,
+            layoutName,
+            EditorUiTestHelper.ElementName.Edit);
 
-        [TestMethod]
-        public void OpenEditLayoutDialog_ByContextMenu_CustomLayout() // verify the edit layout dialog is opened
-        {
-            string layoutName = "Custom layout";
-            Session.Find<Button>(layoutName).Click(true);
-            var menu = Session.Find<Element>(By.ClassName(ClassName.ContextMenu));
-            menu.Find<Element>(FancyZonesEditorHelper.ElementName.Edit).Click();
+        EditorUiTestHelper.Step(this, "Invoking Edit from the custom-layout context menu");
+        editItem.Invoke();
 
-            Assert.IsNotNull(Session.Find<Element>(By.AccessibilityId(FancyZonesEditorHelper.AccessibilityId.DialogTitle))); // check the pane header
-            Assert.IsNotNull(Session.Find<Element>($"Edit '{layoutName}'")); // verify it's opened for the correct layout
-        }
+        Assert.IsNotNull(Session.Find<Element>(By.AccessibilityId(EditorUiTestHelper.AccessibilityId.DialogTitle)));
+        Assert.IsNotNull(Session.Find<Element>($"Edit '{layoutName}'"));
+    }
 
-        [TestMethod]
-        public void OpenContextMenu() // verify the context menu is opened
-        {
-            Session.Find<Button>(TestConstants.TemplateLayoutNames[LayoutType.Columns]).Click(true);
-            Assert.IsNotNull(Session.Find<Element>(By.ClassName(ClassName.ContextMenu)));
-        }
+    [TestMethod]
+    public void OpenContextMenu()
+    {
+        EditorUiTestHelper.EnsureEditorReady(this, Session);
 
-        [TestMethod]
-        public void ClickMonitor()
-        {
-            Assert.IsNotNull(Session.Find<Element>("Monitor 1"));
-            Assert.IsNotNull(Session.Find<Element>("Monitor 2"));
+        var editItem = EditorUiTestHelper.OpenContextMenuAndFindItem(
+            this,
+            Session,
+            EditorUiTestHelper.TemplateLayoutName.Columns,
+            EditorUiTestHelper.ElementName.Edit);
 
-            // verify that the monitor 1 is selected initially
-            Assert.IsTrue(Session.Find<Element>("Monitor 1").Selected);
-            Assert.IsFalse(Session.Find<Element>("Monitor 2").Selected);
+        Assert.IsNotNull(editItem);
+    }
 
-            Session.Find<Element>("Monitor 2").Click();
+    [TestMethod]
+    public void ClickMonitor()
+    {
+        EditorUiTestHelper.EnsureEditorReady(this, Session);
 
-            // verify that the monitor 2 is selected after click
-            Assert.IsFalse(Session.Find<Element>("Monitor 1").Selected);
-            Assert.IsTrue(Session.Find<Element>("Monitor 2").Selected);
-        }
+        var monitor1 = Session.Find<Element>("Monitor 1");
+        var monitor2 = Session.Find<Element>("Monitor 2");
+
+        Assert.IsNotNull(monitor1);
+        Assert.IsNotNull(monitor2);
+        Assert.IsTrue(monitor1.Selected);
+        Assert.IsFalse(monitor2.Selected);
+
+        EditorUiTestHelper.Step(this, "Selecting Monitor 2");
+        monitor2.Click();
+
+        Assert.IsFalse(monitor1.Selected);
+        Assert.IsTrue(monitor2.Selected);
     }
 }
