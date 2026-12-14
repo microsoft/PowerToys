@@ -299,12 +299,17 @@ public record SettingsModel
 
     public (SettingsModel Model, ProviderSettings Settings) GetProviderSettings(CommandProviderWrapper provider)
     {
+        return GetProviderSettings(provider, provider.FallbackItems);
+    }
+
+    internal (SettingsModel Model, ProviderSettings Settings) GetProviderSettings(CommandProviderWrapper provider, TopLevelViewModel[] fallbacks)
+    {
         if (!ProviderSettings.TryGetValue(provider.ProviderId, out var settings))
         {
             settings = new ProviderSettings();
         }
 
-        var connected = settings.WithConnection(provider);
+        var connected = settings.WithConnection(provider, fallbacks);
 
         // If WithConnection returned the same instance, nothing changed — skip SetItem
         if (ReferenceEquals(connected, settings))

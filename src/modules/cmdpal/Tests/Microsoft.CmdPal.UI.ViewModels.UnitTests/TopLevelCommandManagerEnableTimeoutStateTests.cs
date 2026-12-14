@@ -2,13 +2,18 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.CmdPal.Common.Services;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
+using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.CommandPalette.Extensions;
 using Microsoft.CommandPalette.Extensions.Toolkit;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Windows.Foundation;
@@ -17,6 +22,130 @@ namespace Microsoft.CmdPal.UI.ViewModels.UnitTests;
 
 public partial class TopLevelCommandManagerTests
 {
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task ProviderEnable_RemovedWhileLoading_AnotherRegisteredProviderCannotKeepItAlive(bool timeOut)
+    {
+        using var services = CreateServices();
+        var provider = new LoadingTestCommandProvider { Commands = [new CommandItem(new NoOpCommand { Id = "original" })] };
+        var wrapper = new CommandProviderWrapper(provider, TaskScheduler.Default);
+        var other = new CommandProviderWrapper(new TestCommandProvider("other"), TaskScheduler.Default);
+        var service = new Mock<IExtensionService>();
+        service.Setup(s => s.LoadProvidersAsync(It.IsAny<CancellationToken>())).ReturnsAsync([wrapper, other]);
+        var timeProvider = CreateEnableTimeProvider(out var timerCreated);
+        await using var manager = new TopLevelCommandManager(services, [service.Object], timeProvider);
+        await manager.LoadExternalProvidersAsync();
+
+        var removed = LoadingSignal();
+        var published = LoadingSignal();
+        var cleaned = LoadingSignal();
+        using var release = new ManualResetEventSlim();
+        var lateItem = new Mock<ICommandItem>();
+        lateItem.SetupGet(i => i.Command).Returns(new NoOpCommand { Id = "late" });
+        lateItem.SetupRemove(i => i.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+            .Callback(() => cleaned.TrySetResult());
+        provider.Commands = [lateItem.Object];
+        provider.OnLoad = () => release.Wait();
+        manager.TopLevelCommands.CollectionChanged += (_, args) =>
+        {
+            if (args.Action == NotifyCollectionChangedAction.Remove)
+            {
+                removed.TrySetResult();
+            }
+            else if (args.Action == NotifyCollectionChangedAction.Add)
+            {
+                published.TrySetResult();
+            }
+        };
+
+        try
+        {
+            manager.Receive(new ProviderEnabledStateChangedMessage(provider.Id, true));
+            var expire = await timerCreated.WaitAsync(LoadingTimeout);
+            if (timeOut)
+            {
+                expire();
+                await manager.WaitForCurrentLoadAsync().WaitAsync(LoadingTimeout);
+            }
+
+            service.Raise(s => s.OnProviderRemoved += null, service.Object, new[] { wrapper });
+            await removed.Task.WaitAsync(LoadingTimeout);
+            Assert.AreSame(other, manager.CommandProviders.Single());
+            release.Set();
+            await Task.WhenAny(cleaned.Task, published.Task).WaitAsync(LoadingTimeout);
+            Assert.IsTrue(cleaned.Task.IsCompleted);
+            Assert.IsFalse(published.Task.IsCompleted);
+            Assert.IsEmpty(manager.TopLevelCommands);
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    [TestMethod]
+    public async Task ProviderEnable_ReplacedAfterTimeout_DiscardsMetadataAndKeepsReplacementCache()
+    {
+        using var services = CreateServices();
+        var provider = new LoadingTestCommandProvider();
+        var replacementProvider = new TestCommandProvider("replacement");
+        var cache = new Mock<ICommandProviderCache>();
+        var original = CreateExtensionWrapper(provider.Id, provider, cache.Object);
+        var replacement = CreateExtensionWrapper(provider.Id, replacementProvider, cache.Object);
+        var service = new Mock<IExtensionService>();
+        service.SetupSequence(s => s.LoadProvidersAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([original])
+            .ReturnsAsync([replacement]);
+        var timeProvider = CreateEnableTimeProvider(out var timerCreated);
+        await using var manager = new TopLevelCommandManager(services, [service.Object], timeProvider);
+        await manager.LoadExternalProvidersAsync();
+        var originalIcon = original.Icon;
+        var originalSettings = original.Settings;
+        var cleaned = LoadingSignal();
+        using var release = new ManualResetEventSlim();
+        var lateItem = new Mock<ICommandItem>();
+        lateItem.SetupGet(i => i.Command).Returns(new NoOpCommand { Id = "stale" });
+        lateItem.SetupRemove(i => i.PropChanged -= It.IsAny<TypedEventHandler<object, IPropChangedEventArgs>>())
+            .Callback(() => cleaned.TrySetResult());
+        provider.Commands = [lateItem.Object];
+        provider.OnLoad = () => release.Wait();
+        try
+        {
+            manager.Receive(new ProviderEnabledStateChangedMessage(provider.Id, true));
+            var expire = await timerCreated.WaitAsync(LoadingTimeout);
+            expire();
+            await manager.WaitForCurrentLoadAsync().WaitAsync(LoadingTimeout);
+            await manager.ReloadAllCommandsAsync().WaitAsync(LoadingTimeout);
+            Assert.AreSame(replacement, manager.LookupProvider(provider.Id));
+
+            release.Set();
+            await cleaned.Task.WaitAsync(LoadingTimeout);
+            Assert.AreSame(originalIcon, original.Icon);
+            Assert.AreSame(originalSettings, original.Settings);
+            Assert.IsEmpty(manager.TopLevelCommands);
+            cache.Verify(c => c.Memorize(provider.Id, new CommandProviderCacheItem(provider.DisplayName)), Times.Once);
+            cache.Verify(c => c.Memorize(provider.Id, new CommandProviderCacheItem(replacementProvider.DisplayName)), Times.Once);
+
+            // Only the two accepted startup loads can connect to settings.
+            Mock.Get(services.GetRequiredService<ISettingsService>()).Verify(
+                s => s.UpdateSettings(It.IsAny<Func<SettingsModel, SettingsModel>>(), false), Times.Exactly(2));
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    private static CommandProviderWrapper CreateExtensionWrapper(string extensionId, ICommandProvider provider, ICommandProviderCache cache)
+    {
+        var extension = new Mock<IExtensionWrapper>();
+        extension.SetupGet(e => e.ExtensionUniqueId).Returns(extensionId);
+        extension.Setup(e => e.IsRunning()).Returns(true);
+        extension.Setup(e => e.GetExtensionObject()).Returns(new TestExtension(provider));
+        return new CommandProviderWrapper(extension.Object, TaskScheduler.Default, cache);
+    }
+
     [TestMethod]
     [DataRow("command")]
     [DataRow("fallback")]
@@ -68,6 +197,8 @@ public partial class TopLevelCommandManagerTests
             await manager.WaitForCurrentLoadAsync().WaitAsync(LoadingTimeout);
             Assert.IsFalse(manager.IsLoading);
             Assert.IsEmpty(collection);
+            var settings = Mock.Get(services.GetRequiredService<ISettingsService>());
+            settings.Verify(s => s.UpdateSettings(It.IsAny<Func<SettingsModel, SettingsModel>>(), false), Times.Once);
 
             // Settings and dock pinning read the live wrapper's arrays directly
             release.Set();
@@ -75,6 +206,7 @@ public partial class TopLevelCommandManagerTests
             Assert.IsTrue(published.Task.IsCompleted, "A still-current enable must publish its late result without another reload.");
             await manager.WaitForCurrentLoadAsync().WaitAsync(LoadingTimeout);
 
+            settings.Verify(s => s.UpdateSettings(It.IsAny<Func<SettingsModel, SettingsModel>>(), false), Times.Exactly(2));
             var live = manager.CommandProviders.Single();
             Assert.AreSame(wrapper, live, "The enabled provider's wrapper is still the live one.");
             Assert.AreSame(collection.Single(), GetLoadingProviderItems(live, kind).Single());

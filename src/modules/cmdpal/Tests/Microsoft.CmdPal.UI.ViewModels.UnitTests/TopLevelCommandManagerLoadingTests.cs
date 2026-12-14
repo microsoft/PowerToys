@@ -255,7 +255,8 @@ public partial class TopLevelCommandManagerTests
         });
         using var manager = new TopLevelCommandManager(services, [service.Object]);
         await manager.LoadExternalProvidersAsync();
-        var notifications = ObserveLoadingChanges(manager);
+        var idleNotification = LoadingSignal();
+        var notifications = ObserveLoadingChanges(manager, idleNotification);
         var enableStarted = LoadingSignal();
         using var releaseEnable = new ManualResetEventSlim();
         provider.OnLoad = () =>
@@ -277,7 +278,7 @@ public partial class TopLevelCommandManagerTests
             Assert.IsTrue(manager.IsLoading);
             Assert.IsFalse(waiter.IsCompleted);
             releaseEnable.Set();
-            await waiter.WaitAsync(LoadingTimeout);
+            await Task.WhenAll(waiter, idleNotification.Task).WaitAsync(LoadingTimeout);
             Assert.IsFalse(manager.IsLoading);
             CollectionAssert.AreEqual(LoadingCycleNotifications, notifications.ToArray());
         }
@@ -543,7 +544,8 @@ public partial class TopLevelCommandManagerTests
             }
         });
         using var manager = new TopLevelCommandManager(services, [service.Object]);
-        var notifications = ObserveLoadingChanges(manager);
+        var idleNotification = LoadingSignal();
+        var notifications = ObserveLoadingChanges(manager, idleNotification);
         var waiter = manager.WaitForCurrentLoadAsync();
         try
         {
@@ -558,7 +560,7 @@ public partial class TopLevelCommandManagerTests
             Assert.IsFalse(waiter.IsCompleted);
             Assert.IsEmpty(notifications);
             releases[1].SetResult();
-            await Task.WhenAll(second, waiter).WaitAsync(LoadingTimeout);
+            await Task.WhenAll(second, waiter, idleNotification.Task).WaitAsync(LoadingTimeout);
             Assert.IsFalse(manager.IsLoading);
             CollectionAssert.AreEqual(LoadingFinishedNotifications, notifications.ToArray());
         }
@@ -774,6 +776,42 @@ public partial class TopLevelCommandManagerTests
     }
 
     [TestMethod]
+    public async Task WaitForCurrentLoadAsync_ThrowingObserver_DoesNotStrandWaiter()
+    {
+        using var services = CreateServices();
+        await using var manager = new TopLevelCommandManager(services, []);
+        manager.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(manager.IsLoading) && !manager.IsLoading)
+            {
+                throw new InvalidOperationException("Loading observer failed.");
+            }
+        };
+
+        var waiter = manager.WaitForCurrentLoadAsync();
+        Assert.IsFalse(waiter.IsCompleted);
+        await manager.LoadExternalProvidersAsync();
+        await waiter.WaitAsync(LoadingTimeout);
+        Assert.IsFalse(manager.IsLoading);
+    }
+
+    [TestMethod]
+    public async Task WaitForCurrentLoadAsync_CancelingOneWaiter_LeavesOthersWaiting()
+    {
+        using var services = CreateServices();
+        await using var manager = new TopLevelCommandManager(services, []);
+        using var cancellation = new CancellationTokenSource();
+        var canceled = manager.WaitForCurrentLoadAsync(cancellation.Token);
+        var other = manager.WaitForCurrentLoadAsync();
+
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAsync<OperationCanceledException>(() => canceled.WaitAsync(LoadingTimeout));
+        Assert.IsFalse(other.IsCompleted);
+        await manager.LoadExternalProvidersAsync();
+        await other.WaitAsync(LoadingTimeout);
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task LoadExternalProvidersAsync_ThrowingLoadingObserver_DoesNotFailLoadOrDisposal(bool throwWhenLoading)
@@ -794,14 +832,19 @@ public partial class TopLevelCommandManagerTests
         Assert.IsFalse(manager.IsLoading);
     }
 
-    private static ConcurrentQueue<bool> ObserveLoadingChanges(TopLevelCommandManager manager)
+    private static ConcurrentQueue<bool> ObserveLoadingChanges(TopLevelCommandManager manager, TaskCompletionSource? idleNotification = null)
     {
         var changes = new ConcurrentQueue<bool>();
         manager.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(manager.IsLoading))
             {
-                changes.Enqueue(manager.IsLoading);
+                var loading = manager.IsLoading;
+                changes.Enqueue(loading);
+                if (!loading)
+                {
+                    idleNotification?.TrySetResult();
+                }
             }
         };
         return changes;
@@ -821,6 +864,12 @@ public partial class TopLevelCommandManagerTests
         {
             Id = "loading-test-provider";
             DisplayName = "Loading test provider";
+        }
+
+        public void NotifyChanged(string displayName)
+        {
+            DisplayName = displayName;
+            RaiseItemsChanged();
         }
 
         public override ICommandItem[] TopLevelCommands()

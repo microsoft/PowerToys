@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -46,6 +45,7 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
     private readonly Lock _dockBandsLock = new();
     private readonly CoalescingAsyncRunner _reloadCommandsRunner;
     private readonly Lock _stateLock = new();
+    private TaskCompletionSource? _loadCompletion;
     private TaskCompletionSource? _disposeCompletion;
     private TaskCompletionSource? _providerActivitiesDrained;
     private bool _disposing;
@@ -147,35 +147,14 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
     // May be called from a background thread
     private async Task<TopLevelObjectSets> LoadTopLevelCommandsFromProvider(CommandProviderWrapper commandProvider)
     {
-        await commandProvider.LoadTopLevelCommands(_serviceProvider);
+        var load = await commandProvider.TryLoadTopLevelCommandsAsync(_serviceProvider);
 
         var commands = await Task.Factory.StartNew(
             () =>
             {
-                List<TopLevelViewModel> commands = [];
-                List<TopLevelViewModel> bands = [];
-                foreach (var item in commandProvider.TopLevelItems)
-                {
-                    commands.Add(item);
-                }
-
-                foreach (var item in commandProvider.FallbackItems)
-                {
-                    if (item.IsEnabled)
-                    {
-                        commands.Add(item);
-                    }
-                }
-
-                foreach (var item in commandProvider.DockBandItems)
-                {
-                    bands.Add(item);
-                }
-
-                var commandsCount = commands.Count;
-                var bandsCount = bands.Count;
-                Logger.LogDebug($"{commandProvider.ProviderId}: Loaded {commandsCount} commands, {bandsCount} bands");
-                return new TopLevelObjectSets(commands, bands);
+                var items = new TopLevelObjectSets(commandProvider, load);
+                Logger.LogDebug($"{commandProvider.ProviderId}: Loaded {items.Commands.Count} commands, {items.DockBands.Count} bands");
+                return items;
             },
             CancellationToken.None,
             TaskCreationOptions.None,
@@ -205,55 +184,51 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
     /// <returns>an awaitable task</returns>
     private async Task UpdateCommandsForProvider(CommandProviderWrapper sender, IItemsChangedEventArgs args)
     {
-        await sender.LoadTopLevelCommands(_serviceProvider);
-
-        List<TopLevelViewModel> newItems = [.. sender.TopLevelItems];
-        foreach (var i in sender.FallbackItems)
+        var load = await sender.TryLoadTopLevelCommandsAsync(_serviceProvider);
+        if (load is null)
         {
-            if (i.IsEnabled)
+            return;
+        }
+
+        var items = new TopLevelObjectSets(sender, load);
+        List<TopLevelViewModel>? removedTopLevel = null;
+        lock (TopLevelCommands)
+        {
+            if (items.IsCurrent)
             {
-                newItems.Add(i);
+                List<TopLevelViewModel> clone = [.. TopLevelCommands];
+                var startIndex = FindIndexForFirstProviderItem(clone, sender.ProviderId);
+                clone.RemoveAll(item => item.CommandProviderId == sender.ProviderId);
+                clone.InsertRange(startIndex, items.Commands);
+                ListHelpers.InPlaceUpdateList(TopLevelCommands, clone, out removedTopLevel);
             }
         }
 
-        List<TopLevelViewModel> newBands = [.. sender.DockBandItems];
-
-        // modify the TopLevelCommands under shared lock; event if we clone it, we don't want
-        // TopLevelCommands to get modified while we're working on it. Otherwise, we might
-        // out clone would be stale at the end of this method.
-        List<TopLevelViewModel> removedTopLevel;
-        lock (TopLevelCommands)
+        if (removedTopLevel is null)
         {
-            // Work on a clone of the list, so that we can just do one atomic
-            // update to the actual observable list at the end
-            // TODO: just added a lock around all of this anyway, but keeping the clone
-            // while looking on some other ways to improve this; can be removed later.
-            List<TopLevelViewModel> clone = [.. TopLevelCommands];
-
-            var startIndex = FindIndexForFirstProviderItem(clone, sender.ProviderId);
-            clone.RemoveAll(item => item.CommandProviderId == sender.ProviderId);
-            clone.InsertRange(startIndex, newItems);
-
-            ListHelpers.InPlaceUpdateList(TopLevelCommands, clone, out removedTopLevel);
+            load.Cleanup();
+            return;
         }
 
-        List<TopLevelViewModel> removedDockBands;
+        IReadOnlyList<TopLevelViewModel> removedDockBands;
         lock (_dockBandsLock)
         {
-            // Same idea as TopLevelCommands above, but we deliberately use
-            // ReplaceWith so the dock only sees one CollectionChanged event
-            // for the whole rewrite instead of one per item.
-            List<TopLevelViewModel> dockClone = [.. DockBands];
-            var dockStartIndex = FindIndexForFirstProviderItem(dockClone, sender.ProviderId);
-            dockClone.RemoveAll(item => item.CommandProviderId == sender.ProviderId);
-            dockClone.InsertRange(dockStartIndex, newBands);
+            if (items.IsCurrent)
+            {
+                // ReplaceWith sends a single notification for the whole rewrite
+                List<TopLevelViewModel> dockClone = [.. DockBands];
+                var dockStartIndex = FindIndexForFirstProviderItem(dockClone, sender.ProviderId);
+                dockClone.RemoveAll(item => item.CommandProviderId == sender.ProviderId);
+                dockClone.InsertRange(dockStartIndex, items.DockBands);
 
-            // ReplaceWith doesn't report what it dropped, so diff the current
-            // contents against the new ones before we overwrite them. Bands
-            // that get re-inserted from newBands are correctly not reported.
-            removedDockBands = [.. DockBands.Except(dockClone)];
-
-            DockBands.ReplaceWith(dockClone);
+                removedDockBands = DockBands.Except(dockClone).ToList();
+                DockBands.ReplaceWith(dockClone);
+            }
+            else
+            {
+                // The commands were published, but these bands never reached the Dock
+                removedDockBands = items.DockBands;
+            }
         }
 
         foreach (var item in removedTopLevel)
@@ -412,6 +387,13 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
         }
 
         _isLoading = isLoading;
+        if (!isLoading)
+        {
+            // Finish this phase even if a property observer throws or starts another reload
+            _loadCompletion?.TrySetResult();
+            _loadCompletion = null;
+        }
+
         return true;
     }
 
@@ -769,67 +751,79 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
         // Load the commands from the providers in parallel
         var loadResults = await Task.WhenAll(wrapperList.Select(w => TryLoadCommandsAsync(w, ct))).ConfigureAwait(false);
 
-        var totalCommands = 0;
-        var totalDockBands = 0;
-        var timedOut = new List<CommandLoadResult>();
-        List<TopLevelViewModel> commandsToAdd = [];
-        List<TopLevelViewModel> dockBandsToAdd = [];
-
-        foreach (var r in loadResults)
+        List<TopLevelObjectSets> loaded = [];
+        foreach (var result in loadResults)
         {
-            if (r.IsLoaded)
+            if (result.IsLoaded)
             {
-                var commands = r.TopLevelObjectSets.Commands;
-                if (commands is not null)
-                {
-                    foreach (var c in commands)
-                    {
-                        commandsToAdd.Add(c);
-                        totalCommands++;
-                    }
-                }
-
-                var bands = r.TopLevelObjectSets.DockBands;
-                if (bands is not null)
-                {
-                    foreach (var b in bands)
-                    {
-                        dockBandsToAdd.Add(b);
-                        totalDockBands++;
-                    }
-                }
-            }
-            else if (r.IsTimedOut)
-            {
-                timedOut.Add(r);
+                loaded.Add(result.TopLevelObjectSets);
             }
         }
 
+        var summary = AppendLoadedCommands(loaded);
+        foreach (var result in loadResults)
+        {
+            if (result.IsTimedOut)
+            {
+                _ = AppendCommandsWhenReadyAsync(result.Wrapper, result.PendingLoadTask, result.Stopwatch, ct);
+            }
+        }
+
+        return summary;
+    }
+
+    private RegisterAndLoadSummary AppendLoadedCommands(List<TopLevelObjectSets> results)
+    {
+        // A provider can refresh while the rest of the batch is loading. Check ownership
+        // inside each collection lock so a newer refresh cannot be overwritten.
+        var totalCommands = 0;
+        List<TopLevelViewModel> discarded = [];
+        List<TopLevelObjectSets> published = [];
         lock (TopLevelCommands)
         {
-            foreach (var c in commandsToAdd)
+            foreach (var result in results)
             {
-                TopLevelCommands.Add(c);
+                if (!result.IsCurrent)
+                {
+                    discarded.AddRange(result.CreatedCommands);
+                    continue;
+                }
+
+                foreach (var command in result.Commands)
+                {
+                    TopLevelCommands.Add(command);
+                }
+
+                totalCommands += result.Commands.Count;
+                published.Add(result);
             }
         }
 
-        // One notification for the whole batch; the dock rebuilds once per
-        // DockBands change, so per-item adds would rebuild it once per band.
+        List<TopLevelViewModel> bands = [];
         lock (_dockBandsLock)
         {
-            DockBands.AddRange(dockBandsToAdd);
-        }
-
-        // Fire background continuations for timed-out loads outside the lock
-        foreach (var r in timedOut)
-        {
-            if (r.IsTimedOut)
+            foreach (var result in published)
             {
-                _ = AppendCommandsWhenReadyAsync(r.Wrapper, r.PendingLoadTask, r.Stopwatch, ct);
+                if (result.IsCurrent)
+                {
+                    bands.AddRange(result.DockBands);
+                }
+                else
+                {
+                    discarded.AddRange(result.DockBands);
+                }
             }
+
+            // The Dock rebuilds once for the whole batch
+            DockBands.AddRange(bands);
         }
 
-        return new RegisterAndLoadSummary(totalCommands, totalDockBands);
+        foreach (var item in discarded)
+        {
+            item.Cleanup();
+        }
+
+        return new RegisterAndLoadSummary(totalCommands, bands.Count);
     }
 
     private async Task<CommandLoadResult> TryLoadCommandsAsync(CommandProviderWrapper wrapper, CancellationToken ct)
@@ -839,8 +833,8 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
         try
         {
             var result = await loadTask.WaitAsync(CommandLoadTimeout, ct).ConfigureAwait(false);
-            var commandCount = result.Commands?.Count ?? 0;
-            var dockBandCount = result.DockBands?.Count ?? 0;
+            var commandCount = result.Commands.Count;
+            var dockBandCount = result.DockBands.Count;
             Logger.LogInfo($"Loaded {commandCount} command(s) and {dockBandCount} band(s) from {wrapper.ExtensionHost?.Extension?.PackageFullName ?? wrapper.DisplayName} in {sw.ElapsedMilliseconds} ms");
             return CommandLoadResult.Loaded(wrapper, result);
         }
@@ -871,28 +865,8 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
         {
             var topLevelObjectSets = await loadTask.WaitAsync(BackgroundCommandLoadTimeout, ct).ConfigureAwait(false);
 
-            var commands = topLevelObjectSets.Commands;
-            if (commands is not null)
-            {
-                lock (TopLevelCommands)
-                {
-                    foreach (var c in commands)
-                    {
-                        TopLevelCommands.Add(c);
-                    }
-                }
-            }
-
-            var dockBands = topLevelObjectSets.DockBands;
-            if (dockBands is not null)
-            {
-                lock (_dockBandsLock)
-                {
-                    DockBands.AddRange(dockBands);
-                }
-            }
-
-            Logger.LogInfo($"Late-loaded {commands?.Count ?? 0} command(s) and {dockBands?.Count ?? 0} band(s) from {wrapper.ExtensionHost?.Extension?.PackageFullName ?? wrapper.DisplayName} in {sw.ElapsedMilliseconds} ms");
+            var summary = AppendLoadedCommands([topLevelObjectSets]);
+            Logger.LogInfo($"Late-loaded {summary.CommandCount} command(s) and {summary.DockBandCount} band(s) from {wrapper.ExtensionHost?.Extension?.PackageFullName ?? wrapper.DisplayName} in {sw.ElapsedMilliseconds} ms");
         }
         catch (OperationCanceledException)
         {
@@ -1128,38 +1102,21 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
     }
 
     /// <summary>Waits for the command load active at call time, excluding late provider continuations.</summary>
-    public async Task WaitForCurrentLoadAsync(CancellationToken cancellationToken = default)
+    public Task WaitForCurrentLoadAsync(CancellationToken cancellationToken = default)
     {
-        if (!IsLoading)
+        Task load;
+        lock (_stateLock)
         {
-            return;
-        }
-
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        PropertyChangedEventHandler? handler = null;
-        handler = (_, args) =>
-        {
-            if (args.PropertyName == nameof(IsLoading) && !IsLoading)
+            if (!_isLoading)
             {
-                completion.TrySetResult();
-            }
-        };
-
-        PropertyChanged += handler;
-        try
-        {
-            // IsLoading may have changed between the first check and subscribing.
-            if (!IsLoading)
-            {
-                return;
+                return Task.CompletedTask;
             }
 
-            await completion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            _loadCompletion ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+            load = _loadCompletion.Task;
         }
-        finally
-        {
-            PropertyChanged -= handler;
-        }
+
+        return load.WaitAsync(cancellationToken);
     }
 
     public TopLevelViewModel? LookupDockBand(string id)
@@ -1412,5 +1369,28 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
 
     private readonly record struct RegisterAndLoadSummary(int CommandCount, int DockBandCount);
 
-    private record TopLevelObjectSets(ICollection<TopLevelViewModel>? Commands, ICollection<TopLevelViewModel>? DockBands);
+    private sealed class TopLevelObjectSets
+    {
+        private readonly CommandProviderWrapper _provider;
+        private readonly CommandProviderWrapper.PreparedCommands? _load;
+
+        public bool IsCurrent => _load is not null && _provider.IsPublishedLoad(_load);
+
+        public IReadOnlyList<TopLevelViewModel> CreatedCommands => _load?.CreatedCommands ?? [];
+
+        public List<TopLevelViewModel> Commands { get; }
+
+        public IReadOnlyList<TopLevelViewModel> DockBands { get; }
+
+        public TopLevelObjectSets(CommandProviderWrapper provider, CommandProviderWrapper.PreparedCommands? load)
+        {
+            _provider = provider;
+            _load = load;
+            Commands = [
+                .. load?.TopLevelItems ?? [],
+                .. (load?.FallbackItems ?? []).Where(item => item.IsEnabled),
+            ];
+            DockBands = load?.DockBandItems ?? [];
+        }
+    }
 }
