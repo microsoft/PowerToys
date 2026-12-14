@@ -15,8 +15,11 @@
 
 #include "trace.h"
 #include "ai_detection.h"
+#include <ShlObj.h>
 #include <common/utils/elevation.h>
+#include <common/utils/modulesRegistry.h>
 #include <common/utils/package.h>
+#include <common/utils/process_path.h>
 #include <common/version/version.h>
 #include <common/utils/resources.h>
 
@@ -42,6 +45,22 @@ namespace
         {
             request_sparse_package_reconcile(*registration, target_enabled);
         }
+    }
+
+    void unapply_registry_preview_shell_verb_if_present()
+    {
+        wil::unique_hkey key;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\regfile\\shell\\preview", 0, KEY_READ, key.put()) != ERROR_SUCCESS)
+        {
+            return;
+        }
+        key.reset();
+
+        if (!getRegistryPreviewChangeSet(get_module_folderpath(), true).unApply())
+        {
+            Logger::error(L"Failed to unapply Registry Preview shell verb registry changes");
+        }
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
     }
 
     json::JsonObject create_default_ignored_conflict_properties()
@@ -365,6 +384,10 @@ void apply_module_status_update(const json::JsonObject& module_config, bool save
         {
             throw std::runtime_error("Module could not be loaded by the running PowerToys instance; no settings were changed.");
         }
+        if (!target_enabled && name == L"RegistryPreview")
+        {
+            unapply_registry_preview_shell_verb_if_present();
+        }
         Logger::info(L"apply_module_status_update: Module {} not loaded in memory; updating configuration only", name);
     }
 
@@ -554,6 +577,10 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
             reconcile_sparse_package(name, target_enabled);
             if (!loaded)
             {
+                if (!target_enabled && name == L"RegistryPreview")
+                {
+                    unapply_registry_preview_shell_verb_if_present();
+                }
                 continue;
             }
             PowertoyModule& powertoy = *loaded;
@@ -704,5 +731,10 @@ void start_enabled_powertoys()
     if (!startup_plan.disabledWin11ContextMenuPackages.empty() && package::IsWin11OrGreater())
     {
         package::UnRegisterPackages(startup_plan.disabledWin11ContextMenuPackages);
+    }
+
+    if (startup_plan.unapplyDisabledRegistryPreviewShellVerb)
+    {
+        unapply_registry_preview_shell_verb_if_present();
     }
 }
