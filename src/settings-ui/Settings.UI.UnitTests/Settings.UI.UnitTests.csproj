@@ -20,6 +20,8 @@
   <ItemGroup>
     <PackageReference Include="Moq" />
     <PackageReference Include="MSTest" />
+    <!-- Test-only: verifies wire compatibility with Mouse Without Borders' StreamJsonRpc server. -->
+    <PackageReference Include="StreamJsonRpc" />
     <PackageReference Include="System.IO.Abstractions.TestingHelpers" />
   </ItemGroup>
 
