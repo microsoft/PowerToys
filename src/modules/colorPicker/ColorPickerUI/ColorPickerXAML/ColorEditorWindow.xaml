@@ -18,7 +18,7 @@
     </winuiex:WindowEx.SystemBackdrop>
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="48" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -27,6 +27,9 @@
             x:Uid="CP_Title"
             IsBackButtonVisible="False"
             IsPaneToggleButtonVisible="False">
+            <TitleBar.Resources>
+                <x:Double x:Key="TitleBarCompactHeight">48</x:Double>
+            </TitleBar.Resources>
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="/Assets/ColorPicker/icon.ico" />
             </TitleBar.IconSource>
