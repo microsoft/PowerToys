@@ -75,15 +75,16 @@ void ShowNewVersionAvailable(const new_version_download_info& info)
     remove_toasts_by_tag(UPDATING_PROCESS_TOAST_TAG);
 
     toast_params toast_params{ UPDATING_PROCESS_TOAST_TAG, false };
-    std::wstring contents = UpdateAvailableMessage(info);
-    contents += L'\n';
-    contents += CurrentVersionToNextVersion(info);
+    toast_params.hero_image = powertoys_hero_image_path();
+    toast_params.attribution = CurrentVersionToNextVersion(info);
 
-    show_toast_with_activations(std::move(contents),
+    show_toast_with_activations(UpdateAvailableMessage(info),
                                 GET_RESOURCE_STRING(IDS_TOAST_TITLE),
                                 {},
                                 { link_button{ GET_RESOURCE_STRING(IDS_GITHUB_NEW_VERSION_UPDATE_NOW),
-                                               L"powertoys://update_now/" },
+                                               L"powertoys://update_now/",
+                                               false,
+                                               button_style::success },
                                   link_button{ GET_RESOURCE_STRING(IDS_GITHUB_NEW_VERSION_MORE_INFO),
                                                L"powertoys://open_overview/" } },
                                 std::move(toast_params),
@@ -95,15 +96,14 @@ void ShowOpenSettingsForUpdate(const new_version_download_info& info)
     remove_toasts_by_tag(UPDATING_PROCESS_TOAST_TAG);
 
     toast_params toast_params{ UPDATING_PROCESS_TOAST_TAG, false };
+    toast_params.hero_image = powertoys_hero_image_path();
+    toast_params.attribution = AvailableVersionToWstring(info);
 
     std::vector<action_t> actions = {
         link_button{ GET_RESOURCE_STRING(IDS_GITHUB_NEW_VERSION_MORE_INFO),
                      L"powertoys://open_overview/" },
     };
-    auto contents = UpdateAvailableMessage(info);
-    contents += L'\n';
-    contents += AvailableVersionToWstring(info);
-    show_toast_with_activations(std::move(contents),
+    show_toast_with_activations(UpdateAvailableMessage(info),
                                 GET_RESOURCE_STRING(IDS_TOAST_TITLE),
                                 {},
                                 std::move(actions),
