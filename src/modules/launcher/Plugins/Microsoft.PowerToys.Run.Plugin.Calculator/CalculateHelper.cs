@@ -75,18 +75,10 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator
 
         private static string CheckScientificNotation(string input)
         {
-            /**
-             * NOTE: By the time that the expression gets to us, it's already in English format.
-             *
-             * Regex explanation:
-             * (-?(\d+({0}\d*)?)|-?({0}\d+)): Used to capture one of two types:
-             * -?(\d+({0}\d*)?): Captures a decimal number starting with a number (e.g. "-1.23")
-             * -?({0}\d+): Captures a decimal number without leading number (e.g. ".23")
-             * e: Captures 'e' or 'E'
-             * (-?\d+): Captures an integer number (e.g. "-1" or "23")
-             */
-            var p = @"(-?(\d+(\.\d*)?)|-?(\.\d+))e(-?\d+)";
-            return Regex.Replace(input, p, "($1 * 10^($5))", RegexOptions.IgnoreCase);
+            // A minus following an operand is subtraction, not part of the mantissa.
+            const string unaryMinus = @"(?<![\w.)\]!]\s*)-";
+            const string pattern = @"((?:" + unaryMinus + @")?(?:\d+(?:\.\d*)?|\.\d+))e(-?\d+)";
+            return Regex.Replace(input, pattern, "($1 * 10^($2))", RegexOptions.IgnoreCase);
         }
 
         /*
