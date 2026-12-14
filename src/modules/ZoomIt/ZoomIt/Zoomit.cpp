@@ -3438,7 +3438,7 @@ INT_PTR CALLBACK OptionsTabProc( HWND hDlg, UINT message,
                         else
                         {
                             SetDlgItemText( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_FILE, pathStr.get() );
-                            _tcscpy( g_DemoTypeFile, pathStr.get() );
+                            EnableWindow( GetDlgItem( hDlg, IDC_DEMOTYPE_CLEAR ), TRUE );
                         }
                     }
                 }
@@ -3448,6 +3448,11 @@ INT_PTR CALLBACK OptionsTabProc( HWND hDlg, UINT message,
             pEvents->Release();
             break;
         }
+        case IDC_DEMOTYPE_CLEAR:
+            SetDlgItemText( hDlg, IDC_DEMOTYPE_FILE, L"" );
+            SetFocus( GetDlgItem( hDlg, IDC_DEMOTYPE_BROWSE ) );
+            EnableWindow( GetDlgItem( hDlg, IDC_DEMOTYPE_CLEAR ), FALSE );
+            break;
         case IDC_TRIM_FILE:
         {
             // Open a video file for trimming
@@ -5342,14 +5347,12 @@ INT_PTR CALLBACK OptionsProc( HWND hDlg, UINT message,
             EnableWindow(GetDlgItem(g_OptionsTabs[RECORD_PAGE].hPage, IDC_WEBCAM_SETTINGS), !isGifSelected && g_WebcamOverlay);
         }
 
-        if( GetFileAttributes( g_DemoTypeFile ) == -1 )
-        {
-            memset( g_DemoTypeFile, 0, sizeof( g_DemoTypeFile ) );
-        }
-        else
+        if( GetFileAttributes( g_DemoTypeFile ) != INVALID_FILE_ATTRIBUTES )
         {
             SetDlgItemText( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_FILE, g_DemoTypeFile );
         }
+        EnableWindow( GetDlgItem( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_CLEAR ),
+            GetWindowTextLength( GetDlgItem( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_FILE ) ) != 0 );
         SendMessage( GetDlgItem( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_SPEED_SLIDER ), TBM_SETRANGE, false, MAKELONG( MAX_TYPING_SPEED, MIN_TYPING_SPEED ) );
         SendMessage( GetDlgItem( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_SPEED_SLIDER ), TBM_SETPOS, true, g_DemoTypeSpeedSlider );
         CheckDlgButton( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_USER_DRIVEN, g_DemoTypeUserDriven ? BST_CHECKED: BST_UNCHECKED );
@@ -5864,6 +5867,8 @@ INT_PTR CALLBACK OptionsProc( HWND hDlg, UINT message,
                 g_SnipDictateToggleMod = newSnipDictateToggleMod;
                 g_MirrorToggleKey = newMirrorToggleKey;
                 g_MirrorToggleMod = newMirrorToggleMod;
+                GetDlgItemText( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_FILE,
+                    g_DemoTypeFile, _countof( g_DemoTypeFile ) );
                 reg.WriteRegSettings( RegSettings );
                 EnableDisableTrayIcon( GetParent( hDlg ), g_ShowTrayIcon );
 
@@ -7649,35 +7654,31 @@ HRESULT OpenPowerToysSettingsApp()
 
     std::wstring openSettings = L"--open-settings=ZoomIt";
 
-    std::wstring full_command_path = path + L" " + openSettings;
+    std::wstring full_command_path = L"\"" + path + L"\" " + openSettings;
 
     STARTUPINFO startupInfo;
     ZeroMemory(&startupInfo, sizeof(STARTUPINFO));
     startupInfo.cb = sizeof(STARTUPINFO);
     startupInfo.wShowWindow = SW_SHOWNORMAL;
 
-    PROCESS_INFORMATION processInformation;
+    PROCESS_INFORMATION processInformation{};
 
-    CreateProcess(
+    if (!CreateProcess(
         path.c_str(),
         full_command_path.data(),
         NULL,
         NULL,
-        TRUE,
+        FALSE,
         0,
         NULL,
         NULL,
         &startupInfo,
-        &processInformation);
-
-    if (!CloseHandle(processInformation.hProcess))
+        &processInformation))
     {
         return HRESULT_FROM_WIN32(GetLastError());
     }
-    if (!CloseHandle(processInformation.hThread))
-    {
-        return HRESULT_FROM_WIN32(GetLastError());
-    }
+    const wil::unique_handle process(processInformation.hProcess);
+    const wil::unique_handle thread(processInformation.hThread);
     return S_OK;
 }
 #endif // __ZOOMIT_POWERTOYS__
@@ -10721,20 +10722,14 @@ LRESULT APIENTRY MainWndProc(
             POINT pt;
             GetCursorPos( &pt );
             hPopupMenu = CreatePopupMenu();
-            if(!g_StartedByPowerToys) {
-                // Exiting will happen through disabling in PowerToys, not the context menu.
-                InsertMenu( hPopupMenu, 0, MF_BYPOSITION, IDCANCEL, L"E&xit" );
-                InsertMenu( hPopupMenu, 0, MF_BYPOSITION|MF_SEPARATOR, 0, NULL );
-            }
+            InsertMenu( hPopupMenu, 0, MF_BYPOSITION, IDCANCEL, L"E&xit" );
+            InsertMenu( hPopupMenu, 0, MF_BYPOSITION|MF_SEPARATOR, 0, NULL );
             InsertMenu( hPopupMenu, 0, MF_BYPOSITION | ( g_RecordToggle ? MF_CHECKED : 0 ), IDC_RECORD, L"&Record" );
             InsertMenu( hPopupMenu, 0, MF_BYPOSITION, IDC_ZOOM, L"&Zoom" );
             InsertMenu( hPopupMenu, 0, MF_BYPOSITION, IDC_DRAW, L"&Draw" );
             InsertMenu( hPopupMenu, 0, MF_BYPOSITION, IDC_BREAK, L"&Break Timer" );
-            if(!g_StartedByPowerToys) {
-                // When started by PowerToys, options are configured through the PowerToys Settings.
-                InsertMenu( hPopupMenu, 0, MF_BYPOSITION|MF_SEPARATOR, 0, NULL );
-                InsertMenu( hPopupMenu, 0, MF_BYPOSITION, IDC_OPTIONS, L"&Options" );
-            }
+            InsertMenu( hPopupMenu, 0, MF_BYPOSITION|MF_SEPARATOR, 0, NULL );
+            InsertMenu( hPopupMenu, 0, MF_BYPOSITION, IDC_OPTIONS, g_StartedByPowerToys ? L"&Settings" : L"&Options" );
             // Apply dark mode theme to the menu
             ApplyDarkModeToMenu( hPopupMenu );
             TrackPopupMenu( hPopupMenu, 0, pt.x , pt.y, 0, hWnd, NULL );
@@ -11776,7 +11771,11 @@ LRESULT APIENTRY MainWndProc(
             if( g_StartedByPowerToys )
             {
 #ifdef __ZOOMIT_POWERTOYS__
-                OpenPowerToysSettingsApp();
+                const HRESULT hr = OpenPowerToysSettingsApp();
+                if( FAILED( hr ) )
+                {
+                    Logger::error(L"Failed to open PowerToys Settings. HRESULT: {:#x}", static_cast<unsigned long>(hr));
+                }
 #endif // __ZOOMIT_POWERTOYS__
             }
             else

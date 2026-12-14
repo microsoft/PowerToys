@@ -46,14 +46,14 @@ public:
     virtual HRESULT __stdcall GetFlags(EXPCMDFLAGS* pFlags) override;
     virtual HRESULT __stdcall EnumSubCommands(IEnumExplorerCommand** ppEnum) override;
 
+    static void CleanupCachedIcon() noexcept;
+
 private:
     void Uninitialize();
     HRESULT ResizePictures(CMINVOKECOMMANDINFO* pici, IShellItemArray* psiItemArray);
     PCIDLIST_ABSOLUTE m_pidlFolder;
     IDataObject* m_pdtobj;
-    HBITMAP m_hbmpIcon = nullptr;
-    std::wstring context_menu_caption;
-    std::wstring context_menu_caption_here;
+    bool m_initializedEnabled = false;
     Shared::Trace::ETWTrace m_etwTrace{ L"ImageResizerExt" };
 };
 

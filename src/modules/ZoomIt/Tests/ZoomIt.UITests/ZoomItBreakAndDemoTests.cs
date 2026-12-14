@@ -8,8 +8,9 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
-using Microsoft.PowerToys.UITest.Next;
+using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
 namespace Microsoft.PowerToys.ZoomIt.UITests;
@@ -122,7 +123,10 @@ public sealed partial class ZoomItTests
         ui.Step("Choosing Courier New through the native font dialog");
         var dialog = ui.OpenDialog<ComboBox>("ZoomItTypeTextFont", "1136");
         Assert.IsTrue(WindowControl.WaitForForeground(new IntPtr(dialog.WindowHandle), 10_000), "The font picker did not acquire foreground.");
-        dialog.Find<ComboBox>(By.AccessibilityId("1136")).Focus();
+        var fontNameComboBox = dialog.Find<ComboBox>(By.AccessibilityId("1136"));
+        var fontNameTextBox = dialog.FindAll<TextBox>(By.AccessibilityId("1001"))
+            .Single(textBox => textBox.Name == fontNameComboBox.Name);
+        fontNameTextBox.Focus();
         Assert.IsTrue(ClipboardHelper.SetText("Courier New"), "Could not prepare the font name.");
         KeyboardHelper.SendChord(Key.Ctrl, Key.A);
         KeyboardHelper.SendChord(Key.Ctrl, Key.V);
@@ -163,6 +167,44 @@ public sealed partial class ZoomItTests
                 Assert.IsTrue(WindowControl.TryCloseWindow(dialog.Hwnd), "The test-owned delayed font dialog did not close.");
             }
         }
+    }
+
+    [TestMethod]
+    public void DemoTypeFileCanBeClearedAndSelectedAgain()
+    {
+        const string script = "The source file survives Clear.[end]";
+        const string cardId = "ZoomItDemoTypeFile";
+        var path = PrepareDemoScript(script);
+        ui.WaitForCardText(cardId, path);
+        var shortcut = ZoomItState.Read("DemoTypeToggleKey");
+        var speed = ZoomItState.Read("DemoTypeSpeedSlider");
+        var userDrivenMode = ZoomItState.Read("DemoTypeUserDrivenMode");
+        var clear = ui.Control<Button>(cardId, "Button", ZoomItUi.DemoTypeClearButtonId);
+        Assert.IsTrue(clear.WaitForProperty("IsEnabled", "True", 10_000), "Clear must be enabled after selecting a file.");
+        clear.Invoke(msPostAction: 0);
+
+        ui.WaitForSetting("DemoTypeFile", string.Empty);
+        ui.WaitForCardText(cardId, "No input file selected");
+        clear = ui.Control<Button>(cardId, "Button", ZoomItUi.DemoTypeClearButtonId);
+        Assert.IsTrue(clear.WaitForProperty("IsEnabled", "False", 10_000), "Clear must be disabled when no file is selected.");
+        Assert.IsTrue(ui.Control<Button>(cardId, "Button", ZoomItUi.DemoTypeBrowseButtonId).IsEnabled, "Browse must remain available after Clear.");
+        using (var key = Registry.CurrentUser.OpenSubKey(ZoomItState.RegistryPath))
+        {
+            Assert.IsNotNull(key);
+            Assert.AreEqual(RegistryValueKind.String, key.GetValueKind("DemoTypeFile"), "Clear must persist an empty REG_SZ, not delete the value.");
+        }
+
+        Assert.AreEqual(script, File.ReadAllText(path), "Clear must not modify or delete the source file.");
+        Assert.AreEqual(shortcut, ZoomItState.Read("DemoTypeToggleKey"), "Clear must preserve the shortcut.");
+        Assert.AreEqual(speed, ZoomItState.Read("DemoTypeSpeedSlider"), "Clear must preserve typing speed.");
+        Assert.AreEqual(userDrivenMode, ZoomItState.Read("DemoTypeUserDrivenMode"), "Clear must preserve manual mode.");
+        SaveDesktop("demo-type-cleared");
+
+        var replacement = PrepareDemoScript("A newly selected file.[end]");
+        ui.WaitForCardText(cardId, replacement);
+        clear = ui.Control<Button>(cardId, "Button", ZoomItUi.DemoTypeClearButtonId);
+        Assert.IsTrue(clear.WaitForProperty("IsEnabled", "True", 10_000), "Selecting another file must enable Clear again.");
+        SaveDesktop("demo-type-reselected");
     }
 
     [TestMethod]
@@ -282,12 +324,13 @@ public sealed partial class ZoomItTests
         TestContext.WriteLine("Checklist 18: sound selection and real timer expiration are automated. Audible playback requires an audio-output-equipped machine; these VMs cannot establish that signal.");
     }
 
-    private void PrepareDemoScript(string script)
+    private string PrepareDemoScript(string script)
     {
         Directory.CreateDirectory(fixtureDirectory);
         var path = Path.Combine(fixtureDirectory, Guid.NewGuid().ToString("N") + ".txt");
         File.WriteAllText(path, script, Encoding.Unicode);
-        ui.PickFile("ZoomItDemoTypeFile", path, "DemoTypeFile");
+        ui.PickFile("ZoomItDemoTypeFile", path, "DemoTypeFile", ZoomItUi.DemoTypeBrowseButtonId);
+        return path;
     }
 
     private Element OpenNotepad()

@@ -4,6 +4,8 @@
 
 using System.Diagnostics;
 using Microsoft.CmdPal.Common.Services;
+using Microsoft.CmdPal.UI.Events;
+using Microsoft.CmdPal.UI.Helpers;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,7 +33,9 @@ public class PowerToysRootPageServiceTests
             return release.Task;
         });
         var manager = new TopLevelCommandManager(services, [extensionService.Object]);
-        var service = CreateService(manager);
+        var events = new List<CmdPalHeartbeat>();
+        using var telemetry = new HeartbeatTelemetry(() => manager.CommandProviders.Count(), events.Add);
+        var service = CreateService(manager, telemetry);
         try
         {
             var postLoad = Task.Run(service.PostLoadRootPageAsync);
@@ -43,6 +47,8 @@ public class PowerToysRootPageServiceTests
 
             Assert.IsNotNull(manager.LoadExternalProvidersCommand.ExecutionTask);
             Assert.IsTrue(manager.LoadExternalProvidersCommand.ExecutionTask.IsCompletedSuccessfully);
+            Assert.HasCount(1, events);
+            Assert.AreEqual("ExternalExtensionsLoaded", events[0].Trigger);
             extensionService.Verify(s => s.LoadProvidersAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
         finally
@@ -69,7 +75,9 @@ public class PowerToysRootPageServiceTests
             return release.Task;
         });
         var manager = new TopLevelCommandManager(services, [extensionService.Object]);
-        var service = CreateService(manager);
+        var events = new List<CmdPalHeartbeat>();
+        using var telemetry = new HeartbeatTelemetry(() => manager.CommandProviders.Count(), events.Add);
+        var service = CreateService(manager, telemetry);
         var failure = new InvalidOperationException("External provider startup failed.");
         Trace.Listeners.Add(listener);
         try
@@ -93,6 +101,7 @@ public class PowerToysRootPageServiceTests
             Assert.IsNotNull(executionTask);
             Assert.AreEqual(canceled, executionTask.IsCanceled);
             Assert.AreEqual(!canceled, executionTask.IsFaulted);
+            Assert.IsEmpty(events);
             var log = output.ToString();
             if (canceled)
             {
@@ -111,6 +120,37 @@ public class PowerToysRootPageServiceTests
             release.TrySetResult([]);
             await manager.DisposeAsync().AsTask().WaitAsync(LoadTimeout);
         }
+    }
+
+    [TestMethod]
+    public async Task LoadingEmitsHeartbeatAfterEachInitialPhaseOnly()
+    {
+        var events = new List<CmdPalHeartbeat>();
+        var externalLoad = new TaskCompletionSource<IEnumerable<CommandProviderWrapper>>();
+        var externalService = new Mock<IExtensionService>();
+        externalService.Setup(s => s.LoadProvidersAsync(It.IsAny<CancellationToken>())).Returns(externalLoad.Task);
+        using var services = CreateManagerServices();
+        using var manager = new TopLevelCommandManager(services, [new BuiltInExtensionService([], TaskScheduler.Default), externalService.Object]);
+        using var telemetry = new HeartbeatTelemetry(() => manager.CommandProviders.Count(), events.Add);
+        var service = CreateService(manager, telemetry);
+
+        await service.PreLoadAsync();
+
+        Assert.HasCount(1, events);
+        Assert.AreEqual("BuiltInExtensionsLoaded", events[0].Trigger);
+
+        var postLoad = service.PostLoadRootPageAsync();
+        Assert.HasCount(1, events, "External loading has not finished yet.");
+        externalLoad.SetResult([]);
+        await postLoad;
+
+        Assert.HasCount(2, events);
+        Assert.AreEqual("ExternalExtensionsLoaded", events[1].Trigger);
+
+        await service.PreLoadAsync();
+        await service.PostLoadRootPageAsync();
+
+        Assert.HasCount(2, events);
     }
 
     [TestMethod]
@@ -203,8 +243,8 @@ public class PowerToysRootPageServiceTests
             .BuildServiceProvider();
     }
 
-    private static PowerToysRootPageService CreateService(TopLevelCommandManager? manager = null)
+    private static PowerToysRootPageService CreateService(TopLevelCommandManager? manager = null, HeartbeatTelemetry? telemetry = null)
     {
-        return new(manager!, null!, null!, null!, null!);
+        return new(manager!, null!, null!, null!, null!, telemetry!);
     }
 }

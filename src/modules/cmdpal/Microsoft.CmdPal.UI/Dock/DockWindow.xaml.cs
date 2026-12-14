@@ -33,7 +33,6 @@ using WinRT;
 using WinRT.Interop;
 using WinUIEx;
 using MonitorInfo = Microsoft.CmdPal.UI.ViewModels.Models.MonitorInfo;
-using POINT = Microsoft.PowerToys.Settings.UI.Helpers.POINT;
 using RECT = Windows.Win32.Foundation.RECT;
 
 namespace Microsoft.CmdPal.UI.Dock;
@@ -80,9 +79,11 @@ public sealed partial class DockWindow : WindowEx,
     private DockViewModel viewModel;
     private DockControl _dock;
     private DesktopAcrylicController? _acrylicController;
+    private MicaController? _micaController;
     private SystemBackdropConfiguration? _configurationSource;
     private bool _isUpdatingBackdrop;
     private BackdropParameters? _lastAppliedAcrylicBackdrop;
+    private MicaKind? _lastAppliedMicaKind;
     private DockSize _lastSize;
     private bool _isDisposed;
     private DockAppBarMode _appBarMode;
@@ -91,6 +92,7 @@ public sealed partial class DockWindow : WindowEx,
     private bool _trackingMouseLeave;
     private RECT _revealedRect;
     private RECT _collapsedRect;
+    private System.Drawing.Rectangle _revealArea;
     private DispatcherQueueTimer? _collapseTimer;
     private DispatcherQueueTimer? _revealPollTimer;
     private DispatcherQueueTimer? _slideTimer;
@@ -102,7 +104,6 @@ public sealed partial class DockWindow : WindowEx,
     private bool _hasKeyboardFocus;
     private HWND _windowBeforeKeyboardFocus = HWND.Null;
     private const int AutoHideCollapsedThicknessDips = 0;
-    private const int RevealHitTestMarginPixels = 1;
     private static readonly TimeSpan AutoHideCollapseDelay = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan RevealPollInterval = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan SlideRevealDuration = TimeSpan.FromMilliseconds(200);
@@ -316,7 +317,7 @@ public sealed partial class DockWindow : WindowEx,
 
     private void InitializeBackdropSupport()
     {
-        if (DesktopAcrylicController.IsSupported())
+        if (DesktopAcrylicController.IsSupported() || MicaController.IsSupported())
         {
             _configurationSource = new SystemBackdropConfiguration
             {
@@ -337,6 +338,16 @@ public sealed partial class DockWindow : WindowEx,
 
         try
         {
+            if (_configurationSource is not null)
+            {
+                _configurationSource.Theme = _themeService.CurrentDockTheme.Theme switch
+                {
+                    ElementTheme.Light => SystemBackdropTheme.Light,
+                    ElementTheme.Dark => SystemBackdropTheme.Dark,
+                    _ => SystemBackdropTheme.Default,
+                };
+            }
+
             switch (_settings.Backdrop)
             {
                 case DockBackdrop.Transparent:
@@ -346,6 +357,14 @@ public sealed partial class DockWindow : WindowEx,
                         SetupTransparentBackdrop();
                     }
 
+                    break;
+
+                case DockBackdrop.Mica:
+                    SetupMica(MicaKind.Base);
+                    break;
+
+                case DockBackdrop.MicaAlt:
+                    SetupMica(MicaKind.BaseAlt);
                     break;
 
                 case DockBackdrop.Acrylic:
@@ -376,6 +395,15 @@ public sealed partial class DockWindow : WindowEx,
 
     private void CleanupBackdropControllers()
     {
+        if (_micaController is not null)
+        {
+            _micaController.RemoveAllSystemBackdropTargets();
+            _micaController.Dispose();
+            _micaController = null;
+        }
+
+        _lastAppliedMicaKind = null;
+
         if (_acrylicController is not null)
         {
             _acrylicController.RemoveAllSystemBackdropTargets();
@@ -422,7 +450,29 @@ public sealed partial class DockWindow : WindowEx,
         _lastAppliedAcrylicBackdrop = backdrop;
     }
 
-    private void DisposeAcrylic()
+    private void SetupMica(MicaKind kind)
+    {
+        if (_configurationSource is null || !MicaController.IsSupported())
+        {
+            // Try Acrylic before the transparent fallback on systems without Mica support.
+            SetupDesktopAcrylic(_themeService.CurrentDockTheme.BackdropParameters);
+            return;
+        }
+
+        if (_micaController is not null && _lastAppliedMicaKind == kind)
+        {
+            return;
+        }
+
+        CleanupBackdropControllers();
+        SystemBackdrop = null;
+        _micaController = new MicaController { Kind = kind };
+        _micaController.AddSystemBackdropTarget(this.As<ICompositionSupportsSystemBackdrop>());
+        _micaController.SetSystemBackdropConfiguration(_configurationSource);
+        _lastAppliedMicaKind = kind;
+    }
+
+    private void DisposeBackdrop()
     {
         CleanupBackdropControllers();
         _configurationSource = null;
@@ -523,6 +573,7 @@ public sealed partial class DockWindow : WindowEx,
         _isDockRevealed = true;
         _revealedRect = default;
         _collapsedRect = default;
+        _revealArea = default;
     }
 
     private void UpdateTopmostState(bool bringToFront = false)
@@ -766,6 +817,7 @@ public sealed partial class DockWindow : WindowEx,
 
         _revealedRect = _appBarData.rc;
         _collapsedRect = BuildCollapsedRect(_revealedRect, EffectiveSide, scaleFactor);
+        _revealArea = DockAutoHideRevealArea.GetBounds(_revealedRect, GetMonitorBoundsRect(), EffectiveSide);
 
         ApplyAutoHideRect(_isDockRevealed ? _revealedRect : _collapsedRect);
 
@@ -1041,11 +1093,11 @@ public sealed partial class DockWindow : WindowEx,
             return true;
         }
 
-        // Only block collapse if cursor is over our actual window (not just in the same screen area)
-        var cursorPoint = new POINT(cursor.X, cursor.Y);
+        var cursorPoint = new System.Drawing.Point(cursor.X, cursor.Y);
         if (IsPointInRect(_revealedRect, cursorPoint))
         {
-            var windowUnderCursor = PInvoke.WindowFromPoint(new System.Drawing.Point(cursor.X, cursor.Y));
+            // Inside the dock bounds, only block collapse if the cursor is over our actual window.
+            var windowUnderCursor = PInvoke.WindowFromPoint(cursorPoint);
 
             // WindowFromPoint may return a child control (button, panel, etc.)
             // inside the dock. Walk up to the top-level window to compare.
@@ -1055,11 +1107,16 @@ public sealed partial class DockWindow : WindowEx,
                 return false;
             }
         }
+        else if (_revealArea.Contains(cursorPoint))
+        {
+            // Collapsing over the taskbar would immediately reveal the dock again.
+            return false;
+        }
 
         return true;
     }
 
-    private static bool IsPointInRect(RECT rect, POINT point)
+    private static bool IsPointInRect(RECT rect, System.Drawing.Point point)
     {
         return point.X >= rect.left && point.X < rect.right && point.Y >= rect.top && point.Y < rect.bottom;
     }
@@ -1128,33 +1185,10 @@ public sealed partial class DockWindow : WindowEx,
             return;
         }
 
-        if (IsCursorAtDockEdge(new POINT(cursor.X, cursor.Y)))
+        if (_revealArea.Contains(cursor.X, cursor.Y))
         {
-            StopRevealPollTimer();
             RevealAutoHideDock(immediate: false);
-        }
-    }
-
-    private bool IsCursorAtDockEdge(POINT cursor)
-    {
-        // Use the revealed rect's edge position for detection. This already
-        // accounts for work area offsets (e.g., dock positioned above taskbar).
-        switch (EffectiveSide)
-        {
-            case DockSide.Top:
-                return cursor.Y <= _revealedRect.top + RevealHitTestMarginPixels
-                    && cursor.X >= _revealedRect.left && cursor.X < _revealedRect.right;
-            case DockSide.Bottom:
-                return cursor.Y >= _revealedRect.bottom - RevealHitTestMarginPixels
-                    && cursor.X >= _revealedRect.left && cursor.X < _revealedRect.right;
-            case DockSide.Left:
-                return cursor.X <= _revealedRect.left + RevealHitTestMarginPixels
-                    && cursor.Y >= _revealedRect.top && cursor.Y < _revealedRect.bottom;
-            case DockSide.Right:
-                return cursor.X >= _revealedRect.right - RevealHitTestMarginPixels
-                    && cursor.Y >= _revealedRect.top && cursor.Y < _revealedRect.bottom;
-            default:
-                return false;
+            ScheduleCollapseAutoHideDock();
         }
     }
 
@@ -1620,11 +1654,6 @@ public sealed partial class DockWindow : WindowEx,
     {
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (message.BringToFront)
-            {
-                RevealAutoHideDock(immediate: true);
-            }
-
             UpdateTopmostState(message.BringToFront);
         });
     }
@@ -1846,7 +1875,8 @@ public sealed partial class DockWindow : WindowEx,
         WeakReferenceMessenger.Default.UnregisterAll(this);
 
         StopCollapseTimer();
-        DisposeAcrylic();
+        DisposeBackdrop();
+        _dock.Dispose();
         _windowViewModel.Dispose();
 
         // Remove our app bar registration

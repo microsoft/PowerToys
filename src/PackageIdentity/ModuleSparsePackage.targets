@@ -1,0 +1,14 @@
+<Project>
+  <!--
+    Builds a module's own sparse package after the module builds.
+    Set ModuleSparsePackageManifest to the module's AppxManifest.xml (Images\ beside it).
+    Output: <Platform>\<Configuration>\SparsePackages\<Name>.msix, where Name is the Identity Name without "Microsoft.PowerToys.".
+    See doc/devdocs/modules/sparse-identity.md.
+  -->
+  <Target Name="BuildModuleSparsePackage" AfterTargets="Build" Condition="'$(ModuleSparsePackageManifest)' != ''">
+    <PropertyGroup>
+      <_ModuleSparseCIParams Condition="'$(CIBuild)' == 'true'">-NoSign -CIBuild</_ModuleSparseCIParams>
+    </PropertyGroup>
+    <Exec Command="pwsh -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)BuildSparsePackage.ps1&quot; -Platform $(Platform) -Configuration $(Configuration) -ManifestPath &quot;$(ModuleSparsePackageManifest)&quot; $(_ModuleSparseCIParams)" />
+  </Target>
+</Project>

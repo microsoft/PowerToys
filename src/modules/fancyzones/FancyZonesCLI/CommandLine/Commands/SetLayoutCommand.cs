@@ -32,13 +32,11 @@ internal sealed partial class SetLayoutCommand : FancyZonesBaseCommand
         _monitor = new Option<int?>("--monitor", "-m") { Description = Properties.Resources.set_layout_opt_monitor };
         _monitor.Validators.Add(result =>
         {
-            if (result.Tokens.Count == 0)
-            {
-                return;
-            }
-
-            int? monitor = result.GetValueOrDefault<int?>();
-            if (monitor.HasValue && monitor.Value < 1)
+            // Reading the value of an unparsable token throws inside a validator, so parse it the
+            // same way System.CommandLine does and let it report its own error for invalid input.
+            if (result.Tokens.Count == 1
+                && int.TryParse(result.Tokens[0].Value, NumberStyles.Integer, CultureInfo.CurrentCulture, out int monitor)
+                && monitor < 1)
             {
                 result.AddError(Properties.Resources.set_layout_error_monitor_index);
             }
@@ -51,10 +49,11 @@ internal sealed partial class SetLayoutCommand : FancyZonesBaseCommand
 
         Validators.Add(commandResult =>
         {
-            int? monitor = commandResult.GetValue(_monitor);
+            // Check for --monitor by presence; GetValue throws when its token failed to parse.
+            bool hasMonitor = commandResult.GetResult(_monitor) is not null;
             bool all = commandResult.GetValue(_all);
 
-            if (monitor.HasValue && all)
+            if (hasMonitor && all)
             {
                 commandResult.AddError(Properties.Resources.set_layout_error_both_options);
             }
@@ -76,7 +75,7 @@ internal sealed partial class SetLayoutCommand : FancyZonesBaseCommand
 
         List<int> monitorsToUpdate = GetMonitorsToUpdate(editorParams, monitor, all);
         List<AppliedLayouts.AppliedLayoutWrapper> newLayouts = BuildNewLayouts(editorParams, monitorsToUpdate, targetCustomLayout, targetTemplate);
-        var updatedLayouts = MergeWithHistoricalLayouts(appliedLayouts, newLayouts);
+        var updatedLayouts = MergeWithHistoricalLayouts(appliedLayouts, newLayouts, editorParams.Monitors);
 
         Logger.LogInfo($"Writing {updatedLayouts.AppliedLayouts?.Count ?? 0} layouts to file");
         FancyZonesDataIO.WriteAppliedLayouts(updatedLayouts);
@@ -327,36 +326,123 @@ internal sealed partial class SetLayoutCommand : FancyZonesBaseCommand
         throw new InvalidOperationException(Properties.Resources.set_layout_error_no_layout);
     }
 
-    private static AppliedLayouts.AppliedLayoutsListWrapper MergeWithHistoricalLayouts(
+    internal static AppliedLayouts.AppliedLayoutsListWrapper MergeWithHistoricalLayouts(
         AppliedLayouts.AppliedLayoutsListWrapper existingLayouts,
-        List<AppliedLayouts.AppliedLayoutWrapper> newLayouts)
+        List<AppliedLayouts.AppliedLayoutWrapper> newLayouts,
+        List<EditorParameters.NativeMonitorDataWrapper> connectedMonitors)
     {
         var mergedLayoutsList = new List<AppliedLayouts.AppliedLayoutWrapper>();
         mergedLayoutsList.AddRange(newLayouts);
+        var replacedLayoutIndices = new HashSet<int>();
 
         if (existingLayouts.AppliedLayouts != null)
         {
-            foreach (var existingLayout in existingLayouts.AppliedLayouts)
+            foreach (var newLayout in newLayouts)
             {
-                bool isUpdated = false;
-
-                foreach (var newLayout in newLayouts)
+                var legacyMatchIndices = new List<int>();
+                for (int i = 0; i < existingLayouts.AppliedLayouts.Count; i++)
                 {
-                    if (AppliedLayoutsHelper.MatchesDevice(
+                    var existingLayout = existingLayouts.AppliedLayouts[i];
+                    if (!AppliedLayoutsHelper.HasSameBaseIdentity(
                         existingLayout.Device,
                         newLayout.Device.Monitor,
                         newLayout.Device.SerialNumber,
-                        newLayout.Device.MonitorNumber,
                         newLayout.Device.VirtualDesktop))
                     {
-                        isUpdated = true;
-                        break;
+                        continue;
+                    }
+
+                    var matchStrength = AppliedLayoutsHelper.GetDeviceMatchStrength(
+                        existingLayout.Device,
+                        newLayout.Device.MonitorInstance,
+                        newLayout.Device.MonitorNumber);
+                    if (matchStrength == AppliedLayoutsHelper.DeviceMatchStrength.NoMatch)
+                    {
+                        continue;
+                    }
+
+                    if (matchStrength == AppliedLayoutsHelper.DeviceMatchStrength.Legacy)
+                    {
+                        legacyMatchIndices.Add(i);
+                    }
+                    else
+                    {
+                        if (matchStrength == AppliedLayoutsHelper.DeviceMatchStrength.MonitorNumber &&
+                            !string.IsNullOrEmpty(existingLayout.Device.MonitorInstance))
+                        {
+                            foreach (var monitor in connectedMonitors)
+                            {
+                                if (existingLayout.Device.MonitorInstance != monitor.MonitorInstanceId ||
+                                    !AppliedLayoutsHelper.HasSameBaseIdentity(
+                                        existingLayout.Device,
+                                        monitor.Monitor,
+                                        monitor.MonitorSerialNumber,
+                                        monitor.VirtualDesktop))
+                                {
+                                    continue;
+                                }
+
+                                bool isUpdated = newLayouts.Exists(updatedLayout =>
+                                    updatedLayout.Device.MonitorInstance == monitor.MonitorInstanceId &&
+                                    AppliedLayoutsHelper.HasSameBaseIdentity(
+                                        updatedLayout.Device,
+                                        monitor.Monitor,
+                                        monitor.MonitorSerialNumber,
+                                        monitor.VirtualDesktop));
+                                if (!isUpdated)
+                                {
+                                    throw new InvalidOperationException(Properties.Resources.set_layout_error_ambiguous_monitor_identity);
+                                }
+                            }
+                        }
+
+                        replacedLayoutIndices.Add(i);
                     }
                 }
 
-                if (!isUpdated)
+                foreach (int index in legacyMatchIndices)
                 {
-                    mergedLayoutsList.Add(existingLayout);
+                    var legacyDevice = existingLayouts.AppliedLayouts[index].Device;
+                    int connectedPeerCount = 0;
+                    foreach (var monitor in connectedMonitors)
+                    {
+                        if (AppliedLayoutsHelper.HasSameBaseIdentity(
+                            legacyDevice,
+                            monitor.Monitor,
+                            monitor.MonitorSerialNumber,
+                            monitor.VirtualDesktop))
+                        {
+                            connectedPeerCount++;
+                        }
+                    }
+
+                    int updatedPeerCount = 0;
+                    foreach (var updatedLayout in newLayouts)
+                    {
+                        if (AppliedLayoutsHelper.HasSameBaseIdentity(
+                            legacyDevice,
+                            updatedLayout.Device.Monitor,
+                            updatedLayout.Device.SerialNumber,
+                            updatedLayout.Device.VirtualDesktop))
+                        {
+                            updatedPeerCount++;
+                        }
+                    }
+
+                    if (connectedPeerCount > 1 && updatedPeerCount < connectedPeerCount)
+                    {
+                        throw new InvalidOperationException(Properties.Resources.set_layout_error_ambiguous_monitor_identity);
+                    }
+
+                    replacedLayoutIndices.Add(index);
+                }
+            }
+
+            for (int i = 0; i < existingLayouts.AppliedLayouts.Count; i++)
+            {
+                if (!replacedLayoutIndices.Contains(i))
+                {
+                    mergedLayoutsList.Add(existingLayouts.AppliedLayouts[i]);
                 }
             }
         }

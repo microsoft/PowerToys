@@ -44,6 +44,10 @@ namespace KeyboardManagerEditorUI.Pages
         private bool _isServiceRunning = true;
         private bool _isUpdatingToggle;
 
+        // Set while an external change is detected but the rows are not yet rebuilt. A failed reconcile may
+        // already have loaded the new metadata, so the on-disk comparison alone would not retry it.
+        private bool _isReloadPending;
+
         public event PropertyChangedEventHandler? PropertyChanged;
 
         public string MappingState
@@ -263,33 +267,44 @@ namespace KeyboardManagerEditorUI.Pages
 
             Unloaded += All_Unloaded;
 
-            CheckServiceStatus();
+            RefreshServiceStatus();
 
             // Set up periodic checks every 3 seconds
             _serviceCheckTimer = new DispatcherTimer
             {
                 Interval = TimeSpan.FromSeconds(3),
             };
-            _serviceCheckTimer.Tick += (s, e) => CheckServiceStatus();
+            _serviceCheckTimer.Tick += (s, e) => RefreshServiceStatus();
             _serviceCheckTimer.Start();
         }
 
         private void All_Unloaded(object sender, RoutedEventArgs e) => Dispose();
 
-        private void CheckServiceStatus()
+        internal void RefreshServiceStatus()
         {
+            if (_disposed || _mappingService == null)
+            {
+                return;
+            }
+
             IsServiceRunning = ServiceStatusHelper.IsKeyboardManagerServiceRunning();
         }
 
         private void UpdateServiceBannerVisibility()
         {
             ServiceDownBanner.Visibility = IsServiceRunning ? Visibility.Collapsed : Visibility.Visible;
+            MainContentControl.IsEnabled = IsServiceRunning;
         }
 
         #region Dialog Show Methods
 
         private async void NewRemappingBtn_Click(object sender, RoutedEventArgs e)
         {
+            if (!IsServiceRunning)
+            {
+                return;
+            }
+
             _isEditMode = false;
             _editingItem = null;
             UnifiedMappingControl.Reset();
@@ -299,7 +314,7 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void RemappingsList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (e.ClickedItem is not Remapping remapping)
+            if (!IsServiceRunning || e.ClickedItem is not Remapping remapping)
             {
                 return;
             }
@@ -326,7 +341,7 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void DisabledList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (e.ClickedItem is not Remapping disabledMapping)
+            if (!IsServiceRunning || e.ClickedItem is not Remapping disabledMapping)
             {
                 return;
             }
@@ -352,7 +367,7 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void TextMappingsList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (e.ClickedItem is not TextMapping textMapping)
+            if (!IsServiceRunning || e.ClickedItem is not TextMapping textMapping)
             {
                 return;
             }
@@ -378,7 +393,7 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void ProgramShortcutsList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (e.ClickedItem is not ProgramShortcut programShortcut)
+            if (!IsServiceRunning || e.ClickedItem is not ProgramShortcut programShortcut)
             {
                 return;
             }
@@ -416,7 +431,7 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void UrlShortcutsList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (e.ClickedItem is not URLShortcut urlShortcut)
+            if (!IsServiceRunning || e.ClickedItem is not URLShortcut urlShortcut)
             {
                 return;
             }
@@ -490,6 +505,16 @@ namespace KeyboardManagerEditorUI.Pages
         {
             UnifiedMappingControl.HideValidationMessage();
 
+            RefreshServiceStatus();
+            if (!IsServiceRunning)
+            {
+                UnifiedMappingControl.ShowValidationError(
+                    ResourceHelper.GetString("ServiceDownBanner/Title"),
+                    ResourceHelper.GetString("ServiceDownBanner/Message"));
+                args.Cancel = true;
+                return;
+            }
+
             if (_mappingService == null)
             {
                 Logger.LogError("Mapping service is null, cannot save mapping");
@@ -554,7 +579,7 @@ namespace KeyboardManagerEditorUI.Pages
             return actionType switch
             {
                 UnifiedMappingControl.ActionType.KeyOrShortcut => ValidationHelper.ValidateKeyMapping(
-                    triggerKeys, UnifiedMappingControl.GetActionKeys(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
+                    triggerKeys, UnifiedMappingControl.GetActionKeys(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId, UnifiedMappingControl.GetCondition()),
                 UnifiedMappingControl.ActionType.Text => ValidationHelper.ValidateTextMapping(
                     triggerKeys, UnifiedMappingControl.GetTextContent(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
                 UnifiedMappingControl.ActionType.OpenUrl => ValidationHelper.ValidateUrlMapping(
@@ -562,7 +587,7 @@ namespace KeyboardManagerEditorUI.Pages
                 UnifiedMappingControl.ActionType.OpenApp => ValidationHelper.ValidateAppMapping(
                     triggerKeys, UnifiedMappingControl.GetProgramPath(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
                 UnifiedMappingControl.ActionType.Disable => ValidationHelper.ValidateDisableMapping(
-                    triggerKeys, isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
+                    triggerKeys, isAppSpecific, appName, _mappingService!, _isEditMode, editingId, UnifiedMappingControl.GetCondition()),
                 _ => ValidationErrorType.NoError,
             };
         }
@@ -807,17 +832,11 @@ namespace KeyboardManagerEditorUI.Pages
         }
 
         private static bool HasDuplicateEditorMapping(ShortcutKeyMapping replacementMapping, string? replacingId) =>
-            SettingsManager.EditorSettings.ShortcutSettingsDictionary.Any(entry =>
-                entry.Value.IsActive &&
-                !entry.Key.Equals(replacingId, StringComparison.OrdinalIgnoreCase) &&
-                KeyboardManagerInterop.AreShortcutsEqual(entry.Value.Shortcut.OriginalKeys, replacementMapping.OriginalKeys) &&
-
-                // An Always and an Alone remap of the same key are distinct (separate engine tables),
-                // so only treat it as a duplicate when the condition matches too.
-                entry.Value.Shortcut.Condition == replacementMapping.Condition &&
-                (string.IsNullOrEmpty(entry.Value.Shortcut.TargetApp) ||
-                 string.IsNullOrEmpty(replacementMapping.TargetApp) ||
-                 entry.Value.Shortcut.TargetApp.Equals(replacementMapping.TargetApp, StringComparison.OrdinalIgnoreCase)));
+            DuplicateMappingHelper.HasDuplicateEditorMapping(
+                SettingsManager.EditorSettings.ShortcutSettingsDictionary,
+                replacementMapping,
+                replacingId,
+                KeyboardManagerInterop.AreShortcutsEqual);
 
         private static void RestoreOriginalMappingSettings(KeyboardMappingService originalService)
         {
@@ -839,12 +858,18 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void DeleteMapping_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is not MenuFlyoutItem menuFlyoutItem || _mappingService == null)
+            if (!IsServiceRunning || sender is not MenuFlyoutItem menuFlyoutItem || _mappingService == null)
             {
                 return;
             }
 
             if (await DeleteConfirmationDialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            RefreshServiceStatus();
+            if (!IsServiceRunning)
             {
                 return;
             }
@@ -913,6 +938,13 @@ namespace KeyboardManagerEditorUI.Pages
             // state — making unrelated mappings silently turn OFF.
             if (toggleSwitch.IsOn == shortcut.IsActive)
             {
+                return;
+            }
+
+            RefreshServiceStatus();
+            if (!IsServiceRunning)
+            {
+                RestoreToggleState(toggleSwitch, shortcut.IsActive);
                 return;
             }
 
@@ -1053,6 +1085,51 @@ namespace KeyboardManagerEditorUI.Pages
         #endregion
 
         #region Load Methods
+
+        /// <summary>
+        /// Settings restore can replace default.json/editorSettings.json while the editor stays open, which
+        /// would leave rows with stale mapping ids. Rebuild from disk the way startup does when either changed.
+        /// </summary>
+        internal void ReloadIfChangedOnDisk()
+        {
+            if (_mappingService == null)
+            {
+                return;
+            }
+
+            try
+            {
+                using var current = new KeyboardMappingService();
+                if (!_isReloadPending && _mappingService.HasSameMappings(current) && !SettingsManager.HasSettingsChangedOnDisk())
+                {
+                    return;
+                }
+
+                _isReloadPending = true;
+
+                // Keep the current view if the files are mid-write or locked; the next activation retries.
+                if (!SettingsManager.CorrelateServiceAndEditorMappings(regenerateUnreadableSettings: false))
+                {
+                    return;
+                }
+
+                // An open edit dialog targets a row id that may no longer exist.
+                if (_isEditMode)
+                {
+                    RemappingDialog.Hide();
+                }
+
+                KeyboardMappingService previousService = _mappingService;
+                _mappingService = new KeyboardMappingService();
+                previousService.Dispose();
+                LoadAllMappings();
+                _isReloadPending = false;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Failed to reload Keyboard Manager mappings after activation: " + ex.Message);
+            }
+        }
 
         private void LoadAllMappings()
         {
@@ -1527,7 +1604,7 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void DeleteSelectedBtn_Click(object sender, RoutedEventArgs e)
         {
-            if (_mappingService == null || SelectedCount == 0)
+            if (!IsServiceRunning || _mappingService == null || SelectedCount == 0)
             {
                 return;
             }
@@ -1536,6 +1613,12 @@ namespace KeyboardManagerEditorUI.Pages
             BulkDeleteConfirmationText.Text = string.Format(CultureInfo.CurrentCulture, _bulkDeleteConfirmationFormat, SelectedCount);
 
             if (await BulkDeleteConfirmationDialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            RefreshServiceStatus();
+            if (!IsServiceRunning)
             {
                 return;
             }

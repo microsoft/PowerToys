@@ -44,7 +44,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         private Func<string, int> SendConfigMSG { get; }
 
-        private Dictionary<string, string> _colorFormatsPreview;
+        private readonly ObservableCollection<KeyValuePair<string, string>> _colorFormatsPreview = new();
 
         public ColorPickerViewModel(
             SettingsUtils settingsUtils,
@@ -255,15 +255,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         public ObservableCollection<ColorFormatModel> ColorFormats { get; } = new ObservableCollection<ColorFormatModel>();
 
-        public Dictionary<string, string> ColorFormatsPreview
-        {
-            get => _colorFormatsPreview;
-            set
-            {
-                _colorFormatsPreview = value;
-                OnPropertyChanged(nameof(ColorFormatsPreview));
-            }
-        }
+        public ObservableCollection<KeyValuePair<string, string>> ColorFormatsPreview => _colorFormatsPreview;
 
         public int ColorFormatsPreviewIndex
         {
@@ -304,48 +296,42 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 ColorFormats.Add(customColorFormat);
             }
 
-            // Reordering colors with buttons: disable first and last buttons
-            ColorFormats[0].CanMoveUp = false;
-            ColorFormats[ColorFormats.Count - 1].CanMoveDown = false;
-
+            UpdateColorFormatActionStates();
             UpdateColorFormatPreview();
             ColorFormats.CollectionChanged += ColorFormats_CollectionChanged;
         }
 
+        private void UpdateColorFormatActionStates()
+        {
+            if (ColorFormats.Count == 0)
+            {
+                return;
+            }
+
+            bool canBeDeleted = ColorFormats.Count > 1;
+            for (int i = 0; i < ColorFormats.Count; i++)
+            {
+                ColorFormats[i].CanMoveUp = i > 0;
+                ColorFormats[i].CanMoveDown = i < ColorFormats.Count - 1;
+                ColorFormats[i].CanBeDeleted = canBeDeleted;
+            }
+        }
+
         private void UpdateColorFormatPreview()
         {
-            ColorFormatsPreview = ColorFormats.Select(x => new KeyValuePair<string, string>(x.Name, x.Name + " - " + x.Example)).ToDictionary(x => x.Key, x => x.Value);
+            ColorFormatsPreview.Clear();
+            foreach (var format in ColorFormats)
+            {
+                ColorFormatsPreview.Add(new KeyValuePair<string, string>(format.Name, format.Name + " - " + format.Example));
+            }
+
             SetPreviewSelectedIndex();
             ScheduleSavingOfSettings();
         }
 
         private void ColorFormats_CollectionChanged(object sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
         {
-            // Reordering colors with buttons: update buttons availability depending on order
-            if (ColorFormats.Count > 0)
-            {
-                foreach (var color in ColorFormats)
-                {
-                    color.CanMoveUp = true;
-                    color.CanMoveDown = true;
-                }
-
-                ColorFormats[0].CanMoveUp = false;
-                ColorFormats[ColorFormats.Count - 1].CanMoveDown = false;
-            }
-
-            if (ColorFormats.Count == 1)
-            {
-                ColorFormats.Single().CanBeDeleted = false;
-            }
-            else
-            {
-                foreach (var color in ColorFormats)
-                {
-                    color.CanBeDeleted = true;
-                }
-            }
-
+            UpdateColorFormatActionStates();
             UpdateColorFormats();
             UpdateColorFormatPreview();
         }
@@ -479,8 +465,19 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         internal int DeleteModel(ColorFormatModel colorFormatModel)
         {
+            if (colorFormatModel == null || ColorFormats.Count <= 1)
+            {
+                return -1;
+            }
+
             var deleteIndex = ColorFormats.IndexOf(colorFormatModel);
-            ColorFormats.Remove(colorFormatModel);
+            if (deleteIndex < 0)
+            {
+                return -1;
+            }
+
+            colorFormatModel.PropertyChanged -= ColorFormat_PropertyChanged;
+            ColorFormats.RemoveAt(deleteIndex);
             return deleteIndex;
         }
 
@@ -497,6 +494,12 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
         internal void SetPreviewSelectedIndex()
         {
+            if (ColorFormats.Count == 0)
+            {
+                ColorFormatsPreviewIndex = -1;
+                return;
+            }
+
             int index = 0;
 
             foreach (var item in ColorFormats)

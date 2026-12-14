@@ -3,656 +3,499 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Text;
+using System.Globalization;
+using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using OpenQA.Selenium.Appium;
-using OpenQA.Selenium.Appium.Windows;
-using OpenQA.Selenium.Interactions;
-using static Microsoft.PowerToys.UITest.WindowHelper;
 
-namespace Microsoft.PowerToys.UITest
+namespace Microsoft.PowerToys.UITest;
+
+/// <summary>
+/// A test session bound to either a specific window (HWND) or a whole process (name or PID).
+/// All <see cref="Find{T}"/>/<see cref="FindAll{T}"/> calls route to <c>winapp ui search</c>
+/// scoped by <see cref="TargetFlag"/>/<see cref="TargetValue"/>.
+/// </summary>
+/// <remarks>
+/// Two scopes are supported:
+/// <list type="bullet">
+///   <item><description><c>Window</c> (<c>-w &lt;hwnd&gt;</c>) — the default. Use when the
+///   process owns multiple windows and the test needs to pin one (e.g. ColorPickerUI's
+///   overlay vs editor; Settings vs PopupHost).</description></item>
+///   <item><description><c>Process</c> (<c>-a &lt;name|pid&gt;</c>) — simpler when the target
+///   process owns exactly one user-facing window. Built via <see cref="FromProcess"/>. Matches
+///   the pattern in <see href="https://github.com/microsoft/PowerToys/pull/48414"/>.</description></item>
+/// </list>
+/// </remarks>
+public sealed class Session
 {
-    /// <summary>
-    /// Provides interfaces for interacting with UI elements.
-    /// </summary>
-    public class Session
+    public enum TargetScope
     {
-        public WindowsDriver<WindowsElement> Root { get; set; }
+        /// <summary>Scope all CLI calls to a specific HWND via <c>-w</c>.</summary>
+        Window,
 
-        private WindowsDriver<WindowsElement> WindowsDriver { get; set; }
+        /// <summary>Scope all CLI calls to a process (name substring or PID) via <c>-a</c>.</summary>
+        Process,
+    }
 
-        private List<IntPtr> windowHandlers = new List<IntPtr>();
+    /// <summary>Decimal HWND of the target window, or 0 when bound by <see cref="TargetScope.Process"/>.</summary>
+    public long WindowHandle { get; }
 
-        private Window? MainWindow { get; set; }
+    /// <summary>String form of <see cref="WindowHandle"/> for passing to winappcli's <c>-w</c> flag.</summary>
+    public string WindowHandleArg { get; }
 
-        /// <summary>
-        /// Gets Main Window Handler
-        /// </summary>
-        public IntPtr MainWindowHandler { get; private set; }
+    /// <summary>The scope these calls run against (window or process).</summary>
+    public TargetScope Scope { get; }
 
-        /// <summary>
-        /// Gets Init Scope
-        /// </summary>
-        public PowerToysModule InitScope { get; private set; }
+    /// <summary>winappcli flag for the active scope (<c>-w</c> or <c>-a</c>).</summary>
+    public string TargetFlag { get; }
 
-        /// <summary>
-        /// Gets the RunAsAdmin flag.
-        /// If true, the session is running as admin.
-        /// If false, the session is not running as admin.
-        /// If null, no information is available.
-        /// </summary>
-        public bool? IsElevated { get; private set; }
+    /// <summary>Value to pass after <see cref="TargetFlag"/> — the decimal HWND or the process name/PID.</summary>
+    public string TargetValue { get; }
 
-        public Session(WindowsDriver<WindowsElement> pRoot, WindowsDriver<WindowsElement> pDriver, PowerToysModule scope, WindowSize size)
+    public string WindowTitle { get; }
+
+    public int ProcessId { get; }
+
+    public string ProcessName { get; }
+
+    public PowerToysModule InitScope { get; }
+
+    /// <summary>True when the target process is elevated; null when unknown (no PID captured).</summary>
+    public bool? IsElevated => ProcessId > 0 ? ElevationHelper.IsProcessElevated(ProcessId) : null;
+
+    internal Session(PowerToysModule scope, long hwnd, string title, int pid, string processName)
+    {
+        InitScope = scope;
+        WindowHandle = hwnd;
+        WindowHandleArg = hwnd.ToString(CultureInfo.InvariantCulture);
+        Scope = TargetScope.Window;
+        TargetFlag = "-w";
+        TargetValue = WindowHandleArg;
+        WindowTitle = title;
+        ProcessId = pid;
+        ProcessName = processName;
+    }
+
+    private Session(PowerToysModule scope, string appNameOrPid, int pid, string processName, string title)
+    {
+        InitScope = scope;
+        WindowHandle = 0;
+        WindowHandleArg = "0";
+        Scope = TargetScope.Process;
+        TargetFlag = "-a";
+        TargetValue = appNameOrPid;
+        WindowTitle = title;
+        ProcessId = pid;
+        ProcessName = processName;
+    }
+
+    /// <summary>
+    /// Best-effort: raise this session's target window to the foreground so a subsequent coordinate
+    /// interaction (a real mouse click/drag) can't land on a window that happens to be covering it. A
+    /// background-launched overlay/toolbar is often placed BEHIND whatever held the foreground when it
+    /// was triggered (the Win32 foreground lock), so <see cref="Element.Click"/> calls this before its
+    /// physical click. Window-scoped sessions raise their exact HWND; process-scoped sessions raise the
+    /// app's first window. Never throws — a foreground failure must not fail the interaction (the click
+    /// still has its coordinate-free <c>Invoke</c> fallback).
+    /// </summary>
+    public void EnsureForeground()
+    {
+        try
         {
-            this.MainWindowHandler = IntPtr.Zero;
-            this.Root = pRoot;
-            this.WindowsDriver = pDriver;
-            this.InitScope = scope;
-
-            if (size != WindowSize.UnSpecified)
+            if (Scope == TargetScope.Window && WindowHandle != 0)
             {
-                // Attach to the scope & reset MainWindowHandler
-                this.Attach(scope, size);
+                WindowControl.TryBringToForeground(new IntPtr(WindowHandle));
+            }
+            else if (Scope == TargetScope.Process)
+            {
+                WindowControl.TryFocusByApp(TargetValue);
             }
         }
-
-        /// <summary>
-        /// Cleans up the Session Exe.
-        /// </summary>
-        public void Cleanup()
+        catch
         {
-            windowHandlers.Clear();
-        }
-
-        /// <summary>
-        /// Finds an Element or its derived class by selector.
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="by">The selector to find the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        public T Find<T>(By by, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            Assert.IsNotNull(this.WindowsDriver, $"WindowsElement is null in method Find<{typeof(T).Name}> with parameters: by = {by}, timeoutMS = {timeoutMS}");
-
-            // leverage findAll to filter out mismatched elements
-            var collection = this.FindAll<T>(by, timeoutMS, global);
-
-            Assert.IsTrue(collection.Count > 0, $"UI-Element({typeof(T).Name}) not found using selector: {by}");
-
-            return collection[0];
-        }
-
-        /// <summary>
-        /// Shortcut for this.Find<T>(By.Name(name), timeoutMS)
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="name">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        public T Find<T>(string name, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return this.Find<T>(By.Name(name), timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Shortcut for this.Find<Element>(by, timeoutMS)
-        /// </summary>
-        /// <param name="by">The selector to find the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        public Element Find(By by, int timeoutMS = 5000, bool global = false)
-        {
-            return this.Find<Element>(by, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Shortcut for this.Find<Element>(By.Name(name), timeoutMS)
-        /// </summary>
-        /// <param name="name">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>The found element.</returns>
-        public Element Find(string name, int timeoutMS = 5000, bool global = false)
-        {
-            return this.Find<Element>(By.Name(name), timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Has only one Element or its derived class by selector.
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="by">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if only has one element; otherwise, false.</returns>
-        public bool HasOne<T>(By by, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return this.FindAll<T>(by, timeoutMS, global).Count == 1;
-        }
-
-        /// <summary>
-        /// Shortcut for this.HasOne<Element>(by, timeoutMS)
-        /// </summary>
-        /// <param name="by">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if only has one element; otherwise, false.</returns>
-        public bool HasOne(By by, int timeoutMS = 5000, bool global = false)
-        {
-            return this.HasOne<Element>(by, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Shortcut for this.HasOne<T>(By.Name(name), timeoutMS)
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="name">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if only has one element; otherwise, false.</returns>
-        public bool HasOne<T>(string name, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return this.HasOne<T>(By.Name(name), timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Shortcut for this.HasOne<Element>(name, timeoutMS)
-        /// </summary>
-        /// <param name="name">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if only has one element; otherwise, false.</returns>
-        public bool HasOne(string name, int timeoutMS = 5000, bool global = false)
-        {
-            return this.HasOne<Element>(By.Name(name), timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Has one or more Element or its derived class by selector.
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="by">The selector to find the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if  has one or more element; otherwise, false.</returns>
-        public bool Has<T>(By by, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return this.FindAll<T>(by, timeoutMS, global).Count >= 1;
-        }
-
-        /// <summary>
-        /// Shortcut for this.Has<Element>(by, timeoutMS)
-        /// </summary>
-        /// <param name="by">The selector to find the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if  has one or more element; otherwise, false.</returns>
-        public bool Has(By by, int timeoutMS = 5000, bool global = false)
-        {
-            return this.Has<Element>(by, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Shortcut for this.Has<T>(By.Name(name), timeoutMS)
-        /// </summary>
-        /// <typeparam name="T">The class of the element, should be Element or its derived class.</typeparam>
-        /// <param name="name">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if  has one or more element; otherwise, false.</returns>
-        public bool Has<T>(string name, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return this.Has<T>(By.Name(name), timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Shortcut for this.Has<Element>(name, timeoutMS)
-        /// </summary>
-        /// <param name="name">The name of the element.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>True if  has one or more element; otherwise, false.</returns>
-        public bool Has(string name, int timeoutMS = 5000, bool global = false)
-        {
-            return this.Has<Element>(name, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Finds all Element or its derived class by selector.
-        /// </summary>
-        /// <typeparam name="T">The class of the elements, should be Element or its derived class.</typeparam>
-        /// <param name="by">The selector to find the elements.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>A read-only collection of the found elements.</returns>
-        public ReadOnlyCollection<T> FindAll<T>(By by, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            var driver = global ? this.Root : this.WindowsDriver;
-            Assert.IsNotNull(driver, $"WindowsElement is null in method FindAll<{typeof(T).Name}> with parameters: by = {by}, timeoutMS = {timeoutMS}");
-            var foundElements = FindHelper.FindAll<T, WindowsElement>(
-                () =>
-                {
-                    if (by.GetIsAccessibilityId())
-                    {
-                        var elements = driver.FindElementsByAccessibilityId(by.GetAccessibilityId());
-                        return elements;
-                    }
-                    else
-                    {
-                        var elements = driver.FindElements(by.ToSeleniumBy());
-                        return elements;
-                    }
-                },
-                driver,
-                timeoutMS);
-
-            return foundElements ?? new ReadOnlyCollection<T>([]);
-        }
-
-        /// <summary>
-        /// Finds all elements by selector.
-        /// Shortcut for this.FindAll<T>(By.Name(name), timeoutMS)
-        /// </summary>
-        /// <typeparam name="T">The class of the elements, should be Element or its derived class.</typeparam>
-        /// <param name="name">The name to find the elements.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>A read-only collection of the found elements.</returns>
-        public ReadOnlyCollection<T> FindAll<T>(string name, int timeoutMS = 5000, bool global = false)
-            where T : Element, new()
-        {
-            return this.FindAll<T>(By.Name(name), timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Finds all elements by selector.
-        /// Shortcut for this.FindAll<Element>(by, timeoutMS)
-        /// </summary>
-        /// <param name="by">The selector to find the elements.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>A read-only collection of the found elements.</returns>
-        public ReadOnlyCollection<Element> FindAll(By by, int timeoutMS = 5000, bool global = false)
-        {
-            return this.FindAll<Element>(by, timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Finds all elements by selector.
-        /// Shortcut for this.FindAll<Element>(By.Name(name), timeoutMS)
-        /// </summary>
-        /// <param name="name">The name to find the elements.</param>
-        /// <param name="timeoutMS">The timeout in milliseconds (default is 5000).</param>
-        /// <returns>A read-only collection of the found elements.</returns>
-        public ReadOnlyCollection<Element> FindAll(string name, int timeoutMS = 5000, bool global = false)
-        {
-            return this.FindAll<Element>(By.Name(name), timeoutMS, global);
-        }
-
-        /// <summary>
-        /// Close the main window.
-        /// </summary>
-        public void CloseMainWindow()
-        {
-            if (MainWindow != null)
-            {
-                MainWindow.Close();
-                MainWindow = null;
-            }
-        }
-
-        /// <summary>
-        /// Sends a combination of keys.
-        /// </summary>
-        /// <param name="keys">The keys to send.</param>
-        public void SendKeys(params Key[] keys)
-        {
-            PerformAction(() =>
-            {
-                KeyboardHelper.SendKeys(keys);
-            });
-        }
-
-        /// <summary>
-        /// release the key (after the hold key and drag is completed.)
-        /// </summary>
-        /// <param name="key">The key release.</param>
-        public void PressKey(Key key)
-        {
-            PerformAction(() =>
-            {
-                KeyboardHelper.PressKey(key);
-            });
-        }
-
-        /// <summary>
-        /// press and hold the specified key.
-        /// </summary>
-        /// <param name="key">The key to press and hold .</param>
-        public void ReleaseKey(Key key)
-        {
-            PerformAction(() =>
-            {
-                KeyboardHelper.ReleaseKey(key);
-            });
-        }
-
-        /// <summary>
-        /// press and hold the specified key.
-        /// </summary>
-        /// <param name="key">The key to press and release .</param>
-        public void SendKey(Key key, int msPreAction = 500, int msPostAction = 500)
-        {
-            PerformAction(
-                () =>
-                {
-                    KeyboardHelper.SendKey(key);
-                },
-                msPreAction,
-                msPostAction);
-        }
-
-        /// <summary>
-        /// Sends a sequence of keys.
-        /// </summary>
-        /// <param name="keys">An array of keys to send.</param>
-        public void SendKeySequence(params Key[] keys)
-        {
-            PerformAction(() =>
-            {
-                foreach (var key in keys)
-                {
-                    KeyboardHelper.SendKeys(key);
-                }
-            });
-        }
-
-        /// <summary>
-        /// Gets the current position of the mouse cursor as a tuple.
-        /// </summary>
-        /// <returns>A tuple containing the X and Y coordinates of the cursor.</returns>
-        public Tuple<int, int> GetMousePosition()
-        {
-            return MouseHelper.GetMousePosition();
-        }
-
-        /// <summary>
-        /// Moves the mouse cursor to the specified screen coordinates.
-        /// </summary>
-        /// <param name="x">The new x-coordinate of the cursor.</param>
-        /// <param name="y">The new y-coordinate of the cursor.</param
-        public void MoveMouseTo(int x, int y, int msPreAction = 500, int msPostAction = 500)
-        {
-            PerformAction(
-                () =>
-                {
-                    MouseHelper.MoveMouseTo(x, y);
-                },
-                msPreAction,
-                msPostAction);
-        }
-
-        /// <summary>
-        /// Performs a mouse action based on the specified action type.
-        /// </summary>
-        /// <param name="action">The mouse action to perform.</param>
-        /// <param name="msPreAction">Pre-action delay in milliseconds.</param>
-        /// <param name="msPostAction">Post-action delay in milliseconds.</param>
-        public void PerformMouseAction(MouseActionType action, int msPreAction = 500, int msPostAction = 500)
-        {
-            PerformAction(
-                () =>
-                {
-                    switch (action)
-                    {
-                        case MouseActionType.LeftClick:
-                            MouseHelper.LeftClick();
-                            break;
-                        case MouseActionType.RightClick:
-                            MouseHelper.RightClick();
-                            break;
-                        case MouseActionType.MiddleClick:
-                            MouseHelper.MiddleClick();
-                            break;
-                        case MouseActionType.LeftDoubleClick:
-                            MouseHelper.LeftDoubleClick();
-                            break;
-                        case MouseActionType.RightDoubleClick:
-                            MouseHelper.RightDoubleClick();
-                            break;
-                        case MouseActionType.LeftDown:
-                            MouseHelper.LeftDown();
-                            break;
-                        case MouseActionType.LeftUp:
-                            MouseHelper.LeftUp();
-                            break;
-                        case MouseActionType.RightDown:
-                            MouseHelper.RightDown();
-                            break;
-                        case MouseActionType.RightUp:
-                            MouseHelper.RightUp();
-                            break;
-                        case MouseActionType.MiddleDown:
-                            MouseHelper.MiddleDown();
-                            break;
-                        case MouseActionType.MiddleUp:
-                            MouseHelper.MiddleUp();
-                            break;
-                        case MouseActionType.ScrollUp:
-                            MouseHelper.ScrollUp();
-                            break;
-                        case MouseActionType.ScrollDown:
-                            MouseHelper.ScrollDown();
-                            break;
-                        default:
-                            throw new ArgumentException("Unsupported mouse action.", nameof(action));
-                    }
-                },
-                msPreAction,
-                msPostAction);
-        }
-
-        /// <summary>
-        /// Attaches to an existing PowerToys module.
-        /// </summary>
-        /// <param name="module">The PowerToys module to attach to.</param>
-        /// <param name="size">The window size to set. Default is no change to window size</param>
-        /// <returns>The attached session.</returns>
-        public Session Attach(PowerToysModule module, WindowSize size = WindowSize.UnSpecified)
-        {
-            string windowName = ModuleConfigData.Instance.GetModuleWindowName(module);
-            return this.Attach(windowName, size);
-        }
-
-        /// <summary>
-        /// Attaches to an existing exe by string window name.
-        /// The session should be attached when a new app is started.
-        /// </summary>
-        /// <param name="windowName">The window name to attach to.</param>
-        /// <param name="size">The window size to set. Default is no change to window size</param>
-        /// <returns>The attached session.</returns>
-        public Session Attach(string windowName, WindowSize size = WindowSize.UnSpecified)
-        {
-            this.IsElevated = null;
-            this.MainWindowHandler = IntPtr.Zero;
-
-            if (this.Root != null)
-            {
-                // search window handler by window title (admin and non-admin titles)
-                var timeout = TimeSpan.FromMinutes(2);
-                var retryInterval = TimeSpan.FromSeconds(5);
-                DateTime startTime = DateTime.Now;
-
-                List<(IntPtr HWnd, string Title)>? matchingWindows = null;
-
-                while (DateTime.Now - startTime < timeout)
-                {
-                    matchingWindows = WindowHelper.ApiHelper.FindDesktopWindowHandler(
-                    new[] { windowName, WindowHelper.AdministratorPrefix + windowName });
-
-                    if (matchingWindows.Count > 0 && matchingWindows[0].HWnd != IntPtr.Zero)
-                    {
-                        break;
-                    }
-
-                    Task.Delay(retryInterval).Wait();
-                }
-
-                if (matchingWindows == null || matchingWindows.Count == 0 || matchingWindows[0].HWnd == IntPtr.Zero)
-                {
-                    Assert.Fail($"Failed to attach. Window '{windowName}' not found after {timeout.TotalSeconds} seconds.");
-                }
-
-                // pick one from matching windows
-                this.MainWindowHandler = matchingWindows[0].HWnd;
-                this.IsElevated = matchingWindows[0].Title.StartsWith(WindowHelper.AdministratorPrefix);
-
-                ApiHelper.SetForegroundWindow(this.MainWindowHandler);
-
-                var hexWindowHandle = this.MainWindowHandler.ToInt64().ToString("x");
-
-                var appCapabilities = new AppiumOptions();
-                appCapabilities.AddAdditionalCapability("appTopLevelWindow", hexWindowHandle);
-                appCapabilities.AddAdditionalCapability("deviceName", "WindowsPC");
-                this.WindowsDriver = new WindowsDriver<WindowsElement>(new Uri(ModuleConfigData.Instance.GetWindowsApplicationDriverUrl()), appCapabilities);
-
-                this.windowHandlers.Add(this.MainWindowHandler);
-
-                if (size != WindowSize.UnSpecified)
-                {
-                    WindowHelper.SetWindowSize(this.MainWindowHandler, size);
-                }
-
-                // Set MainWindow
-                MainWindow = Find<Window>(matchingWindows[0].Title);
-            }
-            else
-            {
-                Assert.IsNotNull(this.Root, $"Failed to attach to the window '{windowName}'. Root driver is null");
-            }
-
-            Task.Delay(3000).Wait();
-            return this;
-        }
-
-        /// <summary>
-        /// Sets the main window size.
-        /// </summary>
-        /// <param name="size">WindowSize enum</param>
-        public void SetMainWindowSize(WindowSize size)
-        {
-            if (this.MainWindowHandler == IntPtr.Zero)
-            {
-                // Attach to the scope & reset MainWindowHandler
-                this.Attach(this.InitScope);
-            }
-
-            WindowHelper.SetWindowSize(this.MainWindowHandler, size);
-        }
-
-        /// <summary>
-        /// Gets the main window center coordinates.
-        /// </summary>
-        /// <returns>(x, y)</returns>
-        public (int CenterX, int CenterY) GetMainWindowCenter()
-        {
-            return WindowHelper.GetWindowCenter(this.MainWindowHandler);
-        }
-
-        /// <summary>
-        /// Gets the main window center coordinates.
-        /// </summary>
-        /// <returns>(int Left, int Top, int Right, int Bottom)</returns>
-        public (int Left, int Top, int Right, int Bottom) GetMainWindowRect()
-        {
-            return WindowHelper.GetWindowRect(this.MainWindowHandler);
-        }
-
-        /// <summary>
-        /// Launches the specified executable with optional arguments and simulates a delay before and after execution.
-        /// </summary>
-        /// <param name="executablePath">The full path to the executable to launch.</param>
-        /// <param name="arguments">Optional command-line arguments to pass to the executable.</param>
-        /// <param name="msPreAction">The number of milliseconds to wait before launching the executable. Default is 0 ms.</param>
-        /// <param name="msPostAction">The number of milliseconds to wait after launching the executable. Default is 2000 ms.</param>
-        public void StartExe(string executablePath, string arguments = "", int msPreAction = 0, int msPostAction = 2000)
-        {
-            PerformAction(
-                () =>
-                {
-                    StartExeInternal(executablePath, arguments);
-                },
-                msPreAction,
-                msPostAction);
-        }
-
-        private void StartExeInternal(string executablePath, string arguments = "")
-        {
-            var processInfo = new ProcessStartInfo
-            {
-                FileName = executablePath,
-                Arguments = arguments,
-                UseShellExecute = true,
-            };
-            Process.Start(processInfo);
-        }
-
-        /// <summary>
-        /// Terminates all running processes that match the specified process name.
-        /// Waits for each process to exit after sending the kill signal.
-        /// </summary>
-        /// <param name="processName">The name of the process to terminate (without extension, e.g., "notepad").</param>
-        public void KillAllProcessesByName(string processName)
-        {
-            foreach (var process in Process.GetProcessesByName(processName))
-            {
-                process.Kill();
-                process.WaitForExit();
-            }
-        }
-
-        /// <summary>
-        /// Simulates a manual operation on the element.
-        /// </summary>
-        /// <param name="action">The action to perform on the element.</param>
-        /// <param name="msPreAction">The number of milliseconds to wait before the action. Default value is 500 ms</param>
-        /// <param name="msPostAction">The number of milliseconds to wait after the action. Default value is 500 ms</param>
-        protected void PerformAction(Action<Actions, WindowsDriver<WindowsElement>> action, int msPreAction = 500, int msPostAction = 500)
-        {
-            if (msPreAction > 0)
-            {
-                Task.Delay(msPreAction).Wait();
-            }
-
-            var windowsDriver = this.WindowsDriver;
-            Actions actions = new Actions(this.WindowsDriver);
-            action(actions, windowsDriver);
-
-            if (msPostAction > 0)
-            {
-                Task.Delay(msPostAction).Wait();
-            }
-        }
-
-        /// <summary>
-        /// Simulates a manual operation on the element.
-        /// </summary>
-        /// <param name="action">The action to perform on the element.</param>
-        /// <param name="msPreAction">The number of milliseconds to wait before the action. Default value is 500 ms</param>
-        /// <param name="msPostAction">The number of milliseconds to wait after the action. Default value is 500 ms</param>
-        protected void PerformAction(Action action, int msPreAction = 500, int msPostAction = 500)
-        {
-            if (msPreAction > 0)
-            {
-                Task.Delay(msPreAction).Wait();
-            }
-
-            action();
-
-            if (msPostAction > 0)
-            {
-                Task.Delay(msPostAction).Wait();
-            }
+            // Best-effort foregrounding only.
         }
     }
+
+    /// <summary>
+    /// Build a session scoped to a whole process via <c>winapp ... -a &lt;app&gt;</c>. Cheaper than
+    /// resolving a HWND and ideal for the single-window-per-process case (e.g. Settings smoke
+    /// tests). The first matching window's PID/name/title are captured for reporting only — all
+    /// subsequent CLI calls re-resolve via <c>-a</c>, so window-replacement during the test
+    /// (re-navigation, page swap) is handled transparently.
+    /// </summary>
+    /// <param name="appNameOrPid">Process name substring (e.g. <c>"PowerToys.Settings"</c>) or PID as a string.</param>
+    /// <param name="attributeAs">Module label used for diagnostics only.</param>
+    /// <param name="timeoutMS">How long to wait for the process to expose at least one UIA window.</param>
+    public static Session FromProcess(
+        string appNameOrPid,
+        PowerToysModule attributeAs = PowerToysModule.Runner,
+        int timeoutMS = 10_000)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(timeoutMS);
+        while (DateTime.UtcNow < deadline)
+        {
+            var windows = WindowsFinder.ListByApp(appNameOrPid);
+            if (windows.Count > 0)
+            {
+                var w = windows[0];
+                return new Session(attributeAs, appNameOrPid, w.ProcessId, w.ProcessName, w.Title);
+            }
+
+            Thread.Sleep(250);
+        }
+
+        Assert.Fail(
+            $"FromProcess('{appNameOrPid}'): no UIA-visible window appeared within {timeoutMS}ms. " +
+            $"Is the app running? Run 'winapp ui list-windows -a {appNameOrPid}' to confirm.");
+        return null!;
+    }
+
+    /// <summary>
+    /// Attach to a running module's first window (window-scoped, so it carries a HWND) and
+    /// optionally resize it to a preset <see cref="WindowSize"/>. Useful when a test needs a
+    /// deterministic window size or wants to drive an already-running module.
+    /// </summary>
+    public static Session Attach(PowerToysModule module, WindowSize size = WindowSize.UnSpecified, int timeoutMS = 10_000)
+    {
+        var processName = ModulePaths.ProcessNameFor(module);
+        var deadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(timeoutMS);
+        while (DateTime.UtcNow < deadline)
+        {
+            var windows = WindowsFinder.ListByApp(processName);
+            if (windows.Count > 0)
+            {
+                var w = windows[0];
+                if (size != WindowSize.UnSpecified && w.Hwnd != 0)
+                {
+                    WindowHelper.SetWindowSize(new IntPtr(w.Hwnd), size);
+                    Thread.Sleep(200);
+                }
+
+                return new Session(module, w.Hwnd, w.Title, w.ProcessId, w.ProcessName);
+            }
+
+            Thread.Sleep(250);
+        }
+
+        Assert.Fail($"Attach: no UIA-visible window for module {module} ('{processName}') within {timeoutMS}ms.");
+        return null!;
+    }
+
+    public T Find<T>(By by, int timeoutMS = 5000)
+        where T : Element, new() => FindUnder<T>(by, timeoutMS);
+
+    public T Find<T>(string name, int timeoutMS = 5000)
+        where T : Element, new() => FindUnder<T>(By.Name(name), timeoutMS);
+
+    public Element Find(By by, int timeoutMS = 5000) => FindUnder<Element>(by, timeoutMS);
+
+    public Element Find(string name, int timeoutMS = 5000) => FindUnder<Element>(By.Name(name), timeoutMS);
+
+    public bool Has<T>(By by, int timeoutMS = 1000)
+        where T : Element, new() => FindAll<T>(by, timeoutMS).Count >= 1;
+
+    public bool Has(By by, int timeoutMS = 1000) => Has<Element>(by, timeoutMS);
+
+    public bool Has(string name, int timeoutMS = 1000) => Has<Element>(By.Name(name), timeoutMS);
+
+    public bool HasOne<T>(By by, int timeoutMS = 1000)
+        where T : Element, new() => FindAll<T>(by, timeoutMS).Count == 1;
+
+    /// <summary>
+    /// All elements matching <paramref name="by"/> on this session's window, optionally polling
+    /// for up to <paramref name="timeoutMS"/> if none are present initially.
+    /// </summary>
+    public ReadOnlyCollection<T> FindAll<T>(By by, int timeoutMS = 5000)
+        where T : Element, new()
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(timeoutMS);
+
+        while (true)
+        {
+            List<SearchHit> matches;
+            try
+            {
+                matches = ExecuteSearch(by);
+            }
+            catch (AssertFailedException ex) when (
+                DateTime.UtcNow < deadline &&
+                ex.Message.Contains("stale_element", StringComparison.OrdinalIgnoreCase))
+            {
+                Thread.Sleep(200);
+                continue;
+            }
+
+            var typed = new List<T>(matches.Count);
+            foreach (var m in matches)
+            {
+                var e = new T
+                {
+                    Owner = this,
+                    Selector = m.Selector,
+                    ControlType = m.ControlType,
+                    ClassName = m.ClassName,
+                    Name = m.Name,
+                    X = m.X,
+                    Y = m.Y,
+                    Width = m.Width,
+                    Height = m.Height,
+                };
+                if (e.MatchesFilter())
+                {
+                    typed.Add(e);
+                }
+            }
+
+            if (typed.Count > 0 || DateTime.UtcNow >= deadline)
+            {
+                return new ReadOnlyCollection<T>(typed);
+            }
+
+            Thread.Sleep(200);
+        }
+    }
+
+    internal T FindUnder<T>(By by, int timeoutMS)
+        where T : Element, new()
+    {
+        var collection = FindAll<T>(by, timeoutMS);
+        Assert.IsTrue(collection.Count > 0, $"UI-Element({typeof(T).Name}) not found using selector: {by}");
+        return collection[0];
+    }
+
+    /// <summary>
+    /// Generic polling helper, equivalent to winappcli's <c>wait-for --value</c> but evaluated in C#
+    /// so the predicate can read multiple properties / compose conditions.
+    /// </summary>
+    public bool WaitFor(Func<bool> condition, int timeoutMS = 5000, int pollIntervalMS = 100)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(timeoutMS);
+        while (DateTime.UtcNow < deadline)
+        {
+            try
+            {
+                if (condition())
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+                // Treat property reads on stale elements as "not yet true".
+            }
+
+            Thread.Sleep(pollIntervalMS);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Wait for an element matching <paramref name="by"/> to appear in the tree via
+    /// <c>winapp ui wait-for</c>. Returns true if it appeared within <paramref name="timeoutMS"/>.
+    /// </summary>
+    public bool WaitForElement(By by, int timeoutMS = 5000)
+    {
+        var r = WinappCli.Invoke(
+            "ui",
+            "wait-for",
+            by.Value,
+            TargetFlag,
+            TargetValue,
+            "-t",
+            timeoutMS.ToString(CultureInfo.InvariantCulture));
+        return r.ExitCode == 0;
+    }
+
+    /// <summary>
+    /// Capture a PNG of the session's target via <c>winapp ui screenshot</c>. Pass an
+    /// <paramref name="element"/> to crop to that element's bounds, or set
+    /// <paramref name="captureScreen"/> to grab from the screen (includes popups / overlays /
+    /// flyouts that <c>PrintWindow</c> misses).
+    /// </summary>
+    public string Screenshot(string outputPath, Element? element = null, bool captureScreen = false)
+    {
+        WinappCli.InvokeAssertSuccess(BuildScreenshotArgs(outputPath, element, captureScreen));
+        return outputPath;
+    }
+
+    /// <summary>
+    /// Capture the session's visible DWM frame from the desktop, including composed content while
+    /// excluding the invisible resize border around top-level windows.
+    /// </summary>
+    public string ScreenshotVisibleWindow(string outputPath)
+    {
+        Assert.IsTrue(Scope == TargetScope.Window && WindowHandle != 0, "Visible-frame capture requires a window-scoped session.");
+        var windowHandle = new IntPtr(WindowHandle);
+        var foregroundFailure = $"HWND {WindowHandle} did not become foreground before screenshot capture. " +
+                                $"Current foreground: {WindowControl.GetForegroundWindowInfo()}";
+        Assert.IsTrue(WindowControl.WaitForForeground(windowHandle, timeoutMS: 5_000), foregroundFailure);
+        WindowHelper.CaptureVisibleWindow(windowHandle, outputPath);
+        return outputPath;
+    }
+
+    /// <summary>Non-asserting screenshot for cleanup / failure-artifact paths. Returns false on error.</summary>
+    public bool TryScreenshot(string outputPath, Element? element = null, bool captureScreen = false)
+    {
+        try
+        {
+            return WinappCli.Invoke(BuildScreenshotArgs(outputPath, element, captureScreen)).Success;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private string[] BuildScreenshotArgs(string outputPath, Element? element, bool captureScreen)
+    {
+        var args = new List<string> { "ui", "screenshot" };
+        if (element is not null && !string.IsNullOrEmpty(element.Selector))
+        {
+            args.Add(element.Selector);
+        }
+
+        args.Add(TargetFlag);
+        args.Add(TargetValue);
+        args.Add("-o");
+        args.Add(outputPath);
+        if (captureScreen)
+        {
+            args.Add("--capture-screen");
+        }
+
+        return args.ToArray();
+    }
+
+    /// <summary>
+    /// Dump the UIA tree for this session's target via <c>winapp ui inspect --json</c>.
+    /// Returned shape: <c>{ "windows": [{ "elements": [{ "type", "name", "value", "children": [...] }] }] }</c>.
+    /// </summary>
+    /// <param name="depth">Tree depth (ignored by winappcli when <paramref name="interactive"/> is set).</param>
+    /// <param name="interactive">Only invokable elements (auto-depth), as a flat list.</param>
+    /// <param name="hideDisabled">Omit disabled elements.</param>
+    /// <param name="hideOffscreen">Omit off-screen elements.</param>
+    public JsonElement Inspect(int depth = 6, bool interactive = false, bool hideDisabled = false, bool hideOffscreen = false)
+    {
+        var args = new List<string>
+        {
+            "ui", "inspect",
+            TargetFlag, TargetValue,
+            "--json",
+            "-d", depth.ToString(CultureInfo.InvariantCulture),
+        };
+        if (interactive)
+        {
+            args.Add("--interactive");
+        }
+
+        if (hideDisabled)
+        {
+            args.Add("--hide-disabled");
+        }
+
+        if (hideOffscreen)
+        {
+            args.Add("--hide-offscreen");
+        }
+
+        return WinappCli.InvokeJson(args.ToArray());
+    }
+
+    /// <summary>
+    /// Walk the ancestor chain from <paramref name="element"/> up to the root via
+    /// <c>winapp ui inspect --ancestors</c>.
+    /// </summary>
+    public JsonElement InspectAncestors(Element element) =>
+        WinappCli.InvokeJson("ui", "inspect", "--ancestors", element.Selector, TargetFlag, TargetValue, "--json");
+
+    /// <summary>The element that currently has keyboard focus, via <c>winapp ui get-focused --json</c>.</summary>
+    public JsonElement GetFocused() => WinappCli.InvokeJson("ui", "get-focused", TargetFlag, TargetValue, "--json");
+
+    /// <summary>
+    /// Convenience reader for the focused element's Name (empty if none / unknown). Useful for
+    /// keyboard-navigation assertions.
+    /// </summary>
+    public string GetFocusedName()
+    {
+        try
+        {
+            var root = GetFocused();
+            foreach (var prop in new[] { "name", "Name" })
+            {
+                if (root.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String)
+                {
+                    return v.GetString() ?? string.Empty;
+                }
+            }
+        }
+        catch
+        {
+            // Best effort — no focused element or unexpected envelope.
+        }
+
+        return string.Empty;
+    }
+
+    /// <summary>Connection / target info for diagnostics via <c>winapp ui status --json</c>.</summary>
+    public JsonElement Status() => WinappCli.InvokeJson("ui", "status", TargetFlag, TargetValue, "--json");
+
+    /// <summary>Send keystrokes via Win32 <c>keybd_event</c>. Required for global PowerToys hotkeys.</summary>
+    public void SendKeys(params Key[] keys) => KeyboardHelper.SendKeys(keys);
+
+    public void Cleanup()
+    {
+        // Stateless — nothing to release on the wire.
+    }
+
+    private List<SearchHit> ExecuteSearch(By by)
+    {
+        if (by.Selector == By.Kind.Slug)
+        {
+            // search matches Name/AutomationId text, not semantic slugs. inspect resolves a slug
+            // directly, including unnamed containers and repeated controls in a scoped subtree.
+            var inspected = WinappCli.InvokeJson("ui", "inspect", by.Value, TargetFlag, TargetValue, "--json", "-d", "1");
+            return ParseSearchResult(inspected, fromInspection: true);
+        }
+
+        // winappcli accepts the selector text directly as the first positional argument.
+        var root = WinappCli.InvokeJson("ui", "search", by.Value, TargetFlag, TargetValue, "--json");
+        return ParseSearchResult(root, fromInspection: false);
+    }
+
+    internal static List<SearchHit> ParseSearchResult(JsonElement root, bool fromInspection)
+    {
+        var result = new List<SearchHit>();
+        IEnumerable<JsonElement> matches = [];
+        if (fromInspection && root.TryGetProperty("windows", out var windows) && windows.ValueKind == JsonValueKind.Array)
+        {
+            matches = windows.EnumerateArray()
+                .Where(window => window.TryGetProperty("elements", out var elements) && elements.ValueKind == JsonValueKind.Array)
+                .SelectMany(window => window.GetProperty("elements").EnumerateArray());
+        }
+        else if (root.TryGetProperty("matches", out var array) && array.ValueKind == JsonValueKind.Array)
+        {
+            matches = array.EnumerateArray();
+        }
+
+        foreach (var m in matches)
+        {
+            result.Add(new SearchHit(
+                Selector: m.TryGetProperty("selector", out var s) ? (s.GetString() ?? string.Empty) : string.Empty,
+                Name: m.TryGetProperty("name", out var n) ? (n.GetString() ?? string.Empty) : string.Empty,
+                ControlType: m.TryGetProperty("type", out var t) ? (t.GetString() ?? string.Empty) : string.Empty,
+                ClassName: m.TryGetProperty("className", out var c) ? (c.GetString() ?? string.Empty) : string.Empty,
+                X: ReadInt(m, "x"),
+                Y: ReadInt(m, "y"),
+                Width: ReadInt(m, "width"),
+                Height: ReadInt(m, "height")));
+        }
+
+        return result;
+
+        static int ReadInt(JsonElement el, string name) =>
+            el.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 0;
+    }
+
+    internal sealed record SearchHit(string Selector, string Name, string ControlType, string ClassName, int X, int Y, int Width, int Height);
 }

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="text-extractor-back" x1="-2.5" y1="61.5" x2="148" y2="80.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#066ABE"/>
+      <stop offset="1" stop-color="#0A59A3"/>
+    </linearGradient>
+    <linearGradient id="text-extractor-front" x1="46.5" y1="28.5" x2="142.5" y2="174.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#27AFEA"/>
+      <stop offset="1" stop-color="#1494DF"/>
+    </linearGradient>
+    <linearGradient id="text-extractor-line1" x1="88" y1="60" x2="88" y2="73" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FBFBFB"/>
+      <stop offset="1" stop-color="#E8E9E9"/>
+    </linearGradient>
+    <linearGradient id="text-extractor-line2" x1="62" y1="86" x2="62" y2="99" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FBFBFB"/>
+      <stop offset="1" stop-color="#E8E9E9"/>
+    </linearGradient>
+    <linearGradient id="text-extractor-line3" x1="70" y1="112" x2="70" y2="125" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FBFBFB"/>
+      <stop offset="1" stop-color="#E8E9E9"/>
+    </linearGradient>
+    <filter id="text-extractor-shadow" x="0" y="20" width="192" height="172" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+    <clipPath id="text-extractor-clip"><rect y="28.5" width="148" height="96" rx="8"/></clipPath>
+  </defs>
+  <rect y="28.5" width="148" height="96" rx="8" fill="url(#text-extractor-back)"/>
+  <g clip-path="url(#text-extractor-clip)">
+    <rect x="16" y="43" width="144" height="97.5" rx="8" fill="#000" fill-opacity="0.4" filter="url(#text-extractor-shadow)"/>
+  </g>
+  <path d="M24 44.5h128a8 8 0 0 1 8 8v72h24a8 8 0 0 1 0 16h-24v24a8 8 0 0 1-16 0v-24h-120a8 8 0 0 1-8-8v-80a8 8 0 0 1 8-8Z" fill="url(#text-extractor-front)"/>
+  <rect x="32" y="60.5" width="112" height="12" rx="6" fill="url(#text-extractor-line1)"/>
+  <rect x="32" y="86.5" width="60" height="12" rx="6" fill="url(#text-extractor-line2)"/>
+  <rect x="32" y="112.5" width="76" height="12" rx="6" fill="url(#text-extractor-line3)"/>
+</svg>

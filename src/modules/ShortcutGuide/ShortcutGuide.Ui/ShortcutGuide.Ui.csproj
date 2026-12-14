@@ -23,6 +23,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ShortcutGuide.UnitTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Content Remove="Assets\CopilotKey.png" />
     <Content Remove="Assets\ShortcutGuide\HeroImage.png" />
     <Content Remove="Assets\ShortcutGuide\ShortcutGuide.ico" />
@@ -41,6 +45,11 @@
     <None Include="Assets\ShortcutGuide\Manifests\*.yml">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+  </ItemGroup>
+
+  <!-- Manifest files use a ".en-US.yml" suffix that MakePri misreads as a resource qualifier (PRI249); they are plain content, not MRT resources. -->
+  <ItemGroup>
+    <_AppxLayoutAssetPackageFiles Include="$(MSBuildProjectDirectory)\Assets\ShortcutGuide\Manifests\*.yml" />
   </ItemGroup>
 
   <Target Name="CopyPRIFileToOutputDir" AfterTargets="Build">
