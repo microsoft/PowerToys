@@ -150,9 +150,6 @@
   <data name="UPDATE_TOAST_TITLE" xml:space="preserve">
     <value>An update is available</value>
   </data>
-  <data name="UPDATE_TOAST_PREVIEW_TITLE" xml:space="preserve">
-    <value>A preview update is available</value>
-  </data>
   <data name="UPDATE_TOAST_VERSION" xml:space="preserve">
     <value>Version {0}</value>
     <comment>{0} is the new version number, for example 0.104.0. Don't localize "{0}".</comment>
