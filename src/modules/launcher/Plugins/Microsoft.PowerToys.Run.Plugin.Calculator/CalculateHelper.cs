@@ -75,9 +75,12 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator
 
         private static string CheckScientificNotation(string input)
         {
-            // A minus following an operand is subtraction, not part of the mantissa.
+            // In 0-1e0, the minus means subtract. In -1e0, it makes the number negative.
             const string unaryMinus = @"(?<![\w.)\]!]\s*)-";
-            const string pattern = @"((?:" + unaryMinus + @")?(?:\d+(?:\.\d*)?|\.\d+))e(-?\d+)";
+            const string decimalNumber = @"\d+(?:\.\d*)?|\.\d+";
+            const string exponent = @"-?\d+";
+
+            const string pattern = $@"((?:{unaryMinus})?(?:{decimalNumber}))e({exponent})";
             return Regex.Replace(input, pattern, "($1 * 10^($2))", RegexOptions.IgnoreCase);
         }
 
