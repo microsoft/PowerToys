@@ -1086,7 +1086,7 @@ std::string ESettingsWindowNames_to_string(ESettingsWindowNames value)
     return "";
 }
 
-ESettingsWindowNames ESettingsWindowNames_from_string(std::string value)
+std::optional<ESettingsWindowNames> ESettingsWindowNames_try_from_string(std::string_view value)
 {
     if (value == "Dashboard")
     {
@@ -1224,11 +1224,18 @@ ESettingsWindowNames ESettingsWindowNames_from_string(std::string value)
     {
         return ESettingsWindowNames::GrabAndMove;
     }
-    else
+
+    return std::nullopt;
+}
+
+ESettingsWindowNames ESettingsWindowNames_from_string(std::string value)
+{
+    if (const auto name = ESettingsWindowNames_try_from_string(value))
     {
-        Logger::error(L"Can't convert string value={} to ESettingsWindowNames", winrt::to_hstring(value));
-        assert(false);
+        return *name;
     }
 
+    Logger::error(L"Can't convert string value={} to ESettingsWindowNames", winrt::to_hstring(value));
+    assert(false);
     return ESettingsWindowNames::Dashboard;
 }
