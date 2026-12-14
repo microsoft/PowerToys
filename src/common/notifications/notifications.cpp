@@ -332,9 +332,12 @@ void notifications::show_toast_with_activations(std::wstring message,
     {
         toast_xml += LR"(<image placement="appLogoOverride" src=")" + xml_escape(logo_uri) + LR"("/>)";
     }
-    toast_xml += LR"(<text id="1">)";
-    toast_xml += xml_escape(title);
-    toast_xml += LR"(</text>)";
+    if (!title.empty())
+    {
+        toast_xml += LR"(<text id="1">)";
+        toast_xml += xml_escape(title);
+        toast_xml += LR"(</text>)";
+    }
     toast_xml += LR"(<text id="2">)";
     toast_xml += xml_escape(message);
     toast_xml += LR"(</text>)";
