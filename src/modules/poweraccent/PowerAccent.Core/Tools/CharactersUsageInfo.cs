@@ -14,7 +14,8 @@ namespace PowerAccent.Core.Tools
     internal sealed partial class CharactersUsageInfo : IDisposable
     {
         private static readonly TimeSpan CheckpointInterval = TimeSpan.FromSeconds(5);
-        private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan InitialRetryInterval = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan MaxRetryInterval = TimeSpan.FromMinutes(30);
 
         private readonly string _filePath;
         private readonly Func<bool> _canSave;
@@ -28,10 +29,12 @@ namespace PowerAccent.Core.Tools
         // which is never held while touching the filesystem.
         private readonly Lock _fileLock = new();
         private readonly Lock _dataLock = new();
+        private TimeSpan _retryInterval = InitialRetryInterval;
         private bool _hasUnsavedChanges;
         private bool _historyReadPending;
         private bool _deletePending;
         private bool _checkpointScheduled;
+        private bool _retryScheduled;
         private bool _disposed;
 
         public CharactersUsageInfo(Func<bool> canSave)
@@ -65,6 +68,7 @@ namespace PowerAccent.Core.Tools
                 _historyReadPending = false;
                 _hasUnsavedChanges = false;
                 _deletePending = true;
+                _retryInterval = InitialRetryInterval;
                 ScheduleCheckpoint(TimeSpan.Zero);
             }
         }
@@ -114,9 +118,10 @@ namespace PowerAccent.Core.Tools
                 _characterUsageCounters[character] = currentCount + 1;
                 _characterUsageTimestamp[character] = _clock.GetUtcNow().ToUnixTimeSeconds();
                 _hasUnsavedChanges = true;
+                _retryInterval = InitialRetryInterval;
 
-                // Do not postpone the checkpoint on each selection. Continuous use still saves.
-                SchedulePendingCheckpoint(CheckpointInterval);
+                // Do not postpone an active checkpoint on each selection, but pull a backed-off retry forward.
+                SchedulePendingCheckpoint();
             }
         }
 
@@ -124,7 +129,8 @@ namespace PowerAccent.Core.Tools
         {
             lock (_dataLock)
             {
-                SchedulePendingCheckpoint(CheckpointInterval);
+                _retryInterval = InitialRetryInterval;
+                SchedulePendingCheckpoint();
             }
         }
 
@@ -146,6 +152,7 @@ namespace PowerAccent.Core.Tools
                     {
                         // Keep the checkpoint marked as scheduled until this callback owns the file lock.
                         _checkpointScheduled = false;
+                        _retryScheduled = false;
                     }
 
                     reload = _historyReadPending && _canSave();
@@ -179,6 +186,9 @@ namespace PowerAccent.Core.Tools
 
                 bool deleteFailed = delete && !TryDelete(_filePath);
                 bool saveFailed = snapshot is not null && (deleteFailed || !TrySave(snapshot));
+                bool reloadFailed = reload && !historyRead;
+                bool failed = reloadFailed || deleteFailed || saveFailed;
+                bool madeProgress = historyRead || (delete && !deleteFailed) || (snapshot is not null && !saveFailed);
                 lock (_dataLock)
                 {
                     // A newer clear supersedes any failed snapshot.
@@ -188,7 +198,15 @@ namespace PowerAccent.Core.Tools
                     }
 
                     _deletePending |= deleteFailed;
-                    SchedulePendingCheckpoint(RetryInterval);
+                    if (madeProgress)
+                    {
+                        _retryInterval = InitialRetryInterval;
+                    }
+
+                    if (HasPendingCheckpoint() && !_checkpointScheduled)
+                    {
+                        ScheduleCheckpoint(failed ? ConsumeRetryInterval() : CheckpointInterval, isRetry: failed);
+                    }
                 }
             }
         }
@@ -208,18 +226,32 @@ namespace PowerAccent.Core.Tools
             }
         }
 
-        private void ScheduleCheckpoint(TimeSpan delay)
+        private void ScheduleCheckpoint(TimeSpan delay, bool isRetry = false)
         {
             _checkpointScheduled = true;
+            _retryScheduled = isRetry;
             _checkpointTimer.Change(delay, Timeout.InfiniteTimeSpan);
         }
 
-        private void SchedulePendingCheckpoint(TimeSpan delay)
+        private void SchedulePendingCheckpoint()
         {
-            if (!_disposed && !_checkpointScheduled && (_deletePending || ((_hasUnsavedChanges || _historyReadPending) && _canSave())))
+            if (HasPendingCheckpoint() && (!_checkpointScheduled || _retryScheduled))
             {
-                ScheduleCheckpoint(delay);
+                ScheduleCheckpoint(CheckpointInterval);
             }
+        }
+
+        private bool HasPendingCheckpoint()
+        {
+            return !_disposed && (_deletePending || ((_hasUnsavedChanges || _historyReadPending) && _canSave()));
+        }
+
+        private TimeSpan ConsumeRetryInterval()
+        {
+            var delay = _retryInterval;
+            var nextDelay = delay + delay;
+            _retryInterval = nextDelay < MaxRetryInterval ? nextDelay : MaxRetryInterval;
+            return delay;
         }
 
         private void MergeHistory(UsageInfoData history)
@@ -291,7 +323,7 @@ namespace PowerAccent.Core.Tools
                 history.CharacterUsageTimestamp ??= [];
                 return true;
             }
-            catch (FileNotFoundException)
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
                 history = new UsageInfoData();
                 return true;

@@ -98,6 +98,103 @@ public sealed class CharactersUsageInfoTests
     }
 
     [TestMethod]
+    public void PersistentWriteFailureBacksOffUpToCapAndResetsOnInputOrResume()
+    {
+        var clock = new ManualTimeProvider();
+        int logAttempts = 0;
+        using var usage = new CharactersUsageInfo(UsagePath, static () => true, clock, (_, _) => logAttempts++);
+        usage.IncrementUsageFrequency(Accent);
+        usage.Save();
+        usage.IncrementUsageFrequency(Accent);
+
+        using (new FileStream(UsagePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            // Initial checkpoint fails and schedules retries with doubling delays up to the 30-minute cap.
+            clock.Advance(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(1, logAttempts);
+
+            TimeSpan[] expectedDelays =
+            [
+                TimeSpan.FromSeconds(30),
+                TimeSpan.FromMinutes(1),
+                TimeSpan.FromMinutes(2),
+                TimeSpan.FromMinutes(4),
+                TimeSpan.FromMinutes(8),
+                TimeSpan.FromMinutes(16),
+                TimeSpan.FromMinutes(30),
+                TimeSpan.FromMinutes(30),
+            ];
+
+            foreach (var delay in expectedDelays)
+            {
+                int attemptsBeforeRetry = logAttempts;
+                clock.Advance(delay - TimeSpan.FromSeconds(1));
+                Assert.AreEqual(attemptsBeforeRetry, logAttempts);
+
+                clock.Advance(TimeSpan.FromSeconds(1));
+                Assert.AreEqual(attemptsBeforeRetry + 1, logAttempts);
+            }
+
+            // New input pulls the backed-off retry back to the normal checkpoint and resets the backoff.
+            usage.IncrementUsageFrequency(Accent);
+            clock.Advance(TimeSpan.FromSeconds(4));
+            Assert.AreEqual(9, logAttempts);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.AreEqual(10, logAttempts);
+
+            clock.Advance(TimeSpan.FromSeconds(29));
+            Assert.AreEqual(10, logAttempts);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.AreEqual(11, logAttempts);
+
+            clock.Advance(TimeSpan.FromSeconds(59));
+            Assert.AreEqual(11, logAttempts);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.AreEqual(12, logAttempts);
+
+            // ResumeCheckpoint also pulls the backed-off retry forward and resets the backoff.
+            usage.ResumeCheckpoint();
+            clock.Advance(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(13, logAttempts);
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(29));
+        using (var beforeRetry = OpenHistory())
+        {
+            Assert.AreEqual(1u, beforeRetry.GetUsageFrequency(Accent));
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        using var recovered = OpenHistory();
+        Assert.AreEqual(3u, recovered.GetUsageFrequency(Accent));
+        Assert.AreEqual(13, logAttempts);
+    }
+
+    [TestMethod]
+    public void MissingParentDirectoryIsTreatedAsMissingHistory()
+    {
+        var missingDirectory = Path.Combine(_directory.FullName, "Missing");
+        var missingPath = Path.Combine(missingDirectory, "UsageInfo.json");
+        var clock = new ManualTimeProvider();
+        int logAttempts = 0;
+        using var usage = new CharactersUsageInfo(missingPath, static () => true, clock, (_, _) => logAttempts++);
+
+        // No pending history read should be scheduled or logged when the directory does not exist yet.
+        usage.ResumeCheckpoint();
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.AreEqual(0, logAttempts);
+
+        // Once the directory exists, subsequent usage saves without retrying a history read first.
+        Directory.CreateDirectory(missingDirectory);
+        usage.IncrementUsageFrequency(Accent);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(0, logAttempts);
+
+        using var reopened = new CharactersUsageInfo(missingPath, static () => true, new ManualTimeProvider());
+        Assert.AreEqual(1u, reopened.GetUsageFrequency(Accent));
+    }
+
+    [TestMethod]
     public void FailedDeletionRetriesWhileSortingIsDisabled()
     {
         WritePreviousHistory();
