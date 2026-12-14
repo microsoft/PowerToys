@@ -6,6 +6,7 @@
 #include "ElevatedShortcutLaunch.h"
 
 #include <common/interop/shared_constants.h>
+#include <common/notifications/notifications.h>
 #include <common/utils/elevation.h>
 #include <wil/resource.h>
 
@@ -18,17 +19,12 @@
 #include <future>
 #include <chrono>
 
-#include <winrt/Windows.UI.Notifications.h>
-#include <winrt/Windows.Data.Xml.Dom.h>
-
 #include <windows.h>
 #include <string>
 #include <urlmon.h>
 #include <mmsystem.h>
 
 using namespace winrt;
-using namespace Windows::UI::Notifications;
-using namespace Windows::Data::Xml::Dom;
 
 namespace
 {
@@ -1638,44 +1634,18 @@ namespace KeyboardEventHandlers
         return fullPath;
     }
 
-    void toast(param::hstring const& message1, param::hstring const& message2) noexcept
+    void toast(const std::wstring& title, const std::wstring& message) noexcept
     {
         try
         {
-            // Alternatively can build DOM from code:
-            XmlDocument toastXml;
-            XmlElement toastElement = toastXml.CreateElement(L"toast");
-            XmlElement visualElement = toastXml.CreateElement(L"visual");
-            XmlElement bindingElement = toastXml.CreateElement(L"binding");
-            XmlElement textElement1 = toastXml.CreateElement(L"text");
-            XmlElement textElement2 = toastXml.CreateElement(L"text");
-
-            toastXml.AppendChild(toastElement);
-            toastElement.AppendChild(visualElement);
-            visualElement.AppendChild(bindingElement);
-
-            bindingElement.AppendChild(textElement1);
-            bindingElement.AppendChild(textElement2);
-
-            bindingElement.SetAttribute(L"template", L"ToastGeneric");
-
-            textElement1.InnerText(message1);
-            textElement2.InnerText(message2);
-
-            Logger::trace(L"ChordKeyboardHandler:toastXml {}", toastXml.GetXml());
-            std::wstring APPLICATION_ID = L"Microsoft.PowerToysWin32";
-            const auto notifier = ToastNotificationManager::ToastNotificationManager::CreateToastNotifier(APPLICATION_ID);
-
-            ToastNotification notification{ toastXml };
-            notifier.Show(notification);
+            notifications::toast_params params;
+            params.app_logo = notifications::module_icon_path(L"KeyboardManager");
+            params.header = notifications::module_header(L"KeyboardManager", L"Keyboard Manager", L"KBM");
+            notifications::show_toast(message, title, std::move(params));
         }
         catch (...)
         {
         }
-
-        /*std::thread{ [message] {
-    
-        } }.detach();*/
     }
 
     static ProgramLauncher::LaunchOperations DefaultLaunchOperations()
