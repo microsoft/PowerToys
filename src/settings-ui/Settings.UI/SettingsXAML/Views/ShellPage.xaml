@@ -87,25 +87,27 @@
     </i:Interaction.Behaviors>
     <Grid x:Name="RootGrid">
         <Grid.RowDefinitions>
-            <RowDefinition Height="48" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <controls:TitleBar
+        <TitleBar
             x:Name="AppTitleBar"
-            AutoConfigureCustomTitleBar="True"
-            CompactStateBreakpoint="900"
+            AutoRefreshDragRegions="True"
+            IsBackButtonVisible="False"
+            IsPaneToggleButtonVisible="False"
             IsTabStop="False"
-            PaneButtonClick="PaneToggleBtn_Click">
-            <controls:TitleBar.Resources>
-                <x:Double x:Key="TitleBarContentMinWidth">516</x:Double>
-            </controls:TitleBar.Resources>
-            <controls:TitleBar.Icon>
-                <BitmapIcon ShowAsMonochrome="False" UriSource="/Assets/Settings/icon.ico" />
-            </controls:TitleBar.Icon>
-            <controls:TitleBar.Content>
+            PaneToggleRequested="PaneToggleBtn_Click">
+            <TitleBar.Resources>
+                <HorizontalAlignment x:Key="TitleBarContentHorizontalAlignment">Stretch</HorizontalAlignment>
+            </TitleBar.Resources>
+            <TitleBar.IconSource>
+                <ImageIconSource ImageSource="/Assets/Settings/icon.ico" />
+            </TitleBar.IconSource>
+            <TitleBar.Content>
                 <AutoSuggestBox
                     x:Name="SearchBox"
                     x:Uid="Shell_SearchBox"
+                    MaxWidth="516"
                     HorizontalAlignment="Stretch"
                     VerticalAlignment="Center"
                     GotFocus="SearchBox_GotFocus"
@@ -123,8 +125,8 @@
                             Modifiers="Control" />
                     </AutoSuggestBox.KeyboardAccelerators>
                 </AutoSuggestBox>
-            </controls:TitleBar.Content>
-        </controls:TitleBar>
+            </TitleBar.Content>
+        </TitleBar>
         <NavigationView
             x:Name="navigationView"
             Grid.Row="1"

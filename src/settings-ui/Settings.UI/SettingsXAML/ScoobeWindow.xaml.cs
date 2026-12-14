@@ -70,16 +70,18 @@ namespace Microsoft.PowerToys.Settings.UI
 
         private void SetTitleBar()
         {
+            var windowTitle = ResourceLoaderInstance.ResourceLoader.GetString("ScoobeWindow_Title");
+            Title = string.IsNullOrEmpty(windowTitle) ? "What's new in PowerToys" : windowTitle;
+
             WindowHelpers.ForceTopBorder1PixelInsetOnWindows10(WindowNative.GetWindowHandle(this));
             this.ExtendsContentIntoTitleBar = true;
+            this.AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
             this.SetTitleBar(AppTitleBar);
             if (Content is FrameworkElement rootElement)
             {
                 rootElement.ActualThemeChanged += OnActualThemeChanged;
                 OnActualThemeChanged(rootElement, null);
             }
-
-            Title = ResourceLoaderInstance.ResourceLoader.GetString("ScoobeWindow_Title");
         }
 
         private void OnActualThemeChanged(FrameworkElement sender, object args)
@@ -299,6 +301,8 @@ namespace Microsoft.PowerToys.Settings.UI
             {
                 AppTitleBar.IsPaneToggleButtonVisible = false;
             }
+
+            AppTitleBar.RecomputeDragRegions();
         }
 
         private void TitleBar_PaneButtonClick(Microsoft.UI.Xaml.Controls.TitleBar sender, object args)
