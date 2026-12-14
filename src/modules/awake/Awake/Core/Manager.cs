@@ -713,8 +713,7 @@ namespace Awake.Core
             // Dispose the timer subscription
             Interlocked.Exchange(ref _timerSubscription, null)?.Dispose();
 
-            // Shut down the WinUI app: this removes the tray icon and closes the hidden flyout
-            // window so the message pump can exit cleanly.
+            // Shut down the WinUI app: this closes the flyout and removes the tray icon.
             try
             {
                 AwakeApp.Current?.Shutdown();

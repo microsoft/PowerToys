@@ -23,7 +23,7 @@ namespace Awake
 
         private DispatcherQueue? _dispatcherQueue;
         private AwakeFlyoutHost? _flyoutHost;
-        private Task? _flyoutCreation;
+        private bool _creatingFlyout;
         private Window? _xamlWindow;
         private TrayIconService? _trayIconService;
         private volatile bool _shuttingDown;
@@ -149,8 +149,8 @@ namespace Awake
         }
 
         /// <summary>
-        /// Removes the tray icon before the process exits. Called from whichever thread ends Awake
-        /// (exit event, runner exit, timer completion, console close, or the flyout).
+        /// Closes the flyout and removes the tray icon before the process exits. Called from whichever
+        /// thread ends Awake (exit event, runner exit, timer completion, console close, or the flyout).
         /// </summary>
         public void Shutdown()
         {
@@ -160,31 +160,47 @@ namespace Awake
             _shuttingDown = true;
 
             TrayIconService? trayIconService = _trayIconService;
-            if (trayIconService is null)
+            AwakeFlyoutHost? flyoutHost = _flyoutHost;
+            if (trayIconService is null && flyoutHost is null)
             {
                 return;
             }
 
             if (_dispatcherQueue is null || _dispatcherQueue.HasThreadAccess)
             {
-                trayIconService.Dispose();
+                Release();
                 return;
             }
 
-            // The tray window belongs to the UI thread; destroy it there, but don't let a busy or
-            // stuck UI thread keep a ghost icon in the notification area.
+            // The tray window and the flyout belong to the UI thread; release them there, but don't
+            // let a busy or stuck UI thread keep a ghost icon in the notification area.
             // A TaskCompletionSource rather than an event: the queued callback may still run after the
             // wait times out, and must not touch a disposed object then.
             var disposed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             bool queued = _dispatcherQueue.TryEnqueue(() =>
             {
-                trayIconService.Dispose();
+                Release();
                 disposed.TrySetResult();
             });
 
             if (!queued || !disposed.Task.Wait(TimeSpan.FromSeconds(1)))
             {
-                trayIconService.RemoveIcon();
+                trayIconService?.RemoveIcon();
+            }
+
+            void Release()
+            {
+                // An open flyout keeps an auto-hide taskbar shown; disposing it gives the taskbar back.
+                try
+                {
+                    flyoutHost?.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning($"AwakeApp.Shutdown: failed to close the flyout: {ex.Message}");
+                }
+
+                trayIconService?.Dispose();
             }
         }
 
@@ -207,18 +223,30 @@ namespace Awake
 
         private async void ToggleFlyout()
         {
+            if (_shuttingDown || _disposed)
+            {
+                return;
+            }
+
             try
             {
                 if (_flyoutHost is null)
                 {
                     // Ignore clicks while the flyout is still being created; the first one opens it.
-                    if (_flyoutCreation is not null)
+                    if (_creatingFlyout)
                     {
                         return;
                     }
 
-                    _flyoutCreation = CreateFlyoutAsync();
-                    await _flyoutCreation;
+                    _creatingFlyout = true;
+                    try
+                    {
+                        await CreateFlyoutAsync();
+                    }
+                    finally
+                    {
+                        _creatingFlyout = false;
+                    }
                 }
 
                 _flyoutHost?.Toggle();
@@ -231,24 +259,20 @@ namespace Awake
 
         private async Task CreateFlyoutAsync()
         {
-            try
-            {
-                Logger.LogInfo("AwakeApp: creating the flyout on first use");
+            Logger.LogInfo("AwakeApp: creating the flyout on first use");
 
-                // The flyout applies its template as soon as it creates its host, which fails until
-                // WinUI has loaded its default styles. Like Quick Access, first load XAML content in a
-                // window that is never shown. It stays until Awake exits: closing the last window
-                // can shut down the UI thread's dispatcher (DispatcherShutdownMode.OnLastWindowClose).
+            // The flyout applies its template as soon as it creates its host, which fails until
+            // WinUI has loaded its default styles. Like Quick Access, first load XAML content in a
+            // window that is never shown. It stays until Awake exits: closing the last window
+            // can shut down the UI thread's dispatcher (DispatcherShutdownMode.OnLastWindowClose).
+            // A retry after a failed attempt reuses it.
+            if (_xamlWindow is null)
+            {
                 var content = new Grid();
                 var contentLoaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 content.Loaded += OnContentLoaded;
                 _xamlWindow = new Window { Content = content };
                 await contentLoaded.Task;
-
-                if (!_disposed)
-                {
-                    _flyoutHost = new AwakeFlyoutHost();
-                }
 
                 void OnContentLoaded(object sender, RoutedEventArgs e)
                 {
@@ -256,9 +280,10 @@ namespace Awake
                     contentLoaded.TrySetResult();
                 }
             }
-            finally
+
+            if (!_shuttingDown && !_disposed)
             {
-                _flyoutCreation = null;
+                _flyoutHost = new AwakeFlyoutHost();
             }
         }
 

@@ -5,7 +5,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Loaded="OnPageLoaded">
 
-    <Grid>
+    <!--  Cycle Tab inside the flyout: the desktop flyout's own container is also a tab stop.  -->
+    <Grid TabFocusNavigation="Cycle">
         <Frame x:Name="ContentFrame" />
     </Grid>
 </Page>
