@@ -11,6 +11,10 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 {
     public class HostsProperties
     {
+        public static HotkeySettings DefaultActivationShortcut => new HotkeySettings();
+
+        public HotkeySettings ActivationShortcut { get; set; }
+
         [JsonConverter(typeof(BoolPropertyJsonConverter))]
         public bool ShowStartupWarning { get; set; }
 
@@ -40,6 +44,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         public HostsProperties()
         {
+            ActivationShortcut = DefaultActivationShortcut;
             ShowStartupWarning = true;
             LaunchAdministrator = true;
             LoopbackDuplicates = false;

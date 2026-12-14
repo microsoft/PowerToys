@@ -4352,6 +4352,13 @@ Activate by holding the key for the character you want to add an accent to, then
     <value>Open Hosts File Editor</value>
     <comment>"Hosts File Editor" is a product name</comment>
   </data>
+  <data name="Hosts_ActivationShortcut.Header" xml:space="preserve">
+    <value>Activation shortcut</value>
+  </data>
+  <data name="Hosts_ActivationShortcut.Description" xml:space="preserve">
+    <value>Customize the shortcut to open Hosts File Editor</value>
+    <comment>"Hosts File Editor" is a product name</comment>
+  </data>
   <data name="Hosts_AdditionalLinesPosition.Header" xml:space="preserve">
     <value>Placement of additional content</value>
   </data>
