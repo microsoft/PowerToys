@@ -280,9 +280,7 @@ int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow
                     // Wait a bit, because Windows has a delay until it picks up toast notification registration in the registry
                     Sleep(10000);
                     Logger::info("Showing toast notification asking to restart PC");
-                    notifications::toast_params params;
-                    params.hero_image = notifications::powertoys_hero_image_path();
-                    notifications::show_toast(GET_RESOURCE_STRING(IDS_PT_VERSION_CHANGE_ASK_FOR_COMPUTER_RESTART), L"PowerToys", std::move(params));
+                    notifications::show_toast(GET_RESOURCE_STRING(IDS_PT_VERSION_CHANGE_ASK_FOR_COMPUTER_RESTART).c_str(), L"PowerToys");
                 }
             }.detach();
         }
