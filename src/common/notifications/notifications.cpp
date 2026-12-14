@@ -341,10 +341,6 @@ void notifications::show_toast_with_activations(std::wstring message,
     toast_xml += LR"(<text id="2">)";
     toast_xml += xml_escape(message);
     toast_xml += LR"(</text>)";
-    if (!params.attribution.empty())
-    {
-        toast_xml += LR"(<text placement="attribution">)" + xml_escape(params.attribution) + LR"(</text>)";
-    }
 
     if (params.progress_bar.has_value())
     {

@@ -69,11 +69,10 @@ namespace notifications
         std::optional<std::wstring_view> tag;
         bool resend_if_scheduled = true;
         std::optional<progress_bar_params> progress_bar;
-        // Absolute paths to local images. Missing files are skipped.
+        // Absolute path to a local image shown as a banner. Skipped if the file is missing.
         std::wstring hero_image;
+        // Absolute path to a local image that replaces the app icon. Skipped if the file is missing.
         std::wstring app_logo;
-        // Small secondary line shown below the message.
-        std::wstring attribution;
         std::optional<toast_header> header;
     };
 
