@@ -44,6 +44,17 @@ namespace
 using namespace notifications;
 using namespace updating;
 
+std::wstring AvailableVersionToWstring(const new_version_download_info& info)
+{
+    auto result = info.version.toWstring();
+    if (info.is_prerelease)
+    {
+        result += L"-preview";
+    }
+
+    return result;
+}
+
 std::wstring UpdateAvailableTitle(const new_version_download_info& info)
 {
     return info.is_prerelease ?
@@ -57,7 +68,7 @@ std::wstring UpdateAvailableMessage(const new_version_download_info& info)
     constexpr std::wstring_view placeholder = L"{0}";
     if (const auto pos = message.find(placeholder); pos != std::wstring::npos)
     {
-        message.replace(pos, placeholder.size(), info.version.toWstring());
+        message.replace(pos, placeholder.size(), AvailableVersionToWstring(info));
     }
 
     return message;
