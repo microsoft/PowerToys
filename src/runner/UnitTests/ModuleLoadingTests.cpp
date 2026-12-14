@@ -421,6 +421,32 @@ namespace RunnerUnitTests
             Assert::AreEqual(std::wstring{ L"NewPlusContextMenu" }, allDisabled.disabledWin11ContextMenuPackages[3]);
         }
 
+        TEST_METHOD (StartupPlanMarksDisabledRegistryPreviewForShellVerbCleanup)
+        {
+            const ModuleRegistration catalog[] = {
+                { L"RegistryPreview", L"unused.dll", DefaultEnabled::No },
+            };
+
+            const auto defaultPlan = plan_startup_modules(catalog, json::JsonObject{});
+            Assert::IsTrue(defaultPlan.enabledModules.empty());
+            Assert::IsTrue(defaultPlan.unapplyDisabledRegistryPreviewShellVerb);
+
+            const auto enabledPlan = plan_startup_modules(
+                catalog,
+                json::JsonObject::Parse(L"{\"enabled\":{\"RegistryPreview\":true}}"));
+            Assert::AreEqual(static_cast<size_t>(1), enabledPlan.enabledModules.size());
+            Assert::IsFalse(enabledPlan.unapplyDisabledRegistryPreviewShellVerb);
+
+            const ModuleRegistration gpoDisabledCatalog[] = {
+                { L"RegistryPreview", L"unused.dll", DefaultEnabled::No, [] { return powertoys_gpo::gpo_rule_configured_disabled; } },
+            };
+            const auto gpoDisabledPlan = plan_startup_modules(
+                gpoDisabledCatalog,
+                json::JsonObject::Parse(L"{\"enabled\":{\"RegistryPreview\":true}}"));
+            Assert::IsTrue(gpoDisabledPlan.enabledModules.empty());
+            Assert::IsTrue(gpoDisabledPlan.unapplyDisabledRegistryPreviewShellVerb);
+        }
+
     private:
         static powertoys_gpo::gpo_rule_configured_t UnavailablePolicy()
         {
