@@ -18,6 +18,7 @@ import {
   findClosingIssueReferences,
   findVisualEvidence,
   getPullRequestWithMergeability,
+  hasAuthorSummary,
   hasMergeConflict,
   isMergeabilityKnown,
   parseFeedbackSince,
@@ -478,6 +479,48 @@ test('missing issue link is recommended without blocking readiness', () => {
     'Link the issue this PR fixes using a closing keyword such as `Closes #123`.',
   ]);
   assert.match(renderIntakeComment(report), /## Recommendation/);
+});
+
+test('What and why needs visible author text', () => {
+  assert.equal(hasAuthorSummary('## What and why\nAdds a before/after toggle.\n\n## How I verified it'), true);
+  assert.equal(hasAuthorSummary('## What and why\n<!-- Written by you. -->\n\n## How I verified it\nRan it.'), false);
+  assert.equal(hasAuthorSummary(
+    '## What and why\n<details>\n<summary>More details</summary>\n\nAI text.\n</details>\n\n## What\'s new',
+  ), false);
+  assert.equal(hasAuthorSummary('## What and why\n### Background\nThe flyout flickered.'), true);
+  assert.equal(hasAuthorSummary('## Summary of the Pull Request\n\n## PR Checklist'), true);
+  assert.equal(hasAuthorSummary('Free-form body.'), true);
+});
+
+test('the PR template gets an advisory What and why reminder until the author writes it', () => {
+  const template = fs.readFileSync(
+    new URL('../../../pull_request_template.md', import.meta.url),
+    'utf8',
+  ).replace(/\r\n?/g, '\n');
+  const report = buildIntakeReport({
+    changedPaths: ['doc/devdocs/core/architecture.md'],
+    body: template,
+    repositoryHtmlUrl: 'https://github.com/microsoft/PowerToys',
+    baseRef: 'main',
+    authorLogin: 'alice',
+    verifiedClosingIssues: [{ issueNumber: 12 }],
+    invalidClosingIssues: [],
+  });
+
+  assert.equal(report.authorSummaryFound, false);
+  assert.equal(report.readyForReview, true);
+  assert.equal(report.needsAuthorFeedback, false);
+  assert.deepEqual(report.recommendations, [
+    'Write **What and why** in your own words: what this PR changes and why. An AI tool may fill the other sections. See [PR descriptions](https://github.com/microsoft/PowerToys/blob/main/CONTRIBUTING.md#pull-request-descriptions-must-be-written-by-a-human).',
+  ]);
+  assert.deepEqual(findClosingIssueReferences(template), []);
+  assert.equal(findVisualEvidence(template).found, false);
+
+  const filled = template.replace(
+    '## What and why\n',
+    '## What and why\nAdds a toggle to compare before and after.\n',
+  );
+  assert.equal(hasAuthorSummary(filled), true);
 });
 
 test('merge conflict blocks readiness with an author action', () => {

@@ -47,26 +47,20 @@ For **#{{issue_number}}**:
 // TODO(Human input needed): <clarification needed>
 5) Verify locally: build & tests run successfully.
 
-# pr-description.md (author notes, NOT a PR body)
-A human must write the visible PR body in their own words. Do not write a ready-to-paste description. Structure the file as follows:
-1. A short note at the top: "Write the PR summary, description, and validation steps in your own words. Paste only the <details> block below into the PR."
-2. Facts to help the author write it, as terse bullet points:
-   - Suggested title: `Fix: <short summary> (#{{issue_number}})`
+# pr-description.md (PR body draft; the author's sections stay empty)
+Start from `.github/pull_request_template.md` and keep its headings and comments. Follow AGENTS.md "Pull request descriptions (hard rule)":
+1. At the top, add an HTML comment for the author: "Write What and why and How I verified it in your own words, and review every change." Include a suggested title in it: `Fix: <short summary> (#{{issue_number}})`.
+2. Leave **What and why** and **How I verified it** empty. Do not draft text for them.
+3. Fill in the other sections:
+   - What's new: a short list of the changes reviewers will notice
+   - Screenshots: before and after screenshots for UI changes, or remove the section if there is no UI change
+   - Linked issues: `Closes: #{{issue_number}}`
+   - PR checklist: tick a box only when the diff or a command proves it; never tick Communication
+4. Put long or generated content ONLY in the collapsed **More details** section, as terse bullets:
    - Files or modules touched
    - Risks & mitigations (implemented)
-   - Tests added/updated and how to run them
+   - Tests added/updated and how to run them, with results
    - Telemetry behavior (if applicable)
-   - Validation / reproduction steps performed
-   - `Closes #{{issue_number}}`
-3. Any explanatory prose (what changed and why the fix works) ONLY inside:
-   ```markdown
-   <details>
-   <summary>AI-generated summary</summary>
-
-   ...
-
-   </details>
-   ```
 
 # manual-steps.md (only if needed)
 - List required human actions: secrets, config, approvals, missing info, or code comments requiring human decisions.

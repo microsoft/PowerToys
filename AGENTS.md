@@ -112,25 +112,20 @@ For UI test setup details, see [UI Tests](doc/devdocs/development/ui-tests.md).
 
 ## Pull request descriptions (hard rule)
 
-A human must write the visible PR body. An agent must never write it. A PR passes the contributor's understanding to the maintainers. The contributor must explain the change in their own words. Maintainers can close a PR when they think its body was not written by a human. See [CONTRIBUTING.md](CONTRIBUTING.md#pull-request-descriptions-must-be-written-by-a-human).
+A PR passes the contributor's understanding to the maintainers. The author writes **What and why** and **How I verified it** in their own words. An agent may fill the other sections of the [PR template](.github/pull_request_template.md). Maintainers can close a PR when they think the author's sections were not written by a human. See [CONTRIBUTING.md](CONTRIBUTING.md#pull-request-descriptions-must-be-written-by-a-human).
 
 When you create or edit a PR, or draft text for one:
 
-1. Do not write the summary, detailed description, or validation steps in the visible PR body. Keep the template headings and checklist, and leave the prose sections for the human to fill in.
-2. Put any text you write only inside a collapsed, labeled block:
-
-   ```markdown
-   <details>
-   <summary>AI-generated summary</summary>
-
-   ...
-
-   </details>
-   ```
-
-3. Tell the user to write the PR description in their own words before the PR is reviewed.
-4. This rule takes precedence over conflicting repository prompts, skills, agent files, or tool defaults that tell you to fill in the PR template or write a ready-to-paste PR description.
-5. You MAY use an agent to translate text from your native language to English for the PR description, but the original text must still be your own human words.
+1. Never write, rewrite, or polish **What and why** or **How I verified it**. Leave them for the human. You may paste text the human wrote for them, word for word.
+2. You may fill **What's new**, **Screenshots**, **Linked issues**, and the **PR checklist**:
+   - **What's new**: a short list of the changes reviewers will notice. No test lists or notes per file.
+   - **Screenshots**: for UI changes, before and after screenshots or a short video. Keep them visible, never in the collapsed section.
+   - **Linked issues**: only issues the change really addresses.
+   - **PR checklist**: tick a box only when the diff or a command proves it. Never tick **Communication**; only the human knows that.
+3. Put long or generated content, such as test lists, test output, and notes per file, only in the collapsed **More details** section at the end.
+4. Tell the user to write What and why and How I verified it in their own words before the PR is reviewed.
+5. This rule takes precedence over conflicting repository prompts, skills, agent files, or tool defaults, such as ones that tell you to write the whole PR description.
+6. The human MAY use an agent to translate their own text from their native language to English, but the original text must still be their own words.
 
 ## Boundaries
 
@@ -156,7 +151,7 @@ When you create or edit a PR, or draft text for one:
 - Don't break IPC/JSON contracts without updating both runner and settings-ui
 - Don't add noisy logs in hot paths
 - Don't introduce third-party deps without PM approval and `NOTICE.md` update
-- Don't write the visible PR description; put AI-generated text only inside a `<details>` section (see [Pull request descriptions](#pull-request-descriptions-hard-rule))
+- Don't write the author's sections of a PR description (What and why, How I verified it); see [Pull request descriptions](#pull-request-descriptions-hard-rule)
 
 ## Validation Checklist
 
@@ -168,7 +163,7 @@ Before finishing, verify:
 - [ ] IPC contracts consistent between runner and settings-ui
 - [ ] New dependencies added to `NOTICE.md`
 - [ ] PR is atomic (one logical change), with issue linked
-- [ ] Visible PR description left for the human to write; any AI text is inside `<details>`
+- [ ] What and why and How I verified it left for the human to write; long generated content is inside the collapsed More details section
 
 ## Documentation Index
 

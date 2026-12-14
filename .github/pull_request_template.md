@@ -1,19 +1,30 @@
 <!--
-HARD RULE: You (the human contributor) must write this PR description in your own words.
-AI tools and agents: Do NOT write the Summary, Detailed Description, or Validation Steps sections.
-Leave them for the human. You may put AI-generated text ONLY inside an "AI-generated summary" <details> block at the bottom.
-Maintainers will close PRs whose description they think was not written by a human.
+"What and why" and "How I verified it" must be written by you, the author, in your own words.
+The other sections may be filled by you or by an AI tool.
+Put long or generated content (test lists, test output, notes per file) in the collapsed section at the end.
 See https://github.com/microsoft/PowerToys/blob/main/CONTRIBUTING.md#pull-request-descriptions-must-be-written-by-a-human
 -->
 
-<!-- Enter a brief description/summary of your PR here. What does it fix/what does it change/how was it tested (even manually, if necessary)? -->
-## Summary of the Pull Request
+## What and why
+<!-- Written by you. A few sentences in your own words: what this PR changes and why. -->
 
-<!-- Please review the items on the PR checklist before submitting-->
-## PR Checklist
+## How I verified it
+<!-- Written by you. What you tried yourself: steps, scenarios, hardware. -->
 
-- [ ] Closes: #xxx
-<!--  - [ ] Closes: #yyy (add separate lines for additional resolved issues) -->
+## What's new
+<!-- You or an AI tool. A short list of the changes reviewers will notice. -->
+
+## Screenshots
+<!-- Needed for UI changes: before and after screenshots, or a short video. Keep them visible, not in the collapsed section. Remove this section if there is no UI change. -->
+| Before | After |
+|--------|-------|
+|        |       |
+
+## Linked issues
+<!-- "Closes:" for issues this PR fixes, "Relates to:" for others. One issue per line. -->
+- Closes: #xxx
+
+## PR checklist
 - [ ] **Communication:** I've discussed this with core contributors already. If the work hasn't been agreed, this work might be rejected
 - [ ] **Tests:** Added/updated and all pass
 - [ ] **Localization:** All end-user-facing strings can be localized
@@ -25,8 +36,9 @@ See https://github.com/microsoft/PowerToys/blob/main/CONTRIBUTING.md#pull-reques
    - [ ] [YML for signed pipeline](https://github.com/microsoft/PowerToys/blob/main/.pipelines/release.yml)
 - [ ] **Documentation updated:** If checked, please file a pull request on [our docs repo](https://github.com/MicrosoftDocs/windows-uwp/tree/docs/hub/powertoys) and link it here: #xxx
 
-<!-- Provide a more detailed description of the PR, other things fixed, or any additional comments/features here -->
-## Detailed Description of the Pull Request / Additional comments
+<details>
+<summary>More details (tests, notes per file)</summary>
 
-<!-- Describe how you validated the behavior. Add automated tests wherever possible, but list manual validation steps taken as well -->
-## Validation Steps Performed
+<!-- Optional. Long or generated content: test lists, test output, notes per file. Remove this block if you don't need it. -->
+
+</details>

@@ -59,20 +59,14 @@ Follow the [development guidelines](https://github.com/microsoft/PowerToys/blob/
 
 A PR does more than change code. It also passes what you learned to the maintainers. To do that, you must explain the change in your own words. If you cannot explain a change, you do not understand what it does to the code base. If you do not understand it, a maintainer cannot be expected to understand it either.
 
-- **You must write the PR body in your own words.** This includes the summary, the detailed description, and the validation steps. Do not let an AI tool, agent, or bot write them.
-- **AI-generated text is allowed only inside a collapsed `<details>` section.** Label it clearly as AI-generated, for example:
+Follow the [PR template](https://github.com/microsoft/PowerToys/blob/main/.github/pull_request_template.md):
 
-  ```markdown
-  <details>
-  <summary>AI-generated summary</summary>
-
-  ...text written by an AI tool...
-
-  </details>
-  ```
-
-- **If maintainers think a PR body was not written by a human, they can close the PR without further review.**
-- You may use an agent to translate text from your native language to English for the PR description, but the original text must still be your own human words.
+- **You must write "What and why" and "How I verified it" yourself.** Explain what the PR changes, why, and what you tried yourself. Do not let an AI tool, agent, or bot write these sections.
+- **The other sections may be filled by you or by an AI tool.** "What's new" is a short list of the changes reviewers will notice. You are still responsible for everything in your PR.
+- **Show UI changes.** For UI changes, add before and after screenshots or a short video in the "Screenshots" section. Keep them visible, not in a collapsed section.
+- **Put long or generated content in the collapsed "More details" section** at the end, for example test lists, test output, and notes per file.
+- **If maintainers think "What and why" or "How I verified it" was not written by a human, they can close the PR without further review.**
+- You may use an agent to translate your own text from your native language to English, but the original text must still be your own words.
 
 ### Naming features and functionality
 

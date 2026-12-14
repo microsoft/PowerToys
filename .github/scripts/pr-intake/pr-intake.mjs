@@ -479,6 +479,71 @@ export async function getPullRequestWithMergeability(
   };
 }
 
+const ATX_HEADING_PATTERN = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
+const WHAT_AND_WHY_TITLE_PATTERN = /^what[ \t]+and[ \t]+why[ \t]*:?(?:[ \t]+#+)?$/i;
+// Bounds the title match so a crafted heading cannot cause slow backtracking.
+const MAX_SECTION_TITLE_LENGTH = 64;
+const DETAILS_TAG_PATTERN = /^( {0,3}<details\b[^>\n]*>)|(<\/details\s*>)/gim;
+
+function headingLevel(line) {
+  const match = ATX_HEADING_PATTERN.exec(line);
+  return match ? match[1].length : 0;
+}
+
+// Drops text that is not the author's visible writing: HTML comments and
+// collapsed <details> blocks. An unclosed comment or block hides the rest.
+function stripHiddenText(body) {
+  const text = (typeof body === 'string' ? body : '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+  let visible = '';
+  let cursor = 0;
+  let depth = 0;
+  for (const match of text.matchAll(DETAILS_TAG_PATTERN)) {
+    if (match[1] !== undefined) {
+      if (depth === 0) {
+        visible += text.slice(cursor, match.index);
+      }
+      depth += 1;
+    } else if (depth > 0) {
+      depth -= 1;
+      if (depth === 0) {
+        cursor = match.index + match[0].length;
+      }
+    }
+  }
+  return depth > 0 ? visible : visible + text.slice(cursor);
+}
+
+// The template's "What and why" section must have visible text, up to the
+// next heading of the same or a higher level. A body without that heading
+// uses an older template or is free-form, so it is not checked.
+export function hasAuthorSummary(body) {
+  const lines = stripHiddenText(body).split('\n');
+  const headingIndex = lines.findIndex((line) => {
+    const match = ATX_HEADING_PATTERN.exec(line);
+    if (!match) {
+      return false;
+    }
+    const title = line.slice(match[0].length).trim();
+    return title.length <= MAX_SECTION_TITLE_LENGTH && WHAT_AND_WHY_TITLE_PATTERN.test(title);
+  });
+  if (headingIndex === -1) {
+    return true;
+  }
+  const level = headingLevel(lines[headingIndex]);
+  for (const line of lines.slice(headingIndex + 1)) {
+    const nextLevel = headingLevel(line);
+    if (nextLevel > 0 && nextLevel <= level) {
+      return false;
+    }
+    if (nextLevel === 0 && line.trim() !== '') {
+      return true;
+    }
+  }
+  return false;
+}
+
 function buildContributingUrl(repositoryHtmlUrl, baseRef) {
   const repoUrl = boundedString(repositoryHtmlUrl, 500);
   const branch = boundedString(baseRef, 200, 'main');
@@ -509,8 +574,16 @@ export function buildIntakeReport({
     ? invalidClosingIssues
     : [];
   const visualEvidence = findVisualEvidence(body);
+  const authorSummaryFound = hasAuthorSummary(body);
+  const contributingUrl = buildContributingUrl(repositoryHtmlUrl, baseRef);
   const authorActions = [];
   const recommendations = [];
+
+  if (!authorSummaryFound) {
+    recommendations.push(
+      `Write **What and why** in your own words: what this PR changes and why. An AI tool may fill the other sections. See [PR descriptions](${contributingUrl}#pull-request-descriptions-must-be-written-by-a-human).`,
+    );
+  }
 
   if (mergeConflict) {
     authorActions.push(
@@ -548,6 +621,7 @@ export function buildIntakeReport({
     invalidClosingIssues: invalidClosingReferences,
     visualEvidence,
     visualAssessment,
+    authorSummaryFound,
     authorActions,
     recommendations,
     authorLogin: boundedString(authorLogin, 100),
@@ -555,7 +629,7 @@ export function buildIntakeReport({
     mergeabilityKnown,
     needsAuthorFeedback,
     readyForReview: authorActions.length === 0 && mergeabilityKnown,
-    contributingUrl: buildContributingUrl(repositoryHtmlUrl, baseRef),
+    contributingUrl,
   };
 }
 
@@ -947,6 +1021,7 @@ export async function runPullRequestIntake({ api, event }) {
     requiresVisualEvidence: report.requiresVisualEvidence,
     visualEvidenceRequirement: report.visualAssessment.visualEvidenceRequirement,
     visualEvidenceFound: report.visualEvidence.found,
+    authorSummaryFound: report.authorSummaryFound,
     mergeConflict: report.mergeConflict,
     mergeabilityKnown: report.mergeabilityKnown,
     closingIssueCount: report.closingIssues.length,
