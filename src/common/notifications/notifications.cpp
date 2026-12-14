@@ -265,14 +265,6 @@ std::wstring notifications::powertoys_hero_image_path()
     return find_settings_asset(system_uses_light_theme() ? L"Modules\\PT.toast.light.png" : L"Modules\\PT.toast.dark.png");
 }
 
-std::wstring notifications::module_icon_path(std::wstring_view module_name)
-{
-    std::wstring relative_path = L"Modules\\OOBE\\Welcome\\";
-    relative_path += module_name;
-    relative_path += L".png";
-    return find_settings_asset(relative_path);
-}
-
 void notifications::show_toast_with_activations(std::wstring message,
                                                 std::wstring title,
                                                 std::wstring_view background_handler_id,
@@ -314,20 +306,12 @@ void notifications::show_toast_with_activations(std::wstring message,
     {
         toast_xml += LR"(<image placement="hero" src=")" + xml_escape(hero_uri) + LR"("/>)";
     }
-    if (const auto logo_uri = file_uri_if_exists(params.app_logo); !logo_uri.empty())
-    {
-        toast_xml += LR"(<image placement="appLogoOverride" src=")" + xml_escape(logo_uri) + LR"("/>)";
-    }
     toast_xml += LR"(<text id="1">)";
     toast_xml += xml_escape(title);
     toast_xml += LR"(</text>)";
     toast_xml += LR"(<text id="2">)";
     toast_xml += xml_escape(message);
     toast_xml += LR"(</text>)";
-    if (!params.attribution.empty())
-    {
-        toast_xml += LR"(<text placement="attribution">)" + xml_escape(params.attribution) + LR"(</text>)";
-    }
 
     if (params.progress_bar.has_value())
     {

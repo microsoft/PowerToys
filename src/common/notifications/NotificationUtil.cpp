@@ -30,7 +30,7 @@ namespace notifications
         m_settingsFileWatcher.reset();
     }
 
-    void NotificationUtil::WarnIfElevationIsRequired(std::wstring title, std::wstring message, std::wstring button1, std::wstring button2, std::wstring_view module_name)
+    void NotificationUtil::WarnIfElevationIsRequired(std::wstring title, std::wstring message, std::wstring button1, std::wstring button2)
     {
         if (m_warningsElevatedApps && !m_warningShown && !is_toast_disabled(ElevatedDontShowAgainRegistryPath, ElevatedDisableIntervalInDays))
         {
@@ -39,17 +39,10 @@ namespace notifications
                 link_button{ button2, NonLocalizable::ToastNotificationButtonUrl }
             };
 
-            toast_params params;
-            if (!module_name.empty())
-            {
-                params.app_logo = module_icon_path(module_name);
-            }
-
             show_toast_with_activations(message,
                                         title,
                                         {},
-                                        std::move(actions),
-                                        std::move(params));
+                                        std::move(actions));
 
             m_warningShown = true;
         }

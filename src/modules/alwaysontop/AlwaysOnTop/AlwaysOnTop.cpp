@@ -815,8 +815,7 @@ void AlwaysOnTop::HandleWinHookEvent(WinHookEvent* data) noexcept
             m_notificationUtil->WarnIfElevationIsRequired(GET_RESOURCE_STRING(IDS_ALWAYSONTOP),
                                                           GET_RESOURCE_STRING(IDS_SYSTEM_FOREGROUND_ELEVATED),
                                                           GET_RESOURCE_STRING(IDS_SYSTEM_FOREGROUND_ELEVATED_LEARN_MORE),
-                                                          GET_RESOURCE_STRING(IDS_SYSTEM_FOREGROUND_ELEVATED_DIALOG_DONT_SHOW_AGAIN),
-                                                          L"AlwaysOnTop");
+                                                          GET_RESOURCE_STRING(IDS_SYSTEM_FOREGROUND_ELEVATED_DIALOG_DONT_SHOW_AGAIN));
         }
         RefreshBorders();
     }

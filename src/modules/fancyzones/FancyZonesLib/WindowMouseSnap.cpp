@@ -42,8 +42,7 @@ std::unique_ptr<WindowMouseSnap> WindowMouseSnap::Create(HWND window, const std:
             notificationUtil->WarnIfElevationIsRequired(GET_RESOURCE_STRING(IDS_FANCYZONES),
                                                         GET_RESOURCE_STRING(IDS_CANT_DRAG_ELEVATED),
                                                         GET_RESOURCE_STRING(IDS_CANT_DRAG_ELEVATED_LEARN_MORE),
-                                                        GET_RESOURCE_STRING(IDS_CANT_DRAG_ELEVATED_DIALOG_DONT_SHOW_AGAIN),
-                                                        L"FancyZones");
+                                                        GET_RESOURCE_STRING(IDS_CANT_DRAG_ELEVATED_DIALOG_DONT_SHOW_AGAIN));
         }
 
         return nullptr;
