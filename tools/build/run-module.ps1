@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
 Builds one or more PowerToys modules and launches them in a locally assembled dev layout.
 
@@ -38,7 +38,8 @@ build time and disk usage during module iteration.
 Build and assemble the layout, but do not start the runner.
 
 .PARAMETER ExtraArgs
-Additional arguments forwarded to MSBuild.
+Additional arguments forwarded to MSBuild. Each value is passed to MSBuild as a single
+argument, so quote values containing spaces, e.g. '/p:Foo=a b'.
 
 .EXAMPLE
 .\tools\build\run-module.ps1 -Module peek
@@ -86,7 +87,7 @@ if (-not (Ensure-VsDevEnvironment)) { exit 1 }
 $repoRoot = Get-ProjectRepoRoot "$PSScriptRoot\"
 
 # Auto-detect platform when not provided
-if (-not $Platform -or $Platform -eq '') {
+if (-not $Platform) {
     try {
         $Platform = Get-DefaultPlatform
         Write-Host ("[RUN-MODULE] Detected platform: {0}" -f $Platform)
@@ -118,9 +119,6 @@ if ($missing) {
     exit 1
 }
 $moduleDirs = @($moduleDirs | Select-Object -Unique)
-
-$extraArgsString = $null
-if ($ExtraArgs -and $ExtraArgs.Count -gt 0) { $extraArgsString = ($ExtraArgs -join ' ') }
 
 $index = 0
 foreach ($moduleDir in $moduleDirs) {
@@ -157,13 +155,11 @@ foreach ($moduleDir in $moduleDirs) {
         # Pass the SolutionDir a solution build would give this project, so IntDir/OutDir
         # land in the shared x64\<Config> tree instead of inside the project folder.
         $solutionDir = Get-ProjectSolutionDir $project.FullName
-        $projectArgs = "/m"
-        if ($solutionDir -and -not $solutionDir.Contains(' ')) {
-            $projectArgs = "$projectArgs /p:SolutionDir=$solutionDir"
-        }
-        if ($extraArgsString) { $projectArgs = "$projectArgs $extraArgsString" }
+        $projectArgs = @('/m')
+        if ($solutionDir) { $projectArgs += ("/p:SolutionDir=" + $solutionDir) }
+        if ($ExtraArgs) { $projectArgs += $ExtraArgs }
         Write-Host ("[RUN-MODULE] Building {0}" -f $project.FullName)
-        RestoreThenBuild $project.FullName $projectArgs $Platform $Configuration
+        RestoreThenBuild $project.FullName -Platform $Platform -Configuration $Configuration -ArgumentList $projectArgs
     }
 }
 
@@ -179,7 +175,7 @@ foreach ($e in $essentials) {
     $exePath = Join-Path $repoRoot $e.Exe
     if (Test-Path $exePath) { continue }
     Write-Host ("[RUN-MODULE] {0} not built for $Configuration, building it once." -f $e.Name)
-    RestoreThenBuild (Join-Path $repoRoot $e.Project) $extraArgsString $Platform $Configuration
+    RestoreThenBuild (Join-Path $repoRoot $e.Project) '' $Platform $Configuration -ArgumentList $ExtraArgs
 }
 
 # Put runner runtime files next to the module outputs.
