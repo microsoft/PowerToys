@@ -14,11 +14,13 @@ namespace ManagedCommon.Threading
             _ = StartEventLoop(eventName, callback, dispatch, cancel);
         }
 
-        internal static Thread StartEventLoop(string eventName, Action callback, Action<Action> dispatch, CancellationToken cancel)
+        internal static Thread StartEventLoop(string eventName, Action callback, Action<Action> dispatch, CancellationToken cancel, Action<string, Exception> logError = null)
         {
             ArgumentException.ThrowIfNullOrEmpty(eventName);
             ArgumentNullException.ThrowIfNull(callback);
             ArgumentNullException.ThrowIfNull(dispatch);
+
+            logError ??= (message, exception) => Logger.LogError(message, exception);
 
             if (cancel.IsCancellationRequested)
             {
@@ -39,7 +41,7 @@ namespace ManagedCommon.Threading
                         }
                         catch (Exception ex)
                         {
-                            Logger.LogError($"[NativeEventWaiter] Dispatch failed for {eventName}", ex);
+                            logError($"[NativeEventWaiter] Dispatch failed for {eventName}", ex);
                         }
                     }
                 }
@@ -49,7 +51,7 @@ namespace ManagedCommon.Threading
                 }
                 catch (Exception ex)
                 {
-                    Logger.LogError($"[NativeEventWaiter] Event loop failed for {eventName}", ex);
+                    logError($"[NativeEventWaiter] Event loop failed for {eventName}", ex);
                 }
             })
             {
