@@ -64,7 +64,7 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     /// Checklist: End task on each listed process terminates it and removes its row, leaving the
     /// empty-list state behind.
     /// </summary>
-    [TestMethod("FileLocksmith.List.EndTask")]
+    [TestMethod(DisplayName = "FileLocksmith.List.EndTask")]
     [TestCategory("File Locksmith")]
     public void EndTaskTerminatesEachProcessAndRemovesItsRow()
     {
@@ -98,7 +98,7 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     /// <summary>
     /// Checklist: a process started after the scan is only picked up once Reload is pressed.
     /// </summary>
-    [TestMethod("FileLocksmith.List.Reload")]
+    [TestMethod(DisplayName = "FileLocksmith.List.Reload")]
     [TestCategory("File Locksmith")]
     public void ReloadRediscoversRestartedProcess()
     {
@@ -124,7 +124,7 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     /// <summary>
     /// Checklist: closing a listed process delists it automatically, with no manual refresh.
     /// </summary>
-    [TestMethod("FileLocksmith.List.AutoDelist")]
+    [TestMethod(DisplayName = "FileLocksmith.List.AutoDelist")]
     [TestCategory("File Locksmith")]
     public void ExitedProcessIsDelistedWithoutReload()
     {
@@ -152,7 +152,7 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     /// assertions live in the file and directory tests, and this one asserts the volume-wide scan
     /// produced rows at all and stayed alive while they were scrolled.
     /// </remarks>
-    [TestMethod("FileLocksmith.List.DriveScan")]
+    [TestMethod(DisplayName = "FileLocksmith.List.DriveScan")]
     [TestCategory("File Locksmith")]
     public void DriveScanListsLockingProcessesAndSurvivesScrolling()
     {
@@ -187,7 +187,7 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     /// Checklist: a non-elevated File Locksmith cannot see a higher-integrity process and offers
     /// "Restart as administrator"; the elevated window drops that button and does see the process.
     /// </summary>
-    [TestMethod("FileLocksmith.List.Elevation")]
+    [TestMethod(DisplayName = "FileLocksmith.List.Elevation")]
     [TestCategory("File Locksmith")]
     public void NonElevatedInstanceCannotSeeElevatedProcess()
     {

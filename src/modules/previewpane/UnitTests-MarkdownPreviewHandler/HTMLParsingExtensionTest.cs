@@ -104,7 +104,7 @@ namespace PreviewPaneUnitTests
             Assert.AreEqual(expected, html);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("images/test.png", @"C:\docs", @"C:\docs", "https://localmdimages/images/test.png")]
         [DataRow(@"C:\docs\images\test.png", @"C:\docs", @"C:\docs", "https://localmdimages/images/test.png")]
         [DataRow("images/test.png", @"\\server\share\sub\dir", @"\\server\share", "https://localmdimages/sub/dir/images/test.png")]
@@ -117,7 +117,7 @@ namespace PreviewPaneUnitTests
             Assert.AreEqual(expectedVirtualUrl, virtualUrl);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("http://example.com/a.png", @"C:\docs", @"C:\docs")]
         [DataRow("https://example.com/a.png", @"C:\docs", @"C:\docs")]
         [DataRow("data:image/png;base64,iVBORw0KGgo=", @"C:\docs", @"C:\docs")]
@@ -139,7 +139,7 @@ namespace PreviewPaneUnitTests
 
         // Resolving checks each path component for reparse points, so these cases operate on real
         // files rather than notional paths.
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("images/test.png", "https://localmdimages/images/test.png")]
         [DataRow("sub/dir/images/test.png", "https://localmdimages/sub/dir/images/test.png")]
         [DataRow("my image.png", "https://localmdimages/my%20image.png")]
@@ -195,7 +195,7 @@ namespace PreviewPaneUnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("https://localmdimages/.." + "%2F" + "secret.png", @"C:\docs")]
         [DataRow("https://localmdimages/.." + "%5C" + "secret.png", @"C:\docs")]
         [DataRow("https://localmdimages/C" + "%3A%5C" + "other" + "%5C" + "secret.png", @"C:\docs")]
@@ -211,7 +211,7 @@ namespace PreviewPaneUnitTests
             Assert.IsNull(resolvedPath);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("<img src=\"images/test.png\" />")]
         [DataRow("<img src='images/test.png' />")]
         [DataRow("<img src=images/test.png />")]
@@ -224,7 +224,7 @@ namespace PreviewPaneUnitTests
             StringAssert.Contains(html, "https://localmdimages/images/test.png");
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("<img src=\"https://example.com/track.png\" />")]
         [DataRow("<img src='https://example.com/track.png' />")]
         [DataRow("<img src=https://example.com/track.png />")]
@@ -243,7 +243,7 @@ namespace PreviewPaneUnitTests
             Assert.IsFalse(html.Contains("base64"), "data URI must not survive the rewrite");
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(true)]
         [DataRow(false)]
         public void RawHtmlSrcsetIsRemovedInBothSettingStates(bool allowLocalImages)
@@ -259,7 +259,7 @@ namespace PreviewPaneUnitTests
             Assert.AreNotEqual(0, blockedCount);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("<img src=\"data:image/png;base64,iVBORw0KGgo=\" />", "base64")]
         [DataRow("<img src=\"https://example.com/track.png\" />", "example.com")]
         [DataRow("<img src=\"images/test.png\" />", "images/test.png")]
@@ -318,7 +318,7 @@ namespace PreviewPaneUnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(true, "img-src https://localmdimages")]
         [DataRow(false, "img-src 'none'")]
         public void ContentSecurityPolicyMatchesTheSettingState(bool allowLocalImages, string expectedImgSrc)
@@ -352,7 +352,7 @@ namespace PreviewPaneUnitTests
             Assert.AreNotEqual(0, blockedCount);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("images/a#b.png")]
         [DataRow("images/a%20b.png")]
         [DataRow("images/a b.png")]

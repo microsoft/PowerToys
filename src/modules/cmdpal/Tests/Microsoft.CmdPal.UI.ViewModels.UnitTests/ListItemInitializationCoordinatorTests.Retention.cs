@@ -15,7 +15,7 @@ namespace Microsoft.CmdPal.UI.ViewModels.UnitTests;
 
 public sealed partial class ListItemInitializationCoordinatorTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [Timeout(15000)]
@@ -38,7 +38,7 @@ public sealed partial class ListItemInitializationCoordinatorTests
         GC.KeepAlive(coordinator);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [Timeout(15000)]
@@ -83,7 +83,7 @@ public sealed partial class ListItemInitializationCoordinatorTests
         GC.KeepAlive(coordinator);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [Timeout(15000)]

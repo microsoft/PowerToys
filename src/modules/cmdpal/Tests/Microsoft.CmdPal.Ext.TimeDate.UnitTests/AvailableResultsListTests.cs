@@ -47,7 +47,7 @@ public class AvailableResultsListTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("time", "10:30 PM")]
     [DataRow("date", "3/2/2022")]
     [DataRow("date and time", "3/2/2022 10:30 PM")]
@@ -171,7 +171,7 @@ public class AvailableResultsListTests
         Assert.IsTrue(results2.Count > 0);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("time", "10:30 PM")]
     [DataRow("date", "Wednesday, March 2, 2022")]
     [DataRow("date and time", "Wednesday, March 2, 2022 10:30 PM")]
@@ -207,7 +207,7 @@ public class AvailableResultsListTests
         Assert.AreEqual(expectedResult, result?.Value);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("time", "10:30:45 PM")]
     [DataRow("date", "3/2/2022")]
     [DataRow("date and time", "3/2/2022 10:30:45 PM")]
@@ -243,7 +243,7 @@ public class AvailableResultsListTests
         Assert.AreEqual(expectedResult, result?.Value);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("time", "10:30:45 PM")]
     [DataRow("date", "Wednesday, March 2, 2022")]
     [DataRow("date and time", "Wednesday, March 2, 2022 10:30:45 PM")]
@@ -279,7 +279,7 @@ public class AvailableResultsListTests
         Assert.AreEqual(expectedResult, result?.Value);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("time utc", "t")]
     [DataRow("date and time utc", "g")]
     [DataRow("ISO 8601 UTC", "yyyy-MM-ddTHH:mm:ss")]
@@ -300,7 +300,7 @@ public class AvailableResultsListTests
         Assert.AreEqual(expectedResult, result?.Value);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("time utc", "t")]
     [DataRow("date and time utc", "f")]
     [DataRow("ISO 8601 UTC", "yyyy-MM-ddTHH:mm:ss")]
@@ -321,7 +321,7 @@ public class AvailableResultsListTests
         Assert.AreEqual(expectedResult, result?.Value);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("time utc", "T")]
     [DataRow("date and time utc", "G")]
     [DataRow("ISO 8601 UTC", "yyyy-MM-ddTHH:mm:ss")]
@@ -342,7 +342,7 @@ public class AvailableResultsListTests
         Assert.AreEqual(expectedResult, result?.Value);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("time utc", "T")]
     [DataRow("date and time utc", "F")]
     [DataRow("ISO 8601 UTC", "yyyy-MM-ddTHH:mm:ss")]
@@ -470,7 +470,7 @@ public class AvailableResultsListTests
         Assert.AreEqual(expectedResult, result?.Value);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(CalendarWeekRule.FirstDay, "3")]
     [DataRow(CalendarWeekRule.FirstFourDayWeek, "2")]
     [DataRow(CalendarWeekRule.FirstFullWeek, "2")]
@@ -488,7 +488,7 @@ public class AvailableResultsListTests
         Assert.AreEqual(expectedWeekOfYear, resultWeekOfYear?.Value);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(DayOfWeek.Monday, "2", "2", "5")]
     [DataRow(DayOfWeek.Tuesday, "3", "3", "4")]
     [DataRow(DayOfWeek.Wednesday, "3", "3", "3")]

@@ -19,7 +19,7 @@ public sealed class ReceivedDestinationFileTests
     {
         var reverted = false;
 
-        Assert.ThrowsException<InvalidOperationException>(() => Launch.ExecuteImpersonatedAction(
+        Assert.ThrowsExactly<InvalidOperationException>(() => Launch.ExecuteImpersonatedAction(
             () => throw new InvalidOperationException(),
             () => reverted = true));
 
@@ -32,7 +32,7 @@ public sealed class ReceivedDestinationFileTests
         var reversionAttempts = 0;
         var failFastCalled = false;
 
-        _ = Assert.ThrowsException<Win32Exception>(() => Launch.ExecuteImpersonatedAction(
+        _ = Assert.ThrowsExactly<Win32Exception>(() => Launch.ExecuteImpersonatedAction(
             () => { },
             () => ++reversionAttempts == 2,
             () => 5,
@@ -48,7 +48,7 @@ public sealed class ReceivedDestinationFileTests
         var reversionAttempts = 0;
         Exception? failFastException = null;
 
-        _ = Assert.ThrowsException<Win32Exception>(() => Launch.ExecuteImpersonatedAction(
+        _ = Assert.ThrowsExactly<Win32Exception>(() => Launch.ExecuteImpersonatedAction(
             () => { },
             () =>
             {
@@ -148,7 +148,7 @@ public sealed class ReceivedDestinationFileTests
     [TestMethod]
     public void ClipboardReceiveGateIsReleasedAfterCallbackException()
     {
-        _ = Assert.ThrowsException<InvalidOperationException>(() => Clipboard.ExecuteClipboardReceive(
+        _ = Assert.ThrowsExactly<InvalidOperationException>(() => Clipboard.ExecuteClipboardReceive(
             () => throw new InvalidOperationException(),
             waitMilliseconds: 1000));
 

@@ -15,7 +15,7 @@ namespace Microsoft.PowerToys.RegistryPreview.UITests;
 [DoNotParallelize]
 public sealed class RegistryPreviewEditorTests : RegistryPreviewTestBase
 {
-    [TestMethod("RegistryPreview.Editor.SaveEditAndSaveAs")]
+    [TestMethod(DisplayName = "RegistryPreview.Editor.SaveEditAndSaveAs")]
     [TestCategory("RegistryPreview")]
     public void EditorRepopulatesTreeAndSupportsSaveEditAndSaveAs()
     {
@@ -89,7 +89,7 @@ public sealed class RegistryPreviewEditorTests : RegistryPreviewTestBase
         }
     }
 
-    [TestMethod("RegistryPreview.Editor.ReloadAndOpen")]
+    [TestMethod(DisplayName = "RegistryPreview.Editor.ReloadAndOpen")]
     [TestCategory("RegistryPreview")]
     public void ReloadAndOpenReplaceTheDisplayedFile()
     {
@@ -118,7 +118,7 @@ public sealed class RegistryPreviewEditorTests : RegistryPreviewTestBase
             "Registry Preview did not switch its title to the newly opened file.");
     }
 
-    [TestMethod("RegistryPreview.Editor.RegistryValues")]
+    [TestMethod(DisplayName = "RegistryPreview.Editor.RegistryValues")]
     [TestCategory("RegistryPreview")]
     public void SelectingAKeyShowsItsStringAndBinaryValues()
     {
@@ -143,7 +143,7 @@ public sealed class RegistryPreviewEditorTests : RegistryPreviewTestBase
         AssertExactElement(window, "01 02 03 04", "Normalized binary value data");
     }
 
-    [TestMethod("RegistryPreview.Editor.WriteToRegistry")]
+    [TestMethod(DisplayName = "RegistryPreview.Editor.WriteToRegistry")]
     [TestCategory("RegistryPreview")]
     public void WriteToRegistryImportsOnlyTheIsolatedHkcuFixture()
     {
