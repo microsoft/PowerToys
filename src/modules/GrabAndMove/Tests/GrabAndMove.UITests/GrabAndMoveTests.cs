@@ -567,13 +567,13 @@ public sealed class GrabAndMoveTests : UITestBase
         {
             if (oppositeEdgeResize && resizeModifierFirst)
             {
-                KeyboardHelper.PressKey(resizeModifier);
+                SetResizeModifierState(resizeModifier, pressed: true);
             }
 
             KeyboardHelper.PressKey(modifier);
             if (oppositeEdgeResize && !resizeModifierFirst)
             {
-                KeyboardHelper.PressKey(resizeModifier);
+                SetResizeModifierState(resizeModifier, pressed: true);
             }
 
             if (resize)
@@ -589,7 +589,7 @@ public sealed class GrabAndMoveTests : UITestBase
             {
                 if (oppositeEdgeResize && step == releaseModifierAtStep)
                 {
-                    KeyboardHelper.ReleaseKey(resizeModifier);
+                    SetResizeModifierState(resizeModifier, pressed: false);
                 }
 
                 MouseHelper.MoveTo(start.X + (DeltaX * step / 16), start.Y + (DeltaY * step / 16));
@@ -620,7 +620,7 @@ public sealed class GrabAndMoveTests : UITestBase
             KeyboardHelper.ReleaseKey(modifier);
             if (oppositeEdgeResize)
             {
-                KeyboardHelper.ReleaseKey(resizeModifier);
+                SetResizeModifierState(resizeModifier, pressed: false);
             }
         }
 
@@ -655,6 +655,27 @@ public sealed class GrabAndMoveTests : UITestBase
             }
             while (observation.ElapsedMilliseconds < 2_000);
         }
+    }
+
+    private static void SetResizeModifierState(Key key, bool pressed)
+    {
+        if (pressed)
+        {
+            KeyboardHelper.PressKey(key);
+        }
+        else
+        {
+            KeyboardHelper.ReleaseKey(key);
+        }
+
+        // HID keyboard and mouse reports are delivered independently. Submitting a
+        // keyboard report doesn't mean its key state is visible to the mouse hook yet.
+        var observed = WaitHelper.WaitForStable(
+            () => KeyboardHelper.IsKeyDown(key),
+            down => down == pressed,
+            5_000,
+            requiredConsecutiveMatches: 3);
+        Assert.IsTrue(observed.Succeeded, $"The resize modifier {key} did not become pressed={pressed}; last observed={observed.LastObservation}.");
     }
 
     private void Step(string message) => TestContext.WriteLine($"[{DateTime.UtcNow:HH:mm:ss.fff}] {message}");
