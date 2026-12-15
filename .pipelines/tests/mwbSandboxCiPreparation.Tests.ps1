@@ -28,12 +28,14 @@ function New-CiBundleFixture {
     $runtimeFiles = @('PowerToys.exe', 'PowerToys.MouseWithoutBorders.exe',
         'PowerToys.MouseWithoutBorders.dll', 'PowerToys.MouseWithoutBordersHelper.exe',
         'WinUI3Apps\PowerToys.Settings.exe', 'WinUI3Apps\PowerToys.QuickAccess.exe',
+        'Microsoft.VisualBasic.dll', 'WinUI3Apps\Microsoft.VisualBasic.dll', 'WinUI3Apps\Nested\Microsoft.VisualBasic.dll',
         'PowerToys.FancyZonesModuleInterface.dll', 'PowerToys.MouseWithoutBordersModuleInterface.dll')
     $stage = Join-Path $Root 'fixture-files'
     $entries = foreach ($name in $runtimeFiles) {
         $file = Join-Path $stage $name
         $null = New-Item -ItemType Directory -Path (Split-Path $file) -Force
-        Set-Content -LiteralPath $file -Value "nonexecutable fixture: $name"
+        # The nested copy shares the WinUI3Apps image, not the root image.
+        Set-Content -LiteralPath $file -Value "nonexecutable fixture: $($name.Replace('Nested\', ''))"
         @{ Path = $name; Sha256 = (Get-FileHash -LiteralPath $file).Hash }
     }
     $archive = Join-Path $bundle 'runtime.zip'
@@ -726,26 +728,38 @@ Describe 'MWB CI bundle provenance and coherent host staging' {
         { Get-MwbCiBundle $root ('a' * 40) } | Should Throw 'Runner-required module'
     }
 
-    It 'requires verified R2R output hashes to agree with every identical staged copy' -TestCases @(
-        @{ Tampered = $false }; @{ Tampered = $true }
+    It 'checks each path of same-name R2R assemblies across partitions (tampered: <TamperedPath>)' -TestCases @(
+        @{ TamperedPath = '' }
+        @{ TamperedPath = 'Microsoft.VisualBasic.dll' }
+        @{ TamperedPath = 'WinUI3Apps\Microsoft.VisualBasic.dll' }
+        @{ TamperedPath = 'WinUI3Apps\Nested\Microsoft.VisualBasic.dll' }
     ) {
-        param($Tampered)
+        param($TamperedPath)
         $runtimePath = Join-Path $bundleRoot 'runtime.zip.manifest.json'
         $runtime = Get-Content -LiteralPath $runtimePath -Raw | ConvertFrom-Json
-        $entry = @($fixture.Runtime.Files | Where-Object Path -EQ 'PowerToys.MouseWithoutBorders.dll')[0]
+        $rootCopy = $fixture.Runtime.Files | Where-Object { $_.Path -eq 'Microsoft.VisualBasic.dll' }
+        $winUiCopy = $fixture.Runtime.Files | Where-Object { $_.Path -eq 'WinUI3Apps\Microsoft.VisualBasic.dll' }
+        $rootCopy.Sha256 | Should Not Be $winUiCopy.Sha256
         $verification = @{
-            FormatVersion = 1; Configuration = 'Release'; ManagedILAndAttributesUnchanged = $true; CompiledAssemblies = 1
+            FormatVersion = 1; Configuration = 'Release'; ManagedILAndAttributesUnchanged = $true
+            CompiledAssemblies = 2; VerifiedAssemblyCopies = 3
             Compiler = @{ Files = @('crossgen2', 'jitinterface', 'clrjit') }
-            Assemblies = @(@{
-                Paths = @($entry.Path); OutputSha256 = $(if ($Tampered) { '0' * 64 } else { $entry.Sha256 })
-            })
+            Assemblies = @(
+                @{ Name = 'Microsoft.VisualBasic'; Partition = 'Root'; Paths = @($rootCopy.Path); OutputSha256 = $rootCopy.Sha256 }
+                @{ Name = 'Microsoft.VisualBasic'; Partition = 'WinUI3Apps'
+                    Paths = @($winUiCopy.Path, 'WinUI3Apps\Nested\Microsoft.VisualBasic.dll'); OutputSha256 = $winUiCopy.Sha256 }
+            )
         }
         $runtime | Add-Member -NotePropertyName ReadyToRun -NotePropertyValue $verification
         $runtime | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $runtimePath
         $fixture.Runtime.ManifestSha256 = (Get-FileHash -LiteralPath $runtimePath).Hash
         $fixture.Runtime.ReadyToRun = $true
+        if ($TamperedPath) {
+            $entry = $fixture.Runtime.Files | Where-Object { $_.Path -eq $TamperedPath }
+            $entry.Sha256 = '0' * 64
+        }
         $fixture | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath
-        if ($Tampered) {
+        if ($TamperedPath) {
             { Get-MwbCiBundle $root ('a' * 40) } | Should Throw 'output hashes disagree'
         } else {
             (Get-MwbCiBundle $root ('a' * 40)).Manifest.Runtime.ReadyToRun | Should Be $true
