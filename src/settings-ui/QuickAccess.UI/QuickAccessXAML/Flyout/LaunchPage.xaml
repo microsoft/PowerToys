@@ -25,12 +25,10 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
+            <RowDefinition Height="{ThemeResource DesktopFlyoutSeparatorRowHeight}" />
             <RowDefinition Height="48" />
         </Grid.RowDefinitions>
-        <Grid
-            Background="{ThemeResource LayerOnAcrylicFillColorDefaultBrush}"
-            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-            BorderThickness="0,0,0,1">
+        <Grid Background="{ThemeResource DesktopFlyoutOverlayBackgroundBrush}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -72,6 +70,9 @@
                 </ScrollViewer>
             </Grid>
         </Grid>
+
+        <Rectangle Grid.Row="1" Fill="{ThemeResource DesktopFlyoutSeparatorPrimaryBrush}" />
+
         <Grid Grid.Row="2">
             <InfoBar
                 x:Uid="UpdateAvailableInfoBar"

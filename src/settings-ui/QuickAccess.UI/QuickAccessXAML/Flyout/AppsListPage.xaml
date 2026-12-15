@@ -12,7 +12,7 @@
     <Page.Resources>
         <converters:EnumToBooleanConverter x:Key="EnumToBooleanConverter" />
     </Page.Resources>
-    <Grid Background="{ThemeResource LayerOnAcrylicFillColorDefaultBrush}">
+    <Grid Background="{ThemeResource DesktopFlyoutOverlayBackgroundBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
