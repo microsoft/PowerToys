@@ -20,6 +20,7 @@ public sealed partial class App : Application, IDisposable
 
     public App()
     {
+        Logger.InitializeLogger(@"\QuickAccess\Logs");
         InitializeLanguage();
         InitializeComponent();
         UnhandledException += App_UnhandledException;
