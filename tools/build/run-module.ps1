@@ -120,6 +120,35 @@ if ($missing) {
 }
 $moduleDirs = @($moduleDirs | Select-Object -Unique)
 
+# Warn about (and stop) dev runners
+# Refuse to fight with an installed PowerToys quietly
+$repoPrefix = "$($repoRoot.TrimEnd('\'))\"
+$devProcesses = @()
+$foreignRunner = $null
+foreach ($proc in @(Get-Process -Name 'PowerToys*' -ErrorAction SilentlyContinue)) {
+    $procPath = $null
+    try { $procPath = $proc.Path } catch { }
+    if ($procPath -and $procPath.StartsWith($repoPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $devProcesses += $proc
+    } else {
+        $foreignRunner = if ($procPath) { $procPath } else { '<path unavailable, possibly elevated>' }
+    }
+}
+if ($foreignRunner -and -not $NoLaunch) {
+    Write-Error ("A PowerToys instance outside this checkout is running ({0}). Exit it first, several runners compete for keyboard hooks and hotkeys. Use -NoLaunch to build without launching." -f $foreignRunner)
+    exit 1
+}
+if ($devProcesses.Count -gt 0) {
+    Write-Host "[RUN-MODULE] Stopping previously launched dev runner(s) (and their windows) so their files can be rebuilt."
+    try {
+        $devProcesses | Stop-Process -Force
+        $devProcesses | Wait-Process -Timeout 15 -ErrorAction SilentlyContinue
+    } catch {
+        Write-Error ("Could not stop the running dev runner: {0}" -f $_.Exception.Message)
+        exit 1
+    }
+}
+
 $index = 0
 foreach ($moduleDir in $moduleDirs) {
     $index++
@@ -195,25 +224,6 @@ $LASTEXITCODE = 0
 if ($NoLaunch) {
     Write-Host "[RUN-MODULE] Done. Launch $($outDir -replace '\\$','')\PowerToys.exe when ready."
     exit 0
-}
-
-# Warn about (and stop) dev runners
-# Refuse to fight with an installed PowerToys quietly
-$running = Get-Process -Name 'PowerToys' -ErrorAction SilentlyContinue
-if ($running) {
-    $repoPrefix = $repoRoot.TrimEnd('\') + '\'
-    $installed = $running | Where-Object {
-        $path = $null
-        try { $path = $_.Path } catch { }
-        -not $path -or -not $path.StartsWith($repoPrefix, [System.StringComparison]::OrdinalIgnoreCase)
-    }
-    if ($installed) {
-        Write-Warning "A PowerToys instance from outside this checkout is running (or its path could not be verified). Exit it first, several runners compete for keyboard hooks and hotkeys."
-        exit 1
-    }
-    Write-Host "[RUN-MODULE] Stopping previously launched dev runner(s)."
-    $running | Stop-Process -Force
-    Start-Sleep -Seconds 2
 }
 
 Write-Host "[RUN-MODULE] Launching $outDir\PowerToys.exe"
