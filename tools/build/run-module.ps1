@@ -167,7 +167,7 @@ foreach ($moduleDir in $moduleDirs) {
         $tests = $projects | Where-Object {
             $_.BaseName -match '(^|\.)(UnitTests|UITests|FuzzTests|FuzzingTests?)(\.|$)' -or
             $_.BaseName -match 'Tests?$' -or
-            $_.DirectoryName -match '\\[^\\]*Tests?\\'
+            ($_.DirectoryName.Substring($moduleDir.Length) + '\') -match '\\[^\\]*Tests?\\'
         }
         if ($tests) {
             $projects = @($projects | Where-Object { $tests -notcontains $_ })
