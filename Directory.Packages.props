@@ -93,9 +93,9 @@
     <PackageVersion Include="NJsonSchema" Version="11.4.0" />
     <!-- Transitive pin: keeps one Newtonsoft.Json version across apps. -->
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageVersion Include="NLog" Version="5.2.8" />
-    <PackageVersion Include="NLog.Extensions.Logging" Version="5.3.8" />
-    <PackageVersion Include="NLog.Schema" Version="5.2.8" />
+    <PackageVersion Include="NLog" Version="5.5.1" />
+    <PackageVersion Include="NLog.Extensions.Logging" Version="5.5.0" />
+    <PackageVersion Include="NLog.Schema" Version="5.5.1" />
     <!-- Must be at least the OpenAI version required by Microsoft.Extensions.AI.OpenAI (which tracks DotNetRuntimePackageVersion); transitive pinning turns a lower pin into an NU1109 restore error. -->
     <PackageVersion Include="OpenAI" Version="2.15.0" />
     <PackageVersion Include="ReverseMarkdown" Version="4.1.0" />
