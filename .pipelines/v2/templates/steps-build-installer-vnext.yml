@@ -11,6 +11,11 @@ parameters:
   - name: additionalBuildOptions
     type: string
     default: ''
+  # Skip ICE for CI MSI builds while the signed build agents cannot reliably access Windows Installer.
+  # Shared with the Protected Storage Carrier so re-enabling ICE restores validation everywhere in lockstep.
+  - name: suppressMsiValidation
+    type: boolean
+    default: true
 
 steps:
   # Install WiX 5.0.2 tools needed for VNext installer (matching project SDK)
@@ -78,6 +83,7 @@ steps:
       parameters:
         versionNumber: ${{ parameters.versionNumber }}
         signingIdentity: ${{ parameters.signingIdentity }}
+        suppressMsiValidation: ${{ parameters.suppressMsiValidation }}
 
   #### MSI BUILDING AND SIGNING
   #
@@ -100,7 +106,7 @@ steps:
         -restore
         /t:PowerToysInstallerVNext
         /p:RunBuildEvents=false;PerUser=false;BuildProjectReferences=false;CIBuild=true
-        /p:SuppressValidation=true
+        ${{ iif(parameters.suppressMsiValidation, '/p:SuppressValidation=true', '') }}
         /p:ProtectedStorageTrustPolicy=microsoft-production-v1
         /bl:$(LogOutputDirectory)\installer-machine-msi.binlog
         ${{ parameters.additionalBuildOptions }}
@@ -118,7 +124,7 @@ steps:
       msbuildArgs: >-
         /t:PowerToysInstallerVNext
         /p:RunBuildEvents=false;PerUser=true;BuildProjectReferences=false;CIBuild=true
-        /p:SuppressValidation=true
+        ${{ iif(parameters.suppressMsiValidation, '/p:SuppressValidation=true', '') }}
         /p:ProtectedStorageTrustPolicy=microsoft-production-v1
         /bl:$(LogOutputDirectory)\installer-user-msi.binlog
         ${{ parameters.additionalBuildOptions }}

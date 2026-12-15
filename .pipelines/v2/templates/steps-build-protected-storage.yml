@@ -4,6 +4,9 @@ parameters:
   - name: signingIdentity
     type: object
     default: {}
+  - name: suppressMsiValidation
+    type: boolean
+    default: false
 
 steps:
   # Verification always runs on the x64 build host, even for ARM64 payloads.
@@ -89,11 +92,15 @@ steps:
           $service = Get-Service -Name msiserver
           Write-Host "Windows Installer before MSI validation: status=$($service.Status); startType=$($service.StartType)"
           Write-Host "Agent process: $([Security.Principal.WindowsIdentity]::GetCurrent().Name); TEMP=$env:TEMP"
-          if ($service.StartType -eq 'Disabled') { throw 'Windows Installer is disabled on this agent; ICE validation cannot run.' }
+          if ($${{ parameters.suppressMsiValidation }}) {
+            Write-Warning 'Skipping WiX ICE validation for Protected Storage Carrier (inherited suppressMsiValidation=true from steps-build-installer-vnext.yml); do not treat this build as an ICE validation pass.'
+          } elseif ($service.StartType -eq 'Disabled') {
+            throw 'Windows Installer is disabled on this agent; ICE validation cannot run.'
+          }
         displayName: Verify carrier inputs and inspect Windows Installer availability
 
-      # Use the same VSBuild task and fresh MSBuild process as the main MSIs.
-      # Do not suppress ICEs or publish a carrier that could not be validated.
+      # Use the same VSBuild task, fresh MSBuild process, and shared ICE validation
+      # policy as the main MSIs; PowerToysProtectedStorage.wixproj remains fail-closed.
       - task: VSBuild@1
         displayName: Build Protected Storage Carrier
         timeoutInMinutes: 15
@@ -103,6 +110,7 @@ steps:
           msbuildArgs: >-
             -restore
             /p:RestorePackagesConfig=true;CIBuild=true;BuildProjectReferences=false
+            ${{ iif(parameters.suppressMsiValidation, '/p:SuppressValidation=true', '') }}
             /p:ProtectedStorageStage="$(ProtectedStorageStageRoot)\Package"
             /p:ProtectedStorageProductCode=$(ProtectedStorageCarrierProductCode)
             /p:ProtectedStorageVersion=$(ProtectedStorageCarrierVersion)

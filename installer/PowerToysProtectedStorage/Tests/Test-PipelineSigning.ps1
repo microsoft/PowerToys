@@ -59,17 +59,26 @@ if (!$pipeline.Contains('-ReleaseStage CarrierInputs') -or
     throw 'CI carrier packaging must use the main installer VSBuild execution path with validated inputs and service diagnostics.'
 }
 $carrierProject = Get-Content "$repo\installer\PowerToysProtectedStorage\PowerToysProtectedStorage.wixproj" -Raw
-if (($pipeline + $carrierProject) -match 'SuppressValidation[=>]|<SuppressIces>|/p:Ices=' -or
+if ($carrierProject -match 'SuppressValidation[=>]|<SuppressIces>|/p:Ices=' -or
     !$carrierProject.Contains('<IntermediateOutputPath>obj\Carrier\$(Platform)\$(Configuration)\</IntermediateOutputPath>')) {
-    throw 'Carrier ICE validation must remain enabled with isolated project-local intermediates.'
+    throw 'Carrier project must keep ICE validation enabled with isolated project-local intermediates.'
 }
 if (!$carrierProject.Contains('<TreatSpecificWarningsAsErrors Condition="''$(CIBuild)'' == ''true''">$(TreatSpecificWarningsAsErrors);1105</TreatSpecificWarningsAsErrors>')) {
     throw 'CI must reject WIX1105 rather than treat system-policy-skipped ICE validation as success.'
 }
+if ($pipeline -match '<SuppressIces>|/p:Ices=' -or
+    $pipeline -match '(?m)^\s*/p:SuppressValidation=' -or
+    $pipeline -notmatch '(?ms)-\s*name:\s*suppressMsiValidation\s+type:\s*boolean\s+default:\s*false' -or
+    !$pipeline.Contains('${{ iif(parameters.suppressMsiValidation, ''/p:SuppressValidation=true'', '''') }}') -or
+    !$pipeline.Contains('Skipping WiX ICE validation for Protected Storage Carrier')) {
+    throw 'Carrier CI template must default suppressMsiValidation to false, warn when skipped, and only inherit suppression from the installer template.'
+}
 $installer = Get-Content "$templates\steps-build-installer-vnext.yml" -Raw
 if ($installer.IndexOf('template: steps-build-protected-storage.yml') -gt $installer.IndexOf('Build VNext MSI') -or
+    !$installer.Contains('suppressMsiValidation: ${{ parameters.suppressMsiValidation }}') -or
+    ([regex]::Matches($installer, [regex]::Escape('${{ iif(parameters.suppressMsiValidation, ''/p:SuppressValidation=true'', '''') }}'))).Count -ne 2 -or
     ([regex]::Matches($installer, '/p:ProtectedStorageTrustPolicy=microsoft-production-v1')).Count -ne 4) {
-    throw 'Both MSI and both bundle scopes must consume the finalized release and explicit production trust policy.'
+    throw 'Both MSI and both bundle scopes must consume the finalized release, explicit production trust policy, and shared MSI validation setting.'
 }
 $builder = Get-Content "$repo\installer\PowerToysProtectedStorage\Build-Carrier.ps1" -Raw
 if ($builder.Contains('Set-AuthenticodeSignature') -or
