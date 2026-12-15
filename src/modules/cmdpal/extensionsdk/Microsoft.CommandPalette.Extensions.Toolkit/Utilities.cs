@@ -39,21 +39,22 @@ public class Utilities
             FOLDERID_LocalAppData,
             KNOWN_FOLDER_FLAG.KF_FLAG_FORCE_APP_DATA_REDIRECTION,
             null,
-            out var localAppDataFolder);
+            out CoTaskMemFreePWSTRSafeHandle localAppDataFolder);
 
-        if (hr.Succeeded)
+        using (localAppDataFolder)
         {
-            var basePath = new string(localAppDataFolder.ToString());
+            if (!hr.Succeeded)
+            {
+                throw Marshal.GetExceptionForHR(hr.Value)!;
+            }
+
+            var basePath = localAppDataFolder.DangerousValue.ToString();
             if (!IsPackaged())
             {
                 basePath = Path.Combine(basePath, settingsFolderName);
             }
 
             return basePath;
-        }
-        else
-        {
-            throw Marshal.GetExceptionForHR(hr.Value)!;
         }
     }
 
