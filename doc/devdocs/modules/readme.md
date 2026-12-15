@@ -11,6 +11,7 @@ This section contains documentation for individual PowerToys modules, including 
 | [Awake](awake.md) | Tool to keep your computer awake without modifying power settings |
 | [Color Picker](colorpicker.md) | Tool for selecting and managing colors from the screen |
 | [Command Not Found](commandnotfound.md) | Tool suggesting package installations for missing commands |
+| [Command Palette](commandpalette.md) | Extensible launcher, including UI-test setup and checklist coverage |
 | [Crop and Lock](cropandlock.md) | Tool for cropping application windows into smaller windows or thumbnails |
 | [Environment Variables](environmentvariables.md) | Tool for managing user and system environment variables |
 | [FancyZones](fancyzones.md) ([debugging tools](fancyzones-tools.md)) | Window manager utility for custom window layouts |
@@ -34,6 +35,12 @@ This section contains documentation for individual PowerToys modules, including 
 | [Window Hopper (Alt Window Cycle)](alt_window_cycle.md) | Tool for cycling between windows of the focused application |
 | [Workspaces](workspaces.md) | Tool for saving and restoring window layouts for different projects |
 | [ZoomIt](zoomit.md) | Screen zoom and annotation tool |
+
+## Cross-module guides
+
+| Guide | Description |
+|-------|-------------|
+| [Package identity](sparse-identity.md) | Giving a module package identity and a Start entry through the shared sparse package |
 
 ## Adding New Module Documentation
 

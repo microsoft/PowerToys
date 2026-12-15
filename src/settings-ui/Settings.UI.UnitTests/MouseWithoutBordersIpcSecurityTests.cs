@@ -19,6 +19,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 
+using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.Library.Utilities;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
@@ -59,7 +60,10 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                 var keyTask = (Task<string>)contract.GetMethod("GetCurrentPairingKey")!.Invoke(endpoint, null)!;
                 if (failRequest)
                 {
-                    await Assert.ThrowsExceptionAsync<RemoteInvocationException>(() => keyTask.WaitAsync(TimeSpan.FromSeconds(5)));
+                    var remoteError = await Assert.ThrowsExceptionAsync<JsonRpcRemoteException>(() => keyTask.WaitAsync(TimeSpan.FromSeconds(5)));
+                    Assert.AreEqual(-32000, remoteError.ErrorCode);
+                    Assert.AreEqual("Synthetic pairing request failure.", remoteError.Message);
+                    Assert.AreEqual(typeof(InvalidOperationException).FullName, remoteError.RemoteTypeName);
                 }
                 else
                 {
@@ -608,6 +612,30 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.AreEqual("""{"Name":"PC","Status":9}""", JsonConvert.SerializeObject(state));
         }
 
+        [TestMethod]
+        public async Task MachineSocketStatesRoundTripFromStreamJsonRpcServer()
+        {
+            var pair = await CreateConnectedPairAsync();
+            await using var server = pair.Server;
+            await using var client = pair.Client;
+            using var serverRpc = JsonRpc.Attach(server, new PopulatedSocketStateTarget());
+            var helperType = typeof(MouseWithoutBordersViewModel).GetNestedType("SyncHelper", BindingFlags.NonPublic);
+            var contract = typeof(MouseWithoutBordersViewModel).GetNestedType("ISettingsSyncHelper", BindingFlags.NonPublic);
+            var stateType = contract!.GetNestedType("MachineSocketState")!;
+            using var helper = (IDisposable)Activator.CreateInstance(helperType!, new object[] { client })!;
+            var endpoint = helperType!.GetProperty("Endpoint")!.GetValue(helper);
+
+            var task = (Task)contract.GetMethod("RequestMachineSocketStateAsync")!.Invoke(endpoint, null)!;
+            await task.WaitAsync(TimeSpan.FromSeconds(5));
+            var states = (Array)task.GetType().GetProperty("Result")!.GetValue(task)!;
+
+            Assert.AreEqual(2, states.Length);
+            Assert.AreEqual("PC-ALPHA", stateType.GetField("Name")!.GetValue(states.GetValue(0)));
+            Assert.AreEqual(9, (int)stateType.GetField("Status")!.GetValue(states.GetValue(0))!);
+            Assert.AreEqual("PC-BETA", stateType.GetField("Name")!.GetValue(states.GetValue(1)));
+            Assert.AreEqual(4, (int)stateType.GetField("Status")!.GetValue(states.GetValue(1))!);
+        }
+
         [DataTestMethod]
         [DataRow("GenerateNewKey")]
         [DataRow("ConnectToMachine")]
@@ -746,7 +774,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                     serverRpc.Dispose();
                     server.Dispose();
 
-                    await Assert.ThrowsExceptionAsync<ConnectionLostException>(() => operation.WaitAsync(TimeSpan.FromSeconds(5)));
+                    await Assert.ThrowsExceptionAsync<IOException>(() => operation.WaitAsync(TimeSpan.FromSeconds(5)));
                     Assert.IsFalse(await handledOperation.WaitAsync(TimeSpan.FromSeconds(5)));
                     Assert.IsTrue(errorVisible);
                     Assert.AreEqual(0, successfulCompletions);
@@ -817,6 +845,9 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                 {
                     var shutdown = (Task)helper.GetType().GetMethod("ShutdownAsync")!.Invoke(helper, null)!;
                     await shutdown.WaitAsync(TimeSpan.FromSeconds(5));
+
+                    // Keep the helper alive until the server has observed the flushed notification.
+                    await target.ShutdownReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 }
 
                 await serverTask;
@@ -1252,6 +1283,18 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             {
                 Calls.Enqueue(nameof(Shutdown));
                 ShutdownReceived.TrySetResult();
+            }
+        }
+
+        private sealed class PopulatedSocketStateTarget
+        {
+            public Task<object[]> RequestMachineSocketStateAsync()
+            {
+                return Task.FromResult(new object[]
+                {
+                    new { Name = "PC-ALPHA", Status = 9 },
+                    new { Name = "PC-BETA", Status = 4 },
+                });
             }
         }
     }

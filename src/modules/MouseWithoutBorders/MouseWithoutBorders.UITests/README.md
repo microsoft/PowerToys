@@ -1,7 +1,7 @@
 # Mouse Without Borders UI tests
 
 This is the **maintained twelve-case UI-test suite**. It uses
-`Microsoft.PowerToys.UITest.Next` and unmodified official winappcli v0.7.1.
+`Microsoft.PowerToys.UITest` and unmodified official winappcli v0.7.1.
 There is no separate manual Debug experiment to build or run.
 
 ## Project layout
@@ -101,7 +101,7 @@ The hidden property does not make older official binaries support this flow.
 Run the **entire executable without a filter** for sign-off. The CI result gate
 rejects stale, empty, filtered, failed or skipped TRX evidence.
 `AutonomousSandboxTests.AutonomousSandboxSmoke` is one ordered, nonparallel
-scenario using the Next framework directly, not the generic single-peer
+scenario using the shared UI-test framework directly, not the generic single-peer
 `UITestBase` lifecycle.
 
 The smoke requires protected provisioning identity, correlated Sandbox desktop
@@ -223,7 +223,7 @@ intermediates. Pass that directory's `PowerToys.MouseWithoutBorders.dll` to
 binaries and fingerprints the replacement before optional ReadyToRun compilation.
 Record any uncommitted source diff alongside local payload hashes.
 Use the repository build tools; do not use `dotnet test`. The UI executable is
-under `x64\Release\tests\MouseWithoutBorders.UITests\net10.0-windows10.0.26100.0`.
+under `x64\Release\tests\MouseWithoutBorders.UITests\net11.0-windows10.0.26100.0`.
 Preserve its `Payload` subdirectory. The following non-launch check works in
 Windows PowerShell 5.1 and never starts PowerToys/Sandbox or changes live settings:
 
@@ -288,8 +288,12 @@ Remove the former `mwbSandboxExperiment` parameter from saved queue/REST request
 the selected modules now determine whether MWB runs.
 
 `.pipelines\mwb\New-MwbSandboxCiArtifact.ps1` produces the verified runtime/tool
-bundle with the isolated MWB UI-test variant, outside shipping outputs. Affected-PR
-builds prepare it only when the resolver selects MWB.
+bundle with the isolated MWB UI-test variant, outside shipping outputs. Changes
+under `src/modules/MouseWithoutBorders/` automatically select the suite in PR CI.
+To verify it on the OSS pool, check that **Resolve affected UI test projects**
+lists `MouseWithoutBorders.UITests` and that the suite publishes test results on
+both Windows 10 and Windows 11 x64. A green build without those results does not
+verify the Sandbox suite.
 `.pipelines\mwb\mwbSandboxExperiment.ps1` dispatches protected preparation,
 the complete suite, recovery and cleanup using this project's `Scripts` and
 `Payload`. The build artifact and installer are not modified by test signing.

@@ -3,7 +3,7 @@
 This directory contains the **Windows-only, interactive** end-to-end tests for the
 Keyboard Manager editor and native remapping engine. The test assembly is
 `KeyboardManager.UITests` and uses the shared
-`src/common/UITestAutomation.Next` helpers.
+`src/common/UITestAutomation` helpers.
 
 The source of truth for machine setup and UI test infrastructure is
 [`doc/devdocs/development/ui-tests.md`](../../../../../doc/devdocs/development/ui-tests.md).
@@ -38,7 +38,7 @@ ordinary letters, they rarely interfere with UI text entry during the test.
    explicitly set `WINAPP_CLI_PATH` to the pinned `winapp.exe` in the session
    that launches the tests, even when using the helper. The helper emits Azure
    Pipelines logging commands; it does not update the local session's `PATH`
-   or `WINAPP_CLI_PATH`. This suite uses UITestAutomation.Next, not WinAppDriver
+   or `WINAPP_CLI_PATH`. This suite uses UITestAutomation, not WinAppDriver
    or Selenium.
 3. Build the PowerToys runtime and both affected test projects with the
    repository build scripts. Check the exit code of each build before

@@ -45,7 +45,7 @@ namespace SvgPreviewHandler
         {
             get
             {
-                if (string.Equals(Common.UI.ThemeManager.GetWindowsBaseColor(), "dark", StringComparison.OrdinalIgnoreCase))
+                if (ManagedCommon.ThemeHelpers.GetEffectiveAppTheme() == ManagedCommon.AppTheme.Dark)
                 {
                     return Color.FromArgb(30, 30, 30); // #1e1e1e
                 }

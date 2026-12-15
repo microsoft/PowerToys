@@ -1,963 +1,1071 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
-using System.IO;
-using System.Linq;
-using System.Runtime.InteropServices;
-using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
+using System.Globalization;
+using System.Text;
+using System.Text.Json.Nodes;
 using Microsoft.PowerToys.UITest;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Microsoft.Win32;
 
 namespace Peek.UITests;
 
 [TestClass]
 public class PeekFilePreviewTests : UITestBase
 {
-    // Timeout constants for better maintainability
-    private const int ExplorerOpenTimeoutSeconds = 15;
-    private const int PeekWindowTimeoutSeconds = 15;
-    private const int ExplorerLoadDelayMs = 3000;
-    private const int ExplorerCheckIntervalMs = 1000;
-    private const int PeekCheckIntervalMs = 1000;
-    private const int PeekInitializeDelayMs = 3000;
-    private const int MaxRetryAttempts = 3;
-    private const int RetryDelayMs = 3000;
-    private const int PinActionDelayMs = 500;
+    private const string PeekProcessName = "PowerToys.Peek.UI";
+    private const string PersonalizeRegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    private const string AppsUseLightThemeValueName = "AppsUseLightTheme";
+    private const int ExplorerOpenTimeoutMS = 30_000;
+    private const int ExplorerOpenAttempts = 3;
+    private const int ExplorerSelectionStableSamples = 4;
+    private const int PeekWindowTimeoutMS = 30_000;
+    private const int PreviewLoadTimeoutMS = 60_000;
+    private const int PreviewOpenAttempts = 3;
+    private const int MaxHotkeyAttempts = 3;
+    private const int MaxNavigationAttempts = 3;
+    private static readonly IDisposable PeekSettings;
+    private static readonly string[] PeekModules = { "Peek" };
+
+    private long explorerWindowHandle;
+    private string? singleFilePreviewDirectory;
+    private IReadOnlyList<string> expectedExplorerSelection = Array.Empty<string>();
+    private string? expectedExplorerFocusedPath;
+
+    private static bool appsUseLightThemeValueExisted;
+    private static object? originalAppsUseLightThemeValue;
+    private static RegistryValueKind originalAppsUseLightThemeValueKind;
+    private static bool restoreAppsUseLightTheme;
 
     public PeekFilePreviewTests()
-        : base(PowerToysModule.PowerToysSettings, WindowSize.Small_Vertical)
+        : base(PowerToysModule.PowerToysSettings, WindowSize.Small_Vertical, enableModules: PeekModules)
     {
     }
 
     static PeekFilePreviewTests()
     {
-        FixSettingsFileBeforeTests();
+        PeekSettings = SettingsConfigHelper.PreserveModuleSettings("Peek");
+        try
+        {
+            ForcePipelineLightTheme();
+
+            const string DefaultPeekSettings = """
+                {
+                  "name": "Peek",
+                  "version": "1.0",
+                  "properties": {}
+                }
+                """;
+            SettingsConfigHelper.UpdateModuleSettings(
+                "Peek",
+                DefaultPeekSettings,
+                settings =>
+                {
+                    var properties = settings["properties"] as JsonObject ?? new JsonObject();
+                    properties["ActivationShortcut"] = new JsonObject
+                    {
+                        ["win"] = false,
+                        ["ctrl"] = true,
+                        ["alt"] = false,
+                        ["shift"] = false,
+                        ["code"] = 32,
+                        ["key"] = "Space",
+                    };
+                    properties["AlwaysRunNotElevated"] = new JsonObject { ["value"] = true };
+                    properties["CloseAfterLosingFocus"] = new JsonObject { ["value"] = false };
+                    properties["ConfirmFileDelete"] = new JsonObject { ["value"] = true };
+                    properties["EnableSpaceToActivate"] = new JsonObject { ["value"] = false };
+                    settings["properties"] = properties;
+                });
+        }
+        catch
+        {
+            PeekSettings.Dispose();
+            throw;
+        }
     }
 
-    private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
-
-    private static void FixSettingsFileBeforeTests()
+    [ClassCleanup]
+    public static void RestoreClassState()
     {
         try
         {
-            // Default Peek settings
-            string peekSettingsContent = @"{
-                  ""name"": ""Peek"",
-                  ""version"": ""1.0"",
-                  ""properties"": {
-                    ""ActivationShortcut"": {
-                      ""win"": false,
-                      ""ctrl"": true,
-                      ""alt"": false,
-                      ""shift"": false,
-                      ""code"": 32,
-                      ""key"": ""Space""
-                    },
-                    ""AlwaysRunNotElevated"": {
-                      ""value"": true
-                    },
-                    ""CloseAfterLosingFocus"": {
-                      ""value"": false
-                    },
-                    ""ConfirmFileDelete"": {
-                      ""value"": true
-                    },
-                    ""EnableSpaceToActivate"": {
-                      ""value"": false
-                    }
-                  }
-                }";
+            if (!restoreAppsUseLightTheme)
+            {
+                return;
+            }
 
-            // Update Peek module settings
-            SettingsConfigHelper.UpdateModuleSettings(
-                "Peek",
-                peekSettingsContent,
-                (settings) =>
+            try
+            {
+                using var key = Registry.CurrentUser.CreateSubKey(PersonalizeRegistryPath);
+                if (appsUseLightThemeValueExisted)
                 {
-                    // Get or ensure properties section exists
-                    Dictionary<string, object> properties;
-
-                    if (settings.TryGetValue("properties", out var propertiesObj))
-                    {
-                        if (propertiesObj is Dictionary<string, object> dict)
-                        {
-                            properties = dict;
-                        }
-                        else if (propertiesObj is JsonElement jsonElem)
-                        {
-                            properties = JsonSerializer.Deserialize<Dictionary<string, object>>(jsonElem.GetRawText())
-                                        ?? throw new InvalidOperationException("Failed to deserialize properties");
-                        }
-                        else
-                        {
-                            properties = new Dictionary<string, object>();
-                        }
-                    }
-                    else
-                    {
-                        properties = new Dictionary<string, object>();
-                    }
-
-                    // Update the required properties
-                    properties["ActivationShortcut"] = new Dictionary<string, object>
-                    {
-                        { "win", false },
-                        { "ctrl", true },
-                        { "alt", false },
-                        { "shift", false },
-                        { "code", 32 },
-                        { "key", "Space" },
-                    };
-
-                    properties["EnableSpaceToActivate"] = new Dictionary<string, object>
-                    {
-                        { "value", false },
-                    };
-
-                    settings["properties"] = properties;
-                });
-
-            Debug.WriteLine("Successfully updated all settings - Peek shortcut configured and all modules except Peek disabled");
+                    key.SetValue(AppsUseLightThemeValueName, originalAppsUseLightThemeValue!, originalAppsUseLightThemeValueKind);
+                }
+                else
+                {
+                    key.DeleteValue(AppsUseLightThemeValueName, throwOnMissingValue: false);
+                }
+            }
+            catch
+            {
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            Assert.Fail($"ERROR in FixSettingsFileBeforeTests: {ex.Message}");
+            PeekSettings.Dispose();
         }
     }
 
-    [TestInitialize]
-    public void TestInitialize()
+    protected override IReadOnlyList<string> StaleProcessNames { get; } = new[]
     {
-        RestartScopeExe("Peek");
-        Session.CloseMainWindow();
-        SendKeys(Key.Win, Key.M);
+        "PowerToys",
+        "PowerToys.Settings",
+        "PowerToys.FancyZonesEditor",
+        PeekProcessName,
+    };
+
+    [TestInitialize]
+    public void PreparePeekTest()
+    {
+        CloseTestWindows();
+        WindowControl.TryCloseByApp("PowerToys.Settings");
+    }
+
+    [TestCleanup]
+    public async Task CleanupPeekTest()
+    {
+        await CaptureFailureArtifactsBeforeCleanupAsync(TimeSpan.FromSeconds(2));
+        CloseTestWindows(preservePeekProcess: singleFilePreviewDirectory is null);
+        if (singleFilePreviewDirectory is not null)
+        {
+            Directory.Delete(singleFilePreviewDirectory, recursive: true);
+            singleFilePreviewDirectory = null;
+        }
     }
 
     [TestMethod("Peek.FilePreview.Folder")]
     [TestCategory("Preview files")]
     public void PeekFolderFilePreview()
     {
-        string folderFullPath = Path.GetFullPath(@".\TestAssets");
+        var folderPath = Path.GetFullPath(@".\TestAssets");
+        var peekWindow = OpenPeekWindow(folderPath);
 
-        var peekWindow = OpenPeekWindow(folderFullPath);
-
-        Assert.IsNotNull(peekWindow);
-
-        Assert.IsNotNull(peekWindow.Find<TextBlock>("File Type: File folder", 500), "Folder preview should be loaded successfully");
-
-        ClosePeekAndExplorer();
+        peekWindow.Find<TextBlock>(By.Name("File Type: File folder"), 5_000);
     }
 
-    /// <summary>
-    /// Test JPEG image preview
-    /// </summary>
     [TestMethod("Peek.FilePreview.JPEGImage")]
     [TestCategory("Preview files")]
     public void PeekJPEGImagePreview()
     {
-        string imagePath = Path.GetFullPath(@".\TestAssets\2.jpg");
-        TestSingleFilePreview(imagePath, "2");
+        TestSingleFilePreview(Path.GetFullPath(@".\TestAssets\2.jpg"), "2");
     }
 
-    /// <summary>
-    /// Test PDF document preview
-    /// ToDo: need to open settings to enable PDF preview in Peek
-    /// </summary>
-    // [TestMethod("Peek.FilePreview.PDFDocument")]
-    // [TestCategory("Preview files")]
-    // public void PeekPDFDocumentPreview()
-    // {
-    //    string pdfPath = Path.GetFullPath(@".\TestAssets\3.pdf");
-    //    TestSingleFilePreview(pdfPath, "3", 10000);
-    // }
-
-    /// <summary>
-    /// Test QOI image preview
-    /// </summary>
     [TestMethod("Peek.FilePreview.QOIImage")]
     [TestCategory("Preview files")]
     public void PeekQOIImagePreview()
     {
-        string qoiPath = Path.GetFullPath(@".\TestAssets\4.qoi");
-        TestSingleFilePreview(qoiPath, "4");
+        TestSingleFilePreview(Path.GetFullPath(@".\TestAssets\4.qoi"), "4");
     }
 
-    /// <summary>
-    /// Test C++ source code preview
-    /// </summary>
     [TestMethod("Peek.FilePreview.CPPSourceCode")]
     [TestCategory("Preview files")]
     public void PeekCPPSourceCodePreview()
     {
-        string cppPath = Path.GetFullPath(@".\TestAssets\5.cpp");
-        TestSingleFilePreview(cppPath, "5");
+        TestSingleFilePreview(Path.GetFullPath(@".\TestAssets\5.cpp"), "5");
     }
 
-    /// <summary>
-    /// Test Markdown document preview
-    /// </summary>
     [TestMethod("Peek.FilePreview.MarkdownDocument")]
     [TestCategory("Preview files")]
     public void PeekMarkdownDocumentPreview()
     {
-        string markdownPath = Path.GetFullPath(@".\TestAssets\6.md");
-        TestSingleFilePreview(markdownPath, "6");
+        TestSingleFilePreview(Path.GetFullPath(@".\TestAssets\6.md"), "6");
     }
 
-    /// <summary>
-    /// Test ZIP archive preview
-    /// </summary>
     [TestMethod("Peek.FilePreview.ZIPArchive")]
     [TestCategory("Preview files")]
     public void PeekZIPArchivePreview()
     {
-        string zipPath = Path.GetFullPath(@".\TestAssets\7.zip");
-        TestSingleFilePreview(zipPath, "7");
+        TestSingleFilePreview(Path.GetFullPath(@".\TestAssets\7.zip"), "7");
     }
 
-    /// <summary>
-    /// Test PNG image preview
-    /// </summary>
     [TestMethod("Peek.FilePreview.PNGImage")]
     [TestCategory("Preview files")]
     public void PeekPNGImagePreview()
     {
-        string pngPath = Path.GetFullPath(@".\TestAssets\8.png");
-        TestSingleFilePreview(pngPath, "8");
+        TestSingleFilePreview(Path.GetFullPath(@".\TestAssets\8.png"), "8");
     }
 
-    /// <summary>
-    /// Test window pinning functionality - pin window and switch between different sized images
-    /// Verify the window stays at the same place and the same size
-    /// </summary>
     [TestMethod("Peek.WindowPinning.PinAndSwitchImages")]
     [TestCategory("Window Pinning")]
     public void TestPinWindowAndSwitchImages()
     {
-        // Use two different image files with different size
-        string firstImagePath = Path.GetFullPath(@".\TestAssets\8.png");
-        string secondImagePath = Path.GetFullPath(@".\TestAssets\2.jpg"); // Different format/size
-
-        // Open first image
+        var firstImagePath = Path.GetFullPath(@".\TestAssets\8.png");
+        var secondImagePath = Path.GetFullPath(@".\TestAssets\2.jpg");
         var initialWindow = OpenPeekWindow(firstImagePath);
+        var movedBounds = MoveWindowBy(initialWindow, 100, 50);
 
-        var originalBounds = GetWindowBounds(initialWindow);
+        ClickPinButton(initialWindow);
+        CloseTestWindows();
 
-        // Move window to a custom position to test pin functionality
-        NativeMethods.MoveWindow(initialWindow, originalBounds.X + 100, originalBounds.Y + 50);
-        var movedBounds = GetWindowBounds(initialWindow);
-
-        // Pin the window
-        PinWindow();
-
-        // Close current peek
-        ClosePeekAndExplorer();
-
-        // Open second image with different size
         var secondWindow = OpenPeekWindow(secondImagePath);
-        var finalBounds = GetWindowBounds(secondWindow);
-
-        // Verify window position and size remained the same as the moved position
-        Assert.AreEqual(movedBounds.X, finalBounds.X, 5, "Window X position should remain the same when pinned");
-        Assert.AreEqual(movedBounds.Y, finalBounds.Y, 5, "Window Y position should remain the same when pinned");
-        Assert.AreEqual(movedBounds.Width, finalBounds.Width, 10, "Window width should remain the same when pinned");
-        Assert.AreEqual(movedBounds.Height, finalBounds.Height, 10, "Window height should remain the same when pinned");
-
-        ClosePeekAndExplorer();
+        AssertBoundsEqual(movedBounds, GetWindowBounds(secondWindow), "when switching images while pinned");
     }
 
-    /// <summary>
-    /// Test window pinning persistence - pin window, close and reopen Peek
-    /// Verify the new window is opened at the same place and the same size as before
-    /// </summary>
+    [TestMethod("Peek.Explorer.ForegroundRecovery")]
+    public void ExplorerRegainsForegroundWithoutClosingPeek()
+    {
+        var imagePath = Path.GetFullPath(@".\TestAssets\8.png");
+        var peek = OpenPeekWindow(imagePath);
+        var explorer = new IntPtr(explorerWindowHandle);
+        var peekHandle = new IntPtr(peek.WindowHandle);
+        WindowHelper.MoveWindow(explorer, 20, 20);
+        WindowHelper.MoveWindow(peekHandle, 400, 200);
+        Assert.IsTrue(WindowControl.WaitForForeground(peekHandle), "Peek should own foreground before the Explorer recovery.");
+
+        Assert.IsTrue(WindowControl.TryClickExposedCaption(explorer), "Explorer should expose a safe caption for physical activation.");
+
+        // Observe only: another activation or selection write would hide a missed caption click.
+        var restored = WaitHelper.WaitForStable(
+            () => WindowControl.GetForegroundWindowHandle() == explorer ? ExplorerShell.TryGetSelection(explorer) : null,
+            selection => selection is not null && selection.SelectedPaths.SetEquals([imagePath]) &&
+                string.Equals(selection.FocusedPath, imagePath, StringComparison.OrdinalIgnoreCase),
+            ExplorerOpenTimeoutMS,
+            ExplorerSelectionStableSamples);
+        Assert.IsTrue(restored.Succeeded, "The caption click should restore the original Explorer foreground without changing its selection or focused item.");
+        Assert.IsTrue(
+            WindowsFinder.ListByApp(PeekProcessName).Any(window => window.Hwnd == peek.WindowHandle),
+            "Foreground recovery must not close or restart the existing Peek window.");
+    }
+
     [TestMethod("Peek.WindowPinning.PinAndReopen")]
     [TestCategory("Window Pinning")]
     public void TestPinWindowAndReopen()
     {
-        string imagePath = Path.GetFullPath(@".\TestAssets\8.png");
-
-        // Open image and pin window
+        var imagePath = Path.GetFullPath(@".\TestAssets\8.png");
         var initialWindow = OpenPeekWindow(imagePath);
-        var originalBounds = GetWindowBounds(initialWindow);
+        var movedBounds = MoveWindowBy(initialWindow, 150, 75);
 
-        // Move window to a custom position to test pin persistence
-        NativeMethods.MoveWindow(initialWindow, originalBounds.X + 150, originalBounds.Y + 75);
-        var movedBounds = GetWindowBounds(initialWindow);
+        ClickPinButton(initialWindow);
+        CloseTestWindows();
 
-        // Pin the window
-        PinWindow();
-
-        // Close peek
-        ClosePeekAndExplorer();
-        Thread.Sleep(1000); // Wait for window to close completely
-
-        // Reopen the same image
         var reopenedWindow = OpenPeekWindow(imagePath);
-        var finalBounds = GetWindowBounds(reopenedWindow);
-
-        // Verify window position and size are restored to the moved position
-        Assert.AreEqual(movedBounds.X, finalBounds.X, 5, "Window X position should be restored when pinned");
-        Assert.AreEqual(movedBounds.Y, finalBounds.Y, 5, "Window Y position should be restored when pinned");
-        Assert.AreEqual(movedBounds.Width, finalBounds.Width, 10, "Window width should be restored when pinned");
-        Assert.AreEqual(movedBounds.Height, finalBounds.Height, 10, "Window height should be restored when pinned");
-
-        ClosePeekAndExplorer();
+        AssertBoundsEqual(movedBounds, GetWindowBounds(reopenedWindow), "after reopening while pinned");
     }
 
-    /// <summary>
-    /// Test window unpinning - unpin window and switch to different file
-    /// Verify the window is moved to the default place
-    /// </summary>
     [TestMethod("Peek.WindowPinning.UnpinAndSwitchFiles")]
     [TestCategory("Window Pinning")]
     public void TestUnpinWindowAndSwitchFiles()
     {
-        string firstFilePath = Path.GetFullPath(@".\TestAssets\8.png");
-        string secondFilePath = Path.GetFullPath(@".\TestAssets\2.jpg");
-
-        // Open first file and pin window
+        var firstFilePath = Path.GetFullPath(@".\TestAssets\8.png");
+        var secondFilePath = Path.GetFullPath(@".\TestAssets\2.jpg");
         var pinnedWindow = OpenPeekWindow(firstFilePath);
-        var originalBounds = GetWindowBounds(pinnedWindow);
+        var movedBounds = MoveWindowBy(pinnedWindow, 200, 100);
+        var movedCenter = movedBounds.Center;
 
-        // Move window to a custom position
-        NativeMethods.MoveWindow(pinnedWindow, originalBounds.X + 200, originalBounds.Y + 100);
-        var movedBounds = GetWindowBounds(pinnedWindow);
+        ClickPinButton(pinnedWindow);
+        ClickPinButton(pinnedWindow);
+        CloseTestWindows(preservePeekProcess: false);
 
-        // Calculate the center point of the moved window
-        var movedCenter = Session.GetMainWindowCenter();
-
-        // Pin the window first
-        PinWindow();
-
-        // Unpin the window
-        UnpinWindow();
-
-        // Close current peek
-        ClosePeekAndExplorer();
-
-        // Open different file (different size)
         var unpinnedWindow = OpenPeekWindow(secondFilePath);
         var unpinnedBounds = GetWindowBounds(unpinnedWindow);
+        var unpinnedCenter = unpinnedBounds.Center;
 
-        // Calculate the center point of the unpinned window
-        var unpinnedCenter = Session.GetMainWindowCenter();
-
-        // Verify window size is different (since it's a different file type)
-        bool sizeChanged = Math.Abs(movedBounds.Width - unpinnedBounds.Width) > 10 ||
+        var sizeChanged = Math.Abs(movedBounds.Width - unpinnedBounds.Width) > 10 ||
                           Math.Abs(movedBounds.Height - unpinnedBounds.Height) > 10;
+        var centerChanged = Math.Abs(movedCenter.X - unpinnedCenter.X) > 50 ||
+                            Math.Abs(movedCenter.Y - unpinnedCenter.Y) > 50;
 
-        // Verify window center moved to default position (should be different from moved center)
-        bool centerChanged = Math.Abs(movedCenter.CenterX - unpinnedCenter.CenterX) > 50 ||
-                            Math.Abs(movedCenter.CenterY - unpinnedCenter.CenterY) > 50;
-
-        Assert.IsTrue(sizeChanged, "Window size should be different for different file types");
-        Assert.IsTrue(centerChanged, "Window center should move to default position when unpinned");
-
-        ClosePeekAndExplorer();
+        Assert.IsTrue(sizeChanged, "Window size should be different for different file types.");
+        Assert.IsTrue(centerChanged, "Window center should move to its default position when unpinned.");
     }
 
-    /// <summary>
-    /// Test unpinned window behavior - unpin window, close and reopen Peek
-    /// Verify the new window is opened on the default place
-    /// </summary>
     [TestMethod("Peek.WindowPinning.UnpinAndReopen")]
     [TestCategory("Window Pinning")]
     public void TestUnpinWindowAndReopen()
     {
-        string imagePath = Path.GetFullPath(@".\TestAssets\8.png");
-
-        // Open image, pin it first, then unpin
+        var imagePath = Path.GetFullPath(@".\TestAssets\8.png");
         var initialWindow = OpenPeekWindow(imagePath);
-        var originalBounds = GetWindowBounds(initialWindow);
+        var movedBounds = MoveWindowBy(initialWindow, 250, 125);
 
-        // Move window to a custom position
-        NativeMethods.MoveWindow(initialWindow, originalBounds.X + 250, originalBounds.Y + 125);
-        var movedBounds = GetWindowBounds(initialWindow);
+        ClickPinButton(initialWindow);
+        ClickPinButton(initialWindow);
+        CloseTestWindows(preservePeekProcess: false);
 
-        // Pin then unpin to ensure we test the unpinned state
-        PinWindow();
-        UnpinWindow();
-
-        // Close peek
-        ClosePeekAndExplorer();
-
-        // Reopen the same image
         var reopenedWindow = OpenPeekWindow(imagePath);
         var reopenedBounds = GetWindowBounds(reopenedWindow);
+        var openedAtDefault = Math.Abs(movedBounds.Left - reopenedBounds.Left) > 50 ||
+                              Math.Abs(movedBounds.Top - reopenedBounds.Top) > 50;
 
-        // Verify window opened at default position (not the previous moved position)
-        bool openedAtDefault = Math.Abs(movedBounds.X - reopenedBounds.X) > 50 ||
-                              Math.Abs(movedBounds.Y - reopenedBounds.Y) > 50;
-
-        Assert.IsTrue(openedAtDefault, "Unpinned window should open at default position, not previous moved position");
-
-        ClosePeekAndExplorer();
+        Assert.IsTrue(openedAtDefault, "Unpinned window should open at its default position.");
     }
 
-    /// <summary>
-    /// Test opening file with default program by clicking a button
-    /// </summary>
     [TestMethod("Peek.OpenWithDefaultProgram.ClickButton")]
     [TestCategory("Open with default program")]
     public void TestOpenWithDefaultProgramByButton()
     {
-        string zipPath = Path.GetFullPath(@".\TestAssets\7.zip");
-
-        // Open zip file with Peek
+        var zipPath = Path.GetFullPath(@".\TestAssets\7.zip");
         var peekWindow = OpenPeekWindow(zipPath);
 
-        // Find and click the "Open with default program" button
-        var openButton = FindLaunchButton();
-        Assert.IsNotNull(openButton, "Open with default program button should be found");
+        peekWindow.Find<Button>(By.AccessibilityId("LaunchAppButton"), 5_000).Invoke();
 
-        // Click the button to open with default program
-        openButton.Click();
-
-        // Wait a moment for the default program to launch
-        Thread.Sleep(2000);
-
-        // Verify that the default program process has started (check for Explorer opening 7-zip)
-        bool defaultProgramLaunched = CheckIfExplorerLaunched();
-        Assert.IsTrue(defaultProgramLaunched, "Default program (Explorer/7-zip) should be launched after clicking the button");
-
-        ClosePeekAndExplorer();
+        Assert.IsTrue(
+            WaitForExplorerTitle(Path.GetFileNameWithoutExtension(zipPath), 10_000),
+            "The default program did not open the ZIP archive after clicking the launch button.");
     }
 
-    /// <summary>
-    /// Test opening file with default program by pressing Enter key
-    /// </summary>
     [TestMethod("Peek.OpenWithDefaultProgram.PressEnter")]
     [TestCategory("Open with default program")]
     public void TestOpenWithDefaultProgramByEnter()
     {
-        string zipPath = Path.GetFullPath(@".\TestAssets\7.zip");
-
-        // Open zip file with Peek
+        var zipPath = Path.GetFullPath(@".\TestAssets\7.zip");
         var peekWindow = OpenPeekWindow(zipPath);
 
-        // Press Enter key to open with default program
-        SendKeys(Key.Enter);
+        peekWindow.Find<Button>(By.AccessibilityId("LaunchAppButton"), 5_000).Focus();
+        KeyboardHelper.SendKeys(Key.Enter);
 
-        // Wait a moment for the default program to launch
-        Thread.Sleep(2000);
-
-        // Verify that the default program process has started (check for Explorer opening 7-zip)
-        bool defaultProgramLaunched = CheckIfExplorerLaunched();
-        Assert.IsTrue(defaultProgramLaunched, "Default program (Explorer/7-zip) should be launched after pressing Enter");
-
-        ClosePeekAndExplorer();
+        Assert.IsTrue(
+            WaitForExplorerTitle(Path.GetFileNameWithoutExtension(zipPath), 10_000),
+            "The default program did not open the ZIP archive after pressing Enter.");
     }
 
-    /// <summary>
-    /// Test switching between files in a folder using Left and Right arrow keys
-    /// </summary>
     [TestMethod("Peek.FileNavigation.SwitchFilesWithArrowKeys")]
     [TestCategory("File Navigation")]
     public void TestSwitchFilesWithArrowKeys()
     {
-        // Get all files in TestAssets folder, ordered alphabetically
         var testFiles = GetTestAssetFiles();
+        var peekWindow = OpenPeekWindow(testFiles[0]);
 
-        // Start with the first file in the TestAssets folder
-        string firstFilePath = testFiles[0];
-        var peekWindow = OpenPeekWindow(firstFilePath);
-
-        // Keep track of visited files to ensure we can navigate through all
-        var visitedFiles = new List<string> { Path.GetFileNameWithoutExtension(firstFilePath) };
-
-        // Navigate forward through files using Right arrow
-        for (int i = 1; i < testFiles.Count; i++)
+        for (var index = 1; index < testFiles.Count; index++)
         {
-            // Press Right arrow to go to next file
-            SendKeys(Key.Right);
-
-            // Wait for file to load
-            Thread.Sleep(2000);
-
-            // Try to determine current file from window title
-            var currentWindow = peekWindow.Name;
-            string expectedFileName = Path.GetFileNameWithoutExtension(testFiles[i]);
-            if (!string.IsNullOrEmpty(currentWindow) && currentWindow.StartsWith(expectedFileName, StringComparison.Ordinal))
-            {
-                visitedFiles.Add(expectedFileName);
-            }
+            peekWindow = NavigateToFileWithRetry(peekWindow, Key.Right, testFiles[index]);
         }
 
-        // Verify we navigated through the expected number of files
-        Assert.AreEqual(testFiles.Count, visitedFiles.Count, $"Should have navigated through all {testFiles.Count} files, but only visited {visitedFiles.Count} files: {string.Join(", ", visitedFiles)}");
-
-        // Navigate backward using Left arrow to verify reverse navigation
-        for (int i = testFiles.Count - 2; i >= 0; i--)
+        for (var index = testFiles.Count - 2; index >= 0; index--)
         {
-            SendKeys(Key.Left);
-
-            // Wait for file to load
-            Thread.Sleep(2000);
-
-            // Try to determine current file from window title during backward navigation
-            var currentWindow = peekWindow.Name;
-            string expectedFileName = Path.GetFileNameWithoutExtension(testFiles[i]);
-            if (!string.IsNullOrEmpty(currentWindow) && currentWindow.StartsWith(expectedFileName, StringComparison.Ordinal))
-            {
-                // Remove the last visited file (going backward)
-                if (visitedFiles.Count > 1)
-                {
-                    visitedFiles.RemoveAt(visitedFiles.Count - 1);
-                }
-            }
+            peekWindow = NavigateToFileWithRetry(peekWindow, Key.Left, testFiles[index]);
         }
-
-        // Verify backward navigation worked - should be back to the first file
-        Assert.AreEqual(1, visitedFiles.Count, $"After backward navigation, should be back to first file only. Remaining files: {string.Join(", ", visitedFiles)}");
-
-        ClosePeekAndExplorer();
     }
 
-    /// <summary>
-    /// Test switching between multiple selected files
-    /// Select first 3 files in Explorer, open with Peek, verify you can switch only between selected files using arrow keys
-    /// </summary>
     [TestMethod("Peek.FileNavigation.SwitchBetweenSelectedFiles")]
     [TestCategory("File Navigation")]
     public void TestSwitchBetweenSelectedFiles()
     {
-        // Get first 3 files in TestAssets folder, ordered alphabetically
-        var allFiles = GetTestAssetFiles();
-        var selectedFiles = allFiles.Take(3).ToList();
+        var selectedFiles = GetTestAssetFiles().Take(3).ToList();
+        var explorerWindow = OpenExplorerAndSelect(selectedFiles[0]);
+        SetExplorerSelection(explorerWindow, selectedFiles, selectedFiles[^1]);
 
-        // Open Explorer and select the first file
-        Session.StartExe("explorer.exe", $"/select,\"{selectedFiles[0]}\"");
-
-        // Wait for Explorer to open and select the first file
-        WaitForExplorerWindow(selectedFiles[0]);
-
-        // Give Explorer time to fully load
-        Thread.Sleep(2000);
-
-        // Use Shift+Down to extend selection to include the next 2 files
-        SendKeys(Key.Shift, Key.Down); // Extend to second file
-        Thread.Sleep(300);
-        SendKeys(Key.Shift, Key.Down); // Extend to third file
-        Thread.Sleep(300);
-
-        // Now we should have the first 3 files selected, open Peek
-        SendPeekHotkeyWithRetry();
-
-        // Find the peek window (should open with last selected file when multiple files are selected)
-        var peekWindow = FindPeekWindow(selectedFiles[2]); // Third file (last selected)
-        string lastFileName = Path.GetFileNameWithoutExtension(selectedFiles[2]);
-
-        // Keep track of visited files during navigation (starting from the last file)
-        var visitedFiles = new List<string> { lastFileName };
-        var expectedFileNames = selectedFiles.Select(f => Path.GetFileNameWithoutExtension(f)).ToList();
-
-        // Test navigation by pressing Left arrow multiple times to verify we only cycle through 3 selected files
-        var windowTitles = new List<string> { peekWindow.Name };
-
-        // Press Left arrow 5 times (more than the 3 selected files) to see if we cycle through only the selected files
-        for (int i = 0; i < 5; i++)
+        var peekWindow = SendPeekHotkeyWithRetry(selectedFiles[2]);
+        EnsurePeekWindowInteractive(peekWindow);
+        var expectedNames = selectedFiles.Select(path => Path.GetFileNameWithoutExtension(path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var visitedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            SendKeys(Key.Left);
-            Thread.Sleep(2000); // Wait for file to load
-
-            var currentWindowTitle = peekWindow.Name;
-            windowTitles.Add(currentWindowTitle);
-        }
-
-        // Analyze the navigation pattern - we should see repetition indicating we're only cycling through 3 files
-        var uniqueWindowsVisited = windowTitles.Distinct().Count();
-
-        // We should see at most 3 unique windows (the 3 selected files), even after 6 navigation steps
-        Assert.IsTrue(uniqueWindowsVisited <= 3, $"Should only navigate through the 3 selected files, but found {uniqueWindowsVisited} unique windows. " + $"Window titles: {string.Join(" -> ", windowTitles)}");
-
-        ClosePeekAndExplorer();
-    }
-
-    private bool CheckIfExplorerLaunched()
-    {
-        var possibleTitles = new[]
-        {
-            "7.zip - File Explorer",
-            "7 - File Explorer",
-            "7",
-            "7.zip",
+            FileNameFromTitle(peekWindow.WindowTitle, expectedNames),
         };
 
-        foreach (var title in possibleTitles)
+        const int maxAttempts = 10;
+        for (var attempt = 1; attempt <= maxAttempts && visitedNames.Count < expectedNames.Count; attempt++)
+        {
+            var previousTitle = peekWindow.WindowTitle;
+            EnsurePeekWindowInteractive(peekWindow);
+            EnsurePeekWindowForeground(peekWindow);
+            KeyboardHelper.SendKeys(Key.Left);
+            var changedWindow = WaitForSelectedFileChange(previousTitle, expectedNames, timeoutMS: 2_000);
+            if (changedWindow is null)
+            {
+                TestContext.WriteLine(
+                    $"Selected-file navigation attempt {attempt}/{maxAttempts} made no progress from '{previousTitle}'. Retrying.");
+                continue;
+            }
+
+            peekWindow = changedWindow;
+            visitedNames.Add(FileNameFromTitle(peekWindow.WindowTitle, expectedNames));
+        }
+
+        CollectionAssert.AreEquivalent(
+            expectedNames.ToList(),
+            visitedNames.ToList(),
+            $"Peek should visit every selected file and no unselected files. Visited: {string.Join(", ", visitedNames)}.");
+    }
+
+    private Session OpenPeekWindow(string filePath)
+    {
+        OpenExplorerAndSelect(filePath);
+
+        for (var attempt = 1; attempt <= PreviewOpenAttempts; attempt++)
         {
             try
             {
-                var explorerWindow = Find(title, 5000, true);
-                if (explorerWindow != null)
-                {
-                    return true;
-                }
+                var peekWindow = SendPeekHotkeyWithRetry(filePath);
+                EnsurePeekReady(peekWindow);
+                return peekWindow;
             }
-            catch
+            catch (AssertFailedException ex) when (attempt < PreviewOpenAttempts)
             {
-                // Continue to next title
+                TestContext.WriteLine(
+                    $"Peek activation/readiness attempt {attempt}/{PreviewOpenAttempts} failed for " +
+                    $"'{Path.GetFileName(filePath)}': {ex.Message}. Restarting Peek before retrying activation.");
+                WindowControl.TryCloseByApp(PeekProcessName, timeoutMS: 10_000);
+                Assert.IsTrue(StopPeekProcess(), "Peek did not stop before the next activation attempt.");
             }
+        }
+
+        Assert.Fail($"Peek did not become ready for '{Path.GetFileName(filePath)}'.");
+        return null!;
+    }
+
+    private Session OpenExplorerAndSelect(string filePath)
+    {
+        Assert.IsTrue(File.Exists(filePath) || Directory.Exists(filePath), $"Test asset does not exist: {filePath}");
+
+        var normalizedPath = filePath.TrimEnd(Path.DirectorySeparatorChar);
+        var selectedItemName = Path.GetFileName(normalizedPath);
+        TestContext.WriteLine(GetActivationDiagnostics($"Opening Explorer for '{normalizedPath}'"));
+
+        for (var attempt = 1; attempt <= ExplorerOpenAttempts; attempt++)
+        {
+            CloseExplorerFileWindows();
+
+            var existingHandles = WindowsFinder.ListByApp("explorer")
+                .Where(IsExplorerFileWindow)
+                .Select(window => window.Hwnd)
+                .ToHashSet();
+
+            using var launchProcess = Process.Start(new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"/n,/select,\"{normalizedPath}\"",
+                UseShellExecute = true,
+            });
+            TestContext.WriteLine(
+                $"Explorer launch attempt {attempt}/{ExplorerOpenAttempts}: " +
+                $"launcherPid={launchProcess?.Id.ToString(CultureInfo.InvariantCulture) ?? "unknown"}, existingHwnds=[{string.Join(", ", existingHandles)}].");
+
+            var explorerWindow = WindowsFinder.WaitForWindowByApp(
+                "explorer",
+                window => IsExplorerFileWindow(window) && !existingHandles.Contains(window.Hwnd),
+                ExplorerOpenTimeoutMS);
+
+            if (explorerWindow is null)
+            {
+                TestContext.WriteLine(GetActivationDiagnostics($"No fresh Explorer HWND after launch attempt {attempt}"));
+                continue;
+            }
+
+            var expectedExplorerTitle = Path.GetFileName(Path.GetDirectoryName(normalizedPath));
+            Assert.IsNotNull(expectedExplorerTitle, $"Test asset '{normalizedPath}' has no parent folder for Explorer to open.");
+            if (!WaitForExplorerWindowTitle(explorerWindow.WindowHandle, expectedExplorerTitle, ExplorerOpenTimeoutMS))
+            {
+                TestContext.WriteLine(
+                    GetActivationDiagnostics(
+                        $"Explorer HWND {explorerWindow.WindowHandle} did not navigate to '{expectedExplorerTitle}' after launch attempt {attempt}"));
+                continue;
+            }
+
+            if (!SetAndWaitForExplorerSelection(
+                    explorerWindow.WindowHandle,
+                    [normalizedPath],
+                    normalizedPath,
+                    ExplorerOpenTimeoutMS))
+            {
+                TestContext.WriteLine(
+                    GetActivationDiagnostics(
+                        $"Explorer HWND {explorerWindow.WindowHandle} did not become foreground with a stable '{selectedItemName}' selection after launch attempt {attempt}"));
+                continue;
+            }
+
+            explorerWindowHandle = explorerWindow.WindowHandle;
+            expectedExplorerSelection = [normalizedPath];
+            expectedExplorerFocusedPath = normalizedPath;
+            TestContext.WriteLine(
+                $"Explorer ready for '{selectedItemName}': hwnd={explorerWindow.WindowHandle}, " +
+                $"pid={explorerWindow.ProcessId}, title='{explorerWindow.WindowTitle}', " +
+                $"session={GetProcessSessionId(explorerWindow.ProcessId)}, elevated={FormatElevation(explorerWindow.IsElevated)}.");
+            return explorerWindow;
+        }
+
+        Assert.Fail(
+            $"Explorer did not establish its window, folder, foreground and exact selection for {selectedItemName} after {ExplorerOpenAttempts} attempts." +
+            Environment.NewLine + GetActivationDiagnostics("Explorer readiness failed"));
+        return null!;
+    }
+
+    private static bool WaitForExplorerWindowTitle(long windowHandle, string expectedTitle, int timeoutMS)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(timeoutMS);
+
+        while (DateTime.UtcNow < deadline)
+        {
+            var window = WindowControl.EnumerateAllWindows()
+                .FirstOrDefault(candidate => candidate.Hwnd.ToInt64() == windowHandle);
+            if (window.Hwnd != IntPtr.Zero &&
+                window.Title.Contains(expectedTitle, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            Thread.Sleep(250);
         }
 
         return false;
     }
 
-    private void OpenAndPeekFile(string fullPath)
+    private void SetExplorerSelection(
+        Session explorerWindow,
+        IReadOnlyList<string> selectedPaths,
+        string focusedPath)
     {
-        Session.StartExe("explorer.exe", $"/select,\"{fullPath}\"");
+        var normalizedPaths = selectedPaths.Select(NormalizePath).ToList();
+        var normalizedFocusedPath = NormalizePath(focusedPath);
 
-        // Wait for Explorer to open and become ready
-        WaitForExplorerWindow(fullPath);
+        bool selectionEstablished = SetAndWaitForExplorerSelection(
+            explorerWindow.WindowHandle,
+            normalizedPaths,
+            normalizedFocusedPath,
+            ExplorerOpenTimeoutMS);
+        string selectionMessage =
+            $"Explorer did not establish the expected selection [{string.Join(", ", normalizedPaths.Select(Path.GetFileName))}] " +
+            $"with '{Path.GetFileName(normalizedFocusedPath)}' focused.";
+        Assert.IsTrue(selectionEstablished, selectionMessage);
 
-        // Send Peek hotkey with retry mechanism
-        SendPeekHotkeyWithRetry();
+        explorerWindowHandle = explorerWindow.WindowHandle;
+        expectedExplorerSelection = normalizedPaths;
+        expectedExplorerFocusedPath = normalizedFocusedPath;
     }
 
-    private void WaitForExplorerWindow(string filePath)
+    private static bool SetAndWaitForExplorerSelection(
+        long windowHandle,
+        IReadOnlyList<string> selectedPaths,
+        string focusedPath,
+        int timeoutMS)
     {
-        WaitForCondition(
-            condition: () =>
-            {
-                try
-                {
-                    // Check if Explorer window is open and responsive
-                    var explorerProcesses = Process.GetProcessesByName("explorer")
-                        .Where(p => p.MainWindowHandle != IntPtr.Zero)
-                        .ToList();
-
-                    if (explorerProcesses.Count != 0)
-                    {
-                        // Give Explorer a moment to fully load the file selection
-                        Thread.Sleep(ExplorerLoadDelayMs);
-
-                        // Verify the file is accessible
-                        return File.Exists(filePath) || Directory.Exists(filePath);
-                    }
-
-                    return false;
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"WaitForExplorerWindow exception: {ex.Message}");
-                    return false;
-                }
-            },
-            timeoutSeconds: ExplorerOpenTimeoutSeconds,
-            checkIntervalMs: ExplorerCheckIntervalMs,
-            timeoutMessage: $"Explorer window did not open for file: {filePath}");
-    }
-
-    private void SendPeekHotkeyWithRetry()
-    {
-        for (int attempt = 1; attempt <= MaxRetryAttempts; attempt++)
+        var timer = Stopwatch.StartNew();
+        var window = new IntPtr(windowHandle);
+        if (!WindowControl.WaitForForeground(window, timeoutMS: Math.Min(2_000, timeoutMS)))
         {
-            try
-            {
-                // Send the Peek hotkey
-                SendKeys(Key.LCtrl, Key.Space);
-
-                // Wait for Peek window to appear
-                if (WaitForPeekWindow())
-                {
-                    return; // Success
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"SendPeekHotkeyWithRetry attempt {attempt} failed: {ex.Message}");
-
-                if (attempt == MaxRetryAttempts)
-                {
-                    throw new InvalidOperationException($"Failed to open Peek after {MaxRetryAttempts} attempts. Last error: {ex.Message}", ex);
-                }
-            }
-
-            // Wait before retry using Thread.Sleep
-            Thread.Sleep(RetryDelayMs);
+            Console.WriteLine($"Peek Explorer foreground recovery: target={windowHandle}; current={WindowControl.GetForegroundWindowInfo()}.");
+            bool clicked = WindowControl.TryClickExposedCaption(window);
+            Console.WriteLine($"Peek Explorer caption click issued={clicked}; current={WindowControl.GetForegroundWindowInfo()}.");
         }
 
-        throw new InvalidOperationException($"Failed to open Peek after {MaxRetryAttempts} attempts");
-    }
-
-    private bool WaitForPeekWindow()
-    {
-        try
+        var remaining = timeoutMS - (int)timer.ElapsedMilliseconds;
+        if (remaining <= 0)
         {
-            WaitForCondition(
-                condition: () =>
-                {
-                    if (TryFindPeekWindow())
-                    {
-                        // Give Peek a moment to fully initialize using Thread.Sleep
-                        Thread.Sleep(PeekInitializeDelayMs);
-                        return true;
-                    }
-
-                    return false;
-                },
-                timeoutSeconds: PeekWindowTimeoutSeconds,
-                checkIntervalMs: PeekCheckIntervalMs,
-                timeoutMessage: "Peek window did not appear");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"WaitForPeekWindow failed: {ex.Message}");
+            Console.WriteLine($"Peek Explorer readiness budget expired during foreground recovery for HWND {windowHandle}.");
             return false;
         }
-    }
 
-    private bool WaitForCondition(Func<bool> condition, int timeoutSeconds, int checkIntervalMs, string timeoutMessage)
-    {
-        var timeout = TimeSpan.FromSeconds(timeoutSeconds);
-        var startTime = DateTime.Now;
-
-        while (DateTime.Now - startTime < timeout)
+        var result = ExplorerShell.SetSelectionAndWaitForStable(
+            window,
+            selectedPaths,
+            focusedPath,
+            remaining,
+            ExplorerSelectionStableSamples);
+        if (!result.Succeeded)
         {
-            try
-            {
-                if (condition())
-                {
-                    return true;
-                }
-            }
-            catch (Exception ex)
-            {
-                // Log exception but continue waiting
-                Debug.WriteLine($"WaitForCondition exception: {ex.Message}");
-            }
-
-            // Use async delay to prevent blocking the thread
-            Thread.Sleep(checkIntervalMs);
+            string selection = result.LastObservation is null
+                ? "(unavailable)"
+                : string.Join(", ", result.LastObservation.SelectedPaths);
+            Console.WriteLine(
+                $"Peek Explorer selection readiness failed: target={windowHandle}; foreground={WindowControl.GetForegroundWindowInfo()}; " +
+                $"selected=[{selection}]; " +
+                $"focused={result.LastObservation?.FocusedPath}; error={result.LastException}.");
         }
 
-        throw new TimeoutException($"{timeoutMessage} (timeout: {timeoutSeconds}s)");
+        return result.Succeeded;
     }
 
-    private bool TryFindPeekWindow()
+    private static string NormalizePath(string path)
+    {
+        return Path.GetFullPath(path.TrimEnd(Path.DirectorySeparatorChar));
+    }
+
+    private Session SendPeekHotkeyWithRetry(string expectedPath)
+    {
+        for (var attempt = 1; attempt <= MaxHotkeyAttempts; attempt++)
+        {
+            var visiblePeekWindows = WindowsFinder.ListByApp(PeekProcessName);
+            var visiblePeekWindow = visiblePeekWindows.Count > 0 ? visiblePeekWindows[0] : null;
+            if (visiblePeekWindow is not null)
+            {
+                return WaitForInitializedPeekWindow(
+                    expectedPath,
+                    visiblePeekWindow.Hwnd,
+                    visiblePeekWindow.ProcessId,
+                    visiblePeekWindow.Title,
+                    ElevationHelper.IsProcessElevated(visiblePeekWindow.ProcessId),
+                    attempt);
+            }
+
+            Assert.IsFalse(
+                expectedExplorerSelection.Count == 0 || string.IsNullOrEmpty(expectedExplorerFocusedPath),
+                "Explorer selection expectations were not initialized before Peek activation.");
+            var explorerReady = explorerWindowHandle != 0 &&
+                                SetAndWaitForExplorerSelection(
+                    explorerWindowHandle,
+                    expectedExplorerSelection,
+                    expectedExplorerFocusedPath!,
+                    ExplorerOpenTimeoutMS);
+            Assert.IsTrue(
+                explorerReady,
+                $"Explorer did not become foreground with the expected stable selection before Peek hotkey attempt {attempt}.");
+
+            TestContext.WriteLine(
+                $"Peek hotkey attempt {attempt}/{MaxHotkeyAttempts} for '{Path.GetFileName(expectedPath)}': " +
+                $"explorerHwnd={explorerWindowHandle}, explorerReady={explorerReady}, " +
+                $"foregroundHwnd={WindowControl.GetForegroundWindowHandle().ToInt64()}.");
+            KeyboardHelper.SendKeys(Key.Ctrl, Key.Space);
+            var appearedWindow = WindowsFinder.WaitForWindowByApp(
+                PeekProcessName,
+                _ => true,
+                PeekWindowTimeoutMS);
+            if (appearedWindow is not null)
+            {
+                return WaitForInitializedPeekWindow(
+                    expectedPath,
+                    appearedWindow.WindowHandle,
+                    appearedWindow.ProcessId,
+                    appearedWindow.WindowTitle,
+                    appearedWindow.IsElevated,
+                    attempt);
+            }
+
+            TestContext.WriteLine(GetActivationDiagnostics($"No matching Peek window after hotkey attempt {attempt}"));
+        }
+
+        Assert.Fail(
+            $"Peek did not open {Path.GetFileName(expectedPath)} after {MaxHotkeyAttempts} hotkey attempts." +
+            Environment.NewLine + GetActivationDiagnostics("Peek activation failed"));
+        return null!;
+    }
+
+    private Session WaitForInitializedPeekWindow(
+        string expectedPath,
+        long windowHandle,
+        int processId,
+        string initialTitle,
+        bool? isElevated,
+        int hotkeyAttempt)
+    {
+        TestContext.WriteLine(
+            $"Peek window appeared after hotkey attempt {hotkeyAttempt}: hwnd={windowHandle}, " +
+            $"pid={processId}, initialTitle='{initialTitle}', " +
+            $"session={GetProcessSessionId(processId)}, elevated={FormatElevation(isElevated)}. " +
+            $"Waiting for expected title without resending the hotkey.");
+
+        EnsurePeekWindowForeground(windowHandle);
+        var initializedWindow = WaitForPeekWindow(expectedPath, PeekWindowTimeoutMS);
+        if (initializedWindow is not null)
+        {
+            EnsurePeekWindowForeground(initializedWindow);
+            TestContext.WriteLine(
+                $"Peek initialized after hotkey attempt {hotkeyAttempt}: hwnd={initializedWindow.WindowHandle}, " +
+                $"pid={initializedWindow.ProcessId}, title='{initializedWindow.WindowTitle}', " +
+                $"session={GetProcessSessionId(initializedWindow.ProcessId)}, elevated={FormatElevation(initializedWindow.IsElevated)}.");
+            return initializedWindow;
+        }
+
+        Assert.Fail(
+            $"Peek window appeared after hotkey attempt {hotkeyAttempt}, but did not initialize for " +
+            $"{Path.GetFileName(expectedPath)} within {PeekWindowTimeoutMS / 1_000}s." +
+            Environment.NewLine + GetActivationDiagnostics("Peek window initialization failed"));
+        return null!;
+    }
+
+    private string GetActivationDiagnostics(string stage)
+    {
+        var output = new StringBuilder();
+        using var testHost = Process.GetCurrentProcess();
+        var foreground = WindowControl.GetForegroundWindowInfo();
+        output.AppendLine(CultureInfo.InvariantCulture, $"[{DateTime.UtcNow:O}] {stage}");
+        output
+            .Append(CultureInfo.InvariantCulture, $"Test host: pid={testHost.Id}, session={GetProcessSessionId(testHost.Id)}, ")
+            .AppendLine(CultureInfo.InvariantCulture, $"elevated={ElevationHelper.IsCurrentProcessElevated()}.");
+        output
+            .Append(CultureInfo.InvariantCulture, $"Foreground: hwnd={foreground.Hwnd.ToInt64()}, pid={foreground.ProcessId}, ")
+            .Append(CultureInfo.InvariantCulture, $"process='{foreground.ProcessName}', class='{foreground.ClassName}', title='{foreground.Title}', ")
+            .AppendLine(CultureInfo.InvariantCulture, $"elevated={FormatElevation(foreground.IsElevated)}.");
+        output
+            .Append(CultureInfo.InvariantCulture, $"Settings session: pid={Session.ProcessId}, session={GetProcessSessionId(Session.ProcessId)}, ")
+            .AppendLine(CultureInfo.InvariantCulture, $"elevated={FormatElevation(Session.IsElevated)}.");
+        output
+            .Append(CultureInfo.InvariantCulture, $"Configured Peek shortcut: Ctrl+Space; AlwaysRunNotElevated=true; EnableSpaceToActivate=false; ")
+            .AppendLine(CultureInfo.InvariantCulture, $"AppsUseLightTheme={ReadAppsUseLightTheme()?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}.");
+        AppendProcessDiagnostics(output, "PowerToys");
+        AppendProcessDiagnostics(output, "explorer");
+        AppendProcessDiagnostics(output, PeekProcessName);
+        AppendWindowDiagnostics(output, "explorer");
+        AppendWindowDiagnostics(output, PeekProcessName);
+        return output.ToString();
+    }
+
+    private static void AppendProcessDiagnostics(StringBuilder output, string processName)
+    {
+        var processes = Process.GetProcessesByName(processName);
+        if (processes.Length == 0)
+        {
+            output.AppendLine(CultureInfo.InvariantCulture, $"Process '{processName}': none.");
+            return;
+        }
+
+        foreach (var process in processes)
+        {
+            using (process)
+            {
+                output
+                    .Append(CultureInfo.InvariantCulture, $"Process '{processName}': pid={process.Id}, session={GetProcessSessionId(process.Id)}, ")
+                    .Append(CultureInfo.InvariantCulture, $"elevated={FormatElevation(ElevationHelper.IsProcessElevated(process.Id))}, ")
+                    .AppendLine(CultureInfo.InvariantCulture, $"mainHwnd={GetMainWindowHandle(process)}.");
+            }
+        }
+    }
+
+    private static void AppendWindowDiagnostics(StringBuilder output, string appName)
+    {
+        var windows = WindowsFinder.ListByApp(appName);
+        if (windows.Count == 0)
+        {
+            output.AppendLine(CultureInfo.InvariantCulture, $"Windows for '{appName}': none.");
+            return;
+        }
+
+        foreach (var window in windows)
+        {
+            output
+                .Append(CultureInfo.InvariantCulture, $"Window for '{appName}': hwnd={window.Hwnd}, pid={window.ProcessId}, ")
+                .AppendLine(CultureInfo.InvariantCulture, $"class='{window.ClassName}', title='{window.Title}', size={window.Width}x{window.Height}.");
+        }
+    }
+
+    private static int? GetProcessSessionId(int processId)
     {
         try
         {
-            // Check for Peek process with timeout
-            var peekProcesses = Process.GetProcessesByName("PowerToys.Peek.UI")
-                .Where(p => p.MainWindowHandle != IntPtr.Zero);
+            using var process = Process.GetProcessById(processId);
+            return process.SessionId;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
-            var foundProcess = peekProcesses.Any();
+    private static long? GetMainWindowHandle(Process process)
+    {
+        try
+        {
+            return process.MainWindowHandle.ToInt64();
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
-            if (foundProcess)
+    private static string FormatElevation(bool? elevated) => elevated?.ToString() ?? "unknown";
+
+    private static void ForcePipelineLightTheme()
+    {
+        if (!EnvironmentConfig.IsInPipeline)
+        {
+            return;
+        }
+
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(PersonalizeRegistryPath);
+            appsUseLightThemeValueExisted = key.GetValueNames()
+                .Contains(AppsUseLightThemeValueName, StringComparer.OrdinalIgnoreCase);
+            if (appsUseLightThemeValueExisted)
             {
-                // Additional validation - check if window is responsive
-                Thread.Sleep(100); // Small delay to ensure window is ready
+                originalAppsUseLightThemeValue = key.GetValue(AppsUseLightThemeValueName);
+                originalAppsUseLightThemeValueKind = key.GetValueKind(AppsUseLightThemeValueName);
+            }
+
+            key.SetValue(AppsUseLightThemeValueName, 1, RegistryValueKind.DWord);
+            restoreAppsUseLightTheme = true;
+        }
+        catch
+        {
+        }
+    }
+
+    private static int? ReadAppsUseLightTheme()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(PersonalizeRegistryPath);
+            return key?.GetValue(AppsUseLightThemeValueName) is int value ? value : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static Session? WaitForPeekWindow(string filePath, int timeoutMS)
+    {
+        return WindowsFinder.WaitForWindowByApp(
+            PeekProcessName,
+            window => WindowTitleMatches(window.Title, filePath),
+            timeoutMS);
+    }
+
+    private static Session? WaitForSelectedFileChange(string previousTitle, HashSet<string> expectedNames, int timeoutMS)
+    {
+        return WindowsFinder.WaitForWindowByApp(
+            PeekProcessName,
+            window => !string.Equals(window.Title, previousTitle, StringComparison.OrdinalIgnoreCase) &&
+                      expectedNames.Any(name => TitleMatchesName(window.Title, name)),
+            timeoutMS);
+    }
+
+    private static bool WindowTitleMatches(string title, string filePath)
+    {
+        return TitleMatchesName(title, Path.GetFileName(filePath)) ||
+               TitleMatchesName(title, Path.GetFileNameWithoutExtension(filePath));
+    }
+
+    private static bool TitleMatchesName(string title, string name)
+    {
+        return string.Equals(title, name, StringComparison.OrdinalIgnoreCase) ||
+               title.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase) ||
+               title.StartsWith(name + " -", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private Session NavigateToFileWithRetry(Session peekWindow, Key key, string expectedPath)
+    {
+        for (var attempt = 1; attempt <= MaxNavigationAttempts; attempt++)
+        {
+            var expectedWindow = WaitForPeekWindow(expectedPath, timeoutMS: 500);
+            if (expectedWindow is not null)
+            {
+                return expectedWindow;
+            }
+
+            EnsurePeekWindowInteractive(peekWindow);
+            EnsurePeekWindowForeground(peekWindow);
+            KeyboardHelper.SendKeys(key);
+
+            expectedWindow = WaitForPeekWindow(expectedPath, PeekWindowTimeoutMS);
+            if (expectedWindow is not null)
+            {
+                return expectedWindow;
+            }
+        }
+
+        Assert.Fail(
+            $"Peek did not navigate to {Path.GetFileName(expectedPath)} after " +
+            $"{MaxNavigationAttempts} {key} key attempts.");
+        return null!;
+    }
+
+    private void EnsurePeekWindowForeground(Session peekWindow)
+    {
+        EnsurePeekWindowForeground(peekWindow.WindowHandle);
+    }
+
+    private void EnsurePeekWindowForeground(long windowHandle)
+    {
+        var nativeWindowHandle = new IntPtr(windowHandle);
+        bool isForeground = WindowControl.WaitForForeground(nativeWindowHandle, PeekWindowTimeoutMS, pollIntervalMS: 250);
+        string foregroundMessage =
+            $"Peek HWND {windowHandle} did not become the foreground window within " +
+            $"{PeekWindowTimeoutMS / 1_000}s." + Environment.NewLine +
+            GetActivationDiagnostics("Peek foreground activation failed");
+        Assert.IsTrue(isForeground, foregroundMessage);
+    }
+
+    private static void EnsurePeekReady(Session peekWindow)
+    {
+        EnsurePeekWindowInteractive(peekWindow);
+
+        var previewState = peekWindow.Find<Element>(By.AccessibilityId("PreviewStateAutomationPeer"), 15_000);
+        bool loaded = previewState.WaitForValue("Loaded", timeoutMS: PreviewLoadTimeoutMS);
+        string loadedMessage =
+            $"Peek did not finish loading '{peekWindow.WindowTitle}' within {PreviewLoadTimeoutMS / 1_000}s. " +
+            $"Last preview state: '{previewState.GetValue()}'.";
+        Assert.IsTrue(loaded, loadedMessage);
+
+        var loadingIndicator = peekWindow
+            .FindAll<Element>(By.AccessibilityId("LoadingIndicator"), 1_000)
+            .FirstOrDefault();
+
+        if (loadingIndicator is not null)
+        {
+            Assert.IsTrue(
+                loadingIndicator.WaitForGone(PreviewLoadTimeoutMS),
+                $"Peek's loading indicator did not disappear for '{peekWindow.WindowTitle}'.");
+        }
+    }
+
+    private static void EnsurePeekWindowInteractive(Session peekWindow)
+    {
+        peekWindow.Find<Button>(By.AccessibilityId("PinButton"), 15_000);
+    }
+
+    private static string FileNameFromTitle(string title, HashSet<string> expectedNames)
+    {
+        var match = expectedNames.FirstOrDefault(name => TitleMatchesName(title, name));
+        Assert.IsFalse(string.IsNullOrEmpty(match), $"Unexpected Peek window title '{title}'.");
+        return match!;
+    }
+
+    private static bool WaitForExplorerTitle(string title, int timeoutMS)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(timeoutMS);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (WindowsFinder.ListByApp("explorer").Any(window => TitleMatchesName(window.Title, title)))
+            {
                 return true;
             }
 
-            return false;
+            Thread.Sleep(250);
         }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"TryFindPeekWindow exception: {ex.Message}");
-            return false;
-        }
+
+        return false;
     }
 
-    private Element OpenPeekWindow(string filePath)
+    private void TestSingleFilePreview(string filePath, string expectedFileName)
     {
-        try
-        {
-            SendKeys(Key.Enter);
+        // A single Explorer selection can still include neighboring files in Peek's title counter.
+        singleFilePreviewDirectory = Path.Combine(Path.GetTempPath(), "PowerToys.Peek.UITests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(singleFilePreviewDirectory);
+        var isolatedFilePath = Path.Combine(singleFilePreviewDirectory, Path.GetFileName(filePath));
+        File.Copy(filePath, isolatedFilePath);
 
-            // Open file with Peek
-            OpenAndPeekFile(filePath);
-
-            // Find the Peek window using the common method with timeout
-            var peekWindow = FindPeekWindow(filePath);
-
-            // Attach to the found window with error handling
-            try
-            {
-                Session.Attach(peekWindow.Name);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"Failed to attach to window: {ex.Message}");
-            }
-
-            return peekWindow;
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"OpenPeekWindow failed for {filePath}: {ex.Message}");
-            throw;
-        }
+        var previewWindow = OpenPeekWindow(isolatedFilePath);
+        VisualAssert.AreEqual(TestContext, previewWindow, expectedFileName);
     }
 
-    /// <summary>
-    /// Test a single file preview with visual comparison
-    /// </summary>
-    /// <param name="filePath">Full path to the file to test</param>
-    /// <param name="expectedFileName">Expected file name for visual comparison</param>
-    private void TestSingleFilePreview(string filePath, string expectedFileName, int? delayMs = 5000)
+    private static WindowBounds MoveWindowBy(Session window, int offsetX, int offsetY)
     {
-        Element? previewWindow = null;
+        var originalBounds = GetWindowBounds(window);
+        WindowHelper.MoveWindow(
+            new IntPtr(window.WindowHandle),
+            originalBounds.Left + offsetX,
+            originalBounds.Top + offsetY);
 
-        try
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        WindowBounds movedBounds;
+        do
         {
-            Debug.WriteLine($"Testing file preview: {Path.GetFileName(filePath)}");
-
-            previewWindow = OpenPeekWindow(filePath);
-
-            if (delayMs.HasValue)
+            movedBounds = GetWindowBounds(window);
+            if (Math.Abs(movedBounds.Left - (originalBounds.Left + offsetX)) <= 5 &&
+                Math.Abs(movedBounds.Top - (originalBounds.Top + offsetY)) <= 5)
             {
-                Thread.Sleep(delayMs.Value); // Allow time for the preview to load
+                return movedBounds;
             }
 
-            Assert.IsNotNull(previewWindow, $"Should open Peek window for {Path.GetFileName(filePath)}");
-
-            // Perform visual comparison
-            VisualAssert.AreEqual(TestContext, previewWindow, expectedFileName);
-
-            Debug.WriteLine($"Successfully tested: {Path.GetFileName(filePath)}");
+            Thread.Sleep(100);
         }
-        finally
-        {
-            // Always cleanup in finally block
-            ClosePeekAndExplorer();
-        }
+        while (DateTime.UtcNow < deadline);
+
+        Assert.Fail("Peek window did not move to the requested position.");
+        return default;
     }
 
-    private Rectangle GetWindowBounds(Element window)
+    private static WindowBounds GetWindowBounds(Session window)
     {
-        if (window.Rect == null)
-        {
-            return Rectangle.Empty;
-        }
-        else
-        {
-            return window.Rect.Value;
-        }
+        var (left, top, right, bottom) = WindowHelper.GetWindowBounds(new IntPtr(window.WindowHandle));
+        Assert.IsTrue(right > left && bottom > top, "Peek window has invalid bounds.");
+        return new WindowBounds(left, top, right - left, bottom - top);
     }
 
-    private void PinWindow()
+    private static void AssertBoundsEqual(WindowBounds expected, WindowBounds actual, string scenario)
     {
-        // Find pin button using AutomationId
-        var pinButton = Find(By.AccessibilityId("PinButton"), 2000);
-        Assert.IsNotNull(pinButton, "Pin button should be found");
-
-        pinButton.Click();
-        Thread.Sleep(PinActionDelayMs); // Wait for pin action to complete
+        Assert.AreEqual(expected.Left, actual.Left, 5, $"Window X position should remain the same {scenario}.");
+        Assert.AreEqual(expected.Top, actual.Top, 5, $"Window Y position should remain the same {scenario}.");
+        Assert.AreEqual(expected.Width, actual.Width, 10, $"Window width should remain the same {scenario}.");
+        Assert.AreEqual(expected.Height, actual.Height, 10, $"Window height should remain the same {scenario}.");
     }
 
-    private void UnpinWindow()
+    private static void ClickPinButton(Session peekWindow)
     {
-        // Find pin button using AutomationId (same button, just toggle the state)
-        var pinButton = Find(By.AccessibilityId("PinButton"), 2000);
-        Assert.IsNotNull(pinButton, "Pin button should be found");
-
-        pinButton.Click();
-        Thread.Sleep(PinActionDelayMs); // Wait for unpin action to complete
+        peekWindow.Find<Button>(By.AccessibilityId("PinButton"), 5_000).Click(msPostAction: 500);
     }
 
-    private void ClosePeekAndExplorer()
+    private static List<string> GetTestAssetFiles()
     {
-        try
-        {
-            // Close Peek window
-            Session.CloseMainWindow();
-            Thread.Sleep(500);
-            SendKeys(Key.Win, Key.M);
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"Error closing Peek window: {ex.Message}");
-        }
-    }
-
-    /// <summary>
-    /// Get all files in TestAssets folder, ordered alphabetically, excluding hidden files
-    /// </summary>
-    /// <returns>List of file paths in alphabetical order</returns>
-    private List<string> GetTestAssetFiles()
-    {
-        string testAssetsPath = Path.GetFullPath(@".\TestAssets");
+        var testAssetsPath = Path.GetFullPath(@".\TestAssets");
         return Directory.GetFiles(testAssetsPath, "*.*", SearchOption.TopDirectoryOnly)
             .Where(file => !Path.GetFileName(file).StartsWith('.'))
-            .OrderBy(file => file)
+            .OrderBy(file => file, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
 
-    /// <summary>
-    /// Find Peek window by trying both filename with and without extension
-    /// </summary>
-    /// <param name="filePath">Full path to the file</param>
-    /// <param name="timeout">Timeout in milliseconds</param>
-    /// <returns>The found Peek window element</returns>
-    private Element FindPeekWindow(string filePath, int timeout = 5000)
+    private void CloseTestWindows(bool preservePeekProcess = true)
     {
-        string fileName = Path.GetFileName(filePath);
-        string fileNameWithoutExt = Path.GetFileNameWithoutExtension(filePath);
+        var peekClosed = WindowControl.TryCloseByApp(PeekProcessName, timeoutMS: 10_000);
+        var peekSettled = preservePeekProcess ? WaitForPeekProcessInputIdle() : StopPeekProcess();
+        var explorerClosed = CloseExplorerFileWindows();
 
-        // Try both window title formats since Windows may show or hide file extensions
-        string peekWindowTitleWithExt = $"{fileName} - Peek";
-        string peekWindowTitleWithoutExt = $"{fileNameWithoutExt} - Peek";
-
-        Element? peekWindow = null;
-
-        try
+        if (!peekClosed || !peekSettled)
         {
-            // First try to find the window with extension
-            peekWindow = Find(peekWindowTitleWithoutExt, timeout, true);
-        }
-        catch
-        {
-            try
-            {
-                // Then try without extension
-                peekWindow = Find(peekWindowTitleWithExt, timeout, true);
-            }
-            catch
-            {
-                // If neither works, let it fail with a clear message
-                Assert.Fail($"Could not find Peek window with title '{peekWindowTitleWithExt}' or '{peekWindowTitleWithoutExt}'");
-            }
+            TestContext.WriteLine(
+                preservePeekProcess
+                    ? "Cleanup could not close Peek and wait for its UI thread to become idle within 10 seconds."
+                    : "Cleanup could not close and stop Peek within 10 seconds.");
         }
 
-        Assert.IsNotNull(peekWindow, $"Should find Peek window for file: {Path.GetFileName(filePath)}");
+        if (!explorerClosed)
+        {
+            TestContext.WriteLine("Cleanup could not close every File Explorer window within 10 seconds.");
+        }
 
-        return peekWindow;
+        explorerWindowHandle = 0;
+        expectedExplorerSelection = Array.Empty<string>();
+        expectedExplorerFocusedPath = null;
     }
 
-    /// <summary>
-    /// Helper method to find the launch button with different AccessibilityIds depending on window size
-    /// </summary>
-    /// <returns>The launch button element</returns>
-    private Element? FindLaunchButton()
+    private static bool WaitForPeekProcessInputIdle()
     {
+        var processes = Process.GetProcessesByName(PeekProcessName);
         try
         {
-            // Try to find button with ID for larger window first
-            var button = Find(By.AccessibilityId("LaunchAppButton_Text"), 1000);
-            if (button != null)
+            foreach (var process in processes)
             {
-                return button;
+                if (!process.WaitForInputIdle(10_000))
+                {
+                    return false;
+                }
             }
+
+            return true;
         }
         catch
         {
-            // Try to find button with ID for smaller window
-            var button = Find(By.AccessibilityId("LaunchAppButton"), 1000);
-            if (button != null)
+            return false;
+        }
+        finally
+        {
+            foreach (var process in processes)
             {
-                return button;
+                process.Dispose();
             }
         }
+    }
 
-        return null;
+    private static bool StopPeekProcess()
+    {
+        return WindowControl.TryKillProcessTreeByNameAndWait(PeekProcessName);
+    }
+
+    private static bool CloseExplorerFileWindows()
+    {
+        return WindowControl.TryCloseByApp("explorer", IsExplorerFileWindow, timeoutMS: 10_000);
+    }
+
+    private static bool IsExplorerFileWindow(WindowsFinder.WindowInfo window)
+    {
+        return string.Equals(window.ClassName, "CabinetWClass", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private readonly record struct WindowBounds(int Left, int Top, int Width, int Height)
+    {
+        public (int X, int Y) Center => (Left + (Width / 2), Top + (Height / 2));
     }
 }

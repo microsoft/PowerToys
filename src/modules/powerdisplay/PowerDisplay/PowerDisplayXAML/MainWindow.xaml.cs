@@ -12,13 +12,13 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using PowerDisplay.Common.Models;
 using PowerDisplay.Configuration;
 using PowerDisplay.Helpers;
 using PowerDisplay.Models;
 using PowerDisplay.ViewModels;
 using Windows.Graphics;
-using Windows.System;
 using WinUIEx;
 using Monitor = PowerDisplay.Common.Models.Monitor;
 
@@ -30,10 +30,13 @@ namespace PowerDisplay
     [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicMethods)]
     public sealed partial class MainWindow : WindowEx, IDisposable
     {
+        private const uint WmDisplayChange = 0x007E;
+
         private readonly SettingsUtils _settingsUtils = SettingsUtils.Default;
         private MainViewModel? _viewModel;
         private HotkeyService? _hotkeyService;
         private WindowMessageHook? _messageHook;
+        private bool _displayModeRefreshPending;
 
         // Expose ViewModel as property for x:Bind
         public MainViewModel ViewModel => _viewModel ?? throw new InvalidOperationException("ViewModel not initialized");
@@ -72,10 +75,31 @@ namespace PowerDisplay
                 _hotkeyService = new HotkeyService(_settingsUtils, ToggleWindow);
                 _hotkeyService.Initialize(hwnd);
 
-                // 6. Subclass WndProc to route WM_HOTKEY messages into HotkeyService.
+                // 6. Subclass WndProc to route WM_HOTKEY messages into HotkeyService
+                //    and to observe WM_DISPLAYCHANGE (resolution / refresh-rate changes).
                 Logger.LogTrace("MainWindow constructor: Setting up WindowMessageHook");
                 _messageHook = new WindowMessageHook(this, (uMsg, wParam, _) =>
-                    _hotkeyService?.HandleMessage(uMsg, wParam) == true);
+                {
+                    if (uMsg == WmDisplayChange)
+                    {
+                        // WM_DISPLAYCHANGE can arrive re-entrantly while our own
+                        // ChangeDisplaySettingsEx call is still inside the ComboBox
+                        // selection handler, so defer the re-read until that unwinds.
+                        // A topology change sends several; coalesce them into one re-read.
+                        if (!_displayModeRefreshPending)
+                        {
+                            _displayModeRefreshPending = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                            {
+                                _displayModeRefreshPending = false;
+                                _viewModel?.RefreshDisplayModes();
+                            });
+                        }
+
+                        return false;
+                    }
+
+                    return _hotkeyService?.HandleMessage(uMsg, wParam) == true;
+                });
                 Logger.LogTrace("MainWindow constructor: HotkeyService initialized");
 
                 Logger.LogTrace("MainWindow constructor: Setting IsShownInSwitchers property");
@@ -176,6 +200,12 @@ namespace PowerDisplay
                 if (!_hasInitialized)
                 {
                     Logger.LogWarning("ShowWindow: Window not fully initialized yet, showing anyway");
+                }
+                else
+                {
+                    // Re-query display modes so the refresh-rate controls reflect changes made
+                    // elsewhere (e.g., Windows Settings) before the user can interact with them.
+                    _viewModel?.RefreshDisplayModes();
                 }
 
                 // Adjust size and position on the correct monitor
@@ -327,13 +357,33 @@ namespace PowerDisplay
             SettingsDeepLink.OpenSettings(true);
         }
 
-        private void RootGrid_KeyDown(object sender, KeyRoutedEventArgs e)
+        private void EscapeAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
-            if (e.Key == VirtualKey.Escape)
+            if (!IsWindowVisible() || HasOpenLightDismissPopup())
             {
-                HideWindow();
-                e.Handled = true;
+                return;
             }
+
+            HideWindow();
+            args.Handled = true;
+        }
+
+        private bool HasOpenLightDismissPopup()
+        {
+            if (RootGrid.XamlRoot is not { } xamlRoot)
+            {
+                return false;
+            }
+
+            foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(xamlRoot))
+            {
+                if (popup.IsOpen && popup.IsLightDismissEnabled)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

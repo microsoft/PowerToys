@@ -45,7 +45,7 @@ Awake includes command-line functionality for power users and automation scenari
 
 ## UI tests
 
-`src\modules\awake\Awake.UITests` uses `Microsoft.PowerToys.UITest.Next` and winappcli.
+`src\modules\awake\Awake.UITests` uses `Microsoft.PowerToys.UITest` and winappcli.
 The suite covers Settings lifecycle and modes, display requests, duration and expiration edits,
 native tray actions, and standalone CLI help, errors, timers, process binding, and configuration
 hot reload. Timer checks include minimum durations, and power-state checks read the Windows kernel's
@@ -60,7 +60,7 @@ tools\build\build.cmd -Path src\modules\awake\Awake.UITests -Platform x64 -Confi
 Run the resulting executable from a dedicated interactive test desktop:
 
 ```powershell
-& .\x64\Release\tests\Awake.UITests\net10.0-windows10.0.26100.0\Awake.UITests.exe `
+& .\x64\Release\tests\Awake.UITests\net11.0-windows10.0.26100.0\Awake.UITests.exe `
     --report-trx --report-trx-filename Awake.UITests.trx --results-directory .\TestResults\Awake
 ```
 

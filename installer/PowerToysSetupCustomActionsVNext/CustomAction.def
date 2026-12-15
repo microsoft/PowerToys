@@ -35,5 +35,4 @@ EXPORTS
 	SetBundleInstallLocationCA
 	InstallPackageIdentityMSIXCA
 	UninstallPackageIdentityMSIXCA
-	CreateWinAppSDKHardlinksCA
-	DeleteWinAppSDKHardlinksCA
+	UninstallModuleSparsePackagesCA

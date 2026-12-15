@@ -3438,7 +3438,7 @@ INT_PTR CALLBACK OptionsTabProc( HWND hDlg, UINT message,
                         else
                         {
                             SetDlgItemText( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_FILE, pathStr.get() );
-                            _tcscpy( g_DemoTypeFile, pathStr.get() );
+                            EnableWindow( GetDlgItem( hDlg, IDC_DEMOTYPE_CLEAR ), TRUE );
                         }
                     }
                 }
@@ -3448,6 +3448,11 @@ INT_PTR CALLBACK OptionsTabProc( HWND hDlg, UINT message,
             pEvents->Release();
             break;
         }
+        case IDC_DEMOTYPE_CLEAR:
+            SetDlgItemText( hDlg, IDC_DEMOTYPE_FILE, L"" );
+            SetFocus( GetDlgItem( hDlg, IDC_DEMOTYPE_BROWSE ) );
+            EnableWindow( GetDlgItem( hDlg, IDC_DEMOTYPE_CLEAR ), FALSE );
+            break;
         case IDC_TRIM_FILE:
         {
             // Open a video file for trimming
@@ -3483,10 +3488,9 @@ INT_PTR CALLBACK OptionsTabProc( HWND hDlg, UINT message,
                     if( SUCCEEDED( resultItem->GetDisplayName( SIGDN_FILESYSPATH, &pathStr ) ) )
                     {
                         std::wstring videoPath( pathStr.get() );
-                        winrt::Windows::Foundation::TimeSpan trimStart{ 0 };
-                        winrt::Windows::Foundation::TimeSpan trimEnd{ 0 };
+                        VideoRecordingSession::TrimEdits edits;
                         VideoRecordingSession::ShowTrimDialog(
-                            GetParent( hDlg ), videoPath, trimStart, trimEnd, true );
+                            GetParent( hDlg ), videoPath, edits, true );
                     }
                 }
             }
@@ -5342,14 +5346,12 @@ INT_PTR CALLBACK OptionsProc( HWND hDlg, UINT message,
             EnableWindow(GetDlgItem(g_OptionsTabs[RECORD_PAGE].hPage, IDC_WEBCAM_SETTINGS), !isGifSelected && g_WebcamOverlay);
         }
 
-        if( GetFileAttributes( g_DemoTypeFile ) == -1 )
-        {
-            memset( g_DemoTypeFile, 0, sizeof( g_DemoTypeFile ) );
-        }
-        else
+        if( GetFileAttributes( g_DemoTypeFile ) != INVALID_FILE_ATTRIBUTES )
         {
             SetDlgItemText( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_FILE, g_DemoTypeFile );
         }
+        EnableWindow( GetDlgItem( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_CLEAR ),
+            GetWindowTextLength( GetDlgItem( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_FILE ) ) != 0 );
         SendMessage( GetDlgItem( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_SPEED_SLIDER ), TBM_SETRANGE, false, MAKELONG( MAX_TYPING_SPEED, MIN_TYPING_SPEED ) );
         SendMessage( GetDlgItem( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_SPEED_SLIDER ), TBM_SETPOS, true, g_DemoTypeSpeedSlider );
         CheckDlgButton( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_USER_DRIVEN, g_DemoTypeUserDriven ? BST_CHECKED: BST_UNCHECKED );
@@ -5864,6 +5866,8 @@ INT_PTR CALLBACK OptionsProc( HWND hDlg, UINT message,
                 g_SnipDictateToggleMod = newSnipDictateToggleMod;
                 g_MirrorToggleKey = newMirrorToggleKey;
                 g_MirrorToggleMod = newMirrorToggleMod;
+                GetDlgItemText( g_OptionsTabs[DEMOTYPE_PAGE].hPage, IDC_DEMOTYPE_FILE,
+                    g_DemoTypeFile, _countof( g_DemoTypeFile ) );
                 reg.WriteRegSettings( RegSettings );
                 EnableDisableTrayIcon( GetParent( hDlg ), g_ShowTrayIcon );
 
@@ -7399,74 +7403,65 @@ winrt::fire_and_forget StartRecordingAsync( HWND hWnd, LPRECT rcCrop, HWND hWndR
 
         SendMessage( g_hWndMain, WM_USER_SAVE_CURSOR, 0, 0 );
 
-        winrt::StorageFile destFile = nullptr;
+        bool movedRecording = false;
         HRESULT hr = S_OK;
         try {
             // Show trim dialog option and save dialog
-            std::wstring trimmedFilePath;
-            auto suggestedName = GetUniqueRecordingFilename();
-            auto finalPath = VideoRecordingSession::ShowSaveDialogWithTrim(
-                hWnd,
-                suggestedName,
-                std::wstring{ file.Path() },
-                trimmedFilePath
-            );
-
-            if (!finalPath.empty())
+            VideoRecordingSession::TrimEdits edits;
+            const std::wstring sourcePath{ file.Path() };
+            const auto suggestedName = GetUniqueRecordingFilename();
+            auto nextName = suggestedName;
+            for (;;)
             {
+                RECT saveDialogBounds{};
+                auto finalPath = VideoRecordingSession::ShowSaveDialogWithTrim(hWnd, nextName, sourcePath, edits, saveDialogBounds);
+                if (finalPath.empty())
+                {
+                    hr = HRESULT_FROM_WIN32(ERROR_CANCELLED);
+                    break;
+                }
+
                 auto path = std::filesystem::path(finalPath);
 
                 // Remember the user's chosen filename and apply a timestamp to default
                 // names so successive saves stay unique and sort chronologically.
                 std::wstring filename = path.filename().wstring();
                 std::wstring finalFilename = filename;
-                if ( IsDefaultRecordingFilename( filename ) )
+                const bool isDefaultName = IsDefaultRecordingFilename( filename );
+                if ( isDefaultName )
                 {
                     // The user accepted or re-typed the default filename. Remember it so the
                     // next suggestion also uses a timestamp, and append one to this save.
-                    g_RecordingSaveBaseFilename = filename;
                     finalFilename = path.stem().wstring() + GetTimestampSuffix() + path.extension().wstring();
-                }
-                else if ( CompareStringOrdinal( suggestedName.c_str(), -1, filename.c_str(), -1, TRUE ) != CSTR_EQUAL )
-                {
-                    // The user chose their own filename instead of the suggested one. Remember
-                    // it so future suggestions use numeric suffixes based on this name.
-                    g_RecordingSaveBaseFilename = filename;
                 }
 
                 // The path actually written to disk (with any timestamp applied).
                 std::wstring savedPath = ( path.parent_path() / finalFilename ).wstring();
 
-                winrt::StorageFolder folder{ co_await winrt::StorageFolder::GetFolderFromPathAsync(path.parent_path().c_str()) };
-                destFile = co_await folder.CreateFileAsync(finalFilename.c_str(), winrt::CreationCollisionOption::ReplaceExisting);
-
-                // If user trimmed, use the trimmed file
-                winrt::StorageFile sourceFile = file;
-                if (!trimmedFilePath.empty())
+                if ( edits.NeedsRender() )
                 {
-                    sourceFile = co_await winrt::StorageFile::GetFileFromPathAsync(trimmedFilePath);
+                    if ( !VideoRecordingSession::SaveTrimmedVideo( hWnd, sourcePath, edits, savedPath, saveDialogBounds ) )
+                    {
+                        // Canceling progress stops this save attempt, not the recording.
+                        nextName = filename;
+                        continue;
+                    }
+                }
+                else
+                {
+                    auto folder = co_await winrt::StorageFolder::GetFolderFromPathAsync( path.parent_path().c_str() );
+                    auto destFile = co_await folder.CreateFileAsync( finalFilename.c_str(), winrt::CreationCollisionOption::ReplaceExisting );
+                    co_await file.MoveAndReplaceAsync( destFile );
+                    movedRecording = true;
                 }
 
-                // Move the chosen source into the user-selected destination
-                co_await sourceFile.MoveAndReplaceAsync(destFile);
-
-                // If we moved a trimmed copy, clean up the original temp capture file
-                if (sourceFile != file)
-                {
-                    try { co_await file.DeleteAsync(); } catch (...) {}
-                }
-
-                // Use savedPath directly - destFile.Path() may be stale after MoveAndReplaceAsync
+                if ( isDefaultName || CompareStringOrdinal( suggestedName.c_str(), -1, filename.c_str(), -1, TRUE ) != CSTR_EQUAL )
+                    g_RecordingSaveBaseFilename = filename;
                 g_RecordingSaveLocation = savedPath;
-                // Update the registry buffer and save to persist across app restarts
                 wcsncpy_s(g_RecordingSaveLocationBuffer, g_RecordingSaveLocation.c_str(), _TRUNCATE);
                 reg.WriteRegSettings(RegSettings);
                 SaveToClipboard(g_RecordingSaveLocation.c_str(), hWnd);
-            }
-            else
-            {
-                // User cancelled
-                hr = HRESULT_FROM_WIN32(ERROR_CANCELLED);
+                break;
             }
 
             //auto saveDialog = wil::CoCreateInstance<IFileSaveDialog>( CLSID_FileSaveDialog );
@@ -7560,7 +7555,7 @@ winrt::fire_and_forget StartRecordingAsync( HWND hWnd, LPRECT rcCrop, HWND hWndR
             OutputDebugStringW(L"[Recording] Unknown exception in save workflow\n");
             hr = E_FAIL;
         }
-        if( destFile == nullptr ) {
+        if( !movedRecording ) {
 
             if (stream) {
                 stream.Close();
