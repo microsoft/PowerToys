@@ -310,11 +310,16 @@ Describe 'MWB staged compilation isolation' {
             }
             Mock Get-MwbReadyToRunVerifiedMethodCount { 3 }
 
+            # The conversion canonicalizes the stage root (for example, expanding 8.3 short
+            # names in TEMP on CI agents), so compare against the same canonical paths.
+            $canonicalRoot = (Get-Item -LiteralPath $stage -Force).FullName.TrimEnd('\')
+            $rootAssembly = Join-Path $canonicalRoot 'Fixture.dll'
+            $localCopy = Join-Path $canonicalRoot 'WinUI3Apps\Fixture.dll'
             $result = Convert-MwbStagedRuntimeToReadyToRun $stage 'explicit-path' -TimeoutSeconds 45
             Assert-MockCalled Invoke-MwbReadyToRunCompiler -Times 2 -Exactly -Scope It -ParameterFilter { $TimeoutSeconds -eq 45 }
             Assert-MockCalled Get-MwbReadyToRunVerifiedMethodCount -Times 2 -Exactly -Scope It
-            $global:R2RResponses[0] -join ';' | Should Be ('-r:"{0}";"{0}"' -f $assemblyPath)
-            $global:R2RResponses[1] -join ';' | Should Be ('-r:"{0}";"{0}"' -f $copy)
+            $global:R2RResponses[0] -join ';' | Should Be ('-r:"{0}";"{0}"' -f $rootAssembly)
+            $global:R2RResponses[1] -join ';' | Should Be ('-r:"{0}";"{0}"' -f $localCopy)
             $result.CompiledAssemblies | Should Be 2
             $result.VerifiedAssemblyCopies | Should Be 3
             $result.VerifiedMethods | Should Be 9
@@ -324,9 +329,9 @@ Describe 'MWB staged compilation isolation' {
             $result.Assemblies[1].InputSha256 | Should Be $copyHash
             $result.Assemblies[0].Paths -join ';' | Should Be 'Fixture.dll'
             $result.Assemblies[1].Paths -join ';' | Should Be 'WinUI3Apps\Fixture.dll;WinUI3Apps\Nested\Fixture.dll'
-            [IO.File]::ReadAllText($assemblyPath) | Should Be "compiled: $assemblyPath"
-            [IO.File]::ReadAllText($copy) | Should Be "compiled: $copy"
-            [IO.File]::ReadAllText($nested) | Should Be "compiled: $copy"
+            [IO.File]::ReadAllText($assemblyPath) | Should Be "compiled: $rootAssembly"
+            [IO.File]::ReadAllText($copy) | Should Be "compiled: $localCopy"
+            [IO.File]::ReadAllText($nested) | Should Be "compiled: $localCopy"
             @(Get-ChildItem $stage -Filter '*.ni.dll' -Recurse).Count | Should Be 0
             @(Get-ChildItem $stage -Filter '.readytorun-*' -Directory).Count | Should Be 0
         }
