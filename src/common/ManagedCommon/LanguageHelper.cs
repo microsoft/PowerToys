@@ -35,7 +35,7 @@ namespace ManagedCommon
             {
                 try
                 {
-                    using var inputStream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    using var inputStream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
                     using var reader = new StreamReader(inputStream);
                     string data = reader.ReadToEnd();
 

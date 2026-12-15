@@ -35,7 +35,18 @@ namespace ManagedCommon.UnitTests
             string file = Path.Combine(_tempDir, LanguageHelper.SettingsFile);
             File.WriteAllText(file, "{\"language\":\"de-DE\"}");
 
-            using var concurrentReader = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var concurrentReader = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+
+            Assert.AreEqual("de-DE", LanguageHelper.LoadLanguage(file));
+        }
+
+        [TestMethod]
+        public void LoadLanguage_WhenFileIsOpenForSharedWrite_DoesNotFailWithSharingViolation()
+        {
+            string file = Path.Combine(_tempDir, LanguageHelper.SettingsFile);
+            File.WriteAllText(file, "{\"language\":\"de-DE\"}");
+
+            using var concurrentWriter = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
 
             Assert.AreEqual("de-DE", LanguageHelper.LoadLanguage(file));
         }
