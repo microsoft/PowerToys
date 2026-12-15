@@ -24,7 +24,7 @@
     <PackageVersion Include="CommunityToolkit.WinUI.Converters" Version="8.3.261203" />
     <PackageVersion Include="CommunityToolkit.WinUI.Extensions" Version="8.3.261203" />
     <PackageVersion Include="CommunityToolkit.WinUI.UI.Controls.DataGrid" Version="7.1.2" />
-    <PackageVersion Include="CommunityToolkit.Labs.WinUI.Controls.MarkdownTextBlock" Version="0.1.261027-build.2704" />
+    <PackageVersion Include="CommunityToolkit.Labs.WinUI.Controls.MarkdownTextBlock" Version="0.1.261210-build.2783" />
     <PackageVersion Include="DesktopFlyouts.WinUI" Version="4.0.0" />
     <PackageVersion Include="HelixToolkit" Version="2.27.3" />
     <PackageVersion Include="HelixToolkit.Core.Wpf" Version="2.27.3" />
