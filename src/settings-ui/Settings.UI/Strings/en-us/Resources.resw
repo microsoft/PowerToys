@@ -7006,35 +7006,29 @@ Text uses the current drawing color.</value>
   <data name="GrabAndMove_ShowGeometry.Description" xml:space="preserve">
     <value>Display the window position and size on the overlay during drag and resize operations</value>
   </data>
-  <data name="GrabAndMove_TouchpadMove.Header" xml:space="preserve">
-    <value>Move windows with the touchpad</value>
+  <data name="GrabAndMove_OneFingerMove.Header" xml:space="preserve">
+    <value>Move windows</value>
   </data>
-  <data name="GrabAndMove_TouchpadMove.Description" xml:space="preserve">
-    <value>Hold the modifier key, put a finger on the touchpad and slide to move the window under the cursor, without pressing the touchpad</value>
+  <data name="GrabAndMove_OneFingerMove.Description" xml:space="preserve">
+    <value>Hold the modifier key and slide one finger on the touchpad or touchscreen to move a window.</value>
   </data>
-  <data name="GrabAndMove_TouchpadPinch.Header" xml:space="preserve">
-    <value>Resize with two fingers</value>
+  <data name="GrabAndMove_TwoFingerResize.Header" xml:space="preserve">
+    <value>Resize windows with two fingers</value>
   </data>
-  <data name="GrabAndMove_TouchpadPinch.Description" xml:space="preserve">
-    <value>Hold the modifier key and slide two fingers in the same direction on the touchpad to drag the nearest edge or corner of the window under the cursor</value>
+  <data name="GrabAndMove_TwoFingerResize.Description" xml:space="preserve">
+    <value>Hold the modifier key and use two fingers on the touchpad or touchscreen. Choose a resize gesture for both devices.</value>
   </data>
-  <data name="GrabAndMove_TouchMove.Header" xml:space="preserve">
-    <value>Move windows with touch</value>
+  <data name="GrabAndMove_TwoFingerDrag.Header" xml:space="preserve">
+    <value>Two-finger drag to resize</value>
   </data>
-  <data name="GrabAndMove_TouchMove.Description" xml:space="preserve">
-    <value>Hold the modifier key and drag a window with one finger on a touch screen. While the modifier key is held, Grab And Move captures touch input on top of all windows</value>
+  <data name="GrabAndMove_TwoFingerDrag.Description" xml:space="preserve">
+    <value>Start outside the center of the window, then slide both fingers together to drag the nearest edge or corner. Turns off pinch to zoom.</value>
   </data>
-  <data name="GrabAndMove_TouchPinch.Header" xml:space="preserve">
-    <value>Resize with two fingers</value>
+  <data name="GrabAndMove_PinchResize.Header" xml:space="preserve">
+    <value>Pinch to zoom</value>
   </data>
-  <data name="GrabAndMove_TouchPinch.Description" xml:space="preserve">
-    <value>Hold the modifier key and use two fingers to resize windows on the touchscreen</value>
-  </data>
-  <data name="GrabAndMove_TouchResizeWithPinch.Header" xml:space="preserve">
-    <value>Use pinch to resize</value>
-  </data>
-  <data name="GrabAndMove_TouchResizeWithPinch.Description" xml:space="preserve">
-    <value>When on, spread or pinch two fingers horizontally to change the width and vertically to change the height. When off, slide both fingers in the same direction to drag the nearest edge or corner</value>
+  <data name="GrabAndMove_PinchResize.Description" xml:space="preserve">
+    <value>Pinch or spread two fingers to resize the window. Turns off two-finger drag.</value>
   </data>
   <data name="GrabAndMove_UseAltResize.Header" xml:space="preserve">
     <value>Resize windows with the modifier key + right-click</value>

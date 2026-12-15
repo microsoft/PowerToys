@@ -12,6 +12,8 @@
 #include "resource.h"
 #include "TouchpadMove.h"
 #include "TouchMove.h"
+#include "ResizeGeometry.h"
+#include "GestureSettings.h"
 
 #include <dwmapi.h>
 #include <array>
@@ -102,13 +104,12 @@ struct SettingsSnapshot
     GrabAndMoveModifier modifierKey = GrabAndMoveModifier::Alt;
     bool shouldAbsorbAlt = true;
     bool showGeometry = false;
-    bool touchMove = false; // move with one finger on a touch screen (opt-in)
-    bool touchResize = true; // with touchMove: resize with two fingers
-    bool touchResizeWithPinch = false;
+    bool oneFingerMove = false;
+    bool twoFingerResize = false;
+    bool pinchSelected = false;
     bool doNotActivateOnGameMode = true;
     bool useAltResize = true;
-    bool touchpadMove = false; // move with one finger on the touchpad (opt-in)
-    bool touchpadResize = true; // with touchpadMove: resize with two fingers
+    bool GesturesEnabled() const { return oneFingerMove || twoFingerResize; }
     std::shared_ptr<const std::vector<std::wstring>> excludedApps =
         std::make_shared<const std::vector<std::wstring>>();
     std::shared_ptr<const std::vector<std::wstring>> modifierExcludedApps =
@@ -760,20 +761,16 @@ static bool TryLoadSettingsFromFile(const SettingsSnapshot& current, SettingsSna
             updated.showGeometry = *v;
         }
 
-        if (auto v = values.get_bool_value(L"touchMove"))
-        {
-            updated.touchMove = *v;
-        }
-
-        if (auto v = values.get_bool_value(L"touchPinch")) // Keep the persisted key for two-finger resize.
-        {
-            updated.touchResize = *v;
-        }
-
-        if (auto v = values.get_bool_value(L"touchResizeWithPinch"))
-        {
-            updated.touchResizeWithPinch = *v;
-        }
+        // Match the migration in GrabAndMoveProperties.OnDeserialized.
+        const auto legacy = GrabAndMoveInput::MigrateLegacyGestures(
+            values.get_bool_value(L"touchpadMove").value_or(false),
+            values.get_bool_value(L"touchMove").value_or(false),
+            values.get_bool_value(L"touchpadPinch").value_or(true),
+            values.get_bool_value(L"touchPinch").value_or(true),
+            values.get_bool_value(L"touchResizeWithPinch").value_or(false));
+        updated.oneFingerMove = values.get_bool_value(L"separateMove").value_or(legacy.move);
+        updated.twoFingerResize = values.get_bool_value(L"separateResize").value_or(legacy.resize);
+        updated.pinchSelected = values.get_bool_value(L"separatePinch").value_or(legacy.pinch);
 
         if (auto v = values.get_bool_value(L"doNotActivateOnGameMode"))
         {
@@ -784,16 +781,6 @@ static bool TryLoadSettingsFromFile(const SettingsSnapshot& current, SettingsSna
         {
             updated.useAltResize = *v;
         }
-        if (auto v = values.get_bool_value(L"touchpadMove"))
-        {
-            updated.touchpadMove = *v;
-        }
-
-        if (auto v = values.get_bool_value(L"touchpadPinch")) // Keep the persisted key for two-finger resize.
-        {
-            updated.touchpadResize = *v;
-        }
-
         if (auto v = values.get_int_value(L"modifierKey"))
         {
             updated.modifierKey = (*v == 1) ? GrabAndMoveModifier::Win : GrabAndMoveModifier::Alt;
@@ -2316,6 +2303,12 @@ static HookDisposition EnterModifierPassthrough(MouseButton button, bool latchHo
     return disposition;
 }
 
+static constexpr bool IsTouchResizeSource(GrabAndMoveInput::Source source)
+{
+    using GrabAndMoveInput::Source;
+    return source == Source::Touch || source == Source::Touchpad;
+}
+
 // ---------------------------------------------------------------------------
 // Deferred activation helpers.
 // A modifier+button press does not start an interaction immediately; it is held
@@ -2331,7 +2324,9 @@ static bool BeginInteraction(
     GrabAndMoveInput::Source source = GrabAndMoveInput::Source::Mouse)
 {
     RECT windowRect{};
-    if (!GetWindowRect(hwnd, &windowRect))
+    if (!GetWindowRect(hwnd, &windowRect) ||
+        (action == InteractionAction::Resize && IsTouchResizeSource(source) &&
+         !g_settings.pinchSelected && GrabAndMoveInput::IsInResizeDeadZone(pt, windowRect)))
     {
         return false;
     }
@@ -3093,7 +3088,29 @@ public:
     bool BeginResize(POINT start) override
     {
         m_cursorTrackingFailed = false;
-        return BeginAction(InteractionAction::Resize, start);
+        if (!BeginAction(InteractionAction::Resize, start))
+        {
+            return false;
+        }
+        m_baseline = g_interaction.windowRect;
+        return true;
+    }
+
+    bool MoveEnabled() const override { return g_settings.oneFingerMove; }
+    bool PinchSelected() const override { return g_settings.pinchSelected; }
+
+    void UpdatePinch(SIZE delta) override
+    {
+        if (!IsActive())
+        {
+            return;
+        }
+        const SIZE minimum{ GetSystemMetrics(SM_CXMINTRACK), GetSystemMetrics(SM_CYMINTRACK) };
+        const SIZE maximum{ GetSystemMetrics(SM_CXMAXTRACK), GetSystemMetrics(SM_CYMAXTRACK) };
+        const POINT anchor = g_interaction.startPoint;
+        g_interaction.windowRect = GrabAndMoveInput::ResizeAroundAnchor(m_baseline, anchor.x, anchor.y, delta.cx, delta.cy, minimum, maximum);
+        ObserveTargetUpdate();
+        RequestTargetUpdate(g_interaction.target, g_interaction.windowRect, InteractionAction::Resize, false);
     }
 
     void UpdateMove(POINT point) override
@@ -3158,6 +3175,7 @@ private:
                BeginInteraction(action, MouseButton::None, target.window, start, GrabAndMoveInput::Source::Touchpad);
     }
 
+    RECT m_baseline{};
     bool m_cursorTrackingFailed = false;
 };
 static TouchpadMoveHost g_touchpadHost;
@@ -3178,7 +3196,7 @@ static void OnTouchpadTimer()
     {
         ObserveTargetUpdate();
     }
-    g_touchpadMove.OnTick(g_touchpadHost, g_touchpad.GetContactState(GetTickCount64()), g_settings.touchpadResize);
+    g_touchpadMove.OnTick(g_touchpadHost, g_touchpad.GetContactState(GetTickCount64()), g_settings.twoFingerResize);
     if (!g_touchpadMove.Busy() && g_touchpadTimerOn)
     {
         KillTimer(g_hMsgWnd, TOUCHPAD_TIMER_ID);
@@ -3189,33 +3207,20 @@ static void OnTouchpadTimer()
 // Raw reports qualify one-finger cursor motion and drive two-finger resizing.
 static void OnTouchpadReport()
 {
-    if (!g_settings.touchpadMove)
+    if (!g_settings.GesturesEnabled())
     {
         return;
     }
-    g_touchpadMove.OnReport(g_touchpadHost, g_touchpad.GetContactState(GetTickCount64()), g_settings.touchpadResize);
+    g_touchpadMove.OnReport(g_touchpadHost, g_touchpad.GetContactState(GetTickCount64()), g_settings.twoFingerResize);
     if (g_touchpadMove.Busy())
     {
         EnsureTouchpadTimer();
     }
 }
 
-// While the modifier is held, two fingers on the touchpad resize the window:
-// their scroll (and the zoom Windows sends as Ctrl + wheel) stays away from the
-// apps. Only while two fingers move on the touchpad: the wheel of a mouse used
-// at the same time is not theirs.
-static bool ShouldSwallowTouchpadScroll()
-{
-    if (!g_settings.touchpadMove || !g_settings.touchpadResize || !g_touchpad.IsStarted() || !IsActivationModifierPressed())
-    {
-        return false;
-    }
-    return g_touchpad.ContactCount() == 2 && g_touchpad.FingerMovedRecently(GetTickCount64());
-}
-
 static void UpdateTouchpadMonitor()
 {
-    if (g_settings.touchpadMove)
+    if (g_settings.GesturesEnabled())
     {
         g_touchpad.Start(g_hMsgWnd);
         return;
@@ -3317,6 +3322,16 @@ public:
         FinishResizeInteraction();
     }
 
+    bool BeginStandalonePinch(POINT start, RECT& current) override
+    {
+        if (!BeginResize(start))
+        {
+            return false;
+        }
+        current = g_interaction.windowRect;
+        return true;
+    }
+
     bool BeginPinch(POINT point, RECT& current) override
     {
         if (!IsActive() || g_interaction.action != InteractionAction::Move ||
@@ -3381,9 +3396,9 @@ static TouchMoveHost g_touchMoveHost;
 static void UpdateTouchMove()
 {
     using GrabAndMoveInput::TouchResizeMode;
-    const auto mode = !g_settings.touchResize ? TouchResizeMode::Disabled :
-                      g_settings.touchResizeWithPinch ? TouchResizeMode::Pinch : TouchResizeMode::Drag;
-    g_touchMove.Update(g_settings.touchMove, mode);
+    const auto mode = !g_settings.twoFingerResize ? TouchResizeMode::Disabled :
+                      g_settings.pinchSelected ? TouchResizeMode::Pinch : TouchResizeMode::Drag;
+    g_touchMove.Update(g_settings.oneFingerMove, mode);
 }
 static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mouse)
 {
@@ -3426,11 +3441,6 @@ static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mo
             return EnterModifierPassthrough(downButton, false);
         }
         return HandleActionButtonDown(downButton, mouse.pt);
-    }
-
-    if ((message == WM_MOUSEWHEEL || message == WM_MOUSEHWHEEL) && ShouldSwallowTouchpadScroll())
-    {
-        return HookDisposition::Swallow;
     }
 
     if (message == WM_MOUSEMOVE && g_interaction.phase == InteractionPhase::Pending)
@@ -3688,15 +3698,19 @@ static void HandleDragResize(POINT pt)
             PrepareOverlayMetrics(g_interaction.target);
 
             g_interaction.lastPoint = pt;
-            g_interaction.resizeHandle = GetClosestHandle(pt, g_interaction.windowRect);
+            if (!IsTouchResizeSource(g_interaction.source))
+            {
+                g_interaction.resizeHandle = GetClosestHandle(pt, g_interaction.windowRect);
+            }
         }
     }
 
     int dx = pt.x - g_interaction.lastPoint.x;
     int dy = pt.y - g_interaction.lastPoint.y;
 
-    // Re-evaluate closest handle as the cursor moves
-    ResizeHandle newHandle = GetClosestHandle(pt, g_interaction.windowRect);
+    // Keep the starting edge or corner for the entire two-finger drag.
+    const ResizeHandle newHandle = IsTouchResizeSource(g_interaction.source) ?
+        g_interaction.resizeHandle : GetClosestHandle(pt, g_interaction.windowRect);
     if (newHandle != g_interaction.resizeHandle)
     {
         g_interaction.resizeHandle = newHandle;
@@ -3792,6 +3806,11 @@ static void ApplyPendingSettings()
     }
 
     const bool geometryChanged = settings->showGeometry != g_settings.showGeometry;
+    if ((g_touchpadMove.Resizing() && (!settings->twoFingerResize || settings->pinchSelected != g_settings.pinchSelected)) ||
+        (!settings->oneFingerMove && !g_touchpadMove.Resizing() && g_touchpadMove.Busy()))
+    {
+        g_touchpadMove.Cancel(g_touchpadHost);
+    }
     g_settings = std::move(*settings);
     UpdateTouchpadMonitor();
     UpdateTouchMove();

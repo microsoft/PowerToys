@@ -78,6 +78,45 @@ namespace GrabAndMoveInput
         ULONG id = 0;
     };
 
+    // A slowly sliding finger may advance less than the noise floor on every frame.
+    // Track net displacement, never the sum of jitter. Once outside the band,
+    // follow continued progress even when each new step is only one HID unit.
+    class SingleFingerMotion
+    {
+    public:
+        bool Update(POINT point, LONG noise, bool continuing)
+        {
+            if (!continuing)
+            {
+                m_anchor = point;
+                return false;
+            }
+
+            const bool x = Advance(point.x, m_anchor.x, noise);
+            const bool y = Advance(point.y, m_anchor.y, noise);
+            return x || y;
+        }
+
+    private:
+        static bool Advance(LONG position, LONG& anchor, LONG noise)
+        {
+            const auto delta = static_cast<long long>(position) - anchor;
+            if (delta >= noise)
+            {
+                anchor = position - (noise - 1);
+                return true;
+            }
+            if (delta <= -noise)
+            {
+                anchor = position + (noise - 1);
+                return true;
+            }
+            return false;
+        }
+
+        POINT m_anchor{};
+    };
+
     // Contact Count describes valid slots, including lifted contacts. Extra
     // slots in a parallel report can retain data from a previous frame.
     class TouchpadFrame
@@ -179,6 +218,7 @@ namespace GrabAndMoveInput
         std::vector<BYTE> m_buffer;
         HANDLE m_contactDevice = nullptr;
         UINT m_contactCount = 0;
+        SingleFingerMotion m_singleFingerMotion;
         TouchpadFinger m_fingers[TouchpadFrame::MaxFingers]{};
         UINT m_fingerCount = 0;
         ULONGLONG m_lastMotionTick = 0;

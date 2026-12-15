@@ -59,6 +59,7 @@ namespace GrabAndMoveInput
 
         virtual void CompleteResize(POINT end) = 0;
 
+        virtual bool BeginStandalonePinch(POINT start, RECT& current) = 0;
         virtual bool BeginPinch(POINT point, RECT& current) = 0;
         virtual void UpdatePinch(const RECT& rect) = 0;
         virtual void CompletePinch(const RECT& rect) = 0;
@@ -73,7 +74,7 @@ namespace GrabAndMoveInput
 
         // After every input event and settings change: shows the catcher while it
         // is wanted, hides it otherwise.
-        void Update(bool enabled, TouchResizeMode resizeMode);
+        void Update(bool moveEnabled, TouchResizeMode resizeMode);
 
         // A real mouse button went down: end any touch move and stay hidden until
         // the modifier is released.
@@ -109,7 +110,7 @@ namespace GrabAndMoveInput
         void OnPointerUpdate(UINT32 pointerId, POINT pt);
         void OnPointerUp(UINT32 pointerId, POINT pt);
         void OnPointerLost(UINT32 pointerId);
-        bool StartDrag();
+        bool BeginPendingInteraction();
         bool IsResizeGesture() const;
         std::optional<ResizeContacts> ReadResizeContacts(UINT32 pointerId);
         void UpdateResize(UINT32 pointerId);
@@ -136,7 +137,8 @@ namespace GrabAndMoveInput
         HWND m_window = nullptr;
         HINSTANCE m_instance = nullptr;
         TouchMoveHost* m_host = nullptr;
-        bool m_enabled = false; // the settings, as of the last Update
+        bool m_moveEnabled = false;
+        bool m_standalonePinch = false;
         TouchResizeMode m_resizeMode = TouchResizeMode::Disabled;
         bool m_visible = false;
         bool m_suppressed = false; // stepped aside until the modifier is released

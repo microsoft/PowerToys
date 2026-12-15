@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 
 namespace Microsoft.PowerToys.Settings.UI.Library
 {
-    public class GrabAndMoveProperties
+    public class GrabAndMoveProperties : IJsonOnDeserialized, IJsonOnDeserializing
     {
         public GrabAndMoveProperties()
         {
@@ -39,6 +39,52 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("touchResizeWithPinch")]
         public BoolProperty TouchResizeWithPinch { get; set; }
 
+        // Keep the original and zoned profiles intact when saving the shared module file.
+        [JsonPropertyName("oneFingerMove")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public BoolProperty PreviousOneFingerMove { get; set; }
+
+        [JsonPropertyName("twoFingerResize")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public BoolProperty PreviousTwoFingerResize { get; set; }
+
+        [JsonPropertyName("twoFingerDrag")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public BoolProperty PreviousTwoFingerDrag { get; set; }
+
+        [JsonPropertyName("pinchResize")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public BoolProperty PreviousPinchResize { get; set; }
+
+        [JsonPropertyName("touchpadPinchEnabled")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public BoolProperty PreviousTouchpadPinchEnabled { get; set; }
+
+        [JsonPropertyName("touchDragEnabled")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public BoolProperty PreviousTouchDragEnabled { get; set; }
+
+        [JsonPropertyName("touchPinchEnabled")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public BoolProperty PreviousTouchPinchEnabled { get; set; }
+
+        [JsonPropertyName("touchpadResizeMode")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public IntProperty PreviousTouchpadResizeMode { get; set; }
+
+        [JsonPropertyName("touchResizeMode")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public IntProperty PreviousTouchResizeMode { get; set; }
+
+        [JsonPropertyName("separateMove")]
+        public BoolProperty OneFingerMove { get; set; } = new BoolProperty(false);
+
+        [JsonPropertyName("separateResize")]
+        public BoolProperty TwoFingerResize { get; set; } = new BoolProperty(false);
+
+        [JsonPropertyName("separatePinch")]
+        public BoolProperty SeparatePinch { get; set; } = new BoolProperty(false);
+
         [JsonPropertyName("modifierKey")]
         public IntProperty ModifierKey { get; set; }
 
@@ -59,5 +105,22 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         [JsonPropertyName("excluded_apps_for_modifier")]
         public StringProperty ExcludedAppsForModifier { get; set; }
+
+        void IJsonOnDeserializing.OnDeserializing()
+        {
+            OneFingerMove = null;
+            TwoFingerResize = null;
+            SeparatePinch = null;
+        }
+
+        void IJsonOnDeserialized.OnDeserialized()
+        {
+            // Migrate Alex's master switches only when this profile is missing.
+            bool padDrag = TouchpadMove.Value && TouchpadPinch.Value;
+            bool screenResize = TouchMove.Value && TouchPinch.Value;
+            OneFingerMove ??= new BoolProperty(TouchpadMove.Value || TouchMove.Value);
+            TwoFingerResize ??= new BoolProperty(padDrag || screenResize);
+            SeparatePinch ??= new BoolProperty(!padDrag && screenResize && TouchResizeWithPinch.Value);
+        }
     }
 }

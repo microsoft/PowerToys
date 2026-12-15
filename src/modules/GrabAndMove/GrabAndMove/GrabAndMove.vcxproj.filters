@@ -11,6 +11,15 @@
     <ClInclude Include="PinchMath.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="GestureSettings.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ResizeGeometry.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TouchpadPinch.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="TouchMove.h">
       <Filter>Header Files</Filter>
     </ClInclude>

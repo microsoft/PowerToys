@@ -87,7 +87,7 @@ namespace GrabAndMoveInput
             return;
         }
 
-        const bool singleFingerMotion = touch.count == 1 && touch.movedInLastReport;
+        const bool singleFingerMotion = touch.count == 1 && touch.movedInLastReport && host.MoveEnabled();
 
         switch (m_phase)
         {
@@ -159,7 +159,14 @@ namespace GrabAndMoveInput
                 }
                 else if (m_phase != Phase::ResizeRejected)
                 {
-                    m_resizePoint = ResizePoint(touch);
+                    if (m_pinching)
+                    {
+                        m_pinch.Sample(touch.first, touch.second);
+                    }
+                    else
+                    {
+                        m_resizePoint = ResizePoint(touch);
+                    }
                 }
             }
             return;
@@ -186,8 +193,16 @@ namespace GrabAndMoveInput
         }
 
         m_resizeScale = static_cast<double>(screenWidth) / touch.twoFingerWidth;
-        m_midpointX = Midpoint(touch.first.x, touch.second.x);
-        m_midpointY = Midpoint(touch.first.y, touch.second.y);
+        m_pinching = host.PinchSelected();
+        if (m_pinching)
+        {
+            m_pinch.Start(touch.first, touch.second, m_resizeScale);
+        }
+        else
+        {
+            m_midpointX = Midpoint(touch.first.x, touch.second.x);
+            m_midpointY = Midpoint(touch.first.y, touch.second.y);
+        }
         m_firstResizeId = touch.firstId;
         m_secondResizeId = touch.secondId;
         m_resizePoint = m_last = m_start;
@@ -215,7 +230,7 @@ namespace GrabAndMoveInput
     {
         if (m_phase == Phase::ResizeArmed)
         {
-            if (!ReachedDragThreshold(m_start, m_resizePoint))
+            if (m_pinching ? !m_pinch.Ready() : !ReachedDragThreshold(m_start, m_resizePoint))
             {
                 return;
             }
@@ -227,7 +242,11 @@ namespace GrabAndMoveInput
             m_phase = Phase::Resizing;
         }
 
-        if (m_last.x != m_resizePoint.x || m_last.y != m_resizePoint.y)
+        if (m_pinching)
+        {
+            m_pinch.Apply(host);
+        }
+        else if (m_last.x != m_resizePoint.x || m_last.y != m_resizePoint.y)
         {
             m_last = m_resizePoint;
             host.UpdateResize(m_last);
@@ -248,7 +267,11 @@ namespace GrabAndMoveInput
         }
         else if (phase == Phase::Resizing)
         {
-            if (m_last.x != m_resizePoint.x || m_last.y != m_resizePoint.y)
+            if (m_pinching)
+            {
+                m_pinch.Apply(host);
+            }
+            else if (m_last.x != m_resizePoint.x || m_last.y != m_resizePoint.y)
             {
                 // Apply the last report even if the lift beat the next timer tick.
                 host.UpdateResize(m_resizePoint);

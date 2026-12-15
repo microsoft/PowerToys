@@ -393,9 +393,19 @@ namespace GrabAndMoveInput
         const DeviceCache& device, UINT contacts, std::span<const TouchpadFinger> fingers, ULONGLONG now)
     {
         const bool sameTouch = contacts != 0 && m_contactDevice == device.device && IsFingerOn(now);
+        const LONG noise = (std::max)(device.width / MOTION_NOISE_DIVISOR, 1L);
+        if (contacts == 1 && fingers.size() == 1)
+        {
+            const bool continuing = sameTouch && m_contactCount == 1 && m_fingerCount == 1 &&
+                                    m_fingers[0].id == fingers.front().id && m_width == device.width;
+            if (m_singleFingerMotion.Update(fingers.front().position, noise, continuing))
+            {
+                m_lastMotionTick = now;
+                m_movedInLastReport = true;
+            }
+        }
         if (sameTouch)
         {
-            const LONG noise = (std::max)(device.width / MOTION_NOISE_DIVISOR, 1L);
             for (const auto& finger : fingers)
             {
                 for (UINT i = 0; i < m_fingerCount; ++i)

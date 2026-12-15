@@ -11,15 +11,16 @@
 // HID motion qualifies the drag; sampling the cursor preserves Windows pointer
 // acceleration without depending on whether the mouse hook accepts its events.
 //
-// With two-finger resize enabled, sliding both fingers drags the nearest edge
+// In drag mode, sliding both fingers drags the nearest edge
 // or corner of the window under the cursor. The fingers' midpoint is mapped
 // to screen pixels relative to the starting cursor position. Lifting either
-// finger ends the resize.
+// finger ends the resize. Pinch uses only separation and keeps the cursor fixed.
 //
 // This class only decides when a move or a resize starts and ends. Grab And
 // Move's core does the moving and resizing, through TouchpadMoveHost.
 
 #include "InputSource.h"
+#include "TouchpadPinch.h"
 
 namespace GrabAndMoveInput
 {
@@ -41,6 +42,9 @@ namespace GrabAndMoveInput
         // Ends the move at `end`.
         virtual void CompleteMove(POINT end) = 0;
 
+        virtual bool MoveEnabled() const = 0;
+        virtual bool PinchSelected() const = 0;
+        virtual void UpdatePinch(SIZE delta) = 0;
         virtual bool BeginResize(POINT start) = 0;
         virtual void UpdateResize(POINT point) = 0;
         virtual void CompleteResize() = 0;
@@ -56,6 +60,7 @@ namespace GrabAndMoveInput
         // for which reports stopped without a release.
         void OnTick(TouchpadMoveHost& host, const TouchpadContactState& touch, bool resizeEnabled);
 
+        bool Resizing() const { return m_phase == Phase::ResizeArmed || m_phase == Phase::Resizing || m_phase == Phase::ResizeRejected; }
         bool Busy() const { return m_phase != Phase::Idle; }
 
         // The setting was turned off: end the current touchpad interaction.
@@ -93,5 +98,7 @@ namespace GrabAndMoveInput
         double m_midpointY = 0;
         double m_resizeScale = 1.0; // screen pixels per touchpad unit
         POINT m_resizePoint{};
+        bool m_pinching = false;
+        TouchpadPinch m_pinch;
     };
 }

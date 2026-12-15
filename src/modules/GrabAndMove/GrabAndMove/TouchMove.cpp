@@ -118,9 +118,11 @@ namespace GrabAndMoveInput
         return !GetPointerInfo(pointerId, &info) || (info.pointerFlags & POINTER_FLAG_INCONTACT) != 0;
     }
 
-    void TouchMove::Update(bool enabled, TouchResizeMode resizeMode)
+    void TouchMove::Update(bool moveEnabled, TouchResizeMode resizeMode)
     {
-        m_enabled = enabled;
+        m_moveEnabled = moveEnabled;
+        const bool changedMode = m_resizeMode != resizeMode;
+        const bool enabled = moveEnabled || resizeMode != TouchResizeMode::Disabled;
         m_resizeMode = resizeMode;
         if (!m_window || !m_host)
         {
@@ -130,8 +132,8 @@ namespace GrabAndMoveInput
         const bool modifierHeld = m_host->IsModifierHeld();
         // A resize requires both contacts. Also recover if Windows dropped one without an up event.
         if (IsContactInProgress() &&
-            (!IsContactAlive(m_pointerId) ||
-             (IsResizeGesture() && (!enabled || resizeMode == TouchResizeMode::Disabled ||
+            (!enabled || (!moveEnabled && m_phase == Phase::Moving) || !IsContactAlive(m_pointerId) ||
+             (IsResizeGesture() && (changedMode || resizeMode == TouchResizeMode::Disabled ||
                                     !modifierHeld || !IsContactAlive(m_secondId)))))
         {
             EndContact();
@@ -229,7 +231,7 @@ namespace GrabAndMoveInput
         }
     }
 
-    bool TouchMove::StartDrag()
+    bool TouchMove::BeginPendingInteraction()
     {
         const bool resize = m_phase == Phase::ResizePending;
         if (!BelowCatcher([&] { return resize ? m_host->BeginResize(m_start) : m_host->BeginMove(m_start); }))
@@ -355,7 +357,7 @@ namespace GrabAndMoveInput
             return;
         }
         const POINT pt{ m_start.x + (midpoint.x - m_resizeOrigin->x), m_start.y + (midpoint.y - m_resizeOrigin->y) };
-        if (m_phase == Phase::ResizePending && (!ReachedDragThreshold(m_start, pt) || !StartDrag()))
+        if (m_phase == Phase::ResizePending && (!ReachedDragThreshold(m_start, pt) || !BeginPendingInteraction()))
         {
             return;
         }
@@ -368,7 +370,15 @@ namespace GrabAndMoveInput
 
     void TouchMove::StartPinch(UINT32 pointerId, POINT pt)
     {
-        if ((m_phase == Phase::MovePending && !StartDrag()) || !m_host->BeginPinch(m_last, m_lastPinchRect))
+        m_standalonePinch = !m_moveEnabled;
+        if (m_standalonePinch)
+        {
+            if (!BelowCatcher([&] { return m_host->BeginStandalonePinch(m_start, m_lastPinchRect); }))
+            {
+                return;
+            }
+        }
+        else if ((m_phase == Phase::MovePending && !BeginPendingInteraction()) || !m_host->BeginPinch(m_last, m_lastPinchRect))
         {
             return;
         }
@@ -400,7 +410,7 @@ namespace GrabAndMoveInput
 
     void TouchMove::EndPinch(UINT32 liftedId)
     {
-        if (!m_host->IsActive() || !m_host->IsModifierHeld())
+        if (m_standalonePinch || !m_moveEnabled || !m_host->IsActive() || !m_host->IsModifierHeld())
         {
             EndContact();
             return;
@@ -443,7 +453,7 @@ namespace GrabAndMoveInput
                 m_phase = Phase::Spent;
                 return;
             }
-            if (ReachedDragThreshold(m_start, pt) && StartDrag())
+            if (m_moveEnabled && ReachedDragThreshold(m_start, pt) && BeginPendingInteraction())
             {
                 m_host->UpdateDrag(pt);
             }
@@ -534,7 +544,7 @@ namespace GrabAndMoveInput
         // Handled without DefWindowProc, so the touch is not turned into mouse input.
         case WM_POINTERDOWN:
             OnPointerDown(pointerId, pt);
-            Update(m_enabled, m_resizeMode);
+            Update(m_moveEnabled, m_resizeMode);
             return 0;
 
         case WM_POINTERUPDATE:
@@ -557,7 +567,7 @@ namespace GrabAndMoveInput
             {
                 OnPointerUp(pointerId, pt);
             }
-            Update(m_enabled, m_resizeMode); // hide once the modifier is no longer held
+            Update(m_moveEnabled, m_resizeMode); // hide once the modifier is no longer held
             return 0;
 
         case WM_POINTERCAPTURECHANGED:
