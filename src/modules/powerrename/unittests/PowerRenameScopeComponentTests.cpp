@@ -30,7 +30,7 @@ extern std::vector<std::wstring> g_files;
 namespace
 {
     namespace fs = std::filesystem;
-    constexpr unsigned commandCaseCount = 34;
+    constexpr unsigned commandCaseCount = 35;
 
     void Require(bool condition, const char* message)
     {
@@ -263,6 +263,10 @@ namespace
 
         HRESULT QueryInterface(REFIID iid, void** result) override
         {
+            if (!result)
+            {
+                return E_POINTER;
+            }
             *result = nullptr;
             const bool supported = iid == __uuidof(IUnknown) || iid == __uuidof(IPowerRenameManager);
             Log().Record(iid == __uuidof(IUnknown) ? "QI.IUnknown" :
@@ -927,6 +931,17 @@ namespace
 
             if (Paths().scenario == L"commands")
             {
+                Log().phase = "action:QueryInterface-null-output";
+                const auto beforeNullOutput = Log().calls.size();
+                ++Log().cases;
+                logger->info("Running QueryInterface null-output regression assertion");
+                logger->flush();
+                Require(recorder->QueryInterface(__uuidof(IPowerRenameManager), nullptr) == E_POINTER,
+                    "QueryInterface rejects a null output pointer");
+                Require(Log().calls.size() == beforeNullOutput,
+                    "rejected QueryInterface does not acquire a reference or record other effects");
+                ++Log().passed;
+
                 struct Case
                 {
                     const char* name;
