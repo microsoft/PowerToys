@@ -133,40 +133,48 @@ public class SamplePagesTests : CommandPaletteTestBase
     /// </summary>
     private void SearchForSamplePages()
     {
+        const int RefreshIntervalMs = 15_000;
         SetSearchBox("Sample Pages");
-        var deadline = DateTime.UtcNow.AddSeconds(90);
-        var nextRefresh = DateTime.UtcNow.AddSeconds(15);
-        while (DateTime.UtcNow < deadline)
+        var deadline = Environment.TickCount64 + 90_000;
+        var nextRefresh = Environment.TickCount64 + RefreshIntervalMs;
+        var lastState = "Waiting for stable selection";
+        while (Environment.TickCount64 < deadline)
         {
-            var item = FindExactItem("Sample Pages", timeoutMS: 1000);
-            if (item is not null)
+            // Discovery can replace a result while it is being selected. Let the next refresh
+            // recover a transient selection timeout within the overall setup budget.
+            var selectionBudget = (int)(Math.Min(nextRefresh, deadline) - Environment.TickCount64);
+            if (selectionBudget <= 0)
             {
-                SelectResult("Sample Pages");
-                var secondaryReady = CommandPaletteSession
-                    .FindAll<Button>(By.AccessibilityId("SecondaryCommandButton"), timeoutMS: 0)
-                    .Any(button => button.Name == "Sample List Page" && button.Displayed);
-                var contextReady = CommandPaletteSession
-                    .FindAll<Button>(By.AccessibilityId("MoreContextMenuButton"), timeoutMS: 0)
-                    .Any(button => button.Displayed);
-                if (secondaryReady && contextReady)
-                {
-                    CommandPaletteSession.Find<TextBox>(By.AccessibilityId("MainSearchBox")).Focus();
-                    return;
-                }
-            }
-
-            if (DateTime.UtcNow >= nextRefresh)
-            {
-                // Refresh when extension discovery or its context commands finish after the query.
+                Step($"Refreshing Sample Pages search. {lastState}");
                 SetSearchBox(string.Empty);
                 SetSearchBox("Sample Pages");
-                nextRefresh = DateTime.UtcNow.AddSeconds(15);
+                nextRefresh = Environment.TickCount64 + RefreshIntervalMs;
+                continue;
             }
 
+            if (TrySelectResult("Sample Pages", selectionBudget) is null)
+            {
+                lastState = "Result did not settle with stable selection and bounds.";
+                continue;
+            }
+
+            var secondaryReady = CommandPaletteSession
+                .FindAll<Button>(By.AccessibilityId("SecondaryCommandButton"), timeoutMS: 0)
+                .Any(button => button.Name == "Sample List Page" && button.Displayed);
+            var contextReady = CommandPaletteSession
+                .FindAll<Button>(By.AccessibilityId("MoreContextMenuButton"), timeoutMS: 0)
+                .Any(button => button.Displayed);
+            if (secondaryReady && contextReady)
+            {
+                CommandPaletteSession.Find<TextBox>(By.AccessibilityId("MainSearchBox")).Focus();
+                return;
+            }
+
+            lastState = $"Result selected. Secondary command visible={secondaryReady}, context menu visible={contextReady}.";
             Thread.Sleep(500);
         }
 
-        Assert.Fail("Command Palette did not finish loading the registered SamplePagesExtension's 'Sample Pages' command and its context commands.");
+        Assert.Fail($"Command Palette did not finish loading the registered SamplePagesExtension's 'Sample Pages' command and its context commands. {lastState}");
     }
 
     private NavigationViewItem? FindExactItem(string name, int timeoutMS = 5000)
