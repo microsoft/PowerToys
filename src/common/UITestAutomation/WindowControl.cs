@@ -96,6 +96,7 @@ public static class WindowControl
     private const uint GaParent = 1;
     private const uint GaRoot = 2;
     private const uint AbortIfHung = 0x2;
+    private const int HitTransparent = -1;
     private const int HitCaption = 2;
 #pragma warning disable SA1310 // Field names should not contain underscore - Win32 constant name
     private const int SW_RESTORE = 9;
@@ -545,6 +546,7 @@ public static class WindowControl
                     window,
                     atPoint,
                     child => GetAncestor(child, GaRoot),
+                    child => GetAncestor(child, GaParent),
                     child => SendMessageTimeoutW(child, WM_NCHITTEST, IntPtr.Zero, point, AbortIfHung, 250, out var hit) != IntPtr.Zero
                         ? hit.ToInt64()
                         : 0);
@@ -565,13 +567,45 @@ public static class WindowControl
         IntPtr window,
         IntPtr atPoint,
         Func<IntPtr, IntPtr> getRoot,
+        Func<IntPtr, IntPtr> getParent,
         Func<IntPtr, long> hitTest)
     {
         ArgumentNullException.ThrowIfNull(getRoot);
+        ArgumentNullException.ThrowIfNull(getParent);
         ArgumentNullException.ThrowIfNull(hitTest);
 
-        // Win11 Explorer's caption is a child HWND; its CabinetWClass root reports HTCLIENT.
-        return window != IntPtr.Zero && atPoint != IntPtr.Zero && getRoot(atPoint) == window && hitTest(atPoint) == HitCaption;
+        if (window == IntPtr.Zero || atPoint == IntPtr.Zero || getRoot(atPoint) != window)
+        {
+            return false;
+        }
+
+        // Cross-process WindowFromPoint does not send WM_NCHITTEST to skip HTTRANSPARENT children.
+        // Win11 Explorer's caption child reports HTCAPTION directly (while CabinetWClass reports HTCLIENT),
+        // whereas Win10 Explorer's Ribbon children report HTTRANSPARENT and delegate to CabinetWClass.
+        var current = atPoint;
+        while (current != IntPtr.Zero)
+        {
+            var hit = hitTest(current);
+            if (hit != HitTransparent)
+            {
+                return hit == HitCaption;
+            }
+
+            if (current == window)
+            {
+                return false;
+            }
+
+            var parent = getParent(current);
+            if (parent == current)
+            {
+                return false;
+            }
+
+            current = parent;
+        }
+
+        return false;
     }
 
     internal static bool TryClickExposedCaption(
