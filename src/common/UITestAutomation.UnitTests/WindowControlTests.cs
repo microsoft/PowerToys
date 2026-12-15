@@ -21,7 +21,71 @@ public sealed class WindowControlTests
             root,
             child,
             _ => root,
+            _ => throw new AssertFailedException("A non-transparent child must not walk to its parent."),
             target => target == child ? 2 : 1));
+    }
+
+    [TestMethod]
+    public void CaptionHitTestWalksParentsThroughTransparentChildrenToCaption()
+    {
+        var root = new IntPtr(1);
+        var dock = new IntPtr(2);
+        var ribbon = new IntPtr(3);
+        var parents = new Dictionary<IntPtr, IntPtr>
+        {
+            [ribbon] = dock,
+            [dock] = root,
+        };
+
+        Assert.IsTrue(WindowControl.IsExposedCaption(
+            root,
+            ribbon,
+            _ => root,
+            child => parents[child],
+            target => target == root ? 2 : -1));
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(8)]
+    [DataRow(9)]
+    [DataRow(20)]
+    public void CaptionHitTestRejectsTransparentChildWhenAncestorReturnsNonCaption(int hit)
+    {
+        var root = new IntPtr(1);
+        var child = new IntPtr(2);
+        Assert.IsFalse(WindowControl.IsExposedCaption(
+            root,
+            child,
+            _ => root,
+            target => target == child ? root : IntPtr.Zero,
+            target => target == child ? -1 : hit));
+    }
+
+    [TestMethod]
+    public void CaptionHitTestStopsAtRootWhenRootIsTransparent()
+    {
+        var root = new IntPtr(1);
+        var child = new IntPtr(2);
+        Assert.IsFalse(WindowControl.IsExposedCaption(
+            root,
+            child,
+            _ => root,
+            target => target == child ? root : throw new AssertFailedException("Must not walk past the root window."),
+            _ => -1));
+    }
+
+    [TestMethod]
+    public void CaptionHitTestReturnsFalseWhenTransparentChainHasNoParent()
+    {
+        var root = new IntPtr(1);
+        var child = new IntPtr(2);
+        Assert.IsFalse(WindowControl.IsExposedCaption(
+            root,
+            child,
+            _ => root,
+            _ => IntPtr.Zero,
+            _ => -1));
     }
 
     [TestMethod]
@@ -31,6 +95,7 @@ public sealed class WindowControlTests
             new IntPtr(1),
             new IntPtr(2),
             _ => new IntPtr(3),
+            _ => throw new AssertFailedException("A foreign window must not be walked."),
             _ => throw new AssertFailedException("A foreign window must not be hit-tested or clicked.")));
     }
 
@@ -42,7 +107,7 @@ public sealed class WindowControlTests
     public void CaptionHitTestRejectsClientContentAndCaptionButtons(int hit)
     {
         var window = new IntPtr(1);
-        Assert.IsFalse(WindowControl.IsExposedCaption(window, window, _ => window, _ => hit));
+        Assert.IsFalse(WindowControl.IsExposedCaption(window, window, _ => window, _ => IntPtr.Zero, _ => hit));
     }
 
     [TestMethod]
