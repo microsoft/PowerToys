@@ -49,10 +49,10 @@ namespace PowerLauncher
         private bool _coldStateHotkeyPressed;
         private bool _disposedValue;
 
-        private static readonly string OpenSoundPath = Path.Combine(AppContext.BaseDirectory, "Sounds", "open.wav");
-        private static readonly string CloseSoundPath = Path.Combine(AppContext.BaseDirectory, "Sounds", "close.wav");
-        private static readonly Lazy<PinnedSound> OpenSound = new Lazy<PinnedSound>(() => PinnedSound.Load(OpenSoundPath));
-        private static readonly Lazy<PinnedSound> CloseSound = new Lazy<PinnedSound>(() => PinnedSound.Load(CloseSoundPath));
+        private const string OpenSoundResource = "PowerLauncher.Sounds.open.wav";
+        private const string CloseSoundResource = "PowerLauncher.Sounds.close.wav";
+        private static readonly Lazy<PinnedSound> OpenSound = new Lazy<PinnedSound>(() => PinnedSound.Load(OpenSoundResource));
+        private static readonly Lazy<PinnedSound> CloseSound = new Lazy<PinnedSound>(() => PinnedSound.Load(CloseSoundResource));
 
         private IDisposable _reactiveSubscription;
         private Point _mouseDownPosition;
@@ -850,7 +850,7 @@ namespace PowerLauncher
 
             if (sound == null)
             {
-                Log.Info($"Sound file not found: {(isOpening ? OpenSoundPath : CloseSoundPath)}", GetType());
+                Log.Info($"Sound resource not found: {(isOpening ? OpenSoundResource : CloseSoundResource)}", GetType());
                 return;
             }
 
@@ -875,20 +875,23 @@ namespace PowerLauncher
 
             public IntPtr Pointer => _handle.AddrOfPinnedObject();
 
-            public static PinnedSound Load(string path)
+            public static PinnedSound Load(string resourceName)
             {
                 try
                 {
-                    if (!File.Exists(path))
+                    using Stream stream = typeof(MainWindow).Assembly.GetManifestResourceStream(resourceName);
+                    if (stream == null)
                     {
                         return null;
                     }
 
-                    return new PinnedSound(File.ReadAllBytes(path));
+                    using MemoryStream memoryStream = new MemoryStream();
+                    stream.CopyTo(memoryStream);
+                    return new PinnedSound(memoryStream.ToArray());
                 }
                 catch (Exception ex)
                 {
-                    Log.Exception($"Failed to load sound file: {path}", ex, typeof(MainWindow));
+                    Log.Exception($"Failed to load sound resource: {resourceName}", ex, typeof(MainWindow));
                     return null;
                 }
             }
