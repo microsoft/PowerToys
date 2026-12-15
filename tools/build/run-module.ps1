@@ -201,9 +201,14 @@ if ($NoLaunch) {
 # Refuse to fight with an installed PowerToys quietly
 $running = Get-Process -Name 'PowerToys' -ErrorAction SilentlyContinue
 if ($running) {
-    $installed = $running | Where-Object { $_.Path -and ($_.Path -notlike "$repoRoot*") }
+    $repoPrefix = $repoRoot.TrimEnd('\') + '\'
+    $installed = $running | Where-Object {
+        $path = $null
+        try { $path = $_.Path } catch { }
+        -not $path -or -not $path.StartsWith($repoPrefix, [System.StringComparison]::OrdinalIgnoreCase)
+    }
     if ($installed) {
-        Write-Warning "An installed PowerToys is running ($($installed[0].Path)). Exit it first; two runners compete for keyboard hooks and hotkeys."
+        Write-Warning "A PowerToys instance from outside this checkout is running (or its path could not be verified). Exit it first, several runners compete for keyboard hooks and hotkeys."
         exit 1
     }
     Write-Host "[RUN-MODULE] Stopping previously launched dev runner(s)."
