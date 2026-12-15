@@ -39,7 +39,7 @@ Build and assemble the layout, but do not start the runner.
 
 .PARAMETER ExtraArgs
 Additional arguments forwarded to MSBuild. Each value is passed to MSBuild as a single
-argument, so quote values containing spaces, e.g. '/p:Foo=a b'.
+argument, so quote values containing spaces, e.g. '/p:Foo=a b'. Each must start with '/' or '-'.
 
 .EXAMPLE
 .\tools\build\run-module.ps1 -Module peek
@@ -73,6 +73,12 @@ param (
 $Module = @($Module | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if ($Module.Count -eq 0) {
     Write-Error "-Module requires at least one module name under src\modules"
+    exit 1
+}
+
+$badArgs = @($ExtraArgs | Where-Object { $_ -and $_ -notmatch '^[/-]' })
+if ($badArgs.Count -gt 0) {
+    Write-Error ("Unexpected argument(s): {0}. Extra arguments are forwarded to MSBuild and must start with '/' or '-'. To build several modules use -Module a,b (comma-separated, no spaces)." -f ($badArgs -join ' '))
     exit 1
 }
 
