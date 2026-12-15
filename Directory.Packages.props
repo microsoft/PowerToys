@@ -101,7 +101,7 @@
     <PackageVersion Include="ReverseMarkdown" Version="4.1.0" />
     <PackageVersion Include="ScipBe.Common.Office.OneNote" Version="3.0.1" />
     <PackageVersion Include="ScreenRecorderLib" Version="6.6.0" />
-    <PackageVersion Include="SharpCompress" Version="0.50.1" />
+    <PackageVersion Include="SharpCompress" Version="0.50.12" />
     <PackageVersion Include="Shmuelie.WinRTServer" Version="2.1.1" />
     <!-- Don't update SkiaSharp.Views.WinUI to version 3.* branch as this brakes the HexBox control in Registry Preview. -->
     <PackageVersion Include="SkiaSharp.Views.WinUI" Version="2.88.9" />
