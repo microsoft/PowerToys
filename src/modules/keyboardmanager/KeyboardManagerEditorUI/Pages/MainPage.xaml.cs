@@ -306,19 +306,20 @@ namespace KeyboardManagerEditorUI.Pages
             Action? prepareDialog = null,
             Action? onClosed = null)
         {
-            void PrepareWithXamlRoot()
+            if (dialog is null)
             {
-                dialog!.XamlRoot ??= XamlRoot;
-                prepareDialog?.Invoke();
+                return Task.FromResult<ContentDialogResult?>(null);
             }
 
             return _dialogCoordinator.TryShowAsync(
                 dialogName: dialogName,
-                isLoaded: IsLoaded,
-                hasXamlRoot: dialog is not null && XamlRoot is not null,
-                isDisposed: _disposed,
-                showDialogAsync: () => dialog!.ShowAsync().AsTask(),
-                prepareDialog: PrepareWithXamlRoot,
+                canShow: !_disposed && IsLoaded && XamlRoot is not null,
+                showDialogAsync: () =>
+                {
+                    dialog.XamlRoot ??= XamlRoot;
+                    return dialog.ShowAsync().AsTask();
+                },
+                prepareDialog: prepareDialog,
                 onClosed: onClosed,
                 logError: (message, ex) => Logger.LogError(message, ex));
         }
@@ -504,11 +505,17 @@ namespace KeyboardManagerEditorUI.Pages
 
             void CleanupRemappingDialog()
             {
-                RemappingDialog.PrimaryButtonClick -= RemappingDialog_PrimaryButtonClick;
-                UnifiedMappingControl.ValidationStateChanged -= UnifiedMappingControl_ValidationStateChanged;
                 _isEditMode = false;
                 _editingItem = null;
-                KeyboardHookHelper.Instance.CleanupHook();
+                UnifiedMappingControl.ValidationStateChanged -= UnifiedMappingControl_ValidationStateChanged;
+                try
+                {
+                    RemappingDialog.PrimaryButtonClick -= RemappingDialog_PrimaryButtonClick;
+                }
+                finally
+                {
+                    KeyboardHookHelper.Instance.CleanupHook();
+                }
             }
 
             return TryShowDialogAsync(
