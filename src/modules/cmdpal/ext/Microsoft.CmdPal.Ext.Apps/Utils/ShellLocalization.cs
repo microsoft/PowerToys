@@ -34,12 +34,10 @@ public class ShellLocalization
             return value;
         }
 
-        void* shellItemPtrVoid = null;
         try
         {
-            var retCode = PInvoke.SHCreateItemFromParsingName(path, null, typeof(IShellItem).GUID, out shellItemPtrVoid).ThrowOnFailure();
-            using var shellItemHandle = new SafeComHandle((IntPtr)shellItemPtrVoid);
-            IShellItem* shellItemPtr = (IShellItem*)shellItemPtrVoid;
+            var retCode = PInvoke.SHCreateItemFromParsingName(path, null, out IShellItem* shellItemPtr).ThrowOnFailure();
+            using var shellItemHandle = new SafeComHandle((IntPtr)shellItemPtr);
 
             var hr = shellItemPtr->GetDisplayName(SIGDN.SIGDN_NORMALDISPLAY, out var filenamePtr);
 

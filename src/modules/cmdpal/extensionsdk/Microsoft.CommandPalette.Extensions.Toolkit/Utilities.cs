@@ -75,7 +75,7 @@ public class Utilities
                 // We don't actually need the package ID. We just need to know
                 // if we have a package or not, and APPMODEL_ERROR_NO_PACKAGE
                 // is a quick way to find out.
-                var win32Error = PInvoke.GetCurrentPackageId(ref bufferSize, bytes);
+                var win32Error = PInvoke.GetCurrentPackageId(ref bufferSize, p);
                 return win32Error != APPMODEL_ERROR_NO_PACKAGE;
             }
         }

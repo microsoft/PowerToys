@@ -1,4 +1,7 @@
 {
   "$schema": "https://aka.ms/CsWin32.schema.json",
-  "allowMarshaling": false
+  "allowMarshaling": false,
+  "friendlyOverloads": {
+    "comOutPtrGenericOverloads": false
+  }
 }

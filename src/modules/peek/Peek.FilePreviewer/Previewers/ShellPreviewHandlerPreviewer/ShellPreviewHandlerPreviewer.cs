@@ -93,11 +93,10 @@ namespace Peek.FilePreviewer.Previewers
                             // This runs the preview handler in a separate process (prevhost.exe)
                             if (!HandlerFactories.TryGetValue(clsid, out var factory))
                             {
-                                var hr = PInvoke_FilePreviewer.CoGetClassObject(clsid, CLSCTX.CLSCTX_LOCAL_SERVER, null, typeof(IClassFactory).GUID, out object pFactory);
+                                var hr = PInvoke_FilePreviewer.CoGetClassObject(clsid, CLSCTX.CLSCTX_LOCAL_SERVER, null, out IClassFactory newFactory);
                                 Marshal.ThrowExceptionForHR(hr);
 
                                 // Storing the factory in memory helps makes the handlers load faster
-                                var newFactory = (IClassFactory)pFactory;
                                 newFactory.LockServer(true);
 
                                 // Two threads can both miss TryGetValue, both CoGetClassObject,
@@ -129,9 +128,8 @@ namespace Peek.FilePreviewer.Previewers
 
                             try
                             {
-                                var iid = typeof(IPreviewHandler).GUID;
-                                factory.CreateInstance(null, &iid, out var instance);
-                                return instance as IPreviewHandler;
+                                factory.CreateInstance(null, out IPreviewHandler instance);
+                                return instance;
                             }
                             catch
                             {
@@ -200,10 +198,10 @@ namespace Peek.FilePreviewer.Previewers
                     }
                     else if (previewHandler is IInitializeWithItem initWithItem)
                     {
-                        var hr = PInvoke_FilePreviewer.SHCreateItemFromParsingName(FileItem.Path, null, typeof(IShellItem).GUID, out var item);
+                        var hr = PInvoke_FilePreviewer.SHCreateItemFromParsingName(FileItem.Path, null, out IShellItem item);
                         Marshal.ThrowExceptionForHR(hr);
 
-                        initWithItem.Initialize((IShellItem)item, STGM_READ);
+                        initWithItem.Initialize(item, STGM_READ);
                     }
                     else if (previewHandler is IInitializeWithFile initWithFile)
                     {

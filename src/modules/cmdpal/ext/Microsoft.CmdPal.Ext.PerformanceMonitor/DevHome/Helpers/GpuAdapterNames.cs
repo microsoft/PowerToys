@@ -112,12 +112,10 @@ internal static class GpuAdapterNames
 
         try
         {
-            if (PInvoke.CreateDXGIFactory1(IDXGIFactory1.IID_Guid, out var factoryPtr).Failed || factoryPtr is null)
+            if (PInvoke.CreateDXGIFactory1(out factory).Failed || factory is null)
             {
                 return adapters;
             }
-
-            factory = (IDXGIFactory1*)factoryPtr;
 
             for (uint index = 0; ; index++)
             {

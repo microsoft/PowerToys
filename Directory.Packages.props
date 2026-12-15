@@ -66,7 +66,7 @@
     <!-- Kept at the .NET runtime version to match the shared framework copy; some projects use ExcludeAssets=runtime. -->
     <PackageVersion Include="Microsoft.Win32.SystemEvents" Version="$(DotNetRuntimePackageVersion)" />
     <PackageVersion Include="Microsoft.WindowsPackageManager.ComInterop" Version="1.10.340" />
-    <PackageVersion Include="Microsoft.Windows.CsWin32" Version="0.3.269" />
+    <PackageVersion Include="Microsoft.Windows.CsWin32" Version="0.3.371" />
     <!--
       CsWinRT must ship the same WinRT.Runtime.dll version as the Microsoft.Windows.SDK.NET.Ref pack selected by WindowsSdkPackageVersion in src\Common.Dotnet.props.
       Class-library deps.json files list both copies, and .pipelines\verifyDepsJsonLibraryVersions.ps1 fails the build when their versions differ.
