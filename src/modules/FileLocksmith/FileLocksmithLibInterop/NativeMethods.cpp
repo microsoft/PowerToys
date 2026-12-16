@@ -1,15 +1,21 @@
 #include "pch.h"
 #include "NativeMethods.h"
-#include "FileLocksmith.h"
 #include "../FileLocksmithLib/Constants.h"
 
 namespace winrt::PowerToys::FileLocksmithLib::Interop::implementation
 {
 
 #pragma region HelperMethods
+    constexpr size_t LongMaxPathSize = 65536;
+
     std::wstring executable_path()
     {
-        return pid_to_full_path(GetCurrentProcessId());
+        std::wstring result(LongMaxPathSize, L'\0');
+
+        // Returns zero on failure, so it's okay to resize to zero.
+        auto length = GetModuleFileNameW(nullptr, result.data(), static_cast<DWORD>(result.size()));
+        result.resize(length);
+        return result;
     }
     std::wstring paths_file()
     {
@@ -22,42 +28,6 @@ namespace winrt::PowerToys::FileLocksmithLib::Interop::implementation
     }
 
 #pragma endregion
-
-    com_array<winrt::PowerToys::FileLocksmithLib::Interop::ProcessResult> NativeMethods::FindProcessesRecursive(array_view<hstring const> paths)
-    {
-        std::vector<std::wstring> paths_cpp{ paths.begin(), paths.end() };
-
-        auto result_cpp = find_processes_recursive(paths_cpp);
-        const auto result_size = static_cast<int>(result_cpp.size());
-
-        std::vector<ProcessResult> result;
-
-        if (result_size == 0)
-        {
-            return com_array<ProcessResult>();
-        }
-
-        for (int i = 0; i < result_size; i++)
-        {
-            result.push_back(ProcessResult
-            {
-                hstring { result_cpp[i].name },
-                result_cpp[i].pid,
-                hstring{ result_cpp[i].user },
-                    winrt::com_array<hstring>
-                {
-                    result_cpp[i].files.begin(), result_cpp[i].files.end()
-                }
-            });
-        }
-
-        return com_array<ProcessResult>{ result.begin(), result.end() };
-    }
-
-    hstring NativeMethods::PidToFullPath(uint32_t pid)
-    {
-        return hstring{ pid_to_full_path(pid) };
-    }
 
     com_array<hstring> NativeMethods::ReadPathsFromFile()
     {

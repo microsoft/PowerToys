@@ -6,7 +6,7 @@
     xmlns:core="using:Microsoft.Xaml.Interactions.Core"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:interactivity="using:Microsoft.Xaml.Interactivity"
-    xmlns:interop="using:PowerToys.FileLocksmithLib.Interop"
+    xmlns:finder="using:PowerToys.LockingProcessFinder"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
     xmlns:tkconverters="using:CommunityToolkit.WinUI.Converters"
@@ -93,7 +93,7 @@
                     ItemsSource="{x:Bind ViewModel.Processes}"
                     SelectionMode="None">
                     <ListView.ItemTemplate>
-                        <DataTemplate x:DataType="interop:ProcessResult">
+                        <DataTemplate x:DataType="finder:LockingProcess">
                             <tkcontrols:SettingsExpander Margin="0,0,0,4">
                                 <tkcontrols:SettingsExpander.Resources>
                                     <x:Double x:Key="SettingsCardWrapThreshold">0</x:Double>
@@ -104,8 +104,8 @@
                                         <Image
                                             Width="16"
                                             Height="16"
-                                            Source="{x:Bind pid, Converter={StaticResource pidToIconConverter}}" />
-                                        <TextBlock IsTextSelectionEnabled="True" Text="{x:Bind name}" />
+                                            Source="{x:Bind Pid, Converter={StaticResource pidToIconConverter}}" />
+                                        <TextBlock IsTextSelectionEnabled="True" Text="{x:Bind Name}" />
                                     </StackPanel>
                                 </tkcontrols:SettingsExpander.Header>
                                 <tkcontrols:SettingsExpander.Content>
@@ -113,7 +113,7 @@
                                         <FontIcon
                                             Foreground="{ThemeResource InfoBarWarningSeverityIconBackground}"
                                             Glyph="&#xE7BA;"
-                                            Visibility="{x:Bind user, Mode=OneTime, Converter={StaticResource userToSystemWarningVisibilityConverter}}">
+                                            Visibility="{x:Bind User, Mode=OneTime, Converter={StaticResource userToSystemWarningVisibilityConverter}}">
                                             <ToolTipService.ToolTip>
                                                 <TextBlock x:Uid="ProcessIsSystemUserWarning" TextWrapping="Wrap" />
                                             </ToolTipService.ToolTip>
@@ -134,19 +134,19 @@
                                         <TextBlock
                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                             IsTextSelectionEnabled="True"
-                                            Text="{x:Bind pid}" />
+                                            Text="{x:Bind Pid}" />
                                     </tkcontrols:SettingsCard>
                                     <tkcontrols:SettingsCard x:Uid="User">
                                         <TextBlock
                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                             IsTextSelectionEnabled="True"
-                                            Text="{x:Bind user}" />
+                                            Text="{x:Bind User}" />
                                     </tkcontrols:SettingsCard>
                                     <tkcontrols:SettingsCard>
                                         <tkcontrols:SettingsCard.Header>
                                             <TextBlock>
                                                 <Run x:Uid="Files" />
-                                                <Run Text="(" /><Run Text="{x:Bind files, Converter={StaticResource fileCountConverter}}" /><Run Text=")" />
+                                                <Run Text="(" /><Run Text="{x:Bind Files, Converter={StaticResource fileCountConverter}}" /><Run Text=")" />
                                             </TextBlock>
                                         </tkcontrols:SettingsCard.Header>
                                         <Button Click="ShowProcessFiles_Click">

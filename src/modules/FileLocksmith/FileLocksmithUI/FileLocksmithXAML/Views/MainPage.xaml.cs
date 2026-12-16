@@ -6,8 +6,8 @@ using System;
 
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using PowerToys.FileLocksmithLib.Interop;
 using PowerToys.FileLocksmithUI.ViewModels;
+using PowerToys.LockingProcessFinder;
 
 namespace PowerToys.FileLocksmithUI.Views
 {
@@ -29,8 +29,8 @@ namespace PowerToys.FileLocksmithUI.Views
 
         private async void ShowProcessFiles_Click(object sender, RoutedEventArgs e)
         {
-            var processResult = (ProcessResult)((FrameworkElement)sender).DataContext;
-            ProcessFilesListDialogTextBlock.Text = string.Join(Environment.NewLine, processResult.files);
+            var process = (LockingProcess)((FrameworkElement)sender).DataContext;
+            ProcessFilesListDialogTextBlock.Text = string.Join(Environment.NewLine, process.Files);
 
             await ProcessFilesListDialog.ShowAsync();
         }

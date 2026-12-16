@@ -1,6 +1,6 @@
 #include "pch.h"
 #include "CLILogic.h"
-#include "FileLocksmithLib/FileLocksmith.h"
+#include <common/LockingProcessFinder/LockingProcessFinderLib/LockingProcessFinder.h>
 #include "FileLocksmithLib/Trace.h"
 #include <iostream>
 #include "resource.h"

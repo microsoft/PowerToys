@@ -74,9 +74,6 @@
     <ClCompile Include="Settings.cpp" />
     <ClCompile Include="Trace.cpp" />
     <ClCompile Include="FileLocksmithLib.cpp" />
-    <ClCompile Include="..\FileLocksmithLibInterop\FileLocksmith.cpp" />
-    <ClCompile Include="..\FileLocksmithLibInterop\NtdllBase.cpp" />
-    <ClCompile Include="..\FileLocksmithLibInterop\NtdllExtensions.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader Condition="'$(UsePrecompiledHeaders)' != 'false'">Create</PrecompiledHeader>
     </ClCompile>

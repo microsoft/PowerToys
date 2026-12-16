@@ -32,6 +32,16 @@
       <Platform Solution="*|ARM64" Project="ARM64" />
       <Platform Solution="*|x64" Project="x64" />
     </Project>
+    <Project Path="src/common/LockingProcessFinder/LockingProcessFinder.UnitTests/LockingProcessFinder.UnitTests.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/common/LockingProcessFinder/LockingProcessFinder/LockingProcessFinder.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/common/LockingProcessFinder/LockingProcessFinderLib/LockingProcessFinderLib.vcxproj" Id="7347683e-9669-4969-8925-2294db7dd35f" />
+    <Project Path="src/common/LockingProcessFinder/LockingProcessFinderNative/LockingProcessFinderNative.vcxproj" Id="b113ff31-ff76-4bc3-acb9-5be6921a4349" />
     <Project Path="src/common/ManagedCommon/ManagedCommon.csproj">
       <Platform Solution="*|ARM64" Project="ARM64" />
       <Platform Solution="*|x64" Project="x64" />

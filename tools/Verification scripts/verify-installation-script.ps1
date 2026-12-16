@@ -465,6 +465,8 @@ function Test-CoreFiles {
         'PowerToys.FileLocksmithExt.dll',
         'PowerToys.FileLocksmithUI.exe',
         'PowerToys.FileLocksmithUI.dll',
+        'PowerToys.LockingProcessFinder.dll',
+        'PowerToys.LockingProcessFinder.Native.dll',
         'PowerToys.FileLocksmithContextMenu.dll',
         'Peek.Common.dll',
         'Peek.FilePreviewer.dll',

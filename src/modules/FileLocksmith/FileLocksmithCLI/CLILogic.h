@@ -1,7 +1,7 @@
 #pragma once
 #include <vector>
 #include <string>
-#include "FileLocksmithLib/FileLocksmith.h"
+#include <common/LockingProcessFinder/LockingProcessFinderLib/LockingProcessFinder.h>
 #include <Windows.h>
 
 struct CommandResult

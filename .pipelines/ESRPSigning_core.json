@@ -123,6 +123,8 @@
             "WinUI3Apps\\PowerToys.FileLocksmithExt.dll",
             "WinUI3Apps\\PowerToys.FileLocksmithUI.exe",
             "WinUI3Apps\\PowerToys.FileLocksmithUI.dll",
+            "WinUI3Apps\\PowerToys.LockingProcessFinder.dll",
+            "WinUI3Apps\\PowerToys.LockingProcessFinder.Native.dll",
             "WinUI3Apps\\PowerToys.FileLocksmithContextMenu.dll",
             "FileLocksmithContextMenuPackage.msix",
             "FileLocksmithCLI.exe",

@@ -82,8 +82,8 @@ A medium-IL File Locksmith can't `DuplicateHandle`/read modules of higher-integr
 None pre-canned. Create a temp file and lock it with a helper process (pwsh holding `File.Open(path, OpenOrCreate, Read, ReadWrite)` so multiple lockers coexist).
 
 ## Source citations
-- `FileLocksmithLibInterop\FileLocksmith.cpp:18-113` — `find_processes_recursive` (handles + modules, recursive).
-- `FileLocksmithLibInterop\NativeMethods.cpp:62-140` — `ReadPathsFromFile`, `StartAsElevated` (runas/--elevated).
+- `src\common\LockingProcessFinder\LockingProcessFinderLib\LockingProcessFinder.cpp:18-113` — `find_processes_recursive` (handles + modules, recursive).
+- `FileLocksmithLibInterop\NativeMethods.cpp:32-110` — `ReadPathsFromFile`, `StartAsElevated` (runas/--elevated).
 - `FileLocksmithLib\IPC.cpp`, `Constants.h` — last-run.log format/path.
 - `FileLocksmithUI\…\MainViewModel.cs:80-183` — load/EndTask/WatchProcess/RestartElevated.
 - `FileLocksmithUI\…\MainPage.xaml` — control layout + RestartAsAdminBtn visibility.

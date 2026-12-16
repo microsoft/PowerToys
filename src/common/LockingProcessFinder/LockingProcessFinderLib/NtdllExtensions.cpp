@@ -442,12 +442,16 @@ std::wstring NtdllExtensions::pid_to_user(DWORD pid)
         return user;
     }
 
+    const std::unique_ptr<void, decltype(&CloseHandle)> process_guard{ process, &CloseHandle };
+
     HANDLE token = nullptr;
 
     if (!OpenProcessToken(process, TOKEN_QUERY, &token))
     {
         return user;
     }
+
+    const std::unique_ptr<void, decltype(&CloseHandle)> token_guard{ token, &CloseHandle };
 
     DWORD token_size = 0;
     const bool ok = GetTokenInformation(token, TokenUser, nullptr, 0, &token_size);
@@ -474,8 +478,6 @@ std::wstring NtdllExtensions::pid_to_user(DWORD pid)
     LookupAccountSidW(nullptr, psid, user.data(), &user_buf_size, domain.data(), &domain_buf_size, &sid_name);
     user.resize(user.size() - 1);
     domain.resize(domain.size() - 1);
-    CloseHandle(token);
-    CloseHandle(process);
 
     return user;
 }
