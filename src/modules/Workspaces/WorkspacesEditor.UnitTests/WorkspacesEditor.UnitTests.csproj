@@ -33,4 +33,8 @@
     <ProjectReference Include="..\WorkspacesEditor.WinUI\WorkspacesEditor.WinUI.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="..\WorkspacesEditor.WinUI\Views\WorkspacesEditorPage.xaml" Link="TestResources\WorkspacesEditorPage.xaml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
