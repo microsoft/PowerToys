@@ -51,7 +51,8 @@ by this workflow rather than the legacy policy responder.
 The PR template asks the author to write **What and why** and **How I verified
 it** in their own words; other sections may be filled by an AI tool. Intake
 only checks **What and why**. It recommends writing it when the section has no
-visible text. HTML comments and collapsed `<details>` blocks don't count. A body
+visible text. The template's `_Author: replace this line ..._` placeholder, HTML
+comments, and collapsed `<details>` blocks don't count. A body
 without a `What and why` heading (an older template or a free-form body) is not
 checked.
 

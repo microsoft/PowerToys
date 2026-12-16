@@ -484,6 +484,8 @@ test('missing issue link is recommended without blocking readiness', () => {
 test('What and why needs visible author text', () => {
   assert.equal(hasAuthorSummary('## What and why\nAdds a before/after toggle.\n\n## How I verified it'), true);
   assert.equal(hasAuthorSummary('## What and why\n<!-- Written by you. -->\n\n## How I verified it\nRan it.'), false);
+  assert.equal(hasAuthorSummary('## What and why\n_Author: replace this line with why._\n\n## How I verified it'), false);
+  assert.equal(hasAuthorSummary('## What and why\n_Author: replace this line._\nFixes the flicker.'), true);
   assert.equal(hasAuthorSummary(
     '## What and why\n<details>\n<summary>More details</summary>\n\nAI text.\n</details>\n\n## What\'s new',
   ), false);

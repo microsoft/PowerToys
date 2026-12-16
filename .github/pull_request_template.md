@@ -6,13 +6,13 @@ See https://github.com/microsoft/PowerToys/blob/main/CONTRIBUTING.md#pull-reques
 -->
 
 ## What and why
-<!-- Written by you. A few sentences in your own words: what this PR changes and why. -->
+_Author: replace this line with a few sentences in your own words: what this PR changes and why._
 
 ## How I verified it
-<!-- Written by you. What you tried yourself: steps, scenarios, hardware. -->
+_Author: replace this line with what you tested yourself: steps, scenarios, hardware._
 
 ## What's new
-<!-- You or an AI tool. A short list of the changes reviewers will notice. -->
+<!-- You or an AI tool. A short, high-level list of what changed: new or changed behavior, UI, settings, APIs. Not a list of files or tests; those go in More details. -->
 
 ## Screenshots
 <!-- Needed for UI changes: before and after screenshots, or a short video. Keep them visible, not in the collapsed section. Remove this section if there is no UI change. -->

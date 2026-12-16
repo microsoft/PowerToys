@@ -116,9 +116,9 @@ A PR passes the contributor's understanding to the maintainers. The author write
 
 When you create or edit a PR, or draft text for one:
 
-1. Never write, rewrite, or polish **What and why** or **How I verified it**. Leave them for the human. You may paste text the human wrote for them, word for word.
+1. Never write, rewrite, or polish **What and why** or **How I verified it**. Leave them for the human, with the template's `_Author: replace this line ..._` placeholder in place. You may paste text the human wrote for them, word for word.
 2. You may fill **What's new**, **Screenshots**, **Linked issues**, and the **PR checklist**:
-   - **What's new**: a short list of the changes reviewers will notice. No test lists or notes per file.
+   - **What's new**: a short, high-level list of what changed: new or changed behavior, UI, settings, APIs. No file lists, test lists, or notes per file.
    - **Screenshots**: for UI changes, before and after screenshots or a short video. Keep them visible in the PR body, never in the collapsed section. Upload them with `gh pr edit --attach` (gh 2.99+).
    - **Linked issues**: before you open the PR, search the open issues for ones this change fixes or touches (for example `gh issue list --repo microsoft/PowerToys --state open --search "<keywords>"`). Use `Closes:` only when the change fully fixes the issue, because merging closes it. Use `Relates to:` for partial or related issues. If you are not sure, don't add it; list the candidates for the human to confirm.
    - **PR checklist**: tick a box only when the diff or a command proves it. Never tick **Communication**; only the human knows that.

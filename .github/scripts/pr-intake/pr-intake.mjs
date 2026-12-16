@@ -484,6 +484,8 @@ const WHAT_AND_WHY_TITLE_PATTERN = /^what[ \t]+and[ \t]+why[ \t]*:?(?:[ \t]+#+)?
 // Bounds the title match so a crafted heading cannot cause slow backtracking.
 const MAX_SECTION_TITLE_LENGTH = 64;
 const DETAILS_TAG_PATTERN = /^( {0,3}<details\b[^>\n]*>)|(<\/details\s*>)/gim;
+// The template's visible placeholder under the author's sections.
+const AUTHOR_PLACEHOLDER_PATTERN = /^_author: replace this line\b/i;
 
 function headingLevel(line) {
   const match = ATX_HEADING_PATTERN.exec(line);
@@ -537,7 +539,8 @@ export function hasAuthorSummary(body) {
     if (nextLevel > 0 && nextLevel <= level) {
       return false;
     }
-    if (nextLevel === 0 && line.trim() !== '') {
+    const text = line.trim();
+    if (nextLevel === 0 && text !== '' && !AUTHOR_PLACEHOLDER_PATTERN.test(text)) {
       return true;
     }
   }

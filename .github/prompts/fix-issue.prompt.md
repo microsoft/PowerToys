@@ -50,7 +50,7 @@ For **#{{issue_number}}**:
 # pr-description.md (PR body draft; the author's sections stay empty)
 Start from `.github/pull_request_template.md` and keep its headings and comments. Follow AGENTS.md "Pull request descriptions (hard rule)":
 1. At the top, add an HTML comment for the author: "Write What and why and How I verified it in your own words, and review every change." Include a suggested title in it: `Fix: <short summary> (#{{issue_number}})`.
-2. Leave **What and why** and **How I verified it** empty. Do not draft text for them.
+2. Leave **What and why** and **How I verified it** for the author: keep the template's `_Author: replace this line ..._` placeholders. Do not draft text for them.
 3. Fill in the other sections:
    - What's new: a short list of the changes reviewers will notice
    - Screenshots: before and after screenshots for UI changes, or remove the section if there is no UI change
