@@ -55,7 +55,7 @@ namespace
     static bool update_available = false;
     static bool update_badge_enabled = true;
 
-    // The "Update available" menu item follows update_available alone; only the icon badge can be turned off.
+    // The badge follows the update notification setting; the "Update available" menu item follows update_available alone.
     bool show_update_badge()
     {
         return update_available && update_badge_enabled;
@@ -486,10 +486,10 @@ void update_bug_report_menu_status(bool isRunning)
     }
 }
 
-void start_tray_icon(bool isProcessElevated, bool theme_adaptive, bool show_update_badge_setting)
+void start_tray_icon(bool isProcessElevated, bool theme_adaptive)
 {
     theme_adaptive_enabled = theme_adaptive;
-    update_badge_enabled = show_update_badge_setting;
+    update_badge_enabled = are_update_notifications_enabled();
     auto h_instance = reinterpret_cast<HINSTANCE>(&__ImageBase);
 
     // Check if an update is available at startup

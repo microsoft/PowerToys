@@ -149,7 +149,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
             _showSysTrayIcon = GeneralSettingsConfig.ShowSysTrayIcon;
             _showThemeAdaptiveSysTrayIcon = GeneralSettingsConfig.ShowThemeAdaptiveTrayIcon;
-            _showTrayIconUpdateBadge = GeneralSettingsConfig.ShowTrayIconUpdateBadge;
             _showNewUpdatesToastNotification = GeneralSettingsConfig.ShowNewUpdatesToastNotification;
             _autoDownloadUpdates = GeneralSettingsConfig.AutoDownloadUpdates;
             _includePrereleaseUpdates = GeneralSettingsConfig.IncludePrereleaseUpdates;
@@ -230,7 +229,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         private bool _startup;
         private bool _showSysTrayIcon;
         private bool _showThemeAdaptiveSysTrayIcon;
-        private bool _showTrayIconUpdateBadge;
         private GpoRuleConfigured _runAtStartupGpoRuleConfiguration;
         private bool _runAtStartupIsGPOConfigured;
         private bool _isElevated;
@@ -401,24 +399,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 {
                     _showThemeAdaptiveSysTrayIcon = value;
                     GeneralSettingsConfig.ShowThemeAdaptiveTrayIcon = value;
-                    NotifyPropertyChanged();
-                }
-            }
-        }
-
-        public bool ShowTrayIconUpdateBadge
-        {
-            get
-            {
-                return _showTrayIconUpdateBadge;
-            }
-
-            set
-            {
-                if (_showTrayIconUpdateBadge != value)
-                {
-                    _showTrayIconUpdateBadge = value;
-                    GeneralSettingsConfig.ShowTrayIconUpdateBadge = value;
                     NotifyPropertyChanged();
                 }
             }
