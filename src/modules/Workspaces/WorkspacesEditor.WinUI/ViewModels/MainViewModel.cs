@@ -177,9 +177,31 @@ namespace WorkspacesEditor.ViewModels
 
         partial void OnOrderByIndexChanged(int value)
         {
+            if (value < 0 || value > 2)
+            {
+                return;
+            }
+
             _settings.Properties.SortBy = (WorkspacesProperties.SortByProperty)value;
             _saveSettings(_settings);
             RefreshWorkspacesView();
+        }
+
+        internal void RefreshPreviews()
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            _draft?.RefreshPreviewImage();
+            if (Workspaces != null)
+            {
+                foreach (Project workspace in Workspaces)
+                {
+                    workspace.RefreshPreviewImage();
+                }
+            }
         }
 
         [ObservableProperty]

@@ -168,6 +168,9 @@ namespace WorkspacesEditor.Models
         public bool IsAppMainParamVisible => !string.IsNullOrWhiteSpace(AppMainParams);
 
         [JsonIgnore]
+        public string NotFoundTooltip => ResourceLoaderInstance.ResourceLoader?.GetString("NotFoundTooltip") ?? "The application cannot be found";
+
+        [JsonIgnore]
         public bool IsHighlighted { get; set; }
 
         [ObservableProperty]

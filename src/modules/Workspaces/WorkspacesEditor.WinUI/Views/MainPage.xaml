@@ -3,7 +3,6 @@
     x:Class="WorkspacesEditor.Views.MainPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:converters="using:WorkspacesEditor.Converters"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:models="using:WorkspacesEditor.Models"
@@ -16,7 +15,6 @@
             x:Key="BooleanToInvertedVisibilityConverter"
             FalseValue="Visible"
             TrueValue="Collapsed" />
-        <converters:IndexToBooleanConverter x:Key="IndexToBool" />
     </Page.Resources>
 
     <Grid>
@@ -33,50 +31,37 @@
                 HorizontalAlignment="Left"
                 Click="NewProjectButton_Click"
                 Style="{ThemeResource AccentButtonStyle}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock
-                        Margin="0,4,0,0"
-                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                        Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
-                        Text="&#xE710;" />
-                    <TextBlock
-                        x:Uid="CreateWorkspaceLabel"
-                        Margin="8,0,0,0"
-                        Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon FontSize="16" Glyph="&#xE710;" />
+                    <TextBlock x:Uid="CreateWorkspaceLabel" VerticalAlignment="Center" />
                 </StackPanel>
             </Button>
 
             <!--  sort  -->
-            <Button
-                x:Uid="SortByButton"
+            <StackPanel
                 HorizontalAlignment="Right"
                 VerticalAlignment="Center"
-                AutomationProperties.AutomationId="WorkspaceSortComboBox"
-                Style="{StaticResource SubtleButtonStyle}">
-                <ToolTipService.ToolTip>
-                    <TextBlock x:Uid="SortByButtonToolTip" />
-                </ToolTipService.ToolTip>
-                <FontIcon FontSize="16" Glyph="&#xE8CB;" />
-                <Button.Flyout>
-                    <MenuFlyout>
-                        <RadioMenuFlyoutItem
-                            x:Uid="SortLastLaunchedItem"
-                            Click="SortByLastLaunched_Click"
-                            GroupName="WorkspacesSortOrder"
-                            IsChecked="{x:Bind ViewModel.OrderByIndex, Mode=OneWay, Converter={StaticResource IndexToBool}, ConverterParameter=0}" />
-                        <RadioMenuFlyoutItem
-                            x:Uid="SortCreatedItem"
-                            Click="SortByCreated_Click"
-                            GroupName="WorkspacesSortOrder"
-                            IsChecked="{x:Bind ViewModel.OrderByIndex, Mode=OneWay, Converter={StaticResource IndexToBool}, ConverterParameter=1}" />
-                        <RadioMenuFlyoutItem
-                            x:Uid="SortNameItem"
-                            Click="SortByName_Click"
-                            GroupName="WorkspacesSortOrder"
-                            IsChecked="{x:Bind ViewModel.OrderByIndex, Mode=OneWay, Converter={StaticResource IndexToBool}, ConverterParameter=2}" />
-                    </MenuFlyout>
-                </Button.Flyout>
-            </Button>
+                Orientation="Horizontal"
+                Spacing="8">
+                <TextBlock
+                    x:Name="SortByLabel"
+                    x:Uid="SortByLabel"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <ComboBox
+                    x:Name="SortComboBox"
+                    x:Uid="SortComboBox"
+                    MinWidth="140"
+                    VerticalAlignment="Center"
+                    AutomationProperties.AutomationId="WorkspaceSortComboBox"
+                    AutomationProperties.LabeledBy="{x:Bind SortByLabel}"
+                    SelectedIndex="{x:Bind ViewModel.OrderByIndex, Mode=OneWay}"
+                    SelectionChanged="SortComboBox_SelectionChanged">
+                    <ComboBoxItem x:Uid="SortLastLaunchedItem" />
+                    <ComboBoxItem x:Uid="SortCreatedItem" />
+                    <ComboBoxItem x:Uid="SortNameItem" />
+                </ComboBox>
+            </StackPanel>
         </Grid>
         <Grid Grid.Row="1">
             <!--  empty state  -->

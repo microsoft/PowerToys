@@ -45,6 +45,50 @@ namespace WorkspacesLauncherUI.UnitTests
             Assert.IsFalse(root.Descendants().Any(element => element.Name.LocalName == "TextBox"));
         }
 
+        [TestMethod]
+        public void ChromeUsesMicaTitleBarAndPaddedBodyWithoutOuterMarginSeam()
+        {
+            var root = ReadXaml();
+            XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+            Assert.IsTrue(root.Descendants().Any(element => element.Name.LocalName == "MicaBackdrop"));
+
+            var rootGrid = root.Descendants().Single(element => (string)element.Attribute(xaml + "Name") == "Root");
+            Assert.IsNull(rootGrid.Attribute("Margin"));
+            Assert.IsNull(rootGrid.Attribute("Background"));
+
+            var titleBar = root.Descendants().Single(element => (string)element.Attribute(xaml + "Name") == "AppTitleBar");
+            Assert.IsTrue(titleBar.Descendants().Any(element =>
+                element.Name.LocalName == "ImageIconSource" &&
+                ((string)element.Attribute("ImageSource"))?.EndsWith("Workspaces.ico", StringComparison.OrdinalIgnoreCase) == true));
+
+            var bodyGrid = root.Descendants().Single(element => (string)element.Attribute(xaml + "Name") == "BodyGrid");
+            Assert.IsFalse(string.IsNullOrWhiteSpace((string)bodyGrid.Attribute("Padding")));
+        }
+
+        [TestMethod]
+        public void DetailsExpanderAndActionButtonsStretchCleanly()
+        {
+            var root = ReadXaml();
+            XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+            var expander = root.Descendants().Single(element => (string)element.Attribute("AutomationProperties.AutomationId") == "SignatureWarningDetails");
+            Assert.AreEqual("Stretch", (string)expander.Attribute("HorizontalAlignment"));
+            Assert.AreEqual("Stretch", (string)expander.Attribute("HorizontalContentAlignment"));
+            Assert.AreEqual("Top", (string)expander.Attribute("VerticalContentAlignment"));
+
+            var actions = root.Descendants().Single(element => (string)element.Attribute(xaml + "Name") == "WarningActions");
+            Assert.AreEqual("Stretch", (string)actions.Attribute("HorizontalAlignment"));
+            Assert.AreEqual("12", (string)actions.Attribute("ColumnSpacing"));
+
+            var skip = root.Descendants().Single(element => (string)element.Attribute(xaml + "Name") == "SkipButton");
+            var run = root.Descendants().Single(element => (string)element.Attribute(xaml + "Name") == "RunAnywayButton");
+            Assert.IsNull(skip.Attribute("Margin"));
+            Assert.AreEqual("Stretch", (string)skip.Attribute("HorizontalAlignment"));
+            Assert.AreEqual("Stretch", (string)run.Attribute("HorizontalAlignment"));
+            Assert.AreEqual("120", (string)skip.Attribute("MinWidth"));
+            Assert.AreEqual("120", (string)run.Attribute("MinWidth"));
+        }
+
         private static XDocument ReadXaml() => XDocument.Load(Path.Combine(AppContext.BaseDirectory, "TestResources", "SignatureWarningWindow.xaml"));
     }
 }
