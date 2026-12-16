@@ -6,10 +6,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Xml.Linq;
-using Microsoft.UI.Xaml;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Windows.Foundation;
-using WorkspacesEditor.Views;
 
 namespace WorkspacesEditor.UnitTests
 {
@@ -18,101 +15,36 @@ namespace WorkspacesEditor.UnitTests
     {
         private static readonly XNamespace XamlNs = "http://schemas.microsoft.com/winfx/2006/xaml";
 
+        private static readonly string[] ExpectedMenuItemIds = ["RemoveApplicationMenuItem", "AddBackApplicationMenuItem"];
+
         [TestMethod]
         [TestCategory("Editor.Layout")]
-        public void AppTemplate_UsesSingleColumnRowWithSiblingInclusionButtonAndSpacer()
+        public void AppTemplate_HostsRemoveAndAddBackInExpanderMoreOptionsMenu()
         {
             XDocument doc = ReadXaml();
             XElement appTemplate = doc.Descendants()
                 .Single(e => e.Name.LocalName == "DataTemplate" && (string)e.Attribute(XamlNs + "Key") == "appTemplate");
 
             XElement rowGrid = appTemplate.Elements().Single(e => e.Name.LocalName == "Grid");
-            Assert.AreEqual("AppRowGrid", (string)rowGrid.Attribute(XamlNs + "Name"));
             Assert.IsFalse(
                 rowGrid.Elements().Any(e => e.Name.LocalName == "Grid.ColumnDefinitions"),
-                "AppRowGrid must remain single-column so SettingsExpander always spans the full row width.");
+                "The app row must stay single-column so the expander spans the full row width.");
 
             XElement expander = rowGrid.Elements().Single(e => e.Name.LocalName == "SettingsExpander");
             Assert.AreEqual("Stretch", (string)expander.Attribute("HorizontalAlignment"));
+            Assert.IsNull(
+                expander.Attribute("IsEnabled"),
+                "Disabling the expander would also disable the more options button, making Add back unreachable.");
 
-            XElement spacer = expander.Elements()
-                .Single(e => e.Name.LocalName == "Border" && (string)e.Attribute(XamlNs + "Name") == "ToggleApplicationInclusionSpacer");
-            Assert.AreEqual("False", (string)spacer.Attribute("IsHitTestVisible"));
+            XElement button = expander.Elements()
+                .Single(e => e.Name.LocalName == "Button" && (string)e.Attribute("AutomationProperties.AutomationId") == "AppMoreOptionsButton");
+            Assert.AreEqual("{StaticResource SubtleButtonStyle}", (string)button.Attribute("Style"));
 
-            // Button must be a direct sibling of SettingsExpander (not a descendant) so IsEnabled=False on the expander never disables Add back.
-            XElement button = rowGrid.Elements()
-                .Single(e => e.Name.LocalName == "Button" && (string)e.Attribute(XamlNs + "Name") == "ToggleApplicationInclusionButton");
-            Assert.IsNull(button.Attribute("Grid.Column"));
-            Assert.AreEqual("Right", (string)button.Attribute("HorizontalAlignment"));
-            Assert.AreEqual("Top", (string)button.Attribute("VerticalAlignment"));
-            Assert.AreEqual("ToggleApplicationInclusionButton", (string)button.Attribute("AutomationProperties.AutomationId"));
-            Assert.IsFalse(
-                expander.Descendants().Any(e => (string)e.Attribute(XamlNs + "Name") == "ToggleApplicationInclusionButton"),
-                "ToggleApplicationInclusionButton must not live inside SettingsExpander.");
-        }
-
-        [TestMethod]
-        [TestCategory("Editor.Layout")]
-        public void ShouldUpdateDimension_HandlesNaNAndSubPixelThreshold()
-        {
-            Assert.IsTrue(WorkspacesEditorPage.ShouldUpdateDimension(double.NaN, 112));
-            Assert.IsTrue(WorkspacesEditorPage.ShouldUpdateDimension(112, 125));
-            Assert.IsFalse(WorkspacesEditorPage.ShouldUpdateDimension(112, 112.4));
-            Assert.IsFalse(WorkspacesEditorPage.ShouldUpdateDimension(double.NaN, 0));
-            Assert.IsFalse(WorkspacesEditorPage.ShouldUpdateDimension(112, -5));
-        }
-
-        [TestMethod]
-        [TestCategory("Editor.Layout")]
-        public void TryCalculateToggleApplicationInclusionMargin_KeepsRightEdgeStableWhenButtonWidens()
-        {
-            var initialMargin = new Thickness(0, 18, 52, 0);
-
-            // Remove button (112px) inside 1500px row with 38px chevron gutter -> origin X = 1350, Y = 29
-            bool changedRemove = WorkspacesEditorPage.TryCalculateToggleApplicationInclusionMargin(
-                rowGridWidth: 1500,
-                spacerOrigin: new Point(1350, 29),
-                spacerWidth: 112,
-                currentMargin: initialMargin,
-                out Thickness removeMargin);
-
-            Assert.IsTrue(changedRemove);
-            Assert.AreEqual(0, removeMargin.Left);
-            Assert.AreEqual(29, removeMargin.Top);
-            Assert.AreEqual(38, removeMargin.Right);
-            Assert.AreEqual(0, removeMargin.Bottom);
-
-            // Widening to Add back (125px) shifts spacer origin left by 13px (1337) while keeping right gutter 38px unchanged -> no margin churn
-            bool changedAddBack = WorkspacesEditorPage.TryCalculateToggleApplicationInclusionMargin(
-                rowGridWidth: 1500,
-                spacerOrigin: new Point(1337, 29),
-                spacerWidth: 125,
-                currentMargin: removeMargin,
-                out Thickness addBackMargin);
-
-            Assert.IsFalse(changedAddBack);
-            Assert.AreEqual(removeMargin, addBackMargin);
-        }
-
-        [TestMethod]
-        [TestCategory("Editor.Layout")]
-        public void TryCalculateToggleApplicationInclusionMargin_RejectsUnmeasuredAndClampsNegativeCoordinates()
-        {
-            var existing = new Thickness(0, 18, 52, 0);
-
-            Assert.IsFalse(WorkspacesEditorPage.TryCalculateToggleApplicationInclusionMargin(0, new Point(100, 20), 80, existing, out _));
-            Assert.IsFalse(WorkspacesEditorPage.TryCalculateToggleApplicationInclusionMargin(1000, new Point(100, 20), 0, existing, out _));
-
-            bool clamped = WorkspacesEditorPage.TryCalculateToggleApplicationInclusionMargin(
-                rowGridWidth: 100,
-                spacerOrigin: new Point(80, -4),
-                spacerWidth: 40,
-                currentMargin: existing,
-                out Thickness clampedMargin);
-
-            Assert.IsTrue(clamped);
-            Assert.AreEqual(0, clampedMargin.Top);
-            Assert.AreEqual(0, clampedMargin.Right);
+            XElement[] menuItems = button.Descendants().Where(e => e.Name.LocalName == "MenuFlyoutItem").ToArray();
+            CollectionAssert.AreEquivalent(
+                ExpectedMenuItemIds,
+                menuItems.Select(e => (string)e.Attribute("AutomationProperties.AutomationId")).ToArray());
+            Assert.IsTrue(menuItems.All(e => (string)e.Attribute("Click") == "DeleteButtonClicked"));
         }
 
         private static XDocument ReadXaml() => XDocument.Load(Path.Combine(AppContext.BaseDirectory, "TestResources", "WorkspacesEditorPage.xaml"));

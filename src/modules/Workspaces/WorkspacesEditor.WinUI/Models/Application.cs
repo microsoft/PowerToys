@@ -254,21 +254,9 @@ namespace WorkspacesEditor.Models
         [ObservableProperty]
         public partial bool IsExpanded { get; set; }
 
-        public string DeleteButtonContent
-        {
-            get
-            {
-                string deleteStr = ResourceLoaderInstance.ResourceLoader?.GetString("Delete") ?? "Remove";
-                string addBackStr = ResourceLoaderInstance.ResourceLoader?.GetString("AddBack") ?? "Add back";
-                return IsIncluded ? deleteStr : addBackStr;
-            }
-        }
-
-        public string DeleteButtonAccessibleName => $"{DeleteButtonContent} {AppName}";
+        public string MoreOptionsAccessibleName => $"{ResourceLoaderInstance.ResourceLoader?.GetString("MoreOptions") ?? "More options for"} {AppName}";
 
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(DeleteButtonContent))]
-        [NotifyPropertyChangedFor(nameof(DeleteButtonAccessibleName))]
         public partial bool IsIncluded { get; set; } = true;
 
         partial void OnIsIncludedChanged(bool oldValue, bool newValue)
