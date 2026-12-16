@@ -453,6 +453,7 @@ Describe 'Native CI compiler preparation command streams' {
 Describe 'Build-only pinned SDK compiler resolution' {
     BeforeEach {
         $directory = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $nuGetConfig = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..\..\nuget.config')).FullName
         $DotNetPath = Join-Path $TestDrive 'fixture-sdk\dotnet.exe'
         $savedNuGetPackages = $env:NUGET_PACKAGES
         $env:NUGET_PACKAGES = Join-Path $TestDrive ("fixture-package-cache-" + [guid]::NewGuid().ToString('N'))
@@ -474,7 +475,7 @@ Describe 'Build-only pinned SDK compiler resolution' {
         foreach ($name in @('crossgen2.exe', 'jitinterface_x64.dll', 'clrjit_win_x64_x64.dll')) {
             Set-Content -LiteralPath (Join-Path $nativeRoot $name) -Value 'nonexecutable compiler fixture'
         }
-        Get-MwbCiCrossgen2 '10.0.12' $directory | Should Be (Join-Path $nativeRoot 'crossgen2.exe')
+        Get-MwbCiCrossgen2 '10.0.12' $directory $nuGetConfig | Should Be (Join-Path $nativeRoot 'crossgen2.exe')
         Assert-MockCalled Invoke-MwbCiBuildCommand -Times 0 -Exactly -Scope It
         Test-Path -LiteralPath $directory | Should Be $false
     }
@@ -485,7 +486,7 @@ Describe 'Build-only pinned SDK compiler resolution' {
         foreach ($name in @('crossgen2.exe', 'jitinterface_x64.dll', 'clrjit_universal_arm64_x64.dll')) {
             Set-Content -LiteralPath (Join-Path $nativeRoot $name) -Value 'nonexecutable compiler fixture'
         }
-        Get-MwbCiCrossgen2 '10.0.12' $directory -TargetArchitecture arm64 | Should Be (Join-Path $nativeRoot 'crossgen2.exe')
+        Get-MwbCiCrossgen2 '10.0.12' $directory $nuGetConfig -TargetArchitecture arm64 | Should Be (Join-Path $nativeRoot 'crossgen2.exe')
         Assert-MockCalled Invoke-MwbCiBuildCommand -Times 0 -Exactly -Scope It
         Test-Path -LiteralPath $directory | Should Be $false
     }
@@ -496,19 +497,19 @@ Describe 'Build-only pinned SDK compiler resolution' {
         foreach ($name in @('crossgen2.exe', 'jitinterface_x64.dll', 'clrjit_win_x64_x64.dll')) {
             Set-Content -LiteralPath (Join-Path $nativeRoot $name) -Value 'nonexecutable compiler fixture'
         }
-        Get-MwbCiCrossgen2 '10.0.12' $directory -TargetArchitecture arm64 | Should Not Be (Join-Path $nativeRoot 'crossgen2.exe')
+        Get-MwbCiCrossgen2 '10.0.12' $directory $nuGetConfig -TargetArchitecture arm64 | Should Not Be (Join-Path $nativeRoot 'crossgen2.exe')
         Assert-MockCalled Invoke-MwbCiBuildCommand -Times 1 -Exactly -Scope It
     }
 
-    It 'restores only the exact SDK native Crossgen2 package using NuGet' {
-        $compiler = Get-MwbCiCrossgen2 '10.0.12' $directory
+    It 'restores the exact SDK native Crossgen2 package through the repository NuGet config' {
+        $compiler = Get-MwbCiCrossgen2 '10.0.12' $directory $nuGetConfig
         $compiler | Should Match 'crossgen2\.win-x64\\10\.0\.12\\tools\\crossgen2\.exe$'
         Get-Content -LiteralPath (Join-Path $directory 'compiler.csproj') -Raw |
             Should Match 'PackageDownload Include="Microsoft.NETCore.App.Crossgen2.win-x64" Version="\[10.0.12\]"'
-        Get-Content -LiteralPath (Join-Path $directory 'NuGet.Config') -Raw |
-            Should Match '<clear />.*https://api.nuget.org/v3/index.json'
         Assert-MockCalled Invoke-MwbCiBuildCommand -Times 1 -Exactly -Scope It -ParameterFilter {
-            $Arguments[0] -eq 'restore' -and $Arguments -contains '--configfile' -and $Arguments -contains '--packages'
+            $configIndex = [array]::IndexOf($Arguments, '--configfile')
+            $Arguments[0] -eq 'restore' -and $configIndex -ge 0 -and
+                $Arguments[$configIndex + 1] -eq $nuGetConfig -and $Arguments -notcontains '--source'
         }
     }
 
@@ -516,14 +517,14 @@ Describe 'Build-only pinned SDK compiler resolution' {
         @{ Version = 'latest' }; @{ Version = '10.0.*' }; @{ Version = '10.0.12" />' }
     ) {
         param($Version)
-        { Get-MwbCiCrossgen2 $Version $directory } | Should Throw 'exact stable runtime'
+        { Get-MwbCiCrossgen2 $Version $directory $nuGetConfig } | Should Throw 'exact stable runtime'
         Assert-MockCalled Invoke-MwbCiBuildCommand -Times 0 -Exactly -Scope It
         Test-Path -LiteralPath $directory | Should Be $false
     }
 
     It 'does not silently substitute a different compiler when a package is incomplete' {
         Mock Invoke-MwbCiBuildCommand {}
-        { Get-MwbCiCrossgen2 '10.0.12' $directory } | Should Throw 'did not contain'
+        { Get-MwbCiCrossgen2 '10.0.12' $directory $nuGetConfig } | Should Throw 'did not contain'
     }
 
     It 'pins the actual serviced CoreLib version rather than an older runtimeconfig declaration' {
