@@ -308,7 +308,9 @@
             "PowerToys.DSC.dll",
             "PowerToys.DSC.exe",
 
-            "PowerToysSparse.msix"
+            "PowerToysSparse.msix",
+            "SparsePackages\\EnvironmentVariables.msix",
+            "SparsePackages\\Hosts.msix"
           ],
             "SigningInfo": {
                 "Operations": [
@@ -445,6 +447,7 @@
                 "WinUI3Apps\\Google.Apis.Core.dll",
                 "WinUI3Apps\\Google.GenAI.dll",
                 "WinUI3Apps\\YamlDotNet.dll",
+                "WinUI3Apps\\DesktopFlyouts.WinUI.dll",
 
                 "Microsoft.ML.OnnxRuntime.dll",
 

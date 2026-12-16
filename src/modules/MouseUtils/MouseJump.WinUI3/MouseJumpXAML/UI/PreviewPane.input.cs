@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using ManagedCommon;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml.Input;
 
@@ -78,6 +79,10 @@ internal sealed partial class PreviewPane
                     width: clickedDisplayArea.Width - 1,
                     height: clickedDisplayArea.Height - 1))
             .Truncate();
+
+        // play on the input thread so the pulse goes to the device that clicked. Click would be
+        // masked by the physical button press, so confirm the jump with a distinct waveform.
+        HapticFeedback.TryPlay(HapticWaveform.Success);
 
         this.NavigateTo?.Invoke(
             this, new NavigateToEventArgs(clickedEntry.DeviceLayout.DeviceInfo, clickedLocation));

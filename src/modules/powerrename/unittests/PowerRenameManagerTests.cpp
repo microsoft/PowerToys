@@ -2,6 +2,9 @@
 #include <PowerRenameInterfaces.h>
 #include <PowerRenameManager.h>
 #include <PowerRenameItem.h>
+#include <PowerRenameRegEx.h>
+#include <Settings.h>
+#include <boost/scope/scope_exit.hpp>
 #include "MockPowerRenameItem.h"
 #include "MockPowerRenameManagerEvents.h"
 #include "TestFileHelper.h"
@@ -157,6 +160,107 @@ namespace PowerRenameManagerTests
             };
 
             RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"foo", L"bar", SYSTEMTIME{ 2020, 7, 3, 22, 15, 6, 42, 453 }, DEFAULT_FLAGS);
+        }
+
+        TEST_METHOD (InvalidRegexClearsPreviewAndBlocksApply)
+        {
+            const bool originalBoost = CSettingsInstance().GetUseBoostLib();
+            auto restoreSetting = boost::scope::make_scope_exit([&] { CSettingsInstance().SetUseBoostLib(originalBoost); });
+
+            for (bool useBoost : { false, true })
+            {
+                CSettingsInstance().SetUseBoostLib(useBoost);
+                for (DWORD flags : { DWORD{ UseRegularExpressions }, DWORD{ UseRegularExpressions | Uppercase } })
+                {
+                    CTestFileHelper files;
+                    Assert::IsTrue(files.AddFile(L"foo1.txt"));
+                    Assert::IsTrue(files.AddFile(L"foo2.txt"));
+
+                    CComPtr<IPowerRenameManager> manager;
+                    Assert::IsTrue(SUCCEEDED(CPowerRenameManager::s_CreateInstance(&manager)));
+                    auto shutdown = boost::scope::make_scope_exit([&] { manager->Shutdown(); });
+
+                    // Drive one batch at a time through the real worker, without the
+                    // regex's automatic callbacks posting additional completion messages.
+                    CComPtr<IPowerRenameRegEx> regex;
+                    Assert::IsTrue(SUCCEEDED(CPowerRenameRegEx::s_CreateInstance(&regex)));
+                    Assert::IsTrue(SUCCEEDED(regex->PutFlags(flags)));
+                    Assert::IsTrue(SUCCEEDED(regex->PutSearchTerm(L"foo")));
+                    Assert::IsTrue(SUCCEEDED(regex->PutReplaceTerm(L"bar")));
+                    Assert::IsTrue(SUCCEEDED(manager->PutRenameRegEx(regex)));
+
+                    std::vector<CComPtr<IPowerRenameItem>> items;
+                    for (const auto* name : { L"foo1.txt", L"foo2.txt" })
+                    {
+                        CComPtr<IPowerRenameItem> item;
+                        Assert::IsTrue(SUCCEEDED(CMockPowerRenameItem::CreateInstance(files.GetFullPath(name).c_str(), name, 0, false, SYSTEMTIME{}, &item)));
+                        Assert::IsTrue(SUCCEEDED(manager->AddItem(item)));
+                        items.push_back(item);
+                    }
+
+                    CComPtr<CMockPowerRenameManagerEvents> events;
+                    events.Attach(new CMockPowerRenameManagerEvents());
+                    DWORD cookie = 0;
+                    Assert::IsTrue(SUCCEEDED(manager->Advise(events, &cookie)));
+                    CComQIPtr<IPowerRenameRegExEvents> regexEvents(manager);
+                    Assert::IsNotNull(regexEvents.p);
+
+                    auto preview = [&] {
+                        events->m_regExCompleted = false;
+                        Assert::IsTrue(SUCCEEDED(regexEvents->OnSearchTermChanged(L"")));
+                        const ULONGLONG deadline = GetTickCount64() + 5000;
+                        while (!events->m_regExCompleted && GetTickCount64() < deadline)
+                        {
+                            MSG message;
+                            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+                            {
+                                TranslateMessage(&message);
+                                DispatchMessageW(&message);
+                            }
+                            Sleep(10);
+                        }
+                        Assert::IsTrue(events->m_regExCompleted, L"Invalid input must still complete the preview.");
+                    };
+
+                    preview();
+                    UINT count = 0;
+                    Assert::IsTrue(SUCCEEDED(manager->GetRenameItemCount(&count)));
+                    Assert::AreEqual(2U, count);
+
+                    for (const auto* expression : { L"(", L"[" })
+                    {
+                        Assert::IsTrue(SUCCEEDED(regex->PutSearchTerm(expression)));
+                        // Even before the worker clears candidates, invalid input must
+                        // not make the previous preview actionable through the manager.
+                        Assert::IsTrue(SUCCEEDED(manager->GetRenameItemCount(&count)));
+                        Assert::AreEqual(0U, count);
+                        Assert::IsTrue(manager->Rename(nullptr, true) == PowerRenameInvalidRegularExpression);
+
+                        preview();
+                        for (const auto& item : items)
+                        {
+                            PWSTR candidate = nullptr;
+                            Assert::IsTrue(SUCCEEDED(item->GetNewName(&candidate)));
+                            const bool empty = !candidate || !*candidate;
+                            CoTaskMemFree(candidate);
+                            Assert::IsTrue(empty, L"No stale candidate or casing-only fallback may survive invalid input.");
+                            bool shouldRename = true;
+                            Assert::IsTrue(SUCCEEDED(item->ShouldRenameItem(flags, &shouldRename)));
+                            Assert::IsFalse(shouldRename);
+                        }
+                        Assert::IsTrue(files.PathExistsCaseSensitive(L"foo1.txt"));
+                        Assert::IsTrue(files.PathExistsCaseSensitive(L"foo2.txt"));
+                    }
+
+                    Assert::IsTrue(SUCCEEDED(regex->PutSearchTerm(L"foo")));
+                    preview();
+                    Assert::IsTrue(SUCCEEDED(manager->GetRenameItemCount(&count)));
+                    Assert::AreEqual(2U, count);
+                    Assert::IsTrue(SUCCEEDED(manager->Rename(nullptr, true)));
+                    Assert::IsTrue(files.PathExistsCaseSensitive(flags & Uppercase ? L"BAR1.TXT" : L"bar1.txt"));
+                    Assert::IsTrue(files.PathExistsCaseSensitive(flags & Uppercase ? L"BAR2.TXT" : L"bar2.txt"));
+                }
+            }
         }
 
         TEST_METHOD (VerifyMultiRename)

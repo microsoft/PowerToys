@@ -225,7 +225,9 @@ public class PeekFilePreviewTests : UITestBase
         WindowHelper.MoveWindow(peekHandle, 400, 200);
         Assert.IsTrue(WindowControl.WaitForForeground(peekHandle), "Peek should own foreground before the Explorer recovery.");
 
-        Assert.IsTrue(WindowControl.TryClickExposedCaption(explorer), "Explorer should expose a safe caption for physical activation.");
+        Assert.IsTrue(
+            WindowControl.TryClickExposedCaption(explorer, message => TestContext.WriteLine(message)),
+            "Explorer should expose a safe caption for physical activation.");
 
         // Observe only: another activation or selection write would hide a missed caption click.
         var restored = WaitHelper.WaitForStable(
