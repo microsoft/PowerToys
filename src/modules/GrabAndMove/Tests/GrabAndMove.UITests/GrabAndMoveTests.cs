@@ -540,11 +540,18 @@ public sealed class GrabAndMoveTests : UITestBase
         Assert.IsNotNull(fixture);
         FocusFixture();
         var before = fixture.Bounds;
+        var client = fixture.ClientBounds;
+
+        // Repeated shrinking can put the fractional start in the title bar.
+        // A passed-through gesture there would move the window without Grab And Move.
         var start = oppositeEdgeResize
-            ? new Point(before.Left + (before.Width / 8), before.Top + (before.Height / 8))
+            ? new Point(
+                Math.Max(before.Left + (before.Width / 8), client.Left + 1),
+                Math.Max(before.Top + (before.Height / 8), client.Top + 1))
             : resize
                 ? new Point(before.Right - 60, before.Bottom - 60)
                 : new Point(before.Left + (before.Width / 2), before.Top + (before.Height / 2));
+        Assert.IsTrue(client.Contains(start), $"The gesture must start in the inert client area; start={start}, client={client}, window={before}.");
         var expected = expectedChange
             ? oppositeEdgeResize
                 ? new Rectangle(before.X, before.Y, before.Width - DeltaX, before.Height - DeltaY)
