@@ -12,7 +12,7 @@ and [the host entry point](App.xaml.cs).
 |---|---|
 | Change or diagnose PowerRename's configured menu-placement converter, its index mapping, or delivery into the ViewModel's serialized settings | This host, alongside the normal Settings unit tests |
 | Test ordinary ViewModel logic that does not require an initialized XAML application | The normal Settings unit-test project |
-| Check visible layout, focus, clicks, keyboard input, rename previews, or actual file renames | The existing [PowerRename UI tests](../../modules/powerrename/PowerRename.UITests.Next), not this host |
+| Check visible layout, focus, clicks, keyboard input, rename previews, or actual file renames | The existing [PowerRename UI tests](../../modules/powerrename/PowerRename.UITests), not this host |
 
 It does not inspect the Settings page, exercise bindings through actual
 controls, or discover arbitrary new tests. Another feature's quick UI check

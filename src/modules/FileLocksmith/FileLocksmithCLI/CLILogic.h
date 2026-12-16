@@ -9,6 +9,7 @@ struct CommandResult
     int exit_code;
     std::wstring output;
     std::wstring command_name;
+    std::wstring error_output{};
 };
 
 struct IProcessFinder

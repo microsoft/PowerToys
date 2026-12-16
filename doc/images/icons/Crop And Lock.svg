@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="crop-and-lock-bg" x1="0" y1="24" x2="87" y2="92" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#236FB0"/>
+      <stop offset="1" stop-color="#14518B"/>
+    </linearGradient>
+    <linearGradient id="crop-and-lock-fill" x1="32" y1="56" x2="160" y2="136" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#23AAE6"/>
+      <stop offset="1" stop-color="#1EA3E3"/>
+    </linearGradient>
+    <filter id="crop-and-lock-shadow1" x="16" y="40" width="160" height="116" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+    <filter id="crop-and-lock-shadow2" x="16" y="40" width="160" height="116" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="1.5"/>
+    </filter>
+    <clipPath id="crop-and-lock-clip"><rect x="32" y="56" width="128" height="80" rx="6"/></clipPath>
+  </defs>
+  <rect y="24" width="192" height="144" rx="8" fill="url(#crop-and-lock-bg)"/>
+  <rect x="32" y="56" width="128" height="80" rx="6" fill="#000" fill-opacity="0.3" filter="url(#crop-and-lock-shadow1)"/>
+  <rect x="32" y="59" width="128" height="80" rx="6" fill="#000" fill-opacity="0.2" filter="url(#crop-and-lock-shadow2)"/>
+  <rect x="32" y="56" width="128" height="80" rx="6" fill="url(#crop-and-lock-fill)"/>
+  <g clip-path="url(#crop-and-lock-clip)" stroke="#fff" stroke-width="12" stroke-linecap="round">
+    <path d="M38 82V62H58"/>
+    <path d="M134 62H154V82"/>
+    <path d="M38 110V130H58"/>
+    <path d="M134 130H154V110"/>
+  </g>
+</svg>

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="keyboard-manager-body" x1="14" y1="46" x2="79" y2="190.5" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#868D96"/>
+      <stop offset="1" stop-color="#65727D"/>
+    </linearGradient>
+  </defs>
+  <rect x="8.5" y="42.75" width="175" height="107.25" rx="8" fill="url(#keyboard-manager-body)"/>
+  <g fill="#CCD4DB">
+    <rect x="19.75" y="54" width="20.75" height="20.75" rx="5"/>
+    <rect x="46.25" y="54" width="20.5" height="20.75" rx="5"/>
+    <rect x="72.5" y="54" width="20.75" height="20.75" rx="5"/>
+    <rect x="98.75" y="54" width="20.75" height="20.75" rx="5"/>
+    <rect x="125.25" y="54" width="20.5" height="20.75" rx="5"/>
+    <rect x="151.5" y="54" width="20.75" height="20.75" rx="5"/>
+    <rect x="19.75" y="86" width="35" height="20.75" rx="5"/>
+    <rect x="60.25" y="86" width="20.75" height="20.75" rx="5"/>
+    <rect x="86.5" y="86" width="20.75" height="20.75" rx="5"/>
+    <rect x="113" y="86" width="20.5" height="20.75" rx="5"/>
+    <rect x="139.25" y="86" width="33" height="20.75" rx="5"/>
+    <rect x="19.75" y="118" width="35" height="20.75" rx="5"/>
+    <rect x="60.25" y="118" width="73.25" height="20.75" rx="5"/>
+    <rect x="139.25" y="118" width="33" height="20.75" rx="5"/>
+  </g>
+</svg>

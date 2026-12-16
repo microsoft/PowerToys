@@ -26,17 +26,20 @@ namespace ManagedCommon
             var localAppDataDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             var file = localAppDataDir + SettingsFilePath + SettingsFile;
 
+            return LoadLanguage(file);
+        }
+
+        internal static string LoadLanguage(string file)
+        {
             if (File.Exists(file))
             {
                 try
                 {
-                    var inputStream = File.Open(file, FileMode.Open);
-                    StreamReader reader = new StreamReader(inputStream);
+                    using var inputStream = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    using var reader = new StreamReader(inputStream);
                     string data = reader.ReadToEnd();
-                    inputStream.Close();
-                    reader.Dispose();
 
-                    return JsonSerializer.Deserialize<OutGoingLanguageSettings>(data, SourceGenerationContext.Default.OutGoingLanguageSettings).LanguageTag;
+                    return JsonSerializer.Deserialize<OutGoingLanguageSettings>(data, SourceGenerationContext.Default.OutGoingLanguageSettings)?.LanguageTag ?? string.Empty;
                 }
                 catch (Exception)
                 {

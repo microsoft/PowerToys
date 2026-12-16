@@ -48,7 +48,7 @@ The hold duration accepts values from 100 through 5,000 milliseconds and default
 ### Automated UI tests
 
 `src\modules\ShortcutGuide\Tests\ShortcutGuide.UITests` uses the winappcli-based
-`UITestAutomation.Next` framework. Build it with:
+`UITestAutomation` framework. Build it with:
 
 ```powershell
 tools\build\build.cmd -Path src\modules\ShortcutGuide\Tests\ShortcutGuide.UITests -Platform x64 -Configuration Release
@@ -63,7 +63,7 @@ before sending input, because a visible host window can precede initialized cont
 #### Prepare and run locally
 
 Use a disposable Windows test VM with an unlocked English-language, **en-US keyboard-layout**
-standard-user desktop, .NET 10 Desktop Runtime, and the repository-pinned winappcli build.
+standard-user desktop, .NET 11 Desktop Runtime, and the repository-pinned winappcli build.
 The suite checks the keyboard-layout prerequisite explicitly because the configured shortcut's
 displayed OEM-key label depends on that layout. The default shortcut is **Win + Shift + /**.
 

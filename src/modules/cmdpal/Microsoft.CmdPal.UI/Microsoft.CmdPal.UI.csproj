@@ -57,6 +57,23 @@
     <PublishAot>true</PublishAot>
   </PropertyGroup>
 
+  <!-- .NET 11 Native AOT misses satellite assemblies from project references, including
+       the view models and built-in extensions. See https://github.com/dotnet/runtime/issues/137536 -->
+  <Target Name="IncludeCmdPalSatelliteAssemblies" AfterTargets="_ComputeIlcCompileInputs" Condition="'$(PublishAot)' == 'true'">
+    <ItemGroup>
+      <IlcSatelliteAssembly Include="@(ReferenceSatellitePaths)" Exclude="@(IlcSatelliteAssembly)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- MSIX also collects build outputs, including loose copies of the satellites embedded by Native AOT. -->
+  <Target Name="RemoveEmbeddedSatellitesFromCmdPalPackage"
+          AfterTargets="GetPackagingOutputs"
+          Condition="'$(PublishAot)' == 'true' and '$(IncludePublishItemsOutputGroup)' == 'true'">
+    <ItemGroup>
+      <PackagingOutputs Remove="@(IlcSatelliteAssembly)" />
+    </ItemGroup>
+  </Target>
+
 	<PropertyGroup Condition="'$(CIBuild)' == 'true' or '$(GeneratePackageLocally)' == 'true'">
 		<GenerateAppxPackageOnBuild>true</GenerateAppxPackageOnBuild>
 		<AppxBundle>Never</AppxBundle>
@@ -171,6 +188,7 @@
     <ProjectReference Include="..\ext\Microsoft.CmdPal.Ext.TimeDate\Microsoft.CmdPal.Ext.TimeDate.csproj" />
     <ProjectReference Include="..\ext\Microsoft.CmdPal.Ext.WindowsServices\Microsoft.CmdPal.Ext.WindowsServices.csproj" />
     <ProjectReference Include="..\ext\Microsoft.CmdPal.Ext.WindowsSettings\Microsoft.CmdPal.Ext.WindowsSettings.csproj" />
+    <ProjectReference Include="..\ext\Microsoft.CmdPal.Ext.WindowsPalettes\Microsoft.CmdPal.Ext.WindowsPalettes.csproj" />
     <ProjectReference Include="..\ext\Microsoft.CmdPal.Ext.WindowsTerminal\Microsoft.CmdPal.Ext.WindowsTerminal.csproj" />
     <ProjectReference Include="..\ext\Microsoft.CmdPal.Ext.WindowWalker\Microsoft.CmdPal.Ext.WindowWalker.csproj" />
     <ProjectReference Include="..\ext\Microsoft.CmdPal.Ext.WinGet\Microsoft.CmdPal.Ext.WinGet.csproj" />

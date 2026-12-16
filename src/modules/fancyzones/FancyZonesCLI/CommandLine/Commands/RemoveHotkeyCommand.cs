@@ -31,7 +31,7 @@ internal sealed partial class RemoveHotkeyCommand : FancyZonesBaseCommand
 
         var hotkeysWrapper = FancyZonesDataIO.ReadLayoutHotkeys();
 
-        if (hotkeysWrapper.LayoutHotkeys == null)
+        if (hotkeysWrapper.LayoutHotkeys == null || hotkeysWrapper.LayoutHotkeys.Count == 0)
         {
             return Properties.Resources.remove_hotkey_no_hotkeys;
         }

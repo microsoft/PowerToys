@@ -165,4 +165,4 @@ Always copy fixtures to a disposable temp folder before running actual rename op
 - `src\modules\powerrename\PowerRenameUILib\PowerRenameXAML\ExplorerItem.xaml` — row checkbox and renamed-name HelpText.
 - `src\settings-ui\Settings.UI\SettingsXAML\Views\PowerRenamePage.xaml` — Settings card/expander anchors and nested switches.
 - `src\modules\powerrename\lib\Settings.cpp` and `LastRunSettings.cpp` — module-owned settings/text/flags persistence.
-- `src\modules\powerrename\PowerRename.UITests.Next\` — executable interaction and cleanup examples for the retained live boundaries.
+- `src\modules\powerrename\PowerRename.UITests\` — executable interaction and cleanup examples for the retained live boundaries.
