@@ -8,10 +8,9 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.PowerToys.PowerRename.UITests;
 
 /// <summary>
-/// PowerRename settings that change what the window offers on launch: the autocomplete (MRU) list
-/// and restoring the values from the last use.
+/// The remaining suggestions-popup boundary, beyond the layered launch-list and storage tests.
 /// </summary>
-/// <remarks>Covers checklist items 4 and 5 of microsoft/PowerToys#40663.</remarks>
+/// <remarks>Retains the popup assertion from checklist item 4 of microsoft/PowerToys#40663.</remarks>
 public sealed partial class PowerRenameTests
 {
     private const string SeedSearchTerm = "seedterm";
@@ -39,44 +38,6 @@ public sealed partial class PowerRenameTests
         Assert.IsFalse(
             SuggestionAppears(window, "seed", SeedSearchTerm),
             $"Autocomplete was disabled but the search box still suggested '{SeedSearchTerm}'.");
-    }
-
-    [TestMethod("PowerRename.Settings.RestoreLastUsedValues")]
-    [TestCategory("PowerRename")]
-    public void LastUsedValuesAreRestoredOnlyWhileEnabled()
-    {
-        // Checklist item 5 — "Show values from last use" restores the search/replace text and flags.
-        ConfigureModuleSettings(persistState: true, mruEnabled: true);
-
-        var folder = CreateTestFolder();
-        var source = CreateFile(folder, "keep.txt");
-        var window = LaunchPowerRename(source);
-        SetSearchText(window, "keep");
-        SetReplaceText(window, "kept");
-        SetOptionCheckBox(window, CaseSensitiveAutomationId, true);
-        WaitForPreviewName(window, "kept.txt");
-        ApplyRenameAndAssertEntries(window, folder, "kept.txt");
-        ClosePowerRenameWindows();
-
-        var second = CreateFile(folder, "second.txt");
-        window = LaunchPowerRename(second);
-        Assert.AreEqual("keep", GetSearchText(window), "The search text from the last use was not restored.");
-        Assert.AreEqual("kept", GetReplaceText(window), "The replace text from the last use was not restored.");
-        Assert.IsTrue(
-            window.Find<CheckBox>(By.AccessibilityId(CaseSensitiveAutomationId), PreviewTimeoutMS).IsChecked,
-            "The 'Case sensitive' flag from the last use was not restored.");
-        ClosePowerRenameWindows();
-
-        ConfigureModuleSettings(persistState: false, mruEnabled: true);
-        window = LaunchPowerRename(second);
-
-        // An empty AutoSuggestBox reports its placeholder through UIA, so assert the previous values
-        // are gone rather than that the boxes read as empty.
-        Assert.AreNotEqual("keep", GetSearchText(window), "The search text was restored even though the setting is off.");
-        Assert.AreNotEqual("kept", GetReplaceText(window), "The replace text was restored even though the setting is off.");
-        Assert.IsFalse(
-            window.Find<CheckBox>(By.AccessibilityId(CaseSensitiveAutomationId), PreviewTimeoutMS).IsChecked,
-            "A flag was restored even though the setting is off.");
     }
 
     /// <summary>Perform one real rename so PowerRename records the terms in its MRU lists.</summary>
