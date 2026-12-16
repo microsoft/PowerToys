@@ -22,6 +22,9 @@ namespace Microsoft.PowerToys.Run.Plugin.OneNote
     /// </summary>
     public class Main : IPlugin, IDelayedExecutionPlugin, IPluginI18n
     {
+        private readonly Func<bool> _isOneNoteInstalled;
+        private readonly Func<string, IEnumerable<IOneNoteExtPage>> _findPages;
+
         /// <summary>
         /// A value indicating if the OneNote interop library was able to successfully initialize.
         /// </summary>
@@ -46,7 +49,20 @@ namespace Microsoft.PowerToys.Run.Plugin.OneNote
         /// Initializes a new instance of the <see cref="Main"/> class.
         /// </summary>
         public Main()
+            : this(
+                static () =>
+                {
+                    _ = OneNoteProvider.PageItems.Any();
+                    return true;
+                },
+                OneNoteProvider.FindPages)
         {
+        }
+
+        internal Main(Func<bool> isOneNoteInstalled, Func<string, IEnumerable<IOneNoteExtPage>> findPages)
+        {
+            _isOneNoteInstalled = isOneNoteInstalled ?? throw new ArgumentNullException(nameof(isOneNoteInstalled));
+            _findPages = findPages ?? throw new ArgumentNullException(nameof(findPages));
             UpdateIconPath(Theme.Light);
         }
 
@@ -75,11 +91,13 @@ namespace Microsoft.PowerToys.Run.Plugin.OneNote
 
             try
             {
-                _ = OneNoteProvider.PageItems.Any();
-                _oneNoteInstalled = true;
+                _oneNoteInstalled = _isOneNoteInstalled();
 
-                _cache = new CachingService();
-                _cache.DefaultCachePolicy.DefaultCacheDurationSeconds = (int)TimeSpan.FromDays(1).TotalSeconds;
+                if (_oneNoteInstalled)
+                {
+                    _cache = new CachingService();
+                    _cache.DefaultCachePolicy.DefaultCacheDurationSeconds = (int)TimeSpan.FromDays(1).TotalSeconds;
+                }
             }
             catch (COMException)
             {
@@ -124,7 +142,7 @@ namespace Microsoft.PowerToys.Run.Plugin.OneNote
             // Get results from cache if they already exist for this query; otherwise, query OneNote. Results will be cached for 1 day.
             var results = _cache.GetOrAdd(query.Search, () =>
             {
-                var pages = OneNoteProvider.FindPages(query.Search);
+                var pages = _findPages(query.Search);
 
                 return pages.Select(p => new Result
                 {
