@@ -14,6 +14,7 @@ struct GeneralSettings
     bool isStartupEnabled;
     bool showSystemTrayIcon;
     bool showThemeAdaptiveTrayIcon;
+    bool showTrayIconUpdateBadge;
     std::wstring startupDisabledReason;
     std::map<std::wstring, bool> isModulesEnabledMap;
     bool isElevated;

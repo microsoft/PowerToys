@@ -6884,6 +6884,9 @@ Text uses the current drawing color.</value>
   <data name="ShowThemeAdaptiveTrayIcon.Content" xml:space="preserve">
     <value>Show a monochrome icon that matches the Windows theme</value>
   </data>
+  <data name="ShowTrayIconUpdateBadge.Content" xml:space="preserve">
+    <value>Show a badge on the icon when an update is available</value>
+  </data>
   <data name="GeneralPage_EnableQuickAccess.Header" xml:space="preserve">
     <value>Quick Access flyout</value>
   </data>

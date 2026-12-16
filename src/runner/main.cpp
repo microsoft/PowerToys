@@ -260,7 +260,7 @@ int runner(bool isProcessElevated, bool openSettings, std::string settingsWindow
     // Load settings from file before reading them
     load_general_settings();
     auto const settings = get_general_settings();
-    start_tray_icon(isProcessElevated, settings.showThemeAdaptiveTrayIcon);
+    start_tray_icon(isProcessElevated, settings.showThemeAdaptiveTrayIcon, settings.showTrayIconUpdateBadge);
 
     if (settings.enableQuickAccess)
     {

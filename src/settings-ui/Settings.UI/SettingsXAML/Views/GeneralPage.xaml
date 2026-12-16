@@ -235,6 +235,12 @@
                                     IsEnabled="{x:Bind ViewModel.ShowSysTrayIcon, Mode=OneWay}">
                                     <CheckBox x:Uid="ShowThemeAdaptiveTrayIcon" IsChecked="{x:Bind ViewModel.ShowThemeAdaptiveTrayIcon, Mode=TwoWay}" />
                                 </tkcontrols:SettingsCard>
+                                <tkcontrols:SettingsCard
+                                    x:Name="ShowTrayIconUpdateBadgeCard"
+                                    ContentAlignment="Left"
+                                    IsEnabled="{x:Bind ViewModel.ShowSysTrayIcon, Mode=OneWay}">
+                                    <CheckBox x:Uid="ShowTrayIconUpdateBadge" IsChecked="{x:Bind ViewModel.ShowTrayIconUpdateBadge, Mode=TwoWay}" />
+                                </tkcontrols:SettingsCard>
                             </tkcontrols:SettingsExpander.Items>
                         </tkcontrols:SettingsExpander>
                     </controls:GPOInfoControl>

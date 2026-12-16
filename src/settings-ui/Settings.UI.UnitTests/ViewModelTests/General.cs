@@ -204,6 +204,9 @@ namespace ViewModelTests
             Assert.AreEqual(originalGeneralSettings.RunElevated, viewModel.RunElevated);
             Assert.AreEqual(originalGeneralSettings.Startup, viewModel.Startup);
 
+            // Settings files written before the update badge option existed must keep the badge enabled
+            Assert.IsTrue(viewModel.ShowTrayIconUpdateBadge);
+
             // Verify that the stub file was used
             var expectedCallCount = 2;  // once via the view model, and once by the test (GetSettings<T>)
             BackCompatTestProperties.VerifyGeneralSettingsIOProviderWasRead(fileMock, expectedCallCount);
@@ -251,6 +254,47 @@ namespace ViewModelTests
 
             Assert.IsTrue(sawExpectedIpcPayload);
             Assert.IsTrue(updateCheckRequested);
+        }
+
+        [TestMethod]
+        public void ShowTrayIconUpdateBadgeShouldSendUpdatedSettingWhenDisabled()
+        {
+            bool sawExpectedIpcPayload = false;
+            Func<string, int> sendMockIPCConfigMSG = msg =>
+            {
+                if (string.IsNullOrWhiteSpace(msg))
+                {
+                    return 0;
+                }
+
+                OutGoingGeneralSettings snd = JsonSerializer.Deserialize<OutGoingGeneralSettings>(msg);
+                if (snd?.GeneralSettings is null)
+                {
+                    return 0;
+                }
+
+                Assert.IsFalse(snd.GeneralSettings.ShowTrayIconUpdateBadge);
+                StringAssert.Contains(msg, "\"show_tray_icon_update_badge\":false");
+                sawExpectedIpcPayload = true;
+                return 0;
+            };
+
+            GeneralViewModel viewModel = new TestGeneralViewModel(
+                settingsRepository: SettingsRepository<GeneralSettings>.GetInstance(mockGeneralSettingsUtils.Object),
+                "GeneralSettings_RunningAsAdminText",
+                "GeneralSettings_RunningAsUserText",
+                false,
+                false,
+                sendMockIPCConfigMSG,
+                msg => 0,
+                () => { },
+                GeneralSettingsFileName);
+
+            Assert.IsTrue(viewModel.ShowTrayIconUpdateBadge);
+
+            viewModel.ShowTrayIconUpdateBadge = false;
+
+            Assert.IsTrue(sawExpectedIpcPayload);
         }
 
         [TestMethod]

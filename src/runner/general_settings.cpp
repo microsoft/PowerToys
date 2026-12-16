@@ -105,6 +105,7 @@ namespace
 static std::wstring settings_theme = L"system";
 static bool show_tray_icon = true;
 static bool show_theme_adaptive_tray_icon = false;
+static bool show_tray_icon_update_badge = true;
 static bool run_as_elevated = false;
 static bool show_new_updates_toast_notification = true;
 static bool download_updates_automatically = true;
@@ -139,6 +140,7 @@ json::JsonObject GeneralSettings::to_json()
 
     result.SetNamedValue(L"show_tray_icon", json::value(showSystemTrayIcon));
     result.SetNamedValue(L"show_theme_adaptive_tray_icon", json::value(showThemeAdaptiveTrayIcon));
+    result.SetNamedValue(L"show_tray_icon_update_badge", json::value(showTrayIconUpdateBadge));
     result.SetNamedValue(L"is_elevated", json::value(isElevated));
     result.SetNamedValue(L"run_elevated", json::value(isRunElevated));
     result.SetNamedValue(L"show_new_updates_toast_notification", json::value(showNewUpdatesToastNotification));
@@ -175,6 +177,7 @@ json::JsonObject load_general_settings()
     }
     show_tray_icon = loaded.GetNamedBoolean(L"show_tray_icon", true);
     show_theme_adaptive_tray_icon = loaded.GetNamedBoolean(L"show_theme_adaptive_tray_icon", false);
+    show_tray_icon_update_badge = loaded.GetNamedBoolean(L"show_tray_icon_update_badge", true);
     run_as_elevated = loaded.GetNamedBoolean(L"run_elevated", false);
     show_new_updates_toast_notification = loaded.GetNamedBoolean(L"show_new_updates_toast_notification", true);
     download_updates_automatically = loaded.GetNamedBoolean(L"download_updates_automatically", true) && check_user_is_admin();
@@ -210,6 +213,7 @@ GeneralSettings get_general_settings()
     {
         .showSystemTrayIcon = show_tray_icon,
         .showThemeAdaptiveTrayIcon = show_theme_adaptive_tray_icon,
+        .showTrayIconUpdateBadge = show_tray_icon_update_badge,
         .isElevated = is_process_elevated(),
         .isRunElevated = run_as_elevated,
         .isAdmin = is_user_admin,
@@ -645,6 +649,16 @@ void apply_general_settings(const json::JsonObject& general_configs, bool save)
     else
     {
         Logger::warn(L"apply_general_settings: show_theme_adaptive_tray_icon not found in config");
+    }
+
+    if (json::has(general_configs, L"show_tray_icon_update_badge", json::JsonValueType::Boolean))
+    {
+        bool new_show_update_badge = general_configs.GetNamedBoolean(L"show_tray_icon_update_badge");
+        if (show_tray_icon_update_badge != new_show_update_badge)
+        {
+            show_tray_icon_update_badge = new_show_update_badge;
+            set_tray_icon_update_badge_enabled(show_tray_icon_update_badge);
+        }
     }
 
     if (json::has(general_configs, L"ignored_conflict_properties", json::JsonValueType::Object))
