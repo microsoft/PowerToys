@@ -240,8 +240,10 @@ namespace Peek.UI
 
             CurrentItem = Items[_currentIndex];
 
-            // Let the preview start first.
-            DispatcherQueue.GetForCurrentThread().TryEnqueue(DispatcherQueuePriority.Low, () => (Items as NeighboringItems)?.SelectInFileExplorer(_currentIndex));
+            // Let the preview start first. Closing Peek clears Items, so keep them for the callback.
+            var neighboringItems = Items as NeighboringItems;
+            int index = _currentIndex;
+            DispatcherQueue.GetForCurrentThread().TryEnqueue(DispatcherQueuePriority.Low, () => neighboringItems?.SelectInFileExplorer(index));
 
             // If we're navigating forwards after a delete operation, the displayed index does not
             // change, e.g. "(2/3)" becomes "(2/2)".
