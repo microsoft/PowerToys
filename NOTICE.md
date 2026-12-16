@@ -789,7 +789,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ### Boost / Boost.Regex
 
-PowerRename uses Boost headers and Boost.Regex for regular-expression matching, supplied by the native C++ NuGet packages `boost` and `boost_regex-vc143`.
+PowerRename uses Boost headers and Boost.Regex for regular-expression matching, supplied by the native C++ NuGet package `boost`.
 
 **Source**: <https://www.boost.org/>
 
@@ -1747,7 +1747,6 @@ SOFTWARE.
 - AdaptiveCards.Rendering.WinUI3
 - AdaptiveCards.Templating
 - boost
-- boost_regex-vc143
 - CommunityToolkit.Common
 - CommunityToolkit.Labs.WinUI.Controls.MarkdownTextBlock
 - CommunityToolkit.Labs.WinUI.Controls.OpacityMaskView
