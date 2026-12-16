@@ -719,6 +719,8 @@ namespace PowerLauncher.ViewModel
                                 {
                                     return;
                                 }
+
+                                Results.Clear();
                             }
 
                             var queryItems = pluginQueryPairs.ToArray();
@@ -746,7 +748,6 @@ namespace PowerLauncher.ViewModel
                                             return false;
                                         }
 
-                                        Results.Clear();
                                         foreach (var results in initialResults)
                                         {
                                             UpdateResultView(results, queryText, updateToken);

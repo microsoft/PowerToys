@@ -175,11 +175,12 @@ namespace Wox.Test
         }
 
         [TestMethod]
-        public async Task StuckDelayedQueryDoesNotBlockSubsequentNonDelayedResults()
+        public async Task StuckDelayedQueryDoesNotBlockSubsequentQueryPhasesForOtherPlugins()
         {
             var gate = new PluginQueryExecutionGate();
             var indexerPlugin = new PluginPair(new PluginMetadata { ID = "indexer" });
             var calculatorPlugin = new PluginPair(new PluginMetadata { ID = "calculator" });
+            var systemPlugin = new PluginPair(new PluginMetadata { ID = "system" });
             var delayedStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             using var releaseStuckDelayedQuery = new ManualResetEventSlim();
             using var query1Cts = new CancellationTokenSource();
@@ -207,8 +208,9 @@ namespace Wox.Test
                 await query1Cts.CancelAsync();
 
                 var nonDelayedCompleted = new TaskCompletionSource<IReadOnlyList<List<Result>>>(TaskCreationOptions.RunContinuationsAsynchronously);
-                var query2DelayedStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                var plugins = new[] { indexerPlugin, calculatorPlugin };
+                var systemDelayedResult = new TaskCompletionSource<List<Result>>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var indexerQuery2DelayedStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var plugins = new[] { indexerPlugin, calculatorPlugin, systemPlugin };
 
                 var query2Task = MainViewModel.RunQueryPhasesAsync(
                     plugins,
@@ -226,33 +228,52 @@ namespace Wox.Test
                         nonDelayedCompleted.SetResult(initialResults);
                         return true;
                     },
-                    plugin => MainViewModel.ExecutePluginQueryAsync(
-                        gate,
-                        plugin,
-                        delayedExecution: true,
-                        queryConcurrencyGate: null,
-                        () =>
-                        {
-                            if (ReferenceEquals(plugin, indexerPlugin))
+                    async plugin =>
+                    {
+                        var results = await MainViewModel.ExecutePluginQueryAsync(
+                            gate,
+                            plugin,
+                            delayedExecution: true,
+                            queryConcurrencyGate: null,
+                            () =>
                             {
-                                query2DelayedStarted.SetResult(true);
-                            }
+                                if (ReferenceEquals(plugin, indexerPlugin))
+                                {
+                                    indexerQuery2DelayedStarted.SetResult(true);
+                                    return new List<Result>();
+                                }
 
-                            return new List<Result>();
-                        },
-                        CancellationToken.None));
+                                if (ReferenceEquals(plugin, systemPlugin))
+                                {
+                                    return new List<Result> { new Result { Title = "192.168.1.10" } };
+                                }
 
-                // Query 2's Phase 1 results must publish immediately while Query 1's Phase 2
-                // is still blocked.
+                                return new List<Result>();
+                            },
+                            CancellationToken.None).ConfigureAwait(false);
+
+                        if (ReferenceEquals(plugin, systemPlugin))
+                        {
+                            systemDelayedResult.SetResult(results);
+                        }
+                    });
+
+                // Query 2's Phase 1 results and unrelated plugins' Phase 2 results must complete
+                // while Query 1's Indexer Phase 2 is still blocked, while Indexer's own Phase 2
+                // remains serialized.
                 var phase1Results = await nonDelayedCompleted.Task.WaitAsync(WaitTimeout);
-                Assert.AreEqual(2, phase1Results.Count);
+                Assert.AreEqual(3, phase1Results.Count);
                 Assert.AreEqual("485.68", phase1Results[1][0].Title);
-                Assert.IsFalse(query2DelayedStarted.Task.IsCompleted);
+
+                var systemResults = await systemDelayedResult.Task.WaitAsync(WaitTimeout);
+                Assert.AreEqual(1, systemResults.Count);
+                Assert.AreEqual("192.168.1.10", systemResults[0].Title);
+                Assert.IsFalse(indexerQuery2DelayedStarted.Task.IsCompleted);
 
                 releaseStuckDelayedQuery.Set();
                 await stuckDelayedTask.WaitAsync(WaitTimeout);
                 await query2Task.WaitAsync(WaitTimeout);
-                Assert.IsTrue(await query2DelayedStarted.Task.WaitAsync(WaitTimeout));
+                Assert.IsTrue(await indexerQuery2DelayedStarted.Task.WaitAsync(WaitTimeout));
             }
             finally
             {
