@@ -20,6 +20,7 @@ using WinUIEx;
 using WorkspacesEditor.Helpers;
 using WorkspacesEditor.Messages;
 using WorkspacesEditor.Models;
+using WorkspacesEditor.ViewModels;
 using WorkspacesEditor.Views;
 
 namespace WorkspacesEditor
@@ -82,7 +83,10 @@ namespace WorkspacesEditor
             // Use StrongReferenceMessenger for MainWindow since Window is not rooted
             // in the visual tree and WeakReferenceMessenger may GC the registration.
             var vm = App.MainViewModel;
-            WorkspaceNotifications.DataContext = vm;
+            ViewModel = vm;
+
+            // Window x:Bind bindings otherwise wait for the first Activated event.
+            Bindings.Update();
             StrongReferenceMessenger.Default.Register<NavigateToEditorMessage>(this, (r, m) =>
             {
                 if (ContentFrame.Content is Views.WorkspacesEditorPage editorPage)
@@ -150,6 +154,8 @@ namespace WorkspacesEditor
 
             Microsoft.PowerToys.Telemetry.PowerToysTelemetry.Log.WriteEvent(new Telemetry.WorkspacesEditorStartFinishEvent() { TimeStamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() });
         }
+
+        public MainViewModel ViewModel { get; }
 
         private void ShortcutNotice_CloseButtonClick(InfoBar sender, object args)
         {

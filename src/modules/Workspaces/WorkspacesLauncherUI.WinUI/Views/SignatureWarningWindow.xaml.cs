@@ -34,7 +34,10 @@ namespace WorkspacesLauncherUI
         {
             _request = request;
             InitializeComponent();
-            Root.DataContext = request;
+
+            // Window x:Bind bindings otherwise wait for the first Activated event. The request is
+            // immutable, so the OneTime bindings are evaluated here, where DataContext used to be set.
+            Bindings.Update();
             Title = request.Title;
             Root.Language = CultureInfo.CurrentUICulture.IetfLanguageTag;
             Root.FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
@@ -96,6 +99,8 @@ namespace WorkspacesLauncherUI
         public event EventHandler<bool> ChoiceMade;
 
         public bool IsVisible => !_closed && AppWindow.IsVisible;
+
+        public SignatureWarningRequest Request => _request;
 
         public Visibility EscapedDisplayVisibility => _request.HasEscapedDisplayValues ? Visibility.Visible : Visibility.Collapsed;
 

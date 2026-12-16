@@ -7,8 +7,8 @@
         Margin="24"
         Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
         AutomationProperties.AutomationId="WorkspacesElevationWarning"
-        AutomationProperties.HelpText="{Binding Explanation}"
-        AutomationProperties.Name="{Binding Title}"
+        AutomationProperties.HelpText="{x:Bind Request.Explanation, Mode=OneTime}"
+        AutomationProperties.Name="{x:Bind Request.Title, Mode=OneTime}"
         KeyDown="Root_KeyDown">
         <Grid.Resources>
             <DataTemplate x:Key="WrappedButtonText">
@@ -29,86 +29,86 @@
                     AutomationProperties.HeadingLevel="Level1"
                     FontSize="20"
                     FontWeight="SemiBold"
-                    Text="{Binding Title}"
+                    Text="{x:Bind Request.Title, Mode=OneTime}"
                     TextWrapping="Wrap" />
                 <TextBlock
                     Margin="0,0,0,16"
-                    Text="{Binding Explanation}"
+                    Text="{x:Bind Request.Explanation, Mode=OneTime}"
                     TextWrapping="Wrap" />
                 <TextBlock
                     Margin="0,0,0,16"
-                    Text="{Binding TrustLimits}"
+                    Text="{x:Bind Request.TrustLimits, Mode=OneTime}"
                     TextWrapping="Wrap" />
                 <TextBlock
                     Margin="0,0,0,16"
                     AutomationProperties.AutomationId="SignatureWarningEscapedDisplay"
-                    Text="{Binding EscapedDisplayExplanation}"
+                    Text="{x:Bind Request.EscapedDisplayExplanation, Mode=OneTime}"
                     TextWrapping="Wrap"
                     Visibility="{x:Bind EscapedDisplayVisibility}" />
                 <TextBlock
                     x:Name="AppNameLabel"
                     FontWeight="SemiBold"
-                    Text="{Binding AppLabel}" />
+                    Text="{x:Bind Request.AppLabel, Mode=OneTime}" />
                 <TextBlock
                     Margin="0,4,0,12"
                     AutomationProperties.AutomationId="SignatureWarningApp"
                     AutomationProperties.LabeledBy="{Binding ElementName=AppNameLabel}"
-                    AutomationProperties.Name="{Binding DisplayAppName}"
-                    Text="{Binding DisplayAppName, Mode=OneWay}"
+                    AutomationProperties.Name="{x:Bind Request.DisplayAppName, Mode=OneTime}"
+                    Text="{x:Bind Request.DisplayAppName, Mode=OneTime}"
                     TextWrapping="Wrap" />
                 <TextBlock
                     x:Name="LocationLabel"
                     FontWeight="SemiBold"
-                    Text="{Binding PathLabel}" />
+                    Text="{x:Bind Request.PathLabel, Mode=OneTime}" />
                 <TextBlock
                     Margin="0,4,0,12"
                     AutomationProperties.AutomationId="SignatureWarningPath"
                     AutomationProperties.LabeledBy="{Binding ElementName=LocationLabel}"
-                    AutomationProperties.Name="{Binding DisplayPath}"
+                    AutomationProperties.Name="{x:Bind Request.DisplayPath, Mode=OneTime}"
                     FlowDirection="LeftToRight"
-                    Text="{Binding DisplayPath, Mode=OneWay}"
+                    Text="{x:Bind Request.DisplayPath, Mode=OneTime}"
                     TextWrapping="Wrap" />
-                <TextBlock FontWeight="SemiBold" Text="{Binding ReasonLabel}" />
+                <TextBlock FontWeight="SemiBold" Text="{x:Bind Request.ReasonLabel, Mode=OneTime}" />
                 <TextBlock
                     Margin="0,4,0,16"
                     AutomationProperties.AutomationId="SignatureWarningReason"
-                    AutomationProperties.Name="{Binding ReasonText}"
-                    Text="{Binding ReasonText}"
+                    AutomationProperties.Name="{x:Bind Request.ReasonText, Mode=OneTime}"
+                    Text="{x:Bind Request.ReasonText, Mode=OneTime}"
                     TextWrapping="Wrap" />
-                <Expander AutomationProperties.AutomationId="SignatureWarningDetails" Header="{Binding DetailsLabel}">
+                <Expander AutomationProperties.AutomationId="SignatureWarningDetails" Header="{x:Bind Request.DetailsLabel, Mode=OneTime}">
                     <StackPanel Margin="0,8,0,0">
                         <TextBlock
                             x:Name="CommandLineLabel"
                             FontWeight="SemiBold"
-                            Text="{Binding ArgumentsLabel}" />
+                            Text="{x:Bind Request.ArgumentsLabel, Mode=OneTime}" />
                         <TextBlock
                             Margin="0,4,0,12"
                             AutomationProperties.AutomationId="SignatureWarningArguments"
                             AutomationProperties.LabeledBy="{Binding ElementName=CommandLineLabel}"
-                            AutomationProperties.Name="{Binding DisplayArguments}"
+                            AutomationProperties.Name="{x:Bind Request.DisplayArguments, Mode=OneTime}"
                             FlowDirection="LeftToRight"
-                            Text="{Binding DisplayArguments, Mode=OneWay}"
+                            Text="{x:Bind Request.DisplayArguments, Mode=OneTime}"
                             TextWrapping="Wrap" />
                         <TextBlock
                             x:Name="VerificationStatusLabel"
                             FontWeight="SemiBold"
-                            Text="{Binding StatusLabel}" />
+                            Text="{x:Bind Request.StatusLabel, Mode=OneTime}" />
                         <TextBlock
                             Margin="0,4,0,0"
                             AutomationProperties.AutomationId="SignatureWarningStatus"
                             AutomationProperties.LabeledBy="{Binding ElementName=VerificationStatusLabel}"
-                            AutomationProperties.Name="{Binding DisplayStatus}"
+                            AutomationProperties.Name="{x:Bind Request.DisplayStatus, Mode=OneTime}"
                             FlowDirection="LeftToRight"
-                            Text="{Binding DisplayStatus, Mode=OneWay}"
+                            Text="{x:Bind Request.DisplayStatus, Mode=OneTime}"
                             TextWrapping="Wrap" />
                         <Button
                             Margin="0,12,0,0"
                             Padding="12,6"
                             HorizontalAlignment="Left"
                             AutomationProperties.AutomationId="CopySignatureDetails"
-                            AutomationProperties.Name="{Binding CopyDetailsButtonText}"
+                            AutomationProperties.Name="{x:Bind Request.CopyDetailsButtonText, Mode=OneTime}"
                             Click="CopyDetails_Click"
-                            Content="{Binding CopyDetailsButtonText}"
+                            Content="{x:Bind Request.CopyDetailsButtonText, Mode=OneTime}"
                             ContentTemplate="{StaticResource WrappedButtonText}" />
                     </StackPanel>
                 </Expander>
@@ -129,9 +129,9 @@
                 Margin="0,0,12,0"
                 Padding="12,6"
                 AutomationProperties.AutomationId="SkipSignatureWarning"
-                AutomationProperties.HelpText="{Binding SkipHelp}"
-                AutomationProperties.Name="{Binding SkipText}"
-                Content="{Binding SkipText}"
+                AutomationProperties.HelpText="{x:Bind Request.SkipHelp, Mode=OneTime}"
+                AutomationProperties.Name="{x:Bind Request.SkipText, Mode=OneTime}"
+                Content="{x:Bind Request.SkipText, Mode=OneTime}"
                 ContentTemplate="{StaticResource WrappedButtonText}"
                 Click="Skip_Click" />
             <Button
@@ -140,10 +140,10 @@
                 MinWidth="0"
                 Padding="12,6"
                 AutomationProperties.AutomationId="RunUnverifiedApp"
-                AutomationProperties.HelpText="{Binding RunAnywayHelp}"
-                AutomationProperties.Name="{Binding RunAnywayText}"
+                AutomationProperties.HelpText="{x:Bind Request.RunAnywayHelp, Mode=OneTime}"
+                AutomationProperties.Name="{x:Bind Request.RunAnywayText, Mode=OneTime}"
                 Click="RunAnyway_Click"
-                Content="{Binding RunAnywayText}"
+                Content="{x:Bind Request.RunAnywayText, Mode=OneTime}"
                 ContentTemplate="{StaticResource WrappedButtonText}"
                 IsEnabled="False" />
         </Grid>
