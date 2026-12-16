@@ -250,7 +250,13 @@ namespace PowerToys::ProtectedStorage
         }
         return handles;
     }
-    void CheckAcl(HANDLE handle, const std::wstring& va, bool privatePath, bool requireProtected)
+    bool IsAllowedProtectedOwner(std::wstring_view ownerText, std::wstring_view va, bool privatePath, bool allowAdminOwner)
+    {
+        return ownerText == L"S-1-5-18" ||
+               (privatePath && ownerText == va) ||
+               (allowAdminOwner && !privatePath && ownerText == L"S-1-5-32-544");
+    }
+    void CheckAcl(HANDLE handle, const std::wstring& va, bool privatePath, bool requireProtected, bool allowAdminOwner)
     {
         PSECURITY_DESCRIPTOR raw = nullptr;
         PSID owner = nullptr;
@@ -260,7 +266,7 @@ namespace PowerToys::ProtectedStorage
             Fail("GetSecurityInfo", status);
         std::unique_ptr<void, decltype(&LocalFree)> descriptor(raw, LocalFree);
         auto ownerText = SidText(owner);
-        Require(ownerText == L"S-1-5-18" || (privatePath && ownerText == va), "unexpected protected-path owner");
+        Require(IsAllowedProtectedOwner(ownerText, va, privatePath, allowAdminOwner), "unexpected protected-path owner");
         Require(acl != nullptr, "NULL DACL refused");
         SECURITY_DESCRIPTOR_CONTROL control{};
         DWORD revision = 0;

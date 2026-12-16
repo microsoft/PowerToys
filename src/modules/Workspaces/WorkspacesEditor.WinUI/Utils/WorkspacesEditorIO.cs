@@ -48,7 +48,8 @@ namespace WorkspacesEditor.Utils
             string arguments = $"{projectId} {(int)invokePoint}";
             if (previewId is Guid id)
             {
-                arguments += $" --preview={RequestToken(id)}";
+                // Protected Storage transient IDs must be 36-character unbraced ("D") GUIDs.
+                arguments += $" --preview={id:D}";
             }
 
             return (await RunToolAsync("PowerToys.WorkspacesLauncher.exe", arguments, null, CancellationToken.None)).Succeeded;

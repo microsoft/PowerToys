@@ -81,6 +81,16 @@ namespace
                "known completion authorizes retirement");
         Expect(!artifact::Terminal(L"install", L"prepared") && !artifact::Terminal(L"remove", L"finalize-install"),
                "unknown/mismatched completion cannot discard recovery material");
+        Expect(native::IsAllowedProtectedOwner(L"S-1-5-18", L"", false, false) &&
+                   !native::IsAllowedProtectedOwner(L"S-1-5-32-544", L"", false, false) &&
+                   native::IsAllowedProtectedOwner(L"S-1-5-32-544", L"", false, true) &&
+                   !native::IsAllowedProtectedOwner(L"S-1-5-32-544", fixtureOwner, true, true) &&
+                   !native::IsAllowedProtectedOwner(fixtureOwner, L"", false, true),
+               "historical LocalSystem-created Administrators-owned stage files are accepted only on non-private stage paths");
+        Expect(artifact::AllowedLeaf(L"evidence.txt") &&
+                   artifact::AllowedLeaf(L"commit-remove-97D31A0D4A7D46ABAF5842051BB3312D.log") &&
+                   artifact::AllowedLeaf(L"prepare-remove-3A2F36AFE3B74F6A97FE4431F12872F8.log"),
+               "broker evidence and phase logs are allowed stage leaves");
         const auto operation = setup::unique_id();
         const auto request = "format=1\nowner=" + ToUtf8(fixtureOwner) + "\noperation=" + ToUtf8(operation) + "\nvolume=7\nfile=11\n";
         const auto identity = artifact::RequestIdentity(request, fixtureOwner, operation);

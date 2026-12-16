@@ -81,7 +81,9 @@ namespace PowerToysProtectedStorage::ArtifactCleanup
 
     inline void RemoveStage(const std::filesystem::path& source, const native::ArtifactFiles::DirectoryIdentity* expected = nullptr)
     {
-        native::ArtifactFiles::RemoveFlatDirectory(source, L"", AllowedLeaf, expected);
+        // Historical broker logs/evidence files inside a SYSTEM-owned stage directory can carry
+        // LocalSystem's default Administrators TokenOwner while inheriting the strict SYSTEM-only write DACL.
+        native::ArtifactFiles::RemoveFlatDirectory(source, L"", AllowedLeaf, expected, true);
     }
 
     inline std::filesystem::path Root()
@@ -112,14 +114,41 @@ namespace PowerToysProtectedStorage::ArtifactCleanup
             product::write_new_text(worker / L"request", request);
         else if (cleanup::ReadText(worker / L"request") != request)
             throw failure("retained artifact request does not match this stage", ERROR_INVALID_OWNER);
-        if (!cleanup::Exists(worker / L"Cleanup.exe"))
+        const auto target = worker / L"Cleanup.exe";
+        handle image(CreateFileW(lifecycle.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+        check(image.value != INVALID_HANDLE_VALUE, "hold signed artifact cleanup worker");
+        Maintenance::VerifySignedFile(lifecycle);
+        const auto bytes = Maintenance::ReadLocked(image.value);
+        if (!cleanup::Exists(target))
         {
-            handle image(CreateFileW(lifecycle.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
-            check(image.value != INVALID_HANDLE_VALUE, "hold signed artifact cleanup worker");
-            Maintenance::VerifySignedFile(lifecycle);
-            product::write_new(worker / L"Cleanup.exe", Maintenance::ReadLocked(image.value));
+            product::write_new(target, bytes);
         }
-        Maintenance::VerifySignedFile(worker / L"Cleanup.exe");
+        else
+        {
+            bool matches = false;
+            try
+            {
+                handle current(CreateFileW(target.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+                if (current.value != INVALID_HANDLE_VALUE)
+                    matches = Maintenance::Hash(Maintenance::ReadLocked(current.value)) == Maintenance::Hash(bytes);
+            }
+            catch (const std::exception&)
+            {
+                matches = false;
+            }
+            if (!matches)
+            {
+                const auto staged = worker / (L"Cleanup-" + setup::unique_id() + L".tmp");
+                product::write_new(staged, bytes);
+                if (!MoveFileExW(staged.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+                {
+                    const auto error = GetLastError();
+                    DeleteFileW(staged.c_str());
+                    throw failure("refresh signed artifact cleanup worker", error);
+                }
+            }
+        }
+        Maintenance::VerifySignedFile(target);
         cleanup::Schedule(worker, owner, operation, cleanup::CleanupKind::Artifacts);
     }
 

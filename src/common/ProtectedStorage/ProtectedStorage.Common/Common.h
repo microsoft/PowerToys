@@ -107,7 +107,8 @@ namespace PowerToys::ProtectedStorage
     bool IsAbsoluteLocal(std::wstring_view path);
     std::wstring Parent(const std::wstring& path);
     std::vector<Handle> HoldDirectories(const std::wstring& path);
-    void CheckAcl(HANDLE handle, const std::wstring& va, bool privatePath, bool requireProtected = true);
+    bool IsAllowedProtectedOwner(std::wstring_view ownerText, std::wstring_view va, bool privatePath, bool allowAdminOwner = false);
+    void CheckAcl(HANDLE handle, const std::wstring& va, bool privatePath, bool requireProtected = true, bool allowAdminOwner = false);
     std::wstring DataReadAccessSddl(const std::wstring& owner, const std::wstring& va, bool directory);
     void EnsureDataReadAccess(const std::wstring& directory, const std::wstring& owner, const std::wstring& va);
     Handle OpenRead(const std::wstring& path, uint64_t limit = MaxPayload);

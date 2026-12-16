@@ -20,7 +20,7 @@ namespace PowerToys::ProtectedStorage::ArtifactFiles
         return { info.dwVolumeSerialNumber, (static_cast<uint64_t>(info.nFileIndexHigh) << 32) | info.nFileIndexLow };
     }
 
-    inline Handle OpenForDeletion(const std::filesystem::path& path, const std::wstring& writer, bool directory = false)
+    inline Handle OpenForDeletion(const std::filesystem::path& path, const std::wstring& writer, bool directory = false, bool allowAdminOwner = false)
     {
         Handle file(CreateFileW(path.c_str(), DELETE | READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr));
         if (!file)
@@ -32,7 +32,7 @@ namespace PowerToys::ProtectedStorage::ArtifactFiles
                     !!(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == directory &&
                     (directory || info.nNumberOfLinks == 1),
                 "linked or unexpected artifact refused");
-        CheckAcl(file.get(), writer, !writer.empty(), false);
+        CheckAcl(file.get(), writer, !writer.empty(), false, allowAdminOwner && !directory && writer.empty());
         return file;
     }
 
@@ -44,12 +44,12 @@ namespace PowerToys::ProtectedStorage::ArtifactFiles
     }
 
     template<typename Allowed>
-    void RemoveFlatDirectory(const std::filesystem::path& path, const std::wstring& writer, Allowed&& allowed, const DirectoryIdentity* expected = nullptr)
+    void RemoveFlatDirectory(const std::filesystem::path& path, const std::wstring& writer, Allowed&& allowed, const DirectoryIdentity* expected = nullptr, bool allowAdminOwnedFiles = false)
     {
         if (!Exists(path.wstring()))
             return;
         auto ancestors = HoldDirectories(path.parent_path().wstring());
-        auto directory = OpenForDeletion(path, writer, true);
+        auto directory = OpenForDeletion(path, writer, true, false);
         if (expected)
         {
             const auto actual = Identity(directory.get());
@@ -59,7 +59,7 @@ namespace PowerToys::ProtectedStorage::ArtifactFiles
         for (const auto& entry : std::filesystem::directory_iterator(path))
         {
             Require(allowed(entry.path().filename().wstring()), "unexpected artifact; retain directory for inspection");
-            files.push_back(OpenForDeletion(entry.path(), writer));
+            files.push_back(OpenForDeletion(entry.path(), writer, false, allowAdminOwnedFiles));
         }
         // Pin/validate all children before the first deletion. Never recurse
         // through a source package directory or a privileged helper stage.

@@ -529,7 +529,7 @@ public class WorkspaceEditSessionTests
             string[] arguments = start.Arguments.Split(' ');
             Assert.AreEqual(3, arguments.Length);
             StringAssert.StartsWith(arguments[2], prefix);
-            Assert.IsTrue(Guid.TryParseExact(arguments[2][prefix.Length..], "B", out Guid id));
+            Assert.IsTrue(Guid.TryParseExact(arguments[2][prefix.Length..], "D", out Guid id));
             return id;
         }
 

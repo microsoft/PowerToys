@@ -60,7 +60,10 @@ namespace
         std::wstring command = L"\"" + executable.wstring() + L"\" " + verb + L" " + owner + L" " + transaction +
             (initial && verb == L"prepare-remove" ? L" initial" :
              authorizedVerb == L"purge" && (verb == L"prepare-remove" || verb == L"commit-remove") ? L" purge" : L"");
-        SECURITY_ATTRIBUTES attributes{ sizeof(attributes), nullptr, TRUE };
+        PSECURITY_DESCRIPTOR logDescriptor = nullptr;
+        PowerToysProtectedStorage::check(ConvertStringSecurityDescriptorToSecurityDescriptorW(L"O:SY", SDDL_REVISION_1, &logDescriptor, nullptr) != FALSE, "provisioner log security");
+        struct free_descriptor { PSECURITY_DESCRIPTOR value; ~free_descriptor() { if (value) LocalFree(value); } } freeLogDescriptor{ logDescriptor };
+        SECURITY_ATTRIBUTES attributes{ sizeof(attributes), logDescriptor, TRUE };
         PowerToysProtectedStorage::handle output(CreateFileW((stage / (verb + L"-" + setup::unique_id() + L".log")).c_str(),
             GENERIC_WRITE, FILE_SHARE_READ, &attributes, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
         PowerToysProtectedStorage::check(output.value != INVALID_HANDLE_VALUE, "create protected provisioner log");
@@ -214,6 +217,11 @@ namespace
         if (!SetServiceStatus(statusHandle, &status)) return;
         DWORD result = ERROR_INSTALL_FAILURE;
         std::wstring mode;
+        if (PowerToysProtectedStorage::actor_sid() == L"S-1-5-18" && !setup::exists(stage / L"evidence.txt"))
+        {
+            try { product::write_new(stage / L"evidence.txt", {}); }
+            catch (const PowerToysProtectedStorage::failure&) {}
+        }
         std::wofstream evidence(stage / L"evidence.txt", std::ios::app);
         try
         {
