@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -138,6 +139,230 @@ namespace Wox.Test
             firstLease.Dispose();
 
             using var resumedLease = await pendingLease;
+        }
+
+        [TestMethod]
+        public async Task DelayedPluginExecutionDoesNotBlockNonDelayedExecution()
+        {
+            // A slow delayed query (e.g., Windows Search) must not block fast non-delayed
+            // queries on the same plugin.
+            var gate = new PluginQueryExecutionGate();
+            var plugin = new PluginPair(new PluginMetadata { ID = "indexer" });
+
+            Assert.IsTrue(gate.TryEnter(plugin, delayedExecution: true, out var delayedLease));
+            using (delayedLease)
+            {
+                Assert.IsTrue(gate.TryEnter(plugin, delayedExecution: false, out var nonDelayedLease));
+                nonDelayedLease.Dispose();
+
+                using var awaitedNonDelayedLease = await gate.EnterAsync(plugin, delayedExecution: false, CancellationToken.None).WaitAsync(WaitTimeout);
+            }
+        }
+
+        [TestMethod]
+        public async Task SamePhaseBusyPluginStillSerializes()
+        {
+            var gate = new PluginQueryExecutionGate();
+            var plugin = new PluginPair(new PluginMetadata { ID = "indexer" });
+
+            Assert.IsTrue(gate.TryEnter(plugin, delayedExecution: true, out var firstDelayedLease));
+            var pendingDelayedLease = gate.EnterAsync(plugin, delayedExecution: true, CancellationToken.None);
+            Assert.IsFalse(pendingDelayedLease.IsCompleted);
+
+            firstDelayedLease.Dispose();
+
+            using var resumedDelayedLease = await pendingDelayedLease.WaitAsync(WaitTimeout);
+        }
+
+        [TestMethod]
+        public async Task StuckDelayedQueryDoesNotBlockSubsequentNonDelayedResults()
+        {
+            var gate = new PluginQueryExecutionGate();
+            var indexerPlugin = new PluginPair(new PluginMetadata { ID = "indexer" });
+            var calculatorPlugin = new PluginPair(new PluginMetadata { ID = "calculator" });
+            var delayedStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var releaseStuckDelayedQuery = new ManualResetEventSlim();
+            using var query1Cts = new CancellationTokenSource();
+
+            // Simulate Query 1 stuck in an uncancelable Phase 2 plugin call (such as
+            // OleDbCommand.ExecuteReader).
+            var stuckDelayedTask = Task.Run(
+                () => MainViewModel.ExecutePluginQueryAsync(
+                    gate,
+                    indexerPlugin,
+                    delayedExecution: true,
+                    queryConcurrencyGate: null,
+                    () =>
+                    {
+                        delayedStarted.SetResult(true);
+                        releaseStuckDelayedQuery.Wait(WaitTimeout);
+                        return new List<Result>();
+                    },
+                    query1Cts.Token),
+                CancellationToken.None);
+
+            try
+            {
+                await delayedStarted.Task.WaitAsync(WaitTimeout);
+                await query1Cts.CancelAsync();
+
+                var nonDelayedCompleted = new TaskCompletionSource<IReadOnlyList<List<Result>>>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var query2DelayedStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var plugins = new[] { indexerPlugin, calculatorPlugin };
+
+                var query2Task = MainViewModel.RunQueryPhasesAsync(
+                    plugins,
+                    plugin => MainViewModel.ExecutePluginQueryAsync(
+                        gate,
+                        plugin,
+                        delayedExecution: false,
+                        queryConcurrencyGate: null,
+                        () => ReferenceEquals(plugin, calculatorPlugin)
+                            ? new List<Result> { new Result { Title = "485.68" } }
+                            : new List<Result>(),
+                        CancellationToken.None),
+                    initialResults =>
+                    {
+                        nonDelayedCompleted.SetResult(initialResults);
+                        return true;
+                    },
+                    plugin => MainViewModel.ExecutePluginQueryAsync(
+                        gate,
+                        plugin,
+                        delayedExecution: true,
+                        queryConcurrencyGate: null,
+                        () =>
+                        {
+                            if (ReferenceEquals(plugin, indexerPlugin))
+                            {
+                                query2DelayedStarted.SetResult(true);
+                            }
+
+                            return new List<Result>();
+                        },
+                        CancellationToken.None));
+
+                // Query 2's Phase 1 results must publish immediately while Query 1's Phase 2
+                // is still blocked.
+                var phase1Results = await nonDelayedCompleted.Task.WaitAsync(WaitTimeout);
+                Assert.AreEqual(2, phase1Results.Count);
+                Assert.AreEqual("485.68", phase1Results[1][0].Title);
+                Assert.IsFalse(query2DelayedStarted.Task.IsCompleted);
+
+                releaseStuckDelayedQuery.Set();
+                await stuckDelayedTask.WaitAsync(WaitTimeout);
+                await query2Task.WaitAsync(WaitTimeout);
+                Assert.IsTrue(await query2DelayedStarted.Task.WaitAsync(WaitTimeout));
+            }
+            finally
+            {
+                releaseStuckDelayedQuery.Set();
+                await stuckDelayedTask.WaitAsync(WaitTimeout);
+            }
+        }
+
+        [TestMethod]
+        public async Task SupersededDelayedQueryWaiterCancelsWithoutInvokingPlugin()
+        {
+            var gate = new PluginQueryExecutionGate();
+            var indexerPlugin = new PluginPair(new PluginMetadata { ID = "indexer" });
+            var delayedStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var releaseStuckDelayedQuery = new ManualResetEventSlim();
+
+            var stuckDelayedTask = Task.Run(
+                () => MainViewModel.ExecutePluginQueryAsync(
+                    gate,
+                    indexerPlugin,
+                    delayedExecution: true,
+                    queryConcurrencyGate: null,
+                    () =>
+                    {
+                        delayedStarted.SetResult(true);
+                        releaseStuckDelayedQuery.Wait(WaitTimeout);
+                        return new List<Result>();
+                    },
+                    CancellationToken.None),
+                CancellationToken.None);
+
+            try
+            {
+                await delayedStarted.Task.WaitAsync(WaitTimeout);
+
+                using var query2Cts = new CancellationTokenSource();
+                var query2Invoked = 0;
+                var query3Invoked = 0;
+
+                var query2Task = MainViewModel.ExecutePluginQueryAsync(
+                    gate,
+                    indexerPlugin,
+                    delayedExecution: true,
+                    queryConcurrencyGate: null,
+                    () =>
+                    {
+                        Interlocked.Increment(ref query2Invoked);
+                        return new List<Result>();
+                    },
+                    query2Cts.Token);
+
+                var query3Task = MainViewModel.ExecutePluginQueryAsync(
+                    gate,
+                    indexerPlugin,
+                    delayedExecution: true,
+                    queryConcurrencyGate: null,
+                    () =>
+                    {
+                        Interlocked.Increment(ref query3Invoked);
+                        return new List<Result>();
+                    },
+                    CancellationToken.None);
+
+                await query2Cts.CancelAsync();
+                await Assert.ThrowsAsync<OperationCanceledException>(async () => await query2Task.WaitAsync(WaitTimeout));
+
+                releaseStuckDelayedQuery.Set();
+                await stuckDelayedTask.WaitAsync(WaitTimeout);
+                await query3Task.WaitAsync(WaitTimeout);
+
+                Assert.AreEqual(0, Volatile.Read(ref query2Invoked));
+                Assert.AreEqual(1, Volatile.Read(ref query3Invoked));
+            }
+            finally
+            {
+                releaseStuckDelayedQuery.Set();
+                await stuckDelayedTask.WaitAsync(WaitTimeout);
+            }
+        }
+
+        [TestMethod]
+        public async Task CanceledQueryConcurrencyGateWaitReleasesPluginGate()
+        {
+            var gate = new PluginQueryExecutionGate();
+            var plugin = new PluginPair(new PluginMetadata { ID = "calculator" });
+            using var queryConcurrencyGate = new SemaphoreSlim(0, 1);
+            using var cts = new CancellationTokenSource();
+            var pluginInvoked = 0;
+
+            var pendingTask = MainViewModel.ExecutePluginQueryAsync(
+                gate,
+                plugin,
+                delayedExecution: false,
+                queryConcurrencyGate,
+                () =>
+                {
+                    Interlocked.Increment(ref pluginInvoked);
+                    return new List<Result>();
+                },
+                cts.Token);
+
+            // The plugin gate is held while waiting on the per-query concurrency gate.
+            Assert.IsFalse(gate.TryEnter(plugin, delayedExecution: false, out _));
+
+            await cts.CancelAsync();
+            await Assert.ThrowsAsync<OperationCanceledException>(async () => await pendingTask.WaitAsync(WaitTimeout));
+
+            Assert.AreEqual(0, Volatile.Read(ref pluginInvoked));
+            Assert.IsTrue(gate.TryEnter(plugin, delayedExecution: false, out var lease));
+            lease.Dispose();
         }
     }
 }
