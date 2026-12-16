@@ -390,6 +390,8 @@ namespace EnvironmentVariablesUILib.UnitTests.TestSupport
 
             FileSystemStream IFile.Create(string path, int bufferSize, FileOptions options) => throw new NotSupportedException();
 
+            IFileSystemInfo IFile.CreateHardLink(string path, string pathToTarget) => throw new NotSupportedException();
+
             IFileSystemInfo IFile.CreateSymbolicLink(string path, string pathToTarget) => throw new NotSupportedException();
 
             StreamWriter IFile.CreateText(string path) => throw new NotSupportedException();
@@ -445,6 +447,8 @@ namespace EnvironmentVariablesUILib.UnitTests.TestSupport
             FileSystemStream IFile.Open(string path, FileStreamOptions options) => throw new NotSupportedException();
 
             SafeFileHandle IFile.OpenHandle(string path, FileMode mode, FileAccess access, FileShare share, FileOptions options, long preallocationSize) => throw new NotSupportedException();
+
+            SafeFileHandle IFile.OpenNullHandle() => throw new NotSupportedException();
 
             FileSystemStream IFile.OpenRead(string path) => throw new NotSupportedException();
 

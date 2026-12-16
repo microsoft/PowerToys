@@ -119,8 +119,8 @@
     <!-- Must be at least the System.ClientModel version required by the pinned OpenAI package. -->
     <PackageVersion Include="System.ClientModel" Version="1.16.0" />
     <PackageVersion Include="System.Drawing.Common" Version="$(DotNetRuntimePackageVersion)" />
-    <PackageVersion Include="System.IO.Abstractions" Version="22.3.0" />
-    <PackageVersion Include="System.IO.Abstractions.TestingHelpers" Version="22.3.0" />
+    <PackageVersion Include="System.IO.Abstractions" Version="23.1.1" />
+    <PackageVersion Include="System.IO.Abstractions.TestingHelpers" Version="23.1.1" />
     <PackageVersion Include="System.Management" Version="$(DotNetRuntimePackageVersion)" />
     <PackageVersion Include="System.Numerics.Tensors" Version="$(DotNetRuntimePackageVersion)" />
     <PackageVersion Include="System.Reactive" Version="7.0.0" />
