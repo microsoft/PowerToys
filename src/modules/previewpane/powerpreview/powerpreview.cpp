@@ -1,6 +1,7 @@
 #include "pch.h"
 #include <common/SettingsAPI/settings_objects.h>
 #include "powerpreview.h"
+#include "ExplorerIntegration.h"
 #include "trace.h"
 #include "Generated Files/resource.h"
 #include <common/notifications/dont_show_again.h>
@@ -106,6 +107,19 @@ PowerPreviewModule::PowerPreviewModule() :
 // Destroy the powertoy and free memory.
 void PowerPreviewModule::destroy()
 {
+    stop_scripts_monitor();
+    if (m_scriptsJob)
+    {
+        CloseHandle(m_scriptsJob);
+    }
+    if (m_scriptsProcess)
+    {
+        CloseHandle(m_scriptsProcess);
+    }
+    if (m_scriptsStop)
+    {
+        CloseHandle(m_scriptsStop);
+    }
     Trace::Destroyed();
     delete this;
 }
@@ -184,11 +198,13 @@ void PowerPreviewModule::enable()
     }
 
     m_enabled = true;
+    start_scripts_monitor();
 }
 
 // Disable active preview handlers.
 void PowerPreviewModule::disable()
 {
+    stop_scripts_monitor();
     for (auto& fileExplorerModule : m_fileExplorerModules)
     {
         if (!fileExplorerModule.registryChanges.unApply())
@@ -209,6 +225,178 @@ void PowerPreviewModule::disable()
 bool PowerPreviewModule::is_enabled()
 {
     return m_enabled;
+}
+
+void PowerPreviewModule::start_scripts_monitor()
+{
+    std::scoped_lock lock(m_scriptsMonitorMutex);
+    if (m_scriptsMonitor.joinable())
+    {
+        return;
+    }
+
+    try
+    {
+        m_scriptsMonitorStop.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        if (!m_scriptsMonitorStop)
+        {
+            winrt::throw_last_error();
+        }
+        m_scriptsMonitor = std::thread([this] {
+            try
+            {
+                winrt::init_apartment(winrt::apartment_type::multi_threaded);
+                auto apartment = wil::scope_exit([] { winrt::uninit_apartment(); });
+                const auto root = PTSettingsHelper::get_root_save_folder_location();
+                const auto apply = [this](bool enabled) {
+                    if (enabled)
+                    {
+                        start_scripts_consumer();
+                    }
+                    else
+                    {
+                        stop_scripts_consumer();
+                    }
+                };
+                bool warned = false;
+                do
+                {
+                    try
+                    {
+                        explorer_scripts::WatchIntegration(root, m_scriptsMonitorStop.get(), apply);
+                        break;
+                    }
+                    catch (...)
+                    {
+                        // Some profiles allow policy reads but not change notifications.
+                        if (!warned)
+                        {
+                            Logger::warn(L"Explorer PowerScripts settings notifications unavailable; retrying periodically.");
+                            warned = true;
+                        }
+                        explorer_scripts::RefreshIntegration(root, apply);
+                    }
+                } while (WaitForSingleObject(m_scriptsMonitorStop.get(), 30000) == WAIT_TIMEOUT);
+            }
+            catch (...)
+            {
+                Logger::error(L"Unable to monitor Explorer PowerScripts settings; stopping its catalogue.");
+            }
+            stop_scripts_consumer();
+        });
+    }
+    catch (...)
+    {
+        Logger::error(L"Unable to start the Explorer PowerScripts settings monitor.");
+    }
+}
+
+void PowerPreviewModule::stop_scripts_monitor()
+{
+    std::scoped_lock lock(m_scriptsMonitorMutex);
+    if (m_scriptsMonitor.joinable())
+    {
+        SetEvent(m_scriptsMonitorStop.get());
+        m_scriptsMonitor.join();
+    }
+    m_scriptsMonitorStop.reset();
+}
+
+void PowerPreviewModule::start_scripts_consumer()
+{
+    if (m_scriptsProcess && WaitForSingleObject(m_scriptsProcess, 0) == WAIT_TIMEOUT)
+    {
+        return;
+    }
+
+    stop_scripts_consumer();
+    if (m_scriptsProcess)
+    {
+        return;
+    }
+
+    const auto eventName = L"Local\\PowerToys.FileExplorerScripts.Stop." + std::to_wstring(GetCurrentProcessId());
+    m_scriptsStop = CreateEventW(nullptr, TRUE, FALSE, eventName.c_str());
+    if (!m_scriptsStop)
+    {
+        Logger::error(L"Unable to create the Explorer PowerScripts stop event: {}", GetLastError());
+        return;
+    }
+
+    m_scriptsJob = CreateJobObjectW(nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!m_scriptsJob || !SetInformationJobObject(m_scriptsJob, JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
+    {
+        Logger::error(L"Unable to create the Explorer PowerScripts process job: {}", GetLastError());
+        stop_scripts_consumer();
+        return;
+    }
+
+    const auto executable = get_module_folderpath() + L"\\WinUI3Apps\\PowerToys.FileExplorerScripts.exe";
+    auto command = L"\"" + executable + L"\" --watch " + std::to_wstring(GetCurrentProcessId());
+    STARTUPINFOW startup{ sizeof(startup) };
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr, nullptr, &startup, &process))
+    {
+        Logger::error(L"Unable to start the Explorer PowerScripts catalogue: {}", GetLastError());
+        stop_scripts_consumer();
+        return;
+    }
+
+    m_scriptsProcess = process.hProcess;
+    if (!AssignProcessToJobObject(m_scriptsJob, m_scriptsProcess) || ResumeThread(process.hThread) == static_cast<DWORD>(-1))
+    {
+        Logger::error(L"Unable to attach the Explorer PowerScripts process to its lifetime job: {}", GetLastError());
+        TerminateProcess(m_scriptsProcess, ERROR_CANCELLED);
+        CloseHandle(process.hThread);
+        stop_scripts_consumer();
+        return;
+    }
+
+    CloseHandle(process.hThread);
+}
+
+void PowerPreviewModule::stop_scripts_consumer()
+{
+    if (m_scriptsStop)
+    {
+        SetEvent(m_scriptsStop);
+    }
+
+    if (m_scriptsProcess)
+    {
+        auto stopped = WaitForSingleObject(m_scriptsProcess, 6000);
+        if (stopped == WAIT_TIMEOUT && m_scriptsJob)
+        {
+            Logger::warn(L"Explorer PowerScripts catalogue did not stop in time; terminating its process job.");
+            if (TerminateJobObject(m_scriptsJob, ERROR_CANCELLED))
+            {
+                stopped = WaitForSingleObject(m_scriptsProcess, 6000);
+            }
+        }
+
+        if (stopped != WAIT_OBJECT_0)
+        {
+            Logger::error(L"Unable to stop the Explorer PowerScripts catalogue; retaining its process and stop event.");
+            return;
+        }
+
+        CloseHandle(m_scriptsProcess);
+        m_scriptsProcess = nullptr;
+    }
+
+    if (m_scriptsJob)
+    {
+        CloseHandle(m_scriptsJob);
+        m_scriptsJob = nullptr;
+    }
+
+    if (m_scriptsStop)
+    {
+        CloseHandle(m_scriptsStop);
+        m_scriptsStop = nullptr;
+    }
 }
 
 // Function to warn the user that PowerToys needs to run as administrator for changes to take effect
