@@ -31,6 +31,9 @@
   <ItemGroup>
     <ProjectReference Include="..\WorkspacesCsharpLibrary\WorkspacesCsharpLibrary.csproj" />
     <ProjectReference Include="..\WorkspacesEditor.WinUI\WorkspacesEditor.WinUI.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="..\WorkspacesEditor.WinUI\Views\MainPage.xaml" Link="TestResources\MainPage.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\WorkspacesEditor.WinUI\Views\MainWindow.xaml" Link="TestResources\MainWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\WorkspacesEditor.WinUI\Views\WorkspacesEditorPage.xaml" Link="TestResources\WorkspacesEditorPage.xaml" CopyToOutputDirectory="PreserveNewest" />

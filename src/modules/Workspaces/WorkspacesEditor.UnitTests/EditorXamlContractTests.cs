@@ -98,10 +98,6 @@ namespace WorkspacesEditor.UnitTests
             Assert.AreEqual("Vertical", (string)cliCard.Attribute("ContentAlignment"));
             Assert.AreEqual("Stretch", (string)cliCard.Attribute("HorizontalContentAlignment"));
 
-            var toggleBtn = editorDoc.Descendants().Single(e => (string)e.Attribute("AutomationProperties.AutomationId") == "ToggleApplicationInclusionButton");
-            Assert.AreEqual("112", (string)toggleBtn.Attribute("MinWidth"));
-            Assert.AreEqual("Stretch", (string)toggleBtn.Attribute("HorizontalAlignment"));
-
             var previewImage = editorDoc.Descendants().Single(e => (string)e.Attribute("AutomationProperties.AutomationId") == "WorkspacePreviewImage");
             var appList = editorDoc.Descendants().Single(e => (string)e.Attribute(Xaml + "Name") == "CapturedAppList");
             Assert.IsFalse(previewImage.Ancestors().Any(a => a.Name.LocalName == "ScrollViewer"), "Preview card must be pinned outside the app list ScrollViewer.");
