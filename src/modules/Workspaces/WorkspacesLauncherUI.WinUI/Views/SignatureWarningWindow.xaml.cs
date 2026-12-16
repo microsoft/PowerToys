@@ -38,6 +38,10 @@ namespace WorkspacesLauncherUI
             Title = request.Title;
             Root.Language = CultureInfo.CurrentUICulture.IetfLanguageTag;
             Root.FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+
+            // Dialog-style chrome: closing the window is the same as Skip, so the caption buttons are redundant.
+            ExtendsContentIntoTitleBar = true;
+            AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Collapsed;
             var windowHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
             var owner = (Application.Current as App)?.MainWindow;
             var displayId = AppWindow.Id;
