@@ -344,6 +344,8 @@ namespace EnvironmentVariablesUILib.UnitTests.TestSupport
 
             IPath IFileSystem.Path => throw new NotSupportedException();
 
+            IRandomAccess IFileSystem.RandomAccess => throw new NotSupportedException();
+
             void IFile.AppendAllBytes(string path, byte[] bytes) => throw new NotSupportedException();
 
             void IFile.AppendAllBytes(string path, ReadOnlySpan<byte> bytes) => throw new NotSupportedException();
@@ -441,6 +443,8 @@ namespace EnvironmentVariablesUILib.UnitTests.TestSupport
             FileSystemStream IFile.Open(string path, FileMode mode, FileAccess access, FileShare share) => throw new NotSupportedException();
 
             FileSystemStream IFile.Open(string path, FileStreamOptions options) => throw new NotSupportedException();
+
+            SafeFileHandle IFile.OpenHandle(string path, FileMode mode, FileAccess access, FileShare share, FileOptions options, long preallocationSize) => throw new NotSupportedException();
 
             FileSystemStream IFile.OpenRead(string path) => throw new NotSupportedException();
 
