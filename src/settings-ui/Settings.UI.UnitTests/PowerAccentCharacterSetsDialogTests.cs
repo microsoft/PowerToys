@@ -381,7 +381,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         {
             var controller = new PowerAccentPage.CharacterSetsDialogController();
 
-            var prepareException = await Assert.ThrowsExceptionAsync<ArgumentNullException>(() =>
+            var prepareException = await Assert.ThrowsExactlyAsync<ArgumentNullException>(() =>
                 controller.TryOpenAsync(
                     isLoaded: true,
                     hasXamlRoot: true,
@@ -391,7 +391,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.AreEqual("prepareDialog", prepareException.ParamName);
             Assert.IsFalse(controller.IsDialogOpen);
 
-            var showException = await Assert.ThrowsExceptionAsync<ArgumentNullException>(() =>
+            var showException = await Assert.ThrowsExactlyAsync<ArgumentNullException>(() =>
                 controller.TryOpenAsync(
                     isLoaded: true,
                     hasXamlRoot: true,
@@ -401,7 +401,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.AreEqual("showDialogAsync", showException.ParamName);
             Assert.IsFalse(controller.IsDialogOpen);
 
-            var hideException = Assert.ThrowsException<ArgumentNullException>(() =>
+            var hideException = Assert.ThrowsExactly<ArgumentNullException>(() =>
                 controller.TryHideOpenDialog(null));
 
             Assert.AreEqual("hideDialog", hideException.ParamName);
