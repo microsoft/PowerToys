@@ -327,6 +327,10 @@ void AppZoneHistory::AdjustWorkAreaIds(const std::vector<FancyZonesDataTypes::Mo
 std::wstring AppZoneHistory::GetProcessPathWithAUMID(HWND window) noexcept
 {
     auto processPath = get_process_path_waiting_uwp(window);
+    if (processPath.empty())
+    {
+        return {};
+    }
 
     ComPtr<IPropertyStore> propStore;
     HRESULT hr = SHGetPropertyStoreForWindow(window, IID_PPV_ARGS(&propStore));
