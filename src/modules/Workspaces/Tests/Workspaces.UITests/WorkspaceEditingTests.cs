@@ -168,13 +168,11 @@ namespace Microsoft.Workspaces.UITests
             OpenEditor();
             EditWorkspace(WorkspaceTestState.Text(project, "name"));
             using var before = PreviewSnapshot.Capture(TestContext, Editor, "both-applications");
-            ToggleApplicationInclusion("Primary fixture");
-            Assert.IsFalse(Editor.Find(By.AccessibilityId("Primary fixture")).IsEnabled, "The removed application remained editable.");
+            SetApplicationInclusion("Primary fixture", include: false);
             PreviewSnapshot.AssertChanged(TestContext, Editor, before);
-            ToggleApplicationInclusion("Primary fixture");
-            Assert.IsTrue(Editor.Find(By.AccessibilityId("Primary fixture")).IsEnabled, "Add back did not restore the application.");
+            SetApplicationInclusion("Primary fixture", include: true);
             PreviewSnapshot.AssertRestored(TestContext, Editor, before);
-            ToggleApplicationInclusion("Primary fixture");
+            SetApplicationInclusion("Primary fixture", include: false);
             SaveWorkspace();
             var saved = WorkspaceTestState.WaitForProject(
                 WorkspaceTestState.Text(project, "id"),
@@ -278,10 +276,13 @@ namespace Microsoft.Workspaces.UITests
             Assert.IsTrue(checkBox.WaitForProperty("ToggleState", value ? "On" : "Off", 10_000));
         }
 
-        private void ToggleApplicationInclusion(string name)
+        private void SetApplicationInclusion(string name, bool include)
         {
-            Step($"Removing or adding back '{name}'.");
-            Editor.Find(By.AccessibilityId(name)).Find<Button>(By.Name("Remove")).Invoke(msPostAction: 0);
+            Step(include ? $"Adding back '{name}'." : $"Removing '{name}'.");
+            Editor.Find(By.AccessibilityId(name)).Find<Button>(By.AccessibilityId("AppMoreOptionsButton")).Invoke(msPostAction: 0);
+
+            // Only the applicable command is shown, so finding it also verifies the current inclusion state.
+            Editor.Find(By.AccessibilityId(include ? "AddBackApplicationMenuItem" : "RemoveApplicationMenuItem"), 5_000).Invoke(msPostAction: 0);
         }
 
         private void CancelEditing(bool useBreadcrumb = false)
