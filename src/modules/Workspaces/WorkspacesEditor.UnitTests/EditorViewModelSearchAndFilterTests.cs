@@ -189,5 +189,116 @@ namespace WorkspacesEditor.UnitTests
             vm.SearchTerm = "visual studio";
             Assert.AreEqual(1, vm.WorkspacesView.Count);
         }
+
+        [TestMethod]
+        [TestCategory("ViewModel.Search")]
+        public void SearchWorkspaces_NullAppNameOrNullApplications_DoesNotThrowAndMatchesByOtherFields()
+        {
+            using var vm = TestHelpers.CreateViewModel();
+            var nullAppNameProject = TestHelpers.CreateProject("DevSetup", 0, 0, "VS Code");
+            nullAppNameProject.Applications[0].AppName = null;
+
+            var nullAppsProject = TestHelpers.CreateProject("NullApps", 0, 0);
+            nullAppsProject.Applications = null;
+
+            var appMatchProject = TestHelpers.CreateProject("Browsing", 0, 0, "Code Editor");
+
+            vm.Workspaces = new ObservableCollection<Project>
+            {
+                nullAppNameProject,
+                nullAppsProject,
+                appMatchProject,
+            };
+
+            var devMatches = vm.SearchWorkspaces("Dev").ToList();
+            Assert.AreEqual(1, devMatches.Count);
+            Assert.AreEqual("DevSetup", devMatches[0].Name);
+
+            var codeMatches = vm.SearchWorkspaces("Code").ToList();
+            Assert.AreEqual(1, codeMatches.Count);
+            Assert.AreEqual("Browsing", codeMatches[0].Name);
+        }
+
+        [TestMethod]
+        [TestCategory("ViewModel.Search")]
+        public void SearchWorkspaces_EmptyOrWhitespaceQuery_ReturnsEmpty()
+        {
+            using var vm = TestHelpers.CreateViewModel();
+            vm.Workspaces = new ObservableCollection<Project>
+            {
+                TestHelpers.CreateProject("DevSetup", 0, 0, "VS Code"),
+            };
+
+            Assert.AreEqual(0, vm.SearchWorkspaces(null).Count());
+            Assert.AreEqual(0, vm.SearchWorkspaces(string.Empty).Count());
+            Assert.AreEqual(0, vm.SearchWorkspaces("   ").Count());
+        }
+
+        [TestMethod]
+        [TestCategory("ViewModel.Search")]
+        public void SearchTerm_NoMatchWithExistingWorkspaces_SetsNoWorkspacesMatchDistinctFromEmptyCollection()
+        {
+            using var emptyVm = TestHelpers.CreateViewModel();
+            emptyVm.Workspaces = new ObservableCollection<Project>();
+            emptyVm.RefreshWorkspacesView();
+            string emptyListMessage = emptyVm.EmptyWorkspacesViewMessage;
+            Assert.IsTrue(emptyVm.IsWorkspacesViewEmpty);
+
+            using var filteredVm = TestHelpers.CreateViewModel();
+            filteredVm.Workspaces = new ObservableCollection<Project>
+            {
+                TestHelpers.CreateProject("DevSetup", 0, 0, "VS Code"),
+            };
+            filteredVm.SearchTerm = "zzz-no-match";
+            Assert.IsTrue(filteredVm.IsWorkspacesViewEmpty);
+            Assert.AreEqual(0, filteredVm.WorkspacesView.Count);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(filteredVm.EmptyWorkspacesViewMessage));
+            Assert.AreNotEqual(emptyListMessage, filteredVm.EmptyWorkspacesViewMessage);
+        }
+
+        [TestMethod]
+        [TestCategory("ViewModel.Search")]
+        public void SearchTerm_NoMatch_UpdatesEmptyMessageBeforeRaisingIsWorkspacesViewEmptyChanged()
+        {
+            using var vm = TestHelpers.CreateViewModel();
+            vm.Workspaces = new ObservableCollection<Project>
+            {
+                TestHelpers.CreateProject("DevSetup", 0, 0, "VS Code"),
+            };
+            vm.RefreshWorkspacesView();
+
+            string messageWhenEmptyFlagChanged = null;
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(MainViewModel.IsWorkspacesViewEmpty) && vm.IsWorkspacesViewEmpty)
+                {
+                    messageWhenEmptyFlagChanged = vm.EmptyWorkspacesViewMessage;
+                }
+            };
+
+            vm.SearchTerm = "zzz-no-match";
+
+            Assert.IsFalse(string.IsNullOrWhiteSpace(messageWhenEmptyFlagChanged));
+            Assert.AreEqual(vm.EmptyWorkspacesViewMessage, messageWhenEmptyFlagChanged);
+        }
+
+        [TestMethod]
+        [TestCategory("ViewModel.Search")]
+        public void SwitchToMainView_ClearsActiveSearchTermAndRestoresAllWorkspaces()
+        {
+            using var vm = TestHelpers.CreateViewModel();
+            var dev = TestHelpers.CreateProject("DevSetup", 0, 0, "VS Code");
+            var browsing = TestHelpers.CreateProject("Browsing", 0, 0, "Edge");
+            vm.Workspaces = new ObservableCollection<Project> { dev, browsing };
+
+            vm.SearchTerm = "Dev";
+            Assert.AreEqual(1, vm.WorkspacesView.Count);
+
+            vm.EditProject(dev);
+            vm.SwitchToMainView();
+
+            Assert.AreEqual(string.Empty, vm.SearchTerm);
+            Assert.AreEqual(2, vm.WorkspacesView.Count);
+        }
     }
 }

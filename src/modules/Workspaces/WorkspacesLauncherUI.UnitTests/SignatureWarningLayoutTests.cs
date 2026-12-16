@@ -5,7 +5,9 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Xml.Linq;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace WorkspacesLauncherUI.UnitTests
@@ -43,6 +45,35 @@ namespace WorkspacesLauncherUI.UnitTests
             Assert.IsNull(skip.Attribute("IsEnabled"));
             Assert.IsTrue(root.Descendants().Any(element => element.Name.LocalName == "ScrollViewer"));
             Assert.IsFalse(root.Descendants().Any(element => element.Name.LocalName == "TextBox"));
+        }
+
+        [TestMethod]
+        public void RootContainerProvidesControlViewAutomationPeerAndSafeKeyboardContract()
+        {
+            var doc = ReadXaml();
+            XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+            var rootPanel = doc.Descendants().Single(element => (string)element.Attribute(xaml + "Name") == "Root");
+
+            Assert.AreEqual("SignatureWarningRootPanel", rootPanel.Name.LocalName);
+            Assert.AreEqual("WorkspacesElevationWarning", (string)rootPanel.Attribute("AutomationProperties.AutomationId"));
+            Assert.AreEqual("{Binding Title}", (string)rootPanel.Attribute("AutomationProperties.Name"));
+            Assert.AreEqual("{Binding Explanation}", (string)rootPanel.Attribute("AutomationProperties.HelpText"));
+            Assert.AreEqual("True", (string)rootPanel.Attribute("AutomationProperties.IsDialog"));
+            Assert.AreEqual("Root_KeyDown", (string)rootPanel.Attribute("KeyDown"));
+
+            Assert.IsFalse(doc.Descendants().Any(element =>
+                element.Name.LocalName == "KeyboardAccelerator" &&
+                (string)element.Attribute("Key") == "Enter"));
+
+            var scrollViewer = doc.Descendants().Single(element => element.Name.LocalName == "ScrollViewer");
+            Assert.AreEqual("True", (string)scrollViewer.Attribute("IsTabStop"));
+
+            Assert.AreEqual(typeof(Grid), typeof(SignatureWarningRootPanel).BaseType);
+            MethodInfo peerOverride = typeof(SignatureWarningRootPanel).GetMethod(
+                "OnCreateAutomationPeer",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(peerOverride);
+            Assert.AreEqual(typeof(SignatureWarningRootPanel), peerOverride.DeclaringType);
         }
 
         private static XDocument ReadXaml() => XDocument.Load(Path.Combine(AppContext.BaseDirectory, "TestResources", "SignatureWarningWindow.xaml"));

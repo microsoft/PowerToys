@@ -19,7 +19,8 @@ namespace WorkspacesEditor.Views
     public sealed partial class SnapshotWindow : WindowEx
     {
         private bool _captured;
-        private bool _closingForShutdown;
+        private bool _suppressCancelNotification;
+        private bool _isClosed;
 
         public SnapshotWindow()
         {
@@ -43,7 +44,7 @@ namespace WorkspacesEditor.Views
             // Set focus to the Capture button when window loads
             this.Activated += (s, e) =>
             {
-                if (_captured || _closingForShutdown || e.WindowActivationState == WindowActivationState.Deactivated)
+                if (_captured || _suppressCancelNotification || _isClosed || e.WindowActivationState == WindowActivationState.Deactivated)
                 {
                     return;
                 }
@@ -54,7 +55,7 @@ namespace WorkspacesEditor.Views
             // Handle Escape key to cancel
             this.Content.KeyDown += (s, e) =>
             {
-                if (e.Key == Windows.System.VirtualKey.Escape)
+                if (e.Key == Windows.System.VirtualKey.Escape && !_isClosed)
                 {
                     this.Close();
                 }
@@ -63,6 +64,11 @@ namespace WorkspacesEditor.Views
 
         private void SnapshotButtonClicked(object sender, RoutedEventArgs e)
         {
+            if (_captured || _suppressCancelNotification || _isClosed)
+            {
+                return;
+            }
+
             _captured = true;
             this.Close();
             StrongReferenceMessenger.Default.Send(new SnapshotCapturedMessage());
@@ -70,18 +76,25 @@ namespace WorkspacesEditor.Views
 
         private void CancelButtonClicked(object sender, RoutedEventArgs e)
         {
-            this.Close();
+            if (!_isClosed)
+            {
+                this.Close();
+            }
         }
 
-        internal void CloseForShutdown()
+        internal void CloseWithoutNotification()
         {
-            _closingForShutdown = true;
-            this.Close();
+            _suppressCancelNotification = true;
+            if (!_isClosed)
+            {
+                this.Close();
+            }
         }
 
         private void OnClosed(object sender, WindowEventArgs args)
         {
-            if (!_captured && !_closingForShutdown)
+            _isClosed = true;
+            if (!_captured && !_suppressCancelNotification)
             {
                 StrongReferenceMessenger.Default.Send(new SnapshotCancelledMessage());
             }
