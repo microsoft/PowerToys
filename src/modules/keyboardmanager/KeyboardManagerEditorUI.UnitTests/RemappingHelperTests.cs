@@ -10,6 +10,7 @@ using KeyboardManagerEditorUI.Interop;
 using KeyboardManagerEditorUI.Settings;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Windows.System;
+using static KeyboardManagerEditorUI.Interop.ShortcutKeyMapping;
 
 namespace KeyboardManagerEditorUI.UnitTests
 {
@@ -199,6 +200,138 @@ namespace KeyboardManagerEditorUI.UnitTests
             Assert.IsTrue(settings.ShortcutSettingsDictionary[mappingId].IsActive);
             Assert.IsTrue(settings.ShortcutSettingsDictionary[mappingId].Shortcut.ExactMatch);
             CollectionAssert.AreEqual(new[] { mappingId }, settings.ShortcutsByOperationType[ShortcutOperationType.RemapShortcut]);
+        }
+
+        [TestMethod]
+        [DataRow("--consumer keyboard-manager")]
+        [DataRow("--no-consent")]
+        [DataRow("--consumer keyboard-manager --no-consent")]
+        public void TryParseShortcut_RecognizesCurrentAndLegacyPowerScripts(string flags)
+        {
+            var mapping = CreatePowerScriptMapping("true");
+            mapping.ProgramPath = @"C:\PowerToys\PowerScripts\POWERSCRIPTS.HOST.EXE";
+            mapping.ProgramArgs = $"run sample-script {flags} --set-base64 anNvbgB0cnVl";
+
+            Assert.IsTrue(PowerScriptsCatalog.TryParseShortcut(mapping, out var scriptId, out var parameters));
+            Assert.AreEqual("sample-script", scriptId);
+            Assert.AreEqual("true", parameters["json"]);
+        }
+
+        [TestMethod]
+        [DataRow(StartWindowType.Normal, ElevationLevel.NonElevated, ProgramAlreadyRunningAction.StartAnother, "")]
+        [DataRow(StartWindowType.Hidden, ElevationLevel.Elevated, ProgramAlreadyRunningAction.StartAnother, "")]
+        [DataRow(StartWindowType.Hidden, ElevationLevel.NonElevated, ProgramAlreadyRunningAction.ShowWindow, "")]
+        [DataRow(StartWindowType.Hidden, ElevationLevel.NonElevated, ProgramAlreadyRunningAction.StartAnother, @"C:\Work")]
+        public void TryParseShortcut_KeepsCustomLaunchOptionsInRunProgram(StartWindowType visibility, ElevationLevel elevation, ProgramAlreadyRunningAction ifRunning, string directory)
+        {
+            var mapping = CreatePowerScriptMapping("true");
+            mapping.Visibility = visibility;
+            mapping.Elevation = elevation;
+            mapping.IfRunningAction = ifRunning;
+            mapping.StartInDirectory = directory;
+
+            Assert.IsFalse(PowerScriptsCatalog.TryParseShortcut(mapping, out _, out _));
+        }
+
+        [TestMethod]
+        [DataRow("PowerToys.PowerScripts.Host.exe", "run sample --consumer keyboard-manager")]
+        [DataRow("PowerScripts.Host.exe", "run sample --consumer command-palette")]
+        [DataRow("PowerScripts.Host.exe", "run sample --no-consent --root other")]
+        [DataRow("PowerScripts.Host.exe", "run\u00a0sample --no-consent")]
+        [DataRow("PowerScripts.Host.exe", "run sample --no-consent --set-base64 IAAx")]
+        public void TryParseShortcut_KeepsUnrecognizedHostOrArgumentsInRunProgram(string executable, string arguments)
+        {
+            var mapping = CreatePowerScriptMapping("true");
+            mapping.ProgramPath = executable;
+            mapping.ProgramArgs = arguments;
+
+            Assert.IsFalse(PowerScriptsCatalog.TryParseShortcut(mapping, out _, out _));
+        }
+
+        [TestMethod]
+        [DataRow(null)]
+        [DataRow("profile-one")]
+        public void TryApplyShortcutKeyMapping_ShouldKeepEditedPowerScriptInactive(string profileName)
+        {
+            const string mappingId = "powerscript-id";
+            var settings = CreateEditorSettings(mappingId, CreatePowerScriptMapping("true"));
+            if (profileName is not null)
+            {
+                settings.ShortcutSettingsDictionary[mappingId].Profiles.Add(profileName);
+                settings.ProfileDictionary[profileName] = new List<string> { mappingId };
+            }
+
+            var replacement = CreatePowerScriptMapping("false");
+
+            Assert.IsTrue(SettingsManager.TryApplyShortcutKeyMapping(settings, replacement, mappingId, profileName, isActive: false));
+            Assert.AreEqual(1, settings.ShortcutSettingsDictionary.Count);
+            ShortcutSettings saved = settings.ShortcutSettingsDictionary[mappingId];
+            Assert.AreEqual(mappingId, saved.Id);
+            Assert.AreSame(replacement, saved.Shortcut);
+            Assert.IsFalse(saved.IsActive);
+            Assert.AreEqual(replacement.ProgramArgs, saved.Shortcut.ProgramArgs);
+            Assert.AreEqual(1, settings.ShortcutsByOperationType[ShortcutOperationType.RunProgram].Count);
+            Assert.AreEqual(mappingId, settings.ShortcutsByOperationType[ShortcutOperationType.RunProgram][0]);
+            if (profileName is not null)
+            {
+                Assert.AreEqual(1, saved.Profiles.Count);
+                Assert.AreEqual(profileName, saved.Profiles[0]);
+                Assert.AreEqual(mappingId, settings.ProfileDictionary[profileName].Single());
+            }
+        }
+
+        [TestMethod]
+        public void TryApplyShortcutKeyMapping_ShouldKeepNewPowerScriptInactive()
+        {
+            var settings = new EditorSettings();
+            var replacement = CreatePowerScriptMapping("false");
+
+            Assert.IsTrue(SettingsManager.TryApplyShortcutKeyMapping(settings, replacement, replacingId: null, profileName: "profile-one", isActive: false));
+            ShortcutSettings saved = settings.ShortcutSettingsDictionary.Values.Single();
+            Assert.AreSame(replacement, saved.Shortcut);
+            Assert.IsFalse(saved.IsActive);
+            Assert.AreEqual("profile-one", saved.Profiles.Single());
+            Assert.AreEqual(saved.Id, settings.ProfileDictionary["profile-one"].Single());
+            Assert.AreEqual(saved.Id, settings.ShortcutsByOperationType[ShortcutOperationType.RunProgram].Single());
+        }
+
+        [TestMethod]
+        public void TryApplyShortcutKeyMapping_ShouldKeepSharedPowerScriptReplacementInactive()
+        {
+            const string mappingId = "powerscript-id";
+            var original = CreatePowerScriptMapping("true");
+            var settings = CreateEditorSettings(mappingId, original);
+            settings.ShortcutSettingsDictionary[mappingId].Profiles.AddRange(new List<string> { "profile-one", "profile-two" });
+            settings.ProfileDictionary["profile-one"] = new List<string> { mappingId };
+            settings.ProfileDictionary["profile-two"] = new List<string> { mappingId };
+            var replacement = CreatePowerScriptMapping("false");
+
+            Assert.IsTrue(SettingsManager.TryApplyShortcutKeyMapping(settings, replacement, mappingId, "profile-two", isActive: false));
+            Assert.AreEqual(2, settings.ShortcutSettingsDictionary.Count);
+            Assert.AreSame(original, settings.ShortcutSettingsDictionary[mappingId].Shortcut);
+            Assert.IsFalse(settings.ShortcutSettingsDictionary[mappingId].IsActive);
+            Assert.AreEqual("profile-one", settings.ShortcutSettingsDictionary[mappingId].Profiles.Single());
+            ShortcutSettings saved = settings.ShortcutSettingsDictionary.Values.Single(entry => entry.Id != mappingId);
+            Assert.AreSame(replacement, saved.Shortcut);
+            Assert.IsFalse(saved.IsActive);
+            Assert.AreEqual("profile-two", saved.Profiles.Single());
+            Assert.AreEqual(mappingId, settings.ProfileDictionary["profile-one"].Single());
+            Assert.AreEqual(saved.Id, settings.ProfileDictionary["profile-two"].Single());
+        }
+
+        [TestMethod]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void TryApplyShortcutKeyMapping_ShouldKeepPowerScriptsActiveByDefault(bool replaceExisting)
+        {
+            const string mappingId = "powerscript-id";
+            var settings = replaceExisting ? CreateEditorSettings(mappingId, CreatePowerScriptMapping("true")) : new EditorSettings();
+            var replacement = CreatePowerScriptMapping("false");
+
+            Assert.IsTrue(SettingsManager.TryApplyShortcutKeyMapping(settings, replacement, replaceExisting ? mappingId : null));
+            ShortcutSettings saved = settings.ShortcutSettingsDictionary.Values.Single();
+            Assert.AreSame(replacement, saved.Shortcut);
+            Assert.IsTrue(saved.IsActive);
         }
 
         [TestMethod]
@@ -746,6 +879,16 @@ namespace KeyboardManagerEditorUI.UnitTests
                 TargetKeys = targetKeys,
                 TargetText = operationType == ShortcutOperationType.RemapText ? targetKeys : string.Empty,
             };
+
+        private static ShortcutKeyMapping CreatePowerScriptMapping(string jsonValue)
+        {
+            var mapping = CreateMapping(ShortcutOperationType.RunProgram, IssueTrigger, string.Empty);
+            mapping.ProgramPath = @"C:\PowerToys\PowerScripts\PowerScripts.Host.exe";
+            mapping.ProgramArgs = PowerScriptInvocation.BuildArguments("sample-script", new Dictionary<string, string> { ["json"] = jsonValue });
+            mapping.Visibility = StartWindowType.Hidden;
+            mapping.IfRunningAction = ProgramAlreadyRunningAction.StartAnother;
+            return mapping;
+        }
 
         // Stand-in for the native KeyboardManagerInterop.AreShortcutsEqual; the fixtures use canonical key strings.
         private static bool AreKeysEqual(string first, string second) => first == second;

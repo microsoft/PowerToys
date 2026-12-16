@@ -95,7 +95,32 @@
                 </tkcontrols:SettingsExpander>
                 <tkcontrols:SettingsExpander
                     x:Name="KeyboardManagerExpander"
-                    Visibility="Collapsed">
+                    x:Uid="PowerScripts_KeyboardManagerConsumer"
+                    AutomationProperties.AutomationId="PowerScriptsKeyboardManagerScripts"
+                    Description="{x:Bind ViewModel.KeyboardManagerConsumer.Description, Mode=OneWay}"
+                    IsEnabled="{x:Bind ViewModel.AreModuleCataloguesReady, Mode=OneWay}"
+                    IsExpanded="{x:Bind ViewModel.KeyboardManagerConsumer.IsExpanded, Mode=TwoWay}"
+                    ItemContainerStyleSelector="{x:Null}"
+                    ItemTemplate="{StaticResource ModuleScriptTemplate}"
+                    ItemsSource="{x:Bind ViewModel.KeyboardManagerConsumer.ApplicableScripts, Mode=OneWay}">
+                    <tkcontrols:SettingsExpander.HeaderIcon>
+                        <BitmapIcon ShowAsMonochrome="False" UriSource="ms-appx:///Assets/Settings/Icons/KeyboardManager.png" />
+                    </tkcontrols:SettingsExpander.HeaderIcon>
+                    <tkcontrols:SettingsExpander.ItemsFooter>
+                        <TextBlock
+                            Margin="48,12,16,12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind ViewModel.KeyboardManagerConsumer.CatalogueStatus, Mode=OneWay}"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind local:ConsumerModulesPage.BoolToVisibility(ViewModel.KeyboardManagerConsumer.HasCatalogueStatus), Mode=OneWay}" />
+                    </tkcontrols:SettingsExpander.ItemsFooter>
+                    <ToggleSwitch
+                        AutomationProperties.AutomationId="PowerScriptsKeyboardManagerEnabled"
+                        AutomationProperties.Name="{x:Bind (x:String)KeyboardManagerExpander.Header, Mode=OneWay}"
+                        IsEnabled="{x:Bind ViewModel.KeyboardManagerConsumer.CanChange, Mode=OneWay}"
+                        IsOn="{x:Bind ViewModel.KeyboardManagerConsumer.IsEnabled, Mode=OneWay}"
+                        Tag="keyboard-manager"
+                        Toggled="ConsumerEnabledToggle_Toggled" />
                 </tkcontrols:SettingsExpander>
                 <tkcontrols:SettingsExpander
                     x:Name="CommandPaletteExpander"

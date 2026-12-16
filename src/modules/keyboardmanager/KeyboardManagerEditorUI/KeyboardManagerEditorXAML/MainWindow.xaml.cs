@@ -145,6 +145,7 @@ namespace KeyboardManagerEditorUI
         private void MainWindow_Closed(object sender, WindowEventArgs args)
         {
             _isClosed = true;
+            PowerScriptsCatalog.Shutdown();
             KeyboardHookHelper.Instance.Dispose();
             this.Activated -= MainWindow_Activated;
             this.Closed -= MainWindow_Closed;
