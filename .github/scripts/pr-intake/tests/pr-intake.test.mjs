@@ -18,7 +18,7 @@ import {
   findClosingIssueReferences,
   findVisualEvidence,
   getPullRequestWithMergeability,
-  hasAuthorSummary,
+  findMissingAuthorSections,
   hasMergeConflict,
   isMergeabilityKnown,
   parseFeedbackSince,
@@ -481,20 +481,24 @@ test('missing issue link is recommended without blocking readiness', () => {
   assert.match(renderIntakeComment(report), /## Recommendation/);
 });
 
-test('What and why needs visible author text', () => {
-  assert.equal(hasAuthorSummary('## What and why\nAdds a before/after toggle.\n\n## How I verified it'), true);
-  assert.equal(hasAuthorSummary('## What and why\n<!-- Written by you. -->\n\n## How I verified it\nRan it.'), false);
-  assert.equal(hasAuthorSummary('## What and why\n_Author: replace this line with why._\n\n## How I verified it'), false);
-  assert.equal(hasAuthorSummary('## What and why\n_Author: replace this line._\nFixes the flicker.'), true);
-  assert.equal(hasAuthorSummary(
+test('the author sections need visible author text', () => {
+  const missing = findMissingAuthorSections;
+  assert.deepEqual(missing('## What and why\nAdds a toggle.\n\n## How I verified it\nRan it on two monitors.'), []);
+  assert.deepEqual(missing('## What and why\nAdds a toggle.\n\n## How I verified it'), ['How I verified it']);
+  assert.deepEqual(missing('## What and why\n<!-- Written by you. -->\n\n## How I verified it\nRan it.'), ['What and why']);
+  assert.deepEqual(missing(
+    '## What and why\n_Author: replace this line with why._\n\n## How I verified it\n_Author: replace this line._',
+  ), ['What and why', 'How I verified it']);
+  assert.deepEqual(missing('## What and why\n_Author: replace this line._\nFixes the flicker.'), []);
+  assert.deepEqual(missing(
     '## What and why\n<details>\n<summary>More details</summary>\n\nAI text.\n</details>\n\n## What\'s new',
-  ), false);
-  assert.equal(hasAuthorSummary('## What and why\n### Background\nThe flyout flickered.'), true);
-  assert.equal(hasAuthorSummary('## Summary of the Pull Request\n\n## PR Checklist'), true);
-  assert.equal(hasAuthorSummary('Free-form body.'), true);
+  ), ['What and why']);
+  assert.deepEqual(missing('## What and why\n### Background\nThe flyout flickered.'), []);
+  assert.deepEqual(missing('## Summary of the Pull Request\n\n## PR Checklist'), []);
+  assert.deepEqual(missing('Free-form body.'), []);
 });
 
-test('the PR template gets an advisory What and why reminder until the author writes it', () => {
+test('the PR template gets an advisory reminder until the author writes both sections', () => {
   const template = fs.readFileSync(
     new URL('../../../pull_request_template.md', import.meta.url),
     'utf8',
@@ -509,20 +513,19 @@ test('the PR template gets an advisory What and why reminder until the author wr
     invalidClosingIssues: [],
   });
 
-  assert.equal(report.authorSummaryFound, false);
+  assert.deepEqual(report.missingAuthorSections, ['What and why', 'How I verified it']);
   assert.equal(report.readyForReview, true);
   assert.equal(report.needsAuthorFeedback, false);
   assert.deepEqual(report.recommendations, [
-    'Write **What and why** in your own words: what this PR changes and why. An AI tool may fill the other sections. See [PR descriptions](https://github.com/microsoft/PowerToys/blob/main/CONTRIBUTING.md#pull-request-descriptions-must-be-written-by-a-human).',
+    'Write **What and why** and **How I verified it** in your own words. If you didn\'t test the change yourself, say so in **How I verified it**. An AI tool may fill only **What\'s new**, **Screenshots**, **Linked issues**, and the **PR checklist**. See [PR descriptions](https://github.com/microsoft/PowerToys/blob/main/CONTRIBUTING.md#pull-request-descriptions-must-be-written-by-a-human).',
   ]);
   assert.deepEqual(findClosingIssueReferences(template), []);
   assert.equal(findVisualEvidence(template).found, false);
 
-  const filled = template.replace(
-    '## What and why\n',
-    '## What and why\nAdds a toggle to compare before and after.\n',
-  );
-  assert.equal(hasAuthorSummary(filled), true);
+  const filled = template
+    .replace('## What and why\n', '## What and why\nAdds a toggle to compare before and after.\n')
+    .replace('## How I verified it\n', '## How I verified it\nNot tested personally: I have no ARM64 device.\n');
+  assert.deepEqual(findMissingAuthorSections(filled), []);
 });
 
 test('merge conflict blocks readiness with an author action', () => {

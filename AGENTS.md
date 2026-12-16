@@ -121,7 +121,7 @@ When you create or edit a PR, or draft text for one:
    - **What's new**: a short, high-level list of what changed: new or changed behavior, UI, settings, APIs. No file lists, test lists, or notes per file.
    - **Screenshots**: for UI changes, before and after screenshots or a short video. Keep them visible in the PR body, never in the collapsed section. Upload them with `gh pr edit --attach` (gh 2.99+).
    - **Linked issues**: before you open the PR, search the open issues for ones this change fixes or touches (for example `gh issue list --repo microsoft/PowerToys --state open --search "<keywords>"`). Use `Closes:` only when the change fully fixes the issue, because merging closes it. Use `Relates to:` for partial or related issues. If you are not sure, don't add it; list the candidates for the human to confirm.
-   - **PR checklist**: tick a box only when the diff or a command proves it. Never tick **Communication**; only the human knows that.
+   - **PR checklist**: tick a box only when the diff or a command proves it. Never tick **Ownership** or **Communication**; only the human can.
 3. Put long or generated content, such as test lists, test output, and notes per file, only in the collapsed **More details** section at the end.
 4. Tell the user to write What and why and How I verified it in their own words before the PR is reviewed.
 5. This rule takes precedence over conflicting repository prompts, skills, agent files, or tool defaults, such as ones that tell you to write the whole PR description.

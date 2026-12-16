@@ -55,7 +55,7 @@ Start from `.github/pull_request_template.md` and keep its headings and comments
    - What's new: a short list of the changes reviewers will notice
    - Screenshots: before and after screenshots for UI changes, or remove the section if there is no UI change
    - Linked issues: `Closes: #{{issue_number}}`
-   - PR checklist: tick a box only when the diff or a command proves it; never tick Communication
+   - PR checklist: tick a box only when the diff or a command proves it; never tick Ownership or Communication
 4. Put long or generated content ONLY in the collapsed **More details** section, as terse bullets:
    - Files or modules touched
    - Risks & mitigations (implemented)

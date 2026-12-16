@@ -18,7 +18,7 @@ API.
    treated as ready by default.
 4. Deterministically validate closing issue references, merge conflicts,
    whether visual evidence is present, and whether the author wrote the
-   **What and why** section.
+   **What and why** and **How I verified it** sections.
 5. Require visual evidence only when the changed paths touch product UI files.
 6. Keep a single canonical comment in sync and manage the `Ready for review`
    and `Needs-Author-Feedback` lifecycle labels.
@@ -35,7 +35,7 @@ label. Draft pull requests receive product labels but skip readiness checks.
   short all-clear note.
 - If the PR is clean and no intake comment exists, nothing is posted.
 
-Missing issue references and an empty **What and why** section are advisory.
+Missing issue references and empty author sections are advisory.
 Explicitly invalid references, merge
 conflicts, unknown mergeability, and missing required visual evidence block
 readiness. Draft PR events run deterministic path labeling, remove intake
@@ -46,15 +46,16 @@ The existing resource-management policy closes PRs that retain
 `Needs-Author-Feedback` for seven inactive days. PR synchronization is handled
 by this workflow rather than the legacy policy responder.
 
-## What and why reminder
+## Author sections reminder
 
 The PR template asks the author to write **What and why** and **How I verified
-it** in their own words; other sections may be filled by an AI tool. Intake
-only checks **What and why**. It recommends writing it when the section has no
-visible text. The template's `_Author: replace this line ..._` placeholder, HTML
-comments, and collapsed `<details>` blocks don't count. A body
-without a `What and why` heading (an older template or a free-form body) is not
-checked.
+it** in their own words. An AI tool may fill only **What's new**,
+**Screenshots**, **Linked issues**, and the **PR checklist**. Intake recommends
+writing each author section that has no visible text. The template's
+`_Author: replace this line ..._` placeholder, HTML comments, and collapsed
+`<details>` blocks don't count. A section whose heading is missing (an older
+template or a free-form body) is not checked. The reminder never blocks
+readiness, and intake does not check the **Ownership** checkbox.
 
 ## Robustness limits
 

@@ -62,7 +62,9 @@ A PR does more than change code. It also passes what you learned to the maintain
 Follow the [PR template](https://github.com/microsoft/PowerToys/blob/main/.github/pull_request_template.md):
 
 - **You must write "What and why" and "How I verified it" yourself.** Explain what the PR changes, why, and what you tried yourself. Do not let an AI tool, agent, or bot write these sections.
-- **The other sections may be filled by you or by an AI tool.** "What's new" is a short list of the changes reviewers will notice. You are still responsible for everything in your PR.
+- **Be honest about testing.** If you didn't test the change yourself, write that in "How I verified it", with the reason and what is still unverified. That is better than claiming tests you didn't run.
+- **The other sections may be filled by you or by an AI tool:** "What's new", "Screenshots", "Linked issues", and the PR checklist. "What's new" is a short, high-level list of what changed. You are still responsible for everything in your PR.
+- **Only you can tick the "Ownership" checkbox.** It says you reviewed the changes and take responsibility for them. An AI tool must leave it unticked.
 - **Show UI changes.** For UI changes, add before and after screenshots or a short video in the "Screenshots" section. Keep them visible, not in a collapsed section.
 - **Put long or generated content in the collapsed "More details" section** at the end, for example test lists, test output, and notes per file.
 - **If maintainers think "What and why" or "How I verified it" was not written by a human, they can close the PR without further review.**

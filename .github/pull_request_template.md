@@ -9,7 +9,7 @@ See https://github.com/microsoft/PowerToys/blob/main/CONTRIBUTING.md#pull-reques
 _Author: replace this line with a few sentences in your own words: what this PR changes and why._
 
 ## How I verified it
-_Author: replace this line with what you tested yourself: steps, scenarios, hardware._
+_Author: replace this line with what you tested yourself: steps, scenarios, hardware. If you didn't test it yourself, say so, why, and what is still unverified._
 
 ---
 
@@ -29,6 +29,7 @@ _Author: replace this line with what you tested yourself: steps, scenarios, hard
 ---
 
 ## PR checklist
+- [ ] **Ownership:** I reviewed these changes and take responsibility for this contribution
 - [ ] **Communication:** I've discussed this with core contributors already. If the work hasn't been agreed, this work might be rejected
 - [ ] **Tests:** Added/updated and all pass
 - [ ] **Localization:** All end-user-facing strings can be localized

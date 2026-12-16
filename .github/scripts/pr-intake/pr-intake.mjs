@@ -480,12 +480,18 @@ export async function getPullRequestWithMergeability(
 }
 
 const ATX_HEADING_PATTERN = /^ {0,3}(#{1,6})(?:[ \t]|$)/;
-const WHAT_AND_WHY_TITLE_PATTERN = /^what[ \t]+and[ \t]+why[ \t]*:?(?:[ \t]+#+)?$/i;
+// The template sections only the author may write.
+const AUTHOR_SECTIONS = [
+  { name: 'What and why', pattern: /^what[ \t]+and[ \t]+why[ \t]*:?(?:[ \t]+#+)?$/i },
+  { name: 'How I verified it', pattern: /^how[ \t]+i[ \t]+verified[ \t]+it[ \t]*:?(?:[ \t]+#+)?$/i },
+];
 // Bounds the title match so a crafted heading cannot cause slow backtracking.
 const MAX_SECTION_TITLE_LENGTH = 64;
 const DETAILS_TAG_PATTERN = /^( {0,3}<details\b[^>\n]*>)|(<\/details\s*>)/gim;
 // The template's visible placeholder under the author's sections.
 const AUTHOR_PLACEHOLDER_PATTERN = /^_author: replace this line\b/i;
+// A separator line such as `---`, which the template puts after the author's sections.
+const THEMATIC_BREAK_PATTERN = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 
 function headingLevel(line) {
   const match = ATX_HEADING_PATTERN.exec(line);
@@ -517,18 +523,17 @@ function stripHiddenText(body) {
   return depth > 0 ? visible : visible + text.slice(cursor);
 }
 
-// The template's "What and why" section must have visible text, up to the
-// next heading of the same or a higher level. A body without that heading
-// uses an older template or is free-form, so it is not checked.
-export function hasAuthorSummary(body) {
-  const lines = stripHiddenText(body).split('\n');
+// A section has visible text when something other than the placeholder
+// appears before the next heading of the same or a higher level. A body
+// without the heading uses an older template or is free-form, so it counts.
+function hasSectionText(lines, titlePattern) {
   const headingIndex = lines.findIndex((line) => {
     const match = ATX_HEADING_PATTERN.exec(line);
     if (!match) {
       return false;
     }
     const title = line.slice(match[0].length).trim();
-    return title.length <= MAX_SECTION_TITLE_LENGTH && WHAT_AND_WHY_TITLE_PATTERN.test(title);
+    return title.length <= MAX_SECTION_TITLE_LENGTH && titlePattern.test(title);
   });
   if (headingIndex === -1) {
     return true;
@@ -540,11 +545,24 @@ export function hasAuthorSummary(body) {
       return false;
     }
     const text = line.trim();
-    if (nextLevel === 0 && text !== '' && !AUTHOR_PLACEHOLDER_PATTERN.test(text)) {
+    if (
+      nextLevel === 0 &&
+      text !== '' &&
+      !AUTHOR_PLACEHOLDER_PATTERN.test(text) &&
+      !THEMATIC_BREAK_PATTERN.test(line)
+    ) {
       return true;
     }
   }
   return false;
+}
+
+// Returns the names of the author's template sections that have no visible text.
+export function findMissingAuthorSections(body) {
+  const lines = stripHiddenText(body).split('\n');
+  return AUTHOR_SECTIONS
+    .filter((section) => !hasSectionText(lines, section.pattern))
+    .map((section) => section.name);
 }
 
 function buildContributingUrl(repositoryHtmlUrl, baseRef) {
@@ -577,14 +595,15 @@ export function buildIntakeReport({
     ? invalidClosingIssues
     : [];
   const visualEvidence = findVisualEvidence(body);
-  const authorSummaryFound = hasAuthorSummary(body);
+  const missingAuthorSections = findMissingAuthorSections(body);
   const contributingUrl = buildContributingUrl(repositoryHtmlUrl, baseRef);
   const authorActions = [];
   const recommendations = [];
 
-  if (!authorSummaryFound) {
+  if (missingAuthorSections.length) {
+    const sections = missingAuthorSections.map((name) => `**${name}**`).join(' and ');
     recommendations.push(
-      `Write **What and why** in your own words: what this PR changes and why. An AI tool may fill the other sections. See [PR descriptions](${contributingUrl}#pull-request-descriptions-must-be-written-by-a-human).`,
+      `Write ${sections} in your own words. If you didn't test the change yourself, say so in **How I verified it**. An AI tool may fill only **What's new**, **Screenshots**, **Linked issues**, and the **PR checklist**. See [PR descriptions](${contributingUrl}#pull-request-descriptions-must-be-written-by-a-human).`,
     );
   }
 
@@ -624,7 +643,7 @@ export function buildIntakeReport({
     invalidClosingIssues: invalidClosingReferences,
     visualEvidence,
     visualAssessment,
-    authorSummaryFound,
+    missingAuthorSections,
     authorActions,
     recommendations,
     authorLogin: boundedString(authorLogin, 100),
@@ -1024,7 +1043,7 @@ export async function runPullRequestIntake({ api, event }) {
     requiresVisualEvidence: report.requiresVisualEvidence,
     visualEvidenceRequirement: report.visualAssessment.visualEvidenceRequirement,
     visualEvidenceFound: report.visualEvidence.found,
-    authorSummaryFound: report.authorSummaryFound,
+    missingAuthorSections: report.missingAuthorSections,
     mergeConflict: report.mergeConflict,
     mergeabilityKnown: report.mergeabilityKnown,
     closingIssueCount: report.closingIssues.length,
