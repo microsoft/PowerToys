@@ -11,6 +11,8 @@ _Author: replace this line with a few sentences in your own words: what this PR 
 ## How I verified it
 _Author: replace this line with what you tested yourself: steps, scenarios, hardware._
 
+---
+
 ## What's new
 <!-- You or an AI tool. A short, high-level list of what changed: new or changed behavior, UI, settings, APIs. Not a list of files or tests; those go in More details. -->
 
@@ -35,6 +37,8 @@ _Author: replace this line with what you tested yourself: steps, scenarios, hard
    - [ ] [YML for CI pipeline](https://github.com/microsoft/PowerToys/blob/main/.pipelines/ci/templates/build-powertoys-steps.yml) for new test projects
    - [ ] [YML for signed pipeline](https://github.com/microsoft/PowerToys/blob/main/.pipelines/release.yml)
 - [ ] **Documentation updated:** If checked, please file a pull request on [our docs repo](https://github.com/MicrosoftDocs/windows-uwp/tree/docs/hub/powertoys) and link it here: #xxx
+
+---
 
 <details>
 <summary>More details (tests, notes per file)</summary>
