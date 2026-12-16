@@ -2,8 +2,6 @@
 #include "pch.h"
 #include "TouchpadMove.h"
 #include "PinchMath.h"
-#include "GestureSettings.h"
-#include <string_view>
 #include <cassert>
 #include <cstdio>
 
@@ -38,20 +36,8 @@ struct Host final : TouchpadMoveHost
     void CompleteResize() override { active = false; ++completed; }
 };
 
-int main(int argc, char** argv)
+int main()
 {
-    if (argc == 2 && std::string_view{ argv[1] } == "--legacy-matrix")
-    {
-        for (int legacy = 0; legacy < 32; ++legacy)
-        {
-            const auto result = MigrateLegacyGestures(
-                (legacy & 1) != 0, (legacy & 2) != 0, (legacy & 4) != 0, (legacy & 8) != 0, (legacy & 16) != 0);
-            std::putchar('0' + result.move + 2 * result.resize + 4 * result.pinch);
-        }
-        std::putchar('\n');
-        return 0;
-    }
-
     constexpr RECT r{ -1000, -500, 0, 500 };
     constexpr POINT center{ -500, 0 };
     const auto rect = ResizeAroundAnchor(r, center.x, center.y, 200, -2000, { 100, 100 }, { 1100, 1600 });

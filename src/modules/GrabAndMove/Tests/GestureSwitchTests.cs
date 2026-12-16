@@ -1,4 +1,4 @@
-// Isolate the compiled switch handlers from GPO initialization and the live runner.
+// Isolate the compiled resize settings from GPO initialization and the live runner.
 using System;
 using System.ComponentModel;
 using System.Reflection;
@@ -27,47 +27,65 @@ internal static class GestureSwitchTests
         type.GetField("<SendConfigMSG>k__BackingField", flags).SetValue(vm, send);
         ((INotifyPropertyChanged)vm).PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == "TwoFingerDrag" || e.PropertyName == "PinchResize")
+            if (e.PropertyName == "ResizeGestureIndex")
             {
                 ++notifications;
             }
         };
-        bool Read(string name) => (bool)type.GetProperty(name).GetValue(vm);
+        var gesture = type.GetProperty("ResizeGestureIndex");
+        int ReadGesture() => (int)gesture.GetValue(vm);
+        bool ReadSwitch(string name) => (bool)type.GetProperty(name).GetValue(vm);
         void Set(string name, bool value) => type.GetProperty(name).SetValue(vm, value);
+
+        void SelectGesture(int index, int expected, int expectedMessages)
+        {
+            bool move = ReadSwitch("OneFingerMove");
+            bool resize = ReadSwitch("TwoFingerResize");
+            messages = notifications = 0;
+            gesture.SetValue(vm, index);
+            bool pinch = expected == 1;
+            if (ReadGesture() != expected || settings.Properties.SeparatePinch.Value != pinch ||
+                ReadSwitch("OneFingerMove") != move || ReadSwitch("TwoFingerResize") != resize ||
+                messages != expectedMessages || notifications != expectedMessages)
+            {
+                throw new InvalidOperationException($"Unexpected response to gesture index {index}");
+            }
+
+            if (expectedMessages != 0)
+            {
+                using var data = JsonDocument.Parse(payload);
+                var props = data.RootElement.GetProperty("powertoys").GetProperty("GrabAndMove").GetProperty("properties");
+                if (props.GetProperty("separatePinch").GetProperty("value").GetBoolean() != pinch)
+                {
+                    throw new InvalidOperationException(payload);
+                }
+            }
+        }
+
         foreach (bool move in new[] { false, true })
         {
             Set("OneFingerMove", move);
             Set("TwoFingerResize", true);
-            foreach (var toggle in new[] { "PinchResize", "TwoFingerDrag" })
+            SelectGesture(1, 1, 1);
+            SelectGesture(1, 1, 0);
+            SelectGesture(-1, 1, 0);
+            SelectGesture(2, 1, 0);
+
+            Set("TwoFingerResize", false);
+            if (ReadGesture() != 1 || ReadSwitch("OneFingerMove") != move)
             {
-                foreach (bool value in new[] { true, false, true })
-                {
-                    bool change = Read(toggle) != value;
-                    messages = notifications = 0;
-                    Set(toggle, value);
-                    if (Read(toggle) != value || Read("PinchResize") == Read("TwoFingerDrag") ||
-                        Read("OneFingerMove") != move || !Read("TwoFingerResize") ||
-                        messages != (change ? 1 : 0) || notifications != 2 * messages)
-                    {
-                        throw new InvalidOperationException(toggle);
-                    }
-
-                    using var data = JsonDocument.Parse(payload);
-                    var props = data.RootElement.GetProperty("powertoys").GetProperty("GrabAndMove").GetProperty("properties");
-                    if (props.GetProperty("separatePinch").GetProperty("value").GetBoolean() != Read("PinchResize"))
-                    {
-                        throw new InvalidOperationException(payload);
-                    }
-                }
-
-                Set("TwoFingerResize", false);
-                if (!Read(toggle) || Read("OneFingerMove") != move)
-                {
-                    throw new InvalidOperationException("Parent switch changed another choice");
-                }
-                Set("TwoFingerResize", true);
+                throw new InvalidOperationException("Disabling resize changed another choice");
             }
+
+            Set("TwoFingerResize", true);
+            if (ReadGesture() != 1)
+            {
+                throw new InvalidOperationException("Re-enabling resize did not restore the selected gesture");
+            }
+
+            SelectGesture(0, 0, 1);
         }
-        Console.WriteLine("PASS exclusive toggles, notifications, IPC and independent master switches");
+
+        Console.WriteLine("PASS resize gesture selection, notifications, IPC and independent master switches");
     }
 }

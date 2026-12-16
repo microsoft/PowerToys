@@ -7016,19 +7016,22 @@ Text uses the current drawing color.</value>
     <value>Resize windows with two fingers</value>
   </data>
   <data name="GrabAndMove_TwoFingerResize.Description" xml:space="preserve">
-    <value>Hold the modifier key and use two fingers on the touchpad or touchscreen. Choose a resize gesture for both devices.</value>
+    <value>Hold the modifier key and use two fingers on the touchpad or touchscreen.</value>
   </data>
-  <data name="GrabAndMove_TwoFingerDrag.Header" xml:space="preserve">
-    <value>Two-finger drag to resize</value>
+  <data name="GrabAndMove_ResizeGesture.Header" xml:space="preserve">
+    <value>Resize gesture</value>
   </data>
-  <data name="GrabAndMove_TwoFingerDrag.Description" xml:space="preserve">
-    <value>Start outside the center of the window, then slide both fingers together to drag the nearest edge or corner. Turns off pinch to zoom.</value>
+  <data name="GrabAndMove_ResizeGesture.Description" xml:space="preserve">
+    <value>For drag, start outside the center of the window and slide both fingers together. For pinch, spread two fingers apart or bring them together.</value>
   </data>
-  <data name="GrabAndMove_PinchResize.Header" xml:space="preserve">
-    <value>Pinch to zoom</value>
+  <data name="GrabAndMove_ResizeGestureComboBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Resize gesture</value>
   </data>
-  <data name="GrabAndMove_PinchResize.Description" xml:space="preserve">
-    <value>Pinch or spread two fingers to resize the window. Turns off two-finger drag.</value>
+  <data name="GrabAndMove_TwoFingerDrag.Content" xml:space="preserve">
+    <value>Two-finger drag</value>
+  </data>
+  <data name="GrabAndMove_PinchResize.Content" xml:space="preserve">
+    <value>Pinch to resize</value>
   </data>
   <data name="GrabAndMove_UseAltResize.Header" xml:space="preserve">
     <value>Resize windows with the modifier key + right-click</value>

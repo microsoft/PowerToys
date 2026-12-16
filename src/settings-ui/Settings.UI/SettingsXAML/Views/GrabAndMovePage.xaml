@@ -68,11 +68,15 @@
                         IsExpanded="True">
                         <ToggleSwitch IsOn="{x:Bind ViewModel.TwoFingerResize, Mode=TwoWay}" />
                         <tkcontrols:SettingsExpander.Items>
-                            <tkcontrols:SettingsCard x:Uid="GrabAndMove_TwoFingerDrag" IsEnabled="{x:Bind ViewModel.TwoFingerResize, Mode=OneWay}">
-                                <ToggleSwitch IsOn="{x:Bind ViewModel.TwoFingerDrag, Mode=TwoWay}" />
-                            </tkcontrols:SettingsCard>
-                            <tkcontrols:SettingsCard x:Uid="GrabAndMove_PinchResize" IsEnabled="{x:Bind ViewModel.TwoFingerResize, Mode=OneWay}">
-                                <ToggleSwitch IsOn="{x:Bind ViewModel.PinchResize, Mode=TwoWay}" />
+                            <tkcontrols:SettingsCard x:Uid="GrabAndMove_ResizeGesture" IsEnabled="{x:Bind ViewModel.TwoFingerResize, Mode=OneWay}">
+                                <ComboBox
+                                    x:Uid="GrabAndMove_ResizeGestureComboBox"
+                                    MinWidth="{StaticResource SettingActionControlMinWidth}"
+                                    AutomationProperties.AutomationId="ComboBox_GrabAndMove_ResizeGesture"
+                                    SelectedIndex="{x:Bind ViewModel.ResizeGestureIndex, Mode=TwoWay}">
+                                    <ComboBoxItem x:Uid="GrabAndMove_TwoFingerDrag" />
+                                    <ComboBoxItem x:Uid="GrabAndMove_PinchResize" />
+                                </ComboBox>
                             </tkcontrols:SettingsCard>
                         </tkcontrols:SettingsExpander.Items>
                     </tkcontrols:SettingsExpander>

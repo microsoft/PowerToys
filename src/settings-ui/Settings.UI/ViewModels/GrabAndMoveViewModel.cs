@@ -162,16 +162,20 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
         }
 
-        public bool TwoFingerDrag
+        // 0 = Drag, 1 = Pinch
+        public int ResizeGestureIndex
         {
-            get => !_moduleSettings.Properties.SeparatePinch.Value;
-            set => SelectPinch(!value);
-        }
+            get => _moduleSettings.Properties.SeparatePinch.Value ? 1 : 0;
 
-        public bool PinchResize
-        {
-            get => _moduleSettings.Properties.SeparatePinch.Value;
-            set => SelectPinch(value);
+            set
+            {
+                if ((value is 0 or 1) && ResizeGestureIndex != value)
+                {
+                    _moduleSettings.Properties.SeparatePinch.Value = value == 1;
+                    NotifyModuleSettingsChanged();
+                    OnPropertyChanged(nameof(ResizeGestureIndex));
+                }
+            }
         }
 
         public bool UseAltResize
@@ -232,19 +236,6 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                     OnPropertyChanged(nameof(ExcludedAppsForModifier));
                 }
             }
-        }
-
-        private void SelectPinch(bool pinch)
-        {
-            if (_moduleSettings.Properties.SeparatePinch.Value == pinch)
-            {
-                return;
-            }
-
-            _moduleSettings.Properties.SeparatePinch.Value = pinch;
-            NotifyModuleSettingsChanged();
-            OnPropertyChanged(nameof(TwoFingerDrag));
-            OnPropertyChanged(nameof(PinchResize));
         }
 
         private void NotifyModuleSettingsChanged()

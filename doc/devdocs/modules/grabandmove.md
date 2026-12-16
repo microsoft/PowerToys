@@ -33,15 +33,15 @@ switch set count as fingers; unused slots can still contain old contact data.
 **Move windows** enables one-finger movement. **Resize windows with two fingers**
 is a separate master switch shared by both devices. Resize works with Move off.
 
-The two child switches represent a single selection. Turning one on switches the
-other off. Turning off the parent disables both controls and preserves the selection.
+The **Resize gesture** drop-down selects one gesture for both devices. Turning off
+two-finger resize disables the drop-down without changing the selection.
 Hold the activation modifier and place two fingers before starting a drag.
 
-- **Two-finger drag to resize** uses the midpoint displacement to drag the nearest
+- **Two-finger drag** uses the midpoint displacement to drag the nearest
   edge or corner. The starting edge or corner stays fixed for the gesture.
   A drag that starts inside the central eighth of each window dimension does not resize it.
   The touchpad cursor follows a resize after it begins.
-- **Pinch to zoom** changes the window width and height from the change in horizontal
+- **Pinch to resize** changes the window width and height from the change in horizontal
   and vertical separation. On a touchpad the starting cursor position anchors the
   window. On a touchscreen the starting midpoint anchors the resize. Moving
   both touchscreen contacts together without changing their separation leaves
@@ -51,11 +51,9 @@ Hold the activation modifier and place two fingers before starting a drag.
 Wheel events pass through to Windows and the target application. The mouse hook
 does not associate a wheel event with an individual touchpad or mouse.
 
-The same mode applies to both devices. The settings file contains
-separateMove, separateResize and separatePinch. The last value selects pinch when
-true and drag when false. Old device settings supply initial values. When both
-legacy devices request different gestures, drag takes precedence. The zoned build's
-choices remain separate. As with other PowerToys builds, the settings file is shared.
+The same mode applies to both devices. The settings file stores `separateMove`,
+`separateResize`, and `separatePinch`. Move and resize are off by default;
+`separatePinch` selects pinch when true and drag when false.
 
 Standalone checks from a Visual Studio developer prompt in the module directory
 
@@ -64,11 +62,9 @@ cl /nologo /std:c++20 /EHsc /I. ..\Tests\GestureTests.cpp TouchpadMove.cpp /Fo"%
 "%TEMP%\GestureTests.exe"
 ```
 
-GestureSettingsTests.cs checks serialization, migration and IPC against the Release
-Settings library. Pass the single line printed by `GestureTests.exe --legacy-matrix`
-to the managed migration test to compare the native and managed results for all
-32 legacy gesture combinations. GestureSwitchTests.cs exercises the compiled view model in memory
-using a local callback in place of the running PowerToys process.
+GestureSettingsTests.cs checks defaults, serialization, and IPC against the Release
+Settings library. GestureSwitchTests.cs checks drop-down selection and retention in
+the compiled view model using a local callback in place of the running PowerToys process.
 
 ## UI tests
 

@@ -13,7 +13,6 @@
 #include "TouchpadMove.h"
 #include "TouchMove.h"
 #include "ResizeGeometry.h"
-#include "GestureSettings.h"
 
 #include <dwmapi.h>
 #include <array>
@@ -761,16 +760,9 @@ static bool TryLoadSettingsFromFile(const SettingsSnapshot& current, SettingsSna
             updated.showGeometry = *v;
         }
 
-        // Match the migration in GrabAndMoveProperties.OnDeserialized.
-        const auto legacy = GrabAndMoveInput::MigrateLegacyGestures(
-            values.get_bool_value(L"touchpadMove").value_or(false),
-            values.get_bool_value(L"touchMove").value_or(false),
-            values.get_bool_value(L"touchpadPinch").value_or(true),
-            values.get_bool_value(L"touchPinch").value_or(true),
-            values.get_bool_value(L"touchResizeWithPinch").value_or(false));
-        updated.oneFingerMove = values.get_bool_value(L"separateMove").value_or(legacy.move);
-        updated.twoFingerResize = values.get_bool_value(L"separateResize").value_or(legacy.resize);
-        updated.pinchSelected = values.get_bool_value(L"separatePinch").value_or(legacy.pinch);
+        updated.oneFingerMove = values.get_bool_value(L"separateMove").value_or(false);
+        updated.twoFingerResize = values.get_bool_value(L"separateResize").value_or(false);
+        updated.pinchSelected = values.get_bool_value(L"separatePinch").value_or(false);
 
         if (auto v = values.get_bool_value(L"doNotActivateOnGameMode"))
         {
@@ -3058,7 +3050,7 @@ static void RecoverStaleInteraction(MouseButton incomingButton)
 }
 
 // ---------------------------------------------------------------------------
-// Touchpad move and resize (opt-in, touchpadMove setting): see TouchpadMove.h.
+// Touchpad move and resize (opt-in): see TouchpadMove.h.
 // The touchpad monitor runs only while the setting is on.
 // ---------------------------------------------------------------------------
 static GrabAndMoveInput::TouchpadMonitor g_touchpad;
@@ -3232,7 +3224,7 @@ static void UpdateTouchpadMonitor()
 }
 
 // ---------------------------------------------------------------------------
-// Touch screen move and resize (opt-in, touchMove setting): see TouchMove.h.
+// Touchscreen move and resize (opt-in): see TouchMove.h.
 // ---------------------------------------------------------------------------
 static GrabAndMoveInput::TouchMove g_touchMove;
 
