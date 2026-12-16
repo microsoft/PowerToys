@@ -3,7 +3,6 @@
 #include <PowerRenameManager.h>
 #include <PowerRenameRegEx.h>
 #include <PowerRenameItem.h>
-#include <PowerRenameRegEx.h>
 #include <Settings.h>
 #include <boost/scope/scope_exit.hpp>
 #include "MockPowerRenameItem.h"
