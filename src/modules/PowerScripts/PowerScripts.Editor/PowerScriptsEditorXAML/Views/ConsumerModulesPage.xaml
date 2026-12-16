@@ -99,7 +99,32 @@
                 </tkcontrols:SettingsExpander>
                 <tkcontrols:SettingsExpander
                     x:Name="CommandPaletteExpander"
-                    Visibility="Collapsed">
+                    x:Uid="PowerScripts_CommandPaletteConsumer"
+                    AutomationProperties.AutomationId="PowerScriptsCommandPaletteScripts"
+                    Description="{x:Bind ViewModel.CommandPaletteConsumer.Description, Mode=OneWay}"
+                    IsEnabled="{x:Bind ViewModel.AreModuleCataloguesReady, Mode=OneWay}"
+                    IsExpanded="{x:Bind ViewModel.CommandPaletteConsumer.IsExpanded, Mode=TwoWay}"
+                    ItemContainerStyleSelector="{x:Null}"
+                    ItemTemplate="{StaticResource ModuleScriptTemplate}"
+                    ItemsSource="{x:Bind ViewModel.CommandPaletteConsumer.ApplicableScripts, Mode=OneWay}">
+                    <tkcontrols:SettingsExpander.HeaderIcon>
+                        <BitmapIcon ShowAsMonochrome="False" UriSource="ms-appx:///Assets/Settings/Icons/CmdPal.png" />
+                    </tkcontrols:SettingsExpander.HeaderIcon>
+                    <tkcontrols:SettingsExpander.ItemsFooter>
+                        <TextBlock
+                            Margin="48,12,16,12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind ViewModel.CommandPaletteConsumer.CatalogueStatus, Mode=OneWay}"
+                            TextWrapping="Wrap"
+                            Visibility="{x:Bind local:ConsumerModulesPage.BoolToVisibility(ViewModel.CommandPaletteConsumer.HasCatalogueStatus), Mode=OneWay}" />
+                    </tkcontrols:SettingsExpander.ItemsFooter>
+                    <ToggleSwitch
+                        AutomationProperties.AutomationId="PowerScriptsCommandPaletteEnabled"
+                        AutomationProperties.Name="{x:Bind (x:String)CommandPaletteExpander.Header, Mode=OneWay}"
+                        IsEnabled="{x:Bind ViewModel.CommandPaletteConsumer.CanChange, Mode=OneWay}"
+                        IsOn="{x:Bind ViewModel.CommandPaletteConsumer.IsEnabled, Mode=OneWay}"
+                        Tag="command-palette"
+                        Toggled="ConsumerEnabledToggle_Toggled" />
                 </tkcontrols:SettingsExpander>
                 <tkcontrols:SettingsCard x:Uid="PowerScripts_TerminalConnection">
                     <tkcontrols:SettingsCard.HeaderIcon>

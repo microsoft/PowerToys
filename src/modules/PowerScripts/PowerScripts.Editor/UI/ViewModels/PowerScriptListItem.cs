@@ -121,7 +121,7 @@ namespace PowerScripts.UI.ViewModels
 
         public bool ShowsInAdvancedPaste => _advancedPasteEnabled && PowerScriptsViewModel.PowerScriptConsumerItem.AppliesTo("advanced-paste", this);
 
-        public bool ShowsInCommandPalette => false;
+        public bool ShowsInCommandPalette => _commandPaletteEnabled && PowerScriptsViewModel.PowerScriptConsumerItem.AppliesTo("command-palette", this);
 
         public bool ShowsInFileExplorer => false;
 

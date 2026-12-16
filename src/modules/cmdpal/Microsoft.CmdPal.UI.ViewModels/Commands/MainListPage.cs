@@ -380,19 +380,16 @@ public sealed partial class MainListPage : DynamicListPage,
         // resolved after first paint gets the right score. Cheap: only a handful are configured.
         var validScoredFallbacks = ScoreDeferredFallbacks(_globalFallbackSources, _globalFallbackQuery, _scoringFunction);
 
-        var validFallbacks = _fallbackItems?
-            .Where(s => !string.IsNullOrWhiteSpace(s.Item.Safe.Title))
-            .ToList();
-
         // Remove fuzzy-only app matches for short queries so frecency-boosted weak matches don't
         // appear while typing.
         var filteredApps = FilterAppsForShortQueries(_filteredApps, _filteredAppsQueryLength);
 
+        // Create drops fallbacks whose title is still empty, so do not filter here as well.
         var result = MainListPageResultFactory.Create(
             _filteredItems,
             validScoredFallbacks,
             filteredApps,
-            validFallbacks,
+            _fallbackItems,
             _resultsSeparator,
             _fallbacksSeparator,
             AppResultLimit,
