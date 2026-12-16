@@ -26,6 +26,8 @@ _Author: replace this line with what you tested yourself: steps, scenarios, hard
 <!-- "Closes:" for issues this PR fixes, "Relates to:" for others. One issue per line. -->
 - Closes: #xxx
 
+---
+
 ## PR checklist
 - [ ] **Communication:** I've discussed this with core contributors already. If the work hasn't been agreed, this work might be rejected
 - [ ] **Tests:** Added/updated and all pass
