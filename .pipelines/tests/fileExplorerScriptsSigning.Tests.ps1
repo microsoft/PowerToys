@@ -3,7 +3,12 @@
 
 Describe 'PowerScripts release signing' {
     It 'signs and verifies <PayloadPath> with the product identity' -TestCases @(
+        @{ PayloadPath = 'WinUI3Apps\PowerToys.FileExplorerScripts.exe' },
+        @{ PayloadPath = 'WinUI3Apps\PowerToys.FileExplorerScripts.dll' },
+        @{ PayloadPath = 'WinUI3Apps\FileExplorerScripts.Core.dll' },
         @{ PayloadPath = 'WinUI3Apps\PowerScripts.Client.dll' },
+        @{ PayloadPath = 'WinUI3Apps\PowerToys.FileExplorerScripts.ShellExtension.dll' },
+        @{ PayloadPath = 'WinUI3Apps\FileExplorerScriptsPackage.msix' },
         @{ PayloadPath = 'PowerToys.PowerScriptsModuleInterface.dll' },
         @{ PayloadPath = 'PowerScripts\PowerScripts.Host.exe' },
         @{ PayloadPath = 'PowerScripts\PowerScripts.Host.dll' },
