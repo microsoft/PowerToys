@@ -17,7 +17,10 @@ namespace WorkspacesEditor.Views
     /// </summary>
     internal sealed class OverlayBorder : IDisposable
     {
-        private const int BorderThickness = 6;
+        internal const int BorderThicknessDip = 4;
+
+        private const uint DefaultDpi = 96;
+        private const int MdtEffectiveDpi = 0;
         private const string WindowClassName = "PowerToys.WorkspacesEditor.OverlayBorder";
         private const uint RedColorRef = 0x000000FF; // RGB(255, 0, 0) in 0x00BBGGRR format
         private const uint CsHRedraw = 0x0002;
@@ -31,7 +34,7 @@ namespace WorkspacesEditor.Views
         private const uint WsExNoactivate = 0x08000000;
         private const uint LwaAlpha = 0x00000002;
         private const uint SwpNoactivate = 0x0010;
-        private const int SwShowNa = 8;
+        private const uint SwpShowwindow = 0x0040;
         private const uint WmPaint = 0x000F;
         private const uint WmEraseBkgnd = 0x0014;
         private const uint WmMouseActivate = 0x0021;
@@ -54,24 +57,34 @@ namespace WorkspacesEditor.Views
 
         private readonly List<IntPtr> _windowHandles = new();
 
+        internal readonly record struct MonitorOverlayBounds(RectInt32 Bounds, uint Dpi);
+
         internal IReadOnlyList<IntPtr> WindowHandles => _windowHandles;
 
         /// <summary>
-        /// Gets the bounds of all monitors via Win32 EnumDisplayMonitors.
+        /// Gets the bounds and effective DPI of all monitors via Win32 EnumDisplayMonitors.
         /// </summary>
-        public static List<RectInt32> GetAllMonitorBounds()
+        public static List<MonitorOverlayBounds> GetAllMonitorBounds()
         {
-            var monitors = new List<RectInt32>();
+            var monitors = new List<MonitorOverlayBounds>();
             EnumDisplayMonitors(
                 IntPtr.Zero,
                 IntPtr.Zero,
                 (IntPtr hMonitor, IntPtr hdc, ref Rect lprcMonitor, IntPtr dwData) =>
                 {
-                    monitors.Add(new RectInt32(
-                        lprcMonitor.Left,
-                        lprcMonitor.Top,
-                        lprcMonitor.Right - lprcMonitor.Left,
-                        lprcMonitor.Bottom - lprcMonitor.Top));
+                    uint dpi = DefaultDpi;
+                    if (GetDpiForMonitor(hMonitor, MdtEffectiveDpi, out uint dpiX, out _) == 0 && dpiX > 0)
+                    {
+                        dpi = dpiX;
+                    }
+
+                    monitors.Add(new MonitorOverlayBounds(
+                        new RectInt32(
+                            lprcMonitor.Left,
+                            lprcMonitor.Top,
+                            lprcMonitor.Right - lprcMonitor.Left,
+                            lprcMonitor.Bottom - lprcMonitor.Top),
+                        dpi));
                     return true;
                 },
                 IntPtr.Zero);
@@ -81,7 +94,7 @@ namespace WorkspacesEditor.Views
         /// <summary>
         /// Creates overlay borders around all monitors.
         /// </summary>
-        public static OverlayBorder CreateForAllMonitors(IEnumerable<RectInt32> monitorBounds)
+        public static OverlayBorder CreateForAllMonitors(IEnumerable<MonitorOverlayBounds> monitorBounds)
         {
             var overlay = new OverlayBorder();
             if (monitorBounds == null)
@@ -91,9 +104,9 @@ namespace WorkspacesEditor.Views
 
             try
             {
-                foreach (var bounds in monitorBounds)
+                foreach (var monitor in monitorBounds)
                 {
-                    overlay.CreateBorderForRect(bounds);
+                    overlay.CreateBorderForRect(monitor.Bounds, monitor.Dpi);
                 }
 
                 return overlay;
@@ -105,30 +118,62 @@ namespace WorkspacesEditor.Views
             }
         }
 
+        public void Dispose()
+        {
+            foreach (IntPtr hwnd in _windowHandles)
+            {
+                if (hwnd != IntPtr.Zero && IsWindow(hwnd))
+                {
+                    _ = DestroyWindow(hwnd);
+                }
+            }
+
+            _windowHandles.Clear();
+        }
+
+        /// <summary>
+        /// Computes the physical border thickness in pixels for a given monitor DPI.
+        /// </summary>
+        internal static int GetScaledBorderThickness(uint dpi)
+        {
+            uint effectiveDpi = dpi == 0 ? DefaultDpi : dpi;
+            double scale = effectiveDpi / (double)DefaultDpi;
+            return Math.Max(1, (int)Math.Round(BorderThicknessDip * scale, MidpointRounding.AwayFromZero));
+        }
+
+        /// <summary>
+        /// Computes the 4 strip window rectangles (top, bottom, left, right) for a monitor bounds and DPI.
+        /// </summary>
+        internal static RectInt32[] GetStripBounds(RectInt32 bounds, uint dpi)
+        {
+            if (bounds.Width <= 0 || bounds.Height <= 0)
+            {
+                return [];
+            }
+
+            int thickness = GetScaledBorderThickness(dpi);
+            int horizontalBarHeight = Math.Min(thickness, bounds.Height);
+            int verticalBarWidth = Math.Min(thickness, bounds.Width);
+
+            return
+            [
+                new RectInt32(bounds.X, bounds.Y, bounds.Width, horizontalBarHeight),
+                new RectInt32(bounds.X, bounds.Y + bounds.Height - horizontalBarHeight, bounds.Width, horizontalBarHeight),
+                new RectInt32(bounds.X, bounds.Y, verticalBarWidth, bounds.Height),
+                new RectInt32(bounds.X + bounds.Width - verticalBarWidth, bounds.Y, verticalBarWidth, bounds.Height),
+            ];
+        }
+
         /// <summary>
         /// Creates 4 strip windows (top, bottom, left, right) forming a red frame.
         /// All bars extend to full length so corners connect cleanly.
         /// </summary>
-        private void CreateBorderForRect(RectInt32 bounds)
+        private void CreateBorderForRect(RectInt32 bounds, uint dpi)
         {
-            if (bounds.Width <= 0 || bounds.Height <= 0)
+            foreach (var strip in GetStripBounds(bounds, dpi))
             {
-                return;
+                CreateStrip(strip.X, strip.Y, strip.Width, strip.Height);
             }
-
-            int thickness = Math.Min(BorderThickness, Math.Min(bounds.Width, bounds.Height));
-
-            // Top bar — full width
-            CreateStrip(bounds.X, bounds.Y, bounds.Width, thickness);
-
-            // Bottom bar — full width
-            CreateStrip(bounds.X, bounds.Y + bounds.Height - thickness, bounds.Width, thickness);
-
-            // Left bar — full height (overlaps corners)
-            CreateStrip(bounds.X, bounds.Y, thickness, bounds.Height);
-
-            // Right bar — full height (overlaps corners)
-            CreateStrip(bounds.X + bounds.Width - thickness, bounds.Y, thickness, bounds.Height);
         }
 
         private void CreateStrip(int x, int y, int width, int height)
@@ -179,24 +224,10 @@ namespace WorkspacesEditor.Views
             int colorNone = DwmwaColorNone;
             _ = DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref colorNone, sizeof(int));
 
-            _ = ShowWindow(hwnd, SwShowNa);
-            _ = SetWindowPos(hwnd, HwndTopmost, x, y, width, height, SwpNoactivate);
+            _ = SetWindowPos(hwnd, HwndTopmost, x, y, width, height, SwpNoactivate | SwpShowwindow);
             _ = UpdateWindow(hwnd);
 
             _windowHandles.Add(hwnd);
-        }
-
-        public void Dispose()
-        {
-            foreach (IntPtr hwnd in _windowHandles)
-            {
-                if (hwnd != IntPtr.Zero && IsWindow(hwnd))
-                {
-                    _ = DestroyWindow(hwnd);
-                }
-            }
-
-            _windowHandles.Clear();
         }
 
         private static bool EnsureClassRegistered()
@@ -313,11 +344,6 @@ namespace WorkspacesEditor.Views
         [DllImport("user32.dll")]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-
-        [DllImport("user32.dll")]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool UpdateWindow(IntPtr hWnd);
 
         [DllImport("user32.dll")]
@@ -360,6 +386,10 @@ namespace WorkspacesEditor.Views
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc lpfnEnum, IntPtr dwData);
+
+        [DllImport("shcore.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct WndClassEx

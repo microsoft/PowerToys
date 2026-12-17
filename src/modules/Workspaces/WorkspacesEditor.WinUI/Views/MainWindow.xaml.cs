@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Threading;
 using CommunityToolkit.Mvvm.Messaging;
 using ManagedCommon;
+using Microsoft.PowerToys.Common.UI.Controls.Window;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -18,7 +19,9 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.Graphics;
 using Windows.System;
+using Windows.UI.ViewManagement;
 using WinRT.Interop;
 using WinUIEx;
 using WorkspacesEditor.Helpers;
@@ -31,11 +34,15 @@ namespace WorkspacesEditor
     {
         public const int MinWindowWidth = 750;
         public const int MinWindowHeight = 680;
+        internal const int DefaultWindowWidth = 1100;
+        internal const int DefaultWindowHeight = 760;
 
         private const string WindowSettingsFileName = "editor-window.json";
         private const string WorkspacesModuleName = "Workspaces";
         private readonly CancellationTokenSource _cancellationToken = new();
         private readonly IDictionary<string, object> _windowPlacementStorage;
+        private readonly UISettings _uiSettings = new();
+        private bool _lastPreviewIsDark;
         private System.ComponentModel.PropertyChangedEventHandler _vmPropertyChangedHandler;
         private Thread _hotkeyEventThread;
         private AppWindow _appWindow;
@@ -61,7 +68,7 @@ namespace WorkspacesEditor
             _windowPlacementStorage = LoadWindowPlacement();
             WindowManager.PersistenceStorage = _windowPlacementStorage;
             PersistenceId = "WorkspacesEditor";
-            this.CenterOnScreen();
+            ApplyInitialWindowBounds();
 
             AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Workspaces", "Workspaces.ico"));
 
@@ -76,13 +83,22 @@ namespace WorkspacesEditor
             }
 
             ExtendsContentIntoTitleBar = true;
-            AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+            if (AppWindowTitleBar.IsCustomizationSupported())
+            {
+                AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+            }
+
             SetTitleBar(AppTitleBar);
+            TitleBarHelper.SetPreferredTheme(this);
+            WindowHelpers.ForceTopBorder1PixelInsetOnWindows10(hwnd);
             AppTitleBar.Title = this.Title;
 
             _appWindow = AppWindow;
             _appWindow.Changed += OnAppWindowChanged;
             this.Activated += OnMainWindowActivated;
+            _lastPreviewIsDark = ThemeHelper.IsDarkTheme();
+            RootGrid.ActualThemeChanged += OnActualThemeChanged;
+            _uiSettings.ColorValuesChanged += OnColorValuesChanged;
             this.Closed += OnClosed;
 
             // Listen for hotkey toggle event
@@ -168,6 +184,74 @@ namespace WorkspacesEditor
             ContentFrame.Navigate(typeof(Views.MainPage), vm);
 
             Microsoft.PowerToys.Telemetry.PowerToysTelemetry.Log.WriteEvent(new Telemetry.WorkspacesEditorStartFinishEvent() { TimeStamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() });
+        }
+
+        internal static RectInt32 GetInitialWindowBounds(RectInt32 workArea, uint dpi)
+        {
+            double scale = (dpi == 0 ? 96 : dpi) / 96.0;
+            int desiredWidth = (int)Math.Round(DefaultWindowWidth * scale, MidpointRounding.AwayFromZero);
+            int desiredHeight = (int)Math.Round(DefaultWindowHeight * scale, MidpointRounding.AwayFromZero);
+            int width = Math.Max(1, Math.Min(desiredWidth, workArea.Width));
+            int height = Math.Max(1, Math.Min(desiredHeight, workArea.Height));
+            int maxX = Math.Max(workArea.X, workArea.X + workArea.Width - width);
+            int maxY = Math.Max(workArea.Y, workArea.Y + workArea.Height - height);
+            int x = Math.Clamp(workArea.X + ((workArea.Width - width) / 2), workArea.X, maxX);
+            int y = Math.Clamp(workArea.Y + ((workArea.Height - height) / 2), workArea.Y, maxY);
+            return new RectInt32(x, y, width, height);
+        }
+
+        private void ApplyInitialWindowBounds()
+        {
+            var displayArea = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest);
+            if (displayArea == null)
+            {
+                this.CenterOnScreen();
+                return;
+            }
+
+            uint dpi = this.GetDpiForWindow();
+            double scale = (dpi == 0 ? 96 : dpi) / 96.0;
+            var workArea = displayArea.WorkArea;
+            double maxMinWidth = Math.Max(1, workArea.Width / scale);
+            double maxMinHeight = Math.Max(1, workArea.Height / scale);
+            if (maxMinWidth < MinWindowWidth)
+            {
+                this.MinWidth = maxMinWidth;
+            }
+
+            if (maxMinHeight < MinWindowHeight)
+            {
+                this.MinHeight = maxMinHeight;
+            }
+
+            AppWindow.MoveAndResize(GetInitialWindowBounds(workArea, dpi));
+        }
+
+        private void OnActualThemeChanged(FrameworkElement sender, object args)
+        {
+            RefreshPreviewsIfThemeChanged();
+        }
+
+        private void OnColorValuesChanged(UISettings sender, object args)
+        {
+            App.DispatcherQueue?.TryEnqueue(RefreshPreviewsIfThemeChanged);
+        }
+
+        private void RefreshPreviewsIfThemeChanged()
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            bool isDarkTheme = ThemeHelper.IsDarkTheme();
+            if (isDarkTheme == _lastPreviewIsDark)
+            {
+                return;
+            }
+
+            _lastPreviewIsDark = isDarkTheme;
+            App.MainViewModel?.RefreshPreviews();
         }
 
         private void ShortcutNotice_CloseButtonClick(InfoBar sender, object args)
@@ -527,6 +611,8 @@ namespace WorkspacesEditor
                 _isDisposed = true;
                 StrongReferenceMessenger.Default.UnregisterAll(this);
                 this.Activated -= OnMainWindowActivated;
+                RootGrid.ActualThemeChanged -= OnActualThemeChanged;
+                _uiSettings.ColorValuesChanged -= OnColorValuesChanged;
                 this.Closed -= OnClosed;
                 if (_appWindow != null)
                 {

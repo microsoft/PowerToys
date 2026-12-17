@@ -84,7 +84,13 @@
   <data name="Edit" xml:space="preserve">
     <value>Edit</value>
   </data>
-  <data name="EditNameTextBox.AutomationProperties.Name" xml:space="preserve">
+  <data name="EditNameTextBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Workspace name</value>
+  </data>
+  <data name="EditNameTextBox.Header" xml:space="preserve">
+    <value>Workspace name</value>
+  </data>
+  <data name="EditNameTextBox.PlaceholderText" xml:space="preserve">
     <value>Workspace name</value>
   </data>
   <data name="EditWorkspace" xml:space="preserve">
@@ -312,13 +318,19 @@
   <data name="LaunchButton.Content" xml:space="preserve">
     <value>Launch</value>
   </data>
-  <data name="SortLastLaunchedItem.Text" xml:space="preserve">
+  <data name="SortByLabel.Text" xml:space="preserve">
+    <value>Sort by</value>
+  </data>
+  <data name="SortComboBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Sort by</value>
+  </data>
+  <data name="SortLastLaunchedItem.Content" xml:space="preserve">
     <value>Last launched</value>
   </data>
-  <data name="SortCreatedItem.Text" xml:space="preserve">
+  <data name="SortCreatedItem.Content" xml:space="preserve">
     <value>Created</value>
   </data>
-  <data name="SortNameItem.Text" xml:space="preserve">
+  <data name="SortNameItem.Content" xml:space="preserve">
     <value>Name</value>
   </data>
   <data name="CustomItem.Content" xml:space="preserve">
