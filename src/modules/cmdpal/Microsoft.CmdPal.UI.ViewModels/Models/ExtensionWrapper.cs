@@ -4,6 +4,7 @@
 
 using System.Runtime.InteropServices;
 using ManagedCommon;
+using Microsoft.CmdPal.Common.Helpers;
 using Microsoft.CmdPal.Common.Services;
 using Microsoft.CommandPalette.Extensions;
 using Windows.ApplicationModel;
@@ -16,6 +17,7 @@ namespace Microsoft.CmdPal.UI.ViewModels.Models;
 
 public class ExtensionWrapper : IExtensionWrapper
 {
+    private const int HResultPathNotFound = -2147024893;
     private const int HResultRpcServerNotRunning = -2147023174;
 
     private readonly string _appUserModelId;
@@ -106,47 +108,36 @@ public class ExtensionWrapper : IExtensionWrapper
                 {
                     Logger.LogDebug($"Starting {ExtensionDisplayName} ({ExtensionClassId})");
 
-                    unsafe
+                    nint extensionPtr = 0;
+                    try
                     {
-                        var extensionPtr = (void*)nint.Zero;
-                        try
+                        var hr = ComActivation.CreateInstance(
+                            Guid.Parse(ExtensionClassId),
+                            CLSCTX.CLSCTX_LOCAL_SERVER,
+                            typeof(IExtension).GUID,
+                            out extensionPtr);
+
+                        if (hr.Value == HResultPathNotFound)
                         {
-                            // -2147024809: E_INVALIDARG
-                            // -2147467262: E_NOINTERFACE
-                            // -2147024893: E_PATH_NOT_FOUND
-                            // IExtension is a CsWinRT projection, which the generic CsWin32 overload
-                            // (out T* where T : unmanaged) can't express, so call the ABI directly.
-                            var guid = typeof(IExtension).GUID;
-                            var clsid = Guid.Parse(ExtensionClassId);
-
-                            var hr = PInvoke.CoCreateInstance(&clsid, null, CLSCTX.CLSCTX_LOCAL_SERVER, &guid, &extensionPtr);
-
-                            if (hr.Value == -2147024893)
-                            {
-                                Logger.LogError($"Failed to find {ExtensionDisplayName}: {hr}. It may have been uninstalled or deleted.");
-
-                                // We don't really need to throw this exception.
-                                // We'll just return out nothing.
-                                return;
-                            }
-                            else if (hr.Value != 0)
-                            {
-                                Logger.LogError($"Failed to find {ExtensionDisplayName}: {hr.Value}");
-                            }
-
-                            // Marshal.ThrowExceptionForHR(hr);
-                            _extensionObject = MarshalInterface<IExtension>.FromAbi((nint)extensionPtr);
+                            Logger.LogError($"Failed to find {ExtensionDisplayName}: {hr}. It may have been uninstalled or deleted.");
+                            return;
                         }
-                        catch (Exception e)
+                        else if (hr.Value != 0)
                         {
-                            Logger.LogDebug($"Failed to start {ExtensionDisplayName}. ex: {e.Message}");
+                            Logger.LogError($"Failed to find {ExtensionDisplayName}: {hr.Value}");
                         }
-                        finally
+
+                        _extensionObject = MarshalInterface<IExtension>.FromAbi(extensionPtr);
+                    }
+                    catch (Exception e)
+                    {
+                        Logger.LogDebug($"Failed to start {ExtensionDisplayName}. ex: {e.Message}");
+                    }
+                    finally
+                    {
+                        if (extensionPtr != 0)
                         {
-                            if ((nint)extensionPtr != nint.Zero)
-                            {
-                                Marshal.Release((nint)extensionPtr);
-                            }
+                            Marshal.Release(extensionPtr);
                         }
                     }
                 }

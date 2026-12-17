@@ -4,7 +4,7 @@
 
 using System;
 using System.Runtime.InteropServices;
-using Windows.Win32;
+using Microsoft.CmdPal.Common.Helpers;
 using Windows.Win32.System.Com;
 using WinRT;
 
@@ -19,30 +19,15 @@ public class WindowsPackageManagerStandardFactory : WindowsPackageManagerFactory
 
     protected override T CreateInstance<T>(Guid clsid, Guid iid)
     {
-        var pUnknown = IntPtr.Zero;
-        unsafe
+        var hr = ComActivation.CreateInstance(clsid, CLSCTX.CLSCTX_ALL, iid, out var instance);
+        Marshal.ThrowExceptionForHR(hr);
+        try
         {
-            try
-            {
-                // T is a CsWinRT projection with a runtime IID, which the generic CsWin32
-                // overload (out T* where T : unmanaged) can't express, so call the ABI directly.
-                void* result;
-                var hr = PInvoke.CoCreateInstance(&clsid, null, CLSCTX.CLSCTX_ALL, &iid, &result);
-                Marshal.ThrowExceptionForHR(hr);
-
-                pUnknown = new IntPtr(result);
-
-                return MarshalGeneric<T>.FromAbi(pUnknown);
-            }
-            finally
-            {
-                // CoCreateInstance and FromAbi both AddRef on the native object.
-                // Release once to prevent memory leak.
-                if (pUnknown != IntPtr.Zero)
-                {
-                    Marshal.Release(pUnknown);
-                }
-            }
+            return MarshalGeneric<T>.FromAbi(instance);
+        }
+        finally
+        {
+            Marshal.Release(instance);
         }
     }
 }

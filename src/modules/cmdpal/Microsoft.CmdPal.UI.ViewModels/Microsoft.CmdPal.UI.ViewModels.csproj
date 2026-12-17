@@ -45,6 +45,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Each project generates its own internal CsWin32 types. -->
+    <Compile Include="..\Microsoft.CmdPal.Common\Helpers\ComActivation.cs" Link="Helpers\ComActivation.cs" />
     <Compile Update="Properties\Resources.Designer.cs">
       <DependentUpon>Resources.resx</DependentUpon>
       <DesignTime>True</DesignTime>
