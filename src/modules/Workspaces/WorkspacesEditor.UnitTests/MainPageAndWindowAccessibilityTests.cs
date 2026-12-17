@@ -39,7 +39,7 @@ namespace WorkspacesEditor.UnitTests
 
         [TestMethod]
         [TestCategory("Editor.Accessibility")]
-        public void MainPage_WorkspaceCardTemplate_UsesUniqueNameAutomationIdCardInvokedAndMoreMenu()
+        public void MainPage_WorkspaceCardTemplate_UsesUniqueNameAutomationIdCardInvokedWithoutMoreMenu()
         {
             XDocument doc = ReadXml("MainPage.xaml");
             Assert.AreEqual("Main", (string)doc.Root?.Attribute("AutomationProperties.LandmarkType"));
@@ -57,13 +57,9 @@ namespace WorkspacesEditor.UnitTests
             XElement launchButton = card.Descendants().Single(e => (string)e.Attribute(XamlNs + "Uid") == "LaunchBtn");
             Assert.AreEqual("{x:Bind}", (string)launchButton.Attribute("Tag"));
 
-            XElement moreButton = card.Descendants().Single(e => (string)e.Attribute("AutomationProperties.AutomationId") == "MoreButton");
-            XElement editItem = moreButton.Descendants().Single(e => (string)e.Attribute("AutomationProperties.AutomationId") == "EditWorkspaceMenuItem");
-            XElement deleteItem = moreButton.Descendants().Single(e => (string)e.Attribute("AutomationProperties.AutomationId") == "DeleteWorkspaceMenuItem");
-            Assert.AreEqual("EditMenuItem_Click", (string)editItem.Attribute("Click"));
-            Assert.AreEqual("{x:Bind}", (string)editItem.Attribute("Tag"));
-            Assert.AreEqual("DeleteMenuItem_Click", (string)deleteItem.Attribute("Click"));
-            Assert.AreEqual("{x:Bind}", (string)deleteItem.Attribute("Tag"));
+            Assert.IsFalse(card.Descendants().Any(e => (string)e.Attribute("AutomationProperties.AutomationId") == "MoreButton"));
+            Assert.IsFalse(card.Descendants().Any(e => (string)e.Attribute("AutomationProperties.AutomationId") == "EditWorkspaceMenuItem"));
+            Assert.IsFalse(card.Descendants().Any(e => (string)e.Attribute("AutomationProperties.AutomationId") == "DeleteWorkspaceMenuItem"));
         }
 
         [TestMethod]
@@ -118,8 +114,8 @@ namespace WorkspacesEditor.UnitTests
 
             Assert.AreEqual("Search workspaces", GetReswValue(resw, "SearchBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name"));
             Assert.AreEqual("Delete", GetReswValue(resw, "Delete"));
-            Assert.AreEqual("Delete", GetReswValue(resw, "DeleteFlyoutItem.Text"));
-            Assert.AreEqual("Remove", GetReswValue(resw, "RemoveFlyoutItem.Text"));
+            Assert.AreEqual("Remove", GetReswValue(resw, "Remove"));
+            Assert.AreEqual("Add back", GetReswValue(resw, "AddBack"));
         }
 
         private static XDocument ReadXml(string fileName) =>

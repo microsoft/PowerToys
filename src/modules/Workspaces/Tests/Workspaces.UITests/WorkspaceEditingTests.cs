@@ -57,14 +57,12 @@ namespace Microsoft.Workspaces.UITests
 
         [TestMethod]
         [Ignore(WinUiMigrationIgnoreReason)]
-        [DataRow(false)]
-        [DataRow(true)]
-        public void WorkspaceCardAndEditMenuOpenEditingPage(bool useMenu)
+        public void WorkspaceCardOpensEditingPage()
         {
             var project = SeedOneWorkspace();
             var original = File.ReadAllBytes(WorkspaceTestState.WorkspacesPath);
             OpenEditor();
-            EditWorkspace(WorkspaceTestState.Text(project, "name"), useMenu);
+            EditWorkspace(WorkspaceTestState.Text(project, "name"));
             Assert.IsTrue(Editor.Find<Button>(By.AccessibilityId("SaveButton")).IsEnabled);
             Assert.IsTrue(Editor.Find<Button>(By.AccessibilityId("CancelButton")).IsEnabled);
             CollectionAssert.AreEqual(original, File.ReadAllBytes(WorkspaceTestState.WorkspacesPath), "Opening the editing page changed stored data.");
@@ -78,10 +76,10 @@ namespace Microsoft.Workspaces.UITests
             var names = projects.Select(project => WorkspaceTestState.Text(project, "name")).ToArray();
             OpenEditor();
             AssertWorkspaceNames(names);
-            OpenWorkspaceMenu(WaitForCard(names[1]));
-            Step("Deleting the selected workspace.");
-            Microsoft.PowerToys.UITest.Session.FromProcess(EditorProcess)
-                .Find<Button>(By.Name("Remove"), 10_000).Invoke(msPostAction: 0);
+            EditWorkspace(names[1]);
+            Step("Deleting the selected workspace from the editor page.");
+            Editor.Find<Button>(By.AccessibilityId("DeleteWorkspaceButton"), 10_000).Invoke(msPostAction: 0);
+            Editor.Find<Button>(By.AccessibilityId("PrimaryButton"), 10_000).Invoke(msPostAction: 0);
             AssertWorkspaceNames(names[0], names[2]);
             CollectionAssert.AreEquivalent(
                 new[] { WorkspaceTestState.Text(projects[0], "id"), WorkspaceTestState.Text(projects[2], "id") },
@@ -279,10 +277,8 @@ namespace Microsoft.Workspaces.UITests
         private void SetApplicationInclusion(string name, bool include)
         {
             Step(include ? $"Adding back '{name}'." : $"Removing '{name}'.");
-            Editor.Find(By.AccessibilityId(name)).Find<Button>(By.AccessibilityId("AppMoreOptionsButton")).Invoke(msPostAction: 0);
-
-            // Only the applicable command is shown, so finding it also verifies the current inclusion state.
-            Editor.Find(By.AccessibilityId(include ? "AddBackApplicationMenuItem" : "RemoveApplicationMenuItem"), 5_000).Invoke(msPostAction: 0);
+            string expectedName = include ? $"Add back {name}" : $"Remove {name}";
+            Editor.Find<Button>(By.Name(expectedName), 5_000).Invoke(msPostAction: 0);
         }
 
         private void CancelEditing(bool useBreadcrumb = false)
