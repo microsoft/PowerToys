@@ -829,6 +829,7 @@ namespace HelpersTests
             Assert::IsTrue(SUCCEEDED(hr));
             Assert::AreEqual(L"file_15EER", result);
         }
+
         // Category 7: Unix timestamp patterns ($TS, $TSMS)
 
         // Helper to get the local time of 2024-03-15 14:30:45.123 UTC, so the expected
