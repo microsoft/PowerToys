@@ -1,0 +1,744 @@
+{
+  "Schema": "PtAssertionInventory.v1",
+  "Revision": 9,
+  "SourceSha256": "2088B909560B0C23F40B60F071389D2ED0A4387EA149B8A49A1F1A879D382534",
+  "Items": [
+    {
+      "Id": "FZ-ENTRY",
+      "Assertions": [
+        {
+          "Id": "FZ-ENTRY.settings",
+          "Description": "Settings Launch layout editor opens the monitor/layout surface."
+        },
+        {
+          "Id": "FZ-ENTRY.shortcut",
+          "Description": "The current configured physical editor shortcut opens the editor from a compatible foreground fixture."
+        },
+        {
+          "Id": "FZ-ENTRY.quick-access",
+          "Description": "Quick Access launches the FancyZones editor."
+        },
+        {
+          "Id": "FZ-ENTRY.disabled",
+          "Description": "Disabling through Settings exits FancyZones, prevents editor hotkey activation and removes its Quick Access launch entry; enabling restores the entry and enabled grouping."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-SHORTCUT",
+      "Assertions": [
+        {
+          "Id": "FZ-SHORTCUT.save",
+          "Description": "A saved collision-checked new shortcut activates the editor; the old binding does not; the restored original binding works."
+        },
+        {
+          "Id": "FZ-SHORTCUT.cancel",
+          "Description": "Canceling a shortcut draft preserves the previously saved binding."
+        },
+        {
+          "Id": "FZ-SHORTCUT.reset",
+          "Description": "Quick Access shortcut Reset and Save restore working default activation without crashing the parent."
+        },
+        {
+          "Id": "FZ-SHORTCUT.held-input",
+          "Description": "Holding a non-modifier and holding the Windows key are separate recorder conditions; neither produces abnormal blinking or unstable dialog state."
+        },
+        {
+          "Id": "FZ-SHORTCUT.dialog-lifetime",
+          "Description": "Repeated open/dismiss is safe; separately, with authorized theme switching, opening during a theme transition does not create duplicate dialogs or crash the parent."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-CREATE",
+      "Assertions": [
+        {
+          "Id": "FZ-CREATE.grid",
+          "Description": "Create an owned Unicode-named grid, save and reopen; name, type and geometry persist."
+        },
+        {
+          "Id": "FZ-CREATE.canvas",
+          "Description": "Create an owned Unicode-named canvas, save and reopen; name, type and geometry persist."
+        },
+        {
+          "Id": "FZ-CANVAS.move",
+          "Description": "Moving an owned canvas zone changes its persisted and reopened position."
+        },
+        {
+          "Id": "FZ-CANVAS.resize",
+          "Description": "Resizing an owned canvas zone changes its persisted and reopened size."
+        },
+        {
+          "Id": "FZ-CANVAS.add",
+          "Description": "Adding a canvas zone persists the additional zone after reopening."
+        },
+        {
+          "Id": "FZ-CANVAS.delete",
+          "Description": "Deleting a canvas zone removes only that zone after reopening."
+        },
+        {
+          "Id": "FZ-GRID.split",
+          "Description": "Splitting an owned grid zone persists the split after reopening."
+        },
+        {
+          "Id": "FZ-GRID.merge",
+          "Description": "Merging owned grid zones persists the merged geometry after reopening."
+        },
+        {
+          "Id": "FZ-GRID.resize",
+          "Description": "Moving a grid edge persists resized zone geometry after reopening."
+        },
+        {
+          "Id": "FZ-COMMIT.grid-save",
+          "Description": "Grid Save and apply commits geometry and applies that layout to the selected work area."
+        },
+        {
+          "Id": "FZ-COMMIT.grid-cancel",
+          "Description": "Grid Cancel preserves previous geometry and assignment."
+        },
+        {
+          "Id": "FZ-COMMIT.canvas-save",
+          "Description": "Canvas Save and apply commits geometry and applies that layout to the selected work area."
+        },
+        {
+          "Id": "FZ-COMMIT.canvas-cancel",
+          "Description": "Canvas Cancel preserves previous geometry and assignment."
+        },
+        {
+          "Id": "FZ-COMMIT.delete",
+          "Description": "Deleting an owned layout removes its card and stored definition while retaining unrelated layouts."
+        }
+      ],
+      "PreviousScenarioIds": [
+        "FZ-CREATE",
+        "FZ-CANVAS",
+        "FZ-GRID",
+        "FZ-COMMIT"
+      ]
+    },
+    {
+      "Id": "FZ-DUPLICATE",
+      "Assertions": [
+        {
+          "Id": "FZ-DUPLICATE.template",
+          "Description": "Creating a custom copy of a template retains its geometry as an independent custom layout."
+        },
+        {
+          "Id": "FZ-DUPLICATE.custom",
+          "Description": "Duplicating a custom layout retains geometry with an independent identity."
+        },
+        {
+          "Id": "FZ-DUPLICATE.context-target",
+          "Description": "Select X then right-click different Y and duplicate Y. Observe all X/Y type pairs: template/template, template/custom, custom/template, custom/custom. The copy comes from Y, not selected X."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-TEMPLATE",
+      "Assertions": [
+        {
+          "Id": "FZ-TEMPLATE.count",
+          "Description": "Changed template zone count survives editor reopen and appears in layout geometry."
+        },
+        {
+          "Id": "FZ-TEMPLATE.spacing",
+          "Description": "Changed template spacing survives editor reopen and appears between zones."
+        },
+        {
+          "Id": "FZ-TEMPLATE.highlight",
+          "Description": "Changed template highlight distance survives editor reopen and affects adjacent-zone selection."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-ASSIGN",
+      "Assertions": [
+        {
+          "Id": "FZ-ASSIGN.horizontal",
+          "Description": "An assigned horizontal default persists and is selected as the horizontal default after reopen."
+        },
+        {
+          "Id": "FZ-ASSIGN.vertical",
+          "Description": "An assigned vertical default persists and is selected as the vertical default after reopen."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-LIVE-EDIT",
+      "Assertions": [
+        {
+          "Id": "FZ-LIVE-EDIT.spacing",
+          "Description": "On an already applied custom grid, editing spacing changes the existing work area's gap without restart or reapply; observe geometry with layout-change movement enabled."
+        },
+        {
+          "Id": "FZ-LIVE-EDIT.sensitivity",
+          "Description": "Editing an applied custom layout's highlight distance changes adjacent-zone activation on the existing work area without restart or reapply."
+        },
+        {
+          "Id": "FZ-LIVE-EDIT.canvas-count",
+          "Description": "Adding or deleting zones on an applied custom canvas changes the active zone set without restart or reapply."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-APPEARANCE",
+      "Assertions": [
+        {
+          "Id": "FZ-APPEARANCE.highlight",
+          "Description": "A changed highlight color is rendered in the active overlay."
+        },
+        {
+          "Id": "FZ-APPEARANCE.zone",
+          "Description": "A changed inactive-zone color is rendered in the overlay."
+        },
+        {
+          "Id": "FZ-APPEARANCE.border",
+          "Description": "A changed border color is rendered in the overlay."
+        },
+        {
+          "Id": "FZ-APPEARANCE.opacity",
+          "Description": "A changed zone opacity affects the rendered overlay, not merely settings readback."
+        },
+        {
+          "Id": "FZ-APPEARANCE.numbers",
+          "Description": "Show zone number off and on separately hide and display zone numbers."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-EXCLUDE",
+      "Assertions": [
+        {
+          "Id": "FZ-EXCLUDE.behavior",
+          "Description": "An owned executable does not snap while excluded and snaps again after its owned exclusion is removed."
+        },
+        {
+          "Id": "FZ-EXCLUDE.scroll",
+          "Description": "Scrolling to and editing Excluded apps remains usable without repeated Settings scroll bounce."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-DRAG",
+      "Assertions": [
+        {
+          "Id": "FZ-DRAG.shift-during",
+          "Description": "Spanning off and on separately: Shift activation on, mouse toggle off; start drag then press Shift, observe visible zones, release Shift to hide, and separately drop while active to snap/hide."
+        },
+        {
+          "Id": "FZ-DRAG.shift-before",
+          "Description": "Spanning off and on separately: Shift activation on, mouse toggle off; hold Shift before drag, observe zones, then independently verify Shift-release hide and active-drop snap/hide."
+        },
+        {
+          "Id": "FZ-DRAG.mouse-toggle",
+          "Description": "Spanning off and on separately: Shift activation off, mouse toggle on; initial zones visible, non-primary click deactivates; separately Shift deactivates."
+        },
+        {
+          "Id": "FZ-DRAG.immediate",
+          "Description": "Spanning off and on separately: Shift activation and mouse toggle off; initial zones visible, pressing Shift hides them."
+        },
+        {
+          "Id": "FZ-DRAG.both",
+          "Description": "Spanning off and on separately: both options on; initial zones hidden, Shift activates and non-primary click toggles the active state."
+        },
+        {
+          "Id": "FZ-DRAG-DISPLAY.overlap",
+          "Description": "Spanning off and on separately: unequal overlapping canvas zones honor each available overlap option (smallest, largest, positional, closest center); establish independent geometric targets for all four."
+        },
+        {
+          "Id": "FZ-DRAG-DISPLAY.transparency",
+          "Description": "Spanning off and on separately: transparent-drag off/on retains or reduces window opacity during drag and restores the original opacity after drop and cancellation."
+        }
+      ],
+      "PreviousScenarioIds": [
+        "FZ-DRAG",
+        "FZ-DRAG-DISPLAY"
+      ]
+    },
+    {
+      "Id": "FZ-HISTORY",
+      "Assertions": [
+        {
+          "Id": "FZ-HISTORY.drag",
+          "Description": "Spanning off and on separately: with authorized isolated empty history, a drag snap records the owned app, correct work area and zone index; retain ordinary owned-entry coverage separately."
+        },
+        {
+          "Id": "FZ-HISTORY.keyboard",
+          "Description": "Spanning off and on separately: with authorized isolated empty history, keyboard snapping records the owned app, correct work area and zone index; retain ordinary owned-entry coverage separately."
+        },
+        {
+          "Id": "FZ-HISTORY.multizone",
+          "Description": "Spanning off and on separately: snapping to several zones records their complete correct index set."
+        },
+        {
+          "Id": "FZ-HISTORY.unsnap",
+          "Description": "Spanning off and on separately: unsnapping an owned single assignment removes its history record, not unrelated records."
+        },
+        {
+          "Id": "FZ-HISTORY.desktops",
+          "Description": "Spanning off and on separately, with two owned virtual desktops: snap the same app on both, unsnap one and verify only that desktop's history is removed."
+        },
+        {
+          "Id": "FZ-UNSNAP.enabled",
+          "Description": "Spanning off and on separately: restore-size enabled before snap and through unsnap restores the original size."
+        },
+        {
+          "Id": "FZ-UNSNAP.disabled",
+          "Description": "Spanning off and on separately: restore-size disabled throughout retains snapped size after unsnap."
+        },
+        {
+          "Id": "FZ-UNSNAP.enabled-late",
+          "Description": "Spanning off and on separately: restore-size disabled at snap and enabled before unsnap still retains snapped size."
+        }
+      ],
+      "PreviousScenarioIds": [
+        "FZ-HISTORY",
+        "FZ-UNSNAP"
+      ]
+    },
+    {
+      "Id": "FZ-ELEVATION",
+      "Assertions": [
+        {
+          "Id": "FZ-ELEVATION.medium-runner",
+          "Description": "Spanning off and on separately, with an authorized elevated owned target: medium-integrity PowerToys shows the privilege notification when attempting assignment."
+        },
+        {
+          "Id": "FZ-ELEVATION.high-runner",
+          "Description": "Spanning off and on separately, with authorized elevated PowerToys and owned elevated target: assignment succeeds."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-CHILD",
+      "Assertions": [
+        {
+          "Id": "FZ-CHILD.enabled",
+          "Description": "Spanning off and on separately, with an owned genuine child/tool window: enabling child snapping allows assignment."
+        },
+        {
+          "Id": "FZ-CHILD.disabled",
+          "Description": "Spanning off and on separately, using the same child-window class: disabling child snapping prevents assignment."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-PINNED",
+      "Assertions": [
+        {
+          "Id": "FZ-PINNED.window",
+          "Description": "Spanning off and on separately: an owned window with Task View Show this window on all desktops enabled can be snapped."
+        },
+        {
+          "Id": "FZ-PINNED.app",
+          "Description": "Spanning off and on separately: owned app windows with Show windows from this app on all desktops enabled can be snapped."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-RELAYOUT",
+      "Assertions": [
+        {
+          "Id": "FZ-RELAYOUT.existing",
+          "Description": "Spanning off and on separately: with layout-change movement on, zone 1 follows new position/size between one-zone and three-zone layouts."
+        },
+        {
+          "Id": "FZ-RELAYOUT.absent",
+          "Description": "Spanning off and on separately: with layout-change movement on, a zone-3 window stays put when the destination layout lacks that index."
+        },
+        {
+          "Id": "FZ-RELAYOUT.reduce",
+          "Description": "Spanning off and on separately: with layout-change movement on, a zones-1-2 window fits zone 1 on a one-zone layout."
+        },
+        {
+          "Id": "FZ-RELAYOUT.return",
+          "Description": "Spanning off and on separately: after reducing zones 1-2 to zone 1, returning to the three-zone layout restores the 1-2 assignment."
+        },
+        {
+          "Id": "FZ-RELAYOUT.disabled",
+          "Description": "Spanning off and on separately: with layout-change movement off, a zone-1 window stays put when changing layouts."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-LAST-ZONE",
+      "Assertions": [
+        {
+          "Id": "FZ-LAST-ZONE.primary",
+          "Description": "Spanning off and on separately: with last-zone placement enabled, closing/reopening an owned primary-monitor window restores its zone."
+        },
+        {
+          "Id": "FZ-LAST-ZONE.reenable",
+          "Description": "Spanning off and on separately: snap, disable FancyZones, move the owned window, re-enable; the window returns to its recorded zone."
+        },
+        {
+          "Id": "FZ-LAST-ZONE.resized-desktop",
+          "Description": "Spanning off and on separately, with owned virtual desktops: a manually resized snapped window keeps its resized size after switching away and back."
+        },
+        {
+          "Id": "FZ-LAST-ZONE.popup",
+          "Description": "Spanning off and on separately, with an owned genuine popup application fixture: close/reopen restores its zone."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-CYCLE",
+      "Assertions": [
+        {
+          "Id": "FZ-CYCLE.enabled",
+          "Description": "Spanning off and on separately: several owned windows in one zone cycle in both previous and next shortcut directions."
+        },
+        {
+          "Id": "FZ-CYCLE.desktop",
+          "Description": "Spanning off and on separately: after switching owned virtual desktops away/back, both window-cycle directions still work."
+        },
+        {
+          "Id": "FZ-CYCLE.disabled",
+          "Description": "Spanning off and on separately: disabling window switching prevents both shortcuts from cycling the owned zoned windows."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-INDEX",
+      "Assertions": [
+        {
+          "Id": "FZ-INDEX.override-off",
+          "Description": "Spanning off and on separately: Override Windows Snap off preserves ordinary Windows snapping without a FancyZones assignment."
+        },
+        {
+          "Id": "FZ-INDEX.enter",
+          "Description": "Spanning off and on separately: with Zone index override, a fresh Right enters the first zone and a fresh Left enters the last, as independent conditions."
+        },
+        {
+          "Id": "FZ-INDEX.previous-next",
+          "Description": "Spanning off and on separately: Left moves to previous and Right to next zone indices."
+        },
+        {
+          "Id": "FZ-INDEX.vertical",
+          "Description": "Spanning off and on separately: Up and Down retain ordinary Windows behavior in index mode."
+        },
+        {
+          "Id": "FZ-INDEX.single-cycle",
+          "Description": "Spanning off and on separately where applicable: on one physical monitor, both Left/Right wrap with cross-monitor movement enabled and disabled; spanning-on needs a multi-monitor fixture and cannot be substituted for this one-monitor condition."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-POSITION",
+      "Assertions": [
+        {
+          "Id": "FZ-POSITION.enter",
+          "Description": "Spanning off and on separately: with relative-position override, each of Left/Right/Up/Down snaps a previously unsnapped window."
+        },
+        {
+          "Id": "FZ-POSITION.extend",
+          "Description": "Spanning off and on separately: Ctrl+Alt+Win+arrows extends assignment across all zones."
+        },
+        {
+          "Id": "FZ-POSITION.reverse",
+          "Description": "Spanning off and on separately: opposite arrows reverse extension while Ctrl+Alt+Win remain held."
+        },
+        {
+          "Id": "FZ-POSITION.local",
+          "Description": "Spanning off and on separately: cross-monitor movement off wraps Left, Right, Up and Down within the current work area; observe every direction."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-QUICK",
+      "Assertions": [
+        {
+          "Id": "FZ-QUICK.assign",
+          "Description": "Spanning off and on separately: assigning different digits to owned custom layouts persists the correct mappings."
+        },
+        {
+          "Id": "FZ-QUICK.idle",
+          "Description": "Spanning off and on separately: enabled quick switching applies each owned layout through Win+Ctrl+Alt+digit while idle."
+        },
+        {
+          "Id": "FZ-QUICK.drag-chord",
+          "Description": "Spanning off and on separately: enabled quick switching applies the owned layout through Win+Ctrl+Alt+digit during an active drag."
+        },
+        {
+          "Id": "FZ-QUICK.flash",
+          "Description": "Spanning off and on separately: flash-on visibly flashes zones after switching and flash-off does not; retain both time-aware observations."
+        },
+        {
+          "Id": "FZ-QUICK.disabled",
+          "Description": "Spanning off and on separately: disabled quick switching prevents the mapped shortcuts from applying layouts."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-LAYOUT",
+      "Assertions": [
+        {
+          "Id": "FZ-LAYOUT.no-spacing",
+          "Description": "Spanning off and on separately: disabling grid spacing produces no gap between adjacent zones during drag."
+        },
+        {
+          "Id": "FZ-LAYOUT.new-desktop",
+          "Description": "Spanning off and on separately: a newly owned virtual desktop begins with the previous desktop's layout assignments."
+        },
+        {
+          "Id": "FZ-LAYOUT.desktop-isolation",
+          "Description": "Spanning off and on separately: changing a new desktop's assignment and editing its applied layout are independent conditions; the other desktop's assignment/geometry remains unchanged."
+        },
+        {
+          "Id": "FZ-LAYOUT.delete-applied",
+          "Description": "Spanning off and on separately: deleting an applied owned custom layout leaves No layout assigned."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-RECOVERY",
+      "Assertions": [
+        {
+          "Id": "FZ-RECOVERY.destroy",
+          "Description": "Normally closing an owned dragged window clears overlays/transparency; subsequent digits reach an owned input fixture and a new drag works."
+        },
+        {
+          "Id": "FZ-RECOVERY.shift-combination",
+          "Description": "Shift plus another key is not swallowed as bare Shift during drag; verify actual delivery to a compatible owned input observer."
+        },
+        {
+          "Id": "FZ-RECOVERY.teardown",
+          "Description": "Ordinary module disable/enable during drag: no crash, clean overlay teardown and usable subsequent input."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-WHEEL",
+      "Assertions": [
+        {
+          "Id": "FZ-WHEEL.directions",
+          "Description": "With wheel switching enabled and zones visible, down selects next and up previous, including both wraparounds, on the monitor under the cursor; drop uses the selected layout."
+        },
+        {
+          "Id": "FZ-WHEEL.hotkey-order",
+          "Description": "With at least two mapped custom layouts, wheel order follows assigned digit order."
+        },
+        {
+          "Id": "FZ-WHEEL.custom-order",
+          "Description": "With zero assigned digits and separately one assigned digit, wheel order falls back to all custom layouts in editor order."
+        },
+        {
+          "Id": "FZ-WHEEL.disabled",
+          "Description": "Wheel switching off neither changes layouts nor consumes normal wheel input."
+        },
+        {
+          "Id": "FZ-WHEEL.hidden",
+          "Description": "With zones hidden, wheel input remains ordinary and does not change layouts."
+        },
+        {
+          "Id": "FZ-INDICATOR.entries",
+          "Description": "During visible-zone dragging, wheel and keyboard quick switches separately show the current custom layout name."
+        },
+        {
+          "Id": "FZ-INDICATOR.disabled",
+          "Description": "Disabling the label suppresses it; ending a drag clears an enabled label."
+        },
+        {
+          "Id": "FZ-INDICATOR.positions",
+          "Description": "All seven positions apply live: top-left, top-center, top-right, center, bottom-left, bottom-center, bottom-right."
+        },
+        {
+          "Id": "FZ-INDICATOR.colors",
+          "Description": "Text color and background color independently apply live and persist through Settings."
+        },
+        {
+          "Id": "FZ-INDICATOR.size-padding",
+          "Description": "Text size and padding independently affect the rendered label live and persist through Settings."
+        },
+        {
+          "Id": "FZ-INDICATOR.duration",
+          "Description": "Configured duration changes observed label lifetime and rapid switching restarts its timer; use timestamped captures without an invented exact timing tolerance."
+        }
+      ],
+      "PreviousScenarioIds": [
+        "FZ-WHEEL",
+        "FZ-INDICATOR"
+      ]
+    },
+    {
+      "Id": "FZ-CLI-READ",
+      "Assertions": [
+        {
+          "Id": "FZ-CLI-READ.help",
+          "Description": "Root and every documented subcommand help describe usable commands/options/aliases."
+        },
+        {
+          "Id": "FZ-CLI-READ.monitors",
+          "Description": "Canonical and alias monitor queries agree with actual monitor identities and geometry."
+        },
+        {
+          "Id": "FZ-CLI-READ.layouts",
+          "Description": "Canonical and alias layout queries show template and owned custom layouts with corresponding ASCII previews."
+        },
+        {
+          "Id": "FZ-CLI-READ.active",
+          "Description": "Canonical and alias active-layout queries agree with independently observed applied assignments."
+        },
+        {
+          "Id": "FZ-CLI-READ.hotkeys",
+          "Description": "Canonical and alias hotkey queries agree with independently observed mappings."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-CLI-WRITE",
+      "Assertions": [
+        {
+          "Id": "FZ-CLI-WRITE.template",
+          "Description": "CLI applies a template to one selected monitor and to all monitors independently, with live geometry and persisted assignment; exercise canonical command and documented alias."
+        },
+        {
+          "Id": "FZ-CLI-WRITE.custom",
+          "Description": "CLI applies owned grid and canvas layouts, each to one selected monitor and all monitors, with live geometry and persistence."
+        },
+        {
+          "Id": "FZ-CLI-WRITE.guid",
+          "Description": "Quoted braced and bare custom GUID arguments from PowerShell both select the intended layout."
+        },
+        {
+          "Id": "FZ-CLI-WRITE.hotkey",
+          "Description": "CLI canonical/alias set-hotkey assign a custom layout to a digit and physical activation works; remove-hotkey canonical/alias removes the assignment and activation no longer selects it."
+        },
+        {
+          "Id": "FZ-CLI-WRITE.invalid",
+          "Description": "Invalid GUID, unknown layout, invalid monitor, out-of-range digit and template-hotkey requests independently report errors without unrelated mutations."
+        },
+        {
+          "Id": "FZ-CLI-WRITE.editor",
+          "Description": "CLI open-editor and its documented aliases open the editor."
+        },
+        {
+          "Id": "FZ-CLI-WRITE.settings",
+          "Description": "CLI open-settings and its documented alias open the FancyZones Settings page."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-UPGRADE",
+      "Assertions": [
+        {
+          "Id": "FZ-UPGRADE.layouts",
+          "Description": "In an authorized isolated previous-version upgrade fixture, two-zone Unicode canvas and four-zone grid with one split retain settings, names and geometry."
+        },
+        {
+          "Id": "FZ-UPGRADE.desktops",
+          "Description": "In the isolated upgrade fixture, primary-desktop canvas and second-desktop grid assignments survive."
+        },
+        {
+          "Id": "FZ-UPGRADE.monitors",
+          "Description": "With two monitors in the isolated upgrade fixture, distinct per-monitor/per-desktop template assignments survive."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-POLICY",
+      "Assertions": [
+        {
+          "Id": "FZ-POLICY.disabled",
+          "Description": "Authorized forced-disabled policy keeps FancyZones off after restart and prevents enabling in Settings and Quick Access."
+        },
+        {
+          "Id": "FZ-POLICY.entries",
+          "Description": "Forced-disabled policy prevents direct editor launch with a policy log message and prevents Quick Access launch."
+        },
+        {
+          "Id": "FZ-POLICY.enabled",
+          "Description": "Authorized forced-enabled policy runs FancyZones after restart and prevents disabling in Settings and Quick Access."
+        },
+        {
+          "Id": "FZ-POLICY.precedence",
+          "Description": "With authorized conflicting computer/user policies, computer policy wins; exact original values/existence are restored."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-DSC",
+      "Assertions": [
+        {
+          "Id": "FZ-DSC.settings",
+          "Description": "In an isolated authorized environment with required PowerShell/DSC/WinGet, configuration.winget enables FancyZones and its physical Shift+Ctrl+Alt+F editor shortcut."
+        },
+        {
+          "Id": "FZ-DSC.running",
+          "Description": "Applying the sample while PowerToys is running closes/reopens it; restore every affected module, not only FancyZones."
+        },
+        {
+          "Id": "FZ-DSC.stopped",
+          "Description": "Applying the sample while PowerToys is stopped does not automatically reopen it."
+        }
+      ]
+    },
+    {
+      "Id": "FZ-MM-LAYOUTS",
+      "Assertions": [
+        {
+          "Id": "FZ-ASSIGN.monitors",
+          "Description": "With two or more monitors, distinct per-monitor layouts remain independently assigned after editor reopen."
+        },
+        {
+          "Id": "FZ-ASSIGN.mixed-dpi",
+          "Description": "With multiple monitors at different DPI, each editor overlay aligns with its actual work area without shifted, clipped or wrong-monitor zones."
+        },
+        {
+          "Id": "FZ-SPAN.model",
+          "Description": "With two compatible monitors, switching Allow zones to span across monitors off and on produces separate per-monitor versus combined work-area layouts and overlays."
+        },
+        {
+          "Id": "FZ-DRAG-DISPLAY.all-monitors",
+          "Description": "With two monitors, Show zones on all monitors off/on limits drag overlays to the active monitor or displays them across all monitors."
+        },
+        {
+          "Id": "FZ-DISPLAY.reconnect",
+          "Description": "With Keep windows in their zones enabled and authorized physical secondary-monitor disconnect/reconnect, an assigned window returns to its zone when the display returns."
+        }
+      ],
+      "PreviousScenarioIds": [
+        "FZ-MM-ASSIGN",
+        "FZ-SPAN",
+        "FZ-MM-DRAG",
+        "FZ-MM-DISPLAY"
+      ]
+    },
+    {
+      "Id": "FZ-MM-NAVIGATION",
+      "Assertions": [
+        {
+          "Id": "FZ-MM-SNAP.cross",
+          "Description": "With Override Windows Snap and cross-monitor movement on across multiple monitors, Left/Right wrap across monitor boundaries in Zone index mode (including outermost wraparound) and Left/Right/Up/Down wrap across monitors in Relative position mode."
+        },
+        {
+          "Id": "FZ-ACTIVE-MONITOR.new",
+          "Description": "On two monitors with active-monitor placement on, a never-snapped owned window opens on the active monitor."
+        },
+        {
+          "Id": "FZ-LAST-ZONE.secondary-only",
+          "Description": "On two monitors with last-zone placement on and history only on the secondary monitor, reopening restores the secondary-monitor zone."
+        }
+      ],
+      "PreviousScenarioIds": [
+        "FZ-MM-SNAP",
+        "FZ-MM-LAST-ZONE",
+        "FZ-LAST-ZONE",
+        "FZ-ACTIVE-MONITOR"
+      ]
+    },
+    {
+      "Id": "FZ-ROTATION",
+      "Assertions": [
+        {
+          "Id": "FZ-ROTATION.rotate",
+          "Description": "With two monitors and ownership/authority for every processable window, holding the rotation chord shows numbered content previews, Left/Right rotate windows in opposite directions retaining work-area-relative placement, and releasing dismisses the preview."
+        },
+        {
+          "Id": "FZ-ROTATION.disabled",
+          "Description": "Disabling monitor rotation prevents the chord from rotating windows."
+        }
+      ]
+    }
+  ]
+}

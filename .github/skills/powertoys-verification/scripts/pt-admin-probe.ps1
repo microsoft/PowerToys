@@ -1,6 +1,7 @@
 # scripts/pt-admin-probe.ps1
 # Verify the current session is elevated AND that PT runner inherits the admin token.
 
+function Initialize-PtAdminProbeNative {
 if (-not ('PtTok' -as [type])) {
     Add-Type -TypeDefinition @'
         using System;
@@ -16,6 +17,7 @@ if (-not ('PtTok' -as [type])) {
         }
 '@
 }
+}
 
 function Test-PtAdmin {
     <#
@@ -24,6 +26,7 @@ function Test-PtAdmin {
     information class (20). Returns $true if elevated.
     #>
     [CmdletBinding()] param()
+    Initialize-PtAdminProbeNative
     $t = [IntPtr]::Zero
     [PtTok]::OpenProcessToken([PtTok]::GetCurrentProcess(), 8, [ref]$t) | Out-Null
     $ti = [Runtime.InteropServices.Marshal]::AllocHGlobal(4)
@@ -43,6 +46,7 @@ function Test-ProcessElevated {
     Check whether a specific PID is elevated (TokenElevation = 1).
     #>
     [CmdletBinding()] param([Parameter(Mandatory)][int]$ProcessId)
+    Initialize-PtAdminProbeNative
     $proc = [PtTok]::OpenProcess(0x1000, $false, $ProcessId)  # PROCESS_QUERY_LIMITED_INFORMATION
     if ($proc -eq [IntPtr]::Zero) { return $null }
     try {
@@ -52,7 +56,7 @@ function Test-ProcessElevated {
             $ti = [Runtime.InteropServices.Marshal]::AllocHGlobal(4)
             $rl = 0
             try {
-                [PtTok]::GetTokenInformation($t, 20, $ti, 4, [ref]$rl) | Out-Null
+                if (-not [PtTok]::GetTokenInformation($t, 20, $ti, 4, [ref]$rl)) { return $null }
                 return ([Runtime.InteropServices.Marshal]::ReadInt32($ti) -eq 1)
             } finally { [Runtime.InteropServices.Marshal]::FreeHGlobal($ti) }
         } finally { [PtTok]::CloseHandle($t) | Out-Null }

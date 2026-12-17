@@ -1,0 +1,414 @@
+#requires -Version 7.2
+# Unified Explorer automation: Shell COM file selection + Win11 modern/classic (#32768) context menus.
+# All winapp ui calls route through Invoke-PtWinApp so active verification attempts record them.
+if (-not (Get-Command Invoke-PtWinApp -ErrorAction Ignore)) { . "$PSScriptRoot\pt-desktop.ps1" }
+
+function Initialize-PtExplorerNative {
+    if ('PtCtx' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class PtCtx {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string win);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool f);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte s, uint f, IntPtr e);
+  public const uint RIGHTDOWN=0x0008, RIGHTUP=0x0010, KEYUP=0x0002;
+  public static void ShiftF10() {
+    keybd_event(0x10,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(40);
+    keybd_event(0x79,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(60); keybd_event(0x79,0,KEYUP,IntPtr.Zero);
+    System.Threading.Thread.Sleep(40); keybd_event(0x10,0,KEYUP,IntPtr.Zero);
+  }
+  public static void EscKey() { keybd_event(0x1B,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(40); keybd_event(0x1B,0,KEYUP,IntPtr.Zero); }
+  public static void ForceForeground(IntPtr h) {
+    IntPtr fg = GetForegroundWindow(); uint fp;
+    uint ft = GetWindowThreadProcessId(fg, out fp); uint ct = GetCurrentThreadId();
+    ShowWindow(h, 9);
+    if (ft != 0 && ft != ct) AttachThreadInput(ct, ft, true);
+    BringWindowToTop(h); SetForegroundWindow(h);
+    if (ft != 0 && ft != ct) AttachThreadInput(ct, ft, false);
+  }
+  public static void RightClick(int x, int y) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(250);
+    mouse_event(RIGHTDOWN,0,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(70); mouse_event(RIGHTUP,0,0,0,IntPtr.Zero);
+  }
+}
+'@ -ErrorAction Stop
+}
+
+function Get-PtExplorerWindows {
+    <# .SYNOPSIS Return open Explorer Shell COM windows (empty array if none). #>
+    try {
+        $shell = New-Object -ComObject Shell.Application
+        return @($shell.Windows() | Where-Object { $_.Name -eq 'File Explorer' -or $_.FullName -match 'explorer\.exe$' })
+    } catch { return @() }
+}
+
+function Open-PtExplorerAtPath {
+    <# .SYNOPSIS Open a fresh Explorer window at -Path and return its Shell COM window object. #>
+    [CmdletBinding()] param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path $Path)) { throw "Path not found: $Path" }
+    Start-Process explorer.exe -ArgumentList $Path
+    Start-Sleep -Milliseconds 1500
+    $needle = [regex]::Escape(((Resolve-Path $Path).Path -replace '\\','/'))
+    return (Get-PtExplorerWindows | Where-Object { $_.LocationURL -match $needle } | Select-Object -First 1)
+}
+
+function Select-PtExplorerFiles {
+    <# .SYNOPSIS Select 1+ files in an open Explorer Shell COM window (0x2D first, 0x09 subsequent). #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)]$ExplorerWindow, [Parameter(Mandatory)][string[]]$FileNames)
+    if (-not $ExplorerWindow.Document) { return $false }
+    $folder = $ExplorerWindow.Document.Folder
+    $first = $true
+    foreach ($name in $FileNames) {
+        $item = $folder.ParseName($name)
+        if (-not $item) { Write-Warning "File not found in folder: $name"; return $false }
+        $ExplorerWindow.Document.SelectItem($item, $(if ($first) { 0x2D } else { 0x09 }))
+        $first = $false
+    }
+    Start-Sleep -Milliseconds 300
+    return $true
+}
+
+function Invoke-PtPeekWithExplorerSelection {
+    <# .SYNOPSIS Select files in Explorer via Shell COM and trigger Peek via Ctrl+Space. #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$FolderPath, [Parameter(Mandatory)][string[]]$FileNames)
+    $win = Get-PtExplorerWindows | Where-Object { $_.LocationURL -match [regex]::Escape(($FolderPath -replace '\\','/')) } | Select-Object -First 1
+    if (-not $win) { $win = Open-PtExplorerAtPath -Path $FolderPath }
+    if (-not $win -or -not (Select-PtExplorerFiles -ExplorerWindow $win -FileNames $FileNames)) { return $null }
+    $beforeHwnds = @(Get-Process PowerToys.Peek.UI -EA SilentlyContinue | ForEach-Object MainWindowHandle)
+    if (-not (Get-Command Send-PtChord -EA SilentlyContinue)) { throw 'Send-PtChord not loaded. Dot-source scripts/pt-sendinput-chord.ps1 first.' }
+    Send-PtChord -Mods 0x11 -Key 0x20 | Out-Null
+    Start-Sleep -Milliseconds 1200
+    $afterHwnds = @(Get-Process PowerToys.Peek.UI -EA SilentlyContinue | ForEach-Object MainWindowHandle)
+    $new = $afterHwnds | Where-Object { $_ -ne 0 -and $_ -notin $beforeHwnds } | Select-Object -First 1
+    if (-not $new) { $new = $afterHwnds | Where-Object { $_ -ne 0 } | Select-Object -First 1 }
+    return $new
+}
+
+function Test-PtInteractiveDesktop {
+    <# .SYNOPSIS Probe whether foreground desktop and Shell COM are both responsive. #>
+    $hasFg = $false
+    for ($i = 0; $i -lt 5; $i++) {
+        if ([PtDesktop]::GetForegroundWindow() -ne [IntPtr]::Zero) { $hasFg = $true; break }
+        Start-Sleep -Milliseconds 200
+    }
+    $shellOk = $false
+    try { @((New-Object -ComObject Shell.Application).Windows()).Count | Out-Null; $shellOk = $true } catch {}
+    [pscustomobject]@{ ForegroundOk = $hasFg; ShellComOk = $shellOk }
+}
+
+function Test-PtDesktopInteractive {
+    <# .SYNOPSIS Poll up to -TimeoutSec for an attached interactive foreground window. #>
+    param([int]$TimeoutSec = 5)
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    do {
+        if ([PtDesktop]::GetForegroundWindow() -ne [IntPtr]::Zero) { return $true }
+        Start-Sleep -Milliseconds 250
+    } while ((Get-Date) -lt $deadline)
+    return $false
+}
+
+function Find-PtExplorerPopupMenu {
+    try {
+        (Invoke-PtWinApp -Arguments @('list-windows','--json') | ConvertFrom-Json) |
+            Where-Object { $_.className -match 'PopupWindowSiteBridge' } |
+            Sort-Object height -Descending | Select-Object -First 1
+    } catch { $null }
+}
+
+function Select-PtExplorerItemViaCom {
+    param([int]$ExplorerHwnd, [string]$FileName, [int]$Flags = 0x2D)
+    try {
+        $sh = New-Object -ComObject Shell.Application
+        $w = $sh.Windows() | Where-Object { $_.HWND -eq $ExplorerHwnd } | Select-Object -First 1
+        if ($w -and $w.Document) {
+            $it = $w.Document.Folder.Items() | Where-Object { $_.Name -eq $FileName -or $_.Name -like "$FileName*" } | Select-Object -First 1
+            if ($it) { $w.Document.SelectItem($it, $Flags); Start-Sleep -Milliseconds 300 }
+        }
+    } catch { }
+}
+
+function Open-PtExplorerContextMenu {
+    <# .SYNOPSIS Open the Win11 modern context menu for a selected file (coordinate-free Shift+F10 first). #>
+    param([Parameter(Mandatory)][int]$ExplorerHwnd, [Parameter(Mandatory)][string]$FileName, [int]$MaxTries = 3)
+    Initialize-PtExplorerNative
+    if (-not (Test-PtDesktopInteractive)) { throw 'BLK-ENV: desktop is locked / no foreground (GetForegroundWindow()=0). Unlock and retry.' }
+    try { Disable-PtPreviewPane -ExplorerHwnd $ExplorerHwnd | Out-Null } catch { }
+    $fgEverOk = $false
+    for ($try = 1; $try -le $MaxTries; $try++) {
+        $fgThisTry = $false
+        for ($f = 0; $f -lt 3; $f++) {
+            [PtCtx]::ForceForeground([IntPtr]$ExplorerHwnd); Start-Sleep -Milliseconds 400
+            if ([PtCtx]::GetForegroundWindow() -eq [IntPtr]$ExplorerHwnd) { $fgThisTry = $true; $fgEverOk = $true; break }
+        }
+        if (-not $fgThisTry) { Start-Sleep -Milliseconds 500; continue }
+        Select-PtExplorerItemViaCom -ExplorerHwnd $ExplorerHwnd -FileName $FileName -Flags 0x2D
+        $item = try {
+            (Invoke-PtWinApp -Arguments @('search',$FileName,'-w',"$ExplorerHwnd",'--json') -AllowNoMatches | ConvertFrom-Json).matches |
+                Where-Object { $_.type -eq 'ListItem' } | Select-Object -First 1
+        } catch { $null }
+        if (-not $item) { Start-Sleep -Milliseconds 500; continue }
+        try { Invoke-PtWinApp -Arguments @('focus',$item.selector,'-w',"$ExplorerHwnd") | Out-Null } catch { }
+        Start-Sleep -Milliseconds 200
+        [PtCtx]::ShiftF10()
+        $menu = $null
+        for ($poll = 0; $poll -lt 12 -and -not $menu; $poll++) {
+            Start-Sleep -Milliseconds 300
+            $menu = Find-PtExplorerPopupMenu
+        }
+        if (-not $menu) {
+            try { Invoke-PtWinApp -Arguments @('click','--right',$item.selector,'-w',"$ExplorerHwnd") | Out-Null } catch { }
+            Start-Sleep -Seconds 2
+            $menu = Find-PtExplorerPopupMenu
+        }
+        if (-not $menu) {
+            [PtCtx]::RightClick([int]($item.x + [Math]::Min(80, $item.width/2)), [int]($item.y + $item.height/2))
+            Start-Sleep -Seconds 2
+            $menu = Find-PtExplorerPopupMenu
+        }
+        if ($menu) {
+            $names = Get-PtContextMenuItems -MenuHwnd $menu.hwnd
+            if ($names -match '^(Open|Cut|Copy|Delete|Rename)$') { return $menu.hwnd }
+            [PtCtx]::EscKey(); Start-Sleep -Milliseconds 400
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $fgEverOk) {
+        throw "BLK-ENV: could not bring Explorer (HWND $ExplorerHwnd) to the foreground after $MaxTries attempts (detached/locked input desktop). See references/environment-setup.md and SKILL.md pitfall #7."
+    }
+    throw "Could not open the FILE context menu for '$FileName' after $MaxTries attempts (got background/none). Use Open-PtBackgroundContextMenu for folder-background entries."
+}
+
+function Open-PtBackgroundContextMenu {
+    <# .SYNOPSIS Open the folder-background Win11 context menu via coordinate-free Shift+F10. #>
+    param([Parameter(Mandatory)][int]$ExplorerHwnd, [int]$MaxTries = 3)
+    Initialize-PtExplorerNative
+    if (-not (Test-PtDesktopInteractive)) { throw 'BLK-ENV: desktop is locked / no foreground (GetForegroundWindow()=0). Unlock and retry.' }
+    for ($try = 1; $try -le $MaxTries; $try++) {
+        [PtCtx]::ForceForeground([IntPtr]$ExplorerHwnd); Start-Sleep -Milliseconds 400
+        [PtCtx]::EscKey(); Start-Sleep -Milliseconds 200
+        $listSel = try {
+            (Invoke-PtWinApp -Arguments @('search','Items View','-w',"$ExplorerHwnd",'--json') -AllowNoMatches | ConvertFrom-Json).matches |
+                Where-Object { $_.type -eq 'List' } | Select-Object -First 1 -ExpandProperty selector
+        } catch { $null }
+        if ($listSel) {
+            try { Invoke-PtWinApp -Arguments @('focus',$listSel,'-w',"$ExplorerHwnd") | Out-Null } catch { }
+            Start-Sleep -Milliseconds 200
+        }
+        [PtCtx]::ShiftF10()
+        $menu = $null
+        for ($poll = 0; $poll -lt 12 -and -not $menu; $poll++) {
+            Start-Sleep -Milliseconds 300
+            $menu = Find-PtExplorerPopupMenu
+        }
+        if ($menu) {
+            $names = Get-PtContextMenuItems -MenuHwnd $menu.hwnd
+            if ($names -match '^(View|Sort by|Group by)$') { return $menu.hwnd }
+            [PtCtx]::EscKey(); Start-Sleep -Milliseconds 400
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    throw "Could not open the folder BACKGROUND context menu after $MaxTries attempts."
+}
+
+function Invoke-PtContextMenuItem {
+    <# .SYNOPSIS Invoke one exact MenuItem caption on -MenuHwnd; returns $false if absent. #>
+    param([Parameter(Mandatory)][long]$MenuHwnd, [Parameter(Mandatory)][string]$ItemName)
+    $items = @(Get-PtContextMenuItems -MenuHwnd $MenuHwnd -PassThru | Where-Object { $_.name -ceq $ItemName })
+    if ($items.Count -eq 0) { return $false }
+    if ($items.Count -ne 1) { throw "Ambiguous menu caption '$ItemName' on HWND ${MenuHwnd}: $($items.Count) exact matches." }
+    Invoke-PtWinApp -Arguments @('invoke',$items[0].selector,'-w',"$MenuHwnd") | Out-Null
+    return $true
+}
+
+function Get-PtContextMenuItems {
+    <# .SYNOPSIS List realized MenuItem captions (or objects with -PassThru) on a visible menu popup. #>
+    param([Parameter(Mandatory)][long]$MenuHwnd, [switch]$PassThru)
+    $window = Get-PtNativeWindow -Hwnd $MenuHwnd -Visible
+    if ($window.ClassName -notin '#32768','Microsoft.UI.Content.PopupWindowSiteBridge') {
+        throw "HWND $MenuHwnd is not a visible Explorer menu popup."
+    }
+    $json = Invoke-PtWinApp -Arguments @('search','--type','MenuItem','--max','512','-w',"$MenuHwnd",'--json')
+    $result = ConvertFrom-Json -InputObject $json -NoEnumerate -ErrorAction Stop
+    if ($result -isnot [pscustomobject] -or $result.PSObject.Properties['error'] -or
+        $result.hasMore -isnot [bool] -or $result.hasMore -or $result.matches -isnot [array] -or
+        ($result.matchCount -isnot [int] -and $result.matchCount -isnot [long]) -or
+        $result.matchCount -ne $result.matches.Count -or $result.matchCount -lt 1) {
+        throw "No complete, populated menu result for HWND $MenuHwnd."
+    }
+    foreach ($item in $result.matches) {
+        if ($item.type -cne 'MenuItem' -or $item.name -isnot [string] -or
+            $item.selector -isnot [string] -or [string]::IsNullOrWhiteSpace($item.selector)) {
+            throw "Malformed menu item returned for HWND $MenuHwnd."
+        }
+    }
+    foreach ($item in $result.matches) {
+        if ($PassThru) { $item } else { $item.name }
+    }
+}
+
+function Get-PtPreviewPaneOn {
+    <# .SYNOPSIS Best-effort check whether Explorer's preview pane is currently open. #>
+    param([Parameter(Mandatory)][int]$ExplorerHwnd)
+    try {
+        $win = (Invoke-PtWinApp -Arguments @('list-windows','--json') | ConvertFrom-Json) |
+            Where-Object { $_.hwnd -eq $ExplorerHwnd } | Select-Object -First 1
+        if (-not $win) { return $false }
+        $line = ((Invoke-PtWinApp -Arguments @('inspect','-w',"$ExplorerHwnd",'--depth','10')) | Out-String) -split "`r?`n" |
+            Where-Object { $_ -match 'Shell Folder View' } | Select-Object -First 1
+        if ($line -match '\((\d+),(\d+)\s+(\d+)x(\d+)\)') {
+            return (($win.width - ([int]$matches[1] + [int]$matches[3])) -gt 200)
+        }
+    } catch { }
+    return $false
+}
+
+function Disable-PtPreviewPane {
+    <# .SYNOPSIS Best-effort UIA toggle to turn Explorer's preview pane off. #>
+    param([Parameter(Mandatory)][int]$ExplorerHwnd)
+    for ($i = 0; $i -lt 2; $i++) {
+        if (-not (Get-PtPreviewPaneOn -ExplorerHwnd $ExplorerHwnd)) { return $true }
+        try { Invoke-PtWinApp -Arguments @('invoke','PreviewPaneToggleButton','-w',"$ExplorerHwnd") | Out-Null } catch { }
+        Start-Sleep -Milliseconds 900
+    }
+    return (-not (Get-PtPreviewPaneOn -ExplorerHwnd $ExplorerHwnd))
+}
+
+function Open-PtExplorerWindow {
+    <# .SYNOPSIS Open Explorer at -Path and return its CabinetWClass HWND. #>
+    param([Parameter(Mandatory)][string]$Path, [int]$TimeoutSec = 10)
+    if (-not (Test-Path $Path)) { throw "Path not found: $Path" }
+    Start-Process explorer.exe $Path
+    $leaf = Split-Path $Path -Leaf
+    $h = $null; $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    do {
+        Start-Sleep -Milliseconds 800
+        $h = try {
+            ((Invoke-PtWinApp -Arguments @('list-windows','--json') | ConvertFrom-Json) |
+                Where-Object { $_.className -eq 'CabinetWClass' -and $_.title -match [regex]::Escape($leaf) } |
+                Select-Object -First 1).hwnd
+        } catch { $null }
+    } while (-not $h -and (Get-Date) -lt $deadline)
+    if (-not $h) { throw "Explorer window for '$Path' did not appear within $TimeoutSec s." }
+    try { Disable-PtPreviewPane -ExplorerHwnd ([int]$h) | Out-Null } catch { }
+    [int]$h
+}
+
+function Open-PtShowMoreOptionsMenu {
+    <# .SYNOPSIS Expand 'Show more options' from a modern menu and return the classic #32768 HWND. #>
+    param([Parameter(Mandatory)][int]$MenuHwnd, [int]$TimeoutSec = 6)
+    Initialize-PtExplorerNative
+    if (-not (Invoke-PtContextMenuItem -MenuHwnd $MenuHwnd -ItemName 'Show more options')) {
+        throw "No 'Show more options' entry on the modern menu (HWND $MenuHwnd) - is this a Win11 packaged menu?"
+    }
+    $classic = [IntPtr]::Zero; $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    do { Start-Sleep -Milliseconds 500; $classic = [PtCtx]::FindWindow('#32768', $null) }
+    while ($classic -eq [IntPtr]::Zero -and (Get-Date) -lt $deadline)
+    if ($classic -eq [IntPtr]::Zero) { throw 'Classic #32768 menu did not appear after invoking "Show more options".' }
+    [int64]$classic
+}
+
+function Expand-PtModernSubmenu {
+    <# .SYNOPSIS Expand a modern submenu parent (e.g. 'New+') and return the child PopupWindowSiteBridge HWND. #>
+    param([Parameter(Mandatory)][int]$MenuHwnd, [Parameter(Mandatory)][string]$ItemName, [string]$ContainsItem, [int]$TimeoutSec = 6)
+    $before = @(try {
+        (Invoke-PtWinApp -Arguments @('list-windows','--json') | ConvertFrom-Json) |
+            Where-Object { $_.className -match 'PopupWindowSiteBridge' } | ForEach-Object { [int]$_.hwnd }
+    } catch { })
+    $invoked = $false; $itemDeadline = (Get-Date).AddSeconds([Math]::Max(2, [Math]::Floor($TimeoutSec / 2)))
+    do {
+        if (Invoke-PtContextMenuItem -MenuHwnd $MenuHwnd -ItemName $ItemName) { $invoked = $true; break }
+        Start-Sleep -Milliseconds 400
+    } while ((Get-Date) -lt $itemDeadline)
+    if (-not $invoked) { throw "No '$ItemName' entry on the modern menu (HWND $MenuHwnd) to expand." }
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    do {
+        Start-Sleep -Milliseconds 300
+        $popups = try {
+            (Invoke-PtWinApp -Arguments @('list-windows','--json') | ConvertFrom-Json) |
+                Where-Object { $_.className -match 'PopupWindowSiteBridge' }
+        } catch { @() }
+        if ($ContainsItem) {
+            foreach ($p in $popups) { if ((Get-PtContextMenuItems -MenuHwnd $p.hwnd) -contains $ContainsItem) { return [int]$p.hwnd } }
+        } else {
+            $new = $popups | Where-Object { [int]$_.hwnd -notin $before } | Sort-Object height -Descending | Select-Object -First 1
+            if ($new) { return [int]$new.hwnd }
+        }
+    } while ((Get-Date) -lt $deadline)
+    throw "Submenu for '$ItemName' did not appear within $TimeoutSec s."
+}
+
+function Open-PtShiftRightClickMenu {
+    <# .SYNOPSIS Open the extended (CMF_EXTENDEDVERBS) classic #32768 menu via genuine Shift+right-click. #>
+    param([Parameter(Mandatory)][int]$ExplorerHwnd, [Parameter(Mandatory)][string]$FileName, [int]$MaxTries = 3)
+    Initialize-PtExplorerNative
+    if (-not (Test-PtDesktopInteractive)) { throw 'BLK-ENV: desktop is locked / no foreground (GetForegroundWindow()=0). Unlock and retry.' }
+    for ($try = 1; $try -le $MaxTries; $try++) {
+        [PtCtx]::ForceForeground([IntPtr]$ExplorerHwnd); Start-Sleep -Milliseconds 500
+        Select-PtExplorerItemViaCom -ExplorerHwnd $ExplorerHwnd -FileName $FileName -Flags 0x1D
+        $item = try {
+            (Invoke-PtWinApp -Arguments @('search',$FileName,'-w',"$ExplorerHwnd",'--json') -AllowNoMatches | ConvertFrom-Json).matches |
+                Where-Object { $_.type -eq 'ListItem' } | Select-Object -First 1
+        } catch { $null }
+        if (-not $item) { Start-Sleep -Milliseconds 500; continue }
+        try {
+            [PtCtx]::keybd_event(0x10, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 60
+            try { Invoke-PtWinApp -Arguments @('click','--right',$item.selector,'-w',"$ExplorerHwnd") | Out-Null } catch { }
+            Start-Sleep -Milliseconds 80
+        } finally { [PtCtx]::keybd_event(0x10, 0, 0x2, [IntPtr]::Zero) }
+        Start-Sleep -Milliseconds 800
+        $classic = [int64][PtCtx]::FindWindow('#32768', $null)
+        if ($classic -ne 0) { return [int]$classic }
+        Start-Sleep -Milliseconds 500
+    }
+    throw "Could not open the extended (Shift+right-click) #32768 menu for '$FileName' after $MaxTries attempts."
+}
+
+function Set-PtModuleEnabledViaSettingsUI {
+    <# .SYNOPSIS Toggle a module's master enable switch via Settings UI (--open-settings=<PageTag>). #>
+    param([Parameter(Mandatory)][string]$PageTag, [Parameter(Mandatory)][bool]$Enabled, [string]$EnabledKey, [int]$TimeoutSec = 20)
+    if (-not (Test-PtDesktopInteractive)) { throw 'BLK-ENV: desktop locked / no foreground; cannot drive the Settings UI toggle.' }
+    Start-Process "$env:LOCALAPPDATA\PowerToys\PowerToys.exe" -ArgumentList "--open-settings=$PageTag" -EA SilentlyContinue
+    $h = $null; $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    do {
+        Start-Sleep 1
+        $w = try {
+            (Invoke-PtWinApp -Arguments @('list-windows','--json') | ConvertFrom-Json) |
+                Where-Object { $_.title -match 'PowerToys Settings' } | Select-Object -First 1
+        } catch { $null }
+        if ($w) { $h = [int]$w.hwnd }
+    } while (-not $h -and (Get-Date) -lt $deadline)
+    if (-not $h) { throw "Could not find the PowerToys Settings window after --open-settings=$PageTag." }
+    Start-Sleep 2
+    $sel = $null; $state = $null; $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    do {
+        $dump = try { ((Invoke-PtWinApp -Arguments @('inspect','-w',"$h",'--depth','12')) | Out-String) -split "`r?`n" } catch { @() }
+        $line = $dump | Where-Object { $_ -match '\[(on|off)\]' } | Select-Object -First 1
+        if ($line -and $line -match '^\s*(\S+)\b.*\[(on|off)\]') { $sel = $matches[1]; $state = $matches[2]; break }
+        Start-Sleep 1
+    } while ((Get-Date) -lt $deadline)
+    if (-not $sel) { throw "Could not locate the enable ToggleSwitch on the '$PageTag' Settings page." }
+    $want = if ($Enabled) { 'on' } else { 'off' }
+    if ($state -ne $want) {
+        Invoke-PtWinApp -Arguments @('invoke',$sel,'-w',"$h") | Out-Null
+        Start-Sleep 3
+        $dump = ((Invoke-PtWinApp -Arguments @('inspect','-w',"$h",'--depth','12')) | Out-String) -split "`r?`n"
+        $line = $dump | Where-Object { $_ -match [regex]::Escape($sel) -and $_ -match '\[(on|off)\]' } | Select-Object -First 1
+        if ($line -and $line -match '\[(on|off)\]') { $state = $matches[1] }
+    }
+    $flag = $null
+    if ($EnabledKey) {
+        Start-Sleep 1
+        try { $flag = (Get-Content "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json" -Raw | ConvertFrom-Json).enabled.$EnabledKey } catch {}
+    }
+    [pscustomobject]@{ SettingsHwnd = $h; Selector = $sel; State = $state; EnabledFlag = $flag; Matched = ($state -eq $want) }
+}

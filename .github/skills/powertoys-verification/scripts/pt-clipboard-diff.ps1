@@ -15,10 +15,6 @@ function Get-PtClipboardFormats {
     return $obj.GetFormats()
 }
 
-function Get-PtClipboardText {
-    [System.Windows.Forms.Clipboard]::GetText()
-}
-
 function Compare-PtClipboardFormatDiff {
     <#
     .SYNOPSIS
