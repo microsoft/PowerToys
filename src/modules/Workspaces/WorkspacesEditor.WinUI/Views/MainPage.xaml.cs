@@ -65,19 +65,12 @@ namespace WorkspacesEditor.Views
             ViewModel.EnterSnapshotMode(false);
         }
 
-        private void SortByLastLaunched_Click(object sender, RoutedEventArgs e)
+        private void SortComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            ViewModel.OrderByIndex = 0;
-        }
-
-        private void SortByCreated_Click(object sender, RoutedEventArgs e)
-        {
-            ViewModel.OrderByIndex = 1;
-        }
-
-        private void SortByName_Click(object sender, RoutedEventArgs e)
-        {
-            ViewModel.OrderByIndex = 2;
+            if (ViewModel != null && sender is ComboBox comboBox && comboBox.SelectedIndex >= 0 && comboBox.SelectedIndex != ViewModel.OrderByIndex)
+            {
+                ViewModel.OrderByIndex = comboBox.SelectedIndex;
+            }
         }
 
         private void WorkspaceCardClicked(object sender, RoutedEventArgs e)

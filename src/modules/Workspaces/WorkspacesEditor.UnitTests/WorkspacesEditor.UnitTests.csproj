@@ -34,7 +34,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="..\WorkspacesEditor.WinUI\Views\MainPage.xaml" Link="TestResources\MainPage.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\WorkspacesEditor.WinUI\Views\MainWindow.xaml" Link="TestResources\MainWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\WorkspacesEditor.WinUI\Views\WorkspacesEditorPage.xaml" Link="TestResources\WorkspacesEditorPage.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\WorkspacesEditor.WinUI\Views\SnapshotWindow.xaml" Link="TestResources\SnapshotWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\WorkspacesEditor.WinUI\Strings\en-us\Resources.resw" Link="TestResources\Resources.resw" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
