@@ -617,4 +617,6 @@ void start_enabled_powertoys()
     {
         package::UnRegisterPackages(startup_plan.disabledWin11ContextMenuPackages);
     }
+
+    Trace::ModuleStateSnapshot(get_product_version(), startup_plan);
 }
