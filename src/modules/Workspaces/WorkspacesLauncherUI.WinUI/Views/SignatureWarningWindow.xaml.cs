@@ -40,24 +40,21 @@ namespace WorkspacesLauncherUI
         private bool _closed;
         private bool _rendered;
         private bool _resizePending;
-        private bool _pendingBringDetailsIntoView;
 
         public SignatureWarningWindow(SignatureWarningRequest request)
         {
             _request = request;
             InitializeComponent();
             Root.DataContext = request;
-            var title = string.IsNullOrEmpty(request.Title) ? "Workspaces" : request.Title;
-            Title = title;
-            AppTitleBar.Title = title;
+            Title = string.IsNullOrEmpty(request.Title) ? "Workspaces" : request.Title;
             Root.Language = CultureInfo.CurrentUICulture.IetfLanguageTag;
             Root.FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
 
             _windowHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
 
+            // Dialog-style chrome: closing the window is the same as Skip, so the caption buttons are redundant.
             ExtendsContentIntoTitleBar = true;
-            SetTitleBar(AppTitleBar);
-            TitleBarHelper.SetPreferredTheme(this);
+            AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Collapsed;
             AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Workspaces", "Workspaces.ico"));
             WindowHelpers.ForceTopBorder1PixelInsetOnWindows10(_windowHandle);
             ThemeHelpers.SetImmersiveDarkMode(_windowHandle, Root.ActualTheme == ElementTheme.Dark);
@@ -132,18 +129,6 @@ namespace WorkspacesLauncherUI
             ScheduleResize(recenter: !_rendered);
         }
 
-        private void DetailsExpander_Expanding(Expander sender, ExpanderExpandingEventArgs args)
-        {
-            _pendingBringDetailsIntoView = true;
-            ScheduleResize(recenter: false);
-        }
-
-        private void DetailsExpander_Collapsed(Expander sender, ExpanderCollapsedEventArgs args)
-        {
-            _pendingBringDetailsIntoView = false;
-            ScheduleResize(recenter: false);
-        }
-
         private void ScheduleResize(bool recenter)
         {
             if (_closed || _resizePending)
@@ -161,21 +146,6 @@ namespace WorkspacesLauncherUI
                 }
 
                 UpdateWindowHeightToContent(recenter);
-                if (_pendingBringDetailsIntoView && DetailsExpander.IsExpanded)
-                {
-                    _pendingBringDetailsIntoView = false;
-                    DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
-                    {
-                        if (!_closed && DetailsExpander.IsExpanded)
-                        {
-                            ContentScrollViewer.UpdateLayout();
-                            if (ContentScrollViewer.ScrollableHeight > 0)
-                            {
-                                ContentScrollViewer.ChangeView(null, ContentScrollViewer.ScrollableHeight, null);
-                            }
-                        }
-                    });
-                }
             });
         }
 
@@ -191,9 +161,8 @@ namespace WorkspacesLauncherUI
                 ? Root.XamlRoot.RasterizationScale
                 : (dpi == 0 ? 96 : dpi) / 96.0;
 
-            var titleBarHeight = AppTitleBar.ActualHeight > 0 ? AppTitleBar.ActualHeight : 32;
             var actionsHeight = WarningActions.ActualHeight + WarningActions.Margin.Top + WarningActions.Margin.Bottom;
-            var desiredClientHeightDip = titleBarHeight + BodyGrid.Padding.Top + BodyGrid.Padding.Bottom + ContentPanel.ActualHeight + actionsHeight;
+            var desiredClientHeightDip = ContentPanel.ActualHeight + actionsHeight + 1;
             var nonClientHeightPx = Math.Max(0, AppWindow.Size.Height - AppWindow.ClientSize.Height);
 
             var desiredSize = WindowPlacement.GetAdaptiveWindowSize(

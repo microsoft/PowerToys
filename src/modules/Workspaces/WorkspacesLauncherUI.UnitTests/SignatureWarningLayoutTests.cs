@@ -77,47 +77,51 @@ namespace WorkspacesLauncherUI.UnitTests
         }
 
         [TestMethod]
-        public void ChromeUsesMicaTitleBarAndPaddedBodyWithoutOuterMarginSeam()
+        public void DialogChromeUsesContentDialogBrushesWithoutOuterMarginSeam()
         {
             var root = ReadXaml();
             XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
-            Assert.IsTrue(root.Descendants().Any(element => element.Name.LocalName == "MicaBackdrop"));
+            Assert.IsFalse(root.Descendants().Any(element => element.Name.LocalName == "MicaBackdrop"));
+            Assert.IsFalse(root.Descendants().Any(element => element.Name.LocalName == "TitleBar"));
 
-            var rootGrid = root.Descendants().Single(element => (string)element.Attribute(xaml + "Name") == "Root");
-            Assert.IsNull(rootGrid.Attribute("Margin"));
-            Assert.IsNull(rootGrid.Attribute("Background"));
+            var rootPanel = root.Descendants().Single(element => (string)element.Attribute(xaml + "Name") == "Root");
+            Assert.IsNull(rootPanel.Attribute("Margin"));
+            Assert.AreEqual("{ThemeResource ContentDialogBackground}", (string)rootPanel.Attribute("Background"));
 
-            var titleBar = root.Descendants().Single(element => (string)element.Attribute(xaml + "Name") == "AppTitleBar");
-            Assert.IsTrue(titleBar.Descendants().Any(element =>
-                element.Name.LocalName == "ImageIconSource" &&
-                ((string)element.Attribute("ImageSource"))?.EndsWith("Workspaces.ico", StringComparison.OrdinalIgnoreCase) == true));
+            var contentBorder = rootPanel.Elements().Single(element => element.Name.LocalName == "Border");
+            Assert.AreEqual("{ThemeResource ContentDialogTopOverlay}", (string)contentBorder.Attribute("Background"));
+            Assert.AreEqual("{ThemeResource ContentDialogSeparatorBorderBrush}", (string)contentBorder.Attribute("BorderBrush"));
+            Assert.AreEqual("{ThemeResource ContentDialogSeparatorThickness}", (string)contentBorder.Attribute("BorderThickness"));
 
-            var bodyGrid = root.Descendants().Single(element => (string)element.Attribute(xaml + "Name") == "BodyGrid");
-            Assert.IsFalse(string.IsNullOrWhiteSpace((string)bodyGrid.Attribute("Padding")));
+            var contentPanel = root.Descendants().Single(element => (string)element.Attribute(xaml + "Name") == "ContentPanel");
+            Assert.AreEqual("{ThemeResource ContentDialogPadding}", (string)contentPanel.Attribute("Padding"));
         }
 
         [TestMethod]
-        public void DetailsExpanderAndActionButtonsStretchCleanly()
+        public void FlattenedDetailsAndActionButtonsMatchDialogLayout()
         {
             var root = ReadXaml();
             XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
 
-            var expander = root.Descendants().Single(element => (string)element.Attribute("AutomationProperties.AutomationId") == "SignatureWarningDetails");
-            Assert.AreEqual("Stretch", (string)expander.Attribute("HorizontalAlignment"));
-            Assert.AreEqual("Stretch", (string)expander.Attribute("HorizontalContentAlignment"));
-            Assert.AreEqual("Top", (string)expander.Attribute("VerticalContentAlignment"));
+            Assert.IsFalse(root.Descendants().Any(element => element.Name.LocalName == "Expander"));
+            Assert.IsTrue(root.Descendants().Any(element => (string)element.Attribute("AutomationProperties.AutomationId") == "SignatureWarningArguments"));
+            Assert.IsTrue(root.Descendants().Any(element => (string)element.Attribute("AutomationProperties.AutomationId") == "SignatureWarningStatus"));
+            Assert.IsTrue(root.Descendants().Any(element => (string)element.Attribute("AutomationProperties.AutomationId") == "CopySignatureDetails"));
 
             var actions = root.Descendants().Single(element => (string)element.Attribute(xaml + "Name") == "WarningActions");
-            Assert.AreEqual("Stretch", (string)actions.Attribute("HorizontalAlignment"));
-            Assert.AreEqual("12", (string)actions.Attribute("ColumnSpacing"));
+            Assert.AreEqual("{ThemeResource ContentDialogPadding}", (string)actions.Attribute("Padding"));
+            Assert.AreEqual("Enabled", (string)actions.Attribute("XYFocusKeyboardNavigation"));
+
+            var columns = actions.Element(actions.Name.Namespace + "Grid.ColumnDefinitions").Elements().ToList();
+            Assert.AreEqual(3, columns.Count);
+            Assert.AreEqual("{ThemeResource ContentDialogButtonSpacing}", (string)columns[1].Attribute("Width"));
 
             var skip = root.Descendants().Single(element => (string)element.Attribute(xaml + "Name") == "SkipButton");
             var run = root.Descendants().Single(element => (string)element.Attribute(xaml + "Name") == "RunAnywayButton");
-            Assert.IsNull(skip.Attribute("Margin"));
             Assert.AreEqual("Stretch", (string)skip.Attribute("HorizontalAlignment"));
             Assert.AreEqual("Stretch", (string)run.Attribute("HorizontalAlignment"));
-            Assert.AreEqual("120", (string)skip.Attribute("MinWidth"));
-            Assert.AreEqual("120", (string)run.Attribute("MinWidth"));
+            Assert.AreEqual("2", (string)skip.Attribute("Grid.Column"));
+            Assert.AreEqual("{StaticResource AccentButtonStyle}", (string)skip.Attribute("Style"));
         }
 
         private static XDocument ReadXaml() => XDocument.Load(Path.Combine(AppContext.BaseDirectory, "TestResources", "SignatureWarningWindow.xaml"));

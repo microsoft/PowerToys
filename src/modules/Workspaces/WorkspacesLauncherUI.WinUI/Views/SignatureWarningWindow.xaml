@@ -3,15 +3,13 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:WorkspacesLauncherUI">
-    <Window.SystemBackdrop>
-        <MicaBackdrop />
-    </Window.SystemBackdrop>
     <local:SignatureWarningRootPanel
         x:Name="Root"
         AutomationProperties.AutomationId="WorkspacesElevationWarning"
         AutomationProperties.HelpText="{Binding Explanation}"
         AutomationProperties.IsDialog="True"
         AutomationProperties.Name="{Binding Title}"
+        Background="{ThemeResource ContentDialogBackground}"
         KeyDown="Root_KeyDown">
         <local:SignatureWarningRootPanel.Resources>
             <DataTemplate x:Key="WrappedButtonText">
@@ -22,22 +20,13 @@
             </DataTemplate>
         </local:SignatureWarningRootPanel.Resources>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <TitleBar x:Name="AppTitleBar" IsTabStop="False">
-            <TitleBar.IconSource>
-                <ImageIconSource ImageSource="/Assets/Workspaces/Workspaces.ico" />
-            </TitleBar.IconSource>
-        </TitleBar>
-        <Grid
-            x:Name="BodyGrid"
-            Grid.Row="1"
-            Padding="24,12,24,24">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
+        <Border
+            Background="{ThemeResource ContentDialogTopOverlay}"
+            BorderBrush="{ThemeResource ContentDialogSeparatorBorderBrush}"
+            BorderThickness="{ThemeResource ContentDialogSeparatorThickness}">
             <ScrollViewer
                 x:Name="ContentScrollViewer"
                 HorizontalScrollBarVisibility="Disabled"
@@ -45,11 +34,11 @@
                 VerticalScrollBarVisibility="Auto">
                 <StackPanel
                     x:Name="ContentPanel"
-                    Padding="0,0,0,4"
+                    Padding="{ThemeResource ContentDialogPadding}"
                     VerticalAlignment="Top"
                     SizeChanged="ContentPanel_SizeChanged">
                     <TextBlock
-                        Margin="0,0,0,16"
+                        Margin="{ThemeResource ContentDialogTitleMargin}"
                         AutomationProperties.HeadingLevel="Level1"
                         FontSize="20"
                         FontWeight="SemiBold"
@@ -78,6 +67,8 @@
                         AutomationProperties.AutomationId="SignatureWarningApp"
                         AutomationProperties.LabeledBy="{Binding ElementName=AppNameLabel}"
                         AutomationProperties.Name="{Binding DisplayAppName}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
                         Text="{Binding DisplayAppName, Mode=OneWay}"
                         TextWrapping="Wrap" />
                     <TextBlock
@@ -90,100 +81,92 @@
                         AutomationProperties.LabeledBy="{Binding ElementName=LocationLabel}"
                         AutomationProperties.Name="{Binding DisplayPath}"
                         FlowDirection="LeftToRight"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
                         Text="{Binding DisplayPath, Mode=OneWay}"
                         TextWrapping="Wrap" />
                     <TextBlock FontWeight="SemiBold" Text="{Binding ReasonLabel}" />
                     <TextBlock
-                        Margin="0,4,0,16"
+                        Margin="0,4,0,12"
                         AutomationProperties.AutomationId="SignatureWarningReason"
                         AutomationProperties.Name="{Binding ReasonText}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
                         Text="{Binding ReasonText}"
                         TextWrapping="Wrap" />
-                    <Expander
-                        x:Name="DetailsExpander"
-                        HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Stretch"
-                        VerticalContentAlignment="Top"
-                        AutomationProperties.AutomationId="SignatureWarningDetails"
-                        Collapsed="DetailsExpander_Collapsed"
-                        Expanding="DetailsExpander_Expanding"
-                        Header="{Binding DetailsLabel}">
-                        <StackPanel>
-                            <TextBlock
-                                x:Name="CommandLineLabel"
-                                FontWeight="SemiBold"
-                                Text="{Binding ArgumentsLabel}" />
-                            <TextBlock
-                                Margin="0,4,0,12"
-                                AutomationProperties.AutomationId="SignatureWarningArguments"
-                                AutomationProperties.LabeledBy="{Binding ElementName=CommandLineLabel}"
-                                AutomationProperties.Name="{Binding DisplayArguments}"
-                                FlowDirection="LeftToRight"
-                                Text="{Binding DisplayArguments, Mode=OneWay}"
-                                TextWrapping="Wrap" />
-                            <TextBlock
-                                x:Name="VerificationStatusLabel"
-                                FontWeight="SemiBold"
-                                Text="{Binding StatusLabel}" />
-                            <TextBlock
-                                Margin="0,4,0,0"
-                                AutomationProperties.AutomationId="SignatureWarningStatus"
-                                AutomationProperties.LabeledBy="{Binding ElementName=VerificationStatusLabel}"
-                                AutomationProperties.Name="{Binding DisplayStatus}"
-                                FlowDirection="LeftToRight"
-                                Text="{Binding DisplayStatus, Mode=OneWay}"
-                                TextWrapping="Wrap" />
-                            <Button
-                                x:Name="CopyDetailsButton"
-                                Margin="0,12,0,0"
-                                Padding="12,6"
-                                HorizontalAlignment="Left"
-                                AutomationProperties.AutomationId="CopySignatureDetails"
-                                AutomationProperties.Name="{Binding CopyDetailsButtonText}"
-                                Click="CopyDetails_Click"
-                                Content="{Binding CopyDetailsButtonText}"
-                                ContentTemplate="{StaticResource WrappedButtonText}" />
-                        </StackPanel>
-                    </Expander>
+                    <TextBlock
+                        x:Name="CommandLineLabel"
+                        FontWeight="SemiBold"
+                        Text="{Binding ArgumentsLabel}" />
+                    <TextBlock
+                        Margin="0,4,0,12"
+                        AutomationProperties.AutomationId="SignatureWarningArguments"
+                        AutomationProperties.LabeledBy="{Binding ElementName=CommandLineLabel}"
+                        AutomationProperties.Name="{Binding DisplayArguments}"
+                        FlowDirection="LeftToRight"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{Binding DisplayArguments, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="VerificationStatusLabel"
+                        FontWeight="SemiBold"
+                        Text="{Binding StatusLabel}" />
+                    <TextBlock
+                        Margin="0,4,0,16"
+                        AutomationProperties.AutomationId="SignatureWarningStatus"
+                        AutomationProperties.LabeledBy="{Binding ElementName=VerificationStatusLabel}"
+                        AutomationProperties.Name="{Binding DisplayStatus}"
+                        FlowDirection="LeftToRight"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{Binding DisplayStatus, Mode=OneWay}"
+                        TextWrapping="Wrap" />
+                    <Button
+                        x:Name="CopyDetailsButton"
+                        Padding="12,6"
+                        HorizontalAlignment="Left"
+                        AutomationProperties.AutomationId="CopySignatureDetails"
+                        AutomationProperties.Name="{Binding CopyDetailsButtonText}"
+                        Click="CopyDetails_Click"
+                        Content="{Binding CopyDetailsButtonText}"
+                        ContentTemplate="{StaticResource WrappedButtonText}" />
                 </StackPanel>
             </ScrollViewer>
-            <Grid
-                x:Name="WarningActions"
-                Grid.Row="1"
-                Margin="0,20,0,0"
+        </Border>
+        <Grid
+            x:Name="WarningActions"
+            Grid.Row="1"
+            Padding="{ThemeResource ContentDialogPadding}"
+            XYFocusKeyboardNavigation="Enabled">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="{ThemeResource ContentDialogButtonSpacing}" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Button
+                x:Name="RunAnywayButton"
+                MinWidth="0"
                 HorizontalAlignment="Stretch"
-                ColumnSpacing="12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Button
-                    x:Name="SkipButton"
-                    MinWidth="120"
-                    Padding="12,6"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Stretch"
-                    AutomationProperties.AutomationId="SkipSignatureWarning"
-                    AutomationProperties.HelpText="{Binding SkipHelp}"
-                    AutomationProperties.Name="{Binding SkipText}"
-                    Click="Skip_Click"
-                    Content="{Binding SkipText}"
-                    ContentTemplate="{StaticResource WrappedButtonText}" />
-                <Button
-                    x:Name="RunAnywayButton"
-                    Grid.Column="1"
-                    MinWidth="120"
-                    Padding="12,6"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Stretch"
-                    AutomationProperties.AutomationId="RunUnverifiedApp"
-                    AutomationProperties.HelpText="{Binding RunAnywayHelp}"
-                    AutomationProperties.Name="{Binding RunAnywayText}"
-                    Click="RunAnyway_Click"
-                    Content="{Binding RunAnywayText}"
-                    ContentTemplate="{StaticResource WrappedButtonText}"
-                    IsEnabled="False" />
-            </Grid>
+                AutomationProperties.AutomationId="RunUnverifiedApp"
+                AutomationProperties.HelpText="{Binding RunAnywayHelp}"
+                AutomationProperties.Name="{Binding RunAnywayText}"
+                Click="RunAnyway_Click"
+                Content="{Binding RunAnywayText}"
+                ContentTemplate="{StaticResource WrappedButtonText}"
+                IsEnabled="False" />
+            <Button
+                x:Name="SkipButton"
+                Grid.Column="2"
+                MinWidth="0"
+                HorizontalAlignment="Stretch"
+                AutomationProperties.AutomationId="SkipSignatureWarning"
+                AutomationProperties.HelpText="{Binding SkipHelp}"
+                AutomationProperties.Name="{Binding SkipText}"
+                Click="Skip_Click"
+                Content="{Binding SkipText}"
+                ContentTemplate="{StaticResource WrappedButtonText}"
+                Style="{StaticResource AccentButtonStyle}" />
         </Grid>
     </local:SignatureWarningRootPanel>
 </Window>
