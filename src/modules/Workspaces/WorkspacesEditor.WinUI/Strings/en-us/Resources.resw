@@ -67,7 +67,7 @@
     <value>Workspace</value>
   </data>
   <data name="Delete" xml:space="preserve">
-    <value>Remove</value>
+    <value>Delete</value>
   </data>
   <data name="DeleteWorkspaceButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Delete workspace</value>
@@ -264,7 +264,7 @@
   <data name="SearchBox.PlaceholderText" xml:space="preserve">
     <value>Search for Workspaces or apps</value>
   </data>
-  <data name="SearchBox.AutomationProperties.Name" xml:space="preserve">
+  <data name="SearchBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Search workspaces</value>
   </data>
   <data name="SecondsAgo" xml:space="preserve">
@@ -356,6 +356,9 @@
   </data>
   <data name="EditFlyoutItem.Text" xml:space="preserve">
     <value>Edit</value>
+  </data>
+  <data name="DeleteFlyoutItem.Text" xml:space="preserve">
+    <value>Delete</value>
   </data>
   <data name="RemoveFlyoutItem.Text" xml:space="preserve">
     <value>Remove</value>

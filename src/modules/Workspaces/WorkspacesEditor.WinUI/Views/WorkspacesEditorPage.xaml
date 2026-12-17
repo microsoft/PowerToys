@@ -8,6 +8,7 @@
     xmlns:models="using:WorkspacesEditor.Models"
     xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Converters"
+    AutomationProperties.LandmarkType="Main"
     mc:Ignorable="d">
     <Page.Resources>
         <toolkit:BoolToVisibilityConverter x:Key="BoolToVis" />
@@ -25,6 +26,7 @@
                 <TextBlock
                     Margin="0,16,0,8"
                     VerticalAlignment="Center"
+                    AutomationProperties.HeadingLevel="Level2"
                     FontWeight="SemiBold"
                     Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                     Text="{x:Bind MonitorName, Mode=OneWay}" />

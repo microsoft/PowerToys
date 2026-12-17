@@ -3,11 +3,12 @@
     x:Class="WorkspacesEditor.Views.MainPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:WorkspacesEditor.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:models="using:WorkspacesEditor.Models"
-    xmlns:tkcontrols="using:CommunityToolkit.WinUI.Controls"
     xmlns:toolkit="using:CommunityToolkit.WinUI.Converters"
+    AutomationProperties.LandmarkType="Main"
     mc:Ignorable="d">
     <Page.Resources>
         <toolkit:BoolToVisibilityConverter x:Key="BoolToVis" />
@@ -67,7 +68,6 @@
             <!--  empty state  -->
             <TextBlock
                 x:Name="EmptyStateText"
-                Grid.Row="2"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 AutomationProperties.LiveSetting="Polite"
@@ -94,17 +94,17 @@
                         </ItemsRepeater.Layout>
                         <ItemsRepeater.ItemTemplate>
                             <DataTemplate x:DataType="models:Project">
-                                <tkcontrols:SettingsCard
+                                <controls:WorkspaceCard
                                     HorizontalAlignment="Stretch"
-                                    AutomationProperties.AutomationId="WorkspaceItem"
+                                    AutomationProperties.AutomationId="{x:Bind Name, Mode=OneWay}"
                                     AutomationProperties.Name="{x:Bind Name, Mode=OneWay}"
-                                    Click="WorkspaceCardClicked"
+                                    CardInvoked="WorkspaceCardClicked"
                                     DataContext="{x:Bind}"
                                     IsClickEnabled="True">
-                                    <tkcontrols:SettingsCard.Header>
+                                    <controls:WorkspaceCard.Header>
                                         <TextBlock FontWeight="SemiBold" Text="{x:Bind Name, Mode=OneWay}" />
-                                    </tkcontrols:SettingsCard.Header>
-                                    <tkcontrols:SettingsCard.Description>
+                                    </controls:WorkspaceCard.Header>
+                                    <controls:WorkspaceCard.Description>
                                         <Grid Margin="0,8,0,0" RowSpacing="8">
                                             <Grid.RowDefinitions>
                                                 <RowDefinition Height="Auto" />
@@ -134,14 +134,50 @@
                                                     Text="{x:Bind LastLaunched, Mode=OneWay}" />
                                             </StackPanel>
                                         </Grid>
-                                    </tkcontrols:SettingsCard.Description>
-                                    <Button x:Uid="LaunchBtn" Click="LaunchButton_Click">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <FontIcon FontSize="16" Glyph="&#xE8A7;" />
-                                            <TextBlock x:Uid="LaunchLabel" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Button>
-                                </tkcontrols:SettingsCard>
+                                    </controls:WorkspaceCard.Description>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Button
+                                            x:Uid="LaunchBtn"
+                                            Click="LaunchButton_Click"
+                                            Tag="{x:Bind}">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <FontIcon FontSize="16" Glyph="&#xE8A7;" />
+                                                <TextBlock x:Uid="LaunchLabel" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button
+                                            x:Uid="MoreOptionsBtn"
+                                            AutomationProperties.AutomationId="MoreButton"
+                                            Style="{StaticResource SubtleButtonStyle}">
+                                            <ToolTipService.ToolTip>
+                                                <TextBlock x:Uid="AppMoreOptionsToolTip" />
+                                            </ToolTipService.ToolTip>
+                                            <FontIcon FontSize="16" Glyph="&#xE712;" />
+                                            <Button.Flyout>
+                                                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                    <MenuFlyoutItem
+                                                        x:Uid="EditFlyoutItem"
+                                                        AutomationProperties.AutomationId="EditWorkspaceMenuItem"
+                                                        Click="EditMenuItem_Click"
+                                                        Tag="{x:Bind}">
+                                                        <MenuFlyoutItem.Icon>
+                                                            <FontIcon Glyph="&#xE70F;" />
+                                                        </MenuFlyoutItem.Icon>
+                                                    </MenuFlyoutItem>
+                                                    <MenuFlyoutItem
+                                                        x:Uid="DeleteFlyoutItem"
+                                                        AutomationProperties.AutomationId="DeleteWorkspaceMenuItem"
+                                                        Click="DeleteMenuItem_Click"
+                                                        Tag="{x:Bind}">
+                                                        <MenuFlyoutItem.Icon>
+                                                            <FontIcon Glyph="&#xE74D;" />
+                                                        </MenuFlyoutItem.Icon>
+                                                    </MenuFlyoutItem>
+                                                </MenuFlyout>
+                                            </Button.Flyout>
+                                        </Button>
+                                    </StackPanel>
+                                </controls:WorkspaceCard>
                             </DataTemplate>
                         </ItemsRepeater.ItemTemplate>
                     </ItemsRepeater>

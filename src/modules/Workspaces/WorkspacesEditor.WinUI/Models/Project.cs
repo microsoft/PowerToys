@@ -110,7 +110,7 @@ namespace WorkspacesEditor.Models
 
         public bool CanBeSaved => !string.IsNullOrEmpty(Name) &&
             Applications?.Exists(app => app.IsIncluded) == true &&
-            Applications.TrueForAll(app => !app.IsIncluded || (app.Position.Width > 0 && app.Position.Height > 0)) &&
+            Applications.TrueForAll(app => !app.IsIncluded || !app.EditPositionEnabled || (app.Position.Width > 0 && app.Position.Height > 0)) &&
             !HasUnresolvedMonitors;
 
         public bool HasUnresolvedMonitors
@@ -132,10 +132,6 @@ namespace WorkspacesEditor.Models
 
         [ObservableProperty]
         public partial bool IsRevertEnabled { get; set; }
-
-        [ObservableProperty]
-        [JsonIgnore]
-        public partial bool IsPopupVisible { get; set; }
 
         public List<Application> Applications { get; set; }
 

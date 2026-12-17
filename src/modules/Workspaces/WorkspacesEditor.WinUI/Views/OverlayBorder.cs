@@ -4,64 +4,62 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-
-using Microsoft.UI;
-using Microsoft.UI.Windowing;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Media;
-
+using ManagedCommon;
 using Windows.Graphics;
-using WinRT.Interop;
 
 namespace WorkspacesEditor.Views
 {
     /// <summary>
     /// Creates 4 thin opaque red bar windows forming a border frame around a display area.
-    /// Click-through so the user can interact with their desktop beneath.
+    /// Uses native Win32 layered popup windows so they stay non-activating and fully click-through across processes.
     /// </summary>
     internal sealed class OverlayBorder : IDisposable
     {
         internal const int BorderThicknessDip = 4;
+
         private const uint DefaultDpi = 96;
         private const int MdtEffectiveDpi = 0;
+        private const string WindowClassName = "PowerToys.WorkspacesEditor.OverlayBorder";
+        private const uint RedColorRef = 0x000000FF; // RGB(255, 0, 0) in 0x00BBGGRR format
+        private const uint CsHRedraw = 0x0002;
+        private const uint CsVRedraw = 0x0001;
+        private const int ErrorClassAlreadyExists = 1410;
+        private const uint WsPopup = 0x80000000;
+        private const uint WsExTopmost = 0x00000008;
+        private const uint WsExTransparent = 0x00000020;
+        private const uint WsExToolwindow = 0x00000080;
+        private const uint WsExLayered = 0x00080000;
+        private const uint WsExNoactivate = 0x08000000;
+        private const uint LwaAlpha = 0x00000002;
+        private const uint SwpNoactivate = 0x0010;
+        private const uint SwpShowwindow = 0x0040;
+        private const uint WmPaint = 0x000F;
+        private const uint WmEraseBkgnd = 0x0014;
+        private const uint WmMouseActivate = 0x0021;
+        private const uint WmNcHitTest = 0x0084;
+        private const int MaNoActivate = 3;
+        private const int HtTransparent = -1;
+        private const int DwmwaNcRenderingPolicy = 2;
+        private const int DwmncrpDisabled = 1;
+        private const int DwmwaExcludedFromPeek = 12;
+        private const int DwmwaWindowCornerPreference = 33;
+        private const int DwmwcpDoNotRound = 1;
+        private const int DwmwaBorderColor = 34;
+        private const int DwmwaColorNone = unchecked((int)0xFFFFFFFE);
 
-        private readonly List<Window> _windows = new();
+        private static readonly IntPtr HwndTopmost = new(-1);
+        private static readonly object ClassRegistrationLock = new();
+        private static readonly WndProcDelegate WndProcCallback = WindowProc;
+        private static bool _classRegistered;
+        private static IntPtr _redBrush;
+
+        private readonly List<IntPtr> _windowHandles = new();
 
         internal readonly record struct MonitorOverlayBounds(RectInt32 Bounds, uint Dpi);
 
-        /// <summary>
-        /// Computes the physical border thickness in pixels for a given monitor DPI.
-        /// </summary>
-        internal static int GetScaledBorderThickness(uint dpi)
-        {
-            uint effectiveDpi = dpi == 0 ? DefaultDpi : dpi;
-            double scale = effectiveDpi / (double)DefaultDpi;
-            return Math.Max(1, (int)Math.Round(BorderThicknessDip * scale, MidpointRounding.AwayFromZero));
-        }
-
-        /// <summary>
-        /// Computes the 4 strip window rectangles (top, bottom, left, right) for a monitor bounds and DPI.
-        /// </summary>
-        internal static RectInt32[] GetStripBounds(RectInt32 bounds, uint dpi)
-        {
-            if (bounds.Width <= 0 || bounds.Height <= 0)
-            {
-                return [];
-            }
-
-            int thickness = GetScaledBorderThickness(dpi);
-            int horizontalBarHeight = Math.Min(thickness, bounds.Height);
-            int verticalBarWidth = Math.Min(thickness, bounds.Width);
-
-            return
-            [
-                new RectInt32(bounds.X, bounds.Y, bounds.Width, horizontalBarHeight),
-                new RectInt32(bounds.X, bounds.Y + bounds.Height - horizontalBarHeight, bounds.Width, horizontalBarHeight),
-                new RectInt32(bounds.X, bounds.Y, verticalBarWidth, bounds.Height),
-                new RectInt32(bounds.X + bounds.Width - verticalBarWidth, bounds.Y, verticalBarWidth, bounds.Height),
-            ];
-        }
+        internal IReadOnlyList<IntPtr> WindowHandles => _windowHandles;
 
         /// <summary>
         /// Gets the bounds and effective DPI of all monitors via Win32 EnumDisplayMonitors.
@@ -99,12 +97,71 @@ namespace WorkspacesEditor.Views
         public static OverlayBorder CreateForAllMonitors(IEnumerable<MonitorOverlayBounds> monitorBounds)
         {
             var overlay = new OverlayBorder();
-            foreach (var monitor in monitorBounds)
+            if (monitorBounds == null)
             {
-                overlay.CreateBorderForRect(monitor.Bounds, monitor.Dpi);
+                return overlay;
             }
 
-            return overlay;
+            try
+            {
+                foreach (var monitor in monitorBounds)
+                {
+                    overlay.CreateBorderForRect(monitor.Bounds, monitor.Dpi);
+                }
+
+                return overlay;
+            }
+            catch
+            {
+                overlay.Dispose();
+                throw;
+            }
+        }
+
+        public void Dispose()
+        {
+            foreach (IntPtr hwnd in _windowHandles)
+            {
+                if (hwnd != IntPtr.Zero && IsWindow(hwnd))
+                {
+                    _ = DestroyWindow(hwnd);
+                }
+            }
+
+            _windowHandles.Clear();
+        }
+
+        /// <summary>
+        /// Computes the physical border thickness in pixels for a given monitor DPI.
+        /// </summary>
+        internal static int GetScaledBorderThickness(uint dpi)
+        {
+            uint effectiveDpi = dpi == 0 ? DefaultDpi : dpi;
+            double scale = effectiveDpi / (double)DefaultDpi;
+            return Math.Max(1, (int)Math.Round(BorderThicknessDip * scale, MidpointRounding.AwayFromZero));
+        }
+
+        /// <summary>
+        /// Computes the 4 strip window rectangles (top, bottom, left, right) for a monitor bounds and DPI.
+        /// </summary>
+        internal static RectInt32[] GetStripBounds(RectInt32 bounds, uint dpi)
+        {
+            if (bounds.Width <= 0 || bounds.Height <= 0)
+            {
+                return [];
+            }
+
+            int thickness = GetScaledBorderThickness(dpi);
+            int horizontalBarHeight = Math.Min(thickness, bounds.Height);
+            int verticalBarWidth = Math.Min(thickness, bounds.Width);
+
+            return
+            [
+                new RectInt32(bounds.X, bounds.Y, bounds.Width, horizontalBarHeight),
+                new RectInt32(bounds.X, bounds.Y + bounds.Height - horizontalBarHeight, bounds.Width, horizontalBarHeight),
+                new RectInt32(bounds.X, bounds.Y, verticalBarWidth, bounds.Height),
+                new RectInt32(bounds.X + bounds.Width - verticalBarWidth, bounds.Y, verticalBarWidth, bounds.Height),
+            ];
         }
 
         /// <summary>
@@ -121,118 +178,235 @@ namespace WorkspacesEditor.Views
 
         private void CreateStrip(int x, int y, int width, int height)
         {
-            var window = new Window();
-            window.Content = new Microsoft.UI.Xaml.Controls.Grid
+            if (width <= 0 || height <= 0 || !EnsureClassRegistered())
             {
-                Background = new SolidColorBrush(Microsoft.UI.Colors.Red),
-            };
-
-            // Get native handle and configure
-            var hwnd = WindowNative.GetWindowHandle(window);
-            var windowId = Win32Interop.GetWindowIdFromWindow(hwnd);
-            var appWindow = AppWindow.GetFromWindowId(windowId);
-
-            // Remove title bar and borders
-            if (appWindow.Presenter is OverlappedPresenter presenter)
-            {
-                presenter.IsAlwaysOnTop = true;
-                presenter.IsResizable = false;
-                presenter.IsMaximizable = false;
-                presenter.IsMinimizable = false;
-                presenter.SetBorderAndTitleBar(false, false);
+                return;
             }
 
-            // Disable DWM shadow/gradient and window chrome completely
-            int ncrpDisabled = 2; // DWMNCRP_DISABLED
-            _ = DwmSetWindowAttribute(hwnd, 2, ref ncrpDisabled, sizeof(int)); // DWMWA_NCRENDERING_POLICY
+            uint exStyle = WsExLayered | WsExTransparent | WsExNoactivate | WsExToolwindow | WsExTopmost;
+            IntPtr hInstance = GetModuleHandleW(null);
+            IntPtr hwnd = CreateWindowExW(
+                exStyle,
+                WindowClassName,
+                string.Empty,
+                WsPopup,
+                x,
+                y,
+                width,
+                height,
+                IntPtr.Zero,
+                IntPtr.Zero,
+                hInstance,
+                IntPtr.Zero);
 
-            // Remove rounded corners (Windows 11)
-            int cornerPref = 1; // DWMWCP_DONOTROUND
-            _ = DwmSetWindowAttribute(hwnd, 33, ref cornerPref, sizeof(int)); // DWMWA_WINDOW_CORNER_PREFERENCE
+            if (hwnd == IntPtr.Zero)
+            {
+                Logger.LogError($"Failed to create overlay border window: {Marshal.GetLastWin32Error()}");
+                return;
+            }
 
-            // Remove window border color
-            int colorNone = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
-            _ = DwmSetWindowAttribute(hwnd, 34, ref colorNone, sizeof(int)); // DWMWA_BORDER_COLOR
+            if (!SetLayeredWindowAttributes(hwnd, 0, 255, LwaAlpha))
+            {
+                Logger.LogError($"Failed to set layered attributes on overlay border window: {Marshal.GetLastWin32Error()}");
+                _ = DestroyWindow(hwnd);
+                return;
+            }
 
-            // Disable shadow
-            var margins = new Margins { Left = 0, Right = 0, Top = 0, Bottom = 0 };
-            _ = DwmExtendFrameIntoClientArea(hwnd, ref margins);
+            int ncrpDisabled = DwmncrpDisabled;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaNcRenderingPolicy, ref ncrpDisabled, sizeof(int));
 
-            // Remove WS_OVERLAPPEDWINDOW style, set WS_POPUP for minimal chrome
-            int style = GetWindowLong(hwnd, GwlStyle);
-            style &= ~WsOverlappedwindow;
-            style |= WsPopup;
-            _ = SetWindowLong(hwnd, GwlStyle, style);
+            int excludedFromPeek = 1;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaExcludedFromPeek, ref excludedFromPeek, sizeof(int));
 
-            // Make click-through + no taskbar entry
-            int exStyle = GetWindowLong(hwnd, GwlExstyle);
-            _ = SetWindowLong(hwnd, GwlExstyle, exStyle | WsExTransparent | WsExToolwindow | WsExTopmost);
+            int cornerPref = DwmwcpDoNotRound;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref cornerPref, sizeof(int));
 
-            // Position and size via SetWindowPos (bypasses AppWindow min-size constraints).
-            // Repeat after moving so a cross-monitor WM_DPICHANGED cannot rescale the strip's physical bounds.
+            int colorNone = DwmwaColorNone;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref colorNone, sizeof(int));
+
             _ = SetWindowPos(hwnd, HwndTopmost, x, y, width, height, SwpNoactivate | SwpShowwindow);
-            _ = SetWindowPos(hwnd, HwndTopmost, x, y, width, height, SwpNoactivate | SwpShowwindow);
+            _ = UpdateWindow(hwnd);
 
-            // Show
-            window.Activate();
-            _ = SetWindowPos(hwnd, HwndTopmost, x, y, width, height, SwpNoactivate | SwpShowwindow);
-
-            _windows.Add(window);
+            _windowHandles.Add(hwnd);
         }
 
-        public void Dispose()
+        private static bool EnsureClassRegistered()
         {
-            foreach (var window in _windows)
+            lock (ClassRegistrationLock)
             {
-                try
+                if (_classRegistered)
                 {
-                    window.Close();
+                    return true;
                 }
-                catch
-                {
-                }
-            }
 
-            _windows.Clear();
+                if (_redBrush == IntPtr.Zero)
+                {
+                    _redBrush = CreateSolidBrush(RedColorRef);
+                    if (_redBrush == IntPtr.Zero)
+                    {
+                        Logger.LogError($"Failed to create overlay border brush: {Marshal.GetLastWin32Error()}");
+                        return false;
+                    }
+                }
+
+                var wcex = new WndClassEx
+                {
+                    CbSize = (uint)Marshal.SizeOf<WndClassEx>(),
+                    Style = CsHRedraw | CsVRedraw,
+                    LpfnWndProc = Marshal.GetFunctionPointerForDelegate(WndProcCallback),
+                    HInstance = GetModuleHandleW(null),
+                    HbrBackground = _redBrush,
+                    LpszClassName = WindowClassName,
+                };
+
+                ushort atom = RegisterClassExW(ref wcex);
+                if (atom == 0 && Marshal.GetLastWin32Error() != ErrorClassAlreadyExists)
+                {
+                    Logger.LogError($"Failed to register overlay border window class: {Marshal.GetLastWin32Error()}");
+                    return false;
+                }
+
+                _classRegistered = true;
+                return true;
+            }
         }
 
-        // Win32 interop
-        private const int GwlStyle = -16;
-        private const int GwlExstyle = -20;
-        private const int WsOverlappedwindow = 0x00CF0000;
-        private const int WsPopup = unchecked((int)0x80000000);
-        private const int WsExTransparent = 0x00000020;
-        private const int WsExToolwindow = 0x00000080;
-        private const int WsExTopmost = 0x00000008;
-        private const int SwpNoactivate = 0x0010;
-        private const int SwpShowwindow = 0x0040;
-        private static readonly IntPtr HwndTopmost = new IntPtr(-1);
+        private static IntPtr WindowProc(IntPtr hwnd, uint msg, UIntPtr wParam, IntPtr lParam)
+        {
+            switch (msg)
+            {
+                case WmEraseBkgnd:
+                    return new IntPtr(1);
+                case WmPaint:
+                    IntPtr hdc = BeginPaint(hwnd, out PaintStruct ps);
+                    if (hdc != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            if (_redBrush != IntPtr.Zero)
+                            {
+                                _ = FillRect(hdc, ref ps.RcPaint, _redBrush);
+                            }
+                        }
+                        finally
+                        {
+                            _ = EndPaint(hwnd, ref ps);
+                        }
+                    }
 
-        [DllImport("user32.dll")]
-        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+                    return IntPtr.Zero;
+                case WmMouseActivate:
+                    return new IntPtr(MaNoActivate);
+                case WmNcHitTest:
+                    return new IntPtr(HtTransparent);
+                default:
+                    return DefWindowProcW(hwnd, msg, wParam, lParam);
+            }
+        }
 
-        [DllImport("user32.dll")]
-        private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
-
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
-
-        [DllImport("dwmapi.dll")]
-        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
-
-        [DllImport("dwmapi.dll")]
-        private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref Margins margins);
+        private delegate IntPtr WndProcDelegate(IntPtr hwnd, uint msg, UIntPtr wParam, IntPtr lParam);
 
         private delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdc, ref Rect lprcMonitor, IntPtr dwData);
 
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr GetModuleHandleW(string lpModuleName);
+
+        [DllImport("gdi32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr CreateSolidBrush(uint color);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern ushort RegisterClassExW(ref WndClassEx lpwcx);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr CreateWindowExW(
+            uint dwExStyle,
+            string lpClassName,
+            string lpWindowName,
+            uint dwStyle,
+            int x,
+            int y,
+            int nWidth,
+            int nHeight,
+            IntPtr hWndParent,
+            IntPtr hMenu,
+            IntPtr hInstance,
+            IntPtr lpParam);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
+
         [DllImport("user32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool UpdateWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+        [DllImport("user32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool DestroyWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr DefWindowProcW(IntPtr hWnd, uint msg, UIntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr BeginPaint(IntPtr hwnd, out PaintStruct lpPaint);
+
+        [DllImport("user32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool EndPaint(IntPtr hwnd, ref PaintStruct lpPaint);
+
+        [DllImport("user32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern int FillRect(IntPtr hDC, ref Rect lprc, IntPtr hbr);
+
+        [DllImport("dwmapi.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        [DllImport("user32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc lpfnEnum, IntPtr dwData);
 
         [DllImport("shcore.dll")]
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct WndClassEx
+        {
+            public uint CbSize;
+            public uint Style;
+            public IntPtr LpfnWndProc;
+            public int CbClsExtra;
+            public int CbWndExtra;
+            public IntPtr HInstance;
+            public IntPtr HIcon;
+            public IntPtr HCursor;
+            public IntPtr HbrBackground;
+            public string LpszMenuName;
+            public string LpszClassName;
+            public IntPtr HIconSm;
+        }
 
         [StructLayout(LayoutKind.Sequential)]
         private struct Rect
@@ -243,13 +417,21 @@ namespace WorkspacesEditor.Views
             public int Bottom;
         }
 
-        [StructLayout(LayoutKind.Sequential)]
-        private struct Margins
+        [InlineArray(32)]
+        private struct PaintReservedBytes
         {
-            public int Left;
-            public int Right;
-            public int Top;
-            public int Bottom;
+            private byte _element0;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PaintStruct
+        {
+            public IntPtr Hdc;
+            public int FErase;
+            public Rect RcPaint;
+            public int FRestore;
+            public int FIncUpdate;
+            public PaintReservedBytes RgbReserved;
         }
     }
 }
