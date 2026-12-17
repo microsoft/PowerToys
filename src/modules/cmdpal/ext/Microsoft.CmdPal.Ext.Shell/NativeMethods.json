@@ -8,7 +8,6 @@
     ]
   },
   "friendlyOverloads": {
-    "enabled": true,
-    "comOutPtrGenericOverloads": false
+    "enabled": true
   }
 }

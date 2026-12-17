@@ -114,9 +114,12 @@ public class ExtensionWrapper : IExtensionWrapper
                             // -2147024809: E_INVALIDARG
                             // -2147467262: E_NOINTERFACE
                             // -2147024893: E_PATH_NOT_FOUND
+                            // IExtension is a CsWinRT projection, which the generic CsWin32 overload
+                            // (out T* where T : unmanaged) can't express, so call the ABI directly.
                             var guid = typeof(IExtension).GUID;
+                            var clsid = Guid.Parse(ExtensionClassId);
 
-                            var hr = PInvoke.CoCreateInstance(Guid.Parse(ExtensionClassId), null, CLSCTX.CLSCTX_LOCAL_SERVER, guid, out extensionPtr);
+                            var hr = PInvoke.CoCreateInstance(&clsid, null, CLSCTX.CLSCTX_LOCAL_SERVER, &guid, &extensionPtr);
 
                             if (hr.Value == -2147024893)
                             {

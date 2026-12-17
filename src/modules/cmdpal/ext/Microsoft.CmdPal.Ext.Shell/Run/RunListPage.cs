@@ -712,10 +712,8 @@ public sealed partial class RunListPage : AsyncDynamicListPage
             PInvoke.CLSID_ACListISF,
             null,
             CLSCTX.CLSCTX_INPROC_SERVER,
-            IUnknown.IID_Guid,
-            out var iUnk);
-        if (iUnk is not IACList2 list ||
-            iUnk is not IEnumString enumString)
+            out IACList2 list);
+        if (list is not IEnumString enumString)
         {
             return [];
         }

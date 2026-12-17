@@ -24,7 +24,10 @@ public class WindowsPackageManagerStandardFactory : WindowsPackageManagerFactory
         {
             try
             {
-                var hr = PInvoke.CoCreateInstance(clsid, null, CLSCTX.CLSCTX_ALL, iid, out var result);
+                // T is a CsWinRT projection with a runtime IID, which the generic CsWin32
+                // overload (out T* where T : unmanaged) can't express, so call the ABI directly.
+                void* result;
+                var hr = PInvoke.CoCreateInstance(&clsid, null, CLSCTX.CLSCTX_ALL, &iid, &result);
                 Marshal.ThrowExceptionForHR(hr);
 
                 pUnknown = new IntPtr(result);
