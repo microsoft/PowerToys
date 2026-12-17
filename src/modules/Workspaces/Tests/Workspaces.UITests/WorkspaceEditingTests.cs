@@ -279,10 +279,8 @@ namespace Microsoft.Workspaces.UITests
         private void SetApplicationInclusion(string name, bool include)
         {
             Step(include ? $"Adding back '{name}'." : $"Removing '{name}'.");
-            Editor.Find(By.AccessibilityId(name)).Find<Button>(By.AccessibilityId("AppMoreOptionsButton")).Invoke(msPostAction: 0);
-
-            // Only the applicable command is shown, so finding it also verifies the current inclusion state.
-            Editor.Find(By.AccessibilityId(include ? "AddBackApplicationMenuItem" : "RemoveApplicationMenuItem"), 5_000).Invoke(msPostAction: 0);
+            string expectedName = include ? $"Add back {name}" : $"Remove {name}";
+            Editor.Find<Button>(By.Name(expectedName), 5_000).Invoke(msPostAction: 0);
         }
 
         private void CancelEditing(bool useBreadcrumb = false)

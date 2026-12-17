@@ -6,7 +6,6 @@ using System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
-using WorkspacesEditor.Helpers;
 using WorkspacesEditor.Models;
 using WorkspacesEditor.ViewModels;
 
@@ -74,32 +73,6 @@ namespace WorkspacesEditor.Views
             if (project != null)
             {
                 ViewModel.EditProject(project);
-            }
-        }
-
-        private void EditMenuItem_Click(object sender, RoutedEventArgs e)
-        {
-            Project project = GetProjectFromSender(sender);
-            if (project != null)
-            {
-                ViewModel?.EditProject(project);
-            }
-        }
-
-        private async void DeleteMenuItem_Click(object sender, RoutedEventArgs e)
-        {
-            Project project = GetProjectFromSender(sender);
-            if (project == null || ViewModel == null || ViewModel.WorkspaceSaveConflict || !ViewModel.Workspaces.Contains(project))
-            {
-                return;
-            }
-
-            if (await WorkspaceDeleteDialog.ConfirmDeleteAsync(this) &&
-                ViewModel != null &&
-                !ViewModel.WorkspaceSaveConflict &&
-                ViewModel.Workspaces.Contains(project))
-            {
-                ViewModel.DeleteProject(project);
             }
         }
 
