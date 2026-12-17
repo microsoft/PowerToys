@@ -133,6 +133,8 @@ namespace Peek.UI
 
         public void Initialize(SelectedItem selectedItem)
         {
+            _navigationPacer.CancelPending();
+
             switch (selectedItem)
             {
                 case SelectedItemsByPaths selectedItemsByPaths:
@@ -208,6 +210,8 @@ namespace Peek.UI
         public void SuspendNavigation() => _navigationPacer.Suspend();
 
         public void ResumeNavigation() => _navigationPacer.Resume();
+
+        public void CancelPendingNavigation() => _navigationPacer.CancelPending();
 
         private void RequestNavigate(NavigationDirection direction)
         {

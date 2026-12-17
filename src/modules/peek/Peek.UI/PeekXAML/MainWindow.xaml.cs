@@ -196,6 +196,8 @@ namespace Peek.UI
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated)
             {
+                ViewModel.CancelPendingNavigation();
+
                 var userSettings = Application.Current.GetService<IUserSettings>();
                 if (userSettings.CloseAfterLosingFocus)
                 {
