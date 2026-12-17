@@ -10,7 +10,7 @@
 | Usage side effects | Opening a list with frequency sorting off can clear history; shutdown can save it. Preserve bytes/existence before the first gesture. |
 | Activation | Held letter plus Left/Right/Space, or press-and-hold. No named show event substitutes for this sequence. |
 
-Use the [checklist](../release-checklist/quick-accent.md) and [inventory](../assertion-inventories/quick-accent.json).
+Use the [checklist](../release-checklist/quick-accent.md).
 
 ## Entry paths
 

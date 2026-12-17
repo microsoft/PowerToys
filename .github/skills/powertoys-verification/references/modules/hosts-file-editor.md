@@ -201,7 +201,6 @@ until all obligations are verified; never erase historical unresolved ownership.
 ## References
 
 [Checklist](../release-checklist/hosts-file-editor.md) |
-[Inventory](../assertion-inventories/hosts-file-editor.json) |
 [Recorder](../recording-workflow.md) |
 [UI observations](../ui-observations.md) |
 [Owned fixtures](../owned-fixtures.md) |

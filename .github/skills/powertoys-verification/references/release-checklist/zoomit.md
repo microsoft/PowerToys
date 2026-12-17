@@ -29,7 +29,7 @@
 - **Rendered-output evidence**: most active ZoomIt surfaces use input blocking and capture
   exclusion. Prefer saved output, clipboard content, settings diffs, media metadata, and a manual
   observer rather than assuming UIA or screenshots can inspect the overlay.
-- See the [module profile](../modules/zoomit.md) for control interaction and restoration mechanics, and use the [frozen inventory](../assertion-inventories/zoomit.json) without run-local regrouping.
+- See the [module profile](../modules/zoomit.md) for control interaction and restoration mechanics.
 
 ## ZoomIt (36 items)
 

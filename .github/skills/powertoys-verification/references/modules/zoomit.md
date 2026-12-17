@@ -11,8 +11,7 @@
 | Named events | `ZoomIt.Zoom`, `ZoomIt.Draw`, `ZoomIt.Break`, `ZoomIt.LiveZoom`, `ZoomIt.Snip`, `ZoomIt.SnipOcr`, `ZoomIt.Record`, `ZoomIt.Exit` |
 | Last verified | `0.101.2293.0` · `2026-08-19` |
 
-Use the [checklist](../release-checklist/zoomit.md) and
-[assertion inventory](../assertion-inventories/zoomit.json) for scenario expectations.
+Use the [checklist](../release-checklist/zoomit.md) for scenario expectations.
 
 ## Entry paths
 
@@ -144,7 +143,7 @@ resist elevated UIA Invoke; use child HWND `WM_SETTEXT` / `BM_CLICK` when needed
 
 ## References
 
-- [Checklist](../release-checklist/zoomit.md) and [assertion inventory](../assertion-inventories/zoomit.json).
+- [Checklist](../release-checklist/zoomit.md).
 - `src\settings-ui\Settings.UI\SettingsXAML\Views\ZoomItPage.xaml` — Settings cards, expanders, sliders, device ComboBoxes and derived shortcut descriptions.
 - `src\modules\ZoomIt\ZoomIt\Zoomit.cpp` — hosted event creation and event-listener startup.
 - `src\modules\ZoomIt\ZoomIt\ZoomItSettings.h` — registry-backed settings and recording format enum.

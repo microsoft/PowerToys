@@ -215,6 +215,6 @@ cache divergence and partial cleanup. Matching pointer coordinates need no secon
 
 ## References
 
-- [Checklist](../release-checklist/always-on-top.md) and [assertions](../assertion-inventories/always-on-top.json).
+- [Checklist](../release-checklist/always-on-top.md).
 - [Owned fixtures](../owned-fixtures.md), [lifecycle](../module-lifecycle.md),
   [observations](../ui-observations.md), [recording](../recording-workflow.md).

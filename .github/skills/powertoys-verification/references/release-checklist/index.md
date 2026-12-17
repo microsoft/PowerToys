@@ -31,8 +31,7 @@ One file per module; a verification run loads only its module's file.
 | ZoomIt | 36 / 36 | `zoomit.md` |
 
 Every checklist uses **Legend -> brief Fixtures & conventions -> functional categories**.
-Its prose states the complete flow and outcomes; the matching
-[frozen inventory](../assertion-inventories/README.md) carries stable scenario/child IDs.
+Multi-assertion scenarios declare stable child IDs inline as `  - **<id>**: <expectation>` sub-bullets (single-check scenarios emit one `<Id>.behavior` assertion automatically via `Import-PtAssertionInventory -ChecklistPath <md>`).
 Run every required input and entry route in a merged case, not a representative sample.
 Keep source-history analysis in the original authoring/run inputs, not in a second checklist appendix.
 

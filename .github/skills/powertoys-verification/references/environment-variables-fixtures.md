@@ -8,12 +8,11 @@ No function launches the product or changes a setting to prepare a passing resul
 
 Use the WIP `templates\verification-run.ps1` with explicit `Items`, `ResourcePlan` and
 `CleanupPlan`; do not copy a prior report's run-local controller or its report generator.
-Load the 3-scenario frozen inventory with `Import-PtAssertionInventory`; do not derive
+Load the 3-scenario checklist directly with `Import-PtAssertionInventory`; do not derive
 children from old tables or reuse an archived run's grouping:
 
 ```powershell
 $inventory = Import-PtAssertionInventory `
-    -InventoryPath "$skill\references\assertion-inventories\environment-variables.json" `
     -ChecklistPath "$skill\references\release-checklist\environment-variables.md"
 $items = $inventory.Items
 ```

@@ -82,7 +82,7 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
 | `scripts/pt-directory-snapshot.ps1` | Bounded directory and selected-file (`Get/Restore-PtFileSetSnapshot`) byte snapshots and explicit-owned three-way rollback. Conflicts stop before writes; unrelated changes survive with a partial receipt. See [directory snapshots](references/directory-snapshots.md). |
 | `scripts/pt-shortcut-guide.ps1`, `pt-shortcut-guide-flow.ps1`, `pt-shortcut-guide-entrypoints.ps1`, `pt-shortcut-guide-taskbar.ps1` | Shortcut Guide module helpers: host/content readiness, owned open/observe/close & Windows-key holds, entry transitions, and read-only taskbar slot discovery + guarded `Win+N` routing. See [SG composed flows](references/modules/shortcut-guide/composed-flows.md), [entry points](references/modules/shortcut-guide/entry-points.md), and [taskbar slot helper](references/modules/shortcut-guide/taskbar-fixture.md). |
 | `scripts/pt-driver-lint.ps1` | Pure-AST helper inspector and pre-run driver linter (~0.3s, skips `Add-Type`): `Get-PtHelperSignatures -Pattern '<name>'` (exact parameters & return keys without reading raw `.ps1`) and `Test-PtDriverScript -Path <driver.ps1> -ThrowOnError` (catches syntax errors, unknown `*-Pt*` calls, and invalid/missing `-ParamName`s before touching live UI). |
-| `scripts/pt-verification-report.ps1` | Thin case lifecycle, `Import-PtAssertionInventory` ([frozen inventories](references/assertion-inventories/README.md)), incremental `Get-PtVerificationReview`, concise observations with raw-detail attachments, shared source snapshots, compact HTML report plus complete details. See [recording workflow](references/recording-workflow.md) and [recorder reference](references/recorder-reference.md). |
+| `scripts/pt-verification-report.ps1` | Thin case lifecycle, `Import-PtAssertionInventory` (inline [release checklists](references/release-checklist/index.md)), incremental `Get-PtVerificationReview`, concise observations with raw-detail attachments, shared source snapshots, compact HTML report plus complete details. See [recording workflow](references/recording-workflow.md) and [recorder reference](references/recorder-reference.md). |
 | `scripts/pt-agent-statistics.ps1` | Read one declared session log and produce/register existing-schema agent statistics: overlapping entry calls, explicit attribution, outer case metrics and wait unions, without exposing payloads. Use the [report callback](references/reporting-format.md#report-callback), not a run-local extractor. |
 | `scripts/pt-verification-render.ps1` | Read-only HTML review rendering (`report.html`); complete commands remain in `details.md`. |
 | `scripts/pt-admin-probe.ps1` | `Test-PtAdmin`, `Test-ProcessElevated`, `Test-PtRunnerAdmin` — TokenElevation probes to verify your session and the PT runner have the right elevation for the test. |
@@ -128,14 +128,14 @@ For Color Picker, Workspaces, Shortcut Guide, Environment Variables and Quick Ac
 the template's ownership, Settings-baseline and cleanup checks. The generic manual bootstrap
 below remains for other modules and explicitly scoped recorder work.
 
-For Environment Variables, load `references\assertion-inventories\environment-variables.json`
+For Environment Variables, load `references\release-checklist\environment-variables.md`
 with `Import-PtAssertionInventory` and pass its 3-scenario `Items` unchanged to the template.
 Use the private fixture integration for preservation; do not copy an older run's assertion
 grouping or report generator. Backend logic/data permutations are covered by the module's
 unit and adapter test suites added in #52365.
 
 Every other supplied Scenario A checklist also has a matching frozen inventory. Load it
-with `Import-PtAssertionInventory`, retain its `Items` unchanged and record both inputs,
+with `Import-PtAssertionInventory -ChecklistPath <checklist.md>`, retain its `Items` unchanged and record the checklist input,
 including when using the generic manual bootstrap. The template enforces these definitions
 for all 22 modules; only the five aligned profiles above require its resource-plan adapter.
 An inventory is a coverage contract, not proof of complete execution/restoration support.

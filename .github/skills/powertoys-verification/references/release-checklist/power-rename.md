@@ -15,7 +15,7 @@
 - Preview-only checks must not rename files. Apply only to owned selections and verify the resulting disk
   names/content; remove only owned output fixtures during cleanup.
 - Observe modern/classic shell entries independently and use a fresh owned selection when a relaunch is required.
-- See the [module profile](../modules/power-rename.md) for control interaction and restoration mechanics, and use the [frozen inventory](../assertion-inventories/power-rename.json) without run-local regrouping.
+- See the [module profile](../modules/power-rename.md) for control interaction and restoration mechanics.
 
 ## PowerRename (16 items)
 
@@ -86,6 +86,8 @@
 
 - [ ] **Regular expression matching and capture groups** [ID: PR-REGEX] [ADMIN: NO]
   On `IMG_001.png` through `IMG_003.png`, enable regular expressions, search `(.*).png` and replace with `foo_$1.png`. Confirm every filename matches and `$1` expands to its own captured stem: `foo_IMG_001.png`, `foo_IMG_002.png`, `foo_IMG_003.png`. With regex off, `$1` is literal rather than a capture-group substitution.
+  - **PR-REGEX-MATCH.behavior**: Files `IMG_001.png`..`IMG_003.png`. Enable **Use regular expressions** and set Search = `(.*).png`. Confirm the regex matches every filename (capture group populated) — with Replace = `foo_$1.png` the preview shows `IMG_00n.png → foo_IMG_00n.png` for n=1..3.
+  - **PR-REGEX-BACKREFERENCE.behavior**: Regex on, Search = `(.*).png`, Replace = `foo_$1.png` on files `IMG_001.png`..`IMG_003.png`. Confirm the capture-group back-reference `$1` is substituted with the matched stem: `IMG_001.png → foo_IMG_001.png`, `…002 → foo_IMG_002.png`, `…003 → foo_IMG_003.png` (with regex off, `$1` would appear literally).
 
 - [ ] **Boost-specific regex syntax** [ID: PR-BOOST] [ADMIN: NO]
   Enable **Use Boost library** (settings key `UseBoostLib`, read at PR launch — relaunch after toggling). Files `test.txt` and `nest.txt`; with regex on, Search = `(?<=t)est` (Perl lookbehind, unsupported by the default std::regex engine), Replace = `X`. Confirm the lookbehind evaluates without error and matches **only** where `est` is preceded by `t`: `test.txt → tX.txt`, while `nest.txt` is **unchanged**.

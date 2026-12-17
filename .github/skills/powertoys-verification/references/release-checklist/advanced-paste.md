@@ -18,7 +18,7 @@
   Release any owned clipboard lock and restore the clipboard before stopping its preservation helper.
 - Use isolated migration fixtures for old settings, close only owned windows and restore original settings,
   shortcuts and clipboard/history state rather than resetting defaults.
-- See the [module profile](../modules/advanced-paste.md) for control interaction and restoration mechanics, and use the [frozen inventory](../assertion-inventories/advanced-paste.json) without run-local regrouping.
+- See the [module profile](../modules/advanced-paste.md) for control interaction and restoration mechanics.
 
 ## Advanced Paste (29 items)
 
@@ -43,6 +43,8 @@
 
 - [ ] **Configure and use the Markdown shortcut** [ID: AP-MARKDOWN-HOTKEY] [ADMIN: NO]
   Configure the Paste-as-Markdown direct shortcut in Settings and confirm the chord is saved. Copy Markdown-convertible HTML and use that shortcut; confirm the owned target receives converted Markdown.
+  - **AP-MARKDOWN-BINDING.behavior**: Open Settings, set the Paste-as-Markdown direct hotkey - chord saved to settings.json
+  - **AP-MARKDOWN-HOTKEY.behavior**: Copy HTML (Markdown-convertible); paste with the set hotkey - converted to Markdown
 
 - [ ] **Markdown menu action** [ID: AP-MARKDOWN-CLICK] [ADMIN: NO]
   Copy HTML; open AP, click "Paste as markdown" - converted to Markdown
@@ -52,6 +54,8 @@
 
 - [ ] **Configure and use the JSON shortcut** [ID: AP-JSON-HOTKEY] [ADMIN: NO]
   Configure the Paste-as-JSON direct shortcut in Settings and confirm the chord is saved. Copy valid XML or CSV and use that shortcut; confirm the owned target receives converted JSON.
+  - **AP-JSON-BINDING.behavior**: Open Settings, set the Paste-as-JSON direct hotkey - chord saved to settings.json
+  - **AP-JSON-HOTKEY.behavior**: Copy XML or CSV; paste with the set hotkey - converted to JSON
 
 - [ ] **JSON menu action** [ID: AP-JSON-CLICK] [ADMIN: NO]
   Copy XML or CSV; open AP, click "Paste as JSON" - converted to JSON
@@ -101,6 +105,8 @@
 
 - [ ] **Select and reselect a history entry** [ID: AP-HISTORY-SELECT] [ADMIN: NO]
   Select an owned entry in AP Clipboard history and confirm it moves to the top of Win+V. Select it again and confirm the history contains no duplicate entry.
+  - **AP-HISTORY-SELECT.behavior**: Open AP, click Clipboard history, click entry, verify put on top of Win+V
+  - **AP-HISTORY-RESELECT.behavior**: Clipboard history: select the same item twice - no duplicate entry is created
 
 - [ ] **Windows history disabled** [ID: AP-HISTORY-DISABLED] [ADMIN: NO]
   Disable Windows clipboard history (Settings > System > Clipboard) - the Clipboard history button in AP is disabled/hidden

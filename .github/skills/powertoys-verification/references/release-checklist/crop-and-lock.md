@@ -22,7 +22,7 @@
 - **Visual evidence**: record the original and cropped content before and after the source changes.
   Crop surfaces are primarily rendered output, so use screenshots or a short recording when UIA
   cannot expose the pixels.
-- See the [module profile](../modules/crop-and-lock.md) for control interaction and restoration mechanics, and use the [frozen inventory](../assertion-inventories/crop-and-lock.json) without run-local regrouping.
+- See the [module profile](../modules/crop-and-lock.md) for control interaction and restoration mechanics.
 
 ## Crop And Lock (9 items)
 
@@ -56,6 +56,8 @@
   Display a changing value **A** in the Win32 fixture, invoke Screenshot mode, and select it. Let the source advance to **B** and confirm the cropped window remains frozen on **A**, stays topmost, and does not reparent, close, or otherwise modify the source.
 
   Resize the Win32 screenshot crop to wide and tall shapes. Confirm the captured bitmap remains correctly proportioned and centered, with unused space letterboxed rather than stretched, and closing it leaves the source app unchanged.
+  - **CAL-SCREENSHOT-WIN32.behavior**: Display a changing value **A** in the Win32 fixture, invoke Screenshot mode, and select it. Let the source advance to **B** and confirm the cropped window remains frozen on **A**, stays topmost, and does not reparent, close, or otherwise modify the source.
+  - **CAL-SCREENSHOT-RESIZE.behavior**: Resize the Win32 screenshot crop to wide and tall shapes. Confirm the captured bitmap remains correctly proportioned and centered, with unused space letterboxed rather than stretched, and closing it leaves the source app unchanged.
 
 - [ ] **Frozen packaged-app screenshot** [ID: CAL-SCREENSHOT-PACKAGED] [ADMIN: NO]
   Repeat Screenshot mode with the packaged fixture. Confirm it captures the intended app once, remains frozen when the packaged source changes, preserves aspect ratio while resizing, and closes independently of the source. Use ordinary app content rather than protected video or hardware-overlay surfaces.

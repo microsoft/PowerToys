@@ -11,8 +11,7 @@
 | Named event | `Local\PowerToys_AdvancedPaste_ShowUI` (catalog `AdvancedPaste.ShowUI`); downstream UI activation only |
 | Settings keys | `IsAIEnabled`, `ShowAIPaste`, `ShowCustomPreview`, `AutoCopySelectionForCustomActionHotkey`, `CloseAfterLosingFocus`, `EnableClipboardPreview`, `additional-actions`, `custom-actions`, `PasteAIConfiguration` |
 
-Use the [checklist](../release-checklist/advanced-paste.md) and
-[assertion inventory](../assertion-inventories/advanced-paste.json) for scenario expectations.
+Use the [checklist](../release-checklist/advanced-paste.md) for scenario expectations.
 Source-derived Settings/UI identifiers below must be confirmed against the installed UIA tree.
 
 ## Entry paths
@@ -142,7 +141,7 @@ target editor before opening Advanced Paste so paste actions deliver back to tha
 
 ## References
 
-- [Checklist](../release-checklist/advanced-paste.md) and [assertion inventory](../assertion-inventories/advanced-paste.json).
+- [Checklist](../release-checklist/advanced-paste.md).
 - `src\settings-ui\Settings.UI\SettingsXAML\Views\AdvancedPastePage.xaml` — Settings cards, `AdvancedPaste_EnableAIToggle`, `AdvancedPasteShowAIPasteSettingsCard`, `CustomActionDialog`, `PasteAIProviderConfigurationDialog`.
 - `src\modules\AdvancedPaste\AdvancedPaste\AdvancedPasteXAML\Pages\MainPage.xaml` — `ClipboardHistoryButton`, `CustomFormatTextBox`, `PasteOptionsListView`, `CustomActionsListView`, `Ctrl+1..9` accelerators.
 - `src\modules\AdvancedPaste\AdvancedPaste\AdvancedPasteXAML\Controls\PromptBox.xaml` — `InputTxtBox`, `PreviewFlyout`, `PreviewPasteBtn`, `AIProviderButton`.

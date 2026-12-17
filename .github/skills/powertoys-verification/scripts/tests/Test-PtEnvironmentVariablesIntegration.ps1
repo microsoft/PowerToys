@@ -23,12 +23,11 @@ function Check([string]$Name,[scriptblock]$Action){
     finally{$results|ConvertTo-Json -Depth 8|Set-Content "$Workspace\results.json"}
 }
 try{
-    $inventoryPath="$skill\references\assertion-inventories\environment-variables.json"
     $checklistPath="$skill\references\release-checklist\environment-variables.md"
-    $inventory=Import-PtAssertionInventory $inventoryPath $checklistPath
+    $inventory=Import-PtAssertionInventory -ChecklistPath $checklistPath
     Check 'Functional checklist and explicit inventory align with PR #52365 live UI scope' {
         $text=[IO.File]::ReadAllText("$skill\references\release-checklist\environment-variables.md")
-        Require ($inventory.Revision -eq 11 -and $inventory.Items.Count -eq 3 -and @($inventory.Items.Assertions).Count -eq 8) 'Frozen revision/counts changed'
+        Require ($inventory.Items.Count -eq 3 -and @($inventory.Items.Assertions).Count -eq 8) 'Frozen counts changed'
         Require (($inventory.Items.Id -join ',') -ceq 'EV-UI-01,EV-UI-02,EV-UI-03') 'Expected EV-UI-01..03 scenario IDs'
         foreach($removed in 'Provenance and applicability','Original baseline','PR disposition map','Coverage accounting',
             'Canonical execution inventory','Draft validation matrices','Entry points and conditional coverage'){
@@ -36,7 +35,6 @@ try{
         }
         Require ($text.Contains('## Legend') -and $text.Contains('## Fixtures & conventions') -and
             $text.Contains('## Environment Variables (3 items)')) 'Standard checklist layout missing'
-        Require ([regex]::Matches($text,'(?m)^  - \*\*EV-').Count -eq 0) 'Detailed child list still duplicated in checklist'
         Require (@($inventory.Items.Assertions|Where-Object {$_.Description -match '^- \*\*EV-'}).Count -eq 0) 'Inventory descriptions still contain source-label markup'
         foreach($id in 'EV-UI-01.launch','EV-UI-01.permissions','EV-UI-02.add','EV-UI-02.edit','EV-UI-02.remove','EV-UI-03.path-edit','EV-UI-03.reopen','EV-UI-03.remove'){
             Require ($inventory.Items.Assertions.Id -ccontains $id) "Missing canonical assertion: $id"
@@ -64,7 +62,6 @@ try{
         @{Name='integration-test.ps1';Role='Other';Path=$PSCommandPath},
         @{Name='environment-variables.md';Role='Profile';Path="$skill\references\modules\environment-variables.md"},
         @{Name='env-checklist.md';Role='Checklist';Path="$skill\references\release-checklist\environment-variables.md"},
-        @{Name='env-inventory.json';Role='Other';Path=$inventoryPath},
         @{Name='environment-variables-fixtures.md';Role='Other';Path="$skill\references\environment-variables-fixtures.md"}))
     Check 'WIP bootstrap and source manifest include the private helper and module material' {
         foreach($name in 'New-PtEnvJournal','Restore-PtEnvJournal','Set-PtEnvOwnedVariableValue',

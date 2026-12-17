@@ -12,8 +12,7 @@
 | Selector surface | Topmost full-display window, class `CropAndLock.OverlayWindow` |
 | Last verified | `0.101.2293.0` · `2026-08-19` |
 
-Use the [checklist](../release-checklist/crop-and-lock.md) and
-[assertion inventory](../assertion-inventories/crop-and-lock.json) for scenario expectations.
+Use the [checklist](../release-checklist/crop-and-lock.md) for scenario expectations.
 
 ## Entry paths
 
@@ -124,7 +123,7 @@ resulting cropped window strictly by HWND and process identity.
 
 ## References
 
-- [Checklist](../release-checklist/crop-and-lock.md) and [assertion inventory](../assertion-inventories/crop-and-lock.json).
+- [Checklist](../release-checklist/crop-and-lock.md).
 - `src\settings-ui\Settings.UI\SettingsXAML\Views\CropAndLockPage.xaml` — enable toggle and three shortcut cards.
 - `src\modules\CropAndLock\CropAndLockModuleInterface\dllmain.cpp` — `is_enabled_by_default`, constructor event creation, default hotkeys and fallback.
 - `src\modules\CropAndLock\CropAndLock\main.cpp` — `ProcessCommand` mode dispatch and event listeners.

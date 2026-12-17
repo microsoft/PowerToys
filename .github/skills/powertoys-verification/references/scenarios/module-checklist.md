@@ -20,7 +20,7 @@ Installed artifact is immutable; mutate only through the shipped UI and restore 
 | Input | Source |
 |---|---|
 | Checklist (the set of items) | `../release-checklist/<module>.md` — **this file IS the items to verify.** Each item carries `[ADMIN: …]` + `[CLARITY: …]` metadata. See `../release-checklist/index.md` for the full module list. |
-| Stable assertions | `../assertion-inventories/<module>.json` for every supplied checklist. Load with `Import-PtAssertionInventory` and use its `Items` unchanged; record both files. Clear prose defaults to `Clarity=CLEAR` when the optional tag is absent. |
+| Stable assertions | Inline `  - **<id>**: <expectation>` bullets inside `../release-checklist/<module>.md` (or one `<Id>.behavior` assertion when no sub-bullets are present). Load with `Import-PtAssertionInventory -ChecklistPath <md>` and use its `Items` unchanged; record the checklist input. Clear prose defaults to `Clarity=CLEAR` when the optional tag is absent. |
 | Per-module recipes | `../modules/<module>.md` if it exists (entry-paths, item recipes, BLOCKED traps, fixtures). **Check this first.** If absent, fall back to the `SKILL.md` §2 drive-stack and author one afterwards (template in `../modules/README.md`). |
 
 ## Run order

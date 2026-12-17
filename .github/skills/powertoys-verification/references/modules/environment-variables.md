@@ -17,8 +17,7 @@ This profile uses the WIP [run-local resource contract](../session-safety.md) an
 [canonical recorder](../recording-workflow.md). The migrated module helper supplements
 that baseline with private environment preservation; it does not replace the recorder,
 Settings adapter or ownership checks. See [WIP integration](../environment-variables-fixtures.md#wip-run-integration).
-Use the [frozen assertion inventory](../assertion-inventories/environment-variables.json)
-through `Import-PtAssertionInventory`: 3 live UI scenarios (`EV-UI-01..03`, complementing
+Load the [release checklist](../release-checklist/environment-variables.md) directly through `Import-PtAssertionInventory`: 3 live UI scenarios (`EV-UI-01..03`, complementing
 the unit and backend adapter tests added in #52365) have fixed child definitions in the
 JSON inventory, not an agent-generated grouping. Keep UI control recipes below for both
 the live UI checks and on-demand PR/human verification.

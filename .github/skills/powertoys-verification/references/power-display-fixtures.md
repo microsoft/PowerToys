@@ -1,7 +1,7 @@
 # Power Display fixture boundaries
 
 Use the [shared template](../templates/verification-run.ps1), candidate's frozen
-[inventory](assertion-inventories/power-display.json), [resource session](session-safety.md)
+[resource session](session-safety.md)
 and [cleanup plan](session-safety.md#cleanup-dependencies). This guide supplies preparation,
 not a hardware simulator, lifecycle replacement or preassigned verdict.
 

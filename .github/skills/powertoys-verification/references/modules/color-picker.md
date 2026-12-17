@@ -25,8 +25,7 @@ include the actual engine/helpers, checklist, profile and driver before executio
 observations and explicit cleanup receipts go through the WIP recorder, not a CP-specific
 summary generator.
 
-**Assertion inventory**: [frozen CP scenario/child mapping](../assertion-inventories/color-picker.json);
-load it with the [shared inventory contract](../assertion-inventories/README.md), not run-local regrouping.
+**Assertion inventory**: loaded directly from this module's [release checklist](../release-checklist/color-picker.md) via `Import-PtAssertionInventory`; do not regroup assertions per run.
 Run through the common template with the [mandatory resource wiring](../session-safety.md#mandatory-wiring-for-aligned-module-runs);
 old report-local bootstraps are not the current run entry.
 
@@ -188,7 +187,7 @@ contracts; snapshot Settings page/placement before navigation, not after these h
 - For shortcut changes, use `EditButton`, `PrimaryButton`, `CloseButton` as described in
   the interaction index; verify saved fields and old/new/restored activation separately.
 - Keep CIELAB expectations independent of the product's reported conversion.
-  For CP16, include the [near-gray signed-zero fixture](../assertion-inventories/color-picker-cielab-fixture.json)
+  For CP16, include the [near-gray signed-zero fixture](../../scripts/tests/fixtures/color-picker-cielab-fixture.json)
   `RGB(128,128,127)`; red/white alone does not exercise negative-fraction rounding to zero.
 - General enablement is `enabled.ColorPicker` in the root PowerToys settings file. In
   `ColorPicker\settings.json`, read `properties.ActivationShortcut` as the complete binding;

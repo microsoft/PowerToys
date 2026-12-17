@@ -2056,54 +2056,54 @@ function Test-PtVerificationArchive {
 
 function Import-PtAssertionInventory {
     <#.SYNOPSIS
-    Load reviewed assertion IDs against an exact LF-normalized checklist, never generate IDs per run.
+    Load reviewed scenario and assertion IDs directly from an LF-normalized Markdown checklist.
     .NOTES
-    String assertions resolve verbatim named checklist assertions. Objects explicitly split prose.
-    Keep the inventory and checklist as recorded run inputs. No product result is inferred.
+    Scenarios with inline `  - **<id>**: <expectation>` bullets emit one assertion per bullet.
+    Scenarios without inline bullets emit one `<Id>.behavior` assertion from the scenario prose.
+    Keep the checklist as a recorded run input. No product result is inferred.
     #>
-    param([Parameter(Mandatory)][string]$InventoryPath,[Parameter(Mandatory)][string]$ChecklistPath)
-    $manifest=ConvertFrom-PtReportJson ([IO.File]::ReadAllText($InventoryPath))
+    param([Parameter(Mandatory)][string]$ChecklistPath)
     $source=[IO.File]::ReadAllText($ChecklistPath).Replace("`r`n","`n")
     $hash=Get-PtReportHash ([Text.Encoding]::UTF8.GetBytes($source))
-    if($manifest.Schema -cne 'PtAssertionInventory.v1' -or $manifest.Revision -isnot [long] -and $manifest.Revision -isnot [int] -or
-        $manifest.Revision -lt 1 -or $manifest.SourceSha256 -cne $hash){
-        throw 'Assertion inventory schema/revision/checklist hash mismatch; review the inventory instead of regenerating IDs.'
-    }
     $blocks=@([regex]::Matches($source,'(?ms)^- \[ \].*?(?=^- \[ \]|^#{2,3} |\z)')|ForEach-Object Value)
-    if(-not $manifest.Items.Count -or $manifest.Items.Count -ne $blocks.Count){throw 'Inventory must cover every checklist scenario exactly once.'}
+    if(-not $blocks.Count){throw 'Checklist must contain at least one scenario.'}
     $ids=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $assertionIds=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $items=@(for($index=0;$index -lt $blocks.Count;$index++){
-        $item=$manifest.Items[$index];$block=$blocks[$index]
-        if([string]::IsNullOrWhiteSpace($item.Id) -or -not $ids.Add($item.Id) -or -not $item.Assertions.Count){
-            throw 'Inventory scenarios require unique IDs and nonempty assertion sets.'
+    $items=@(foreach($block in $blocks){
+        $trimmed=$block.Trim()
+        $headerMatch=[regex]::Match($trimmed,'\A- \[ \] \*\*([^\r\n]+?)\*\* \[ID: ([^\]]+)\] \[ADMIN: (NO|YES)\](?: \[CLARITY: (CLEAR|REWRITTEN)\])?(?:\n|\z)')
+        if(-not $headerMatch.Success){
+            $badId=[regex]::Match($trimmed,'\[ID: ([^\]]+)\]').Groups[1].Value
+            if($badId -and $trimmed -notmatch '\[ADMIN: (NO|YES)\]'){throw "Missing admin metadata for $badId"}
+            throw "Invalid checklist scenario header: $($trimmed.Split("`n")[0])"
         }
-        $sourceId=[regex]::Match($block,'\[ID: ([^\]]+)\]')
-        $cpId=[regex]::Match($block,'^- \[ \] \*\*(CP-[A-Z-]+) ')
-        if(($sourceId.Success -and $sourceId.Groups[1].Value -cne $item.Id) -or
-            ($cpId.Success -and $cpId.Groups[1].Value -cne $item.Id)){
-            throw 'Inventory scenario does not match its checklist ID/order.'
+        $itemId=$headerMatch.Groups[2].Value
+        $admin=$headerMatch.Groups[3].Value
+        $clarity=if($headerMatch.Groups[4].Success){$headerMatch.Groups[4].Value}else{'CLEAR'}
+        if([string]::IsNullOrWhiteSpace($itemId) -or -not $ids.Add($itemId)){
+            throw "Checklist scenarios require unique IDs: $itemId"
         }
-        $assertions=@(foreach($entry in $item.Assertions){
-            if($entry -is [string]){
-                $id=$entry
-                $pattern='(?ms)^  - \*\*'+[regex]::Escape($id)+'(?:(?:\*\*)?:|\s+\[).*?(?=^  - \*\*|\n\s*\n|\z)'
-                $matches=[regex]::Matches($block,$pattern)
-                if($matches.Count -ne 1){throw "Named assertion missing/ambiguous: $id"}
-                $description=$matches[0].Value.Trim()
-            }else{$id=$entry.Id;$description=$entry.Description}
-            if([string]::IsNullOrWhiteSpace($id) -or -not $assertionIds.Add($id) -or [string]::IsNullOrWhiteSpace($description)){
-                throw 'Inventory assertions require globally unique IDs and retained descriptions.'
+        $bulletMatches=[regex]::Matches($trimmed,'(?ms)^  - \*\*(?<id>[^*\r\n]+)\*\*: (?<body>.*?)(?=^  - \*\*|\n\s*\n|\z)')
+        $assertions=@(
+            if($bulletMatches.Count){
+                foreach($match in $bulletMatches){
+                    $id=$match.Groups['id'].Value.Trim()
+                    $description=([regex]::Replace($match.Groups['body'].Value.Trim(),'\s*\n\s*',' ')).Trim()
+                    if([string]::IsNullOrWhiteSpace($id) -or -not $assertionIds.Add($id) -or [string]::IsNullOrWhiteSpace($description)){
+                        throw "Checklist assertions require globally unique IDs and nonempty descriptions: $itemId/$id"
+                    }
+                    [pscustomobject]@{Id=$id;Description=$description}
+                }
+            }else{
+                $bodyText=$trimmed.Substring($headerMatch.Length).Trim()
+                $id="$itemId.behavior"
+                if(-not $assertionIds.Add($id) -or [string]::IsNullOrWhiteSpace($bodyText)){
+                    throw "Checklist scenarios require globally unique assertion IDs and nonempty descriptions: $itemId"
+                }
+                [pscustomobject]@{Id=$id;Description=$bodyText}
             }
-            [pscustomobject]@{Id=$id;Description=$description}
-        })
-        $named=@([regex]::Matches($block,'(?m)^  - \*\*((?:L\d+\.[a-z-]+)|(?:CP\d{2})|(?:EV-(?:B\d{2}(?:-S)?|L01|T01|P\d{2})\.[a-z0-9.-]+))(?:(?:\*\*)?:|\s+\[)')|ForEach-Object {$_.Groups[1].Value})
-        foreach($required in $named){if($required -cnotin $assertions.Id){throw "Inventory omitted named assertion: $required"}}
-        $admin=[regex]::Match($block,'\[ADMIN: (NO|YES)\]').Groups[1].Value
-        if(-not $admin){throw "Missing admin metadata for $($item.Id)"}
-        $clarity=if($block.Contains('[CLARITY: REWRITTEN]')){'REWRITTEN'}else{'CLEAR'}
-        [pscustomobject]@{Id=$item.Id;Description=$block.Trim();Admin=$admin;Clarity=$clarity;UserVisible=$true;Assertions=$assertions}
+        )
+        [pscustomobject]@{Id=$itemId;Description=$trimmed;Admin=$admin;Clarity=$clarity;UserVisible=$true;Assertions=$assertions}
     })
-    [pscustomobject]@{Schema=$manifest.Schema;Revision=$manifest.Revision;SourceSha256=$hash
-        InventorySha256=Get-PtReportHash ([IO.File]::ReadAllBytes($InventoryPath));Items=$items}
+    [pscustomobject]@{Schema='PtAssertionInventory.v2';SourceSha256=$hash;Items=$items}
 }

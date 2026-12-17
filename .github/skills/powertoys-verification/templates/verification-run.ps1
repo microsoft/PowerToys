@@ -66,17 +66,14 @@ if($ResourcePlan){
 }
 elseif($CleanupPlan){Assert-PtCleanupPlan $CleanupPlan}
 if($Scenario -eq 'A' -and $inventoryKey){
-    $inventoryPath="$Skill\references\assertion-inventories\$inventoryKey.json"
     $checklistPath="$Skill\references\release-checklist\$inventoryKey.md"
-    $inventory=Import-PtAssertionInventory $inventoryPath $checklistPath
+    $inventory=Import-PtAssertionInventory -ChecklistPath $checklistPath
     if((ConvertTo-Json -InputObject $Items -Depth 30 -Compress) -cne
         (ConvertTo-Json -InputObject $inventory.Items -Depth 30 -Compress)){
         throw 'Use the frozen module inventory Items; run-local child regrouping is not accepted.'
     }
-    foreach($source in @(@{Path=$inventoryPath;Name="$inventoryKey-inventory.json";Role='Other'},
-        @{Path=$checklistPath;Name="$inventoryKey-checklist.md";Role='Checklist'})){
-        if(-not @($Inputs|Where-Object {[IO.Path]::GetFullPath($_.Path) -ieq [IO.Path]::GetFullPath($source.Path)}).Count){$Inputs+=@($source)}
-    }
+    $source=@{Path=$checklistPath;Name="$inventoryKey-checklist.md";Role='Checklist'}
+    if(-not @($Inputs|Where-Object {[IO.Path]::GetFullPath($_.Path) -ieq [IO.Path]::GetFullPath($source.Path)}).Count){$Inputs+=@($source)}
 }
 if ($Resume) {
     if($ResumeRun){

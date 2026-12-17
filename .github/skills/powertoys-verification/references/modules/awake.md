@@ -12,8 +12,7 @@
 | Entry distinction | Integrated: Settings/tray. Standalone: arguments, or `--use-pt-config` to watch preferences. No activation hotkey |
 | Exit signal | `Local\PowerToysAwakeExitEvent-c0d5e305-35fc-4fb5-83ec-f6070cfaf7fe`: shutdown only; never use on borrowed integrated Awake to create a CLI fixture |
 
-Discovery-stage guidance, not acceptance. Use the [checklist](../release-checklist/awake.md)
-and [inventory](../assertion-inventories/awake.json); source-derived routes still need live confirmation.
+Discovery-stage guidance, not acceptance. Use the [checklist](../release-checklist/awake.md); source-derived routes still need live confirmation.
 
 ## Entry paths
 
@@ -171,7 +170,7 @@ Retain conflicts and recovery copies; never turn a helper return count into rest
 
 ## References
 
-- [Awake checklist](../release-checklist/awake.md) and [assertion inventory](../assertion-inventories/awake.json).
+- [Awake checklist](../release-checklist/awake.md).
 - [Official Awake usage](https://learn.microsoft.com/windows/powertoys/awake).
 - Source: `Awake.Program.BuildRootCommand` / `ProcessSettings`,
   `Awake.Core.Manager.SetTimedKeepAwake` / `HandleTimerCompletion`,

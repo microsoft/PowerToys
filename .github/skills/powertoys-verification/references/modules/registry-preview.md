@@ -230,7 +230,7 @@ unsupported preservation blocks dependent work without waiving conditional cover
 
 ## References
 
-- [Checklist](../release-checklist/registry-preview.md) and [assertions](../assertion-inventories/registry-preview.json).
+- [Checklist](../release-checklist/registry-preview.md).
 - [Recorder](../recording-workflow.md), [UI observations](../ui-observations.md),
   [classic menus](../explorer-context-menu-flow.md).
 

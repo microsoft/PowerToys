@@ -15,7 +15,7 @@
 - Always resize **copies** in a disposable folder unless the item is specifically testing in-place replace.
 - Preserve the original enabled state, presets, filename format and resize options. Restore those values and
   remove only owned outputs; the in-place case must also use a disposable source.
-- See the [module profile](../modules/image-resizer.md) for control interaction and restoration mechanics, and use the [frozen inventory](../assertion-inventories/image-resizer.json) without run-local regrouping.
+- See the [module profile](../modules/image-resizer.md) for control interaction and restoration mechanics.
 
 ## Image Resizer (12 items)
 
@@ -25,6 +25,8 @@
   In PowerToys Settings, **disable** Image Resizer. Right-click an image and confirm `Resize with Image Resizer` is **absent** from **both** the Win11 tier-1 (modern) menu **and** the classic "Show more options" (`#32768`) menu, while sibling PowerToys entries (e.g. `Rename with PowerRename`, `Unlock with File Locksmith`) **remain present** — proving the menu still renders and only the Image Resizer command was gated out (not a render failure).
 
   **Enable** Image Resizer. Right-click an image and confirm `Resize with Image Resizer` is **present, with its icon**, in **both** the Win11 tier-1 (modern) menu **and** the classic "Show more options" (`#32768`) menu. Invoking the entry launches `PowerToys.ImageResizer.exe` on the selection (window titled "Image Resizer").
+  - **IR-MENU-DISABLED.behavior**: In PowerToys Settings, **disable** Image Resizer. Right-click an image and confirm `Resize with Image Resizer` is **absent** from **both** the Win11 tier-1 (modern) menu **and** the classic "Show more options" (`#32768`) menu, while sibling PowerToys entries (e.g. `Rename with PowerRename`, `Unlock with File Locksmith`) **remain present** — proving the menu still renders and only the Image Resizer command was gated out (not a render failure).
+  - **IR-MENU-ENABLED.behavior**: **Enable** Image Resizer. Right-click an image and confirm `Resize with Image Resizer` is **present, with its icon**, in **both** the Win11 tier-1 (modern) menu **and** the classic "Show more options" (`#32768`) menu. Invoking the entry launches `PowerToys.ImageResizer.exe` on the selection (window titled "Image Resizer").
 
 - [ ] **Preset editing round-trip** [ID: IR-PRESETS] [ADMIN: NO]
   In Settings → Image Resizer → *Image sizes*, **remove** a built-in preset (e.g. `Phone`) and **add** a custom size (e.g. `Web` = 1024×768 px, Fit). Open the Image Resizer window from the context menu and open the size selector; confirm the removed preset (`Phone`) is **gone** and the added preset (`Web`) is **listed** — the presets round-trip from settings to the window.
@@ -50,6 +52,9 @@
   | Fill | `400×400`: max scale 0.5 produces `600×400`, then centered crop fills the box without letterboxing. |
   | Fit | `400×267`: min scale 1/3 preserves aspect ratio, fitting/letterboxing within the target box without cropping. |
   | Stretch | `400×400`: independent X=1/3 and Y=0.5 scales distort the image, unlike Fill's crop. |
+  - **IR-FILL.behavior**: Resize a `1200×800` image to a **custom 400×400** target with the **Fill** mode. Confirm output is exactly **400×400**, produced by scaling with max(400/1200, 400/800) = 0.5 (→600×400) then **centered-cropping** to 400×400 (fills the box, no letterboxing, overflow cropped).
+  - **IR-FIT.behavior**: Resize a `1200×800` image to a **custom 400×400** target with the **Fit** mode. Confirm output is **400×267** — aspect ratio preserved via min-scale (0.333), letterboxed inside the box, **not** cropped.
+  - **IR-STRETCH.behavior**: Resize a `1200×800` image to a **custom 400×400** target with the **Stretch** mode. Confirm output is exactly **400×400** by applying scaleX=0.333 and scaleY=0.5 **independently** (image distorted). Contrast: same target gives 400×267 with Fit and 400×400-via-crop with Fill.
 
 - [ ] **Unit conversion matrix** [ID: IR-UNITS] [ADMIN: NO]
   Use fresh `1200×800` copies and record their DPI. Execute every unit row against independently calculated output; a representative unit does not cover the others.
@@ -60,6 +65,10 @@
   | Inches, `4×3`, Stretch | `384×288` at 96 DPI (`value × DPI`); `480×360` at 120 DPI. |
   | Percent, width 50% | `600×400`, with both dimensions halved independently of DPI. |
   | Pixels, `500×300`, Stretch | Exactly `500×300`; dimensions are literal. |
+  - **IR-CENTIMETERS.behavior**: Resize using unit **Centimeters**: on a `1200×800` image at **96 DPI**, custom `10cm × 5cm` with **Stretch**. Confirm output = **378×189** (cm→px = value × DPI / 2.54 → 10×96/2.54 ≈ 378, 5×96/2.54 ≈ 189). At another DPI the output scales with DPI (e.g. at 120 DPI → 472×236).
+  - **IR-INCHES.behavior**: Resize using unit **Inches**: on a `1200×800` image at **96 DPI**, custom `4in × 3in` with **Stretch**. Confirm output = **384×288** (inch→px = value × DPI → 4×96, 3×96). At 120 DPI → 480×360.
+  - **IR-PERCENT.behavior**: Resize using unit **Percent**: on a `1200×800` image, width = **50%**. Confirm output = **600×400** (percent→px = value/100 × original, DPI-independent; height scales by the same 50%).
+  - **IR-PIXELS.behavior**: Resize using unit **Pixels**: on a `1200×800` image, custom `500×300` with **Stretch**. Confirm output = exactly **500×300** (pixel target used literally).
 
 ### Output and preservation options
 

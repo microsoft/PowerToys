@@ -10,8 +10,7 @@
 | State root | `%LOCALAPPDATA%\Microsoft\PowerToys\Keyboard Manager`; module `settings.json`, active profile JSON, `editorSettings.json`, `editorTransaction.lock`. Startup can reconcile stores. |
 | Applicability | Type/hold-Enter/hold-Esc are classic-specific. Empty-field dropdowns and recording focus exit need a supporting build; current builds have no service-toggle shortcut. |
 
-Use the [checklist](../release-checklist/keyboard-manager.md) for expectations and its
-[inventory](../assertion-inventories/keyboard-manager.json) for independent conditions.
+Use the [checklist](../release-checklist/keyboard-manager.md) for expectations for expectations and inline child assertions.
 Rediscover HWNDs, PIDs, row UUIDs and runtime selectors after recreation.
 
 ## Entry paths

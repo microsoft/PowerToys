@@ -177,8 +177,10 @@ function ConvertTo-PtVerificationSummary {
             $id = $block.Groups['id'].Value
             $children = @($Item.Assertions | Where-Object Id -CEQ $id)
             # Remove only exact duplicates of the independently rendered child descriptions.
-            if ($children.Count -ne 1 -or $block.Value.Trim() -cne ([string]$children[0].Description).Trim() -or
-                $descriptions.ContainsKey($id) -or [string]::IsNullOrWhiteSpace($block.Groups['body'].Value)) { return $null }
+            $bodyText = ([regex]::Replace($block.Groups['body'].Value.Trim(), '\s*\n\s*', ' ')).Trim()
+            $childText = ([string]$children[0].Description).Trim()
+            if ($children.Count -ne 1 -or ($block.Value.Trim() -cne $childText -and $bodyText -cne $childText) -or
+                $descriptions.ContainsKey($id) -or [string]::IsNullOrWhiteSpace($bodyText)) { return $null }
             $descriptions.Add($id, $block.Groups['body'].Value.TrimEnd())
         }
         $context = $source

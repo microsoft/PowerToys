@@ -21,8 +21,7 @@
 `WhenEnabled=Present` and `WhenDisabled=Ignore`: Runner's DLL owns the event, so it
 can survive disable. Process/host exit, not event absence, establishes the stop condition.
 
-**Assertion inventory**: [frozen SG scenario/child mapping](../assertion-inventories/shortcut-guide.json);
-load it with the [shared inventory contract](../assertion-inventories/README.md), not run-local regrouping.
+**Assertion inventory**: loaded directly from this module's [release checklist](../release-checklist/shortcut-guide.md) via `Import-PtAssertionInventory`; do not regroup assertions per run.
 Run through the common template with the [mandatory resource wiring](../session-safety.md#mandatory-wiring-for-aligned-module-runs);
 old report-local bootstraps are not the current run entry.
 

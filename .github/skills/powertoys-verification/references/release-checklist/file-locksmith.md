@@ -18,7 +18,7 @@
   owned File Locksmith, Explorer and installer windows after the case.
 - Both visibility checks use the same [elevated Runner fixture](../modules/file-locksmith.md#elevated-runner-fixture).
 - Preserve independent outcomes for file/directory/drive scope, Reload, automatic delisting and both menu tiers.
-- See the [module profile](../modules/file-locksmith.md) for control interaction and restoration mechanics, and use the [frozen inventory](../assertion-inventories/file-locksmith.json) without run-local regrouping.
+- See the [module profile](../modules/file-locksmith.md) for control interaction and restoration mechanics.
 
 ## File Locksmith (10 items)
 

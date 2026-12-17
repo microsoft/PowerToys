@@ -127,8 +127,7 @@ foreach($removed in 'SharedStateProbe','DesktopKey','PreviousHandoffPath','Previ
     Require (-not (Get-Command "$skill\templates\verification-run.ps1").Parameters.ContainsKey($removed)) "Removed template parameter still exposed: $removed"
 }
 foreach($moduleName in 'FancyZones','FZ'){
-    $inventory=Import-PtAssertionInventory "$skill\references\assertion-inventories\fancyzones.json" `
-        "$skill\references\release-checklist\fancyzones.md"
+    $inventory=Import-PtAssertionInventory -ChecklistPath "$skill\references\release-checklist\fancyzones.md"
     $changed=$common.Clone()
     $changed.Module=$moduleName
     $changed.Scenario='A'

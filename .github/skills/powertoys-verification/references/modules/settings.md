@@ -12,7 +12,7 @@
 | Backup | `HKCU\Software\Microsoft\PowerToys`, value `SettingsBackupAndRestoreDir`; absence uses Documents `PowerToys\Backup`. Archives are ZIP-compatible `settings_*.ptb`. |
 | Shared state | Home and Quick Access share root `dashboard_sort_order`. Settings/Quick Access rendered language, PowerToys theme and effective Windows app theme are separate observations. |
 
-Use the [checklist](../release-checklist/settings.md) and [frozen inventory](../assertion-inventories/settings.json)
+Use the [checklist](../release-checklist/settings.md)
 unchanged: 25 scenarios / 50 children. This profile describes operations, not replacement expectations.
 Follow the [toolchain](../winapp-toolchain.md) and [recording](../recording-workflow.md) contracts.
 Source identifiers below must be confirmed against the installed UI; newer source is not installed-build evidence.

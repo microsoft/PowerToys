@@ -206,8 +206,7 @@ but an observed extra write must be accounted for before claiming complete resto
 
 ## References
 
-- [Checklist](../release-checklist/text-extractor.md) and
-  [assertions](../assertion-inventories/text-extractor.json).
+- [Checklist](../release-checklist/text-extractor.md).
 - [Typed observations](../ui-observations.md), [capture/input](../helper-workflow.md)
   and [tool-version contract](../winapp-toolchain.md).
 - Visual candidates remain in immutable run archives; this profile has no accepted

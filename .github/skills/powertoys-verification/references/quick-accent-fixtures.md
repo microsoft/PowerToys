@@ -9,7 +9,6 @@ Load `Import-PtAssertionInventory` from `scripts\pt-verification-report.ps1`:
 
 ```powershell
 $inventory = Import-PtAssertionInventory `
-    -InventoryPath "$skill\references\assertion-inventories\quick-accent.json" `
     -ChecklistPath "$skill\references\release-checklist\quick-accent.md"
 # Pass $inventory.Items unchanged to templates\verification-run.ps1, -Module 'Quick Accent'.
 ```

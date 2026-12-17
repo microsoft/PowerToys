@@ -24,7 +24,7 @@ $itemId=switch -CaseSensitive ($Case){
     'AcceptanceObservation'{'FZ-HELPER-OBSERVATION'}
     default{$Case}
 }
-$inventory=Import-PtAssertionInventory "$skill\references\assertion-inventories\fancyzones.json" "$skill\references\release-checklist\fancyzones.md"
+$inventory=Import-PtAssertionInventory -ChecklistPath "$skill\references\release-checklist\fancyzones.md"
 $selected=@($inventory.Items|Where-Object Id -CEQ $itemId)
 $frozen=@()
 if($Case -cnotin @('Span','Child')){
@@ -58,7 +58,6 @@ if(@(Get-PtResourceProcessCandidates $hostPath).Count -or @(Get-PtResourceProces
 $inputs=@(
     @{Name='case-driver.ps1';Role='Other';Path=$PSCommandPath},
     @{Name='fancyzones-checklist.md';Role='Checklist';Path="$skill\references\release-checklist\fancyzones.md"},
-    @{Name='fancyzones-inventory.json';Role='Other';Path="$skill\references\assertion-inventories\fancyzones.json"},
     @{Name='fancyzones-profile.md';Role='Profile';Path="$skill\references\modules\fancyzones.md"},
     @{Name='surface.exe';Role='Other';Path=$FixturePath}
 )

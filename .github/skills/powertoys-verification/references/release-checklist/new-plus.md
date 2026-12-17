@@ -16,7 +16,7 @@
 - Test the Win11 modern folder-background menu, not the classic Show more options menu. Record each created
   file/folder and remove only owned outputs; close only test-opened Explorer windows.
 - Directory absence, directory emptiness and Settings-driven example population are separate conditions.
-- See the [module profile](../modules/new-plus.md) for control interaction and restoration mechanics, and use the [frozen inventory](../assertion-inventories/new-plus.json) without run-local regrouping.
+- See the [module profile](../modules/new-plus.md) for control interaction and restoration mechanics.
 
 ## New+ (9 items)
 

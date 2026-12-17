@@ -18,7 +18,7 @@
   (e.g. 320×240, 800×600, 1920×1080).
 - Preserve module settings, shortcut, pin/placement state and original windows. Track owned Peek,
   Explorer and default-app windows separately; do not close a user's shared app after an Open with action.
-- See the [module profile](../modules/peek.md) for control interaction and restoration mechanics, and use the [frozen inventory](../assertion-inventories/peek.json) without run-local regrouping.
+- See the [module profile](../modules/peek.md) for control interaction and restoration mechanics.
 
 ## Peek (18 items)
 

@@ -270,6 +270,6 @@ The Shell group uses `-ObservationOnly` to avoid activating FancyZones.
 
 ## References
 
-- [Checklist](../release-checklist/fancyzones.md) and [inventory](../assertion-inventories/fancyzones.json).
+- [Checklist](../release-checklist/fancyzones.md).
 - [Recorder/archive](../recording-workflow.md), [observations](../ui-observations.md),
   [lifecycle](../module-lifecycle.md), [toolchain](../winapp-toolchain.md).
