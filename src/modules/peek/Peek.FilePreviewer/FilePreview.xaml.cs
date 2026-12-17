@@ -364,6 +364,7 @@ namespace Peek.FilePreviewer
         {
             // Cancel previous loading task
             _cancellationTokenSource.Cancel();
+            _cancellationTokenSource.Dispose();
             _cancellationTokenSource = new();
 
             // Ensure the loading timer is running so rapid skimming eventually shows the
@@ -380,18 +381,20 @@ namespace Peek.FilePreviewer
                 return;
             }
 
-            var neededType = previewerFactory.GetCompatiblePreviewerType(Item);
+            var previewerDefinition = previewerFactory.GetCompatiblePreviewerDefinition(Item);
 
             // Reuse the existing previewer when the type matches and supports in-place
             // item updates, avoiding control teardown which would cause a visible white
             // flash between images.
-            bool canReuse = Previewer is IReusablePreviewer && Previewer.GetType() == neededType;
+            bool canReuse =
+                Previewer is IReusablePreviewer &&
+                Previewer.GetType() == previewerDefinition.Type;
 
             if (!canReuse)
             {
                 // Clear up any unmanaged resources before creating a new previewer instance.
                 (Previewer as IDisposable)?.Dispose();
-                Previewer = previewerFactory.Create(Item);
+                Previewer = previewerDefinition.Create(Item);
             }
 
             UpdatePreviewerItem();
@@ -430,6 +433,7 @@ namespace Peek.FilePreviewer
             if (Previewer != null)
             {
                 var previewSize = await Previewer.GetPreviewSizeAsync(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
                 PreviewSizeChanged?.Invoke(this, new PreviewSizeChangedArgs(previewSize));
             }
         }

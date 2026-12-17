@@ -67,7 +67,7 @@ namespace Peek.FilePreviewer.Previewers
             }
         }
 
-        private PreviewerDefinition GetCompatiblePreviewerDefinition(IFileSystemItem item) => _previewers.First(config => config.IsSupported(item));
+        internal PreviewerDefinition GetCompatiblePreviewerDefinition(IFileSystemItem item) => _previewers.First(config => config.IsSupported(item));
 
         /// <summary>
         /// Returns the <see cref="Type"/> of the previewer that would be used for

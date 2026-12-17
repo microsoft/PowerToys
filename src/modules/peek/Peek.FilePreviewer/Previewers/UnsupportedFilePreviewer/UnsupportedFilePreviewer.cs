@@ -160,6 +160,11 @@ namespace Peek.FilePreviewer.Previewers
 
                 await RunOnUIThreadAsync(async () =>
                 {
+                    if (cancellationToken.IsCancellationRequested || Item != currentItem)
+                    {
+                        return;
+                    }
+
                     Preview.FileName = currentItem.Name;
                     Preview.DateModified = currentItem.DateModified?.ToString(CultureInfo.CurrentCulture);
                     Preview.IsFolder = currentItem is FolderItem;
