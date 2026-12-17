@@ -51,6 +51,16 @@
                             <tkcontrols:SettingsCard ContentAlignment="Left">
                                 <ptcontrols:CheckBoxWithDescriptionControl x:Uid="GrabAndMove_UseAltResize" IsChecked="{x:Bind ViewModel.UseAltResize, Mode=TwoWay}" />
                             </tkcontrols:SettingsCard>
+                            <tkcontrols:SettingsCard x:Uid="GrabAndMove_OppositeResizeModifier" IsEnabled="{x:Bind ViewModel.UseAltResize, Mode=OneWay}">
+                                <ComboBox
+                                    MinWidth="{StaticResource SettingActionControlMinWidth}"
+                                    AutomationProperties.AutomationId="ComboBox_GrabAndMove_OppositeResizeModifier"
+                                    SelectedIndex="{x:Bind ViewModel.OppositeResizeModifier, Mode=TwoWay}">
+                                    <ComboBoxItem x:Uid="GrabAndMove_OppositeResizeModifier_Ctrl" />
+                                    <ComboBoxItem x:Uid="GrabAndMove_OppositeResizeModifier_Shift" />
+                                    <ComboBoxItem x:Uid="GrabAndMove_OppositeResizeModifier_Disabled" />
+                                </ComboBox>
+                            </tkcontrols:SettingsCard>
                         </tkcontrols:SettingsExpander.Items>
                     </tkcontrols:SettingsExpander>
                     <tkcontrols:SettingsCard x:Uid="GrabAndMove_DoNotActivateOnGameMode" HeaderIcon="{ui:FontIcon Glyph=&#xE7FC;}">

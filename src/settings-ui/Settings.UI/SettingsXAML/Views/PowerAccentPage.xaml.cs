@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
+using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Helpers;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Settings.UI.ViewModels;
@@ -15,6 +17,8 @@ namespace Microsoft.PowerToys.Settings.UI.Views
 {
     public sealed partial class PowerAccentPage : NavigablePage, IRefreshablePage
     {
+        private readonly CharacterSetsDialogController _characterSetsDialogController = new();
+
         private PowerAccentViewModel ViewModel { get; set; }
 
         public PowerAccentPage()
@@ -23,6 +27,7 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             ViewModel = new PowerAccentViewModel(settingsUtils, SettingsRepository<GeneralSettings>.GetInstance(settingsUtils), ShellPage.SendDefaultIPCMessage);
             DataContext = ViewModel;
             this.InitializeComponent();
+            Unloaded += PowerAccentPage_Unloaded;
         }
 
         public void RefreshEnabledState()
@@ -34,7 +39,24 @@ namespace Microsoft.PowerToys.Settings.UI.Views
         private List<CharacterSetPickerGroup> _visibleCharacterSetGroups = [];
         private bool _suppressSelectionSync;
 
+        private void PowerAccentPage_Unloaded(object sender, RoutedEventArgs e)
+        {
+            _characterSetsDialogController.TryHideOpenDialog(
+                hideDialog: () => CharacterSetsDialog?.Hide(),
+                logWarning: message => Logger.LogWarning(message));
+        }
+
         private async void EditCharacterSetsButton_Click(object sender, RoutedEventArgs e)
+        {
+            await _characterSetsDialogController.TryOpenAsync(
+                isLoaded: IsLoaded,
+                hasXamlRoot: CharacterSetsDialog is not null && XamlRoot is not null,
+                prepareDialog: PrepareCharacterSetsDialog,
+                showDialogAsync: () => CharacterSetsDialog.ShowAsync().AsTask(),
+                logError: (message, ex) => Logger.LogError(message, ex));
+        }
+
+        private void PrepareCharacterSetsDialog()
         {
             var selected = new HashSet<PowerAccentLanguageModel>(ViewModel.SelectedLanguageOptions);
             _characterSetGroups = ViewModel.LanguageGroups
@@ -45,7 +67,6 @@ namespace Microsoft.PowerToys.Settings.UI.Views
             ApplyCharacterSetsFilter(string.Empty);
 
             CharacterSetsDialog.XamlRoot = XamlRoot;
-            await CharacterSetsDialog.ShowAsync();
         }
 
         private void ApplyCharacterSetsFilter(string query)
@@ -172,6 +193,65 @@ namespace Microsoft.PowerToys.Settings.UI.Views
                 .ToArray();
 
             ((App)Application.Current).OpenPowerAccentReferenceGuideWindow(selectedCodes);
+        }
+
+        internal sealed class CharacterSetsDialogController
+        {
+            public bool IsDialogOpen { get; private set; }
+
+            public async Task<bool> TryOpenAsync(
+                bool isLoaded,
+                bool hasXamlRoot,
+                Action prepareDialog,
+                Func<Task> showDialogAsync,
+                Action<string, Exception> logError = null)
+            {
+                ArgumentNullException.ThrowIfNull(prepareDialog);
+                ArgumentNullException.ThrowIfNull(showDialogAsync);
+
+                if (IsDialogOpen || !isLoaded || !hasXamlRoot)
+                {
+                    return false;
+                }
+
+                IsDialogOpen = true;
+                try
+                {
+                    prepareDialog();
+                    await showDialogAsync();
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    logError?.Invoke("Failed to show Quick Accent character sets dialog.", ex);
+                    return false;
+                }
+                finally
+                {
+                    IsDialogOpen = false;
+                }
+            }
+
+            public bool TryHideOpenDialog(Action hideDialog, Action<string> logWarning = null)
+            {
+                ArgumentNullException.ThrowIfNull(hideDialog);
+
+                if (!IsDialogOpen)
+                {
+                    return false;
+                }
+
+                try
+                {
+                    hideDialog();
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    logWarning?.Invoke($"Failed to hide Quick Accent character sets dialog: {ex.Message}");
+                    return false;
+                }
+            }
         }
     }
 }

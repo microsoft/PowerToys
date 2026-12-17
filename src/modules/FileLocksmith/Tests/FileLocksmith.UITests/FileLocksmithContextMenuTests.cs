@@ -185,7 +185,7 @@ public sealed class FileLocksmithContextMenuTests : UITestBase
     public void ContextMenuTracksModuleEnabledState()
     {
         RequireDefaultTier();
-        var settings = NavigateToFileLocksmithSettings();
+        var settings = FileLocksmithSettingsUi.NavigateToFileLocksmithSettings();
         var toggle = settings.Find<ToggleSwitch>(By.Name(FileLocksmithConstants.ModuleName));
         Assert.IsTrue(toggle.IsOn, "File Locksmith did not start from the deterministic enabled baseline.");
 
@@ -466,38 +466,6 @@ public sealed class FileLocksmithContextMenuTests : UITestBase
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostMessageW(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
-
-    private static bool WaitForElementSearch(Session session, By by, int timeoutMS) =>
-        session.WaitFor(
-            () => session.Has(by, timeoutMS: 500),
-            timeoutMS: timeoutMS,
-            pollIntervalMS: 200);
-
-    private static Session NavigateToFileLocksmithSettings()
-    {
-        var settings = Session.FromProcess(
-            "PowerToys.Settings",
-            PowerToysModule.PowerToysSettings,
-            timeoutMS: 15_000);
-        if (WaitForElementSearch(settings, By.AccessibilityId("FileLocksmithEnableFileLocksmith"), timeoutMS: 5_000))
-        {
-            return settings;
-        }
-
-        if (!WaitForElementSearch(settings, By.AccessibilityId("FileLocksmithNavItem"), timeoutMS: 5_000))
-        {
-            settings.Find<NavigationViewItem>(By.AccessibilityId("FileManagementNavItem")).Click(msPostAction: 500);
-            Assert.IsTrue(
-                WaitForElementSearch(settings, By.AccessibilityId("FileLocksmithNavItem"), timeoutMS: 5_000),
-                "The File Management navigation group did not expose File Locksmith.");
-        }
-
-        settings.Find<NavigationViewItem>(By.AccessibilityId("FileLocksmithNavItem")).Click(msPostAction: 500);
-        Assert.IsTrue(
-            WaitForElementSearch(settings, By.AccessibilityId("FileLocksmithEnableFileLocksmith"), timeoutMS: 60_000),
-            "The File Locksmith settings page did not become ready.");
-        return settings;
-    }
 
     private static ToggleSwitch SetModuleEnabled(ToggleSwitch toggle, bool enabled)
     {

@@ -98,9 +98,17 @@ enum class ResizeHandle
     Left,
 };
 
+enum class OppositeResizeModifier
+{
+    Ctrl,
+    Shift,
+    Disabled,
+};
+
 struct SettingsSnapshot
 {
     GrabAndMoveModifier modifierKey = GrabAndMoveModifier::Alt;
+    OppositeResizeModifier oppositeResizeModifier = OppositeResizeModifier::Ctrl;
     bool shouldAbsorbAlt = true;
     bool showGeometry = false;
     bool oneFingerMove = false;
@@ -144,6 +152,7 @@ struct InteractionState
     POINT lastPoint{};
     RECT windowRect{};
     ResizeHandle resizeHandle = ResizeHandle::None;
+    bool oppositeEdgeResize = false;
     bool firstUpdate = false;
     bool pinching = false; // pinch temporarily resizes a one-finger move
 };
@@ -776,6 +785,13 @@ static bool TryLoadSettingsFromFile(const SettingsSnapshot& current, SettingsSna
         if (auto v = values.get_int_value(L"modifierKey"))
         {
             updated.modifierKey = (*v == 1) ? GrabAndMoveModifier::Win : GrabAndMoveModifier::Alt;
+        }
+
+        if (auto v = values.get_int_value(L"oppositeResizeModifier"))
+        {
+            updated.oppositeResizeModifier = (*v >= 0 && *v <= 2) ?
+                                                 static_cast<OppositeResizeModifier>(*v) :
+                                                 OppositeResizeModifier::Ctrl;
         }
 
         if (auto v = values.get_string_value(L"excluded_apps"))
@@ -1998,6 +2014,31 @@ static ResizeHandle GetClosestHandle(POINT pt, const RECT& rc)
     return closest;
 }
 
+static ResizeHandle GetOppositeHandle(ResizeHandle handle)
+{
+    switch (handle)
+    {
+    case ResizeHandle::TopLeft:
+        return ResizeHandle::BottomRight;
+    case ResizeHandle::Top:
+        return ResizeHandle::Bottom;
+    case ResizeHandle::TopRight:
+        return ResizeHandle::BottomLeft;
+    case ResizeHandle::Right:
+        return ResizeHandle::Left;
+    case ResizeHandle::BottomRight:
+        return ResizeHandle::TopLeft;
+    case ResizeHandle::Bottom:
+        return ResizeHandle::Top;
+    case ResizeHandle::BottomLeft:
+        return ResizeHandle::TopRight;
+    case ResizeHandle::Left:
+        return ResizeHandle::Right;
+    default:
+        return ResizeHandle::None;
+    }
+}
+
 static HCURSOR CursorForHandle(ResizeHandle handle)
 {
     switch (handle)
@@ -2301,6 +2342,11 @@ static constexpr bool IsTouchResizeSource(GrabAndMoveInput::Source source)
     return source == Source::Touch || source == Source::Touchpad;
 }
 
+static bool KeepsStartingHandle(const InteractionState& interaction)
+{
+    return interaction.oppositeEdgeResize || IsTouchResizeSource(interaction.source);
+}
+
 // ---------------------------------------------------------------------------
 // Deferred activation helpers.
 // A modifier+button press does not start an interaction immediately; it is held
@@ -2313,6 +2359,7 @@ static bool BeginInteraction(
     MouseButton button,
     HWND hwnd,
     POINT pt,
+    bool oppositeEdgeResize,
     GrabAndMoveInput::Source source = GrabAndMoveInput::Source::Mouse)
 {
     RECT windowRect{};
@@ -2333,6 +2380,11 @@ static bool BeginInteraction(
     g_interaction.windowRect = windowRect;
     g_interaction.firstUpdate = true;
     g_interaction.resizeHandle = action == InteractionAction::Resize ? GetClosestHandle(pt, windowRect) : ResizeHandle::None;
+    g_interaction.oppositeEdgeResize = oppositeEdgeResize;
+    if (oppositeEdgeResize)
+    {
+        g_interaction.resizeHandle = GetOppositeHandle(g_interaction.resizeHandle);
+    }
 
     g_modifierSession.consumed = true;
     g_modifierSession.disposition = ModifierHoldDisposition::Activated;
@@ -2354,7 +2406,7 @@ static bool BeginInteraction(
     return true;
 }
 
-static void ArmPendingInteraction(InteractionAction action, MouseButton button, HWND hwnd, POINT pt)
+static void ArmPendingInteraction(InteractionAction action, MouseButton button, HWND hwnd, POINT pt, bool oppositeEdgeResize)
 {
     g_interaction = {};
     g_interaction.phase = InteractionPhase::Pending;
@@ -2362,6 +2414,7 @@ static void ArmPendingInteraction(InteractionAction action, MouseButton button, 
     g_interaction.button = button;
     g_interaction.target = hwnd;
     g_interaction.startPoint = pt;
+    g_interaction.oppositeEdgeResize = oppositeEdgeResize;
 }
 
 // Replays a modifier+click to the target: first the absorbed modifier key-down
@@ -2648,6 +2701,33 @@ static constexpr bool IsWinKey(DWORD vkCode)
     return vkCode == VK_LWIN || vkCode == VK_RWIN;
 }
 
+static constexpr bool IsShiftKey(DWORD vkCode)
+{
+    return vkCode == VK_SHIFT || vkCode == VK_LSHIFT || vkCode == VK_RSHIFT;
+}
+
+static constexpr bool IsCtrlKey(DWORD vkCode)
+{
+    return vkCode == VK_CONTROL || vkCode == VK_LCONTROL || vkCode == VK_RCONTROL;
+}
+
+static bool IsOppositeResizeModifierKey(DWORD vkCode)
+{
+    if (!g_settings.useAltResize)
+    {
+        return false;
+    }
+
+    return (g_settings.oppositeResizeModifier == OppositeResizeModifier::Ctrl && IsCtrlKey(vkCode)) ||
+           (g_settings.oppositeResizeModifier == OppositeResizeModifier::Shift && IsShiftKey(vkCode));
+}
+
+static bool IsOppositeResizeModifierPressed()
+{
+    return (IsOppositeResizeModifierKey(VK_CONTROL) && (GetAsyncKeyState(VK_CONTROL) & 0x8000)) ||
+           (IsOppositeResizeModifierKey(VK_SHIFT) && (GetAsyncKeyState(VK_SHIFT) & 0x8000));
+}
+
 static constexpr bool IsModifierKey(DWORD vkCode, GrabAndMoveModifier modifier)
 {
     return modifier == GrabAndMoveModifier::Win ? IsWinKey(vkCode) : IsAltKey(vkCode);
@@ -2655,8 +2735,8 @@ static constexpr bool IsModifierKey(DWORD vkCode, GrabAndMoveModifier modifier)
 
 static bool HasConflictingInput(GrabAndMoveModifier modifier)
 {
-    if ((GetAsyncKeyState(VK_CONTROL) & 0x8000) ||
-        (GetAsyncKeyState(VK_SHIFT) & 0x8000) ||
+    if (((GetAsyncKeyState(VK_CONTROL) & 0x8000) && !IsOppositeResizeModifierKey(VK_CONTROL)) ||
+        ((GetAsyncKeyState(VK_SHIFT) & 0x8000) && !IsOppositeResizeModifierKey(VK_SHIFT)) ||
         g_heldNonAltKeyCount > 0)
     {
         return true;
@@ -2673,7 +2753,7 @@ static bool HasConflictingInput(GrabAndMoveModifier modifier)
 
 static void TrackHeldNonModifierKey(DWORD vkCode, WPARAM message)
 {
-    if (IsAltKey(vkCode) || IsWinKey(vkCode))
+    if (IsAltKey(vkCode) || IsWinKey(vkCode) || IsShiftKey(vkCode) || IsCtrlKey(vkCode))
     {
         return;
     }
@@ -2712,7 +2792,8 @@ static HookDisposition ReleaseModifierSession()
 
     HookDisposition disposition = HookDisposition::Chain;
     if (interactionConsumedModifier &&
-        g_modifierSession.modifier == GrabAndMoveModifier::Win &&
+        (g_modifierSession.modifier == GrabAndMoveModifier::Win ||
+         (g_settings.shouldAbsorbAlt && g_modifierSession.replayedDown)) &&
         !g_modifierSession.absorbed)
     {
         INPUT dummy{};
@@ -2786,8 +2867,22 @@ static HookDisposition HandleKeyboardEvent(WPARAM message, const KBDLLHOOKSTRUCT
     {
         ReplayCapturedModifier(ModifierReplay::DownOnly);
         g_modifierSession.absorbed = false;
-        g_modifierSession.pressed = false;
+        // The resize modifier participates in gestures, but still reaches applications
+        // with the activation modifier when no mouse gesture is claimed.
+        if (!IsOppositeResizeModifierKey(key.vkCode))
+        {
+            g_modifierSession.pressed = false;
+        }
         g_modifierSession.replayedDown = true;
+    }
+
+    if (HasModifierSession() &&
+        !g_modifierSession.consumed &&
+        IsKeyDownMessage(message) &&
+        !IsModifierKey(key.vkCode, g_modifierSession.modifier) &&
+        !IsOppositeResizeModifierKey(key.vkCode))
+    {
+        g_modifierSession.pressed = false;
     }
 
     TrackHeldNonModifierKey(key.vkCode, message);
@@ -2985,7 +3080,8 @@ static constexpr InteractionAction ActionForButton(MouseButton button)
 
 static HookDisposition HandleActionButtonDown(MouseButton button, POINT point)
 {
-    const InteractionAction action = ActionForButton(button);
+    const bool oppositeEdgeResize = IsOppositeResizeModifierPressed();
+    const InteractionAction action = oppositeEdgeResize ? InteractionAction::Resize : ActionForButton(button);
 
     if (g_interaction.phase == InteractionPhase::Active)
     {
@@ -3013,7 +3109,7 @@ static HookDisposition HandleActionButtonDown(MouseButton button, POINT point)
 
     if (g_modifierSession.disposition == ModifierHoldDisposition::Activated)
     {
-        return BeginInteraction(action, button, target.window, point) ? HookDisposition::Swallow : EnterModifierPassthrough(button, false);
+        return BeginInteraction(action, button, target.window, point, oppositeEdgeResize) ? HookDisposition::Swallow : EnterModifierPassthrough(button, false);
     }
 
     if (g_interaction.phase == InteractionPhase::Pending)
@@ -3021,7 +3117,7 @@ static HookDisposition HandleActionButtonDown(MouseButton button, POINT point)
         return HookDisposition::Chain;
     }
 
-    ArmPendingInteraction(action, button, target.window, point);
+    ArmPendingInteraction(action, button, target.window, point, oppositeEdgeResize);
     return HookDisposition::Swallow;
 }
 
@@ -3164,7 +3260,7 @@ private:
         StepTouchCatcherAside();
         const ActionTarget target = ResolveActionTarget(start, action);
         return target.eligibility == TargetEligibility::Eligible &&
-               BeginInteraction(action, MouseButton::None, target.window, start, GrabAndMoveInput::Source::Touchpad);
+               BeginInteraction(action, MouseButton::None, target.window, start, false, GrabAndMoveInput::Source::Touchpad);
     }
 
     RECT m_baseline{};
@@ -3380,7 +3476,7 @@ private:
         }
         const ActionTarget target = ResolveActionTarget(start, action);
         return target.eligibility == TargetEligibility::Eligible &&
-               BeginInteraction(action, MouseButton::None, target.window, start, GrabAndMoveInput::Source::Touch);
+               BeginInteraction(action, MouseButton::None, target.window, start, false, GrabAndMoveInput::Source::Touch);
     }
 };
 static TouchMoveHost g_touchMoveHost;
@@ -3456,7 +3552,8 @@ static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mo
                     pending.action,
                     pending.button,
                     pending.target,
-                    pending.startPoint))
+                    pending.startPoint,
+                    pending.oppositeEdgeResize))
             {
                 if (pending.action == InteractionAction::Resize)
                 {
@@ -3534,6 +3631,10 @@ static HookDisposition HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& mo
         }
         else
         {
+            if (g_interaction.oppositeEdgeResize)
+            {
+                HandleDragResize(mouse.pt);
+            }
             FinishResizeInteraction();
         }
 
@@ -3690,7 +3791,7 @@ static void HandleDragResize(POINT pt)
             PrepareOverlayMetrics(g_interaction.target);
 
             g_interaction.lastPoint = pt;
-            if (!IsTouchResizeSource(g_interaction.source))
+            if (!KeepsStartingHandle(g_interaction))
             {
                 g_interaction.resizeHandle = GetClosestHandle(pt, g_interaction.windowRect);
             }
@@ -3699,10 +3800,18 @@ static void HandleDragResize(POINT pt)
 
     int dx = pt.x - g_interaction.lastPoint.x;
     int dy = pt.y - g_interaction.lastPoint.y;
+    if (g_interaction.oppositeEdgeResize)
+    {
+        dx = -dx;
+        dy = -dy;
+    }
 
-    // Keep the starting edge or corner for the entire two-finger drag.
-    const ResizeHandle newHandle = IsTouchResizeSource(g_interaction.source) ?
-        g_interaction.resizeHandle : GetClosestHandle(pt, g_interaction.windowRect);
+    // Two-finger drags keep their starting edge or corner. Opposite-edge resizing
+    // keeps its original anchor even when the pointer crosses into another
+    // handle's region.
+    const ResizeHandle newHandle = KeepsStartingHandle(g_interaction) ?
+                                       g_interaction.resizeHandle :
+                                       GetClosestHandle(pt, g_interaction.windowRect);
     if (newHandle != g_interaction.resizeHandle)
     {
         g_interaction.resizeHandle = newHandle;
