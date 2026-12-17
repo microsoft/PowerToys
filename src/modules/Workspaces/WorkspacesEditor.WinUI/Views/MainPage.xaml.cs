@@ -6,6 +6,7 @@ using System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
+using WorkspacesEditor.Helpers;
 using WorkspacesEditor.Models;
 using WorkspacesEditor.ViewModels;
 
@@ -29,17 +30,9 @@ namespace WorkspacesEditor.Views
                 this.DataContext = vm;
                 Bindings.Update();
 
+                vm.PropertyChanged -= ViewModel_PropertyChanged;
                 vm.PropertyChanged += ViewModel_PropertyChanged;
-
-                this.Loaded -= OnLoaded;
-                this.Loaded += OnLoaded;
             }
-        }
-
-        private void OnLoaded(object sender, RoutedEventArgs e)
-        {
-            this.Loaded -= OnLoaded;
-            NewProjectButton.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -53,7 +46,9 @@ namespace WorkspacesEditor.Views
 
         private void ViewModel_PropertyChanged(object sender, System.ComponentModel.PropertyChangedEventArgs args)
         {
-            if (args.PropertyName == nameof(MainViewModel.IsWorkspacesViewEmpty) && ViewModel.IsWorkspacesViewEmpty)
+            if ((args.PropertyName == nameof(MainViewModel.IsWorkspacesViewEmpty) ||
+                 args.PropertyName == nameof(MainViewModel.EmptyWorkspacesViewMessage)) &&
+                ViewModel.IsWorkspacesViewEmpty)
             {
                 var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(EmptyStateText);
                 peer?.RaiseAutomationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationEvents.LiveRegionChanged);
@@ -78,8 +73,33 @@ namespace WorkspacesEditor.Views
             Project project = GetProjectFromSender(sender);
             if (project != null)
             {
-                ViewModel.CloseAllPopups();
                 ViewModel.EditProject(project);
+            }
+        }
+
+        private void EditMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            Project project = GetProjectFromSender(sender);
+            if (project != null)
+            {
+                ViewModel?.EditProject(project);
+            }
+        }
+
+        private async void DeleteMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            Project project = GetProjectFromSender(sender);
+            if (project == null || ViewModel == null || ViewModel.WorkspaceSaveConflict || !ViewModel.Workspaces.Contains(project))
+            {
+                return;
+            }
+
+            if (await WorkspaceDeleteDialog.ConfirmDeleteAsync(this) &&
+                ViewModel != null &&
+                !ViewModel.WorkspaceSaveConflict &&
+                ViewModel.Workspaces.Contains(project))
+            {
+                ViewModel.DeleteProject(project);
             }
         }
 
@@ -87,13 +107,18 @@ namespace WorkspacesEditor.Views
         {
             if (sender is FrameworkElement element)
             {
+                if (element.Tag is Project taggedProject)
+                {
+                    return taggedProject;
+                }
+
                 // Direct DataContext (works for card button with DataContext="{x:Bind}")
                 if (element.DataContext is Project project)
                 {
                     return project;
                 }
 
-                // For MenuFlyoutItems inside a flyout, walk up the visual tree
+                // Walk up the visual tree as a fallback
                 var parent = element;
                 while (parent != null)
                 {

@@ -130,22 +130,80 @@ namespace WorkspacesEditor.Models
             }
         }
 
-        public bool Minimized { get; set; }
+        private bool _minimized;
+        private bool _maximized;
 
-        public bool Maximized { get; set; }
+        public bool Minimized
+        {
+            get => _minimized;
+            set => UpdateWindowState(_maximized, value);
+        }
 
-        public bool EditPositionEnabled => !Minimized && !Maximized;
+        public bool Maximized
+        {
+            get => _maximized;
+            set => UpdateWindowState(value, _minimized);
+        }
+
+        public bool EditPositionEnabled => !_minimized && !_maximized;
 
         public int PositionComboboxIndex
         {
-            get => Maximized ? (int)WindowPositionKind.Maximized : Minimized ? (int)WindowPositionKind.Minimized : (int)WindowPositionKind.Custom;
+            get => _maximized ? (int)WindowPositionKind.Maximized : _minimized ? (int)WindowPositionKind.Minimized : (int)WindowPositionKind.Custom;
             set
             {
-                Maximized = value == (int)WindowPositionKind.Maximized;
-                Minimized = value == (int)WindowPositionKind.Minimized;
-                OnPropertyChanged(nameof(EditPositionEnabled));
+                if (value is < (int)WindowPositionKind.Custom or > (int)WindowPositionKind.Minimized)
+                {
+                    return;
+                }
+
+                bool maximized = value == (int)WindowPositionKind.Maximized;
+                bool minimized = value == (int)WindowPositionKind.Minimized;
+                if (!UpdateWindowState(maximized, minimized))
+                {
+                    return;
+                }
+
                 RedrawPreviewImage();
             }
+        }
+
+        private bool UpdateWindowState(bool maximized, bool minimized)
+        {
+            if (_maximized == maximized && _minimized == minimized)
+            {
+                return false;
+            }
+
+            bool wasEditPositionEnabled = EditPositionEnabled;
+            bool maximizedChanged = _maximized != maximized;
+            bool minimizedChanged = _minimized != minimized;
+
+            _maximized = maximized;
+            _minimized = minimized;
+
+            if (maximizedChanged)
+            {
+                OnPropertyChanged(nameof(Maximized));
+            }
+
+            if (minimizedChanged)
+            {
+                OnPropertyChanged(nameof(Minimized));
+            }
+
+            OnPropertyChanged(nameof(PositionComboboxIndex));
+
+            if (wasEditPositionEnabled != EditPositionEnabled)
+            {
+                OnPropertyChanged(nameof(EditPositionEnabled));
+                if (IsIncluded)
+                {
+                    Parent?.NotifyCanBeSavedChanged();
+                }
+            }
+
+            return true;
         }
 
         public string AppMainParams
@@ -191,7 +249,7 @@ namespace WorkspacesEditor.Models
                 bool sizeChanged = value.Width != _position.Width || value.Height != _position.Height;
                 _position = value;
                 _scaledPosition = null;
-                if (sizeChanged && IsIncluded)
+                if (sizeChanged && IsIncluded && EditPositionEnabled)
                 {
                     Parent?.NotifyCanBeSavedChanged();
                 }
@@ -310,8 +368,7 @@ namespace WorkspacesEditor.Models
 
             if (beforeCapture.PositionComboboxIndex != current.PositionComboboxIndex)
             {
-                Maximized = current.Maximized;
-                Minimized = current.Minimized;
+                UpdateWindowState(current.Maximized, current.Minimized);
             }
 
             // The snapshot owns the new layout except for fields edited while it was running.

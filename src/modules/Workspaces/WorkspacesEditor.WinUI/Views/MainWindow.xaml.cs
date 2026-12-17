@@ -5,7 +5,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
@@ -15,14 +14,18 @@ using Microsoft.PowerToys.Common.UI.Controls.Window;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
+using Windows.System;
 using Windows.UI.ViewManagement;
 using WinRT.Interop;
 using WinUIEx;
 using WorkspacesEditor.Helpers;
 using WorkspacesEditor.Messages;
-using WorkspacesEditor.Models;
 using WorkspacesEditor.Views;
 
 namespace WorkspacesEditor
@@ -42,8 +45,12 @@ namespace WorkspacesEditor
         private bool _lastPreviewIsDark;
         private System.ComponentModel.PropertyChangedEventHandler _vmPropertyChangedHandler;
         private Thread _hotkeyEventThread;
+        private AppWindow _appWindow;
         private SnapshotWindow _snapshotWindow;
         private OverlayBorder _overlayBorder;
+        private bool _hasObservedSnapshotMinimize;
+        private bool _isClosingSnapshot;
+        private bool _cancelSnapshotQueued;
         private bool _isDisposed;
 
         public MainWindow()
@@ -86,6 +93,9 @@ namespace WorkspacesEditor
             WindowHelpers.ForceTopBorder1PixelInsetOnWindows10(hwnd);
             AppTitleBar.Title = this.Title;
 
+            _appWindow = AppWindow;
+            _appWindow.Changed += OnAppWindowChanged;
+            this.Activated += OnMainWindowActivated;
             _lastPreviewIsDark = ThemeHelper.IsDarkTheme();
             RootGrid.ActualThemeChanged += OnActualThemeChanged;
             _uiSettings.ColorValuesChanged += OnColorValuesChanged;
@@ -132,6 +142,7 @@ namespace WorkspacesEditor
                 SearchBox.Visibility = Visibility.Visible;
                 AppTitleBar.IsBackButtonVisible = false;
                 AppTitleBar.Title = this.Title;
+                DispatcherQueue.TryEnqueue(FocusSearchBoxIfMainPage);
             });
             StrongReferenceMessenger.Default.Register<MinimizeWindowMessage>(this, (r, m) =>
             {
@@ -139,13 +150,21 @@ namespace WorkspacesEditor
             });
             StrongReferenceMessenger.Default.Register<RestoreWindowMessage>(this, (r, m) =>
             {
-                ShowWindow(WindowNative.GetWindowHandle(this), 9); // SW_RESTORE
+                var windowHandle = WindowNative.GetWindowHandle(this);
+                if (IsIconic(windowHandle))
+                {
+                    ShowWindow(windowHandle, 9); // SW_RESTORE
+                }
             });
 
             // Listen for snapshot window requests from ViewModel
             StrongReferenceMessenger.Default.Register<ShowSnapshotWindowMessage>(this, (r, m) =>
             {
                 ShowSnapshotWindow();
+            });
+            StrongReferenceMessenger.Default.Register<CloseSnapshotWindowMessage>(this, (r, m) =>
+            {
+                CloseSnapshotWindow();
             });
 
             // Bind loading ring to ViewModel.IsLoading
@@ -240,38 +259,84 @@ namespace WorkspacesEditor
             App.MainViewModel.DismissShortcutNotice();
         }
 
-        private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+        private void AppTitleBar_Loaded(object sender, RoutedEventArgs e)
         {
-            if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
+            AppTitleBar.Loaded -= AppTitleBar_Loaded;
+            if (FindVisualDescendant<TextBlock>(AppTitleBar, "PART_TitleText") is { } titleText)
+            {
+                AutomationProperties.SetHeadingLevel(titleText, AutomationHeadingLevel.Level1);
+            }
+
+            FocusSearchBoxIfMainPage();
+        }
+
+        private void FocusSearchBoxIfMainPage()
+        {
+            if (!_isDisposed &&
+                ContentFrame.Content is Views.MainPage &&
+                SearchBox.Visibility == Visibility.Visible &&
+                SearchBox.IsEnabled &&
+                !WorkspaceDeleteDialog.IsDialogOpen)
+            {
+                SearchBox.Focus(FocusState.Programmatic);
+            }
+        }
+
+        private void SearchBox_FindInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+        {
+            if (_isDisposed ||
+                ContentFrame.Content is not Views.MainPage ||
+                SearchBox.Visibility != Visibility.Visible ||
+                !SearchBox.IsEnabled ||
+                WorkspaceDeleteDialog.IsDialogOpen)
             {
                 return;
             }
 
-            sender.ItemsSource = App.MainViewModel.SearchWorkspaces(sender.Text).ToList();
+            SearchBox.Focus(FocusState.Keyboard);
+            args.Handled = true;
         }
 
-        private void SearchBox_SuggestionChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
+        private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
         {
-            if (args.SelectedItem is Project project)
-            {
-                sender.Text = project.Name;
-            }
+            App.MainViewModel.SearchTerm = sender.Text;
         }
 
         private void SearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
         {
-            var vm = App.MainViewModel;
-            var project = args.ChosenSuggestion as Project
-                ?? vm.SearchWorkspaces(args.QueryText).FirstOrDefault();
+            // Keep the user on the filtered MainPage list so they can launch or inspect matches directly.
+            App.MainViewModel.SearchTerm = args.QueryText ?? string.Empty;
+        }
 
-            if (project == null)
+        private void SearchBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key == VirtualKey.Escape && !string.IsNullOrEmpty(SearchBox.Text))
             {
-                return;
+                SearchBox.Text = string.Empty;
+                e.Handled = true;
+            }
+        }
+
+        private static T FindVisualDescendant<T>(DependencyObject parent, string name)
+            where T : FrameworkElement
+        {
+            int childCount = VisualTreeHelper.GetChildrenCount(parent);
+            for (int i = 0; i < childCount; i++)
+            {
+                DependencyObject child = VisualTreeHelper.GetChild(parent, i);
+                if (child is T typedChild && typedChild.Name == name)
+                {
+                    return typedChild;
+                }
+
+                T nested = FindVisualDescendant<T>(child, name);
+                if (nested != null)
+                {
+                    return nested;
+                }
             }
 
-            sender.Text = string.Empty;
-            vm.CloseAllPopups();
-            vm.EditProject(project);
+            return null;
         }
 
         private void AppTitleBar_BackRequested(Microsoft.UI.Xaml.Controls.TitleBar sender, object args)
@@ -372,10 +437,95 @@ namespace WorkspacesEditor
                 return;
             }
 
-            _overlayBorder = OverlayBorder.CreateForAllMonitors(OverlayBorder.GetAllMonitorBounds());
-            _snapshotWindow = new SnapshotWindow();
-            _snapshotWindow.Closed += OnSnapshotWindowClosed;
-            _snapshotWindow.Activate();
+            _cancelSnapshotQueued = false;
+            _hasObservedSnapshotMinimize = IsMainWindowMinimized();
+
+            OverlayBorder overlay = null;
+            try
+            {
+                overlay = OverlayBorder.CreateForAllMonitors(OverlayBorder.GetAllMonitorBounds());
+                var snapshotWindow = new SnapshotWindow();
+                snapshotWindow.Closed += OnSnapshotWindowClosed;
+                _overlayBorder = overlay;
+                _snapshotWindow = snapshotWindow;
+                overlay = null;
+                snapshotWindow.Activate();
+            }
+            catch
+            {
+                overlay?.Dispose();
+                CloseSnapshotWindow();
+                throw;
+            }
+        }
+
+        private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+        {
+            if (_isDisposed || _snapshotWindow == null || _isClosingSnapshot)
+            {
+                return;
+            }
+
+            if (IsMainWindowMinimized())
+            {
+                _hasObservedSnapshotMinimize = true;
+                return;
+            }
+
+            if (_hasObservedSnapshotMinimize)
+            {
+                QueueCancelSnapshotOnRestore();
+            }
+        }
+
+        private void OnMainWindowActivated(object sender, WindowActivatedEventArgs args)
+        {
+            if (_isDisposed || _snapshotWindow == null || _isClosingSnapshot || args.WindowActivationState == WindowActivationState.Deactivated)
+            {
+                return;
+            }
+
+            if (!IsMainWindowMinimized() && _hasObservedSnapshotMinimize)
+            {
+                QueueCancelSnapshotOnRestore();
+            }
+        }
+
+        private void QueueCancelSnapshotOnRestore()
+        {
+            if (_cancelSnapshotQueued)
+            {
+                return;
+            }
+
+            _cancelSnapshotQueued = true;
+            if (!DispatcherQueue.TryEnqueue(() =>
+            {
+                _cancelSnapshotQueued = false;
+                if (_isDisposed || _snapshotWindow == null || _isClosingSnapshot || IsMainWindowMinimized())
+                {
+                    return;
+                }
+
+                App.MainViewModel?.CancelSnapshot();
+                CloseSnapshotWindow();
+            }))
+            {
+                _cancelSnapshotQueued = false;
+                App.MainViewModel?.CancelSnapshot();
+                CloseSnapshotWindow();
+            }
+        }
+
+        private bool IsMainWindowMinimized()
+        {
+            var windowHandle = WindowNative.GetWindowHandle(this);
+            if (IsIconic(windowHandle))
+            {
+                return true;
+            }
+
+            return _appWindow?.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
         }
 
         private void OnSnapshotWindowClosed(object sender, WindowEventArgs args)
@@ -392,35 +542,51 @@ namespace WorkspacesEditor
             }
 
             _snapshotWindow = null;
+            _hasObservedSnapshotMinimize = false;
+            _cancelSnapshotQueued = false;
             var overlay = _overlayBorder;
             _overlayBorder = null;
             overlay?.Dispose();
         }
 
-        private void CloseSnapshotForShutdown()
+        private void CloseSnapshotWindow()
         {
+            if (_isClosingSnapshot)
+            {
+                return;
+            }
+
             var window = _snapshotWindow;
             var overlay = _overlayBorder;
             _snapshotWindow = null;
             _overlayBorder = null;
-            if (window != null)
+            _hasObservedSnapshotMinimize = false;
+            _cancelSnapshotQueued = false;
+
+            if (window == null && overlay == null)
             {
-                window.Closed -= OnSnapshotWindowClosed;
+                return;
             }
 
+            _isClosingSnapshot = true;
             try
             {
-                window?.CloseForShutdown();
+                if (window != null)
+                {
+                    window.Closed -= OnSnapshotWindowClosed;
+                    window.CloseWithoutNotification();
+                }
             }
             finally
             {
+                _isClosingSnapshot = false;
                 overlay?.Dispose();
             }
         }
 
         internal void CloseForShutdown()
         {
-            CloseSnapshotForShutdown();
+            CloseSnapshotWindow();
             this.Close();
         }
 
@@ -444,16 +610,29 @@ namespace WorkspacesEditor
             {
                 _isDisposed = true;
                 StrongReferenceMessenger.Default.UnregisterAll(this);
+                this.Activated -= OnMainWindowActivated;
                 RootGrid.ActualThemeChanged -= OnActualThemeChanged;
                 _uiSettings.ColorValuesChanged -= OnColorValuesChanged;
                 this.Closed -= OnClosed;
+                if (_appWindow != null)
+                {
+                    try
+                    {
+                        _appWindow.Changed -= OnAppWindowChanged;
+                    }
+                    catch (Exception ex) when (ex is COMException or ObjectDisposedException)
+                    {
+                    }
+
+                    _appWindow = null;
+                }
 
                 if (_vmPropertyChangedHandler != null && App.MainViewModel != null)
                 {
                     App.MainViewModel.PropertyChanged -= _vmPropertyChangedHandler;
                 }
 
-                CloseSnapshotForShutdown();
+                CloseSnapshotWindow();
                 _cancellationToken.Cancel();
                 _hotkeyEventThread?.Join();
                 _cancellationToken.Dispose();

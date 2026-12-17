@@ -74,22 +74,18 @@ namespace WorkspacesEditor.ViewModels
         {
             IEnumerable<Project> workspaces = GetFilteredWorkspaces();
             bool isEmpty = !(workspaces != null && workspaces.Any());
-            IsWorkspacesViewEmpty = isEmpty && !WorkspaceReadFailed;
 
             if (isEmpty)
             {
-                if (Workspaces != null && Workspaces.Count > 0)
-                {
-                    EmptyWorkspacesViewMessage = GetString("NoWorkspacesMatch");
-                }
-                else
-                {
-                    EmptyWorkspacesViewMessage = GetString("No_Workspaces_Message");
-                }
-
+                EmptyWorkspacesViewMessage = Workspaces != null && Workspaces.Count > 0
+                    ? GetString("NoWorkspacesMatch")
+                    : GetString("No_Workspaces_Message");
+                IsWorkspacesViewEmpty = !WorkspaceReadFailed;
                 WorkspacesView = new List<Project>();
                 return;
             }
+
+            IsWorkspacesViewEmpty = false;
 
             WorkspacesData.OrderBy orderBy = (WorkspacesData.OrderBy)OrderByIndex;
             if (orderBy == WorkspacesData.OrderBy.LastViewed)
@@ -106,6 +102,26 @@ namespace WorkspacesEditor.ViewModels
             }
         }
 
+        private static bool MatchesSearchQuery(Project project, string query)
+        {
+            if (project == null)
+            {
+                return false;
+            }
+
+            if (project.Name != null && project.Name.Contains(query, StringComparison.InvariantCultureIgnoreCase))
+            {
+                return true;
+            }
+
+            if (project.Applications == null)
+            {
+                return false;
+            }
+
+            return project.Applications.Any(app => app?.AppName != null && app.AppName.Contains(query, StringComparison.InvariantCultureIgnoreCase));
+        }
+
         private IEnumerable<Project> GetFilteredWorkspaces()
         {
             if (Workspaces == null)
@@ -118,25 +134,12 @@ namespace WorkspacesEditor.ViewModels
                 return Workspaces;
             }
 
-            return Workspaces.Where(x =>
-            {
-                if (x.Name != null && x.Name.Contains(SearchTerm, StringComparison.InvariantCultureIgnoreCase))
-                {
-                    return true;
-                }
-
-                if (x.Applications == null)
-                {
-                    return false;
-                }
-
-                return x.Applications.Any(app => app.AppName != null && app.AppName.Contains(SearchTerm, StringComparison.InvariantCultureIgnoreCase));
-            });
+            return Workspaces.Where(x => MatchesSearchQuery(x, SearchTerm));
         }
 
         /// <summary>
-        /// Returns the workspaces matching the given query (by workspace name or contained app name),
-        /// used to populate the title bar search suggestions. Returns an empty list for an empty query.
+        /// Returns the workspaces matching the given query (by workspace name or contained app name).
+        /// Returns an empty list for an empty query.
         /// </summary>
         public IEnumerable<Project> SearchWorkspaces(string query)
         {
@@ -146,20 +149,7 @@ namespace WorkspacesEditor.ViewModels
             }
 
             return Workspaces
-                .Where(x =>
-                {
-                    if (x.Name != null && x.Name.Contains(query, StringComparison.InvariantCultureIgnoreCase))
-                    {
-                        return true;
-                    }
-
-                    if (x.Applications == null)
-                    {
-                        return false;
-                    }
-
-                    return x.Applications.Any(app => app.AppName.Contains(query, StringComparison.InvariantCultureIgnoreCase));
-                })
+                .Where(x => MatchesSearchQuery(x, query))
                 .OrderBy(x => x.Name)
                 .ToList();
         }
@@ -646,12 +636,18 @@ namespace WorkspacesEditor.ViewModels
 
         private void ReturnToOverview()
         {
+            if (!string.IsNullOrEmpty(SearchTerm))
+            {
+                SearchTerm = string.Empty;
+            }
+
             StrongReferenceMessenger.Default.Send(new GoBackMessage());
             _lastUpdatedTimer?.Start();
         }
 
         private void EndEditSession()
         {
+            bool hadSnapshot = _snapshotRequested;
             ++_editGeneration;
             if (_draft != null)
             {
@@ -669,6 +665,10 @@ namespace WorkspacesEditor.ViewModels
             WorkspaceSaveConflict = false;
             NotifyEditActions();
             _workspacesEditorIO.DiscardPublishedCapture();
+            if (hadSnapshot)
+            {
+                StrongReferenceMessenger.Default.Send(new CloseSnapshotWindowMessage());
+            }
         }
 
         private void ResumeOverview()
@@ -829,6 +829,7 @@ namespace WorkspacesEditor.ViewModels
             NotifyEditActions();
             _workspacesEditorIO.DiscardPublishedCapture();
 
+            StrongReferenceMessenger.Default.Send(new CloseSnapshotWindowMessage());
             StrongReferenceMessenger.Default.Send(new RestoreWindowMessage());
             ResumeOverview();
         }
@@ -849,6 +850,7 @@ namespace WorkspacesEditor.ViewModels
             _snapshotBase = null;
             var requestId = Guid.NewGuid();
             IsLoading = true;
+            StrongReferenceMessenger.Default.Send(new CloseSnapshotWindowMessage());
             StrongReferenceMessenger.Default.Send(new RestoreWindowMessage());
             try
             {
@@ -968,14 +970,6 @@ namespace WorkspacesEditor.ViewModels
         public void CancelProjectName(Project project)
         {
             project.Name = _projectNameBeingEdited;
-        }
-
-        internal void CloseAllPopups()
-        {
-            foreach (Project project in Workspaces)
-            {
-                project.IsPopupVisible = false;
-            }
         }
 
         private void LastUpdatedTimerTick(object sender, object e)

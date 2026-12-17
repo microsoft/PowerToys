@@ -5,7 +5,6 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:models="using:WorkspacesEditor.Models"
     xmlns:winuiex="using:WinUIEx"
     Title="Workspaces"
     Width="1100"
@@ -25,7 +24,8 @@
         <TitleBar
             x:Name="AppTitleBar"
             BackRequested="AppTitleBar_BackRequested"
-            IsTabStop="False">
+            IsTabStop="False"
+            Loaded="AppTitleBar_Loaded">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="/Assets/Workspaces/Workspaces.ico" />
             </TitleBar.IconSource>
@@ -35,25 +35,22 @@
                     x:Uid="SearchBox"
                     MaxWidth="360"
                     VerticalAlignment="Center"
+                    AutomationProperties.LandmarkType="Search"
+                    PreviewKeyDown="SearchBox_PreviewKeyDown"
                     QueryIcon="Find"
                     QuerySubmitted="SearchBox_QuerySubmitted"
-                    SuggestionChosen="SearchBox_SuggestionChosen"
-                    TextChanged="SearchBox_TextChanged"
-                    TextMemberPath="Name">
-                    <AutoSuggestBox.ItemTemplate>
-                        <DataTemplate x:DataType="models:Project">
-                            <StackPanel
-                                Padding="0,4"
-                                Orientation="Vertical"
-                                Spacing="2">
-                                <TextBlock FontWeight="SemiBold" Text="{x:Bind Name, Mode=OneWay}" />
-                                <TextBlock
-                                    FontSize="12"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="{x:Bind AppsCountString, Mode=OneWay}" />
-                            </StackPanel>
-                        </DataTemplate>
-                    </AutoSuggestBox.ItemTemplate>
+                    TextChanged="SearchBox_TextChanged">
+                    <AutoSuggestBox.TextBoxStyle>
+                        <Style BasedOn="{StaticResource AutoSuggestBoxTextBoxStyle}" TargetType="TextBox">
+                            <Setter Property="AutomationProperties.AutomationId" Value="SearchTextBox" />
+                        </Style>
+                    </AutoSuggestBox.TextBoxStyle>
+                    <AutoSuggestBox.KeyboardAccelerators>
+                        <KeyboardAccelerator
+                            Key="F"
+                            Invoked="SearchBox_FindInvoked"
+                            Modifiers="Control" />
+                    </AutoSuggestBox.KeyboardAccelerators>
                 </AutoSuggestBox>
             </TitleBar.Content>
             <TitleBar.Resources>
