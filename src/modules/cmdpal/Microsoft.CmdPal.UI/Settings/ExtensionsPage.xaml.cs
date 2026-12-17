@@ -33,6 +33,11 @@ public sealed partial class ExtensionsPage : Page, IDisposable
         var settingsService = App.Current.Services.GetRequiredService<ISettingsService>();
         var languageService = App.Current.Services.GetRequiredService<ILanguageService>();
         viewModel = new SettingsViewModel(topLevelCommandManager, _mainTaskScheduler, themeService, settingsService, languageService);
+
+        // Attach the source before layout, but defer creating cards until the
+        // HasResults binding sets visibility during Loading.
+        ProvidersRepeater.Visibility = Visibility.Collapsed;
+        ProvidersRepeater.ItemsSource = viewModel.Extensions.FilteredProviders;
     }
 
     internal ProviderSettingsViewModel? FindProvider(string providerId) =>
