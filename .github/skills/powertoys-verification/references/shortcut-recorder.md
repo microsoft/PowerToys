@@ -109,18 +109,3 @@ field/document-value restoration is therefore distinct from byte restoration. Pr
 and persisted values match the original, close only an owned Settings writer through
 normal UI, then use the paired file restore for authorized cleanup. Never use file
 restoration to disguise a failed shortcut assignment or unverified binding.
-
-## Acceptance
-
-```powershell
-pwsh -NoProfile -File "$skill\scripts\tests\Test-PtShortcutRecorder.ps1" -Workspace <new-folder>
-pwsh -NoProfile -STA -File "$skill\scripts\tests\Test-PtShortcutRecorder.ps1" `
-    -Workspace <new-folder> -Interactive -SettingsHwnd <existing-settings-hwnd>
-```
-
-Interactive acceptance exercises SG and Color Picker serially, temporarily enables a
-disabled fixture through Settings and restores its flag, checks Save/Cancel and observer
-failure, and preserves an existing custom original shortcut. It records positive
-round trips through the shared recorder with passive captures. Its `recorded` run remains open for
-the caller's final owned-window/exact-byte/desktop cleanup and fixed report finalization.
-It is infrastructure acceptance, not completion of the SG release checklist.

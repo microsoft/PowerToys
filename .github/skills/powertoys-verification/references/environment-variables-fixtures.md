@@ -147,11 +147,6 @@ The variable journal still needs Path/TMP and affected-file snapshots before mut
 Profile fixture ownership, actual product postconditions and exact cleanup remain the
 caller's responsibilities. No speculative replay is performed after an action error.
 
-Run `scripts\tests\Test-PtEnvironmentVariablesUi.ps1` for synthetic provider coverage of
-row scoping, hidden duplicates, modal guards, private errors and complete native values.
-Synthetic tests cannot certify live provider behavior; retain explicit live-case results
-and environment blockers separately.
-
 ## Private preservation
 
 Create a unique recovery directory under local TEMP, **outside the report workspace**,
@@ -480,48 +475,3 @@ For `get-property --json`, read the named member under `properties`, for example
 Existing-variable duplicate check, verify selection before acting and leave an already
 selected row selected. A disabled Add button with nothing selected does not prove
 duplicate prevention.
-
-## Mechanical regression
-
-Run `scripts\tests\Test-PtEnvironmentVariablesState.ps1`. It uses temporary files and
-an isolated `HKCU\Software\PowerToysVerificationTests\<guid>` subkey, never real
-environment variables. It checks byte-exact/absence restore, raw expandable/empty values,
-unsupported kinds, duplicate registration, encryption, unsealed/intervening conflicts,
-idempotence and privacy projection. These checks validate the helper, not module behavior.
-It also uses mocked CLI responses to check repeated-row scope, duplicate/missing targets,
-mandatory safety snapshots and dialog identity before input and commit; no live editor
-is launched by these regressions.
-
-`scripts\tests\Test-PtEnvironmentVariablesIntegration.ps1` additionally imports the WIP
-bootstrap and checks the frozen mapping, source aliases, input manifest, common cleanup/recorder integration,
-conflict reporting and exclusion of private payloads from a synthetic archive. It uses
-only disposable files, not live environment variables or product UI.
-
-## Restoration sources
-
-Windows contracts:
-
-- [RegistryValueOptions.DoNotExpandEnvironmentNames](https://learn.microsoft.com/en-us/dotnet/api/microsoft.win32.registryvalueoptions?view=net-10.0)
-  and [RegistryKey.GetValueKind](https://learn.microsoft.com/en-us/dotnet/api/microsoft.win32.registrykey.getvaluekind?view=net-10.0):
-  capture unexpanded text separately from the registry type.
-- [RegistryKey.SetValue overloads](https://learn.microsoft.com/en-us/dotnet/api/microsoft.win32.registrykey.setvalue?view=net-10.0)
-  and [DeleteValue](https://learn.microsoft.com/en-us/dotnet/api/microsoft.win32.registrykey.deletevalue?view=net-10.0):
-  explicitly typed restore and restoring absence.
-- [Environment.SetEnvironmentVariable overloads](https://learn.microsoft.com/en-us/dotnet/api/system.environment.setenvironmentvariable?view=net-10.0)
-  and [setx limitations](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/setx):
-  not substitutes for raw text/type preservation.
-- [Environment blocks and inheritance](https://learn.microsoft.com/en-us/windows/win32/procthread/environment-variables),
-  [WM_SETTINGCHANGE](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-settingchange)
-  and [SendMessageTimeoutW](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendmessagetimeoutw):
-  persistence, notification and running-process state are distinct.
-
-Repository-relative source corroboration:
-`src\modules\EnvironmentVariables\EnvironmentVariablesUILib\Models\ProfileVariablesSet.cs`
-(`Apply`, `UnApply`, `UnapplyVariable`);
-`Helpers\EnvironmentVariablesHelper.cs` under the same library root
-(`GetVariables`, `SetEnvironmentVariableFromRegistryWithoutNotify`, `NotifyEnvironmentChange`);
-`ViewModels\MainViewModel.cs` (`UnsetAppliedProfile`, `EditVariable`, `SaveAsync`);
-`Helpers\EnvironmentVariablesService.cs` (`WriteAsync`).
-These explain product undo/type inference/asynchronous persistence; they do not prove a
-particular live recovery. Helper implementation: `scripts\pt-environment-variables-state.ps1`
-relative to the verification skill root.

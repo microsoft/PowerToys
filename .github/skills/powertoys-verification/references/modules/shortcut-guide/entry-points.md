@@ -75,21 +75,3 @@ cloak and control states rather than an unexplained unavailable result.
 Capture original Settings page and navigation-group expansion, window placement, foreground/pointer, enablement and
 module/manifest files before mutation. Restore every resource even if another restoration
 fails. SG enable/disable may replace its PID; do not claim old process/cache identity.
-
-## Scoped acceptance and diagnosis
-
-```powershell
-pwsh -NoProfile -File "$skill\scripts\tests\Test-PtShortcutGuideEntryContracts.ps1" -Workspace <new-folder>
-pwsh -NoProfile -File "$skill\scripts\tests\Test-PtShortcutGuideEntryPoints.ps1" `
-    -Workspace <new-folder> -SettingsHwnd <existing-settings> -QuickAccessHwnd <actual-quick-access> `
-    -ForegroundHwnd <stable-normal-app>
-pwsh -NoProfile -File "$skill\scripts\tests\Test-PtShortcutGuideActivation.ps1" `
-    -Workspace <new-folder> -ForegroundHwnd <stable-normal-app> -Iterations 2
-```
-
-The activation diagnostic compares one-shot NamedEvent/Chord with native-only/UIA
-observation. It samples visibility, foreground and held control keys without input or
-focus changes after activation, then closes its surface and restores the desktop.
-Successful samples do not erase previous early-dismissal failures or establish their
-cause. The entry acceptance's custom-chord check does not cover Settings close/reopen,
-representative-module rows or a full Runner restart from SG-BINDINGS.

@@ -187,7 +187,7 @@ contracts; snapshot Settings page/placement before navigation, not after these h
 - For shortcut changes, use `EditButton`, `PrimaryButton`, `CloseButton` as described in
   the interaction index; verify saved fields and old/new/restored activation separately.
 - Keep CIELAB expectations independent of the product's reported conversion.
-  For CP16, include the [near-gray signed-zero fixture](../../scripts/tests/fixtures/color-picker-cielab-fixture.json)
+  For CP16, include the [near-gray signed-zero fixture](../../scripts/fixtures/color-picker-cielab-fixture.json)
   `RGB(128,128,127)`; red/white alone does not exercise negative-fraction rounding to zero.
 - General enablement is `enabled.ColorPicker` in the root PowerToys settings file. In
   `ColorPicker\settings.json`, read `properties.ActivationShortcut` as the complete binding;

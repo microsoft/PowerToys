@@ -40,6 +40,3 @@ product retention failure rather than a setup blocker.
 In `finally`, release owned input, dismiss owned SG surfaces, and close only your owned fixture
 window (e.g., `Remove-PtNotepadFixture`). Compare `Get-PtShortcutGuideTaskbarSnapshot` against
 the baseline to confirm taskbar order and pins remained untouched.
-
-Offline contract test: `pwsh -NoProfile -File "$skill\scripts\tests\Test-PtTaskbarFixture.ps1" -Workspace <new-folder>`.
-Live desktop check: `Test-PtShortcutGuideTaskbarFlow.ps1`.

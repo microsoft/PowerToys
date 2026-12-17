@@ -133,21 +133,6 @@ a statement that current restoration failed. A current PASS proves only the rece
 comparisons, not broader state equality. Keep the supplied signoff and its reasons unchanged,
 even when an older result's withheld-signoff explanation refers to historical cleanup failures.
 
-Run the portable offline acceptance without product/desktop interaction:
-
-```powershell
-& .\scripts\tests\Test-PtCompactReport.ps1 -Workspace C:\temp\compact-report-new
-& .\scripts\tests\Test-PtHtmlReport.ps1 -Workspace C:\temp\html-report-new
-```
-
-Each workspace must be new. Both accept optional `-ArchivedResults <results.json>` for read-only
-sample rendering. The legacy compact test exercises the authentic
-27-item/111-child reference case read-only; optional `-OriginalReport <report.md>` additionally
-compares sizes. Require all descriptions and children to remain present, compact output at most
-200 KiB, and output less than 30% of the original report when supplied. The test writes samples
-only under its workspace, never into the archive; a sample alone is not a complete signed-off
-export.
-
 ## §A — Per-item table in details.md (one per checklist item)
 
 ```markdown

@@ -156,22 +156,6 @@ Opening a Settings page may also serialize away retired fields; retain the origi
 files and perform authorized byte rollback only after preserving current semantics/
 classifying the exact migration and closing the owned writer.
 
-```powershell
-pwsh -NoProfile -File "$skill\scripts\tests\Test-PtModuleLifecycle.ps1" -Workspace <new-folder>
-pwsh -NoProfile -STA -File "$skill\scripts\tests\Test-PtInstalledModuleLifecycle.ps1" `
-    -Workspace <new-folder> -SettingsHwnd <owned-settings-hwnd>
-```
-
-The first command is offline with respect to PowerToys and the desktop. It includes
-one short-lived, no-window child with a temporarily restricted process DACL, reproduces
-the old `HasExited` access denial, verifies limited-rights identity and structured
-required-access denial, and restores the DACL before the child exits. It also covers
-exiting candidates, PID reuse, path/session filtering, ambiguity and error provenance;
-`results.json` and `native-probe-evidence.json` are written to the new workspace.
-
-The installed acceptance uses SG (`Resident`) and Find My Mouse (`RunnerHosted`),
-does not invoke either module's feature, and leaves its recorded run open for the
-caller's final file/directory/desktop cleanup and fixed report finalization.
 Use this helper for module-local verification. AppX-specific recycling remains a separate
 explicit adapter, not a fallback.
 
@@ -285,10 +269,3 @@ verifies the authorized installation/session/creation transition. The window rem
 not disposable; its plan's cleanup must separately restore and verify page, cloak/visibility,
 preferences and any other declared state. Existing verified replacements remain usable after
 a later failed restart attempt; an unknown new HWND still requires fresh transition evidence.
-
-`scripts\tests\Test-PtRunnerRestart.ps1` covers the contract with failure injection and an
-actual hidden native fixture supplied through `RestartAction`. It does not exercise a real
-tray or restart the installed product. `Test-PtRunnerTray.ps1` checks the tray command protocol;
-live acceptance must additionally prove the real gesture/menu/shortcut sequence and cleanup.
-Session/resource/template tests cover Settings/companion replacement authorization, immutable
-baselines and logical restoration.

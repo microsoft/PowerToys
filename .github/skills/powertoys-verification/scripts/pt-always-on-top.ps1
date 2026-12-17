@@ -160,12 +160,23 @@ function Wait-PtAlwaysOnTopAlphaChange {
         ($Before.Alpha -is [byte] -or $Before.Alpha -is [int] -or $Before.Alpha -is [long]) -and
         $Before.Alpha -ge 0 -and $Before.Alpha -le 255){[int]$Before.Alpha}
     else{throw 'Alpha baseline is unavailable; do not infer an opaque default.'}
+    $settle=@{SawTransientOpaque=$false}
     Wait-PtCondition -Description 'available changed constant alpha on the owned target' -TimeoutSeconds $TimeoutSeconds -Probe {
         $observed=Get-PtAlwaysOnTopWindowState -Identity $Identity
         if($observed.LayerStatus -ceq 'Available' -and $observed.Layered -and ($observed.LayerFlags -band 2) -ne 0 -and
             ($observed.Alpha -is [byte] -or $observed.Alpha -is [int] -or $observed.Alpha -is [long]) -and
             $observed.Alpha -ge 0 -and $observed.Alpha -le 255 -and $observed.Alpha -ne $baselineAlpha){
+            # AlwaysOnTop briefly toggles WS_EX_LAYERED before applying new alpha, producing a ~1ms Alpha=255 sample;
+            # require two consecutive 255 readings before accepting opaque as the settled value.
+            if([int]$observed.Alpha -eq 255){
+                if($settle.SawTransientOpaque){ return $observed }
+                $settle.SawTransientOpaque=$true
+                return $null
+            }
+            $settle.SawTransientOpaque=$false
             $observed
+        }else{
+            $settle.SawTransientOpaque=$false
         }
     }
 }

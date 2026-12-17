@@ -246,7 +246,3 @@ Preserve mode requires restoration unless the caller explicitly authorizes disca
 saved original; Disposable mode needs neither a backup nor original-content restoration.
 `Assert-PtClipboardRestored` remains strict; use `Assert-PtClipboardResolved` for policy-aware
 release. Retain failures without turning unrelated process transitions into recovery work.
-
-## Helper acceptance tests
-
-Offline and desktop helper tests live in `scripts\tests\Test-Pt*.ps1` (run with `pwsh -NoProfile -File <test.ps1> -Workspace <new-folder>`; add `-STA` for WinForms/clipboard tests). These validate helper infrastructure only and are never a PowerToys product sign-off.

@@ -118,12 +118,3 @@ the incremental review cache. Never edit sealed files or export while workers ar
 If export fails, retain the original error, outputs and any `export-failure-*.txt` or
 `finalization-failure-*.txt` diagnostic. A valid archive proves integrity, not a passing
 product; the hashes detect accidental corruption, not malicious rewriting of the archive.
-
-## Offline acceptance
-
-From the skill directory in PowerShell 7, run `.\scripts\tests\Test-PtVerificationReport.ps1`
-for reporter changes. It creates a new fixture workspace and tests synthetic evidence,
-mixed verdicts, interruptions, recovery, corruption, and archive relocation without driving
-the product. `.\scripts\tests\Test-PtInvocationContracts.ps1` also exercises real CLI help,
-read-only session diagnostics, nested calls and owned files/events. Neither suite is a
-PowerToys module signoff.

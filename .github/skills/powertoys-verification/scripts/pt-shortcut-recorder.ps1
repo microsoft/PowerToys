@@ -316,7 +316,10 @@ function Set-PtShortcutBinding {
                 (Get-PtShortcutDialogButton $dialog PrimaryButton).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
                 $result.Committed=$true
                 $after=Wait-PtCondition -Description 'exact persisted shortcut and complete UI HelpText' -TimeoutSeconds $timeout -Probe {
-                    $actual=Get-PtShortcutBinding $target.SettingsPath $target.PropertyPath
+                    # Settings writes settings.json non-atomically; retry transient mid-write read/parse gaps until timeout.
+                    $actual=$null
+                    try { $actual=Get-PtShortcutBinding $target.SettingsPath $target.PropertyPath }
+                    catch { return $null }
                     $button=Get-PtShortcutEditor $target
                     if((ConvertTo-PtShortcutKey $actual) -ceq (ConvertTo-PtShortcutKey $requested) -and
                         $button.Current.HelpText -ieq (Get-PtShortcutDisplay $requested $target.Identity.hwnd)){

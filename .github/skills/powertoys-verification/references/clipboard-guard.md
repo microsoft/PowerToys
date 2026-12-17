@@ -142,20 +142,3 @@ It does not replay the copy action, acknowledge an unknown write or weaken seque
 Other native errors fail immediately. Lock failures include the native error code and
 best-effort lock-holder HWND/PID (zero means unknown); the lock holder is not necessarily
 the clipboard data owner. Keeper responses/receipts preserve this metadata.
-
-`Test-PtClipboardRecovery.ps1` substitutes **all** native clipboard entry points and
-tests contention, sealed confirmation, foreign writes, action errors and partial restore.
-`Test-PtClipboardKeeper.ps1` exercises actual controller exit/reconnection, explicit discard,
-keeper exit and public Disposable creation with fake native clipboard calls. The recovery
-suite also covers post-publication observer failure, foreign writes and independent next-case
-execution after disposable failures. Neither accesses the system clipboard.
-Live acceptance now requires explicit `-DisposableClipboard`; use an isolated disposable
-session. `Test-PtSessionDesktop.ps1 -SkipClipboard` does not access clipboard data.
-Keeper WinForms/message-pump behavior and real rich-format recovery still require that
-isolated live acceptance; offline success is not a completed module sign-off.
-
-When integrating with `Invoke-PtVerificationCase`, do not return or serialize the guard,
-private original payloads or backup objects as observation artifacts. Certify restored bytes
-only after the explicit comparison. Record `NotPreserved` or `DiscardedByPolicy` as cleanup
-dispositions instead; a cleanup PASS covers only that policy, not restored contents,
-the entire desktop or other modules.

@@ -126,13 +126,16 @@ actual popup belonging to the owned target; this is not a Settings-window contro
 - Window alpha is not frame opacity. `Wait-PtAlwaysOnTopAlphaChange` compares against the
   **post-pin** observation and rejects unavailable/null/color-key-only samples. Keep the
   pre-pin alpha/flags/color-key separately for restoration; unsupported is not opaque.
+  Unpin clears `AlwaysOnTop_Pinned` slightly before removing `WS_EX_LAYERED`, so allow
+  layered-style removal to settle briefly before comparing restored styles. WinUI 3's
+  multiline `ExcludedApps` TextBox normalizes CRLF to CR internally.
 - `Get-PtAlwaysOnTopDesktop` reads membership, not desktop ownership.
   `Get-PtAlwaysOnTopGameMode` reads actual exclusive-D3D notification state, not preference.
-  In `scripts\tests\fixtures\AlwaysOnTopD3DFixture.cs`, construct `PtAotD3DFixture` with an
+  In `scripts\fixtures\AlwaysOnTopD3DFixture.cs`, construct `PtAotD3DFixture` with an
   owned WinForms Form and HAL (1) or reference (2) device on its UI thread. Independently
   recheck notification state before input. D3D itself can set topmost: establish the
   fixture baseline before testing the module. Never repeat a chord until a marker appears.
-- `scripts\tests\fixtures\ProcessAudioMeter.cs` exposes a bounded `PtProcessAudioMeter`
+- `scripts\fixtures\ProcessAudioMeter.cs` exposes a bounded `PtProcessAudioMeter`
   for exact PID/start-time and duration. Arm before input, finish, dispose in `finally`.
   It samples session peaks across active render endpoints and checks endpoint stability.
   Require exclusive non-system attribution, unmuted positive volume, initial silence,
@@ -158,11 +161,11 @@ actual popup belonging to the owned target; this is not a Settings-window contro
 
 | Fixture / resource | When needed | Ownership & baseline | Cleanup / restore | Verification |
 |---|---|---|---|---|
-| `scripts\tests\Show-PtDesktopFixture.ps1` | Ordinary pin/overlap/keys | `Start-PtOwnedProcess`; unique state directory, ready receipt and HWNDs | Unpin, compare alpha, normal tracked closure | Exact process/windows absent; selected thread-layout receipt agrees. |
+| `scripts\fixtures\Show-PtDesktopFixture.ps1` | Ordinary pin/overlap/keys | `Start-PtOwnedProcess`; unique state directory, ready receipt and HWNDs | Unpin, compare alpha, normal tracked closure | Exact process/windows absent; selected thread-layout receipt agrees. |
 | Settings/desktop | Navigation/input | Shared snapshots; borrowed identity remains borrowed | Shared restore; close only creation-proven Settings | Original page/expansion/scroll/placement/pointer; disclose draft/IME/focus limits. |
 | Module/root files and placement | UI/lifecycle | Private named-file bytes/existence plus semantics | UI values first; conflict-guarded byte cleanup with quiescent owned writers | Original bytes/existence and runtime/cache after final writes/startup. |
 | Sidecar/log namespace | Activation | Bounded original names/existence; existing logs product-owned | Only attributed new additions removable | Report deltas; no directory-wide cleanup/equality claim. |
-| Layered/menu-collision target | Specialized conditions | Owned classic fixture; original alpha/flags or foreign caption/action | Restore before release | Original attributes/command behavior; generic target insufficient. |
+| Layered/menu-collision target | Specialized conditions | Owned classic fixture; original alpha/flags or foreign caption/action using colliding command ID `0xEFE0` (`SYSTEM_MENU_TOGGLE_ALWAYS_ON_TOP_COMMAND`) | Restore before release | Original attributes/command behavior; generic target insufficient. |
 | Virtual desktop | Desktop isolation | Owned GUID and complete pre-existing desktop identity set | Proven create/switch/remove path before mutation | Original membership/set; no adjacency-based deletion. |
 | `AlwaysOnTopD3DFixture.cs` | Exclusive fullscreen | Owned Form/device; original style/bounds/topmost/display | Unpin, dispose on UI thread, restore fixture before baseline comparison | Original mode/placement/topmost; fullscreen notification ends. |
 | `ProcessAudioMeter.cs` | Sound | Exact owned module; read-only endpoint/session meters | Finish worker; dispose interfaces/event | Completed valid observation; endpoint/volume/mute unchanged. |
@@ -170,12 +173,6 @@ actual popup belonging to the owned target; this is not a Settings-window contro
 | Palette/query/history/favorites/provider | Integration | Private baseline; declare provider processes before activation | Restore UI/persistence/cache; stop only creation-proven providers | Original state and borrowed lifetime, not merely favorite removal. |
 
 ### Helper boundaries
-
-`scripts\tests\Test-PtAlwaysOnTopPinDesktop.ps1` is finite infrastructure acceptance,
-not full R0/R1. It requires initially disabled/absent module and already-visible Settings.
-`InspectOnly` navigates/restores without input or pin claims; full mode adds guarded owned
-pin/unpin. Rediscover its localized enable-toggle Name. Native state alone proves neither
-pixels nor sound.
 
 [Tracking](../session-safety.md) is not restoration; [byte rollback](../directory-snapshots.md)
 is not cache restoration. Respect absence-capable guards and keep recovery originals on conflict.

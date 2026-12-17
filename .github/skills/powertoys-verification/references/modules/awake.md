@@ -135,7 +135,7 @@ disabled and absent before resident standalone CLI launches.
 
 Use the [recorder](../recording-workflow.md), [resources](../session-safety.md) and
 [lifecycle](../module-lifecycle.md) contracts. `scripts\pt-awake.ps1` is read-only, not a
-driver/restorer; its regression is `scripts\tests\Test-PtAwake.ps1`.
+driver/restorer.
 Existing-file rollback cannot restore absence: use [directory/selected-file preservation](../directory-snapshots.md)
 instead of pre-creating files. Include indirect startup writes; keep backups private and do not roll back logs.
 

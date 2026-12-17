@@ -142,16 +142,3 @@ Only an unsafe partial switch/restoration gates dependent target mutations
 (`SafeForTarget=false`); independent offline checks and report generation continue.
 Do not turn baseline non-reproduction into a target failure, omit after-fix video, or
 claim a demonstrated fix without a genuine contrast.
-
-## Focused acceptance
-
-```powershell
-& "$skill\scripts\tests\Test-PtBaselineInstallation.ps1"
-```
-
-The offline suite simulates release metadata and installation/process mutations.
-It exercises real package-validation logic with controlled signature responses,
-private receipts, failure/rollback/reboot gates and nonblocking target continuation.
-Run `Get-PtBaselineInstallation`, `Get-PtBaselineBootState` and release resolution
-separately for read-only local checks. These tests do **not** claim a live
-install/uninstall matrix or authorize replacing the user's current installation.

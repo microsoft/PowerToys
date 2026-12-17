@@ -223,14 +223,6 @@ Use `Invoke-PtFancyZonesFileAction` only for complete deterministic predeclared 
 Do not make a desired business result a prerequisite for retaining an attributable failed
 result. Unknown concurrent changes remain conflicts. No initial baseline is replaced.
 
-The finite `scripts\tests\Test-PtFancyZonesCaseDesktop.ps1` recipe requires an initially
-disabled host, existing Settings, a new workspace and the compiled owned fixture. Built-in
-`Span`/`Child` flows are focused selections. Other supported runtime scenario IDs take `-CaseScript`
-and frozen `-ConditionScope`; `Record-CaseCondition` preserves independent judgments in
-the producing attempt. Use the existing recorder handle for same-runspace continuation.
-Old scenario memberships must be mapped explicitly to the current inventory, not relabeled
-inside historical reports. A stop marker blocks new actions while cleanup remains enabled.
-
 ### Restoration order
 
 1. Release injected input and restore owned Shell transitions. Never send Escape to an
@@ -261,12 +253,6 @@ Cancel, spanning modes, history variants and conditional hardware scopes separat
 invent cross-products. Run unavailable conditional coverage as scoped limitations, not a
 reason to skip ordinary paths. Source/format review and helper regressions do not certify
 every scenario live.
-
-For bounded live helper acceptance, the same recipe supports `AcceptanceShell`,
-`AcceptancePersistence` and `AcceptanceObservation` with the matching scripts under
-`scripts\tests\cases` and `scripts\tests\fixtures\fancyzones-helper-acceptance.json`.
-These three groups use `InfrastructureAcceptance`, not the module's Scenario A signoff.
-The Shell group uses `-ObservationOnly` to avoid activating FancyZones.
 
 ## References
 

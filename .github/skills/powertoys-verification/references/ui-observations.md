@@ -46,5 +46,3 @@ Failures throw `PtUiObservation.<status>` with `Exception.Data['UiObservation']`
 UIA calls are synchronous; password content is never read and text whitespace is not normalized.
 Live reads record automatically inside an active attempt. Store concise facts in `Actual` and
 full objects in `-Detail` or a registered artifact.
-
-Offline/installed tests: `Test-PtUiObservation.ps1` and `Test-PtInstalledUiObservation.ps1`.

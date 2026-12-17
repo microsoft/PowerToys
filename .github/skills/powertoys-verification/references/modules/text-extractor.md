@@ -155,7 +155,7 @@ belonging to the exact OCR process ID.
 
 ### Helper boundaries
 
-The [scene helper](../../scripts/tests/Show-PtTextExtractorFixture.ps1) renders region,
+The [scene helper](../../scripts/fixtures/Show-PtTextExtractorFixture.ps1) renders region,
 line/table text and blank space. Pass an existing new absolute `-StateDirectory` and
 optional zero-based `-MonitorIndex` to a dedicated `pwsh -STA` launch. Supply
 `-LanguageSample` with independently known text for an installed non-Latin OCR

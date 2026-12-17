@@ -65,9 +65,6 @@ The mode is stored in the original snapshot and cannot be weakened on resume. Hi
 changed native placement is rejected rather than activated; `NoActivate` cannot also permit Runner restart.
 
 Use the same template for the actual module driver, not only its smoke test.
-`Test-PtRunResourcePlan.ps1` covers missing/mismatched wiring without accessing Settings
-or clipboard. `Test-PtInstalledSettingsSession.ps1` exercises this entry with the installed
-Settings HWND and run-local file/UI comparisons.
 
 ## Ownership and release
 
@@ -102,10 +99,6 @@ this is not permission to adopt, close or certify an inaccessible process.
 # The Quiesce step uses the verified creation plus the provider's authorized shutdown protocol:
 Stop-PtOwnedProcess -Creation $providerCreation -RequestExit $requestProviderExit
 ```
-
-Run `scripts\tests\Test-PtOwnedProcess.ps1` for actual no-window fixture launch/exit coverage
-without an interactive desktop. Synthetic contract tests also cover stale identities,
-clipboard/sibling guards, failed shutdown, indirect activation and unregistered survivors.
 
 Notepad, Explorer and Calculator retain their existing ownership validators. Their receipt
 bridge cannot adopt a pre-run HWND. Explorer/Calculator adapters authorize **window-only**
@@ -248,22 +241,3 @@ an exception merely to pause for screenshot review: that exits the template and 
 final cleanup/export. `-Resume` is for an actual interruption of the **same** unsealed run,
 and must retain its original resource plan and baselines rather than snapshotting dirty
 current state as a replacement.
-
-## Acceptance scope
-
-`Test-PtSessionContracts.ps1` exercises ownership refusal, stale/tampered receipts,
-clipboard dependencies, missing live backups on resume, Settings failure cleanup and
-dependency continuation with synthetic objects.
-`Test-PtRunTemplate.ps1` covers recorder/template cleanup, independent run baselines,
-same-run recovery, preservation of foreign changes, errors and export.
-`Test-PtSessionDesktop.ps1` uses owned WPF Settings/Welcome-like windows to exercise real
-navigation, expansion, scrolling, minimized placement, clipboard gates and owned reopen.
-`Test-PtPrimitiveDesktop.ps1` covers multi-format clipboard and physical scoped capture.
-Both live clipboard suites require explicit `-DisposableClipboard` in a disposable session;
-use `-SkipClipboard` for Settings-only acceptance. Native fault injection and controller
-exit/reconnection are tested offline by `Test-PtClipboardRecovery.ps1` and
-`Test-PtClipboardKeeper.ps1`.
-
-These tests are harness acceptance, **not Color Picker, Workspaces or Shortcut Guide
-verification**. They do not establish a heterogeneous-monitor/DPI matrix, IME restoration,
-all native clipboard allocation failures, crash recovery or real WinUI-provider compatibility.

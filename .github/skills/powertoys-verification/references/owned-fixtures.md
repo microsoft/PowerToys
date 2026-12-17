@@ -100,21 +100,10 @@ cleanup completed, not a live guarantee against subsequent user changes. Excepti
 retain the receipt path and any additional cleanup error; no failure becomes success.
 Desktop restoration is attempted even when tab/file cleanup fails.
 
-Run `scripts/tests/Test-PtNotepadCleanup.ps1` in a fresh PowerShell process for synthetic
-UIA/window tests of localized consent, asynchronous closure, no replay and refusal paths.
-It does not open Notepad or interact with the desktop.
-
-Run `scripts/tests/Test-PtOwnedFixtures.ps1 -Workspace <new-folder>` for the interactive
-contract suite. It compares the pre-existing Notepad tabs and Explorer paths, exercises
-an actual dirty document, and verifies refusal/retry for untracked folder contents.
-Supply `-DiscardButtonName` when the observed Notepad discard label is not English.
-Different Notepad versions/providers and unexpected Explorer reuse require explicit
-evidence before extending these adapters; do not claim universal app/session restoration.
-
 ## Keyboard input observer
 
 For ordinary key/remap observations that need a controlled text and key-event oracle,
-reuse `scripts\tests\Show-PtDesktopFixture.ps1`. It creates a dedicated WinForms input
+reuse `scripts\fixtures\Show-PtDesktopFixture.ps1`. It creates a dedicated WinForms input
 window plus a second same-process window. It does not configure PowerToys. Its
 `FixtureInput` Edit control exposes UIA text; `keys.jsonl` records actual KeyDown/KeyUp,
 and `text.txt` is written on KeyUp. These are owned synthetic data, not global input logs.
@@ -132,7 +121,7 @@ include the fixture script as a recorded input:
 
 ```powershell
 $fixtureExe = (Get-Command pwsh).Source
-$fixtureScript = Join-Path $skill 'scripts\tests\Show-PtDesktopFixture.ps1'
+$fixtureScript = Join-Path $skill 'scripts\fixtures\Show-PtDesktopFixture.ps1'
 # $stateDirectory is a new absolute run-owned directory outside private user content.
 # $culture is the explicitly selected, uniquely installed culture, e.g. en-US.
 $creation = Start-PtOwnedProcess -FilePath $fixtureExe -ArgumentList @(
@@ -187,9 +176,3 @@ observation and before sealing. For modules using the generic recorder lifecycle
 in the final Normal Cleanup attempt after `Complete-PtResourceSession`; that adapter can
 temporarily surface Settings. Do not put restoration into the reporting-only callback or
 seal a PASS before a later independent layout check.
-
-Run `scripts\tests\Test-PtKeyboardInputFixture.ps1 -InputLanguage en-US` where that single
-layout is already installed. It exercises inherited behavior, explicit physical text/key
-delivery, unavailable-layout rejection, normal exit and original-foreground layout checks.
-With a second installed layout it also exercises an actual layout transition and guarded
-restoration on a test-owned window, including conflict refusal and idempotence.

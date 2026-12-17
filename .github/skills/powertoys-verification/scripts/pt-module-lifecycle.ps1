@@ -260,6 +260,8 @@ function Get-PtModuleLifecycleState {
                     [pscustomobject]@{identity=Get-PtWindowIdentity $window.Hwnd;visible=$window.Visible;cloaked=($window.Visible -and (Test-PtWindowCloaked -Hwnd $window.Hwnd));minimized=$window.Minimized}
                 }catch [ComponentModel.Win32Exception] {
                     if($_.Exception.GetBaseException().NativeErrorCode -ne 1400){throw}
+                }catch{
+                    if($_.FullyQualifiedErrorId -notmatch 'NoProcessFoundForGivenId' -and $_.Exception.Message -notmatch 'Cannot find a process with the process identifier'){throw}
                 }
             }
         }
@@ -284,6 +286,12 @@ function Get-PtLifecycleToggle {
     if(-not $page.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected){throw 'The lifecycle profile Settings page is not selected.'}
     $selector=if($Snapshot.Profile.ToggleAutomationId){@{AutomationId=$Snapshot.Profile.ToggleAutomationId}}else{@{Name=$Snapshot.Profile.ToggleName}}
     $control=Resolve-PtUiElement -Hwnd $Snapshot.SettingsTarget.hwnd @selector -ControlType Button -WithinAutomationId $Snapshot.Profile.WithinAutomationId
+    if($control.Current.IsOffscreen){
+        $scrollPattern=$null
+        if($control.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scrollPattern)){
+            $scrollPattern.ScrollIntoView()
+        }
+    }
     if(-not $control.Current.IsEnabled -or $control.Current.IsOffscreen){throw 'Module toggle is disabled, policy-controlled or offscreen; no transition was attempted.'}
     $pattern=$null
     if(-not $control.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern,[ref]$pattern)){throw 'The selected control does not expose TogglePattern.'}

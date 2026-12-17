@@ -172,20 +172,3 @@ Receipts report `Scope=SelectedFiles`, `OwnedFilesMatchBaseline`,
 rollback, this is not a filesystem-atomic transaction: concurrent namespace changes or
 I/O failures can leave partial restoration. Root/parent lifetime, caches, temporary sidecars,
 metadata and any unselected files remain the caller's explicit obligations.
-
-Run `scripts\tests\Test-PtFileSetSnapshot.ps1` for locked-unrelated-log reproduction,
-existing/deleted/absent restoration, unowned preservation, idempotence, zero-write
-conflict rejection, malformed scope/data, byte bounds and selected hardlink refusal.
-
-## Offline acceptance
-
-```powershell
-pwsh -NoProfile -File "$skill\scripts\tests\Test-PtDirectorySnapshot.ps1"
-# Optional -Workspace <new-absolute-local-folder-with-existing-parent>
-```
-
-No installs or Pester. Tests use only new uniquely named fixture roots, remove those exact
-roots, and retain `results.json` plus `evidence.json` in the new workspace. Evidence records
-PowerShell version, source SHA256 hashes, per-group outcomes, restoration/conflict receipts
-and fixture cleanup. Junction/hardlink tests use only owned local targets; Cloud Files
-attribute masks are checked synthetically without opening a cloud location.

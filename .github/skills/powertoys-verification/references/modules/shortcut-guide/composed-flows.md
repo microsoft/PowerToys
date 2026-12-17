@@ -119,25 +119,3 @@ cycle does not invalidate an earlier failure or prove a batching/delay fix. Reta
 entry type and timeline, including failures observed with a named event and no injected
 chord. Controlled native-only/UIA or cold/warm comparisons are Diagnostic evidence,
 not replacement Normal passes or a license to restart during checklist execution.
-
-## Acceptance
-
-```powershell
-pwsh -NoProfile -File "$skill\scripts\tests\Test-PtShortcutGuideFlow.ps1" -Workspace <new-folder>
-pwsh -NoProfile -File "$skill\scripts\tests\Test-PtShortcutGuideInteractions.ps1" -Workspace <new-folder>
-pwsh -NoProfile -STA -File "$skill\scripts\tests\Test-PtShortcutGuideFlowDesktop.ps1" `
-    -Workspace <new-folder> -Cycles 3 -HoldMode Indicators
-```
-
-The desktop suite uses only owned foreground windows, explicit entry/close routes and
-both Windows keys. `-HoldMode FullGuide` requires explicitly prepared matching settings;
-the caller restores them afterward. These are helper acceptance flows, not the complete
-27-item SG checklist.
-The offline flow suite includes eight consecutive holds inside real recording contexts
-with nested run/attempt arguments and journal/command size limits. The interaction suite
-also accepts `-SettingsHwnd <existing-SG-settings-page>` for an installed CheckBox round
-trip; it restores the original hold mode, policy, file bytes and desktop snapshot.
-Use `-SkipOffline` with `-SettingsHwnd` when recording only the installed-control case,
-so intentionally failing mock contracts are not mistaken for product-path failures.
-For an isolated outside-click regression, use the desktop suite with
-`-Cycles 1 -CloseRoute OutsidePane -SkipHolds`.
