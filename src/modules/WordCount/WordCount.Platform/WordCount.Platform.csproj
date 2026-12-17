@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="$(RepoRoot)src\Common.Dotnet.props" />
+  <PropertyGroup>
+    <AssemblyName>PowerToys.WordCount.Platform</AssemblyName>
+    <RootNamespace>WordCount.Platform</RootNamespace>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\WordCount.Core\WordCount.Core.csproj" />
+  </ItemGroup>
+</Project>

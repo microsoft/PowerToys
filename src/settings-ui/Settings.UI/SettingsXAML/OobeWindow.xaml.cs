@@ -141,6 +141,7 @@ namespace Microsoft.PowerToys.Settings.UI
                     case "Peek": NavigationFrame.Navigate(typeof(OobePeek)); break;
                     case "NewPlus": NavigationFrame.Navigate(typeof(OobeNewPlus)); break;
                     case "AltWindowCycle": NavigationFrame.Navigate(typeof(OobeAltWindowCycle)); break;
+                    case "WordCount": NavigationFrame.Navigate(typeof(OobeWordCount)); break;
                     case "Workspaces": NavigationFrame.Navigate(typeof(OobeWorkspaces)); break;
                     case "GrabAndMove": NavigationFrame.Navigate(typeof(OobeGrabAndMove)); break;
                     case "ZoomIt": NavigationFrame.Navigate(typeof(OobeZoomIt)); break;

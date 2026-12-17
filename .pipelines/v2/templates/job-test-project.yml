@@ -629,7 +629,7 @@ jobs:
       New-Item -ItemType Directory -Path $resultsDir -Force | Out-Null
       . "$(Build.SourcesDirectory)\.pipelines\umdf\UmdfCi.Common.ps1"
 
-      $nonElevatedSuites = @('AdvancedPaste.UITests', 'AltWindowCycle.UITests', 'CropAndLock.UITests', 'GrabAndMove.UITests', 'Microsoft.CmdPal.UITests', 'MouseUtils.UITests', 'PowerDisplay.UITests', 'PowerOCR.UITests', 'Settings.UITests', 'Workspaces.UITests')
+      $nonElevatedSuites = @('AdvancedPaste.UITests', 'AltWindowCycle.UITests', 'CropAndLock.UITests', 'GrabAndMove.UITests', 'Microsoft.CmdPal.UITests', 'MouseUtils.UITests', 'PowerDisplay.UITests', 'PowerOCR.UITests', 'Settings.UITests', 'WordCount.UITests', 'Workspaces.UITests')
       . "$(build.sourcesdirectory)\.pipelines\configureLightSwitchLocation.ps1"
       $locationStatePath = "$(Agent.WorkFolder)\PowerToysUiTestState\LightSwitchLocation.json"
       $failed = 0

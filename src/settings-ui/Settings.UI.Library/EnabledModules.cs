@@ -22,6 +22,23 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         {
         }
 
+        private bool wordCount;
+
+        [JsonPropertyName("WordCount")]
+        public bool WordCount
+        {
+            get => wordCount;
+            set
+            {
+                if (wordCount != value)
+                {
+                    LogTelemetryEvent(value);
+                    wordCount = value;
+                    NotifyChange();
+                }
+            }
+        }
+
         private bool fancyZones = true;
 
         [JsonPropertyName("FancyZones")]

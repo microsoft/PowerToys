@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <data name="Title" xml:space="preserve"><value>Word Count</value></data>
+  <data name="SingleWord" xml:space="preserve"><value>{0:N0} word</value></data>
+  <data name="MultipleWords" xml:space="preserve"><value>{0:N0} words</value></data>
+  <data name="Close" xml:space="preserve"><value>Close (Esc)</value></data>
+  <data name="ClipboardChanged" xml:space="preserve"><value>The clipboard changed. Your newer clipboard contents were kept. Please try again.</value></data>
+  <data name="NoText" xml:space="preserve"><value>No text was copied. Highlight text in an app that supports Ctrl+C, then try again.</value></data>
+  <data name="CopyTimedOut" xml:space="preserve"><value>No selection was copied. Highlight text in an app that supports Ctrl+C, then try again. Administrator apps require PowerToys to run as administrator too.</value></data>
+  <data name="ShortcutHeld" xml:space="preserve"><value>Release the shortcut keys, then try again.</value></data>
+  <data name="FocusChanged" xml:space="preserve"><value>The active app changed. Highlight the text again and retry the shortcut.</value></data>
+  <data name="CopyBlocked" xml:space="preserve"><value>Windows blocked copying from this app. Administrator apps require PowerToys to run as administrator too.</value></data>
+  <data name="UnsupportedClipboardFormat" xml:space="preserve"><value>The clipboard contains a format that cannot be safely preserved. Nothing was changed. Copy ordinary text first, then select the text to count.</value></data>
+  <data name="ClipboardUnavailable" xml:space="preserve"><value>Word Count could not access the clipboard. Close any clipboard dialogs and try again.</value></data>
+  <data name="RestoreFailed" xml:space="preserve"><value>Word Count could not restore your previous clipboard contents. The clipboard may still contain the selected text.</value></data>
+</root>

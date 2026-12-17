@@ -54,6 +54,12 @@
             "WinUI3Apps\\PowerToys.PowerOCR.dll",
             "WinUI3Apps\\PowerToys.PowerOCR.exe",
 
+            "PowerToys.WordCountModuleInterface.dll",
+            "WinUI3Apps\\PowerToys.WordCount.Core.dll",
+            "WinUI3Apps\\PowerToys.WordCount.Platform.dll",
+            "WinUI3Apps\\PowerToys.WordCount.dll",
+            "WinUI3Apps\\PowerToys.WordCount.exe",
+
             "PowerToys.AdvancedPasteModuleInterface.dll",
             "WinUI3Apps\\PowerToys.AdvancedPaste.exe",
             "WinUI3Apps\\PowerToys.AdvancedPaste.dll",

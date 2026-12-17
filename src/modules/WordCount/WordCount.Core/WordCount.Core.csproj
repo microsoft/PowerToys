@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="$(RepoRoot)src\Common.Dotnet.props" />
+  <PropertyGroup>
+    <AssemblyName>PowerToys.WordCount.Core</AssemblyName>
+    <RootNamespace>WordCount.Core</RootNamespace>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+</Project>

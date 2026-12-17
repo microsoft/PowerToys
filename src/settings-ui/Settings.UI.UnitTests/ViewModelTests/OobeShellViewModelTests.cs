@@ -14,6 +14,18 @@ namespace ViewModelTests
     public class OobeShellViewModelTests
     {
         [TestMethod]
+        public void WordCountIsDiscoverableByOobeNavigationTag()
+        {
+            var viewModel = new OobeShellViewModel();
+
+            var module = viewModel.GetModuleFromTag("WordCount");
+
+            Assert.AreEqual(PowerToysModules.WordCount.ToString(), module.ModuleName);
+            Assert.IsTrue(module.IsNew);
+            Assert.AreSame(viewModel.GetModule(PowerToysModules.WordCount), module);
+        }
+
+        [TestMethod]
         public void ModulesPlacesAltWindowCycleImmediatelyBeforeWorkspaces()
         {
             var viewModel = new OobeShellViewModel();

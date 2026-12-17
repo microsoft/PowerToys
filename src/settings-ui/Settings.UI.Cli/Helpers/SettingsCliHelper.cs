@@ -91,6 +91,7 @@ internal static class SettingsCliHelper
             "filelocksmith" => GpoApi.GetConfiguredFileLocksmithEnabledValue(),
             "findmymouse" => GpoApi.GetConfiguredFindMyMouseEnabledValue(),
             "altwindowcycle" => GpoApi.GetConfiguredAltWindowCycleEnabledValue(),
+            "wordcount" => GpoApi.GetConfiguredWordCountEnabledValue(),
             "hosts" => GpoApi.GetConfiguredHostsFileEditorEnabledValue(),
             "imageresizer" => GpoApi.GetConfiguredImageResizerEnabledValue(),
             "keyboardmanager" => GpoApi.GetConfiguredKeyboardManagerEnabledValue(),

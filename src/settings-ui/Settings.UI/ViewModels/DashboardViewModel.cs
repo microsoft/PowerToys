@@ -494,6 +494,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                 ModuleType.FancyZones => GetModuleItemsFancyZones(),
                 ModuleType.FindMyMouse => GetModuleItemsFindMyMouse(),
                 ModuleType.AltWindowCycle => GetModuleItemsAltWindowCycle(),
+                ModuleType.WordCount => GetModuleItemsWordCount(),
                 ModuleType.Hosts => GetModuleItemsHosts(),
                 ModuleType.KeyboardManager => GetModuleItemsKeyboardManager(),
                 ModuleType.LightSwitch => GetModuleItemsLightSwitch(),
@@ -625,6 +626,15 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
             }
 
             return new ObservableCollection<DashboardModuleItem>(list);
+        }
+
+        private ObservableCollection<DashboardModuleItem> GetModuleItemsWordCount()
+        {
+            var settings = SettingsRepository<WordCountSettings>.GetInstance(SettingsUtils.Default).SettingsConfig;
+            return new ObservableCollection<DashboardModuleItem>
+            {
+                new DashboardModuleShortcutItem() { Label = resourceLoader.GetString("WordCount_ActivationShortcut/Header"), Shortcut = settings.Properties.ActivationShortcut.GetKeysList() },
+            };
         }
 
         private ObservableCollection<DashboardModuleItem> GetModuleItemsAltWindowCycle()

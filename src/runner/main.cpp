@@ -103,6 +103,7 @@ namespace
         { L"PowerDisplay", L"PowerToys.PowerDisplayModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredPowerDisplayEnabledValue },
         { L"GrabAndMove", L"PowerToys.GrabAndMoveModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredGrabAndMoveEnabledValue },
         { L"AltWindowCycle", L"PowerToys.AltWindowCycle.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredAltWindowCycleEnabledValue },
+        { L"WordCount", L"PowerToys.WordCountModuleInterface.dll", DefaultEnabled::No, powertoys_gpo::getConfiguredWordCountEnabledValue },
     };
 
     const wchar_t PT_URI_PROTOCOL_SCHEME[] = L"powertoys://";

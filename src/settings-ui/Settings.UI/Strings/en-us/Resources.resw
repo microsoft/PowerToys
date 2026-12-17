@@ -3479,6 +3479,39 @@ Right-click to remove the key combination, thereby deactivating the shortcut.</v
   <data name="Oobe_CropAndLock_HowToUse_Screenshot.Text" xml:space="preserve">
     <value>to crop an application's window into a screenshot window. The screenshot won't update with the original window's content.</value>
   </data>
+  <data name="WordCount.ModuleTitle" xml:space="preserve">
+    <value>Word Count</value>
+  </data>
+  <data name="WordCount.ModuleDescription" xml:space="preserve">
+    <value>Count words in selected text. Word Count temporarily copies your selection using Ctrl+C, counts locally, and preserves your clipboard. No OCR, AI, or network connection is used.</value>
+  </data>
+  <data name="WordCount_EnableToggleControl_HeaderText.Header" xml:space="preserve">
+    <value>Enable Word Count</value>
+  </data>
+  <data name="WordCount_Activation_GroupSettings.Header" xml:space="preserve">
+    <value>Activation</value>
+  </data>
+  <data name="WordCount_ActivationShortcut.Header" xml:space="preserve">
+    <value>Count selected words</value>
+  </data>
+  <data name="WordCount_ActivationShortcut.Description" xml:space="preserve">
+    <value>Select text in an application that supports Ctrl+C, then press this shortcut</value>
+  </data>
+  <data name="Shell_WordCount.Content" xml:space="preserve">
+    <value>Word Count</value>
+  </data>
+  <data name="Oobe_WordCount.Title" xml:space="preserve">
+    <value>Word Count</value>
+  </data>
+  <data name="Oobe_WordCount.Description" xml:space="preserve">
+    <value>Count words in selected text without OCR, AI, or a network connection.</value>
+  </data>
+  <data name="Oobe_WordCount_HowToUse.Text" xml:space="preserve">
+    <value>to count the words in text you have highlighted in another application.</value>
+  </data>
+  <data name="Oobe_WordCount_TipsAndTricks.Text" xml:space="preserve">
+    <value>Enable Word Count in Settings first. Highlight text normally in an application that supports Ctrl+C, then press the shortcut. Word Count temporarily copies the selection, counts locally, and preserves your clipboard. Protected fields and applications that do not support copying cannot be counted.</value>
+  </data>
   <data name="AltWindowCycle.ModuleDescription" xml:space="preserve">
     <value>Window Hopper lets you cycle between windows of the currently focused application.</value>
     <comment>"Window Hopper" is the name of the utility</comment>

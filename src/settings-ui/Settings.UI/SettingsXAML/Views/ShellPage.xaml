@@ -244,6 +244,12 @@
                             AutomationProperties.AutomationId="TextExtractorNavItem"
                             Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/TextExtractor.png}" />
                         <NavigationViewItem
+                            x:Name="WordCountNavigationItem"
+                            x:Uid="Shell_WordCount"
+                            helpers:NavHelper.NavigateTo="views:WordCountPage"
+                            AutomationProperties.AutomationId="WordCountNavItem"
+                            Icon="{ui:BitmapIcon Source=/Assets/Settings/Icons/TextExtractor.png}" />
+                        <NavigationViewItem
                             x:Name="ZoomItNavigationItem"
                             x:Uid="Shell_ZoomIt"
                             helpers:NavHelper.NavigateTo="views:ZoomItPage"

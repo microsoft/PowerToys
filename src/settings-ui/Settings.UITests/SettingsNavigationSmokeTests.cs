@@ -59,6 +59,7 @@ public sealed class SettingsNavigationSmokeTests : UITestBase
         new NavigationCase("SystemToolsNavItem", "ScreenRulerNavItem"),
         new NavigationCase("SystemToolsNavItem", "ShortcutGuideNavItem"),
         new NavigationCase("SystemToolsNavItem", "TextExtractorNavItem"),
+        new NavigationCase("SystemToolsNavItem", "WordCountNavItem"),
         new NavigationCase("SystemToolsNavItem", "ZoomItNavItem"),
 
         // Windowing and layouts

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="$(RepoRoot)src\Common.Dotnet.props" />
+  <PropertyGroup>
+    <AssemblyName>PowerToys.WordCount.Core.UnitTests</AssemblyName>
+    <RootNamespace>WordCount.Core.UnitTests</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <OutputPath>$(RepoRoot)$(Platform)\$(Configuration)\tests\WordCount.Core.UnitTests\</OutputPath>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MSTest" />
+    <ProjectReference Include="..\WordCount.Core\WordCount.Core.csproj" />
+    <Compile Include="..\WordCount.FuzzTests\WordCounterFuzzer.cs" Link="WordCounterFuzzer.cs" />
+    <Compile Include="..\WordCount.Platform\NativeMethods.cs" Link="NativeMethods.cs" />
+  </ItemGroup>
+</Project>

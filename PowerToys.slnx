@@ -145,6 +145,35 @@
     </Project>
   </Folder>
   <Folder Name="/modules/" />
+  <Folder Name="/modules/WordCount/">
+    <Project Path="src/modules/WordCount/WordCountModuleInterface/WordCountModuleInterface.vcxproj" Id="fa0c709f-c54b-46c3-9766-35496725884f" />
+    <Project Path="src/modules/WordCount/WordCount.Core/WordCount.Core.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/modules/WordCount/WordCount.Platform/WordCount.Platform.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/modules/WordCount/WordCount/WordCount.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+  </Folder>
+  <Folder Name="/modules/WordCount/Tests/">
+    <Project Path="src/modules/WordCount/WordCount.UITests/WordCount.UITests.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/modules/WordCount/WordCount.Core.UnitTests/WordCount.Core.UnitTests.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+    <Project Path="src/modules/WordCount/WordCount.FuzzTests/WordCount.FuzzTests.csproj">
+      <Platform Solution="*|ARM64" Project="ARM64" />
+      <Platform Solution="*|x64" Project="x64" />
+    </Project>
+  </Folder>
   <Folder Name="/modules/AdvancedPaste/">
     <Project Path="src/modules/AdvancedPaste/AdvancedPaste.CLI/AdvancedPaste.CLI.csproj">
       <Platform Solution="*|ARM64" Project="ARM64" />

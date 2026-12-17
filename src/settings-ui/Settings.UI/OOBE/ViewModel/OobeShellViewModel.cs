@@ -42,6 +42,7 @@ namespace Microsoft.PowerToys.Settings.UI.OOBE.ViewModel
             (PowerToysModules.QuickAccent, false),
             (PowerToysModules.ShortcutGuide, false),
             (PowerToysModules.TextExtractor, false),
+            (PowerToysModules.WordCount, true),
             (PowerToysModules.MeasureTool, false),
             (PowerToysModules.Hosts, false),
             (PowerToysModules.AltWindowCycle, false),

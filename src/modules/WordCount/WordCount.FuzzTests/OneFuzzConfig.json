@@ -1,0 +1,29 @@
+{
+  "configVersion": 3,
+  "entries": [
+    {
+      "fuzzer": {
+        "$type": "libfuzzerDotNet",
+        "dll": "PowerToys.WordCount.FuzzTests.dll",
+        "class": "WordCount.FuzzTests.WordCounterFuzzer",
+        "method": "FuzzTest",
+        "FuzzingTargetBinaries": [
+          "PowerToys.WordCount.FuzzTests.dll"
+        ]
+      },
+      "skip": true,
+      "rebootAfterSetup": false,
+      "oneFuzzJobs": [
+        {
+          "projectName": "WordCount",
+          "targetName": "WordCount-dotnet-word-counter-fuzzer"
+        }
+      ],
+      "jobDependencies": [
+        "*.dll",
+        "*.pdb",
+        "*.json"
+      ]
+    }
+  ]
+}

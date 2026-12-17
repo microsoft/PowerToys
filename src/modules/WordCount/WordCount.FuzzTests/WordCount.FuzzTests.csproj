@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="$(RepoRoot)src\Common.Dotnet.props" />
+  <Import Project="$(RepoRoot)src\Common.Dotnet.FuzzTest.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>WordCount.FuzzTests</RootNamespace>
+    <AssemblyName>PowerToys.WordCount.FuzzTests</AssemblyName>
+    <OutputPath>$(RepoRoot)$(Platform)\$(Configuration)\tests\WordCount.FuzzTests\</OutputPath>
+    <Nullable>enable</Nullable>
+    <TestingPlatformCommandLineArguments>$(TestingPlatformCommandLineArguments) --ignore-exit-code 8</TestingPlatformCommandLineArguments>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MSTest" />
+    <Compile Include="..\WordCount.Core\WordCounter.cs" Link="WordCounter.cs" />
+    <Content Include="OneFuzzConfig.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

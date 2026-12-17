@@ -75,6 +75,7 @@ namespace powertoys_gpo
     const std::wstring POLICY_CONFIGURE_ENABLED_NEWPLUS = L"ConfigureEnabledUtilityNewPlus";
     const std::wstring POLICY_CONFIGURE_ENABLED_WORKSPACES = L"ConfigureEnabledUtilityWorkspaces";
     const std::wstring POLICY_CONFIGURE_ENABLED_ALT_WINDOW_CYCLE = L"ConfigureEnabledUtilityAltWindowCycle";
+    const std::wstring POLICY_CONFIGURE_ENABLED_WORD_COUNT = L"ConfigureEnabledUtilityWordCount";
 
     // The registry value names for PowerToys installer and update policies.
     const std::wstring POLICY_DISABLE_PER_USER_INSTALLATION = L"PerUserInstallationDisabled";
@@ -296,6 +297,11 @@ namespace powertoys_gpo
     inline gpo_rule_configured_t getConfiguredAltWindowCycleEnabledValue()
     {
         return getUtilityEnabledValue(POLICY_CONFIGURE_ENABLED_ALT_WINDOW_CYCLE);
+    }
+
+    inline gpo_rule_configured_t getConfiguredWordCountEnabledValue()
+    {
+        return getUtilityEnabledValue(POLICY_CONFIGURE_ENABLED_WORD_COUNT);
     }
 
     inline gpo_rule_configured_t getConfiguredAwakeEnabledValue()

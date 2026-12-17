@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <data name="WordCount_Name" xml:space="preserve">
+    <value>Word Count</value>
+  </data>
+  <data name="WordCount_Description" xml:space="preserve">
+    <value>Count words in selected text using a keyboard shortcut, without OCR or AI.</value>
+  </data>
+</root>

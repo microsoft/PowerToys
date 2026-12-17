@@ -45,6 +45,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
     [JsonSerializable(typeof(OutGoingGeneralSettings))]
     [JsonSerializable(typeof(AdvancedPasteSettings))]
     [JsonSerializable(typeof(AltWindowCycleSettings))]
+    [JsonSerializable(typeof(WordCountSettings))]
     [JsonSerializable(typeof(AlwaysOnTopSettings))]
     [JsonSerializable(typeof(AutoHideCursorSettings))]
     [JsonSerializable(typeof(AwakeSettings))]
@@ -82,6 +83,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
     [JsonSerializable(typeof(ZoomItSettings))]
 
     // Properties Classes
+    [JsonSerializable(typeof(WordCountProperties))]
     [JsonSerializable(typeof(AdvancedPasteProperties))]
     [JsonSerializable(typeof(AlwaysOnTopProperties))]
     [JsonSerializable(typeof(AutoHideCursorProperties))]
