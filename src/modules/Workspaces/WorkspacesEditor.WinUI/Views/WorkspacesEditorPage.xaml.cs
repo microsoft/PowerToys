@@ -87,23 +87,13 @@ namespace WorkspacesEditor.Views
 
         private async void DeleteWorkspaceButtonClicked(object sender, RoutedEventArgs e)
         {
-            if (this.DataContext is not Project project)
+            Project project = EditedProject;
+            if (project == null || ViewModel == null || !ViewModel.CanDeleteDraft)
             {
                 return;
             }
 
-            var dialog = new ContentDialog
-            {
-                Title = ResourceLoaderInstance.ResourceLoader?.GetString("Are_You_Sure") ?? "Are you sure?",
-                Content = ResourceLoaderInstance.ResourceLoader?.GetString("Are_You_Sure_Description") ?? "Are you sure you want to delete this Workspace?",
-                PrimaryButtonText = ResourceLoaderInstance.ResourceLoader?.GetString("Delete") ?? "Remove",
-                CloseButtonText = ResourceLoaderInstance.ResourceLoader?.GetString("Cancel") ?? "Cancel",
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = this.XamlRoot,
-            };
-
-            var result = await dialog.ShowAsync();
-            if (result == ContentDialogResult.Primary)
+            if (await WorkspaceDeleteDialog.ConfirmDeleteAsync(this) && ReferenceEquals(EditedProject, project))
             {
                 ViewModel.DeleteProjectById(project.Id);
             }

@@ -1,5 +1,6 @@
 ﻿#include "pch.h"
 #include "ExplorerItem.h"
+#include "ExplorerItemState.h"
 #if __has_include("ExplorerItem.g.cpp")
 #include "ExplorerItem.g.cpp"
 #endif
@@ -12,31 +13,6 @@ namespace
 {
     const wchar_t fileImagePath[] = L"ms-appx:///Assets/PowerRename/file.png";
     const wchar_t folderImagePath[] = L"ms-appx:///Assets/PowerRename/folder.png";
-
-    std::wstring PowerRenameItemRenameStatusToString(PowerRenameItemRenameStatus status)
-    {
-        switch (status)
-        {
-        case PowerRenameItemRenameStatus::Init:
-        {
-            return L"Normal";
-        }
-        case PowerRenameItemRenameStatus::ShouldRename:
-        {
-            return L"Highlight";
-        }
-        case PowerRenameItemRenameStatus::ItemNameInvalidChar:
-        {
-            return L"Error";
-        }
-        case PowerRenameItemRenameStatus::ItemNameTooLong:
-        {
-            return L"Error";
-        }
-        default:
-            return L"Normal";
-        }
-    }
 }
 
 namespace winrt::PowerRenameUI::implementation
@@ -178,14 +154,8 @@ namespace winrt::PowerRenameUI::implementation
         m_state = static_cast<PowerRenameItemRenameStatus>(value);
         ErrorMessageTxt().Text(StateToErrorMessage());
 
-        if (m_renamed == L"")
-        {
-            VisualStateManager::GoToState(*this, L"Normal", false);
-        }
-        else
-        {
-            VisualStateManager::GoToState(*this, PowerRenameItemRenameStatusToString(m_state), false);
-        }
+        const auto visualState = PowerRenameItemRenameStatusToString(m_state, !m_renamed.empty());
+        VisualStateManager::GoToState(*this, visualState, false);
     }
 
     winrt::event_token ExplorerItem::PropertyChanged(winrt::Microsoft::UI::Xaml::Data::PropertyChangedEventHandler const& handler)
@@ -204,6 +174,7 @@ namespace winrt::PowerRenameUI::implementation
         static ResourceManager manager = factory.CreateInstance(L"PowerToys.PowerRename.pri");
         static auto invalid_char_error = manager.MainResourceMap().GetValue(L"Resources/ErrorMessage_InvalidChar").ValueAsString();
         static auto name_too_long_error = manager.MainResourceMap().GetValue(L"Resources/ErrorMessage_FileNameTooLong").ValueAsString();
+        static auto unavailable_error = manager.MainResourceMap().GetValue(L"Resources/ErrorMessage_ItemUnavailable").ValueAsString();
 
         switch (m_state)
         {
@@ -214,6 +185,10 @@ namespace winrt::PowerRenameUI::implementation
         case PowerRenameItemRenameStatus::ItemNameTooLong:
         {
             return std::wstring{ name_too_long_error };
+        }
+        case PowerRenameItemRenameStatus::ItemUnavailable:
+        {
+            return std::wstring{ unavailable_error };
         }
         default:
             return {};
