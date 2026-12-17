@@ -4,8 +4,10 @@
 
 using System;
 using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
 using ManagedCommon;
+using Microsoft.PowerToys.Common.UI.Controls.Window;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -22,12 +24,20 @@ namespace WorkspacesLauncherUI
 {
     public sealed partial class SignatureWarningWindow : Window, ISignatureWarningWindow
     {
+        private const double DesiredWidthDip = 600;
+        private const double InitialHeightDip = 540;
+        private const double MaxHeightDip = 700;
+
         private readonly SignatureWarningRequest _request;
+        private readonly IntPtr _windowHandle;
         private readonly IntPtr _owner;
+        private readonly RectInt32? _ownerBounds;
         private bool _readyForChoice;
         private bool _dismissedByOwner;
         private bool _closed;
         private bool _rendered;
+        private bool _resizePending;
+        private bool _pendingBringDetailsIntoView;
         private ContentDialog _copyError;
 
         public SignatureWarningWindow(SignatureWarningRequest request)
@@ -35,28 +45,42 @@ namespace WorkspacesLauncherUI
             _request = request;
             InitializeComponent();
             Root.DataContext = request;
-            Title = request.Title;
+            var title = string.IsNullOrEmpty(request.Title) ? "Workspaces" : request.Title;
+            Title = title;
+            AppTitleBar.Title = title;
             Root.Language = CultureInfo.CurrentUICulture.IetfLanguageTag;
             Root.FlowDirection = CultureInfo.CurrentUICulture.TextInfo.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-            var windowHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+
+            _windowHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+
+            ExtendsContentIntoTitleBar = true;
+            SetTitleBar(AppTitleBar);
+            TitleBarHelper.SetPreferredTheme(this);
+            AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Workspaces", "Workspaces.ico"));
+            WindowHelpers.ForceTopBorder1PixelInsetOnWindows10(_windowHandle);
+            ThemeHelpers.SetImmersiveDarkMode(_windowHandle, Root.ActualTheme == ElementTheme.Dark);
+            Root.ActualThemeChanged += Root_ActualThemeChanged;
+
             var owner = (Application.Current as App)?.MainWindow;
             var displayId = AppWindow.Id;
-            RectInt32? ownerBounds = null;
             if (owner != null)
             {
                 _owner = WinRT.Interop.WindowNative.GetWindowHandle(owner);
-                SetWindowLongPtrW(windowHandle, -8, _owner);
+                SetWindowLongPtrW(_windowHandle, -8, _owner);
                 var ownerAppWindow = owner.AppWindow;
                 displayId = ownerAppWindow.Id;
                 var ownerPosition = ownerAppWindow.Position;
                 var ownerSize = ownerAppWindow.Size;
-                ownerBounds = new RectInt32(ownerPosition.X, ownerPosition.Y, ownerSize.Width, ownerSize.Height);
+                _ownerBounds = new RectInt32(ownerPosition.X, ownerPosition.Y, ownerSize.Width, ownerSize.Height);
             }
 
+            AppWindow.IsShownInSwitchers = _owner == IntPtr.Zero;
+
             var display = DisplayArea.GetFromWindowId(displayId, DisplayAreaFallback.Nearest);
-            var dpi = GetDpiForWindow(_owner != IntPtr.Zero ? _owner : windowHandle);
+            var dpi = GetDpiForWindow(_owner != IntPtr.Zero ? _owner : _windowHandle);
             var scale = (dpi == 0 ? 96 : dpi) / 96.0;
-            var bounds = WindowPlacement.GetCenteredBounds(display.WorkArea, new SizeInt32((int)(600 * scale), (int)(700 * scale)), ownerBounds);
+            var initialSize = new SizeInt32((int)Math.Ceiling(DesiredWidthDip * scale), (int)Math.Ceiling(InitialHeightDip * scale));
+            var bounds = WindowPlacement.GetCenteredBounds(display.WorkArea, initialSize, _ownerBounds);
 
             // A cross-monitor move can apply WM_DPICHANGED's suggested bounds; repeat to keep the requested physical size and position.
             AppWindow.MoveAndResize(bounds);
@@ -71,12 +95,14 @@ namespace WorkspacesLauncherUI
 
             Root.Loaded += (_, _) =>
             {
+                UpdateWindowHeightToContent(recenter: true);
                 SkipButton.Focus(FocusState.Programmatic);
                 CompositionTarget.Rendering += OnRendering;
             };
             Closed += (_, _) =>
             {
                 _closed = true;
+                Root.ActualThemeChanged -= Root_ActualThemeChanged;
                 CompositionTarget.Rendering -= OnRendering;
                 _copyError?.Hide();
                 if (_owner != IntPtr.Zero)
@@ -89,6 +115,113 @@ namespace WorkspacesLauncherUI
                     ChoiceMade?.Invoke(this, false);
                 }
             };
+        }
+
+        private void Root_ActualThemeChanged(FrameworkElement sender, object args)
+        {
+            if (!_closed)
+            {
+                ThemeHelpers.SetImmersiveDarkMode(_windowHandle, Root.ActualTheme == ElementTheme.Dark);
+            }
+        }
+
+        private void ContentPanel_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            ScheduleResize(recenter: !_rendered);
+        }
+
+        private void DetailsExpander_Expanding(Expander sender, ExpanderExpandingEventArgs args)
+        {
+            _pendingBringDetailsIntoView = true;
+            ScheduleResize(recenter: false);
+        }
+
+        private void DetailsExpander_Collapsed(Expander sender, ExpanderCollapsedEventArgs args)
+        {
+            _pendingBringDetailsIntoView = false;
+            ScheduleResize(recenter: false);
+        }
+
+        private void ScheduleResize(bool recenter)
+        {
+            if (_closed || _resizePending)
+            {
+                return;
+            }
+
+            _resizePending = true;
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                _resizePending = false;
+                if (_closed)
+                {
+                    return;
+                }
+
+                UpdateWindowHeightToContent(recenter);
+                if (_pendingBringDetailsIntoView && DetailsExpander.IsExpanded)
+                {
+                    _pendingBringDetailsIntoView = false;
+                    DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+                    {
+                        if (!_closed && DetailsExpander.IsExpanded)
+                        {
+                            ContentScrollViewer.UpdateLayout();
+                            if (ContentScrollViewer.ScrollableHeight > 0)
+                            {
+                                ContentScrollViewer.ChangeView(null, ContentScrollViewer.ScrollableHeight, null);
+                            }
+                        }
+                    });
+                }
+            });
+        }
+
+        private void UpdateWindowHeightToContent(bool recenter)
+        {
+            if (_closed || AppWindow == null || ContentPanel.ActualHeight <= 0)
+            {
+                return;
+            }
+
+            var dpi = GetDpiForWindow(_windowHandle);
+            var scale = Root.XamlRoot?.RasterizationScale is > 0
+                ? Root.XamlRoot.RasterizationScale
+                : (dpi == 0 ? 96 : dpi) / 96.0;
+
+            var titleBarHeight = AppTitleBar.ActualHeight > 0 ? AppTitleBar.ActualHeight : 32;
+            var actionsHeight = WarningActions.ActualHeight + WarningActions.Margin.Top + WarningActions.Margin.Bottom;
+            var desiredClientHeightDip = titleBarHeight + BodyGrid.Padding.Top + BodyGrid.Padding.Bottom + ContentPanel.ActualHeight + actionsHeight;
+            var nonClientHeightPx = Math.Max(0, AppWindow.Size.Height - AppWindow.ClientSize.Height);
+
+            var desiredSize = WindowPlacement.GetAdaptiveWindowSize(
+                DesiredWidthDip,
+                desiredClientHeightDip,
+                MaxHeightDip,
+                nonClientHeightPx,
+                scale);
+
+            var display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest);
+            if (display == null)
+            {
+                return;
+            }
+
+            var targetBounds = recenter
+                ? WindowPlacement.GetCenteredBounds(display.WorkArea, desiredSize, _ownerBounds)
+                : WindowPlacement.GetAnchoredResizedBounds(display.WorkArea, AppWindow.Position, desiredSize);
+
+            var currentPos = AppWindow.Position;
+            var currentSize = AppWindow.Size;
+            if (Math.Abs(targetBounds.X - currentPos.X) <= 1 &&
+                Math.Abs(targetBounds.Y - currentPos.Y) <= 1 &&
+                Math.Abs(targetBounds.Width - currentSize.Width) <= 1 &&
+                Math.Abs(targetBounds.Height - currentSize.Height) <= 1)
+            {
+                return;
+            }
+
+            AppWindow.MoveAndResize(targetBounds);
         }
 
         public event EventHandler Rendered;
