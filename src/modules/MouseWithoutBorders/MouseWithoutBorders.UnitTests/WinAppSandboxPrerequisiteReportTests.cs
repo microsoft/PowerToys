@@ -329,7 +329,7 @@ public sealed class WinAppSandboxPrerequisiteReportTests
         });
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(0)]
     [DataRow(7)]
     public void VersionProbeRecordsActualExitAndOnlyAllowlistedOutputBeforeFailure(int exitCode)
@@ -417,7 +417,7 @@ public sealed class WinAppSandboxPrerequisiteReportTests
         });
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("0.4.3", "wsb 0.4.3")]
     [DataRow("0.4.3.0", "wsb 0.4.3.0")]
     [DataRow("wsb.exe version: 0.4.3.0\r\n", "wsb 0.4.3.0")]

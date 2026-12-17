@@ -107,7 +107,7 @@ namespace WorkspacesEditor.UnitTests
             Assert.IsFalse(coordinator.IsDialogOpen);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(unchecked((int)0x80000019), false, "0x80000019")]
         [DataRow(unchecked((int)0x80000019), true, "0x80000019")]
         [DataRow(unchecked((int)0x80070490), true, "0x80070490")]

@@ -115,7 +115,7 @@ namespace ViewModelTests
             var settingsUtils = new Mock<SettingsUtils>(new FileSystem(), null);
             var machines = new List<TestMachine> { new TestMachine { Name = "first" } };
 
-            Assert.ThrowsException<InvalidOperationException>(() =>
+            Assert.ThrowsExactly<InvalidOperationException>(() =>
                 MouseWithoutBordersMachineMatrixPersistence.Save(
                     settingsUtils.Object,
                     settings,

@@ -194,7 +194,7 @@ namespace ImageResizer.Properties
             Assert.AreEqual("{0}_old", settings.FileNameFormat);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0)]
         [DataRow(1)]
         [DataRow(2)]
@@ -236,7 +236,7 @@ namespace ImageResizer.Properties
             Assert.AreEqual(result, string.Empty);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(0)]
         [DataRow(101)]
         public void IDataErrorInfoItemJpegQualityLevelReturnsErrorWhenOutOfRange(int value)
@@ -253,7 +253,7 @@ namespace ImageResizer.Properties
                 result);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(1)]
         [DataRow(100)]
         public void IDataErrorInfoItemJpegQualityLevelReturnsEmptyWhenInRange(int value)
@@ -742,12 +742,6 @@ namespace ImageResizer.Properties
             Assert.AreEqual(0, settings.Sizes[0].Id, "First size should keep its original ID.");
             Assert.AreEqual(1, settings.Sizes[1].Id, "Second size should have been assigned a new unique ID.");
             Assert.AreEqual(0, settings.SelectedSizeIndex, "SelectedSizeIndex should still refer to the first size.");
-        }
-
-        [ClassCleanup]
-        public static void ClassCleanup()
-        {
-            // No App instance to dispose in WinUI3 test environment
         }
 
         [TestCleanup]

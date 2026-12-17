@@ -37,7 +37,7 @@ public sealed class AwakeCliTests : UITestBase
         snapshot = AwakeUi.PreserveSettings();
     }
 
-    [ClassCleanup(ClassCleanupBehavior.EndOfClass)]
+    [ClassCleanup]
     public static void RestoreSettings() => AwakeUi.RestoreSettings(snapshot);
 
     [TestInitialize]

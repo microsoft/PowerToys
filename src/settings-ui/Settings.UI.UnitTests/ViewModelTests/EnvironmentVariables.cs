@@ -90,7 +90,7 @@ namespace ViewModelTests
             }
             else
             {
-                Assert.ThrowsException<NullReferenceException>(() => fixture.ViewModel.Launch());
+                Assert.ThrowsExactly<NullReferenceException>(() => fixture.ViewModel.Launch());
                 Assert.AreEqual(0, fixture.LaunchRequests.Count);
             }
 
@@ -104,7 +104,7 @@ namespace ViewModelTests
             using var fixture = new Fixture();
             var failure = new InvalidOperationException("launch boundary");
             fixture.OnLaunchRequest = _ => throw failure;
-            Assert.AreSame(failure, Assert.ThrowsException<InvalidOperationException>(() => fixture.ViewModel.LaunchEventHandler.Execute(null)));
+            Assert.AreSame(failure, Assert.ThrowsExactly<InvalidOperationException>(() => fixture.ViewModel.LaunchEventHandler.Execute(null)));
             var expectedLaunchRequests = new[] { true };
             CollectionAssert.AreEqual(expectedLaunchRequests, fixture.LaunchRequests);
             Assert.IsTrue(fixture.Module.Properties.LaunchAdministrator);
@@ -251,7 +251,7 @@ namespace ViewModelTests
                 Assert.AreEqual(0, rejected.Count);
 
                 var generalFile = settingPath.GetSettingsPath(string.Empty);
-                Assert.ThrowsException<InvalidOperationException>(() => file.Object.Exists(generalFile));
+                Assert.ThrowsExactly<InvalidOperationException>(() => file.Object.Exists(generalFile));
                 CollectionAssert.AreEqual(new[] { generalFile }, rejected);
                 file.Verify(value => value.Exists(canonicalFile), Times.Exactly(2));
                 file.Verify(value => value.Exists(generalFile), Times.Once);
@@ -313,7 +313,7 @@ namespace ViewModelTests
             var failure = new InvalidOperationException("subscriber boundary");
             fixture.OnNotification = _ => throw failure;
             fixture.Order.Clear();
-            Assert.AreSame(failure, Assert.ThrowsException<InvalidOperationException>(() => fixture.ViewModel.LaunchAdministrator = false));
+            Assert.AreSame(failure, Assert.ThrowsExactly<InvalidOperationException>(() => fixture.ViewModel.LaunchAdministrator = false));
             Assert.IsFalse(fixture.Module.Properties.LaunchAdministrator);
             fixture.ViewModel.LaunchAdministrator = false;
             var expectedOrder = new[] { "notify:LaunchAdministrator" };
@@ -326,7 +326,7 @@ namespace ViewModelTests
         {
             using var fixture = new Fixture(module: new UnregisteredSettings());
             fixture.Order.Clear();
-            var failure = Assert.ThrowsException<InvalidOperationException>(() => fixture.ViewModel.LaunchAdministrator = false);
+            var failure = Assert.ThrowsExactly<InvalidOperationException>(() => fixture.ViewModel.LaunchAdministrator = false);
             StringAssert.Contains(failure.Message, nameof(UnregisteredSettings));
             StringAssert.Contains(failure.Message, "not registered");
             Assert.IsFalse(fixture.Module.Properties.LaunchAdministrator);
@@ -343,7 +343,7 @@ namespace ViewModelTests
             var failure = new InvalidOperationException("virtual save boundary");
             fixture.OnSave = _ => throw failure;
             fixture.Order.Clear();
-            Assert.AreSame(failure, Assert.ThrowsException<InvalidOperationException>(() => fixture.ViewModel.LaunchAdministrator = false));
+            Assert.AreSame(failure, Assert.ThrowsExactly<InvalidOperationException>(() => fixture.ViewModel.LaunchAdministrator = false));
             Assert.IsFalse(fixture.Module.Properties.LaunchAdministrator);
             fixture.ViewModel.LaunchAdministrator = false;
             var expectedOrder = new[] { "notify:LaunchAdministrator", "save" };
@@ -448,7 +448,7 @@ namespace ViewModelTests
             fixture.ReadPolicy = () => throw failure;
             fixture.General.Enabled.EnvironmentVariables = !generalEnabled;
             fixture.Order.Clear();
-            Assert.AreSame(failure, Assert.ThrowsException<InvalidOperationException>(() => fixture.ViewModel.RefreshEnabledState()));
+            Assert.AreSame(failure, Assert.ThrowsExactly<InvalidOperationException>(() => fixture.ViewModel.RefreshEnabledState()));
             Assert.AreEqual(enabled, fixture.ViewModel.IsEnabled);
             Assert.AreEqual(configured, fixture.ViewModel.IsEnabledGpoConfigured);
             var expectedOrder = new[] { "policy" };
@@ -489,7 +489,7 @@ namespace ViewModelTests
                 fixture.ReadPolicy = () => throw failure;
             }
 
-            Assert.AreSame(failure, Assert.ThrowsException<InvalidOperationException>(() => fixture.CreateViewModel()));
+            Assert.AreSame(failure, Assert.ThrowsExactly<InvalidOperationException>(() => fixture.CreateViewModel()));
             var expected = boundary == "general" ? new[] { "general" }
                 : boundary == "module" ? new[] { "general", "module" }
                 : new[] { "general", "module", "policy" };
@@ -542,7 +542,7 @@ namespace ViewModelTests
             var failure = new InvalidOperationException("ipc boundary");
             fixture.OnIpc = _ => throw failure;
             fixture.Order.Clear();
-            Assert.AreSame(failure, Assert.ThrowsException<InvalidOperationException>(() => fixture.ViewModel.IsEnabled = true));
+            Assert.AreSame(failure, Assert.ThrowsExactly<InvalidOperationException>(() => fixture.ViewModel.IsEnabled = true));
             Assert.IsTrue(fixture.ViewModel.IsEnabled);
             Assert.IsTrue(fixture.General.Enabled.EnvironmentVariables);
             fixture.ViewModel.IsEnabled = true;
@@ -562,7 +562,7 @@ namespace ViewModelTests
             var failure = new InvalidOperationException("enabled subscriber");
             fixture.OnNotification = _ => throw failure;
             fixture.Order.Clear();
-            Assert.AreSame(failure, Assert.ThrowsException<InvalidOperationException>(() => fixture.ViewModel.IsEnabled = true));
+            Assert.AreSame(failure, Assert.ThrowsExactly<InvalidOperationException>(() => fixture.ViewModel.IsEnabled = true));
             fixture.ViewModel.IsEnabled = true;
             Assert.IsTrue(fixture.ViewModel.IsEnabled);
             Assert.IsTrue(fixture.General.Enabled.EnvironmentVariables);

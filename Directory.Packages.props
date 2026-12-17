@@ -2,7 +2,7 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
-    <MSTestVersion>3.8.3</MSTestVersion>
+    <MSTestVersion>4.5.3</MSTestVersion>
     <!-- .NET 11 runtime servicing version (11.0.1, shipped with SDK 11.0.101). Update this when global.json changes. -->
     <DotNetRuntimePackageVersion>11.0.1</DotNetRuntimePackageVersion>
   </PropertyGroup>

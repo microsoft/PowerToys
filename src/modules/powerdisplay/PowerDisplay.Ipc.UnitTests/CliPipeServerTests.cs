@@ -73,7 +73,7 @@ public class CliPipeServerTests
     [TestMethod]
     public async Task ReadBoundedLine_OverMaxChars_Throws()
     {
-        await Assert.ThrowsExceptionAsync<InvalidDataException>(
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(
             () => Read("abcdef\n", maxChars: 5));
     }
 
@@ -82,7 +82,7 @@ public class CliPipeServerTests
     {
         using var cts = new CancellationTokenSource();
         cts.Cancel();
-        await Assert.ThrowsExceptionAsync<System.OperationCanceledException>(
+        await Assert.ThrowsExactlyAsync<System.OperationCanceledException>(
             () => CliPipeServer.ReadBoundedLineAsync(new StringReader("x\n"), 1024, cts.Token));
     }
 
@@ -264,7 +264,7 @@ public class CliPipeServerTests
             return Task.CompletedTask;
         }
 
-        await Assert.ThrowsExceptionAsync<InvalidOperationException>(
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(
             () => CliPipeServer.CreateReplacementWithRetryAsync(Factory, Delay, CancellationToken.None));
 
         Assert.AreEqual(1, attempts, "A non-recoverable exception must not be retried.");

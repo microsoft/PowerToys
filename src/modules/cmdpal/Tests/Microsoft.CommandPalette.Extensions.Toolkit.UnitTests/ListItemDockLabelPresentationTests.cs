@@ -76,10 +76,10 @@ public partial class ListItemDockLabelPresentationTests
         var notifications = 0;
         item.PropChanged += (_, _) => notifications++;
 
-        Assert.ThrowsException<InvalidOperationException>(() => item.SetDockLabelTabularDigits());
-        Assert.ThrowsException<InvalidOperationException>(() => item.SetDockLabelTabularDigits(false));
-        Assert.ThrowsException<InvalidOperationException>(() => item.SetDockLabelTrailingAlignment());
-        Assert.ThrowsException<InvalidOperationException>(() => item.SetDockLabelTrailingAlignment(false));
+        Assert.ThrowsExactly<InvalidOperationException>(() => item.SetDockLabelTabularDigits());
+        Assert.ThrowsExactly<InvalidOperationException>(() => item.SetDockLabelTabularDigits(false));
+        Assert.ThrowsExactly<InvalidOperationException>(() => item.SetDockLabelTrailingAlignment());
+        Assert.ThrowsExactly<InvalidOperationException>(() => item.SetDockLabelTrailingAlignment(false));
 
         Assert.AreEqual(0, notifications);
     }

@@ -67,7 +67,7 @@ public sealed partial class DockLabelPersistenceTests
         public override IListItem[] GetItems() => [];
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(true, false, false)]
     [DataRow(true, false, true)]
     [DataRow(true, true, false)]

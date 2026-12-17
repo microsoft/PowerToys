@@ -33,7 +33,7 @@ namespace WorkspacesLauncherUI.UnitTests
             AssertBounds(bounds, -1620, -370, 600, 700);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(1920, 400, 1920, 230)]
         [DataRow(2840, 400, 2600, 230)]
         [DataRow(2300, 48, 2180, 48)]
@@ -48,7 +48,7 @@ namespace WorkspacesLauncherUI.UnitTests
             AssertBounds(bounds, expectedX, expectedY, 600, 700);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(1920, 48, 2580, 238)]
         [DataRow(-1920, -200, -1260, -10)]
         public void ConfirmationOnlyWarningCentersWithinWorkArea(int workAreaX, int workAreaY, int expectedX, int expectedY)

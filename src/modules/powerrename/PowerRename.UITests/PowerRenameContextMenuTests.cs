@@ -41,7 +41,7 @@ public sealed partial class PowerRenameTests : PowerRenameTestBase
         ExplorerControl.CloseFileWindows();
     }
 
-    [TestMethod("PowerRename.ContextMenu.EnabledState")]
+    [TestMethod(DisplayName = "PowerRename.ContextMenu.EnabledState")]
     [TestCategory("PowerRename")]
     public void ContextMenuTracksModuleEnabledState()
     {
@@ -84,7 +84,7 @@ public sealed partial class PowerRenameTests : PowerRenameTestBase
         }
     }
 
-    [TestMethod("PowerRename.ContextMenu.ShowIcon")]
+    [TestMethod(DisplayName = "PowerRename.ContextMenu.ShowIcon")]
     [TestCategory("PowerRename")]
     public void ContextMenuIconFollowsShowIconSetting()
     {
@@ -104,7 +104,7 @@ public sealed partial class PowerRenameTests : PowerRenameTestBase
         }
     }
 
-    [TestMethod("PowerRename.ContextMenu.ExtendedOnly")]
+    [TestMethod(DisplayName = "PowerRename.ContextMenu.ExtendedOnly")]
     [TestCategory("PowerRename")]
     public void ContextMenuHonorsExtendedContextMenuOnlySetting()
     {
@@ -124,7 +124,7 @@ public sealed partial class PowerRenameTests : PowerRenameTestBase
         AssertClassicMenuContainsEntry(explorer, new[] { fixture }, expected: true, extendedVerbs: true);
     }
 
-    [TestMethod("PowerRename.ContextMenu.OpensWindowWithSelection")]
+    [TestMethod(DisplayName = "PowerRename.ContextMenu.OpensWindowWithSelection")]
     [TestCategory("PowerRename")]
     public void InvokingTheContextMenuOpensPowerRenameWithTheSelection()
     {
