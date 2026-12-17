@@ -15,17 +15,17 @@
   original state afterward, and never close a user's pre-existing editor or Settings window.
 - Keep private environment values out of reports and full-window captures. Compare them
   in memory, use synthetic-only crops and do not use the clipboard for input.
-- Automated coverage (added in PR #52365) covers domain/model validation, profile apply/unapply
-  and backup restoration, ViewModel orchestration, UI dialog/PATH logic, presentation converters,
-  registry/persistence contracts, Settings ViewModel, and real file/registry adapters
-  (`EnvironmentVariablesHelperValidationTests`, `MainViewModelTests`,
+- **Scope:** This checklist covers the 3 non-admin live UI smoke scenarios below (`EV-UI-01`–`EV-UI-03`);
+  passing this checklist attests only those live UI boundaries, not full release sign-off on its own.
+  Backend domain, ViewModel, dialog/PATH logic, and file/registry adapter permutations are covered
+  separately by CI's unit and adapter suites (added in PR #52365:
+  `EnvironmentVariablesHelperValidationTests`, `MainViewModelTests`,
   `EnvironmentVariablesPageActionsTests`, `VariableEditorStateTests`,
   `EnvironmentStateConverterTests`, `EnvironmentVariablesHelperContractTests`,
   `EnvironmentVariablesServiceTests`, `ProfileFileAdapterTests`, and
-  `RegistryEnvironmentAdapterFunctionalTests`). Require those passing unit/adapter tests alongside
-  the 3 live UI checks below; record any separate human-consented elevated/System-variable
-  observations (administrator launch + System variable add/edit/remove) when performing full
-  release sign-off.
+  `RegistryEnvironmentAdapterFunctionalTests`), and human-consented elevated/System-variable checks
+  (administrator launch + System variable add/edit/remove) are tracked separately outside this
+  non-admin checklist.
 - Detailed setup, UI adapters and exact cleanup are in the [module profile](../modules/environment-variables.md)
   and [fixture guide](../environment-variables-fixtures.md). Read the checked-in UI suite
   (`src\modules\EnvironmentVariables\EnvironmentVariables.UITests\EnvironmentVariablesTests.cs`)
