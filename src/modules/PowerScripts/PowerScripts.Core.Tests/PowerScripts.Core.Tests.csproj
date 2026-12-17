@@ -43,6 +43,8 @@
           Link="samples\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
     <Compile Remove="SessionHost\**\*.cs" />
+    <Compile Include="..\..\keyboardmanager\KeyboardManagerEditorUI\Helpers\PowerScriptInvocation.cs"
+             Link="KbmHelpers\PowerScriptInvocation.cs" />
     <None Include="..\PowerScripts.FuzzTests\Seeds\**\*"
           Link="FuzzSeeds\%(RecursiveDir)%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />

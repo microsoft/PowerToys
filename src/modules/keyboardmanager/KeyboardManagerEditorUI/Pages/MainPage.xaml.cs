@@ -41,6 +41,10 @@ namespace KeyboardManagerEditorUI.Pages
         private KeyboardMappingService? _mappingService;
         private bool _disposed;
         private bool _isEditMode;
+        private bool _savingMapping;
+        private string? _preparedPowerScriptArguments;
+        private string? _preparedPowerScriptHostPath;
+        private ShortcutSettings? _previousPowerScriptSettings;
         private EditingItem? _editingItem;
         private string _mappingState = "Empty";
         private bool _isServiceRunning = true;
@@ -89,6 +93,8 @@ namespace KeyboardManagerEditorUI.Pages
 
         public ObservableCollection<ProgramShortcut> ProgramShortcuts { get; } = new();
 
+        public ObservableCollection<PowerScriptShortcut> PowerScriptShortcuts { get; } = new();
+
         public ObservableCollection<URLShortcut> UrlShortcuts { get; } = new();
 
         // Backing (unfiltered) source lists. The bound collections above are views onto these.
@@ -96,6 +102,7 @@ namespace KeyboardManagerEditorUI.Pages
         private readonly List<Remapping> _allDisabled = new();
         private readonly List<TextMapping> _allTextMappings = new();
         private readonly List<ProgramShortcut> _allProgramShortcuts = new();
+        private readonly List<PowerScriptShortcut> _allPowerScriptShortcuts = new();
         private readonly List<URLShortcut> _allUrlShortcuts = new();
 
         // Virtual-key codes for each modifier family (both generic and left/right specific).
@@ -231,6 +238,7 @@ namespace KeyboardManagerEditorUI.Pages
                 TextMapping,
                 ProgramShortcut,
                 UrlShortcut,
+                PowerScriptShortcut,
             }
 
             public ItemType Type { get; set; }
@@ -493,6 +501,34 @@ namespace KeyboardManagerEditorUI.Pages
             });
         }
 
+        private async void PowerScriptShortcutsList_ItemClick(object sender, ItemClickEventArgs e)
+        {
+            if (!IsServiceRunning || e.ClickedItem is not PowerScriptShortcut powerScriptShortcut)
+            {
+                return;
+            }
+
+            await ShowRemappingDialogAsync(() =>
+            {
+                _isEditMode = true;
+                _editingItem = new EditingItem
+                {
+                    Type = EditingItem.ItemType.PowerScriptShortcut,
+                    Item = powerScriptShortcut,
+                    OriginalTriggerKeys = powerScriptShortcut.Shortcut.ToList(),
+                    AppName = powerScriptShortcut.AppName,
+                    IsAllApps = string.IsNullOrEmpty(powerScriptShortcut.AppName),
+                };
+
+                UnifiedMappingControl.Reset();
+                UnifiedMappingControl.SetTriggerKeys(powerScriptShortcut.Shortcut.ToList());
+                UnifiedMappingControl.SetActionType(UnifiedMappingControl.ActionType.PowerScript);
+                UnifiedMappingControl.SelectPowerScript(powerScriptShortcut.ScriptId, powerScriptShortcut.ParameterValues);
+                UnifiedMappingControl.SetAppSpecific(!string.IsNullOrEmpty(powerScriptShortcut.AppName), powerScriptShortcut.AppName);
+                RemappingDialog.Title = ResourceHelper.GetString("RemappingDialog_TitleEdit");
+            });
+        }
+
         private Task ShowRemappingDialogAsync(Action prepareDialog)
         {
             void PrepareRemappingDialog()
@@ -527,6 +563,12 @@ namespace KeyboardManagerEditorUI.Pages
 
         private void UnifiedMappingControl_ValidationStateChanged(object? sender, EventArgs e)
         {
+            if (_savingMapping)
+            {
+                RemappingDialog.IsPrimaryButtonEnabled = false;
+                return;
+            }
+
             if (!UnifiedMappingControl.IsInputComplete())
             {
                 RemappingDialog.IsPrimaryButtonEnabled = false;
@@ -556,8 +598,14 @@ namespace KeyboardManagerEditorUI.Pages
 
         #region Save Logic
 
-        private void RemappingDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
+        private async void RemappingDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
         {
+            if (_savingMapping)
+            {
+                args.Cancel = true;
+                return;
+            }
+
             UnifiedMappingControl.HideValidationMessage();
 
             RefreshServiceStatus();
@@ -578,6 +626,11 @@ namespace KeyboardManagerEditorUI.Pages
                 return;
             }
 
+            var deferral = args.GetDeferral();
+            bool wasEnabled = UnifiedMappingControl.IsEnabled;
+            _savingMapping = true;
+            UnifiedMappingControl.IsEnabled = false;
+            sender.IsPrimaryButtonEnabled = false;
             try
             {
                 List<string> triggerKeys = UnifiedMappingControl.GetTriggerKeys();
@@ -593,6 +646,13 @@ namespace KeyboardManagerEditorUI.Pages
                 if (validationError != ValidationErrorType.NoError)
                 {
                     UnifiedMappingControl.ShowValidationErrorFromType(validationError);
+                    args.Cancel = true;
+                    return;
+                }
+
+                if (UnifiedMappingControl.CurrentActionType == UnifiedMappingControl.ActionType.PowerScript &&
+                    !await PreparePowerScriptMappingAsync())
+                {
                     args.Cancel = true;
                     return;
                 }
@@ -620,6 +680,58 @@ namespace KeyboardManagerEditorUI.Pages
                 UnifiedMappingControl.ShowValidationError(ResourceHelper.GetString("Error_Generic_Title"), ResourceHelper.GetString("Error_Generic_Message") + ex.Message);
                 args.Cancel = true;
             }
+            finally
+            {
+                _preparedPowerScriptArguments = null;
+                _preparedPowerScriptHostPath = null;
+                _previousPowerScriptSettings = null;
+                _savingMapping = false;
+                UnifiedMappingControl.IsEnabled = wasEnabled;
+                sender.IsPrimaryButtonEnabled = UnifiedMappingControl.IsInputComplete();
+                deferral.Complete();
+            }
+        }
+
+        private async System.Threading.Tasks.Task<bool> PreparePowerScriptMappingAsync()
+        {
+            var previous = UnifiedMappingControl.GetSelectedPowerScript();
+            if (previous is null || !await UnifiedMappingControl.RefreshPowerScriptsAsync())
+            {
+                UnifiedMappingControl.ShowValidationError(ResourceHelper.GetString("PowerScript_ValidationTitle"), ResourceHelper.GetString("PowerScript_RefreshRequired"));
+                return false;
+            }
+
+            var current = UnifiedMappingControl.GetSelectedPowerScript();
+            if (current is null)
+            {
+                UnifiedMappingControl.ShowValidationError(ResourceHelper.GetString("PowerScript_ValidationTitle"), ResourceHelper.GetString("PowerScript_NoLongerAvailable"));
+                return false;
+            }
+
+            if (!PowerScripts.Client.PowerScriptParameterValues.HasSameInputContract(previous.Script, current.Script))
+            {
+                UnifiedMappingControl.ShowValidationError(ResourceHelper.GetString("PowerScript_ValidationTitle"), ResourceHelper.GetString("PowerScript_ContractChanged"));
+                return false;
+            }
+
+            if (!UnifiedMappingControl.ValidatePowerScriptParameters(out string? error))
+            {
+                UnifiedMappingControl.ShowValidationError(ResourceHelper.GetString("PowerScript_ValidationTitle"), error ?? string.Empty);
+                return false;
+            }
+
+            _previousPowerScriptSettings = _isEditMode && _editingItem?.Item is PowerScriptShortcut shortcut &&
+                SettingsManager.EditorSettings.ShortcutSettingsDictionary.TryGetValue(shortcut.Id, out var settings) ? settings : null;
+
+            _preparedPowerScriptHostPath = UnifiedMappingControl.GetPowerScriptsHostPath();
+            _preparedPowerScriptArguments = PowerScriptInvocation.BuildArguments(current.Id, UnifiedMappingControl.GetPowerScriptParameters());
+            if (!PowerScriptInvocation.TryValidateLength(_preparedPowerScriptHostPath ?? string.Empty, _preparedPowerScriptArguments, out error))
+            {
+                UnifiedMappingControl.ShowValidationError(ResourceHelper.GetString("PowerScript_ValidationTitle"), error ?? string.Empty);
+                return false;
+            }
+
+            return true;
         }
 
         private ValidationErrorType ValidateMapping(UnifiedMappingControl.ActionType actionType, List<string> triggerKeys)
@@ -643,6 +755,10 @@ namespace KeyboardManagerEditorUI.Pages
                     triggerKeys, UnifiedMappingControl.GetProgramPath(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
                 UnifiedMappingControl.ActionType.Disable => ValidationHelper.ValidateDisableMapping(
                     triggerKeys, isAppSpecific, appName, _mappingService!, _isEditMode, editingId, UnifiedMappingControl.GetCondition()),
+                UnifiedMappingControl.ActionType.PowerScript => UnifiedMappingControl.GetSelectedPowerScript() is null
+                    ? ValidationErrorType.EmptyProgramPath
+                    : ValidationHelper.ValidateAppMapping(
+                        triggerKeys, UnifiedMappingControl.GetPowerScriptsHostPath() ?? string.Empty, isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
                 _ => ValidationErrorType.NoError,
             };
         }
@@ -675,6 +791,7 @@ namespace KeyboardManagerEditorUI.Pages
 
                 string? replacingId = null;
                 bool exactMatch = false;
+                bool isActive = true;
 
                 if (_isEditMode)
                 {
@@ -687,6 +804,12 @@ namespace KeyboardManagerEditorUI.Pages
 
                     replacingId = existingMapping.Id;
                     exactMatch = existingSettings.Shortcut.ExactMatch;
+                    if (UnifiedMappingControl.CurrentActionType == UnifiedMappingControl.ActionType.PowerScript &&
+                        _editingItem.Item is PowerScriptShortcut)
+                    {
+                        isActive = existingSettings.IsActive;
+                    }
+
                     if (existingSettings.IsActive && !DeleteMapping(candidateService, existingSettings.Shortcut))
                     {
                         return false;
@@ -696,7 +819,7 @@ namespace KeyboardManagerEditorUI.Pages
                 ShortcutKeyMapping? replacementMapping = CreateShortcutKeyMapping(candidateService, triggerKeys, exactMatch);
                 if (replacementMapping == null ||
                     HasDuplicateEditorMapping(replacementMapping, replacingId) ||
-                    !AddMapping(candidateService, replacementMapping))
+                    (isActive && !AddMapping(candidateService, replacementMapping)))
                 {
                     return false;
                 }
@@ -708,7 +831,7 @@ namespace KeyboardManagerEditorUI.Pages
                     return false;
                 }
 
-                if (!SettingsManager.TryCommitShortcutKeyMapping(replacementMapping, replacingId))
+                if (!SettingsManager.TryCommitShortcutKeyMapping(replacementMapping, replacingId, isActive))
                 {
                     RestoreOriginalMappingSettings(originalService);
                     return false;
@@ -781,6 +904,24 @@ namespace KeyboardManagerEditorUI.Pages
                     mapping.IfRunningAction = UnifiedMappingControl.GetIfRunningAction();
                     mapping.Visibility = UnifiedMappingControl.GetVisibility();
                     mapping.Elevation = UnifiedMappingControl.GetElevationLevel();
+                    break;
+
+                case UnifiedMappingControl.ActionType.PowerScript:
+                    var script = UnifiedMappingControl.GetSelectedPowerScript();
+                    var hostPath = _preparedPowerScriptHostPath;
+                    var arguments = _preparedPowerScriptArguments;
+                    if (script is null || string.IsNullOrEmpty(hostPath) || string.IsNullOrEmpty(arguments))
+                    {
+                        return null;
+                    }
+
+                    mapping.OperationType = ShortcutOperationType.RunProgram;
+                    mapping.ProgramPath = hostPath;
+                    mapping.ProgramArgs = arguments;
+                    mapping.StartInDirectory = string.Empty;
+                    mapping.IfRunningAction = ProgramAlreadyRunningAction.StartAnother;
+                    mapping.Visibility = StartWindowType.Hidden;
+                    mapping.Elevation = ElevationLevel.NonElevated;
                     break;
 
                 case UnifiedMappingControl.ActionType.Disable:
@@ -978,7 +1119,7 @@ namespace KeyboardManagerEditorUI.Pages
 
         #region Toggle Switch Handlers
 
-        private void ToggleSwitch_Toggled(object sender, RoutedEventArgs e)
+        private async void ToggleSwitch_Toggled(object sender, RoutedEventArgs e)
         {
             if (_isUpdatingToggle ||
                 sender is not ToggleSwitch toggleSwitch ||
@@ -1009,6 +1150,20 @@ namespace KeyboardManagerEditorUI.Pages
             try
             {
                 bool desiredState = toggleSwitch.IsOn;
+                if (desiredState && shortcut is PowerScriptShortcut scriptShortcut)
+                {
+                    toggleSwitch.IsEnabled = false;
+                    string? error = await ValidatePowerScriptActivationAsync(scriptShortcut);
+                    if (error is not null)
+                    {
+                        PowerScriptOperationError.Title = ResourceHelper.GetString("PowerScript_ValidationTitle");
+                        PowerScriptOperationError.Message = error;
+                        PowerScriptOperationError.IsOpen = true;
+                        RestoreToggleState(toggleSwitch, shortcut.IsActive);
+                        return;
+                    }
+                }
+
                 if (!SetMappingActiveStateTransaction(shortcut.Id, desiredState))
                 {
                     RestoreToggleState(toggleSwitch, shortcut.IsActive);
@@ -1023,6 +1178,42 @@ namespace KeyboardManagerEditorUI.Pages
                 RestoreToggleState(toggleSwitch, shortcut.IsActive);
                 Logger.LogError("Error toggling shortcut active state: " + ex.Message);
             }
+            finally
+            {
+                if (shortcut is PowerScriptShortcut)
+                {
+                    RestoreToggleState(toggleSwitch, shortcut.IsActive);
+                    toggleSwitch.IsEnabled = true;
+                }
+            }
+        }
+
+        private async System.Threading.Tasks.Task<string?> ValidatePowerScriptActivationAsync(PowerScriptShortcut shortcut)
+        {
+            var snapshot = await PowerScriptsCatalog.GetSystemScriptsAsync();
+            if (!snapshot.Succeeded)
+            {
+                return snapshot.ErrorMessage;
+            }
+
+            var script = snapshot.Scripts.FirstOrDefault(script => string.Equals(script.Id, shortcut.ScriptId, StringComparison.Ordinal));
+            if (script is null)
+            {
+                return ResourceHelper.GetString("PowerScript_NoLongerAvailable");
+            }
+
+            if (!PowerScripts.Client.PowerScriptParameterValues.TryCreate(script.Script, shortcut.ParameterValues, out _, out string? error))
+            {
+                return error;
+            }
+
+            if (!SettingsManager.EditorSettings.ShortcutSettingsDictionary.TryGetValue(shortcut.Id, out var settings) ||
+                !PowerScriptInvocation.TryValidateLength(settings.Shortcut.ProgramPath, settings.Shortcut.ProgramArgs, out error))
+            {
+                return error ?? ResourceHelper.GetString("PowerScript_NoLongerAvailable");
+            }
+
+            return null;
         }
 
         private void RestoreToggleState(ToggleSwitch toggleSwitch, bool isActive)
@@ -1201,8 +1392,8 @@ namespace KeyboardManagerEditorUI.Pages
 
         private void UpdateHasAnyMappings()
         {
-            bool hasData = _allRemappings.Count > 0 || _allDisabled.Count > 0 || _allTextMappings.Count > 0 || _allProgramShortcuts.Count > 0 || _allUrlShortcuts.Count > 0;
-            bool hasVisible = RemappingList.Count > 0 || DisabledList.Count > 0 || TextMappings.Count > 0 || ProgramShortcuts.Count > 0 || UrlShortcuts.Count > 0;
+            bool hasData = _allRemappings.Count > 0 || _allDisabled.Count > 0 || _allTextMappings.Count > 0 || _allProgramShortcuts.Count > 0 || _allPowerScriptShortcuts.Count > 0 || _allUrlShortcuts.Count > 0;
+            bool hasVisible = RemappingList.Count > 0 || DisabledList.Count > 0 || TextMappings.Count > 0 || ProgramShortcuts.Count > 0 || PowerScriptShortcuts.Count > 0 || UrlShortcuts.Count > 0;
 
             HasAnyData = hasData;
             MappingState = !hasData ? "Empty" : (hasVisible ? "HasMappings" : "NoResults");
@@ -1301,6 +1492,7 @@ namespace KeyboardManagerEditorUI.Pages
             SettingsManager.EditorSettings.ShortcutsByOperationType.TryGetValue(ShortcutOperationType.RunProgram, out var remapShortcutIds);
 
             _allProgramShortcuts.Clear();
+            _allPowerScriptShortcuts.Clear();
 
             if (remapShortcutIds == null)
             {
@@ -1317,6 +1509,24 @@ namespace KeyboardManagerEditorUI.Pages
 
                 ShortcutKeyMapping mapping = shortcutSettings.Shortcut;
                 var originalKeyNames = ParseKeyCodes(mapping.OriginalKeys);
+                if (PowerScriptsCatalog.TryParseShortcut(mapping, out string scriptId, out var parameterValues))
+                {
+                    var scriptName = PowerScriptsCatalog.GetScriptName(scriptId);
+                    _allPowerScriptShortcuts.Add(new PowerScriptShortcut
+                    {
+                        Shortcut = originalKeyNames,
+                        ScriptId = scriptId,
+                        ScriptName = scriptName,
+                        ParameterValues = parameterValues,
+                        IsActive = shortcutSettings.IsActive,
+                        Id = shortcutSettings.Id,
+                        AppName = mapping.TargetApp ?? string.Empty,
+                        IsAllApps = string.IsNullOrEmpty(mapping.TargetApp),
+                        TriggerKeyCodes = ParseVkCodes(mapping.OriginalKeys),
+                        SearchableText = BuildSearchableText(originalKeyNames.Append(scriptName).Append(scriptId).Append(mapping.TargetApp ?? string.Empty)),
+                    });
+                    continue;
+                }
 
                 _allProgramShortcuts.Add(new ProgramShortcut
                 {
@@ -1427,13 +1637,14 @@ namespace KeyboardManagerEditorUI.Pages
 
         #region Filter and Selection
 
-        // Rebuilds the five bound (visible) collections from their backing lists using the active filters.
+        // Rebuilds the bound (visible) collections from their backing lists using the active filters.
         private void ApplyFilter()
         {
             RebuildView(_allRemappings, RemappingList);
             RebuildView(_allDisabled, DisabledList);
             RebuildView(_allTextMappings, TextMappings);
             RebuildView(_allProgramShortcuts, ProgramShortcuts);
+            RebuildView(_allPowerScriptShortcuts, PowerScriptShortcuts);
             RebuildView(_allUrlShortcuts, UrlShortcuts);
             UpdateHasAnyMappings();
         }
@@ -1514,6 +1725,7 @@ namespace KeyboardManagerEditorUI.Pages
             AddApps(_allDisabled, apps);
             AddApps(_allTextMappings, apps);
             AddApps(_allProgramShortcuts, apps);
+            AddApps(_allPowerScriptShortcuts, apps);
             AddApps(_allUrlShortcuts, apps);
 
             string? previous = _appFilter;
@@ -1628,6 +1840,7 @@ namespace KeyboardManagerEditorUI.Pages
             ClearSelectionIfMultiple(DisabledListView);
             ClearSelectionIfMultiple(TextListView);
             ClearSelectionIfMultiple(ProgramsListView);
+            ClearSelectionIfMultiple(PowerScriptsListView);
             ClearSelectionIfMultiple(UrlsListView);
         }
 
@@ -1653,6 +1866,7 @@ namespace KeyboardManagerEditorUI.Pages
                 SelectedCountIfMultiple(DisabledListView) +
                 SelectedCountIfMultiple(TextListView) +
                 SelectedCountIfMultiple(ProgramsListView) +
+                SelectedCountIfMultiple(PowerScriptsListView) +
                 SelectedCountIfMultiple(UrlsListView);
         }
 
@@ -1695,6 +1909,7 @@ namespace KeyboardManagerEditorUI.Pages
                 var disabled = DisabledListView.SelectedItems.OfType<Remapping>().ToList();
                 var texts = TextListView.SelectedItems.OfType<TextMapping>().ToList();
                 var programs = ProgramsListView.SelectedItems.OfType<ProgramShortcut>().ToList();
+                var powerScripts = PowerScriptsListView.SelectedItems.OfType<PowerScriptShortcut>().ToList();
                 var urls = UrlsListView.SelectedItems.OfType<URLShortcut>().ToList();
 
                 foreach (var item in remappings)
@@ -1713,6 +1928,11 @@ namespace KeyboardManagerEditorUI.Pages
                 }
 
                 foreach (var item in programs)
+                {
+                    HandleShortcutDelete(item);
+                }
+
+                foreach (var item in powerScripts)
                 {
                     HandleShortcutDelete(item);
                 }
