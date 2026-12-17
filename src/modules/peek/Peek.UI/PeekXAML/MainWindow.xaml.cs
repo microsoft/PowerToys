@@ -207,16 +207,19 @@ namespace Peek.UI
         private void PreviousNavigationInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
             ViewModel.AttemptPreviousNavigation();
+            args.Handled = true;
         }
 
         private void NextNavigationInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
             ViewModel.AttemptNextNavigation();
+            args.Handled = true;
         }
 
         private void CloseInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
             Uninitialize();
+            args.Handled = true;
         }
 
         private void Initialize(SelectedItem selectedItem)
