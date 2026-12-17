@@ -73,6 +73,40 @@ function New-PtTextExtractorState {
     [pscustomobject]@{RecoveryPath=$RecoveryPath;OriginalSha256=$before.FileState.Files[0].Sha256;Phase=$state.Phase}
 }
 
+function Test-PtJsonElementEqual {
+    param([System.Text.Json.JsonElement]$Left,[System.Text.Json.JsonElement]$Right)
+    if($Left.ValueKind -ne $Right.ValueKind){return $false}
+    switch($Left.ValueKind){
+        ([System.Text.Json.JsonValueKind]::Object){
+            $leftProps=@($Left.EnumerateObject())
+            $rightProps=@($Right.EnumerateObject())
+            if($leftProps.Count -ne $rightProps.Count){return $false}
+            foreach($prop in $leftProps){
+                $other=[System.Text.Json.JsonElement]::new()
+                if(-not $Right.TryGetProperty($prop.Name,[ref]$other)){return $false}
+                if(-not (Test-PtJsonElementEqual $prop.Value $other)){return $false}
+            }
+            return $true
+        }
+        ([System.Text.Json.JsonValueKind]::Array){
+            $leftItems=@($Left.EnumerateArray())
+            $rightItems=@($Right.EnumerateArray())
+            if($leftItems.Count -ne $rightItems.Count){return $false}
+            for($i=0;$i -lt $leftItems.Count;$i++){
+                if(-not (Test-PtJsonElementEqual $leftItems[$i] $rightItems[$i])){return $false}
+            }
+            return $true
+        }
+        ([System.Text.Json.JsonValueKind]::String){ return ($Left.GetString() -ceq $Right.GetString()) }
+        ([System.Text.Json.JsonValueKind]::Number){
+            [decimal]$ld=0;[decimal]$rd=0
+            if($Left.TryGetDecimal([ref]$ld) -and $Right.TryGetDecimal([ref]$rd)){return ($ld -eq $rd)}
+            return ($Left.GetDouble() -eq $Right.GetDouble())
+        }
+        default { return $true }
+    }
+}
+
 function Get-PtTextExtractorOwnedState {
     param([Parameter(Mandatory)]$State,[Parameter(Mandatory)][AllowEmptyString()][string]$PreferredLanguage)
     $current=Get-PtFileSetSnapshot -Path $State.Original.FileState.Path -FileNames @('settings.json') -MaxBytes 1MB
@@ -82,10 +116,15 @@ function Get-PtTextExtractorOwnedState {
     if($actual.version -cnotin @($expected.version,'1.0')){throw 'Unexpected settings version after UI action.'}
     $expected.properties.PreferredLanguage=$PreferredLanguage
     $expected.version=$actual.version
-    $left=[System.Text.Json.Nodes.JsonNode]::Parse((ConvertTo-Json $expected -Depth 15))
-    $right=[System.Text.Json.Nodes.JsonNode]::Parse((ConvertTo-Json $actual -Depth 15))
-    if(-not [System.Text.Json.Nodes.JsonNode]::DeepEquals($left,$right)){
-        throw 'UI post-state differs outside the declared preference/version; recovery retained.'
+    $leftDoc=[System.Text.Json.JsonDocument]::Parse((ConvertTo-Json $expected -Depth 15))
+    $rightDoc=[System.Text.Json.JsonDocument]::Parse((ConvertTo-Json $actual -Depth 15))
+    try{
+        if(-not (Test-PtJsonElementEqual $leftDoc.RootElement $rightDoc.RootElement)){
+            throw 'UI post-state differs outside the declared preference/version; recovery retained.'
+        }
+    }finally{
+        $leftDoc.Dispose()
+        $rightDoc.Dispose()
     }
     $current
 }

@@ -52,6 +52,12 @@ function Start-PtWindowRecording {
     $proc = $null
     $stdoutTask = $null
     $stderrTask = $null
+    $videoDir = [IO.Path]::GetDirectoryName($videoPath)
+    $frameLeaf = if ($frameRoot) { [IO.Path]::GetFileName($frameRoot) } else { $null }
+    $preExisting = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    if ([IO.Directory]::Exists($videoDir)) {
+        foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($videoDir)) { [void]$preExisting.Add($entry) }
+    }
     try {
         $psi = New-PtCommandProcessStartInfo -Executable $WinAppExecutable -Arguments @($argsList) -CreateNoWindow
         $psi.Environment['WINAPP_UI_WORKFLOW_ID'] = $wfId
@@ -60,29 +66,47 @@ function Start-PtWindowRecording {
         $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
         $stderrTask = $proc.StandardError.ReadToEndAsync()
 
-        # Bounded capture-readiness handshake: wait for output/frames to appear or surface early startup failures.
+        # Bounded capture-readiness handshake: detect winapp's staged frame bundle (.<leaf>.<guid>.staging)
+        # or staged MP4 temp sibling (<guid>.mp4) written during active capture, or final output files,
+        # and surface early startup exits immediately before the caller drives UI.
         $deadline = [DateTimeOffset]::UtcNow.AddSeconds($ReadyTimeoutSeconds)
-        $noFrameSettle = [DateTimeOffset]::UtcNow.AddMilliseconds(400)
         $ready = $false
+        $stagingPattern = if ($frameLeaf) { '^\.' + [regex]::Escape($frameLeaf) + '\.[0-9a-fA-F]{32}\.staging$' } else { $null }
         while ([DateTimeOffset]::UtcNow -lt $deadline) {
             if ($proc.HasExited) {
                 $outText = $stdoutTask.GetAwaiter().GetResult()
                 $errText = $stderrTask.GetAwaiter().GetResult()
                 throw "winapp ui record exited during startup ($($proc.ExitCode)): stdout=$outText stderr=$errText"
             }
-            $hasFrames = $frameRoot -and [IO.Directory]::Exists($frameRoot) -and @([IO.Directory]::EnumerateFileSystemEntries($frameRoot)).Count -gt 0
-            $hasVideo = [IO.File]::Exists($videoPath) -and ([IO.FileInfo]$videoPath).Length -gt 0
-            if ($hasFrames -or $hasVideo) {
+            $hasFinalFrames = $frameRoot -and [IO.Directory]::Exists($frameRoot) -and @([IO.Directory]::EnumerateFileSystemEntries($frameRoot)).Count -gt 0
+            $hasFinalVideo = [IO.File]::Exists($videoPath) -and ([IO.FileInfo]$videoPath).Length -gt 0
+            if ($hasFinalFrames -or $hasFinalVideo) {
                 $ready = $true
                 break
             }
-            if ($NoFrames -and [DateTimeOffset]::UtcNow -ge $noFrameSettle) {
-                $ready = $true
-                break
+            if ([IO.Directory]::Exists($videoDir)) {
+                foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($videoDir)) {
+                    if ($preExisting.Contains($entry)) { continue }
+                    $leaf = [IO.Path]::GetFileName($entry)
+                    if ($stagingPattern -and $leaf -match $stagingPattern -and [IO.Directory]::Exists($entry)) {
+                        $stagedFrames = Join-Path $entry 'frames'
+                        $stagedIndex = Join-Path $entry 'frames.ndjson'
+                        if (([IO.Directory]::Exists($stagedFrames) -and @([IO.Directory]::EnumerateFileSystemEntries($stagedFrames)).Count -gt 0) -or
+                            ([IO.File]::Exists($stagedIndex) -and ([IO.FileInfo]$stagedIndex).Length -gt 0)) {
+                            $ready = $true
+                            break
+                        }
+                    } elseif ($leaf -match '^[0-9a-fA-F]{32}\.mp4$' -and [IO.File]::Exists($entry)) {
+                        # Mp4SinkWriterEncoder creates <guid>.mp4 in the output directory as soon as Media Foundation encoding initializes.
+                        $ready = $true
+                        break
+                    }
+                }
+                if ($ready) { break }
             }
             Start-Sleep -Milliseconds 50
         }
-        if (-not $ready -and -not $NoFrames) {
+        if (-not $ready) {
             throw "Timed out after ${ReadyTimeoutSeconds}s waiting for winapp ui record to begin capturing '$videoPath'."
         }
     } catch {

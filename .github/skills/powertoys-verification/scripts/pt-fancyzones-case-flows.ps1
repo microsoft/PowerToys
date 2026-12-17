@@ -80,7 +80,8 @@ function Start-PtFancyZonesCaseSurface {
         throw 'FancyZones case context requires an existing FixturePath compiled from scripts\fixtures\FancyZonesSurface.cs.'
     }
     [IO.Directory]::CreateDirectory($FzCase.SurfaceState)|Out-Null
-    $FzCase.Surface=Start-PtOwnedProcess -FilePath $exePath -ArgumentList @($FzCase.SurfaceState) -Lifetime Run
+    $quotedState='"' + $FzCase.SurfaceState.TrimEnd('\').Replace('"','\"') + '"'
+    $FzCase.Surface=Start-PtOwnedProcess -FilePath $exePath -ArgumentList @($quotedState) -Lifetime Run
     $FzCase.SurfaceReady=Wait-PtCondition -Description 'owned test windows ready' -TimeoutSeconds 10 -Probe {
         if(Test-Path "$($FzCase.SurfaceState)\ready.json"){
             ConvertFrom-PtReportJson (Read-PtSharedFileText "$($FzCase.SurfaceState)\ready.json")
