@@ -140,8 +140,8 @@ shared limited-token UI-test runner, not through an elevated test host.
 | 11 | `SortOrderPersistsAcrossEditorRestart`, all three sort orders |
 | 12 | `SortOrderPersistsAcrossEditorRestart` |
 | 13 | `DeleteRemovesOnlyTheSelectedWorkspace` |
-| 14 | `WorkspaceCardAndEditMenuOpenEditingPage`, menu case |
-| 15 | `WorkspaceCardAndEditMenuOpenEditingPage`, card case |
+| 14 | `WorkspaceCardOpensEditingPage` |
+| 15 | `WorkspaceCardOpensEditingPage` |
 | 16 | `RemoveAndAddBackUpdatePreviewAndSavedApplicationList` |
 | 17 | `RemoveAndAddBackUpdatePreviewAndSavedApplicationList` |
 | 18 | `WindowStateChangesUpdatePreviewAndPersist`, minimized case |

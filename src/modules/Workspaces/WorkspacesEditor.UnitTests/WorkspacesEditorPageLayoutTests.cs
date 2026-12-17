@@ -43,6 +43,16 @@ namespace WorkspacesEditor.UnitTests
                 .Single(e => e.Name.LocalName == "Border" && (string)e.Attribute(XamlNs + "Name") == "ToggleApplicationInclusionSpacer");
             Assert.AreEqual("False", (string)spacer.Attribute("IsHitTestVisible"));
 
+            XElement descriptionText = expander.Descendants()
+                .Single(e => e.Name.LocalName == "SettingsExpander.Description")
+                .Elements().Single(e => e.Name.LocalName == "TextBlock");
+            Assert.AreEqual("{x:Bind IsIncluded, Mode=OneWay, Converter={StaticResource BoolToOpacity}}", (string)descriptionText.Attribute("Opacity"));
+
+            XElement headerIcon = expander.Descendants()
+                .Single(e => e.Name.LocalName == "SettingsExpander.HeaderIcon")
+                .Elements().Single(e => e.Name.LocalName == "ImageIcon");
+            Assert.AreEqual("{x:Bind IsIncluded, Mode=OneWay, Converter={StaticResource BoolToOpacity}}", (string)headerIcon.Attribute("Opacity"));
+
             // Button must be a direct sibling declared before SettingsExpander with Canvas.ZIndex="1" so it stays
             // adjacent to the header in Tab/screen-reader order, renders/hit-tests over the header, and stays enabled when excluded.
             XElement[] children = rowGrid.Elements().ToArray();

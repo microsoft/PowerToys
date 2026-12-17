@@ -270,7 +270,7 @@ namespace Microsoft.Workspaces.UITests
         }
 
         // Open a workspace's editing page with a real mouse click on the card's name region. The whole
-        // card is the Edit button, and its left name area never overlaps the Launch/More buttons on the
+        // card is the Edit button, and its left name area never overlaps the Launch button on the
         // right. WPF drops the cards' descendant automation peers after the list re-projects its items
         // (a save, sort, or filter), so a UIA invoke on the descendant Edit button is unreliable; the item
         // container keeps correct on-screen bounds, so a physical click on it always reaches the button.
