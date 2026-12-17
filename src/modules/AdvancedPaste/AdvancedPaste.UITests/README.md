@@ -9,8 +9,9 @@ winapp CLI. HTML, XML, expected results, and initial settings live in this proje
 | Surface | Coverage |
 |---|---|
 | Legacy plain-text scenarios | Real rich-text paste control proves the source is formatted, then verifies formatting removal and subsequent normal paste through the direct hotkey, action list, and Ctrl+1. No WordPad dependency. |
-| Legacy Markdown scenarios | All three invocation routes and the existing HTML/result fixtures; HTML clipboard preference, emphasis, links, script and footnote removal. |
-| Legacy JSON scenarios | All three invocation routes and the existing XML/result fixtures; comma/semicolon/tab CSV, declared separators, escaped quotes, INI, plain-text fallback, and already-valid JSON. |
+| Single Line | Direct shortcut, action list, and Ctrl+2 flatten multiline Unicode text in the paste target and clipboard. Settings saves, updates, and clears the optional direct shortcut. |
+| Legacy Markdown scenarios | Direct shortcut, action list, and Ctrl+3 use the existing HTML/result fixtures; HTML clipboard preference, emphasis, links, script and footnote removal. |
+| Legacy JSON scenarios | Direct shortcut, action list, and Ctrl+4 use the existing XML/result fixtures; comma/semicolon/tab CSV, declared separators, escaped quotes, INI, plain-text fallback, and already-valid JSON. |
 | Text fidelity | Unicode, supplementary characters, line breaks, tabs, trailing spaces, and a large clipboard value. |
 | Windows OCR | Bitmap and file clipboard sources, preview acceptance by button and Enter, direct-hotkey bypass, Settings-controlled automatic paste, and no-text error recovery. Uses Windows OCR, not an AI provider. |
 | File paste | TXT, HTML, and PNG via action list and direct shortcuts; real Explorer paste, exact copied bytes, UTF-8 content, PNG dimensions and pixels, and source-file preservation. |

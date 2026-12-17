@@ -7,6 +7,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $tempDirectory = Join-Path ([System.IO.Path]::GetTempPath()) "AdvancedPasteCliSmoke-$([guid]::NewGuid().ToString('N'))"
 
 function Assert-ExitCode([int] $Expected, [string] $Scenario) {
@@ -23,6 +24,18 @@ try {
 
     & $Executable --help | Out-Null
     Assert-ExitCode 0 'Help'
+
+    $actions = & $Executable actions list --json | ConvertFrom-Json
+    Assert-ExitCode 0 'Action discovery'
+    if ($actions.name -notcontains 'single-line') {
+        throw 'Single Line was missing from the built-in actions.'
+    }
+
+    $singleLine = "One$([char]0x00A0)`r`n$([char]0x2003)Two" | & $Executable transform --format single-line --stdin --stdout
+    Assert-ExitCode 0 'Single Line'
+    if ($singleLine -cne 'One Two') {
+        throw 'Single Line did not collapse Unicode whitespace and line breaks.'
+    }
 
     $json = "name,age`nAda,37" | & $Executable transform --format json --stdin --stdout
     Assert-ExitCode 0 'Standard input to standard output'

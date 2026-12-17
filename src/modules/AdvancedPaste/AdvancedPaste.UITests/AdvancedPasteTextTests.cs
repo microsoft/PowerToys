@@ -62,10 +62,22 @@ public sealed class AdvancedPasteTextTests : AdvancedPasteTestBase
     [DataRow(Invocation.DirectShortcut)]
     [DataRow(Invocation.Menu)]
     [DataRow(Invocation.Accelerator)]
+    public void MultilineTextConvertsToSingleLine(Invocation invocation)
+    {
+        SetClipboardText("One\u00A0\r\n\u2003\nTwo");
+        InvokeCoreAction(ProductStrings.PasteAsSingleLine, Key.L, Key.Num2, invocation);
+        AssertTransformedText();
+        Target.AssertText("One Two");
+    }
+
+    [TestMethod]
+    [DataRow(Invocation.DirectShortcut)]
+    [DataRow(Invocation.Menu)]
+    [DataRow(Invocation.Accelerator)]
     public void LegacyHtmlConvertsToMarkdown(Invocation invocation)
     {
         SetClipboardText(File.ReadAllText(FixturePath("PasteAsMarkdownFile.html")));
-        InvokeCoreAction(ProductStrings.PasteAsMarkdown, Key.M, Key.Num2, invocation);
+        InvokeCoreAction(ProductStrings.PasteAsMarkdown, Key.M, Key.Num3, invocation);
         AssertTransformedText();
         var expected = NormalizeMarkdown(File.ReadAllText(FixturePath("PasteAsMarkdownResultFile.txt")));
         Assert.AreEqual(expected, NormalizeMarkdown(Target.Text), "The legacy HTML fixture did not produce the expected Markdown.");
@@ -78,7 +90,7 @@ public sealed class AdvancedPasteTextTests : AdvancedPasteTestBase
     public void LegacyXmlConvertsToJson(Invocation invocation)
     {
         SetClipboardText(File.ReadAllText(FixturePath("PasteAsJsonFile.xml")));
-        InvokeCoreAction(ProductStrings.PasteAsJson, Key.J, Key.Num3, invocation);
+        InvokeCoreAction(ProductStrings.PasteAsJson, Key.J, Key.Num4, invocation);
         AssertTransformedText();
         AssertJson(File.ReadAllText(FixturePath("PasteAsJsonResultFile.txt")));
     }
@@ -105,7 +117,7 @@ public sealed class AdvancedPasteTextTests : AdvancedPasteTestBase
     {
         const string input = " { \"value\" : [true, null, 42], \"text\" : \"caf\\u00e9\" } ";
         SetClipboardText(input);
-        InvokeCoreAction(ProductStrings.PasteAsJson, Key.J, Key.Num3, Invocation.DirectShortcut);
+        InvokeCoreAction(ProductStrings.PasteAsJson, Key.J, Key.Num4, Invocation.DirectShortcut);
         Target.AssertText(input);
         Assert.AreEqual(input, ReadClipboardText(), "Already-valid JSON was reformatted.");
     }

@@ -146,4 +146,14 @@ public enum PasteFormats
         KernelFunctionDescription = "Takes user instructions and applies them to the current clipboard content (text or image). Use this function for image analysis, description, or transformation tasks beyond simple OCR.",
         RequiresPrompt = true)]
     CustomTextTransformation = 11,
+
+    [PasteFormatMetadata(
+        IsCoreAction = true,
+        ResourceId = "PasteAsSingleLine",
+        IconGlyph = "\uE8E9",
+        RequiresAIService = false,
+        CanPreview = false,
+        SupportedClipboardFormats = ClipboardFormat.Text,
+        KernelFunctionDescription = "Takes clipboard text and replaces line breaks with spaces to produce a single line.")]
+    SingleLine = 13,
 }
