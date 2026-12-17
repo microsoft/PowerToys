@@ -60,6 +60,8 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator.UnitTests
                 new object[] { "2 * pi", 6.28318530717959M },
                 new object[] { "round(2 * pi)", 6M },
                 new object[] { "1 == 2", default(decimal) },
+                new object[] { "1 == \"1\"", 1M }, // Mages 3.0.1 compares numbers with strings using invariant text.
+                new object[] { "\"1\" ~= 1", 0M },
                 new object[] { "pi * ( sin ( cos ( 2)))", -1.26995475603563M },
                 new object[] { "5.6/2", 2.8M },
                 new object[] { "123 * 4.56", 560.88M },
