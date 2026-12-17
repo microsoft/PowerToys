@@ -41,7 +41,11 @@ internal static class MainListPageResultFactory
         // Apps are pre-sorted, so we just need to take the top N, limited by appResultLimit.
         int len3 = Math.Min(filteredApps?.Count ?? 0, appResultLimit);
 
-        int fallbackItemsCount = fallbackItems?.Count ?? 0;
+        var nonEmptyFallbackItems = fallbackItems?
+            .Where(scored => !string.IsNullOrWhiteSpace(scored.Item.Safe.Title))
+            .Select(scored => scored.Item.Safe)
+            .ToArray() ?? [];
+        int nonEmptyFallbackCount = nonEmptyFallbackItems.Length;
         int fallbackResultCount = fallbackResultItems?.Count ?? 0;
 
         // Allocate the exact size of the result array.
@@ -49,9 +53,9 @@ internal static class MainListPageResultFactory
         // and another for the "Results" section header when merged results exist.
         int mergedCount = len1 + len2 + len3;
         bool needsResultsHeader = mergedCount > 0;
-        int totalCount = mergedCount + fallbackResultCount + fallbackItemsCount
+        int totalCount = mergedCount + fallbackResultCount + nonEmptyFallbackCount
             + (needsResultsHeader ? 1 : 0)
-            + (fallbackItemsCount > 0 ? 1 : 0);
+            + (nonEmptyFallbackCount > 0 ? 1 : 0);
 
         var result = new IListItem[totalCount];
 
@@ -151,12 +155,12 @@ internal static class MainListPageResultFactory
 
         // Append filtered fallback items. Fallback items are added post-sort so they are
         // always at the end of the list and are sorted by user settings.
-        if (fallbackItems is not null && fallbackItems.Count > 0)
+        if (nonEmptyFallbackItems.Length > 0)
         {
             result[writePos++] = fallbacksSeparator;
-            for (int i = 0; i < fallbackItems.Count; i++)
+            for (int i = 0; i < nonEmptyFallbackItems.Length; i++)
             {
-                result[writePos++] = fallbackItems[i].Item.Safe;
+                result[writePos++] = nonEmptyFallbackItems[i];
             }
         }
 

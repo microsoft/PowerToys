@@ -97,7 +97,7 @@ public sealed partial class FallbackCommandHostTests
 
         var actualMatch = source.MatchesPassiveQuery(query);
         Assert.AreEqual(matches, actualMatch);
-        source.PreparePassiveFallback(query, "query-id", actualMatch, CancellationToken.None);
+        Assert.AreEqual(matches, source.PreparePassiveFallback(query, "query-id", actualMatch, CancellationToken.None));
         Assert.AreEqual(matches ? $"Open {query}" : string.Empty, source.Title);
         Assert.AreEqual(matches ? $"Query: {query}" : string.Empty, source.Subtitle);
         Assert.AreEqual(0, fallback.UpdateCount);
@@ -246,6 +246,19 @@ public sealed partial class FallbackCommandHostTests
         await using var services = CreateServices();
         var source = await LoadFallbackAsync(fallback, services);
         PrepareQuery(source, cancellation.Token);
+
+        Assert.IsNull(ShellViewModel.ResolveRequestedCommand(source.CommandViewModel));
+        Assert.AreEqual(1, fallback.CreateCount);
+    }
+
+    [TestMethod]
+    public async Task FallbackInvocation_RejectsSourceCleanedUpDuringCreation()
+    {
+        TopLevelViewModel? source = null;
+        var fallback = new RecordingFallback { OnCreate = () => source!.Cleanup() };
+        await using var services = CreateServices();
+        source = await LoadFallbackAsync(fallback, services);
+        PrepareQuery(source, CancellationToken.None);
 
         Assert.IsNull(ShellViewModel.ResolveRequestedCommand(source.CommandViewModel));
         Assert.AreEqual(1, fallback.CreateCount);
