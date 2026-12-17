@@ -96,10 +96,9 @@ window. Capture/launch failures do not authorize forcing the listed destination.
 
 Use the [interaction index](#control-locator-and-interaction-index) for exact scoped
 operations and the checklist and [How to observe the results](#how-to-observe-the-results)
-for saved data, discarded changes, shortcuts and actual application layout. Use the
-[visual references](#visual-references) only to recognize the corresponding state when
-UIA is incomplete. Restoration verification belongs to
-[Fixtures and restoration](#fixtures-and-restoration), not the product UI map.
+for saved data, discarded changes, shortcuts and actual application layout. Restoration
+verification belongs to [Fixtures and restoration](#fixtures-and-restoration), not the
+product UI map.
 
 ## Control locator and interaction index
 
@@ -341,73 +340,3 @@ explicit lifetime and per-case reset; observations and outcomes are never reused
 - `WorkspacesCsharpLibrary\Data\WorkspacesStorage.cs` — persisted `workspaces.json` schema.
 - `scripts\pt-desktop.ps1` — physical coordinate contracts in `Get-PtNativeWindow` and
   `PtDesktop.SetCursorPos`.
-
-### Visual references
-
-> **Migration note:** The Steps Recorder crops below come from pre-WinUI 3 recording
-> `Recording_20260813_1630-export` and are retained only as rough functional landmarks.
-> In WinUI 3 (`>= 0.103.3431.0`), Search moved into the title bar (`AutoSuggestBox`),
-> Sort is a `MenuFlyout` button, card **More** popups were removed (Delete moved to
-> `WorkspacesEditorPage` with a confirmation dialog), and `Cancel`/`Workspaces` breadcrumb
-> were replaced by `AppTitleBar` > `PART_BackButton`.
-
-The screenshots are cropped module-only frames from a human recording. Use them as
-UI-state landmarks for locating controls, not pixel baselines.
-
-The focused crops below come from `Recording_20260813_1630-export` and intentionally
-remove the Steps Recorder toolbar, taskbar, and unrelated page regions. Steps Recorder
-outlines the control used in the recorded action with a green border; treat that border
-as action metadata, not product UI.
-
-#### Workspace list
-
-![Workspace list with Create Workspace, Search, and Sort by](../../assets/workspaces/workspace-list.jpg)
-
-Landmarks: **Create Workspace**, Search, Sort, and workspace cards. An empty list is valid.
-
-#### Snapshot Creator
-
-![Snapshot Creator over the Workspaces settings page](../../assets/workspaces/snapshot-creator.jpg)
-
-Landmarks: the topmost **Capture** / **Cancel** dialog and one overlay per monitor.
-
-#### Captured-layout editor
-
-![Monitor preview and applications grouped by screen](../../assets/workspaces/captured-layout-editor.jpg)
-
-Landmarks: monitor preview, project properties, **Screen N** groups, and expandable app rows.
-
-#### Removed and minimized applications
-
-![Add back rows and the Minimized apps group](../../assets/workspaces/removed-and-minimized-apps.jpg)
-
-Landmarks: excluded rows show **Add back**; minimized rows use **Minimized apps**.
-
-##### Focus: expanded minimized-app launch properties
-
-![Expanded Terminal row with admin and minimized launch properties](../../assets/workspaces/expanded-admin-minimized-row.jpg)
-
-Recording step 11 landmarks: the Terminal row is under **Minimized apps**;
-**Launch as Admin** is checked; `Admin` appears under the app name; **CLI arguments**
-and **Window position = Minimized** are visible. Use this to recognize expansion,
-admin-state persistence, and minimized-position state together.
-
-##### Focus: removed rows and Add back
-
-![Removed app rows exposing Add back](../../assets/workspaces/removed-add-back-rows.jpg)
-
-Recording step 16 landmarks: excluded apps show **Add back** while retained apps show
-**Remove**. The crop contains examples in both the screen section and **Minimized apps**,
-so target the intended row by app name rather than the first matching button.
-
-#### Elevated-application warning
-
-![Warning that an elevated app limits capture interaction](../../assets/workspaces/elevated-app-warning.jpg)
-
-Recording step 13 landmarks: the PowerToys notification names **Workspaces**, explains
-that an administrator-privilege application prevents certain interactions, and exposes
-**Learn more** / **Don't show again**. It is not a failed save.
-
-The supplied recording does not include Workspaces Launcher progress/completion/error
-states. Do not infer those states from these images. Capture focused landmarks in a
-separate recording when those surfaces are available.

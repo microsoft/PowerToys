@@ -409,7 +409,7 @@ ordinary-reopen mismatch. Record the restart and its file effects under the same
 contract. Final cleanup follows the restoration order above, not an unconditional
 restore-files-then-refresh sequence.
 
-## Source citations and visual references
+## References
 
 - `src\common\interop\shared_constants.h` — `SHORTCUT_GUIDE_TRIGGER_EVENT`
 - `src\modules\ShortcutGuide\ShortcutGuideModuleInterface\dllmain.cpp` — `GetHotkeyEx`, `milliseconds_win_key_must_be_pressed`, settings clamp
@@ -437,6 +437,3 @@ restore-files-then-refresh sequence.
   — `Get-PtShortcutSnapshot`, `Set-PtShortcutBinding`, `Restore-PtShortcutSnapshot`.
 - `src\modules\cmdpal\ext\Microsoft.CmdPal.Ext.PowerToys\Modules\ShortcutGuideModuleCommandProvider.cs`
   — `BuildCommands`; `Helpers\ModuleEnablementService.cs` — effective policy/settings enablement.
-
-See the [visual reference](shortcut-guide/visual-reference.md) for cropped UI landmarks.
-Screenshots are not timing evidence or pixel baselines.

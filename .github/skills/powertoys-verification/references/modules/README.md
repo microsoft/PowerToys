@@ -182,9 +182,8 @@ recordings and live observations, not from a desired PASS path.
   and operates its controls. Cite source symbols or actual observations for branching behavior.
   Wait for the destination to be observed; a successful action call or fixed delay is not
   proof of arrival, and failure does not authorize forcing that destination.
-- **Visual references remain subordinate.** Crop/redact to module UI, excluding unrelated
-  desktop/account/document content. Images recognize states when UIA is insufficient;
-  they are not pixel baselines or a substitute for the transition table.
+- **Keep profiles text-only.** Do not check static screenshots into `assets/`; state landmarks,
+  scoped UIA locators and observation notes replace binary visual-reference crops.
 
 The profile combines the bottom-up **automation map** and top-down **UI state-transition
 map**; the release checklist remains the behavioral specification.
