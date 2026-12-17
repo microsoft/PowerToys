@@ -126,9 +126,13 @@ function Get-PtFancyZonesDisplayModel {
     foreach ($entry in $hardware) {
         $parts = $entry.InstanceName -split '\\'
         if ($parts.Count -lt 3) { continue }
+        $wmiInstance = $parts[2] -replace '_\d+$', ''
         $serial = -join @($entry.SerialNumberID | Where-Object { $_ -ne 0 } | ForEach-Object { [char]$_ })
         foreach ($monitor in $monitors) {
-            if ($monitor.Name -ceq $parts[1]) { $monitor.Serial = $serial }
+            if ($monitor.Name -ieq $parts[1] -and
+                ($monitor.Instance -ieq $wmiInstance -or $monitor.Instance -ieq $parts[2])) {
+                $monitor.Serial = $serial
+            }
         }
     }
     $sessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId

@@ -1,5 +1,6 @@
 #requires -Version 7.2
 . "$PSScriptRoot\pt-verification-report.ps1"
+. "$PSScriptRoot\pt-desktop.ps1"
 
 function Start-PtWindowRecording {
     <#
@@ -52,12 +53,7 @@ function Start-PtWindowRecording {
     $stdoutTask = $null
     $stderrTask = $null
     try {
-        $psi = [Diagnostics.ProcessStartInfo]::new($WinAppExecutable)
-        foreach ($arg in $argsList) { $psi.ArgumentList.Add($arg) }
-        $psi.RedirectStandardOutput = $true
-        $psi.RedirectStandardError = $true
-        $psi.UseShellExecute = $false
-        $psi.CreateNoWindow = $true
+        $psi = New-PtCommandProcessStartInfo -Executable $WinAppExecutable -Arguments @($argsList) -CreateNoWindow
         $psi.Environment['WINAPP_UI_WORKFLOW_ID'] = $wfId
         $proc = [Diagnostics.Process]::Start($psi)
         if (-not $proc) { throw "Failed to start '$WinAppExecutable'." }
@@ -101,12 +97,7 @@ function Start-PtWindowRecording {
         }
         $yp = $null
         try {
-            $yieldPsi = [Diagnostics.ProcessStartInfo]::new($WinAppExecutable)
-            $yieldPsi.ArgumentList.Add('ui'); $yieldPsi.ArgumentList.Add('yield')
-            $yieldPsi.RedirectStandardOutput = $true
-            $yieldPsi.RedirectStandardError = $true
-            $yieldPsi.UseShellExecute = $false
-            $yieldPsi.CreateNoWindow = $true
+            $yieldPsi = New-PtCommandProcessStartInfo -Executable $WinAppExecutable -Arguments @('ui','yield') -CreateNoWindow
             $yieldPsi.Environment['WINAPP_UI_WORKFLOW_ID'] = $wfId
             $yp = [Diagnostics.Process]::Start($yieldPsi)
             if ($yp) { $yp.WaitForExit(5000) | Out-Null }
@@ -187,12 +178,7 @@ function Complete-PtWindowRecording {
         if (-not $SkipYield) {
             $yp = $null
             try {
-                $yieldPsi = [Diagnostics.ProcessStartInfo]::new($Recording.WinAppExecutable)
-                $yieldPsi.ArgumentList.Add('ui'); $yieldPsi.ArgumentList.Add('yield')
-                $yieldPsi.RedirectStandardOutput = $true
-                $yieldPsi.RedirectStandardError = $true
-                $yieldPsi.UseShellExecute = $false
-                $yieldPsi.CreateNoWindow = $true
+                $yieldPsi = New-PtCommandProcessStartInfo -Executable $Recording.WinAppExecutable -Arguments @('ui','yield') -CreateNoWindow
                 $yieldPsi.Environment['WINAPP_UI_WORKFLOW_ID'] = $Recording.WorkflowId
                 $yp = [Diagnostics.Process]::Start($yieldPsi)
                 if ($yp) { $yp.WaitForExit(5000) | Out-Null }

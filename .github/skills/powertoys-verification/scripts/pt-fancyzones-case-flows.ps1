@@ -22,6 +22,77 @@ public static class PtFancyZonesCaption {
 '@
 }
 
+function Save-PtFancyZonesCasePrivate {
+    param([Parameter(Mandatory)][string]$Name,$Value)
+    if(-not $FzCase -or [string]::IsNullOrWhiteSpace($FzCase.Private)){throw 'FancyZones case context requires Private directory.'}
+    [IO.Directory]::CreateDirectory($FzCase.Private)|Out-Null
+    [IO.File]::WriteAllText((Join-Path $FzCase.Private $Name),($Value|ConvertTo-Json -Depth 35),[Text.UTF8Encoding]::new($false))
+}
+
+function Show-PtFancyZonesCaseSetting {
+    param([Parameter(Mandatory)][string]$Id)
+    if(-not $FzCase -or -not $FzCase.Settings){throw 'FancyZones case context requires Settings window identity.'}
+    Assert-PtForegroundOrAbort -Hwnd $FzCase.Settings.hwnd
+    Initialize-PtUiAutomation
+    $root=[Windows.Automation.AutomationElement]::FromHandle([IntPtr]$FzCase.Settings.hwnd)
+    $node=Select-PtUniqueUiElement -Description $Id -Elements @($root.FindAll(
+        [Windows.Automation.TreeScope]::Descendants,
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty,$Id)))
+    $scroll=$null
+    if($node.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){$scroll.ScrollIntoView()}
+    if($Id -ceq 'EnableFancyZonesToggleSwitch' -and $node.Current.IsOffscreen){
+        $ancestor=$node
+        while($ancestor){
+            $scroll=$null
+            if($ancestor.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern,[ref]$scroll) -and $scroll.Current.VerticallyScrollable){
+                $scroll.SetScrollPercent(-1,0);break
+            }
+            $ancestor=[Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($ancestor)
+        }
+    }
+    $node
+}
+
+function Invoke-PtFancyZonesSurfaceCommand {
+    param([Parameter(Mandatory)][string]$Command)
+    if(-not $FzCase -or [string]::IsNullOrWhiteSpace($FzCase.SurfaceState)){throw 'FancyZones case context requires SurfaceState directory.'}
+    $path=Join-Path $FzCase.SurfaceState 'command.txt'
+    if(Test-Path $path){throw 'Previous fixture command is pending.'}
+    [IO.File]::Delete((Join-Path $FzCase.SurfaceState 'response.json'))
+    $staging=$path+'.'+[guid]::NewGuid().ToString('N')
+    [IO.File]::WriteAllText($staging,$Command)
+    [IO.File]::Move($staging,$path)
+    $result=Wait-PtCondition -Description 'owned fixture command response' -TimeoutSeconds 5 -Probe {
+        $response=Join-Path $FzCase.SurfaceState 'response.json'
+        if(Test-Path $response){
+            $json=ConvertFrom-PtReportJson (Read-PtSharedFileText $response)
+            if($json.Command -ceq $Command){$json}
+        }
+    }
+    if(-not $result.Success){throw "Fixture rejected operation: $($result.Error)"}
+    $result
+}
+
+function Start-PtFancyZonesCaseSurface {
+    param([string]$FixturePath)
+    $exePath=if($FixturePath){$FixturePath}elseif($FzCase -and $FzCase.PSObject.Properties['FixturePath']){$FzCase.FixturePath}else{$null}
+    if([string]::IsNullOrWhiteSpace($exePath) -or -not [IO.File]::Exists($exePath)){
+        throw 'FancyZones case context requires an existing FixturePath compiled from scripts\fixtures\FancyZonesSurface.cs.'
+    }
+    [IO.Directory]::CreateDirectory($FzCase.SurfaceState)|Out-Null
+    $FzCase.Surface=Start-PtOwnedProcess -FilePath $exePath -ArgumentList @($FzCase.SurfaceState) -Lifetime Run
+    $FzCase.SurfaceReady=Wait-PtCondition -Description 'owned test windows ready' -TimeoutSeconds 10 -Probe {
+        if(Test-Path "$($FzCase.SurfaceState)\ready.json"){
+            ConvertFrom-PtReportJson (Read-PtSharedFileText "$($FzCase.SurfaceState)\ready.json")
+        }
+    }
+    if($FzCase.SurfaceReady.Pid -ne $FzCase.Surface.ProcessId){throw 'Fixture ready PID does not match launch.'}
+    Register-PtCreatedProcessWindows $FzCase.Surface|Out-Null
+    if($FzCase.Driver){$FzCase.Driver.ApplicationPaths=@($exePath)}
+    Invoke-PtFancyZonesSurfaceCommand "hide|$($FzCase.SurfaceReady.Child)"|Out-Null
+    Invoke-PtFancyZonesSurfaceCommand "hide|$($FzCase.SurfaceReady.Second)"|Out-Null
+}
+
 function Set-PtFancyZonesCaseOption {
     param([Parameter(Mandatory)][string]$Option,[Parameter(Mandatory)][bool]$Value)
     $map=@{
@@ -63,7 +134,7 @@ function Invoke-PtFancyZonesCaseTaskView {
             -Action $Action -ArgumentList $ArgumentList -Title $Title
     } finally {
         $FzCase.TaskView=$transition
-        Save-Private 'task-view-transition.json' $transition
+        Save-PtFancyZonesCasePrivate 'task-view-transition.json' $transition
     }
 }
 
@@ -74,7 +145,7 @@ function Set-PtFancyZonesCasePositionMode {
     $scope.WorkAreas=@()
     Invoke-PtFancyZonesDriverAction -Context $FzCase.Driver -Scope $scope -ArgumentList @($Relative) -Action {
         param($requested)
-        $container=Show-Setting FancyZonesOverrideSnapHotkeys
+        $container=Show-PtFancyZonesCaseSetting FancyZonesOverrideSnapHotkeys
         $buttons=@($container.FindAll([Windows.Automation.TreeScope]::Descendants,
             [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Button)))
         foreach($button in $buttons){
@@ -82,7 +153,7 @@ function Set-PtFancyZonesCasePositionMode {
             if($button.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern,[ref]$expander) -and
                 $expander.Current.ExpandCollapseState -eq 'Collapsed'){$expander.Expand()}
         }
-        $group=Show-Setting FancyZonesMoveWindow
+        $group=Show-PtFancyZonesCaseSetting FancyZonesMoveWindow
         $combo=Select-PtUniqueUiElement -Description 'movement-mode ComboBox' -Elements @(
             $group.FindAll([Windows.Automation.TreeScope]::Descendants,
                 [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::ComboBox)))
@@ -273,7 +344,7 @@ function Copy-PtFancyZonesCaseTemplate {
 }
 
 function Initialize-PtFancyZonesCaseWindows {
-    if(-not $FzCase.Surface){Start-CaseSurface}
+    if(-not $FzCase.Surface){Start-PtFancyZonesCaseSurface}
     $FzCase.Target=Get-PtWindowIdentity $FzCase.SurfaceReady.Target
     $FzCase.Second=Get-PtWindowIdentity $FzCase.SurfaceReady.Second
     $FzCase.Child=Get-PtWindowIdentity $FzCase.SurfaceReady.Child
@@ -285,12 +356,12 @@ function Show-PtFancyZonesCaseWindow {
     if($FzCase.Driver.EditorCreation){Close-PtFancyZonesEditor $FzCase.Driver}
     if($Backgrounds){
         foreach($background in $FzCase.SurfaceReady.Backgrounds){
-            Surface-Command "show|$background"|Out-Null
+            Invoke-PtFancyZonesSurfaceCommand "show|$background"|Out-Null
             Assert-PtForegroundOrAbort -Hwnd $background
         }
     }
-    Surface-Command "show|$($Target.hwnd)"|Out-Null
-    Surface-Command "focus|$($Target.hwnd)"|Out-Null
+    Invoke-PtFancyZonesSurfaceCommand "show|$($Target.hwnd)"|Out-Null
+    Invoke-PtFancyZonesSurfaceCommand "focus|$($Target.hwnd)"|Out-Null
     Assert-PtForegroundOrAbort -Hwnd $Target.hwnd
 }
 
@@ -356,7 +427,7 @@ function Reset-PtFancyZonesCaseWindow {
         }|Out-Null
         if((Get-PtFancyZonesWindowState $Target).Native.ZoneMask -ne 0){throw 'Actual unsnap did not clear the assignment.'}
     }
-    Surface-Command "place|$($Target.hwnd)|$($area.Left+300)|$($area.Top+250)|700|500"|Out-Null
+    Invoke-PtFancyZonesSurfaceCommand "place|$($Target.hwnd)|$($area.Left+300)|$($area.Top+250)|700|500"|Out-Null
 }
 
 function Send-PtFancyZonesCaseKey {

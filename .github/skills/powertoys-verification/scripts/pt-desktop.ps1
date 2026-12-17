@@ -227,6 +227,59 @@ function Test-PtWinAppEmptySearch {
         $empty.hasMore -is [bool] -and -not $empty.hasMore -and $empty.matches -is [array] -and $empty.matches.Count -eq 0
 }
 
+function New-PtCommandProcessStartInfo {
+    <# .SYNOPSIS
+    Build a ProcessStartInfo for a native executable or npm/PowerShell shim (.exe/.ps1/.cmd/.bat)
+    with UseShellExecute=$false, redirected stdout/stderr, and exact argument boundaries.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Executable,
+        [AllowEmptyCollection()][string[]]$Arguments = @(),
+        [switch]$CreateNoWindow
+    )
+    $resolved = $null
+    if ([IO.File]::Exists($Executable)) {
+        $resolved = [IO.Path]::GetFullPath($Executable)
+    } else {
+        $candidates = @(Get-Command $Executable -ErrorAction Stop)
+        $exe = @($candidates | Where-Object { $_.Source -and [IO.Path]::GetExtension($_.Source) -ieq '.exe' } | Select-Object -First 1)
+        $resolved = if ($exe.Count) { $exe[0].Source } else { $candidates[0].Source }
+    }
+    if ([string]::IsNullOrWhiteSpace($resolved)) { throw "Could not resolve executable '$Executable'." }
+    $ext = [IO.Path]::GetExtension($resolved).ToLowerInvariant()
+    if ($ext -in '.cmd','.bat') {
+        $siblingPs1 = [IO.Path]::ChangeExtension($resolved, '.ps1')
+        if ([IO.File]::Exists($siblingPs1)) {
+            $resolved = $siblingPs1
+            $ext = '.ps1'
+        }
+    }
+    $pwsh = Join-Path $PSHOME 'pwsh.exe'
+    if ($ext -eq '.ps1') {
+        $info = [Diagnostics.ProcessStartInfo]::new($pwsh)
+        $info.ArgumentList.Add('-NoProfile')
+        $info.ArgumentList.Add('-File')
+        $info.ArgumentList.Add($resolved)
+        foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+    } elseif ($ext -in '.cmd','.bat') {
+        $comspec = if ($env:ComSpec) { $env:ComSpec } else { Join-Path $env:SystemRoot 'System32\cmd.exe' }
+        $info = [Diagnostics.ProcessStartInfo]::new($comspec)
+        $quoted = @('"' + $resolved.Replace('"', '""') + '"') + @(foreach ($argument in $Arguments) {
+            '"' + $argument.Replace('"', '""') + '"'
+        })
+        $info.Arguments = '/d /c "' + ($quoted -join ' ') + '"'
+    } else {
+        $info = [Diagnostics.ProcessStartInfo]::new($resolved)
+        foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+    }
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    if ($CreateNoWindow) { $info.CreateNoWindow = $true }
+    $info
+}
+
 function Invoke-PtWinApp {
     <# .SYNOPSIS
     Run a bounded winapp ui command. Return raw output; throw on timeout or unexpected nonzero exit.
@@ -261,12 +314,7 @@ function Invoke-PtWinApp {
             throw 'winapp requires a nonzero numeric HWND after -w/--window.'
         }
     }
-    $info = [Diagnostics.ProcessStartInfo]::new((Get-Command winapp -ErrorAction Stop).Source)
-    $info.UseShellExecute = $false
-    $info.RedirectStandardOutput = $true
-    $info.RedirectStandardError = $true
-    $info.ArgumentList.Add('ui')
-    foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+    $info = New-PtCommandProcessStartInfo -Executable 'winapp' -Arguments (@('ui') + $Arguments)
     $process = [Diagnostics.Process]::new()
     $process.StartInfo = $info
     try {

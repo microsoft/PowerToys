@@ -119,19 +119,15 @@ function Join-PtVideoPresentation {
 
     $playlistPath = Join-Path $outDir ("playlist-$([guid]::NewGuid().ToString('N').Substring(0,8)).txt")
     $segmentFiles = @($Segments | ForEach-Object { if ($_ -is [string]) { [IO.Path]::GetFullPath($_) } else { $_.OutputPath } })
+    $succeeded = $false
     try {
-        # Use relative names when segments live in the output folder so `-safe 1` works cleanly.
+        # Always use `-safe 0` with escaped paths so filenames with spaces or non-ASCII characters work reliably.
         $lines = foreach ($sf in $segmentFiles) {
-            if ((Split-Path -Parent $sf) -ieq $outDir) {
-                "file '$(Split-Path -Leaf $sf)'"
-            } else {
-                "file '$($sf.Replace("'", "'\''"))'"
-            }
+            "file '$($sf.Replace("'", "'\''"))'"
         }
         [IO.File]::WriteAllLines($playlistPath, $lines, [Text.UTF8Encoding]::new($false))
-        $safeFlag = if (@($segmentFiles | Where-Object { (Split-Path -Parent $_) -ine $outDir }).Count -gt 0) { '0' } else { '1' }
 
-        $concatErr = & $FFmpegPath -y -v error -f concat -safe $safeFlag -i $playlistPath -c copy -map_metadata -1 -movflags +faststart $fullOut 2>&1
+        $concatErr = & $FFmpegPath -y -v error -f concat -safe 0 -i $playlistPath -c copy -map_metadata -1 -movflags +faststart $fullOut 2>&1
         if ($LASTEXITCODE -ne 0) { throw "Presentation concatenation failed ($LASTEXITCODE): $($concatErr -join "`n")" }
 
         $probeJson = (& $FFprobePath -v error -show_entries 'format=duration,size:stream=codec_name,width,height,r_frame_rate,nb_frames' -of json $fullOut 2>&1) -join "`n"
@@ -181,6 +177,7 @@ function Join-PtVideoPresentation {
             Sources = $sources
         }
         $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestTarget -Encoding utf8
+        $succeeded = $true
 
         [pscustomobject]@{
             OutputPath   = $fullOut
@@ -190,7 +187,7 @@ function Join-PtVideoPresentation {
         }
     } finally {
         Remove-Item -LiteralPath $playlistPath -Force -ErrorAction SilentlyContinue
-        if (-not $KeepSegments) {
+        if ($succeeded -and -not $KeepSegments) {
             foreach ($sf in $segmentFiles) {
                 if ($sf -ne $fullOut) { Remove-Item -LiteralPath $sf -Force -ErrorAction SilentlyContinue }
             }
