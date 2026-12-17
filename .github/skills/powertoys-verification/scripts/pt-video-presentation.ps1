@@ -3,19 +3,18 @@
 function Format-PtDrawtextValue {
     <#
     .SYNOPSIS
-    Escapes text or a Windows font path for FFmpeg `drawtext` filter options.
+    Escapes text or a Windows font path across both FFmpeg filter-option and filtergraph parsing layers.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][AllowEmptyString()][string]$Value,
         [switch]$FontPath
     )
-    if ($FontPath) {
-        $normalized = $Value.Replace('\', '/').Replace(':', '\:')
-        return "'$normalized'"
-    }
-    $escaped = $Value.Replace('\', '\\').Replace(':', '\:').Replace("'", "\'")
-    return "'$escaped'"
+    $raw = if ($FontPath) { $Value.Replace('\', '/') } else { $Value }
+    # Layer 1: filter option value (av_get_token): escape \, :, '
+    $layer1 = $raw.Replace('\', '\\').Replace(':', '\:').Replace("'", "\'")
+    # Layer 2: filtergraph description: escape \, ', [, ], ,, ; (no surrounding single quotes)
+    return $layer1.Replace('\', '\\').Replace("'", "\'").Replace('[', '\[').Replace(']', '\]').Replace(',', '\,').Replace(';', '\;')
 }
 
 function New-PtVideoSegment {
