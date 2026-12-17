@@ -750,6 +750,7 @@ public sealed partial class MainListPage : DynamicListPage,
                     else if (s.HasFallbackQueryHandler)
                     {
                         resultFallbacks.Add(s);
+                        continue;
                     }
                     else
                     {
@@ -1101,7 +1102,11 @@ public sealed partial class MainListPage : DynamicListPage,
             sourceItems = new List<InProcObject<IListItem>>(Math.Min(rawItems.Length, acceptedItemLimit) + 1);
             var stableIds = new HashSet<string>(StringComparer.Ordinal);
             var sourceTitle = string.IsNullOrWhiteSpace(source.DisplayTitle) ? source.ExtensionName : source.DisplayTitle;
-            var sourceAttribution = source.IncludeInGlobalResults ? sourceTitle : null;
+            if (string.IsNullOrWhiteSpace(sourceTitle))
+            {
+                sourceTitle = source.Id;
+            }
+
             for (var index = 0; index < rawItems.Length && sourceItems.Count < acceptedItemLimit; index++)
             {
                 var item = rawItems[index];
@@ -1124,7 +1129,7 @@ public sealed partial class MainListPage : DynamicListPage,
                         continue;
                     }
 
-                    sourceItems.Add(new(new FallbackResultListItem(item, source, snapshotLease, queryToken, sourceAttribution)));
+                    sourceItems.Add(new(new FallbackResultListItem(item, source, snapshotLease, queryToken)));
                 }
                 catch (Exception ex)
                 {
@@ -1143,10 +1148,10 @@ public sealed partial class MainListPage : DynamicListPage,
                     Title = Properties.Resources.fallback_load_more,
                     Icon = source.Icon,
                 };
-                sourceItems.Add(new(new FallbackResultListItem(loadMoreItem, source, snapshotLease, queryToken, sourceAttribution)));
+                sourceItems.Add(new(new FallbackResultListItem(loadMoreItem, source, snapshotLease, queryToken)));
             }
 
-            return new FallbackResultState(snapshot, snapshotLease, sourceItems.ToArray(), sourceTitle, source.IncludeInGlobalResults);
+            return new FallbackResultState(snapshot, snapshotLease, sourceItems.ToArray(), sourceTitle);
         }
         catch
         {
@@ -1191,11 +1196,7 @@ public sealed partial class MainListPage : DynamicListPage,
                 continue;
             }
 
-            if (!state.IncludeInGlobalResults)
-            {
-                rendered.Add(new(new Separator(state.SourceTitle)));
-            }
-
+            rendered.Add(new(new Separator(state.SourceTitle)));
             rendered.AddRange(state.Items);
         }
 
@@ -1315,8 +1316,7 @@ public sealed partial class MainListPage : DynamicListPage,
         IFallbackCommandResult Snapshot,
         FallbackSnapshotLease Lease,
         InProcObject<IListItem>[] Items,
-        string SourceTitle,
-        bool IncludeInGlobalResults);
+        string SourceTitle);
 
     private FallbackSnapshotLease AcquireSnapshotOwner(IFallbackCommandResult snapshot)
     {

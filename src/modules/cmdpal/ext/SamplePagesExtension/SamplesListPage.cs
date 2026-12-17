@@ -126,6 +126,11 @@ public partial class SamplesListPage : ListPage
             Title = "Sample image content page",
             Subtitle = "Display a page with an image",
         },
+        new ListItem(new SampleImageDetailsPage())
+        {
+            Title = "Image previews in details",
+            Subtitle = "Image content in the details pane, from tiny to unbounded",
+        },
         new ListItem(new SampleTreeContentPage())
         {
             Title = "Sample nested content",

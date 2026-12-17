@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="mouse-crosshairs-bg" x1="47.3" y1="28" x2="144.7" y2="164" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2176BE"/>
+      <stop offset="1" stop-color="#0564B4"/>
+    </linearGradient>
+    <filter id="mouse-crosshairs-shadow" x="70" y="60" width="120" height="130" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+    <clipPath id="mouse-crosshairs-clip"><circle cx="96" cy="96" r="84"/></clipPath>
+  </defs>
+  <circle cx="96" cy="96" r="84" fill="url(#mouse-crosshairs-bg)"/>
+  <g clip-path="url(#mouse-crosshairs-clip)">
+    <path d="M56 0H68V192H56ZM0 52H192V64H0Z" fill="#7CC4FF"/>
+    <path d="M88 86.55A6.5 6.5 0 0 1 98.51 81.44L157.58 127.73A6.5 6.5 0 0 1 153.57 139.35L121.92 139.35A4 4 0 0 0 118.76 140.9L99.7 165.48A6.5 6.5 0 0 1 94.56 168L94 168A6 6 0 0 1 88 162Z" transform="translate(0 3)" fill="#000" fill-opacity="0.4" filter="url(#mouse-crosshairs-shadow)"/>
+  </g>
+  <path d="M88 86.55A6.5 6.5 0 0 1 98.51 81.44L157.58 127.73A6.5 6.5 0 0 1 153.57 139.35L121.92 139.35A4 4 0 0 0 118.76 140.9L99.7 165.48A6.5 6.5 0 0 1 94.56 168L94 168A6 6 0 0 1 88 162Z" fill="#FFF"/>
+</svg>

@@ -14,12 +14,14 @@ internal sealed class IconSourceProvider : IIconSourceProvider
     private readonly IIconLoaderService _loader;
     private readonly Size _iconSize;
     private readonly bool _isPriority;
+    private readonly ImagePreviewDecode? _previewDecode;
 
-    public IconSourceProvider(IIconLoaderService loader, Size iconSize, bool isPriority = false)
+    public IconSourceProvider(IIconLoaderService loader, Size iconSize, bool isPriority = false, ImagePreviewDecode? previewDecode = null)
     {
         _loader = loader;
         _iconSize = iconSize;
         _isPriority = isPriority;
+        _previewDecode = previewDecode;
     }
 
     public IconSourceProvider(IIconLoaderService loader, int iconSize, bool isPriority = false)
@@ -32,7 +34,8 @@ internal sealed class IconSourceProvider : IIconSourceProvider
         double scale,
         IconRequestMeasurement diagnostics = default,
         IIconRequestDemand? demand = null,
-        ElementTheme theme = ElementTheme.Default)
+        ElementTheme theme = ElementTheme.Default,
+        ImageDecodeMode decodeMode = ImageDecodeMode.Icon)
     {
         var tcs = new TaskCompletionSource<IconSource?>(TaskCreationOptions.RunContinuationsAsynchronously);
         IconLoadMeasurement? loadDiagnostics = null;
@@ -110,7 +113,9 @@ internal sealed class IconSourceProvider : IIconSourceProvider
                     tcs,
                     _isPriority ? IconLoadPriority.High : IconLoadPriority.Low,
                     loadDiagnostics,
-                    loadDemand))
+                    loadDemand,
+                    _previewDecode,
+                    decodeMode))
             {
                 tcs.TrySetException(new ObjectDisposedException(nameof(IIconLoaderService)));
             }

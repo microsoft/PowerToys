@@ -6,8 +6,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using WorkspacesCsharpLibrary.Data;
+using WorkspacesEditor.Messages;
 using WorkspacesEditor.Models;
 using WorkspacesEditor.Telemetry;
 using WorkspacesEditor.Utils;
@@ -408,6 +410,117 @@ namespace WorkspacesEditor.UnitTests
             second.UpdatePositionHeight("480");
 
             CollectionAssert.AreEqual(new List<bool> { false, true, false, true, false, true }, notifications);
+        }
+
+        [TestMethod]
+        public void CanBeSaved_AllowsHiddenNonPositiveDimensionsWhenMaximizedOrMinimized()
+        {
+            Project draft = TestHelpers.CreateProject("Work", 0, 0, "Browser");
+            Application app = draft.Applications[0];
+            var notifications = new List<bool>();
+            draft.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(Project.CanBeSaved))
+                {
+                    notifications.Add(draft.CanBeSaved);
+                }
+            };
+
+            app.UpdatePositionWidth("0");
+            Assert.IsFalse(draft.CanBeSaved);
+
+            app.PositionComboboxIndex = (int)WindowPositionKind.Maximized;
+            Assert.IsTrue(draft.CanBeSaved);
+
+            app.PositionComboboxIndex = (int)WindowPositionKind.Minimized;
+            Assert.IsTrue(draft.CanBeSaved);
+
+            app.PositionComboboxIndex = (int)WindowPositionKind.Custom;
+            Assert.IsFalse(draft.CanBeSaved);
+
+            app.UpdatePositionWidth("640");
+            Assert.IsTrue(draft.CanBeSaved);
+
+            CollectionAssert.AreEqual(new List<bool> { false, true, false, true }, notifications);
+        }
+
+        [DataTestMethod]
+        [DataRow(true, false)]
+        [DataRow(false, true)]
+        public void CanBeSaved_StorageLoadedMaximizedAndMinimizedZeroPositionAppsAreValidUnlessMonitorMissing(bool maximized, bool minimized)
+        {
+            var project = TestHelpers.CreateProject("HiddenSizeTrap", 0, 0, "Browser");
+            Application app = project.Applications[0];
+            app.Position = new Application.WindowPosition { X = 0, Y = 0, Width = 0, Height = 0 };
+            app.Maximized = maximized;
+            app.Minimized = minimized;
+
+            Assert.IsFalse(app.EditPositionEnabled);
+            Assert.IsTrue(project.CanBeSaved);
+
+            app.MonitorNumber = 99;
+            Assert.IsTrue(project.HasUnresolvedMonitors);
+            Assert.IsFalse(project.CanBeSaved);
+        }
+
+        [TestMethod]
+        public void PositionComboboxIndex_IgnoresOutOfRangeValuesAndHiddenPositionEditsDoNotNotifyCanBeSaved()
+        {
+            Project draft = TestHelpers.CreateProject("Work", 0, 0, "Browser");
+            Application app = draft.Applications[0];
+            app.PositionComboboxIndex = (int)WindowPositionKind.Maximized;
+
+            int canBeSavedChanges = 0;
+            draft.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(Project.CanBeSaved))
+                {
+                    canBeSavedChanges++;
+                }
+            };
+
+            app.PositionComboboxIndex = -1;
+            app.PositionComboboxIndex = 99;
+            Assert.IsTrue(app.Maximized);
+            Assert.AreEqual((int)WindowPositionKind.Maximized, app.PositionComboboxIndex);
+
+            app.Position = new Application.WindowPosition { X = 0, Y = 0, Width = 0, Height = 0 };
+            Assert.IsTrue(draft.CanBeSaved);
+            Assert.AreEqual(0, canBeSavedChanges);
+        }
+
+        [TestMethod]
+        public void MainViewModel_CanSaveDraftAndCanLaunchAndEditTrackHiddenZeroPositionToggle()
+        {
+            using var vm = TestHelpers.CreateViewModel();
+            var original = TestHelpers.CreateProject("Work", 0, 0, "Browser");
+            vm.Workspaces.Add(original);
+
+            Project draft = null;
+            StrongReferenceMessenger.Default.Register<NavigateToEditorMessage>(
+                this,
+                (_, m) => draft = m.Project);
+            try
+            {
+                vm.EditProject(original);
+                Assert.IsNotNull(draft);
+
+                draft.Applications[0].UpdatePositionWidth("0");
+                Assert.IsFalse(vm.CanSaveDraft);
+                Assert.IsFalse(vm.CanLaunchAndEdit);
+
+                draft.Applications[0].PositionComboboxIndex = (int)WindowPositionKind.Maximized;
+                Assert.IsTrue(vm.CanSaveDraft);
+                Assert.IsTrue(vm.CanLaunchAndEdit);
+
+                draft.Applications[0].PositionComboboxIndex = (int)WindowPositionKind.Custom;
+                Assert.IsFalse(vm.CanSaveDraft);
+                Assert.IsFalse(vm.CanLaunchAndEdit);
+            }
+            finally
+            {
+                StrongReferenceMessenger.Default.UnregisterAll(this);
+            }
         }
     }
 }

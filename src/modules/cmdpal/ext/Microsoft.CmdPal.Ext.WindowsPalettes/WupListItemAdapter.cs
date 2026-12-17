@@ -10,16 +10,20 @@ namespace Microsoft.CmdPal.Ext.WindowsPalettes;
 
 internal sealed partial class WupListItemAdapter : ListItem, IDisposable
 {
-    private readonly PaletteItemView _item;
+    private readonly object _refreshLock = new();
+    private readonly object _commandsLock = new();
     private readonly IPaletteItemSourceExtension _source;
-    private readonly PaletteQuery? _query;
     private readonly string _sourceDisplayName;
     private readonly WupAnalyticsSession? _analytics;
     private readonly string? _commandId;
+    private PaletteItemView _item;
+    private PaletteQuery? _query;
+    private PaletteIconData? _paletteIcon;
     private WupDetailsAdapter? _details;
     private WupCommandShape _commandShape;
+    private IContextItem[] _moreCommands = [];
     private CancellationTokenSource? _commandsCancellation;
-    private int _commandsRequested;
+    private bool _disposed;
 
     internal WupListItemAdapter(
         PaletteItemView item,
@@ -35,22 +39,30 @@ internal sealed partial class WupListItemAdapter : ListItem, IDisposable
         _sourceDisplayName = sourceDisplayName;
         _analytics = analytics;
         _commandId = commandId;
-        Refresh();
+        Identity = (item.ExtensionId, item.Id);
+        Refresh(replaceItem: true);
         _item.PropertyChanged += Item_PropertyChanged;
     }
 
     public void Dispose()
     {
-        _item.PropertyChanged -= Item_PropertyChanged;
-        _details?.Dispose();
-        _details = null;
-        (Command as IDisposable)?.Dispose();
-        var commandsCancellation = Interlocked.Exchange(ref _commandsCancellation, null);
-        commandsCancellation?.Cancel();
-        commandsCancellation?.Dispose();
-        foreach (var contextItem in base.MoreCommands)
+        lock (_refreshLock)
         {
-            ((contextItem as CommandContextItem)?.Command as IDisposable)?.Dispose();
+            if (_disposed)
+            {
+                return;
+            }
+
+            lock (_commandsLock)
+            {
+                _disposed = true;
+            }
+
+            ResetCommands(_item, null);
+            _item.PropertyChanged -= Item_PropertyChanged;
+            _details?.Dispose();
+            _details = null;
+            (Command as IDisposable)?.Dispose();
         }
 
         GC.SuppressFinalize(this);
@@ -60,24 +72,111 @@ internal sealed partial class WupListItemAdapter : ListItem, IDisposable
     {
         get
         {
-            EnsureCommandsRequested();
-            return base.MoreCommands;
-        }
-        set => base.MoreCommands = value;
-    }
+            PaletteItemView item;
+            PaletteQuery? query;
+            CancellationToken cancellationToken;
+            lock (_commandsLock)
+            {
+                if (_disposed || _commandsCancellation is not null)
+                {
+                    return _moreCommands;
+                }
 
-    private void EnsureCommandsRequested()
-    {
-        if (Interlocked.Exchange(ref _commandsRequested, 1) != 0)
+                _commandsCancellation = new();
+                cancellationToken = _commandsCancellation.Token;
+                item = _item;
+                query = _query;
+            }
+
+            _ = LoadMoreCommandsAsync(item, query, cancellationToken);
+            return Volatile.Read(ref _moreCommands);
+        }
+
+        set
         {
-            return;
-        }
+            lock (_commandsLock)
+            {
+                if (ReferenceEquals(_moreCommands, value))
+                {
+                    return;
+                }
 
-        _commandsCancellation = new CancellationTokenSource();
-        _ = LoadMoreCommandsAsync(_commandsCancellation.Token);
+                _moreCommands = value;
+            }
+
+            OnPropertyChanged();
+        }
     }
 
-    private async Task LoadMoreCommandsAsync(CancellationToken cancellationToken)
+    internal (string ExtensionId, string ItemId) Identity { get; }
+
+    internal double? Score { get; private set; }
+
+    internal string? DeduplicationKey { get; private set; }
+
+    internal void UpdateResult(PaletteItemView item, PaletteQuery? query)
+    {
+        lock (_refreshLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            var replaceItem = !Equals(_item, item);
+            var replaceQuery = !Equals(_query, query);
+            var commandsInvalidated = false;
+            if (replaceItem || replaceQuery)
+            {
+                if (replaceItem)
+                {
+                    _item.PropertyChanged -= Item_PropertyChanged;
+                }
+
+                commandsInvalidated = ResetCommands(item, query);
+                if (replaceItem)
+                {
+                    _item.PropertyChanged += Item_PropertyChanged;
+                }
+            }
+
+            Refresh(replaceItem, replaceQuery);
+            if (commandsInvalidated)
+            {
+                OnPropertyChanged(nameof(MoreCommands));
+            }
+        }
+    }
+
+    private bool ResetCommands(PaletteItemView item, PaletteQuery? query)
+    {
+        CancellationTokenSource? cancellation;
+        IContextItem[] commands;
+        lock (_commandsLock)
+        {
+            _item = item;
+            _query = query;
+            cancellation = _commandsCancellation;
+            _commandsCancellation = null;
+            commands = _moreCommands;
+            _moreCommands = [];
+        }
+
+        cancellation?.Cancel();
+        cancellation?.Dispose();
+        DisposeCommands(commands);
+        return cancellation is not null || commands.Length > 0;
+    }
+
+    private static void DisposeCommands(IContextItem[] commands)
+    {
+        foreach (var contextItem in commands)
+        {
+            ((contextItem as CommandContextItem)?.Command as IDisposable)?.Dispose();
+        }
+    }
+
+    private async Task LoadMoreCommandsAsync(PaletteItemView itemView, PaletteQuery? resultQuery, CancellationToken cancellationToken)
     {
         var query = new PaletteQuery
         {
@@ -87,13 +186,13 @@ internal sealed partial class WupListItemAdapter : ListItem, IDisposable
 
         try
         {
-            WupDiagnostics.Write($"Item commands query started for '{_item.ExtensionId}:{_item.Id}'.");
+            WupDiagnostics.Write($"Item commands query started for '{Identity.ExtensionId}:{Identity.ItemId}'.");
             PaletteItemView[] items;
             try
             {
-                var itemResults = await _item.ExecuteQueryAsync(query).AsCancellableTask(cancellationToken);
+                var itemResults = await itemView.ExecuteQueryAsync(query).AsCancellableTask(cancellationToken);
                 items = itemResults.Items ?? [];
-                WupDiagnostics.Write($"Item commands query returned {items.Length} item(s) for '{_item.ExtensionId}:{_item.Id}'.");
+                WupDiagnostics.Write($"Item commands query returned {items.Length} item(s) for '{Identity.ExtensionId}:{Identity.ItemId}'.");
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -102,16 +201,16 @@ internal sealed partial class WupListItemAdapter : ListItem, IDisposable
             catch (Exception ex)
             {
                 items = [];
-                WupDiagnostics.Write($"Item commands query failed for '{_item.ExtensionId}:{_item.Id}': 0x{ex.HResult:X8}; using source-scoped fallback.");
+                WupDiagnostics.Write($"Item commands query failed for '{Identity.ExtensionId}:{Identity.ItemId}': 0x{ex.HResult:X8}; using source-scoped fallback.");
             }
 
             if (items.Length == 0)
             {
-                query.Scopes = [_item];
-                WupDiagnostics.Write($"Source-scoped commands fallback started for '{_item.ExtensionId}:{_item.Id}'.");
+                query.Scopes = [itemView];
+                WupDiagnostics.Write($"Source-scoped commands fallback started for '{Identity.ExtensionId}:{Identity.ItemId}'.");
                 var sourceResults = await _source.ExecuteQueryAsync(query).AsCancellableTask(cancellationToken);
                 items = sourceResults.Items ?? [];
-                WupDiagnostics.Write($"Source-scoped commands fallback returned {items.Length} item(s) for '{_item.ExtensionId}:{_item.Id}'.");
+                WupDiagnostics.Write($"Source-scoped commands fallback returned {items.Length} item(s) for '{Identity.ExtensionId}:{Identity.ItemId}'.");
             }
 
             var commands = new IContextItem[items.Length];
@@ -119,7 +218,7 @@ internal sealed partial class WupListItemAdapter : ListItem, IDisposable
             {
                 var item = items[index];
                 commands[index] = new CommandContextItem(
-                    WupCommandFactory.Create(item, _source, _query, _sourceDisplayName, _analytics))
+                    WupCommandFactory.Create(item, _source, resultQuery, _sourceDisplayName, _analytics))
                 {
                     Title = item.Title ?? string.Empty,
                     Subtitle = WupTextAdapter.CreateSubtitle(item.Subtitle),
@@ -127,35 +226,66 @@ internal sealed partial class WupListItemAdapter : ListItem, IDisposable
                 };
             }
 
-            MoreCommands = commands;
+            bool published;
+            lock (_commandsLock)
+            {
+                published = !_disposed && _commandsCancellation?.Token == cancellationToken;
+                if (published)
+                {
+                    _moreCommands = commands;
+                }
+            }
+
+            if (published)
+            {
+                OnPropertyChanged(nameof(MoreCommands));
+            }
+            else
+            {
+                DisposeCommands(commands);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
         }
         catch (Exception ex)
         {
-            WupDiagnostics.Write($"Commands failed for '{_item.ExtensionId}:{_item.Id}': 0x{ex.HResult:X8}.");
+            WupDiagnostics.Write($"Commands failed for '{Identity.ExtensionId}:{Identity.ItemId}': 0x{ex.HResult:X8}.");
         }
     }
 
-    private void Item_PropertyChanged(PaletteItemView sender, PalettePropertyChangedEventArgs args) => Refresh();
-
-    internal double? Score { get; private set; }
-
-    internal string? DeduplicationKey { get; private set; }
-
-    private void Refresh()
+    private void Item_PropertyChanged(PaletteItemView sender, PalettePropertyChangedEventArgs args)
     {
-        Title = _item.Title ?? string.Empty;
+        lock (_refreshLock)
+        {
+            if (!_disposed && Equals(_item, sender))
+            {
+                Refresh();
+            }
+        }
+    }
+
+    private void Refresh(bool replaceItem = false, bool replaceQuery = false)
+    {
+        var title = _item.Title ?? string.Empty;
+        Title = title;
         Subtitle = WupTextAdapter.CreateSubtitle(_item.Subtitle);
-        Icon = WupIconAdapter.Create(_item.Icon);
+        var icon = _item.Icon;
+        IconInfo? updatedIcon = null;
+        if (Icon is null || !WupIconAdapter.AreEquivalent(_paletteIcon, icon))
+        {
+            updatedIcon = WupIconAdapter.Create(icon);
+            Icon = updatedIcon;
+        }
+
+        _paletteIcon = icon;
         // The robots thought adding the source as a tag was a good idea, but it is not. Too noisy.
         // Tags = WupTextAdapter.CreateTags(_item.Tags, _sourceDisplayName);
         Tags = WupTextAdapter.CreateStatusTags(_item.Status);
         RefreshRankingProperties();
 
         var hasContent = _item.IsContentAvailable;
-        if (hasContent != (_details is not null))
+        if (hasContent != (_details is not null) || (replaceItem && hasContent))
         {
             var oldDetails = _details;
             _details = hasContent ? new WupDetailsAdapter(_item) : null;
@@ -164,12 +294,26 @@ internal sealed partial class WupListItemAdapter : ListItem, IDisposable
         }
 
         var shape = WupCommandFactory.GetShape(_item);
-        if (Command is null || shape != _commandShape)
+        if (replaceItem || Command is null || shape != _commandShape ||
+            (replaceQuery && shape is WupCommandShape.SystemQuery or WupCommandShape.UnsupportedSystemInvoker))
         {
             var oldCommand = Command;
             _commandShape = shape;
             Command = WupCommandFactory.Create(_item, _source, _query, _sourceDisplayName, _analytics, _commandId);
             (oldCommand as IDisposable)?.Dispose();
+        }
+        else if (Command is WupInvokerCommand invoker)
+        {
+            if (replaceQuery)
+            {
+                invoker.UpdateQuery(_query);
+            }
+
+            invoker.Name = title;
+            if (updatedIcon is not null)
+            {
+                invoker.Icon = updatedIcon;
+            }
         }
     }
 

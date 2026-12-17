@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192" fill="none">
+  <defs>
+    <linearGradient id="power-rename-body" x1="43.5" y1="37.5" x2="118.5" y2="167" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1492DE"/>
+      <stop offset="1" stop-color="#0C5AA5"/>
+    </linearGradient>
+    <linearGradient id="power-rename-beam" x1="87.5" y1="20.5" x2="174.5" y2="171" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3BCAF4"/>
+      <stop offset="1" stop-color="#1594DF"/>
+    </linearGradient>
+    <filter id="power-rename-shadow" x="90" y="30" width="84" height="130" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <clipPath id="power-rename-clip"><rect x="8.5" y="52.75" width="171" height="85.25" rx="8"/></clipPath>
+  </defs>
+  <rect x="8.5" y="52.75" width="171" height="85.25" rx="8" fill="url(#power-rename-body)"/>
+  <g clip-path="url(#power-rename-clip)">
+    <rect x="121" y="40" width="21.5" height="110" fill="#000" fill-opacity="0.35" filter="url(#power-rename-shadow)"/>
+  </g>
+  <path d="M101 10.25h60.5a7 7 0 0 1 7 7v7a7 7 0 0 1-7 7h-19.25v127.75h19.25a7 7 0 0 1 7 7v7.5a7 7 0 0 1-7 7h-60.5a7 7 0 0 1-7-7v-7.5a7 7 0 0 1 7-7h19.5v-127.75h-19.5a7 7 0 0 1-7-7v-7a7 7 0 0 1 7-7Z" fill="url(#power-rename-beam)"/>
+</svg>

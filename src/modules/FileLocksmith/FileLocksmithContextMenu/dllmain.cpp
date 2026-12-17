@@ -35,6 +35,18 @@ namespace
             5000,
             Trace::ServicingWindowInitialization);
     }
+
+    const std::wstring& get_context_menu_caption()
+    {
+        static const std::wstring caption = GET_RESOURCE_STRING_FALLBACK(IDS_FILE_LOCKSMITH_CONTEXT_MENU_ENTRY, L"Unlock with File Locksmith");
+        return caption;
+    }
+
+    const std::wstring& get_icon_resource_path()
+    {
+        static const std::wstring path = get_module_folderpath(g_hInst) + L"\\Assets\\FileLocksmith\\FileLocksmith.ico";
+        return path;
+    }
 }
 
 BOOL APIENTRY DllMain( HMODULE hModule,
@@ -65,15 +77,12 @@ public:
     // IExplorerCommand
     IFACEMETHODIMP GetTitle(_In_opt_ IShellItemArray* items, _Outptr_result_nullonfailure_ PWSTR* name)
     {
-        return SHStrDup(context_menu_caption.c_str(), name);
+        return SHStrDup(get_context_menu_caption().c_str(), name);
     }
 
     IFACEMETHODIMP GetIcon(_In_opt_ IShellItemArray*, _Outptr_result_nullonfailure_ PWSTR* icon)
     {
-        std::wstring iconResourcePath = get_module_folderpath(g_hInst);
-        iconResourcePath += L"\\Assets\\FileLocksmith\\";
-        iconResourcePath += L"FileLocksmith.ico";
-        return SHStrDup(iconResourcePath.c_str(), icon);
+        return SHStrDup(get_icon_resource_path().c_str(), icon);
     }
 
     IFACEMETHODIMP GetToolTip(_In_opt_ IShellItemArray*, _Outptr_result_nullonfailure_ PWSTR* infoTip)
@@ -90,18 +99,14 @@ public:
 
     IFACEMETHODIMP GetState(_In_opt_ IShellItemArray* selection, _In_ BOOL okToBeSlow, _Out_ EXPCMDSTATE* cmdState)
     {
+        auto& settings = FileLocksmithSettingsInstance();
+        if (!settings.GetEnabled() || settings.GetShowInExtendedContextMenu())
+        {
+            *cmdState = ECS_HIDDEN;
+            return S_OK;
+        }
+
         *cmdState = ECS_ENABLED;
-
-        if (!FileLocksmithSettingsInstance().GetEnabled())
-        {
-            *cmdState = ECS_HIDDEN;
-        }
-
-        if (FileLocksmithSettingsInstance().GetShowInExtendedContextMenu())
-        {
-            *cmdState = ECS_HIDDEN;
-        }
-
         return S_OK;
     }
 
@@ -199,9 +204,6 @@ public:
 
 protected:
     ComPtr<IUnknown> m_site;
-
-private:
-    std::wstring context_menu_caption = GET_RESOURCE_STRING_FALLBACK(IDS_FILE_LOCKSMITH_CONTEXT_MENU_ENTRY, L"Unlock with File Locksmith");
 };
 
 CoCreatableClass(FileLocksmithContextMenuCommand)

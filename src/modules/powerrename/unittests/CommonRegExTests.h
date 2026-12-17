@@ -47,6 +47,75 @@ TEST_METHOD (ReplaceNoMatch)
     CoTaskMemFree(result);
 }
 
+TEST_METHOD (InvalidExpressionIsValidationFailure)
+{
+    CComPtr<IPowerRenameRegEx> regex;
+    Assert::IsTrue(SUCCEEDED(CPowerRenameRegEx::s_CreateInstance(&regex)));
+    Assert::IsTrue(SUCCEEDED(regex->PutReplaceTerm(L"bar")));
+    Assert::IsTrue(SUCCEEDED(regex->PutFlags(UseRegularExpressions)));
+
+    for (const auto* expression : { L"(", L"[", L"*" })
+    {
+        Assert::IsTrue(SUCCEEDED(regex->PutSearchTerm(expression)));
+        bool valid = true;
+        Assert::IsTrue(SUCCEEDED(regex->GetSearchTermValid(&valid)));
+        Assert::IsFalse(valid);
+
+        PWSTR result = nullptr;
+        unsigned long index = 7;
+        Assert::IsTrue(regex->Replace(L"foo.txt", &result, index) == PowerRenameInvalidRegularExpression);
+        Assert::IsNull(result);
+        Assert::AreEqual(7UL, index);
+    }
+
+    Assert::IsTrue(SUCCEEDED(regex->PutSearchTerm(L"(foo)")));
+    bool valid = false;
+    Assert::IsTrue(SUCCEEDED(regex->GetSearchTermValid(&valid)));
+    Assert::IsTrue(valid);
+    PWSTR result = nullptr;
+    unsigned long index = 0;
+    Assert::IsTrue(SUCCEEDED(regex->Replace(L"foo.txt", &result, index)));
+    Assert::IsNotNull(result);
+    Assert::IsTrue(wcscmp(L"bar.txt", result) == 0);
+    CoTaskMemFree(result);
+}
+
+TEST_METHOD (RegexValidationUsesSelectedEngine)
+{
+    CComPtr<IPowerRenameRegEx> regex;
+    Assert::IsTrue(SUCCEEDED(CPowerRenameRegEx::s_CreateInstance(&regex)));
+    Assert::IsTrue(SUCCEEDED(regex->PutFlags(UseRegularExpressions)));
+    Assert::IsTrue(SUCCEEDED(regex->PutSearchTerm(L"(?<=foo)bar")));
+    bool valid = false;
+    Assert::IsTrue(SUCCEEDED(regex->GetSearchTermValid(&valid)));
+    Assert::AreEqual(CSettingsInstance().GetUseBoostLib(), valid, L"Lookbehind is valid only with Boost.");
+    Assert::IsTrue(SUCCEEDED(regex->PutFlags(UseRegularExpressions | CaseSensitive)));
+    Assert::IsTrue(SUCCEEDED(regex->GetSearchTermValid(&valid)));
+    Assert::AreEqual(CSettingsInstance().GetUseBoostLib(), valid);
+}
+
+TEST_METHOD (RegexValidationTracksModeAndEmptySearch)
+{
+    CComPtr<IPowerRenameRegEx> regex;
+    Assert::IsTrue(SUCCEEDED(CPowerRenameRegEx::s_CreateInstance(&regex)));
+    Assert::IsTrue(SUCCEEDED(regex->PutSearchTerm(L"(")));
+    bool valid = false;
+    Assert::IsTrue(SUCCEEDED(regex->GetSearchTermValid(&valid)));
+    Assert::IsTrue(valid, L"Plain text does not require regex validation.");
+
+    Assert::IsTrue(SUCCEEDED(regex->PutFlags(UseRegularExpressions)));
+    Assert::IsTrue(SUCCEEDED(regex->GetSearchTermValid(&valid)));
+    Assert::IsFalse(valid);
+    Assert::IsTrue(SUCCEEDED(regex->PutFlags(0)));
+    Assert::IsTrue(SUCCEEDED(regex->GetSearchTermValid(&valid)));
+    Assert::IsTrue(valid);
+
+    Assert::IsTrue(SUCCEEDED(regex->PutFlags(UseRegularExpressions)));
+    Assert::IsTrue(SUCCEEDED(regex->PutSearchTerm(L"")));
+    Assert::IsTrue(SUCCEEDED(regex->GetSearchTermValid(&valid)));
+    Assert::IsTrue(valid, L"Empty search remains valid for formatting-only operations.");
+}
+
 TEST_METHOD (ReplaceNoSearchOrReplaceTerm)
 {
     CComPtr<IPowerRenameRegEx> renameRegEx;

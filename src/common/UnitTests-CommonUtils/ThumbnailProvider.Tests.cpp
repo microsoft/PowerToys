@@ -311,6 +311,15 @@ namespace UnitTestsCommonUtils
             { L"PowerToys.StlThumbnailProvider.exe", L"src\\modules\\previewpane\\UnitTests-StlThumbnailProvider\\HelperFiles\\sample.stl", L".stl" },
         };
 
+        // Only the 4 bitmap providers exit headless on invalid arguments;
+        // Svg and Stl still call MessageBox.Show and would hang until timeout.
+        constexpr const wchar_t* bitmapProviders[] = {
+            L"PowerToys.BgcodeThumbnailProvider.exe",
+            L"PowerToys.GcodeThumbnailProvider.exe",
+            L"PowerToys.PdfThumbnailProvider.exe",
+            L"PowerToys.QoiThumbnailProvider.exe",
+        };
+
         bool is_loadable_bitmap(const std::filesystem::path& path)
         {
             const auto bitmap = static_cast<HBITMAP>(
@@ -933,6 +942,56 @@ namespace UnitTestsCommonUtils
             Assert::AreEqual<size_t>(ARRAYSIZE(providers), successes);
             Assert::IsTrue(slowest.count() < thumbnail_provider::default_timeout_ms);
             Assert::IsTrue(tempDirectory.cleanup(), L"Provider fixtures and browser data must be removed.");
+        }
+
+        TEST_METHOD (LaunchInJob_BitmapProviders_InvalidArgumentsExitWithErrorCode)
+        {
+            const auto configuration = resolve_integration_configuration(
+                get_test_module_path(),
+                get_environment_path(L"POWERTOYS_THUMBNAIL_PROVIDER_EXECUTABLE_DIRECTORY"),
+                get_environment_path(L"POWERTOYS_REPOSITORY_ROOT"));
+            const auto configurationIssues = validate_integration_configuration(configuration);
+            Assert::IsTrue(configurationIssues.empty(), configurationIssues.c_str());
+
+            struct invalid_argument_case
+            {
+                const wchar_t* description;
+                const wchar_t* arguments;
+            };
+
+            constexpr invalid_argument_case invalidCases[] = {
+                { L"no arguments", L"" },
+                { L"single argument", L"\"dummy\"" },
+                { L"invalid size argument", L"\"dummy\" invalid" },
+            };
+
+            for (const auto executable : bitmapProviders)
+            {
+                const auto application = configuration.executable_directory / executable;
+                for (const auto& testCase : invalidCases)
+                {
+                    const auto result = thumbnail_provider::launch_in_job(
+                        application,
+                        testCase.arguments,
+                        thumbnail_provider::default_timeout_ms);
+
+                    const auto diagnostics =
+                        std::wstring{ executable } +
+                        L" (" +
+                        testCase.description +
+                        L"): status=" +
+                        launch_status_name(result.status) +
+                        L"; exit_code=" +
+                        std::to_wstring(result.exit_code) +
+                        L"; error=" +
+                        std::to_wstring(result.error);
+
+                    Assert::IsTrue(
+                        result.status == thumbnail_provider::launch_status::completed,
+                        diagnostics.c_str());
+                    Assert::AreEqual<DWORD>(1, result.exit_code, diagnostics.c_str());
+                }
+            }
         }
 
         TEST_METHOD (LaunchInJob_ConcurrentSvgProvidersUseSeparateProfiles)

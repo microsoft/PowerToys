@@ -47,8 +47,6 @@ namespace WorkspacesLauncherUI.Models
 
         public string ReasonLabel => Resources.SignatureWarningReason;
 
-        public string DetailsLabel => Resources.SignatureWarningDetails;
-
         public string ArgumentsLabel => Resources.SignatureWarningArguments;
 
         public string StatusLabel => Resources.SignatureWarningStatus;
