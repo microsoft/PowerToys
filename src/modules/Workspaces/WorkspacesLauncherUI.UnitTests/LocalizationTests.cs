@@ -68,7 +68,6 @@ namespace WorkspacesLauncherUI.UnitTests
         [DataRow(nameof(SignatureWarningRequest.AppLabel), nameof(Resources.SignatureWarningApp))]
         [DataRow(nameof(SignatureWarningRequest.PathLabel), nameof(Resources.SignatureWarningPath))]
         [DataRow(nameof(SignatureWarningRequest.ReasonLabel), nameof(Resources.SignatureWarningReason))]
-        [DataRow(nameof(SignatureWarningRequest.DetailsLabel), nameof(Resources.SignatureWarningDetails))]
         [DataRow(nameof(SignatureWarningRequest.ArgumentsLabel), nameof(Resources.SignatureWarningArguments))]
         [DataRow(nameof(SignatureWarningRequest.StatusLabel), nameof(Resources.SignatureWarningStatus))]
         [DataRow(nameof(SignatureWarningRequest.SkipText), nameof(Resources.SignatureWarningSkip))]

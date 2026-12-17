@@ -181,13 +181,9 @@
     <value>Reason</value>
     <comment>Heading for the explanation of why signature verification did not succeed.</comment>
   </data>
-  <data name="SignatureWarningDetails" xml:space="preserve">
-    <value>Details</value>
-    <comment>Expandable section containing the command-line arguments and the Windows verification status code.</comment>
-  </data>
   <data name="SignatureWarningCopyDetails" xml:space="preserve">
     <value>Copy details</value>
-    <comment>Button inside the warning's Details section. Copies the displayed app name, location, verification reason, command-line arguments, and Windows status to the clipboard. It does not approve or launch the app.</comment>
+    <comment>Button below the warning's app, location, reason, arguments, and status fields. Copies the displayed app name, location, verification reason, command-line arguments, and Windows status to the clipboard. It does not approve or launch the app.</comment>
   </data>
   <data name="SignatureWarningCopyDetailsAcknowledgement" xml:space="preserve">
     <value>OK</value>
