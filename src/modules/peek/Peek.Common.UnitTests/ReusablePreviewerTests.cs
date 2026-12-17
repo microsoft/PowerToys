@@ -41,7 +41,13 @@ namespace Peek.Common.UnitTests
 
             public string FileType { get; set; } = "JPEG Image";
 
-            public Task<IStorageItem?> GetStorageItemAsync() => Task.FromResult<IStorageItem?>(null);
+            public int StorageItemRequestCount { get; private set; }
+
+            public Task<IStorageItem?> GetStorageItemAsync()
+            {
+                StorageItemRequestCount++;
+                return Task.FromResult<IStorageItem?>(null);
+            }
         }
 
         /// <summary>
@@ -58,6 +64,10 @@ namespace Peek.Common.UnitTests
             public Func<IFileSystemItem, CancellationToken, Task<ImageSource?>>? FullQualityHandler { get; set; }
 
             public Func<IFileSystemItem, CancellationToken, Task<ImageSource?>>? ThumbnailHandler { get; set; }
+
+            public Func<Func<Task>, Task>? UiThreadRunner { get; set; }
+
+            public Action<IStorageItem?>? ClipboardSaver { get; set; }
 
             public TestableImagePreviewer(IFileSystemItem item)
                 : base(item)
@@ -79,6 +89,23 @@ namespace Peek.Common.UnitTests
                     ? ThumbnailHandler(item, cancellationToken)
                     : base.LoadThumbnailImageAsync(item, cancellationToken);
 
+            internal override Task RunOnUIThreadAsync(Func<Task> action) =>
+                UiThreadRunner is not null
+                    ? UiThreadRunner(action)
+                    : base.RunOnUIThreadAsync(action);
+
+            internal override void SaveToClipboard(IStorageItem? storageItem)
+            {
+                if (ClipboardSaver is not null)
+                {
+                    ClipboardSaver(storageItem);
+                }
+                else
+                {
+                    base.SaveToClipboard(storageItem);
+                }
+            }
+
             // Uninitialized dummy BitmapImages cannot be measured via COM, so the size
             // is resolved through the mocked CalculateImageSizeAsync instead.
             internal override Size? TryGetSourcePixelSize(ImageSource source) => null;
@@ -89,6 +116,10 @@ namespace Peek.Common.UnitTests
             public Func<IFileSystemItem, CancellationToken, Task<string>>? ContentTypeResolver { get; set; }
 
             public Func<IFileSystemItem, CancellationToken, Task<ImageSource?>>? IconResolver { get; set; }
+
+            public Func<Func<Task>, Task>? UiThreadRunner { get; set; }
+
+            public Action<IStorageItem?>? ClipboardSaver { get; set; }
 
             public TestableUnsupportedFilePreviewer(IFileSystemItem item)
                 : base(item)
@@ -104,6 +135,23 @@ namespace Peek.Common.UnitTests
                 IconResolver is not null
                     ? IconResolver(item, cancellationToken)
                     : Task.FromResult<ImageSource?>(null);
+
+            internal override Task RunOnUIThreadAsync(Func<Task> action) =>
+                UiThreadRunner is not null
+                    ? UiThreadRunner(action)
+                    : base.RunOnUIThreadAsync(action);
+
+            internal override void SaveToClipboard(IStorageItem? storageItem)
+            {
+                if (ClipboardSaver is not null)
+                {
+                    ClipboardSaver(storageItem);
+                }
+                else
+                {
+                    base.SaveToClipboard(storageItem);
+                }
+            }
         }
 
         // UnsupportedFilePreviewer out-of-order completion tests
@@ -407,6 +455,74 @@ namespace Peek.Common.UnitTests
                 PreviewState.Error,
                 previewer.State,
                 "State must transition to Error when both full quality and thumbnail fail.");
+        }
+
+        [TestMethod]
+        public async Task ImagePreviewer_CopyAsync_ReboundBeforeDispatchExecutes_CopiesOriginalItem()
+        {
+            var itemA = new MockFileSystemItem { Path = @"C:\test\itemA.png", Name = "itemA.png" };
+            var itemB = new MockFileSystemItem { Path = @"C:\test\itemB.png", Name = "itemB.png" };
+            Func<Task>? queuedCallback = null;
+            var callbackCompleted = new TaskCompletionSource();
+            int clipboardSaves = 0;
+
+            var previewer = new TestableImagePreviewer(itemA)
+            {
+                UiThreadRunner = action =>
+                {
+                    queuedCallback = action;
+                    return callbackCompleted.Task;
+                },
+                ClipboardSaver = _ => clipboardSaves++,
+            };
+
+            var copyTask = previewer.CopyAsync();
+            Assert.IsNotNull(queuedCallback);
+
+            // Rebind to Item B before the queued UI-thread copy callback executes.
+            previewer.Rebind(itemB, scalingFactor: 1.0);
+
+            await queuedCallback();
+            callbackCompleted.SetResult();
+            await copyTask;
+
+            Assert.AreEqual(1, itemA.StorageItemRequestCount);
+            Assert.AreEqual(0, itemB.StorageItemRequestCount);
+            Assert.AreEqual(1, clipboardSaves);
+        }
+
+        [TestMethod]
+        public async Task UnsupportedFilePreviewer_CopyAsync_ReboundBeforeDispatchExecutes_CopiesOriginalItem()
+        {
+            var itemA = new MockFileSystemItem { Path = @"C:\test\itemA.xyz", Name = "itemA.xyz" };
+            var itemB = new MockFileSystemItem { Path = @"C:\test\itemB.xyz", Name = "itemB.xyz" };
+            Func<Task>? queuedCallback = null;
+            var callbackCompleted = new TaskCompletionSource();
+            int clipboardSaves = 0;
+
+            var previewer = new TestableUnsupportedFilePreviewer(itemA)
+            {
+                UiThreadRunner = action =>
+                {
+                    queuedCallback = action;
+                    return callbackCompleted.Task;
+                },
+                ClipboardSaver = _ => clipboardSaves++,
+            };
+
+            var copyTask = previewer.CopyAsync();
+            Assert.IsNotNull(queuedCallback);
+
+            // Rebind to Item B before the queued UI-thread copy callback executes.
+            previewer.Rebind(itemB, scalingFactor: 1.0);
+
+            await queuedCallback();
+            callbackCompleted.SetResult();
+            await copyTask;
+
+            Assert.AreEqual(1, itemA.StorageItemRequestCount);
+            Assert.AreEqual(0, itemB.StorageItemRequestCount);
+            Assert.AreEqual(1, clipboardSaves);
         }
 
         [TestMethod]

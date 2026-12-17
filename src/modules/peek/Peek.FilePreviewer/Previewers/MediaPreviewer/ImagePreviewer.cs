@@ -186,21 +186,31 @@ namespace Peek.FilePreviewer.Previewers
 
         public async Task CopyAsync()
         {
+            // Capture before dispatching so a Rebind during navigation cannot change the
+            // copy target.
+            var targetItem = Item;
+            await RunOnUIThreadAsync(async () =>
+            {
+                var storageItem = await targetItem.GetStorageItemAsync();
+                SaveToClipboard(storageItem);
+            });
+        }
+
+        internal virtual async Task RunOnUIThreadAsync(Func<Task> action)
+        {
             if (Dispatcher is not null)
             {
-                await Dispatcher.RunOnUiThread(async () =>
-                {
-                    var storageItem = await Item.GetStorageItemAsync();
-                    ClipboardHelper.SaveToClipboard(storageItem);
-                });
+                await Dispatcher.RunOnUiThread(action);
             }
             else
             {
                 // For unit tests.
-                var storageItem = await Item.GetStorageItemAsync();
-                ClipboardHelper.SaveToClipboard(storageItem);
+                await action();
             }
         }
+
+        internal virtual void SaveToClipboard(Windows.Storage.IStorageItem? storageItem) =>
+            ClipboardHelper.SaveToClipboard(storageItem);
 
         internal virtual async Task<ImageSource?> LoadThumbnailImageAsync(
             IFileSystemItem item, CancellationToken cancellationToken)
