@@ -43,9 +43,15 @@ namespace WorkspacesEditor.UnitTests
                 .Single(e => e.Name.LocalName == "Border" && (string)e.Attribute(XamlNs + "Name") == "ToggleApplicationInclusionSpacer");
             Assert.AreEqual("False", (string)spacer.Attribute("IsHitTestVisible"));
 
-            // Button must be a direct sibling of SettingsExpander (not a descendant) so IsEnabled=False on the expander never disables Add back.
-            XElement button = rowGrid.Elements()
+            // Button must be a direct sibling declared before SettingsExpander with Canvas.ZIndex="1" so it stays
+            // adjacent to the header in Tab/screen-reader order, renders/hit-tests over the header, and stays enabled when excluded.
+            XElement[] children = rowGrid.Elements().ToArray();
+            XElement button = children
                 .Single(e => e.Name.LocalName == "Button" && (string)e.Attribute(XamlNs + "Name") == "ToggleApplicationInclusionButton");
+            Assert.IsTrue(
+                Array.IndexOf(children, button) < Array.IndexOf(children, expander),
+                "ToggleApplicationInclusionButton must precede SettingsExpander so expanded settings do not precede it in navigation order.");
+            Assert.AreEqual("1", (string)button.Attribute("Canvas.ZIndex"));
             Assert.IsNull(button.Attribute("Grid.Column"));
             Assert.AreEqual("Right", (string)button.Attribute("HorizontalAlignment"));
             Assert.AreEqual("Top", (string)button.Attribute("VerticalAlignment"));

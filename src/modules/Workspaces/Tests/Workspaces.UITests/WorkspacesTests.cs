@@ -259,23 +259,11 @@ namespace Microsoft.Workspaces.UITests
             editor = null;
         }
 
-        private void EditWorkspace(string name, bool useMenu = false)
+        private void EditWorkspace(string name)
         {
-            var card = WaitForCard(name);
-            if (useMenu)
-            {
-                OpenWorkspaceMenu(card);
-                var process = Microsoft.PowerToys.UITest.Session.FromProcess(EditorProcess);
-                var buttons = process.FindAll<Button>(By.Name("Edit"), 10_000).Where(button => button.Name == "Edit").ToArray();
-                var menuButton = buttons.Single(button => button.Width > 0 && button.Width < 300);
-                Step("Invoking the workspace's Edit menu command.");
-                menuButton.Invoke(msPostAction: 0);
-            }
-            else
-            {
-                Step($"Invoking the workspace card '{name}'.");
-                OpenCardForEditing(name);
-            }
+            _ = WaitForCard(name);
+            Step($"Invoking the workspace card '{name}'.");
+            OpenCardForEditing(name);
 
             Assert.IsTrue(Editor.Has(By.AccessibilityId("EditNameTextBox"), 15_000), "The editing page did not open.");
             Assert.AreEqual(name, Editor.Find<TextBox>(By.AccessibilityId("EditNameTextBox")).Value);
@@ -330,25 +318,6 @@ namespace Microsoft.Workspaces.UITests
                     return;
                 }
             }
-        }
-
-        private void OpenWorkspaceMenu(WorkspaceCard card)
-        {
-            Step("Opening the workspace actions menu.");
-
-            // Scope the More button to the target card by its on-screen row so the correct card's menu
-            // opens even when several cards are present. This relies on live descendant peers, so it is
-            // only used on a freshly rendered list (before any save/sort/filter re-projects the items).
-            var more = Editor.FindAll<Button>(By.AccessibilityId("MoreButton"), 10_000)
-                .Where(button => button.Y >= card.Y && button.Y <= card.Y + card.Height)
-                .ToArray();
-            Assert.HasCount(1, more, "The workspace actions button was not uniquely addressable.");
-            more[0].Invoke(msPostAction: 0);
-
-            // The delete command's accessible name is the localized Resources.Delete, which reads "Remove".
-            Assert.IsTrue(
-                Microsoft.PowerToys.UITest.Session.FromProcess(EditorProcess).Has<Button>(By.Name("Remove"), 10_000),
-                "The workspace actions menu did not open.");
         }
 
         private void Search(string term)

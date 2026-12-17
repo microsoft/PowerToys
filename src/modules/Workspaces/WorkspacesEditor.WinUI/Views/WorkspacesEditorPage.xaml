@@ -30,6 +30,19 @@
                 x:Name="AppRowGrid"
                 DataContext="{x:Bind}"
                 SizeChanged="AppRowGrid_SizeChanged">
+                <Button
+                    x:Name="ToggleApplicationInclusionButton"
+                    Margin="0,18,52,0"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    AutomationProperties.AutomationId="ToggleApplicationInclusionButton"
+                    AutomationProperties.Name="{x:Bind DeleteButtonAccessibleName, Mode=OneWay}"
+                    Canvas.ZIndex="1"
+                    Click="DeleteButtonClicked"
+                    Content="{x:Bind DeleteButtonContent, Mode=OneWay}"
+                    Loaded="ToggleApplicationInclusionButton_Loaded"
+                    SizeChanged="ToggleApplicationInclusionButton_SizeChanged"
+                    Tag="{x:Bind}" />
                 <tkcontrols:SettingsExpander
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Stretch"
@@ -156,18 +169,6 @@
                         </tkcontrols:SettingsCard>
                     </tkcontrols:SettingsExpander.Items>
                 </tkcontrols:SettingsExpander>
-                <Button
-                    x:Name="ToggleApplicationInclusionButton"
-                    Margin="0,18,52,0"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Top"
-                    AutomationProperties.AutomationId="ToggleApplicationInclusionButton"
-                    AutomationProperties.Name="{x:Bind DeleteButtonAccessibleName, Mode=OneWay}"
-                    Click="DeleteButtonClicked"
-                    Content="{x:Bind DeleteButtonContent, Mode=OneWay}"
-                    Loaded="ToggleApplicationInclusionButton_Loaded"
-                    SizeChanged="ToggleApplicationInclusionButton_SizeChanged"
-                    Tag="{x:Bind}" />
             </Grid>
         </DataTemplate>
 
