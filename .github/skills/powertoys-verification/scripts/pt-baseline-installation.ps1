@@ -439,6 +439,22 @@ function Enter-PtBaselineInstallation {
     $session
 }
 
+function ConvertTo-PtBaselineUtcTimestamp {
+    param([Parameter(Mandatory)]$Value)
+    if ($Value -is [DateTimeOffset]) { return $Value.ToUniversalTime() }
+    if ($Value -is [DateTime]) {
+        $utc = if ($Value.Kind -eq [DateTimeKind]::Unspecified) {
+            [DateTime]::SpecifyKind($Value, [DateTimeKind]::Utc)
+        } else { $Value.ToUniversalTime() }
+        return [DateTimeOffset]::new($utc)
+    }
+    return [DateTimeOffset]::Parse(
+        [string]$Value,
+        [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::RoundtripKind
+    ).ToUniversalTime()
+}
+
 function Restore-PtBaselineInstallation {
     [CmdletBinding()]
     param(
@@ -458,7 +474,9 @@ function Restore-PtBaselineInstallation {
         if ($session.Installer -and -not $session.Installer.Completed) { throw 'Interrupted installer has no recorded exit status; explicit recovery is required.' }
         if ($session.RebootRequired) {
             $boot = Get-PtBaselineBootState
-            if ($boot.Boot -eq $session.Boot -or $boot.RebootPending) { throw 'Required reboot has not completed; recovery remains pending.' }
+            $currentBoot = ConvertTo-PtBaselineUtcTimestamp $boot.Boot
+            $savedBoot = ConvertTo-PtBaselineUtcTimestamp $session.Boot
+            if ($currentBoot -le $savedBoot -or $boot.RebootPending) { throw 'Required reboot has not completed; recovery remains pending.' }
             $session.RebootRequired = $false
         }
         if ($session.InstallationTouched) {

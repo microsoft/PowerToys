@@ -50,12 +50,45 @@ function Get-PtEnvStateFingerprint {
     finally { $sha.Dispose() }
 }
 
+function ConvertFrom-PtEnvJsonElement {
+    param([System.Text.Json.JsonElement]$Element)
+    switch ($Element.ValueKind) {
+        ([System.Text.Json.JsonValueKind]::Object) {
+            $table = @{}
+            foreach ($prop in $Element.EnumerateObject()) {
+                $table[$prop.Name] = ConvertFrom-PtEnvJsonElement $prop.Value
+            }
+            return $table
+        }
+        ([System.Text.Json.JsonValueKind]::Array) {
+            $list = [Collections.Generic.List[object]]::new()
+            foreach ($item in $Element.EnumerateArray()) {
+                $list.Add((ConvertFrom-PtEnvJsonElement $item))
+            }
+            return ,$list.ToArray()
+        }
+        ([System.Text.Json.JsonValueKind]::String) { return $Element.GetString() }
+        ([System.Text.Json.JsonValueKind]::Number) {
+            [long]$i64 = 0
+            if ($Element.TryGetInt64([ref]$i64)) { return $i64 }
+            return $Element.GetDouble()
+        }
+        ([System.Text.Json.JsonValueKind]::True) { return $true }
+        ([System.Text.Json.JsonValueKind]::False) { return $false }
+        default { return $null }
+    }
+}
+
 function Read-PtEnvJournal {
     param([Parameter(Mandatory)][string]$JournalPath)
     $secure = Get-Content -LiteralPath $JournalPath -Raw -ErrorAction Stop | ConvertTo-SecureString -ErrorAction Stop
     $plain = [Net.NetworkCredential]::new('', $secure).Password
-    $journal = $plain | ConvertFrom-Json -AsHashtable -ErrorAction Stop
-    if ($journal.Version -ne 1) { throw 'Unsupported recovery journal version.' }
+    $doc = [System.Text.Json.JsonDocument]::Parse($plain)
+    try {
+        $journal = ConvertFrom-PtEnvJsonElement $doc.RootElement
+    }
+    finally { $doc.Dispose() }
+    if ($journal -isnot [hashtable] -or $journal.Version -ne 1) { throw 'Unsupported recovery journal version.' }
     return $journal
 }
 
