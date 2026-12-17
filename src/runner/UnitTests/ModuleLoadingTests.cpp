@@ -304,40 +304,39 @@ namespace RunnerUnitTests
             Assert::AreEqual(0, factoryCalls);
         }
 
-        TEST_METHOD (SnapshotIncludesAllKnownModulesWithoutLoadingMissingModules)
+        TEST_METHOD (SnapshotIncludesAllKnownModulesWithoutLoadingModules)
         {
             testCatalog[0].defaultEnabled = DefaultEnabled::Yes;
             testCatalog.push_back({ L"DisabledModule", L"unused.dll", DefaultEnabled::No });
             testCatalog.push_back({ L"UnloadedModule", L"unused.dll", DefaultEnabled::Yes });
             const auto plan = plan_startup_modules(
                 known_modules(), json::JsonObject::Parse(L"{\"enabled\":{\"UnknownSavedKey\":true}}"));
-            auto* module = load_known_module(L"DeferredTestModule");
-            Assert::IsNotNull(module);
-            (*module)->enable();
 
             const auto snapshot = json::JsonObject::Parse(get_module_state_snapshot(plan).Stringify());
 
             Assert::AreEqual(3U, snapshot.Size());
             Assert::IsTrue(snapshot.GetNamedBoolean(L"DeferredTestModule"));
             Assert::IsFalse(snapshot.GetNamedBoolean(L"DisabledModule"));
-            Assert::IsTrue(snapshot.GetNamedValue(L"UnloadedModule").ValueType() == json::JsonValueType::Null);
+            Assert::IsTrue(snapshot.GetNamedBoolean(L"UnloadedModule"));
             Assert::IsFalse(snapshot.HasKey(L"UnknownSavedKey"));
-            Assert::AreEqual(1, factoryCalls);
-            Assert::AreEqual(static_cast<size_t>(1), modules().size());
+            Assert::AreEqual(0, factoryCalls);
+            Assert::IsTrue(modules().empty());
         }
 
-        TEST_METHOD (SnapshotUsesReportedStateInsteadOfRequestedEnabledState)
+        TEST_METHOD (SnapshotUsesPlannedEnabledStateRegardlessOfRuntimeModuleState)
         {
             const auto plan = plan_startup_modules(
                 known_modules(), json::JsonObject::Parse(L"{\"enabled\":{\"DeferredTestModule\":true}}"));
             auto* module = load_known_module(L"DeferredTestModule");
             Assert::IsNotNull(module);
 
-            Assert::IsFalse(get_module_state_snapshot(plan).GetNamedBoolean(L"DeferredTestModule"));
+            // Loaded module whose enable() has not succeeded (is_enabled() == false) still reports planned enabled state.
+            Assert::IsFalse((*module)->is_enabled());
+            Assert::IsTrue(get_module_state_snapshot(plan).GetNamedBoolean(L"DeferredTestModule"));
             (*module)->enable();
             Assert::IsTrue(get_module_state_snapshot(plan).GetNamedBoolean(L"DeferredTestModule"));
             (*module)->disable();
-            Assert::IsFalse(get_module_state_snapshot(plan).GetNamedBoolean(L"DeferredTestModule"));
+            Assert::IsTrue(get_module_state_snapshot(plan).GetNamedBoolean(L"DeferredTestModule"));
             Assert::AreEqual(1, factoryCalls);
         }
 
@@ -350,15 +349,12 @@ namespace RunnerUnitTests
             testCatalog[0].gpoPolicy = [] { return powertoys_gpo::gpo_rule_configured_disabled; };
             const auto savedOn = json::JsonObject::Parse(L"{\"enabled\":{\"DeferredTestModule\":true}}");
             Assert::IsFalse(get_module_state_snapshot(plan_startup_modules(known_modules(), savedOn)).GetNamedBoolean(L"DeferredTestModule"));
-            Assert::AreEqual(0, factoryCalls);
 
             testCatalog[0].gpoPolicy = [] { return powertoys_gpo::gpo_rule_configured_enabled; };
             const auto forcedOnPlan = plan_startup_modules(known_modules(), savedOff);
-            auto* module = load_known_module(L"DeferredTestModule");
-            Assert::IsNotNull(module);
-            (*module)->enable();
             Assert::IsTrue(get_module_state_snapshot(forcedOnPlan).GetNamedBoolean(L"DeferredTestModule"));
-            Assert::AreEqual(1, factoryCalls);
+            Assert::AreEqual(0, factoryCalls);
+            Assert::IsTrue(modules().empty());
         }
     };
     TEST_CLASS (ModuleRegistrationTests)
