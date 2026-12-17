@@ -22,6 +22,7 @@ function Start-PtWindowRecording {
         [switch]$CaptureScreen,
         [switch]$NoFrames,
         [switch]$NoCursor,
+        [ValidateRange(1, 30)][int]$ReadyTimeoutSeconds = 5,
         [string]$WorkflowId,
         [string]$WinAppExecutable = 'winapp'
     )
@@ -47,29 +48,72 @@ function Start-PtWindowRecording {
     $argsList.Add('-o'); $argsList.Add($videoPath)
     $argsList.Add('--json')
 
-    $job = $null
+    $proc = $null
+    $stdoutTask = $null
+    $stderrTask = $null
     try {
-        $job = Start-ThreadJob -ScriptBlock {
-            param($exePath, $recordArgs, $workflowArg)
-            $psi = [Diagnostics.ProcessStartInfo]::new($exePath)
-            foreach ($arg in $recordArgs) { $psi.ArgumentList.Add($arg) }
-            $psi.RedirectStandardOutput = $true
-            $psi.RedirectStandardError = $true
-            $psi.UseShellExecute = $false
-            $psi.CreateNoWindow = $true
-            $psi.Environment['WINAPP_UI_WORKFLOW_ID'] = $workflowArg
-            $proc = [Diagnostics.Process]::Start($psi)
-            if (-not $proc) { throw "Failed to start '$exePath'." }
-            $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
-            $stderrTask = $proc.StandardError.ReadToEndAsync()
-            $proc.WaitForExit()
-            [pscustomobject]@{
-                ExitCode = $proc.ExitCode
-                Stdout   = $stdoutTask.GetAwaiter().GetResult()
-                Stderr   = $stderrTask.GetAwaiter().GetResult()
+        $psi = [Diagnostics.ProcessStartInfo]::new($WinAppExecutable)
+        foreach ($arg in $argsList) { $psi.ArgumentList.Add($arg) }
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.Environment['WINAPP_UI_WORKFLOW_ID'] = $wfId
+        $proc = [Diagnostics.Process]::Start($psi)
+        if (-not $proc) { throw "Failed to start '$WinAppExecutable'." }
+        $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+        $stderrTask = $proc.StandardError.ReadToEndAsync()
+
+        # Bounded capture-readiness handshake: wait for output/frames to appear or surface early startup failures.
+        $deadline = [DateTimeOffset]::UtcNow.AddSeconds($ReadyTimeoutSeconds)
+        $noFrameSettle = [DateTimeOffset]::UtcNow.AddMilliseconds(400)
+        $ready = $false
+        while ([DateTimeOffset]::UtcNow -lt $deadline) {
+            if ($proc.HasExited) {
+                $outText = $stdoutTask.GetAwaiter().GetResult()
+                $errText = $stderrTask.GetAwaiter().GetResult()
+                throw "winapp ui record exited during startup ($($proc.ExitCode)): stdout=$outText stderr=$errText"
             }
-        } -ArgumentList $WinAppExecutable, @($argsList), $wfId
+            $hasFrames = $frameRoot -and [IO.Directory]::Exists($frameRoot) -and @([IO.Directory]::EnumerateFileSystemEntries($frameRoot)).Count -gt 0
+            $hasVideo = [IO.File]::Exists($videoPath) -and ([IO.FileInfo]$videoPath).Length -gt 0
+            if ($hasFrames -or $hasVideo) {
+                $ready = $true
+                break
+            }
+            if ($NoFrames -and [DateTimeOffset]::UtcNow -ge $noFrameSettle) {
+                $ready = $true
+                break
+            }
+            Start-Sleep -Milliseconds 50
+        }
+        if (-not $ready -and -not $NoFrames) {
+            throw "Timed out after ${ReadyTimeoutSeconds}s waiting for winapp ui record to begin capturing '$videoPath'."
+        }
     } catch {
+        if ($proc) {
+            try {
+                if (-not $proc.HasExited) {
+                    $proc.Kill($true)
+                    $proc.WaitForExit(5000) | Out-Null
+                }
+            } catch {}
+            $proc.Dispose()
+        }
+        $yp = $null
+        try {
+            $yieldPsi = [Diagnostics.ProcessStartInfo]::new($WinAppExecutable)
+            $yieldPsi.ArgumentList.Add('ui'); $yieldPsi.ArgumentList.Add('yield')
+            $yieldPsi.RedirectStandardOutput = $true
+            $yieldPsi.RedirectStandardError = $true
+            $yieldPsi.UseShellExecute = $false
+            $yieldPsi.CreateNoWindow = $true
+            $yieldPsi.Environment['WINAPP_UI_WORKFLOW_ID'] = $wfId
+            $yp = [Diagnostics.Process]::Start($yieldPsi)
+            if ($yp) { $yp.WaitForExit(5000) | Out-Null }
+        } catch {}
+        finally {
+            if ($yp) { $yp.Dispose() }
+        }
         if ($null -eq $previousWf) { Remove-Item Env:\WINAPP_UI_WORKFLOW_ID -ErrorAction SilentlyContinue } else { $env:WINAPP_UI_WORKFLOW_ID = $previousWf }
         throw
     }
@@ -84,7 +128,10 @@ function Start-PtWindowRecording {
         PreviousWorkflowId = $previousWf
         WinAppExecutable   = $WinAppExecutable
         CaptureArgs        = @($argsList)
-        Job                = $job
+        Process            = $proc
+        ProcessId          = $proc.Id
+        StdoutTask         = $stdoutTask
+        StderrTask         = $stderrTask
         Completed          = $false
     }
 }
@@ -113,19 +160,32 @@ function Complete-PtWindowRecording {
     $waitSec = if ($TimeoutSeconds -gt 0) { $TimeoutSeconds } else { [Math]::Min(120, [Math]::Max(30, $Recording.DurationSec + 30)) }
 
     $jobResult = $null
+    $proc = $Recording.Process
     try {
-        if ($Recording.Job) {
-            $finished = Wait-Job -Job $Recording.Job -Timeout $waitSec
-            if (-not $finished) {
-                Stop-Job -Job $Recording.Job -ErrorAction SilentlyContinue
-                throw "Timed out waiting ${waitSec}s for winapp ui record to finalize '$($Recording.VideoPath)'."
+        if ($proc) {
+            if (-not $proc.WaitForExit($waitSec * 1000)) {
+                throw "Timed out waiting ${waitSec}s for winapp ui record (PID $($Recording.ProcessId)) to finalize '$($Recording.VideoPath)'."
             }
-            $jobResult = Receive-Job -Job $Recording.Job -ErrorAction Stop
+            $jobResult = [pscustomobject]@{
+                ExitCode = $proc.ExitCode
+                Stdout   = $Recording.StdoutTask.GetAwaiter().GetResult()
+                Stderr   = $Recording.StderrTask.GetAwaiter().GetResult()
+            }
         }
     } finally {
+        if ($proc) {
+            try {
+                if (-not $proc.HasExited) {
+                    $proc.Kill($true)
+                    $proc.WaitForExit(5000) | Out-Null
+                }
+            } catch {}
+            $proc.Dispose()
+            $Recording.Process = $null
+        }
         $Recording.Completed = $true
-        if ($Recording.Job) { Remove-Job -Job $Recording.Job -Force -ErrorAction SilentlyContinue }
         if (-not $SkipYield) {
+            $yp = $null
             try {
                 $yieldPsi = [Diagnostics.ProcessStartInfo]::new($Recording.WinAppExecutable)
                 $yieldPsi.ArgumentList.Add('ui'); $yieldPsi.ArgumentList.Add('yield')
@@ -137,6 +197,9 @@ function Complete-PtWindowRecording {
                 $yp = [Diagnostics.Process]::Start($yieldPsi)
                 if ($yp) { $yp.WaitForExit(5000) | Out-Null }
             } catch {}
+            finally {
+                if ($yp) { $yp.Dispose() }
+            }
         }
         if ($null -eq $Recording.PreviousWorkflowId) {
             Remove-Item Env:\WINAPP_UI_WORKFLOW_ID -ErrorAction SilentlyContinue

@@ -10,10 +10,12 @@ foreach($dependency in 'pt-shortcut-guide','pt-module-lifecycle','pt-shortcut-re
 }
 
 function Get-PtSgLifecycleProfile {
+    $runner = Get-PtLifecycleRunner
+    $installRoot = Split-Path -Parent $runner.path
     [pscustomobject]@{
         Id='shortcut-guide';ModuleKey='Shortcut Guide';PageAutomationId='ShortcutGuideNavItem';ToggleName='Shortcut Guide'
         Model='Resident';ProcessName='PowerToys.ShortcutGuide'
-        ProcessPath=(Join-Path $env:LOCALAPPDATA 'PowerToys\WinUI3Apps\PowerToys.ShortcutGuide.exe')
+        ProcessPath=(Join-Path $installRoot 'WinUI3Apps\PowerToys.ShortcutGuide.exe')
         WindowClass='WinUIDesktopWin32WindowClass'
         Events=@(@{Name='ShortcutGuide.Trigger';WhenEnabled='Present';WhenDisabled='Ignore'})
     }

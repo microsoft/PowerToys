@@ -128,7 +128,7 @@ function Join-PtVideoPresentation {
                 "file '$($sf.Replace("'", "'\''"))'"
             }
         }
-        [IO.File]::WriteAllLines($playlistPath, $lines, [Text.ASCIIEncoding]::new())
+        [IO.File]::WriteAllLines($playlistPath, $lines, [Text.UTF8Encoding]::new($false))
         $safeFlag = if (@($segmentFiles | Where-Object { (Split-Path -Parent $_) -ine $outDir }).Count -gt 0) { '0' } else { '1' }
 
         $concatErr = & $FFmpegPath -y -v error -f concat -safe $safeFlag -i $playlistPath -c copy -map_metadata -1 -movflags +faststart $fullOut 2>&1

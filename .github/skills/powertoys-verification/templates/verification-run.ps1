@@ -122,10 +122,45 @@ try {
     $sessionOpened=$true
     $resources=Get-PtActiveResourceSession
     if($ResourcePlan){
-        if($Resume -and (ConvertTo-Json $resources.ResourcePlan -Depth 20 -Compress) -cne (ConvertTo-Json $ResourcePlan -Depth 20 -Compress)){
-            throw 'Resource-session plan differs from the original run plan.'
+        if($Resume){
+            $sessionPlan = $resources.ResourcePlan
+            if(-not $sessionPlan -or -not $sessionPlan.PSObject.Properties['Resources']){
+                throw 'Resource-session plan is missing from the resumed session.'
+            }
+            $baseCount = @($ResourcePlan.Resources).Count
+            $sessionResources = @($sessionPlan.Resources)
+            $extraScopes = if($resources.PSObject.Properties['AdditionalProcessScopes']){@($resources.AdditionalProcessScopes)}else{@()}
+            if($sessionResources.Count -ne ($baseCount + $extraScopes.Count)){
+                throw 'Resource-session plan differs from the original run plan and recorded process-scope extensions.'
+            }
+            $baseClone = ConvertFrom-PtReportJson (ConvertTo-Json $sessionPlan -Depth 20)
+            $baseClone.Resources = @($sessionResources | Select-Object -First $baseCount)
+            if((ConvertTo-Json $baseClone -Depth 20 -Compress) -cne (ConvertTo-Json $ResourcePlan -Depth 20 -Compress)){
+                throw 'Resource-session base plan differs from the original run plan.'
+            }
+            $cleanupIds = @($CleanupPlan | ForEach-Object Id)
+            $workspacePrefix = ([IO.Path]::GetFullPath($run.Workspace).TrimEnd('\') + '\')
+            for($i = 0; $i -lt $extraScopes.Count; $i++){
+                $scope = $extraScopes[$i]
+                $entry = $sessionResources[$baseCount + $i]
+                if(-not $scope.Path -or -not [IO.File]::Exists($scope.Path) -or
+                    -not ([IO.Path]::GetFullPath($scope.Path).StartsWith($workspacePrefix, [StringComparison]::OrdinalIgnoreCase))){
+                    throw "Additional process-scope receipt is missing or outside workspace: $($scope.ResourceId)"
+                }
+                if((Get-PtReportHash ([IO.File]::ReadAllBytes($scope.Path))) -cne $scope.Hash){
+                    throw "Additional process-scope receipt hash mismatch: $($scope.ResourceId)"
+                }
+                $receipt = ConvertFrom-PtReportJson ([IO.File]::ReadAllText($scope.Path))
+                if($receipt.Schema -cne 'PtProcessScope.v1' -or $receipt.RunId -cne $run.Id -or
+                    $receipt.ResourceId -cne $scope.ResourceId -or $receipt.FilePath -ine $scope.FilePath -or
+                    $entry.Id -cne $scope.ResourceId -or $entry.Kind -cne 'Process' -or $entry.Ownership -cne 'Owned' -or
+                    $entry.FilePath -ine $scope.FilePath -or $entry.RestoreStep -cnotin $cleanupIds){
+                    throw "Additional process-scope extension failed validation: $($scope.ResourceId)"
+                }
+            }
+        } else {
+            $resources.ResourcePlan=$ResourcePlan;Save-PtResourceSession $resources
         }
-        if(-not $Resume){$resources.ResourcePlan=$ResourcePlan;Save-PtResourceSession $resources}
     }
     Invoke-PtVerificationCase -Run $run -Context Preflight -Name 'Preflight' `
         -Command 'Check actual prerequisites without changing product or desktop state' -Action $Preflight | Out-Null
