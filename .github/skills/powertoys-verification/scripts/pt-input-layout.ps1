@@ -279,20 +279,39 @@ function Set-PtInputProfile {
         }
     }
     Assert-PtWindowIdentity $Target
-    if ($snapshot.TsfProfile) {
-        [PtInputLayout]::ActivateTsfProfile(2, $LangId, '', '', $targetHkl)
-    }
-    [PtInputLayout]::Request($Target.hwnd, $targetHkl)
-    Wait-PtCondition -Description "input profile $profileTag on HWND $($Target.hwnd)" -TimeoutSeconds $TimeoutSeconds -Probe {
-        Assert-PtWindowIdentity $Target
-        $curHkl = [PtInputLayout]::Read($Target.hwnd)
-        if ($curHkl -ne $targetHkl) { return $false }
+    $mutationStarted = $false
+    try {
         if ($snapshot.TsfProfile) {
-            $curTsf = [PtInputLayout]::ReadTsfProfile()
-            return ($null -ne $curTsf -and $curTsf.ProfileType -eq 2 -and $curTsf.LangId -eq $LangId)
+            $mutationStarted = $true
+            [PtInputLayout]::ActivateTsfProfile(2, $LangId, '', '', $targetHkl)
         }
-        $true
-    } | Out-Null
+        $mutationStarted = $true
+        [PtInputLayout]::Request($Target.hwnd, $targetHkl)
+        Wait-PtCondition -Description "input profile $profileTag on HWND $($Target.hwnd)" -TimeoutSeconds $TimeoutSeconds -Probe {
+            Assert-PtWindowIdentity $Target
+            $curHkl = [PtInputLayout]::Read($Target.hwnd)
+            if ($curHkl -ne $targetHkl) { return $false }
+            if ($snapshot.TsfProfile) {
+                $curTsf = [PtInputLayout]::ReadTsfProfile()
+                return ($null -ne $curTsf -and $curTsf.ProfileType -eq 2 -and $curTsf.LangId -eq $LangId)
+            }
+            $true
+        } | Out-Null
+    } catch {
+        $originalError = $_
+        $originalError.Exception.Data['OriginalSnapshot'] = $snapshot
+        $originalError.Exception.Data['TargetLayout'] = $targetHkl
+        if ($mutationStarted) {
+            try {
+                Restore-PtKeyboardLayoutSnapshot -Snapshot $snapshot -ExpectedLayout @($targetHkl, $snapshot.Layout) | Out-Null
+                $originalError.Exception.Data['RolledBack'] = $true
+            } catch {
+                $originalError.Exception.Data['RolledBack'] = $false
+                $originalError.Exception.Data['RollbackError'] = $_.Exception.Message
+            }
+        }
+        throw
+    }
     $after = Get-PtKeyboardLayoutSnapshot -Target $Target
     [pscustomobject]@{
         OriginalSnapshot = $snapshot

@@ -106,6 +106,30 @@ if ($Resume) {
         (ConvertTo-Json -InputObject $metadata.Items -Depth 30 -Compress) -cne (ConvertTo-Json -InputObject $Items -Depth 30 -Compress)) {
         throw 'Resume requires the same module, bits, scenario and complete inventory; use recorded inputs.'
     }
+    $currentInputs = @(Get-PtVerificationInputs -Skill $Skill -Inputs $Inputs)
+    $recordedByName = @{}
+    foreach ($entry in @($metadata.Inputs)) { $recordedByName[$entry.Name.ToLowerInvariant()] = $entry }
+    if ($currentInputs.Count -ne $recordedByName.Count) {
+        throw 'Resume inputs differ in count from frozen run metadata; do not mix changed inputs with an existing run.'
+    }
+    foreach ($inputFile in $currentInputs) {
+        $key = $inputFile.Name.ToLowerInvariant()
+        if (-not $recordedByName.ContainsKey($key)) {
+            throw "Resume input '$($inputFile.Name)' was not in the frozen run metadata."
+        }
+        $recorded = $recordedByName[$key]
+        if ($recorded.Role -cne $inputFile.Role) {
+            throw "Resume input '$($inputFile.Name)' changed role from '$($recorded.Role)' to '$($inputFile.Role)'."
+        }
+        Assert-PtReportNoLink $inputFile.Path
+        if (-not [IO.File]::Exists($inputFile.Path)) {
+            throw "Resume input file is missing: $($inputFile.Path)"
+        }
+        $currentHash = Get-PtReportHash ([IO.File]::ReadAllBytes($inputFile.Path))
+        if ($currentHash -cne $recorded.File.Sha256) {
+            throw "Resume input '$($inputFile.Name)' content hash differs from the frozen run metadata; start a new run for modified code/inputs."
+        }
+    }
 } else {
     $recordedInputs = @(Get-PtVerificationInputs -Skill $Skill -Inputs $Inputs)
     $videoArguments=@{}
