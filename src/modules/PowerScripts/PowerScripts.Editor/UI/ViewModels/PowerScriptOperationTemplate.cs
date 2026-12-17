@@ -2,6 +2,7 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
@@ -45,4 +46,19 @@ public sealed class PowerScriptOperationTemplate
 
     [JsonIgnore]
     public string DisplayName => string.IsNullOrWhiteSpace(Group) ? Name : Group + " — " + Name;
+
+    [JsonIgnore]
+    public string ActionLabel
+    {
+        get
+        {
+            var prefix = Group + ": ";
+            if (string.IsNullOrEmpty(Group) || Name is null || Name.Length <= prefix.Length || !Name.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return Name;
+            }
+
+            return char.ToUpperInvariant(Name[prefix.Length]) + Name[(prefix.Length + 1)..];
+        }
+    }
 }

@@ -10,9 +10,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text.Json.Nodes;
 using System.Threading.Tasks;
-using CommunityToolkit.WinUI;
 using ManagedCommon;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -39,15 +37,6 @@ public sealed partial class PowerScriptTemplatesPage : Page
     private static readonly string[] RuntimeTags = new[] { "powershell", "python", "pt" };
     private static readonly char[] ExtensionSeparators = new[] { ',', ';', ' ', '\t', '\r', '\n' };
 
-    private static readonly HashSet<string> ReservedParameterNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "true", "false", "null", "args", "input", "PSItem", "this", "PSBoundParameters", "PSCmdlet", "ExecutionContext",
-        "Host", "HOME", "PID", "PWD", "PSVersionTable", "PSScriptRoot", "PSCommandPath", "MyInvocation", "Error", "Matches",
-        "foreach", "switch", "ShellId", "EnabledExperimentalFeatures", "IsWindows", "IsLinux", "IsMacOS", "IsCoreCLR",
-        "PSCulture", "PSUICulture", "PSHOME", "NestedPromptLevel", "StackTrace", "ConsoleFileName", "PSDebugContext",
-        "ErrorActionPreference",
-    };
-
     private readonly Dictionary<string, string> _selectedCliActions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BitmapImage> _images = new(StringComparer.OrdinalIgnoreCase);
     private readonly string _modulePlaceholder;
@@ -61,7 +50,6 @@ public sealed partial class PowerScriptTemplatesPage : Page
     private bool _validating;
     private bool _updateQueued;
     private bool _nameTouched;
-    private int _nextParameterId;
     private string _customIconPath;
     private string _iconPreset;
     private string _input = "none";
@@ -86,8 +74,6 @@ public sealed partial class PowerScriptTemplatesPage : Page
     }
 
     public PowerScriptsViewModel ViewModel { get; private set; }
-
-    public ObservableCollection<PowerScriptTemplateParameter> Parameters { get; } = new();
 
     public ObservableCollection<PowerScriptPreviewRow> Places { get; } = new();
 
@@ -119,8 +105,6 @@ public sealed partial class PowerScriptTemplatesPage : Page
     public static Visibility BoolToVisibility(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
 
     public static Visibility InvertBoolToVisibility(bool value) => value ? Visibility.Collapsed : Visibility.Visible;
-
-    public static Visibility HasTypeVisibility(int typeIndex) => typeIndex >= 0 ? Visibility.Visible : Visibility.Collapsed;
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
@@ -179,26 +163,6 @@ public sealed partial class PowerScriptTemplatesPage : Page
         _ => DefaultGlyph,
     };
 
-    private static bool IsValidParameterName(string name) =>
-        name.Length > 0 && char.IsAsciiLetter(name[0]) && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
-
-    private static bool TryParseInteger(string text, out int? value)
-    {
-        value = null;
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return true;
-        }
-
-        if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
-        {
-            return false;
-        }
-
-        value = parsed;
-        return true;
-    }
-
     // Mirrors PowerScripts.Core's template extension rules so mistakes show before Create is pressed.
     private static bool TryParseFileExtensions(string text, out string[] extensions)
     {
@@ -243,81 +207,6 @@ public sealed partial class PowerScriptTemplatesPage : Page
         }
 
         return (int)box.Value;
-    }
-
-    private static bool TryValidateParameter(PowerScriptTemplateParameter parameter, HashSet<string> names, out string error)
-    {
-        error = null;
-        if (parameter.TypeIndex < 0)
-        {
-            error = GetString("PowerScripts_NewScript_TypeRequired");
-            return false;
-        }
-
-        var name = parameter.Name ?? string.Empty;
-        if (name.Length == 0)
-        {
-            return false;
-        }
-
-        if (!IsValidParameterName(name) || ReservedParameterNames.Contains(name) || !names.Add(name))
-        {
-            error = GetString("PowerScripts_NewScript_ParameterNameInvalid");
-            return false;
-        }
-
-        if (parameter.HasDefault && (parameter.IsInteger || parameter.IsFile) && string.IsNullOrWhiteSpace(parameter.DefaultText))
-        {
-            error = Format("PowerScripts_TemplateParameterValueRequired", name);
-            return false;
-        }
-
-        if (parameter.IsInteger)
-        {
-            if (!TryParseInteger(parameter.MinimumText, out var minimum) || !TryParseInteger(parameter.MaximumText, out var maximum))
-            {
-                error = Format("PowerScripts_TemplateParameterInvalidInteger", name);
-                return false;
-            }
-
-            if (minimum > maximum)
-            {
-                error = Format("PowerScripts_TemplateParameterOutsideRange", name);
-                return false;
-            }
-
-            if (parameter.HasDefault)
-            {
-                if (!TryParseInteger(parameter.DefaultText, out var value))
-                {
-                    error = Format("PowerScripts_TemplateParameterInvalidInteger", name);
-                    return false;
-                }
-
-                if (value < minimum || value > maximum)
-                {
-                    error = Format("PowerScripts_TemplateParameterOutsideRange", name);
-                    return false;
-                }
-            }
-        }
-        else if (parameter.HasDefault && parameter.IsString)
-        {
-            var choices = parameter.GetChoices();
-            if (choices.Length > 0 && !choices.Contains(parameter.DefaultText, StringComparer.Ordinal))
-            {
-                error = Format("PowerScripts_TemplateParameterInvalidChoice", name);
-                return false;
-            }
-        }
-
-        if (parameter.IsFile && !TryParseFileExtensions(parameter.FileExtensions, out _))
-        {
-            error = GetString("PowerScripts_NewScript_ExtensionsInvalid");
-            return false;
-        }
-
-        return true;
     }
 
     private static bool SameRow(PowerScriptPreviewRow first, PowerScriptPreviewRow second) =>
@@ -501,7 +390,7 @@ public sealed partial class PowerScriptTemplatesPage : Page
         InputPicker.Visibility = InvertBoolToVisibility(cliMode);
         CliInputComboBox.Visibility = BoolToVisibility(cliMode);
         CliPanel.Visibility = BoolToVisibility(cliMode);
-        ParametersCard.Visibility = InvertBoolToVisibility(cliMode);
+        CliAskCard.Visibility = BoolToVisibility(cliMode);
         PythonOffNote.IsOpen = _runtime == "python" && ViewModel.PythonModeIndex == 0;
         CliModuleComboBox.IsEnabled = !_loadingCliContent && CliModuleComboBox.Items.Count > 0;
         CliContentComboBox.IsEnabled = !_loadingCliContent && CliContentComboBox.Items.Count > 0;
@@ -666,20 +555,6 @@ public sealed partial class PowerScriptTemplatesPage : Page
                 });
             }
         }
-        else
-        {
-            foreach (var parameter in Parameters.Where(parameter => parameter.TypeIndex >= 0))
-            {
-                rows.Add(new PowerScriptPreviewRow
-                {
-                    Title = string.IsNullOrWhiteSpace(parameter.Title) ? parameter.DisplayName : parameter.Title.Trim(),
-                    Detail = parameter.TypeLabel,
-                    Glyph = parameter.TypeGlyph,
-                    TileKind = parameter.TypeKind,
-                    HasDivider = rows.Count > 0,
-                });
-            }
-        }
 
         ReplaceRows(AskRows, rows);
         AskEmpty.Visibility = BoolToVisibility(AskRows.Count == 0);
@@ -749,16 +624,6 @@ public sealed partial class PowerScriptTemplatesPage : Page
             FilesError.Text = filesError ?? string.Empty;
             FilesError.Visibility = BoolToVisibility(filesError is not null);
             valid &= filesError is null;
-
-            if (!cliMode)
-            {
-                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var parameter in Parameters)
-                {
-                    valid &= TryValidateParameter(parameter, names, out var error);
-                    parameter.Error = error;
-                }
-            }
 
             string cliError = null;
             if (cliMode)
@@ -876,7 +741,7 @@ public sealed partial class PowerScriptTemplatesPage : Page
             ComboBoxItem selected = null;
             foreach (var template in module.Templates)
             {
-                var item = new ComboBoxItem { Content = template.Name, Tag = template };
+                var item = new ComboBoxItem { Content = template.ActionLabel, Tag = template };
                 AutomationProperties.SetAutomationId(item, "PowerScriptsTemplateCliContent_" + template.Id);
                 CliContentComboBox.Items.Add(item);
                 if (template.Id == preferred)
@@ -1015,49 +880,6 @@ public sealed partial class PowerScriptTemplatesPage : Page
 
     private void CliCatalogueRetry_Click(object sender, RoutedEventArgs e) => _ = LoadCliContentAsync();
 
-    private void AddParameter_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { Tag: string tag })
-        {
-            return;
-        }
-
-        var parameter = new PowerScriptTemplateParameter(++_nextParameterId)
-        {
-            TypeIndex = int.Parse(tag, CultureInfo.InvariantCulture),
-        };
-        parameter.PropertyChanged += Parameter_PropertyChanged;
-        Parameters.Add(parameter);
-        UpdateOptions();
-        DispatcherQueue.TryEnqueue(() =>
-            (ParametersList.ContainerFromItem(parameter) as FrameworkElement)?
-                .FindDescendant<TextBox>(box => box.Name == "ParameterNameBox")?
-                .Focus(FocusState.Programmatic));
-    }
-
-    private void RemoveParameter_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { Tag: PowerScriptTemplateParameter parameter })
-        {
-            return;
-        }
-
-        parameter.PropertyChanged -= Parameter_PropertyChanged;
-        Parameters.Remove(parameter);
-        UpdateOptions();
-    }
-
-    private void Parameter_PropertyChanged(object sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName is nameof(PowerScriptTemplateParameter.Error) or nameof(PowerScriptTemplateParameter.HasError) or
-            nameof(PowerScriptTemplateParameter.Meta))
-        {
-            return;
-        }
-
-        UpdateOptions();
-    }
-
     private void IconPreset_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not RadioMenuFlyoutItem { Tag: PowerScriptTemplateIcon icon })
@@ -1165,7 +987,6 @@ public sealed partial class PowerScriptTemplatesPage : Page
                 !cliMode && takesFiles ? FileExtensionsTextBox.Text : null,
                 minimumFiles,
                 maximumFiles,
-                cliMode ? new JsonArray() : new JsonArray(Parameters.Select(parameter => (JsonNode)parameter.ToTemplateParameter()).ToArray()),
                 _iconPreset,
                 _customIconPath,
                 cliContent: SelectedCliContent?.Id,

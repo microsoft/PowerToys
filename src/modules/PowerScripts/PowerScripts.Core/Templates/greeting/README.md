@@ -5,14 +5,10 @@ Creation never executes code, approves trust, or changes isolation.
 
 `name` is the unique action ID; `title` and `description` provide display text.
 Both schemas are required closed objects (`additionalProperties: false`).
-There is no primary input. Named options are under
-`inputSchema.properties.parameters`, with their own `properties` and `required`.
-Options support strings, integers, booleans, string `enum` choices, and strings
-with `format: "file-path"` for consumer-owned file pickers.
-Defaults, integer bounds, and string constraints are validated before execution.
+This script takes no input. Edit the greeting in `script.ps1` to change its output.
 
 `outputSchema.properties.text` declares literal stdout, not a JSON-encoded string.
-PowerShell receives native `param(...)` arguments. UTF-8 output is explicit.
+UTF-8 output is explicit.
 The `.ps1` extension selects PowerShell; no runtime or function metadata is needed.
 Python scripts instead execute top-level statements and read JSON from stdin.
 

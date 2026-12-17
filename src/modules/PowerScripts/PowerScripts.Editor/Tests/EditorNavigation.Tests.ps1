@@ -61,8 +61,16 @@ try {
     Invoke-UI wait-for PowerScriptsNewOperationChoice --gone -t 3000 | Out-Null
     Write-Output 'PASS: New script opens editable creation directly without a duplicate action chooser.'
 
+    foreach ($runtime in @('python', 'powershell')) {
+        Invoke-UI invoke "PowerScriptsTemplateRuntime_$runtime" | Out-Null
+        Invoke-UI wait-for PowerScriptsTemplateInputPicker -t 3000 | Out-Null
+        Invoke-UI wait-for PowerScriptsTemplateAddParameter_string --gone -t 3000 | Out-Null
+        Invoke-UI wait-for PowerScriptsCliInput --gone -t 3000 | Out-Null
+    }
+
     Invoke-UI invoke PowerScriptsTemplateRuntime_pt | Out-Null
     Invoke-UI wait-for PowerScriptsTemplateCliModule -t 5000 | Out-Null
+    Invoke-UI wait-for PowerScriptsCliInput -t 3000 | Out-Null
     Invoke-UI wait-for PowerScriptsTemplateCliAction -t 5000 | Out-Null
     $action = Invoke-UI get-value PowerScriptsTemplateCliAction --json | ConvertFrom-Json
     if (-not $action.text) { throw 'The CLI action catalogue is empty.' }

@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json.Nodes;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PowerScripts.Core.Execution;
 using PowerScripts.Core.Manifest;
@@ -107,18 +108,20 @@ public class WslRuntimeTests
                     "WSL fixture",
                     Runtime: "python",
                     Input: "files",
-                    Output: fileOutput ? "files" : "text",
-                    Parameters:
-                    [
-                        new ScriptTemplateParameter("source", new() { Type = "string", Format = "file-path" }, Required: true),
-                        new ScriptTemplateParameter("label", new() { Type = "string" }, Required: true),
-                    ]));
+                    Output: fileOutput ? "files" : "text"));
+            var descriptorPath = package.EntryPath + ToolDescriptorParser.DescriptorSuffix;
+            var descriptor = JsonNode.Parse(File.ReadAllText(descriptorPath))!;
+            descriptor["inputSchema"]!["properties"]!["parameters"] = JsonNode.Parse("""
+                {"type":"object","properties":{"source":{"type":"string","format":"file-path"},"label":{"type":"string"}},
+                 "required":["source","label"],"additionalProperties":false}
+                """);
+            File.WriteAllText(descriptorPath, descriptor.ToJsonString());
             File.WriteAllText(package.EntryPath, source, new UTF8Encoding(false));
             var primary = Path.Combine(root, "one [input].txt");
             var parameter = Path.Combine(root, "other ' input.txt");
             File.WriteAllText(primary, "primary \u4e16\u754c ", new UTF8Encoding(false));
             File.WriteAllText(parameter, "parameter ", new UTF8Encoding(false));
-            var manifest = ToolDescriptorParser.TryParseFile(package.EntryPath + ToolDescriptorParser.DescriptorSuffix)!;
+            var manifest = ToolDescriptorParser.TryParseFile(descriptorPath)!;
             manifest.FolderPath = Path.GetDirectoryName(package.EntryPath)!;
             manifest.ScriptsRoot = root;
             var settings = new PythonSettings { Mode = PythonRuntimeMode.Wsl, TimeoutSeconds = 30 };
