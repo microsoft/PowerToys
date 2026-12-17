@@ -77,9 +77,9 @@ std::map<std::wstring, PowertoyModule>& modules();
 void set_module_loading_allowed(bool allowed);
 PowertoyModule* find_loaded_module(const std::wstring& key);
 // Main thread only. Loads (but does not enable) a known module if needed.
-PowertoyModule* load_known_module(const std::wstring& key);
+PowertoyModule* load_known_module(const std::wstring& key, bool showLoadError = true);
 // Main thread only. Applies GPO to `enabled`; loads the module only if it ends up enabled.
-PowertoyModule* get_module_for_enabled_state(const std::wstring& key, bool& enabled);
+PowertoyModule* get_module_for_enabled_state(const std::wstring& key, bool& enabled, bool showLoadError = true);
 
 // Main thread only, after startup enable attempts. Null means a module selected for startup did not load.
 json::JsonObject get_module_state_snapshot(const StartupModulePlan& startupPlan);

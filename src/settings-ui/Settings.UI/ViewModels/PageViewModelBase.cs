@@ -54,21 +54,7 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
 
             void UpdateConflictProperties()
             {
-                if (allHotkeySettings != null)
-                {
-                    foreach (KeyValuePair<string, HotkeySettings[]> kvp in allHotkeySettings)
-                    {
-                        var module = kvp.Key;
-                        var hotkeySettingsList = kvp.Value;
-
-                        for (int i = 0; i < hotkeySettingsList.Length; i++)
-                        {
-                            var key = $"{module.ToLowerInvariant()}_{i}";
-                            hotkeySettingsList[i].HasConflict = GetHotkeyConflictStatus(key);
-                            hotkeySettingsList[i].ConflictDescription = GetHotkeyConflictTooltip(key);
-                        }
-                    }
-                }
+                ApplyConflictUpdates(allHotkeySettings);
             }
 
             _ = Task.Run(() =>
@@ -83,6 +69,36 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
                     UpdateConflictProperties();
                 }
             });
+        }
+
+        internal void ApplyConflictUpdates(Dictionary<string, HotkeySettings[]> allHotkeySettings)
+        {
+            if (allHotkeySettings == null)
+            {
+                return;
+            }
+
+            foreach (KeyValuePair<string, HotkeySettings[]> kvp in allHotkeySettings)
+            {
+                var module = kvp.Key;
+                var hotkeySettingsList = kvp.Value;
+                if (hotkeySettingsList == null)
+                {
+                    continue;
+                }
+
+                for (int i = 0; i < hotkeySettingsList.Length; i++)
+                {
+                    if (hotkeySettingsList[i] == null)
+                    {
+                        continue;
+                    }
+
+                    var key = $"{module.ToLowerInvariant()}_{i}";
+                    hotkeySettingsList[i].HasConflict = GetHotkeyConflictStatus(key);
+                    hotkeySettingsList[i].ConflictDescription = GetHotkeyConflictTooltip(key);
+                }
+            }
         }
 
         public virtual Dictionary<string, HotkeySettings[]> GetAllHotkeySettings()

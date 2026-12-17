@@ -17,10 +17,14 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             ExcludedApps = new StringProperty();
             ExcludedAppsForModifier = new StringProperty();
             ModifierKey = new IntProperty(0); // 0 = Alt, 1 = Win
+            OppositeResizeModifier = new IntProperty(0); // 0 = Ctrl, 1 = Shift, 2 = Disabled
         }
 
         [JsonPropertyName("modifierKey")]
         public IntProperty ModifierKey { get; set; }
+
+        [JsonPropertyName("oppositeResizeModifier")]
+        public IntProperty OppositeResizeModifier { get; set; }
 
         [JsonPropertyName("shouldAbsorbAlt")]
         public BoolProperty ShouldAbsorbAlt { get; set; }

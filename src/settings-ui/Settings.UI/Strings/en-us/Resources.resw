@@ -4453,6 +4453,18 @@ Activate by holding the key for the character you want to add an accent to, then
     <value>Shell integration</value>
     <comment>This refers to directly integrating in with Windows</comment>
   </data>
+  <data name="FileLocksmith_EndTaskGroup.Header" xml:space="preserve">
+    <value>End task</value>
+    <comment>Header of the settings group for the End task button in the File Locksmith window. File Locksmith is the name of the utility.</comment>
+  </data>
+  <data name="FileLocksmith_ConfirmOnlyForOthers.Header" xml:space="preserve">
+    <value>Skip confirmation for processes you own</value>
+    <comment>Toggle. When on, File Locksmith skips confirmation only when it can verify that the process is owned by the current user. File Locksmith is the name of the utility.</comment>
+  </data>
+  <data name="FileLocksmith_ConfirmOnlyForOthers.Description" xml:space="preserve">
+    <value>File Locksmith still asks if it cannot verify that you own the process. When off, it asks before ending every process.</value>
+    <comment>Describes when File Locksmith asks before ending a process. File Locksmith is the name of the utility.</comment>
+  </data>
   <data name="GPO_SettingIsManaged.Title" xml:space="preserve">
     <value>This setting is managed by your organization.</value>
   </data>
@@ -7007,11 +7019,29 @@ Text uses the current drawing color.</value>
     <value>Display the window position and size on the overlay during drag and resize operations</value>
   </data>
   <data name="GrabAndMove_UseAltResize.Header" xml:space="preserve">
-    <value>Resize windows with the modifier key + right-click</value>
-    <comment>Hold the modifier key and right-click, then drag from the nearest edge or corner to resize the window</comment>
+    <value>Resize windows with the modifier key</value>
+    <comment>Controls both nearest-edge and opposite-edge resizing with the activation modifier key.</comment>
   </data>
   <data name="GrabAndMove_UseAltResize.Description" xml:space="preserve">
-    <value>Hold the modifier key and drag with the right mouse button from the nearest edge or corner to resize the window</value>
+    <value>Hold the activation modifier key and right-drag to resize the nearest edge or corner. Add the opposite-edge resize modifier with either mouse button to resize the far side while keeping the nearby side fixed.</value>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier.Header" xml:space="preserve">
+    <value>Opposite-edge resize modifier</value>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier.Description" xml:space="preserve">
+    <value>Hold this key together with the activation modifier and drag with either mouse button to resize the opposite edge or corner. Choose a key that avoids your input-language and application shortcuts.</value>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier_Ctrl.Content" xml:space="preserve">
+    <value>Ctrl</value>
+    <comment>The Ctrl key on the keyboard. Default additional modifier for opposite-edge resizing.</comment>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier_Shift.Content" xml:space="preserve">
+    <value>Shift</value>
+    <comment>The Shift key on the keyboard. Optional additional modifier for opposite-edge resizing.</comment>
+  </data>
+  <data name="GrabAndMove_OppositeResizeModifier_Disabled.Content" xml:space="preserve">
+    <value>Disabled</value>
+    <comment>Disables opposite-edge resizing without disabling ordinary movement or resizing.</comment>
   </data>
   <data name="GrabAndMove_ExcludeApps.Header" xml:space="preserve">
     <value>Excluded apps</value>

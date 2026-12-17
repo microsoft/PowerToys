@@ -30,10 +30,12 @@ requested by its low-level helpers. Old private-preview manifests are rejected.
 The lean runtime still includes Runner, MWB, helper, Settings and Quick Access.
 Optional ReadyToRun compilation works only on private staging using the exact
 `Microsoft.NETCore.App.Crossgen2.win-x64` package matching the **actual product
-CLR**, including the ARM64 target JIT when appropriate. The normal build SDK
-restores this package only if missing; it is independent of winapp CLI.
+CLR**, including the ARM64 target JIT when appropriate. If the matching compiler
+is missing, CI restores it using the repository's `nuget.config`. It is independent of winapp CLI.
 Compiler/runtime versions and commits, unchanged configuration attributes and IL, and
-identical assembly copies remain verified. No SDK/compiler is needed on test
+identical assembly copies remain verified. The product root and `WinUI3Apps` are
+compiled as separate partitions against their own references, so same-name assemblies
+may differ between them but not within one directory. No SDK/compiler is needed on test
 agents. Preparation output/work directories must be new and outside both the
 source checkout and original product.
 

@@ -17,7 +17,7 @@ Settings lifecycle tests drive the real switch and observe Runner persistence an
 shortcut behavior. They never repair rejected IPC by writing the enabled map or
 restarting Runner. Shortcut tests read the live control, and the customization
 case captures a new chord through the real shortcut dialog. The Quick Access
-case opens the Runner-owned flyout through its show event, then invokes its
+case opens the Runner-owned flyout through its visibility events, then invokes its
 Workspaces tile; it does not substitute direct editor activation for the tile.
 
 Saved-file assertions complement UI assertions rather than replacing them.

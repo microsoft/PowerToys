@@ -33,6 +33,7 @@ namespace EnvironmentVariablesUILib.Models
 
         // Marks a default-set variable that an applied profile overrides, so the UI can disable editing.
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsEditable))]
         [JsonIgnore]
         public partial bool IsAppliedFromProfile { get; set; }
 
@@ -41,7 +42,7 @@ namespace EnvironmentVariablesUILib.Models
         {
             get
             {
-                return (ParentType != VariablesSetType.System || ElevationHelper.ElevationHelperInstance.IsElevated) && !IsAppliedFromProfile;
+                return (ParentType != VariablesSetType.System || ElevationHelper.ElevationHelperInstance.CanWriteSystemVariables) && !IsAppliedFromProfile;
             }
         }
 
@@ -186,6 +187,20 @@ namespace EnvironmentVariablesUILib.Models
                     }
                 }
             });
+        }
+
+        /// <summary>
+        /// Takes the value of <paramref name="other"/>, a re-read copy of this variable, so its row is kept.
+        /// </summary>
+        internal void UpdateValuesFrom(Variable other)
+        {
+            if (ReferenceEquals(this, other) || string.Equals(Values, other.Values, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            Values = other.Values;
+            ValuesList = ValuesStringToValuesListItemCollection(Values);
         }
 
         internal Variable Clone(bool profile = false)

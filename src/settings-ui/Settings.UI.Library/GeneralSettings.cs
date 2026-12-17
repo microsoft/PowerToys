@@ -4,6 +4,7 @@
 
 using System;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 using ManagedCommon;
@@ -22,6 +23,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
     public class GeneralSettings : ISettingsConfig, IHotkeyConfig
     {
+        private Action enabledModuleChangeNotification;
+
         // Gets or sets a value indicating whether run powertoys on start-up.
         [JsonPropertyName("startup")]
         public bool Startup { get; set; }
@@ -57,9 +60,18 @@ namespace Microsoft.PowerToys.Settings.UI.Library
         [JsonPropertyName("enable_quick_access")]
         public bool EnableQuickAccess { get; set; }
 
+        private HotkeySettings _quickAccessShortcut;
+
+        [CmdConfigureIgnore]
+        public static HotkeySettings DefaultQuickAccessShortcut => new HotkeySettings();
+
         // Gets or sets Quick Access shortcut.
         [JsonPropertyName("quick_access_shortcut")]
-        public HotkeySettings QuickAccessShortcut { get; set; }
+        public HotkeySettings QuickAccessShortcut
+        {
+            get => _quickAccessShortcut ?? DefaultQuickAccessShortcut;
+            set => _quickAccessShortcut = value ?? DefaultQuickAccessShortcut;
+        }
 
         // Gets or sets theme Name.
         [JsonPropertyName("theme")]
@@ -111,7 +123,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             IsAdmin = false;
             EnableWarningsElevatedApps = true;
             EnableQuickAccess = true;
-            QuickAccessShortcut = new HotkeySettings();
+            QuickAccessShortcut = DefaultQuickAccessShortcut;
             IsElevated = false;
             ShowNewUpdatesToastNotification = true;
             AutoDownloadUpdates = true;
@@ -142,9 +154,60 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             {
                 new HotkeyAccessor(
                     () => QuickAccessShortcut,
-                    (hotkey) => { QuickAccessShortcut = hotkey; },
+                    (hotkey) => { QuickAccessShortcut = hotkey ?? DefaultQuickAccessShortcut; },
                     "GeneralPage_QuickAccessShortcut"),
             };
+        }
+
+        internal JsonObject ToJsonObject()
+        {
+            return JsonSerializer.SerializeToNode(this, SettingsSerializationContext.Default.GeneralSettings).AsObject();
+        }
+
+        internal void UpdateFrom(GeneralSettings settings, bool preserveRuntimeState = false, JsonObject previous = null, JsonObject previousEnabled = null, JsonObject previousSent = null)
+        {
+            var current = previous != null ? ToJsonObject() : null;
+
+            // Use the existing schema so future settings also refresh shared viewmodel state.
+            foreach (var property in SettingsSerializationContext.Default.GeneralSettings.Properties)
+            {
+                if (preserveRuntimeState && property.Name is "is_elevated" or "is_admin" or "system_theme" or "powertoys_version" or "action_name")
+                {
+                    continue;
+                }
+
+                if (property.Get != null && property.Set != null)
+                {
+                    if (property.Name == "enabled" && Enabled != null && settings.Enabled != null)
+                    {
+                        Enabled.AddEnabledModuleChangeNotification(null);
+                        foreach (var module in SettingsSerializationContext.Default.EnabledModules.Properties)
+                        {
+                            var pendingEdit = previous != null &&
+                                (!JsonNode.DeepEquals(current["enabled"]?[module.Name], previous["enabled"]?[module.Name]) ||
+                                (previousEnabled != null && !JsonNode.DeepEquals(current["enabled"]?[module.Name], previousEnabled[module.Name])));
+                            if (module.Get != null && module.Set != null && !pendingEdit)
+                            {
+                                module.Set(Enabled, module.Get(settings.Enabled));
+                            }
+                        }
+
+                        continue;
+                    }
+
+                    if (previous != null &&
+                        (!JsonNode.DeepEquals(current[property.Name], previous[property.Name]) ||
+                        (previousSent != null && !JsonNode.DeepEquals(current[property.Name], previousSent[property.Name]))))
+                    {
+                        // Preserve the actual edited object, not a deserialized copy of its value.
+                        continue;
+                    }
+
+                    property.Set(this, property.Get(settings));
+                }
+            }
+
+            Enabled.AddEnabledModuleChangeNotification(enabledModuleChangeNotification);
         }
 
         public ModuleType GetModuleType()
@@ -199,6 +262,7 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         public void AddEnabledModuleChangeNotification(Action callBack)
         {
+            enabledModuleChangeNotification = callBack;
             Enabled.AddEnabledModuleChangeNotification(callBack);
         }
     }

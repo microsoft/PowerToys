@@ -63,6 +63,12 @@ namespace EnvironmentVariablesUILib.ViewModels
         public bool CanRequestElevation { get; }
 
         /// <summary>
+        /// Gets a value indicating whether system variables can be edited, either because the process is
+        /// elevated or because the host writes them through <see cref="IElevationHelper.WriteSystemVariable"/>.
+        /// </summary>
+        public bool CanWriteSystemVariables { get; }
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="MainViewModel"/> class.
         /// </summary>
         /// <param name="elevationHelper">Elevation state and optional elevation request. Defaults to the current process token when <see langword="null"/>.</param>
@@ -75,6 +81,21 @@ namespace EnvironmentVariablesUILib.ViewModels
         }
 
         internal MainViewModel(IElevationHelper elevationHelper, IEnvironmentVariablesService environmentVariablesService, ILogger logger, ITelemetry telemetry, bool isDisabledByPolicy)
+            : this(elevationHelper, environmentVariablesService, logger, telemetry, WindowsEnvironmentVariablesEnvironment.Instance, isDisabledByPolicy)
+        {
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="MainViewModel"/> class for a host that applies its own
+        /// policy check and reads and writes the environment through its own <see cref="IEnvironmentVariablesEnvironment"/>.
+        /// </summary>
+        /// <param name="elevationHelper">Elevation state and optional elevation request. Defaults to the current process token when <see langword="null"/>.</param>
+        /// <param name="environmentVariablesService">Profile storage.</param>
+        /// <param name="logger">Optional logger.</param>
+        /// <param name="telemetry">Optional telemetry sink.</param>
+        /// <param name="environment">Registry, expansion and change notification. Use <see cref="WindowsEnvironmentVariablesEnvironment.Instance"/> for the real environment.</param>
+        /// <param name="isDisabledByPolicy">When <see langword="true"/>, nothing is loaded or written.</param>
+        public MainViewModel(IElevationHelper elevationHelper, IEnvironmentVariablesService environmentVariablesService, ILogger logger, ITelemetry telemetry, IEnvironmentVariablesEnvironment environment, bool isDisabledByPolicy)
             : this(
                 elevationHelper,
                 environmentVariablesService,
@@ -84,7 +105,7 @@ namespace EnvironmentVariablesUILib.ViewModels
                 new DefaultVariablesSet(VariablesSet.UserGuid, ResourceLoaderInstance.ResourceLoader.GetString("User"), VariablesSetType.User),
                 new DefaultVariablesSet(VariablesSet.SystemGuid, ResourceLoaderInstance.ResourceLoader.GetString("System"), VariablesSetType.System),
                 new DefaultVariablesSet(Guid.NewGuid(), "DefaultVariables", VariablesSetType.User),
-                WindowsEnvironmentVariablesEnvironment.Instance,
+                environment ?? throw new ArgumentNullException(nameof(environment)),
                 action => Task.Run(action),
                 work => Task.Run(work),
                 isDisabledByPolicy)
@@ -120,7 +141,8 @@ namespace EnvironmentVariablesUILib.ViewModels
 
             IsDisabledByPolicy = isDisabledByPolicy;
             IsElevated = ElevationHelper.ElevationHelperInstance.IsElevated;
-            CanRequestElevation = !IsElevated && ElevationHelper.ElevationHelperInstance.CanRequestElevation;
+            CanWriteSystemVariables = ElevationHelper.ElevationHelperInstance.CanWriteSystemVariables;
+            CanRequestElevation = !CanWriteSystemVariables && ElevationHelper.ElevationHelperInstance.CanRequestElevation;
         }
 
         internal void RequestElevation()
@@ -139,16 +161,13 @@ namespace EnvironmentVariablesUILib.ViewModels
 
         private void LoadDefaultVariables()
         {
-            UserDefaultSet.Variables.Clear();
-            SystemDefaultSet.Variables.Clear();
-            DefaultVariables.Variables.Clear();
-
+            // Re-reading updates the existing variables in place, so their rows are kept.
             EnvironmentVariablesHelper.GetVariables(EnvironmentVariableTarget.Machine, SystemDefaultSet, _environment);
             EnvironmentVariablesHelper.GetVariables(EnvironmentVariableTarget.User, UserDefaultSet, _environment);
 
             foreach (var variable in UserDefaultSet.Variables)
             {
-                DefaultVariables.Variables.Add(variable);
+                bool isAppliedFromProfile = false;
                 if (AppliedProfile != null)
                 {
                     // This check only drives the "applied from profile" UI state for an existing
@@ -167,17 +186,13 @@ namespace EnvironmentVariablesUILib.ViewModels
                             variable.Name,
                             EnvironmentVariablesHelper.GetBackupVariableName(x, AppliedProfile.Name)));
 
-                    if (isDirectlyApplied || isDisplacedToBackup)
-                    {
-                        variable.IsAppliedFromProfile = true;
-                    }
+                    isAppliedFromProfile = isDirectlyApplied || isDisplacedToBackup;
                 }
+
+                variable.IsAppliedFromProfile = isAppliedFromProfile;
             }
 
-            foreach (var variable in SystemDefaultSet.Variables)
-            {
-                DefaultVariables.Variables.Add(variable);
-            }
+            EnvironmentVariablesHelper.UpdateInPlace(DefaultVariables.Variables, UserDefaultSet.Variables.Concat(SystemDefaultSet.Variables).ToList());
         }
 
         public void LoadEnvironmentVariables()
@@ -248,7 +263,15 @@ namespace EnvironmentVariablesUILib.ViewModels
         {
             LoadDefaultVariables();
 
-            AppliedVariables = BuildAppliedVariables(AppliedProfile, UserDefaultSet.Variables, SystemDefaultSet.Variables, _environment.ExpandEnvironmentVariables);
+            var appliedVariables = BuildAppliedVariables(AppliedProfile, UserDefaultSet.Variables, SystemDefaultSet.Variables, _environment.ExpandEnvironmentVariables);
+            if (AppliedVariables == null)
+            {
+                AppliedVariables = appliedVariables;
+            }
+            else
+            {
+                EnvironmentVariablesHelper.UpdateInPlace(AppliedVariables, appliedVariables);
+            }
         }
 
         internal static ObservableCollection<Variable> BuildAppliedVariables(
@@ -328,15 +351,19 @@ namespace EnvironmentVariablesUILib.ViewModels
                 return;
             }
 
+            if (variable.Values != null)
+            {
+                variable.ValuesList = Variable.ValuesStringToValuesListItemCollection(variable.Values);
+            }
+
+            // PopulateAppliedVariables re-reads the sets, which sorts the new variable into place.
             if (type == VariablesSetType.User)
             {
                 UserDefaultSet.Variables.Add(variable);
-                UserDefaultSet.Variables = new ObservableCollection<Variable>(UserDefaultSet.Variables.OrderBy(x => x.Name).ToList());
             }
             else if (type == VariablesSetType.System)
             {
                 SystemDefaultSet.Variables.Add(variable);
-                SystemDefaultSet.Variables = new ObservableCollection<Variable>(SystemDefaultSet.Variables.OrderBy(x => x.Name).ToList());
             }
 
             PopulateAppliedVariables();

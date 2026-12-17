@@ -317,6 +317,65 @@ namespace ViewModelTests
             repository.VerifyRemove(r => r.SettingsChanged -= It.IsAny<Action<PowerOcrSettings>>(), Times.Once());
         }
 
+        [TestMethod]
+        public void ActivationShortcut_ResetRestoresDefaultAndNotifies()
+        {
+            var saved = new List<string>();
+            var ipcMessages = new List<string>();
+            var settings = new PowerOcrSettings();
+            using var viewModel = CreateViewModel(settings, RecordSaves(saved), RecordIpc(ipcMessages));
+
+            viewModel.ActivationShortcut = new HotkeySettings(false, true, true, false, 0x4F); // Ctrl+Alt+O
+            saved.Clear();
+            ipcMessages.Clear();
+
+            var changed = new List<string>();
+            viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+            viewModel.ActivationShortcut = null;
+
+            var expected = settings.Properties.DefaultActivationShortcut;
+            Assert.IsNotNull(viewModel.ActivationShortcut);
+            Assert.AreEqual(expected.Win, viewModel.ActivationShortcut.Win);
+            Assert.AreEqual(expected.Ctrl, viewModel.ActivationShortcut.Ctrl);
+            Assert.AreEqual(expected.Alt, viewModel.ActivationShortcut.Alt);
+            Assert.AreEqual(expected.Shift, viewModel.ActivationShortcut.Shift);
+            Assert.AreEqual(expected.Code, viewModel.ActivationShortcut.Code);
+            CollectionAssert.Contains(changed, nameof(PowerOcrViewModel.ActivationShortcut));
+            CollectionAssert.AllItemsAreNotNull(viewModel.GetAllHotkeySettings()[PowerOcrSettings.ModuleName]);
+            Assert.AreEqual(1, saved.Count);
+            Assert.AreEqual(1, ipcMessages.Count);
+            Assert.AreEqual(expected.Code, JsonNode.Parse(saved[0])["properties"]["ActivationShortcut"]["code"].GetValue<int>());
+
+            // Resetting when already at the default must still notify so ShortcutControl receives the value back.
+            changed.Clear();
+            viewModel.ActivationShortcut = null;
+
+            CollectionAssert.Contains(changed, nameof(PowerOcrViewModel.ActivationShortcut));
+            Assert.AreEqual(expected.Code, viewModel.ActivationShortcut.Code);
+        }
+
+        [TestMethod]
+        public void ActivationShortcut_ClearAssignsEmptyHotkey()
+        {
+            var saved = new List<string>();
+            var ipcMessages = new List<string>();
+            using var viewModel = CreateViewModel(new PowerOcrSettings(), RecordSaves(saved), RecordIpc(ipcMessages));
+
+            var changed = new List<string>();
+            viewModel.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+            viewModel.ActivationShortcut = new HotkeySettings();
+
+            Assert.IsNotNull(viewModel.ActivationShortcut);
+            Assert.IsTrue(viewModel.ActivationShortcut.IsEmpty());
+            Assert.AreEqual(0, viewModel.ActivationShortcut.Code);
+            CollectionAssert.Contains(changed, nameof(PowerOcrViewModel.ActivationShortcut));
+            Assert.AreEqual(1, saved.Count);
+            Assert.AreEqual(1, ipcMessages.Count);
+            Assert.AreEqual(0, JsonNode.Parse(saved[0])["properties"]["ActivationShortcut"]["code"].GetValue<int>());
+        }
+
         private static PowerOcrViewModel CreateViewModel(
             PowerOcrSettings powerOcrSettings,
             Mock<SettingsUtils> settingsUtils = null,
