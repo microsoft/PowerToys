@@ -5,14 +5,18 @@ The preview workflow may create or update GitHub drafts only.
 ## Required identity
 
 ```text
-Tag:        v<resolved version>
-Title:      Preview v<resolved version>
+Tag:        v<first three numeric components of resolved version>
+Title:      Release preview <tag> (stable) / Development preview <tag> (main)
 Target:     exact ADO source commit
 Draft:      true
 Prerelease: true
 ```
 
 Never use a branch name as the release target and never expose a publish parameter.
+
+For build `0.102.2991.0`, use tag `v0.102.2991`. Select `Release preview v0.102.2991` for source branch `refs/heads/stable`, or `Development preview v0.102.2991` for `refs/heads/main`. Reserve `Release <tag>` for actual stable releases, never for this draft-prerelease workflow, even if the build originally had stable intent/channel. Keep four-component versions in artifact filenames and audit metadata. Use `$context.tag` throughout baseline selection, draft creation, verification, and installer download links. Reject four-component or suffixed tags rather than silently changing an explicitly supplied tag.
+
+Do not rename or delete previously published four-component releases or tags. Historical releases remain valid baselines; the three-component rule applies to the new draft's identity.
 
 ## Managed body
 
@@ -25,6 +29,8 @@ Wrap generated release content with:
 ```
 
 On rerun, replace only this region. Preserve human-authored text before and after it.
+
+Start the managed content with the public introduction, not an H1 title. The GitHub release title supplies the release name; repeating it in the body duplicates the heading on GitHub and in Settings. Use H2 for sections. Upsert removes a legacy leading H1, and verification rejects any remaining managed H1.
 
 ## Idempotency
 

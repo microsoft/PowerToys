@@ -15,6 +15,9 @@
 
   <ItemGroup>
     <Content Remove="Assets\image_with_text_example.png" />
+    <Content Include="..\AdvancedPasteModuleInterface\AdvancedPaste.base.rc" Link="AdvancedPaste.base.rc">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
   <ItemGroup>
@@ -29,6 +32,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AdvancedPaste\AdvancedPaste.csproj" />
+    <ProjectReference Include="..\AdvancedPaste.Engine\AdvancedPaste.Engine.csproj" />
   </ItemGroup>
 
 </Project>

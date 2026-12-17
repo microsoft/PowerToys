@@ -17,10 +17,11 @@
 		<OutputPath>$(RepoRoot)$(Platform)\$(Configuration)\tests\AdvancedPaste.FuzzTests\</OutputPath>
 	</PropertyGroup>
 	<ItemGroup>
-		<Compile Include="..\AdvancedPaste\Helpers\JsonHelper.cs" Link="JsonHelper.cs" />
+		<PackageReference Include="MSTest" />
+		<PackageReference Include="Newtonsoft.Json" />
 	</ItemGroup>
 	<ItemGroup>
-		<PackageReference Include="MSTest" />
+		<Compile Include="..\AdvancedPaste.Core\JsonConverter.cs" Link="JsonConverter.cs" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -180,7 +180,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Monaco
         /// <remarks>
         /// Source: https://stackoverflow.com/a/283917/14774889
         /// </remarks>
-        public static string AssemblyDirectory
+        public static string? AssemblyDirectory
         {
             get
             {
@@ -197,7 +197,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Monaco
         /// <returns>Theme that should be used.</returns>
         public static string GetTheme()
         {
-            return Common.UI.ThemeManager.GetWindowsBaseColor().ToLowerInvariant();
+            return ManagedCommon.ThemeHelpers.GetEffectiveAppTheme() == ManagedCommon.AppTheme.Dark ? "dark" : "light";
         }
     }
 }

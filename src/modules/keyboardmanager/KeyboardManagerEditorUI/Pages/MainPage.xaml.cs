@@ -11,6 +11,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 using KeyboardManagerEditorUI.Controls;
 using KeyboardManagerEditorUI.Helpers;
 using KeyboardManagerEditorUI.Interop;
@@ -35,6 +36,7 @@ namespace KeyboardManagerEditorUI.Pages
         /// <summary>String form of <see cref="VkDisabled"/> used in shortcut key mapping serialization.</summary>
         private const string VkDisabledString = "256";
 
+        private readonly ModalDialogCoordinator _dialogCoordinator = new();
         private DispatcherTimer? _serviceCheckTimer;
         private KeyboardMappingService? _mappingService;
         private bool _disposed;
@@ -43,6 +45,10 @@ namespace KeyboardManagerEditorUI.Pages
         private string _mappingState = "Empty";
         private bool _isServiceRunning = true;
         private bool _isUpdatingToggle;
+
+        // Set while an external change is detected but the rows are not yet rebuilt. A failed reconcile may
+        // already have loaded the new metadata, so the on-disk comparison alone would not retry it.
+        private bool _isReloadPending;
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -263,196 +269,260 @@ namespace KeyboardManagerEditorUI.Pages
 
             Unloaded += All_Unloaded;
 
-            CheckServiceStatus();
+            RefreshServiceStatus();
 
             // Set up periodic checks every 3 seconds
             _serviceCheckTimer = new DispatcherTimer
             {
                 Interval = TimeSpan.FromSeconds(3),
             };
-            _serviceCheckTimer.Tick += (s, e) => CheckServiceStatus();
+            _serviceCheckTimer.Tick += (s, e) => RefreshServiceStatus();
             _serviceCheckTimer.Start();
         }
 
         private void All_Unloaded(object sender, RoutedEventArgs e) => Dispose();
 
-        private void CheckServiceStatus()
+        internal void RefreshServiceStatus()
         {
+            if (_disposed || _mappingService == null)
+            {
+                return;
+            }
+
             IsServiceRunning = ServiceStatusHelper.IsKeyboardManagerServiceRunning();
         }
 
         private void UpdateServiceBannerVisibility()
         {
             ServiceDownBanner.Visibility = IsServiceRunning ? Visibility.Collapsed : Visibility.Visible;
+            MainContentControl.IsEnabled = IsServiceRunning;
         }
 
         #region Dialog Show Methods
 
+        private Task<ContentDialogResult?> TryShowDialogAsync(
+            ContentDialog? dialog,
+            string dialogName,
+            Action? prepareDialog = null,
+            Action? onClosed = null)
+        {
+            if (dialog is null)
+            {
+                return Task.FromResult<ContentDialogResult?>(null);
+            }
+
+            return _dialogCoordinator.TryShowAsync(
+                dialogName: dialogName,
+                canShow: !_disposed && IsLoaded && XamlRoot is not null,
+                showDialogAsync: () =>
+                {
+                    dialog.XamlRoot ??= XamlRoot;
+                    return dialog.ShowAsync().AsTask();
+                },
+                prepareDialog: prepareDialog,
+                onClosed: onClosed,
+                logError: (message, ex) => Logger.LogError(message, ex));
+        }
+
         private async void NewRemappingBtn_Click(object sender, RoutedEventArgs e)
         {
-            _isEditMode = false;
-            _editingItem = null;
-            UnifiedMappingControl.Reset();
-            RemappingDialog.Title = ResourceHelper.GetString("RemappingDialog/Title");
-            await ShowRemappingDialog();
+            if (!IsServiceRunning)
+            {
+                return;
+            }
+
+            await ShowRemappingDialogAsync(() =>
+            {
+                _isEditMode = false;
+                _editingItem = null;
+                UnifiedMappingControl.Reset();
+                RemappingDialog.Title = ResourceHelper.GetString("RemappingDialog/Title");
+            });
         }
 
         private async void RemappingsList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (e.ClickedItem is not Remapping remapping)
+            if (!IsServiceRunning || e.ClickedItem is not Remapping remapping)
             {
                 return;
             }
 
-            _isEditMode = true;
-            _editingItem = new EditingItem
+            await ShowRemappingDialogAsync(() =>
             {
-                Type = EditingItem.ItemType.Remapping,
-                Item = remapping,
-                OriginalTriggerKeys = remapping.Shortcut.ToList(),
-                AppName = remapping.AppName,
-                IsAllApps = remapping.IsAllApps,
-            };
+                _isEditMode = true;
+                _editingItem = new EditingItem
+                {
+                    Type = EditingItem.ItemType.Remapping,
+                    Item = remapping,
+                    OriginalTriggerKeys = remapping.Shortcut.ToList(),
+                    AppName = remapping.AppName,
+                    IsAllApps = remapping.IsAllApps,
+                };
 
-            UnifiedMappingControl.Reset();
-            UnifiedMappingControl.SetTriggerKeys(remapping.Shortcut.ToList());
-            UnifiedMappingControl.SetActionType(UnifiedMappingControl.ActionType.KeyOrShortcut);
-            UnifiedMappingControl.SetActionKeys(remapping.RemappedKeys.ToList());
-            UnifiedMappingControl.SetAppSpecific(!remapping.IsAllApps, remapping.AppName);
-            UnifiedMappingControl.SetCondition(remapping.Condition);
-            RemappingDialog.Title = ResourceHelper.GetString("RemappingDialog_TitleEdit");
-            await ShowRemappingDialog();
+                UnifiedMappingControl.Reset();
+                UnifiedMappingControl.SetTriggerKeys(remapping.Shortcut.ToList());
+                UnifiedMappingControl.SetActionType(UnifiedMappingControl.ActionType.KeyOrShortcut);
+                UnifiedMappingControl.SetActionKeys(remapping.RemappedKeys.ToList());
+                UnifiedMappingControl.SetAppSpecific(!remapping.IsAllApps, remapping.AppName);
+                UnifiedMappingControl.SetCondition(remapping.Condition);
+                RemappingDialog.Title = ResourceHelper.GetString("RemappingDialog_TitleEdit");
+            });
         }
 
         private async void DisabledList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (e.ClickedItem is not Remapping disabledMapping)
+            if (!IsServiceRunning || e.ClickedItem is not Remapping disabledMapping)
             {
                 return;
             }
 
-            _isEditMode = true;
-            _editingItem = new EditingItem
+            await ShowRemappingDialogAsync(() =>
             {
-                Type = EditingItem.ItemType.Remapping,
-                Item = disabledMapping,
-                OriginalTriggerKeys = disabledMapping.Shortcut.ToList(),
-                AppName = disabledMapping.AppName,
-                IsAllApps = disabledMapping.IsAllApps,
-            };
+                _isEditMode = true;
+                _editingItem = new EditingItem
+                {
+                    Type = EditingItem.ItemType.Remapping,
+                    Item = disabledMapping,
+                    OriginalTriggerKeys = disabledMapping.Shortcut.ToList(),
+                    AppName = disabledMapping.AppName,
+                    IsAllApps = disabledMapping.IsAllApps,
+                };
 
-            UnifiedMappingControl.Reset();
-            UnifiedMappingControl.SetTriggerKeys(disabledMapping.Shortcut.ToList());
-            UnifiedMappingControl.SetActionType(UnifiedMappingControl.ActionType.Disable);
-            UnifiedMappingControl.SetAppSpecific(!disabledMapping.IsAllApps, disabledMapping.AppName);
-            UnifiedMappingControl.SetCondition(disabledMapping.Condition);
-            RemappingDialog.Title = ResourceHelper.GetString("RemappingDialog_TitleEdit");
-            await ShowRemappingDialog();
+                UnifiedMappingControl.Reset();
+                UnifiedMappingControl.SetTriggerKeys(disabledMapping.Shortcut.ToList());
+                UnifiedMappingControl.SetActionType(UnifiedMappingControl.ActionType.Disable);
+                UnifiedMappingControl.SetAppSpecific(!disabledMapping.IsAllApps, disabledMapping.AppName);
+                UnifiedMappingControl.SetCondition(disabledMapping.Condition);
+                RemappingDialog.Title = ResourceHelper.GetString("RemappingDialog_TitleEdit");
+            });
         }
 
         private async void TextMappingsList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (e.ClickedItem is not TextMapping textMapping)
+            if (!IsServiceRunning || e.ClickedItem is not TextMapping textMapping)
             {
                 return;
             }
 
-            _isEditMode = true;
-            _editingItem = new EditingItem
+            await ShowRemappingDialogAsync(() =>
             {
-                Type = EditingItem.ItemType.TextMapping,
-                Item = textMapping,
-                OriginalTriggerKeys = textMapping.Shortcut.ToList(),
-                AppName = textMapping.AppName,
-                IsAllApps = textMapping.IsAllApps,
-            };
+                _isEditMode = true;
+                _editingItem = new EditingItem
+                {
+                    Type = EditingItem.ItemType.TextMapping,
+                    Item = textMapping,
+                    OriginalTriggerKeys = textMapping.Shortcut.ToList(),
+                    AppName = textMapping.AppName,
+                    IsAllApps = textMapping.IsAllApps,
+                };
 
-            UnifiedMappingControl.Reset();
-            UnifiedMappingControl.SetTriggerKeys(textMapping.Shortcut.ToList());
-            UnifiedMappingControl.SetActionType(UnifiedMappingControl.ActionType.Text);
-            UnifiedMappingControl.SetTextContent(textMapping.Text);
-            UnifiedMappingControl.SetAppSpecific(!textMapping.IsAllApps, textMapping.AppName);
-            RemappingDialog.Title = ResourceHelper.GetString("RemappingDialog_TitleEdit");
-            await ShowRemappingDialog();
+                UnifiedMappingControl.Reset();
+                UnifiedMappingControl.SetTriggerKeys(textMapping.Shortcut.ToList());
+                UnifiedMappingControl.SetActionType(UnifiedMappingControl.ActionType.Text);
+                UnifiedMappingControl.SetTextContent(textMapping.Text);
+                UnifiedMappingControl.SetAppSpecific(!textMapping.IsAllApps, textMapping.AppName);
+                RemappingDialog.Title = ResourceHelper.GetString("RemappingDialog_TitleEdit");
+            });
         }
 
         private async void ProgramShortcutsList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (e.ClickedItem is not ProgramShortcut programShortcut)
+            if (!IsServiceRunning || e.ClickedItem is not ProgramShortcut programShortcut)
             {
                 return;
             }
 
-            _isEditMode = true;
-            _editingItem = new EditingItem
+            await ShowRemappingDialogAsync(() =>
             {
-                Type = EditingItem.ItemType.ProgramShortcut,
-                Item = programShortcut,
-                OriginalTriggerKeys = programShortcut.Shortcut.ToList(),
-                AppName = programShortcut.AppName,
-                IsAllApps = programShortcut.IsAllApps,
-            };
+                _isEditMode = true;
+                _editingItem = new EditingItem
+                {
+                    Type = EditingItem.ItemType.ProgramShortcut,
+                    Item = programShortcut,
+                    OriginalTriggerKeys = programShortcut.Shortcut.ToList(),
+                    AppName = programShortcut.AppName,
+                    IsAllApps = programShortcut.IsAllApps,
+                };
 
-            UnifiedMappingControl.Reset();
-            UnifiedMappingControl.SetTriggerKeys(programShortcut.Shortcut.ToList());
-            UnifiedMappingControl.SetActionType(UnifiedMappingControl.ActionType.OpenApp);
-            UnifiedMappingControl.SetProgramPath(programShortcut.AppToRun);
-            UnifiedMappingControl.SetProgramArgs(programShortcut.Args);
+                UnifiedMappingControl.Reset();
+                UnifiedMappingControl.SetTriggerKeys(programShortcut.Shortcut.ToList());
+                UnifiedMappingControl.SetActionType(UnifiedMappingControl.ActionType.OpenApp);
+                UnifiedMappingControl.SetProgramPath(programShortcut.AppToRun);
+                UnifiedMappingControl.SetProgramArgs(programShortcut.Args);
 
-            if (!string.IsNullOrEmpty(programShortcut.Id) &&
-                SettingsManager.EditorSettings.ShortcutSettingsDictionary.TryGetValue(programShortcut.Id, out var settings))
-            {
-                var mapping = settings.Shortcut;
-                UnifiedMappingControl.SetStartInDirectory(mapping.StartInDirectory);
-                UnifiedMappingControl.SetElevationLevel(mapping.Elevation);
-                UnifiedMappingControl.SetVisibility(mapping.Visibility);
-                UnifiedMappingControl.SetIfRunningAction(mapping.IfRunningAction);
-            }
+                if (!string.IsNullOrEmpty(programShortcut.Id) &&
+                    SettingsManager.EditorSettings.ShortcutSettingsDictionary.TryGetValue(programShortcut.Id, out var settings))
+                {
+                    var mapping = settings.Shortcut;
+                    UnifiedMappingControl.SetStartInDirectory(mapping.StartInDirectory);
+                    UnifiedMappingControl.SetElevationLevel(mapping.Elevation);
+                    UnifiedMappingControl.SetVisibility(mapping.Visibility);
+                    UnifiedMappingControl.SetIfRunningAction(mapping.IfRunningAction);
+                }
 
-            UnifiedMappingControl.SetAppSpecific(!programShortcut.IsAllApps, programShortcut.AppName);
-            RemappingDialog.Title = ResourceHelper.GetString("RemappingDialog_TitleEdit");
-            await ShowRemappingDialog();
+                UnifiedMappingControl.SetAppSpecific(!programShortcut.IsAllApps, programShortcut.AppName);
+                RemappingDialog.Title = ResourceHelper.GetString("RemappingDialog_TitleEdit");
+            });
         }
 
         private async void UrlShortcutsList_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (e.ClickedItem is not URLShortcut urlShortcut)
+            if (!IsServiceRunning || e.ClickedItem is not URLShortcut urlShortcut)
             {
                 return;
             }
 
-            _isEditMode = true;
-            _editingItem = new EditingItem
+            await ShowRemappingDialogAsync(() =>
             {
-                Type = EditingItem.ItemType.UrlShortcut,
-                Item = urlShortcut,
-                OriginalTriggerKeys = urlShortcut.Shortcut.ToList(),
-                AppName = urlShortcut.AppName,
-                IsAllApps = urlShortcut.IsAllApps,
-            };
+                _isEditMode = true;
+                _editingItem = new EditingItem
+                {
+                    Type = EditingItem.ItemType.UrlShortcut,
+                    Item = urlShortcut,
+                    OriginalTriggerKeys = urlShortcut.Shortcut.ToList(),
+                    AppName = urlShortcut.AppName,
+                    IsAllApps = urlShortcut.IsAllApps,
+                };
 
-            UnifiedMappingControl.Reset();
-            UnifiedMappingControl.SetTriggerKeys(urlShortcut.Shortcut.ToList());
-            UnifiedMappingControl.SetActionType(UnifiedMappingControl.ActionType.OpenUrl);
-            UnifiedMappingControl.SetUrl(urlShortcut.URL);
-            UnifiedMappingControl.SetAppSpecific(!urlShortcut.IsAllApps, urlShortcut.AppName);
-            RemappingDialog.Title = ResourceHelper.GetString("RemappingDialog_TitleEdit");
-            await ShowRemappingDialog();
+                UnifiedMappingControl.Reset();
+                UnifiedMappingControl.SetTriggerKeys(urlShortcut.Shortcut.ToList());
+                UnifiedMappingControl.SetActionType(UnifiedMappingControl.ActionType.OpenUrl);
+                UnifiedMappingControl.SetUrl(urlShortcut.URL);
+                UnifiedMappingControl.SetAppSpecific(!urlShortcut.IsAllApps, urlShortcut.AppName);
+                RemappingDialog.Title = ResourceHelper.GetString("RemappingDialog_TitleEdit");
+            });
         }
 
-        private async System.Threading.Tasks.Task ShowRemappingDialog()
+        private Task ShowRemappingDialogAsync(Action prepareDialog)
         {
-            RemappingDialog.PrimaryButtonClick += RemappingDialog_PrimaryButtonClick;
-            UnifiedMappingControl.ValidationStateChanged += UnifiedMappingControl_ValidationStateChanged;
-            RemappingDialog.IsPrimaryButtonEnabled = UnifiedMappingControl.IsInputComplete();
+            void PrepareRemappingDialog()
+            {
+                prepareDialog();
+                RemappingDialog.PrimaryButtonClick += RemappingDialog_PrimaryButtonClick;
+                UnifiedMappingControl.ValidationStateChanged += UnifiedMappingControl_ValidationStateChanged;
+                RemappingDialog.IsPrimaryButtonEnabled = UnifiedMappingControl.IsInputComplete();
+            }
 
-            await RemappingDialog.ShowAsync();
+            void CleanupRemappingDialog()
+            {
+                _isEditMode = false;
+                _editingItem = null;
+                UnifiedMappingControl.ValidationStateChanged -= UnifiedMappingControl_ValidationStateChanged;
+                try
+                {
+                    RemappingDialog.PrimaryButtonClick -= RemappingDialog_PrimaryButtonClick;
+                }
+                finally
+                {
+                    KeyboardHookHelper.Instance.CleanupHook();
+                }
+            }
 
-            RemappingDialog.PrimaryButtonClick -= RemappingDialog_PrimaryButtonClick;
-            UnifiedMappingControl.ValidationStateChanged -= UnifiedMappingControl_ValidationStateChanged;
-            _isEditMode = false;
-            _editingItem = null;
-            KeyboardHookHelper.Instance.CleanupHook();
+            return TryShowDialogAsync(
+                RemappingDialog,
+                nameof(RemappingDialog),
+                PrepareRemappingDialog,
+                CleanupRemappingDialog);
         }
 
         private void UnifiedMappingControl_ValidationStateChanged(object? sender, EventArgs e)
@@ -489,6 +559,16 @@ namespace KeyboardManagerEditorUI.Pages
         private void RemappingDialog_PrimaryButtonClick(ContentDialog sender, ContentDialogButtonClickEventArgs args)
         {
             UnifiedMappingControl.HideValidationMessage();
+
+            RefreshServiceStatus();
+            if (!IsServiceRunning)
+            {
+                UnifiedMappingControl.ShowValidationError(
+                    ResourceHelper.GetString("ServiceDownBanner/Title"),
+                    ResourceHelper.GetString("ServiceDownBanner/Message"));
+                args.Cancel = true;
+                return;
+            }
 
             if (_mappingService == null)
             {
@@ -554,7 +634,7 @@ namespace KeyboardManagerEditorUI.Pages
             return actionType switch
             {
                 UnifiedMappingControl.ActionType.KeyOrShortcut => ValidationHelper.ValidateKeyMapping(
-                    triggerKeys, UnifiedMappingControl.GetActionKeys(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
+                    triggerKeys, UnifiedMappingControl.GetActionKeys(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId, UnifiedMappingControl.GetCondition()),
                 UnifiedMappingControl.ActionType.Text => ValidationHelper.ValidateTextMapping(
                     triggerKeys, UnifiedMappingControl.GetTextContent(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
                 UnifiedMappingControl.ActionType.OpenUrl => ValidationHelper.ValidateUrlMapping(
@@ -562,7 +642,7 @@ namespace KeyboardManagerEditorUI.Pages
                 UnifiedMappingControl.ActionType.OpenApp => ValidationHelper.ValidateAppMapping(
                     triggerKeys, UnifiedMappingControl.GetProgramPath(), isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
                 UnifiedMappingControl.ActionType.Disable => ValidationHelper.ValidateDisableMapping(
-                    triggerKeys, isAppSpecific, appName, _mappingService!, _isEditMode, editingId),
+                    triggerKeys, isAppSpecific, appName, _mappingService!, _isEditMode, editingId, UnifiedMappingControl.GetCondition()),
                 _ => ValidationErrorType.NoError,
             };
         }
@@ -807,17 +887,11 @@ namespace KeyboardManagerEditorUI.Pages
         }
 
         private static bool HasDuplicateEditorMapping(ShortcutKeyMapping replacementMapping, string? replacingId) =>
-            SettingsManager.EditorSettings.ShortcutSettingsDictionary.Any(entry =>
-                entry.Value.IsActive &&
-                !entry.Key.Equals(replacingId, StringComparison.OrdinalIgnoreCase) &&
-                KeyboardManagerInterop.AreShortcutsEqual(entry.Value.Shortcut.OriginalKeys, replacementMapping.OriginalKeys) &&
-
-                // An Always and an Alone remap of the same key are distinct (separate engine tables),
-                // so only treat it as a duplicate when the condition matches too.
-                entry.Value.Shortcut.Condition == replacementMapping.Condition &&
-                (string.IsNullOrEmpty(entry.Value.Shortcut.TargetApp) ||
-                 string.IsNullOrEmpty(replacementMapping.TargetApp) ||
-                 entry.Value.Shortcut.TargetApp.Equals(replacementMapping.TargetApp, StringComparison.OrdinalIgnoreCase)));
+            DuplicateMappingHelper.HasDuplicateEditorMapping(
+                SettingsManager.EditorSettings.ShortcutSettingsDictionary,
+                replacementMapping,
+                replacingId,
+                KeyboardManagerInterop.AreShortcutsEqual);
 
         private static void RestoreOriginalMappingSettings(KeyboardMappingService originalService)
         {
@@ -839,12 +913,21 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void DeleteMapping_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is not MenuFlyoutItem menuFlyoutItem || _mappingService == null)
+            if (!IsServiceRunning || sender is not MenuFlyoutItem menuFlyoutItem || _mappingService == null)
             {
                 return;
             }
 
-            if (await DeleteConfirmationDialog.ShowAsync() != ContentDialogResult.Primary)
+            ContentDialogResult? result = await TryShowDialogAsync(
+                DeleteConfirmationDialog,
+                nameof(DeleteConfirmationDialog));
+            if (result != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            RefreshServiceStatus();
+            if (_disposed || !IsServiceRunning || _mappingService == null)
             {
                 return;
             }
@@ -913,6 +996,13 @@ namespace KeyboardManagerEditorUI.Pages
             // state — making unrelated mappings silently turn OFF.
             if (toggleSwitch.IsOn == shortcut.IsActive)
             {
+                return;
+            }
+
+            RefreshServiceStatus();
+            if (!IsServiceRunning)
+            {
+                RestoreToggleState(toggleSwitch, shortcut.IsActive);
                 return;
             }
 
@@ -1053,6 +1143,51 @@ namespace KeyboardManagerEditorUI.Pages
         #endregion
 
         #region Load Methods
+
+        /// <summary>
+        /// Settings restore can replace default.json/editorSettings.json while the editor stays open, which
+        /// would leave rows with stale mapping ids. Rebuild from disk the way startup does when either changed.
+        /// </summary>
+        internal void ReloadIfChangedOnDisk()
+        {
+            if (_mappingService == null)
+            {
+                return;
+            }
+
+            try
+            {
+                using var current = new KeyboardMappingService();
+                if (!_isReloadPending && _mappingService.HasSameMappings(current) && !SettingsManager.HasSettingsChangedOnDisk())
+                {
+                    return;
+                }
+
+                _isReloadPending = true;
+
+                // Keep the current view if the files are mid-write or locked; the next activation retries.
+                if (!SettingsManager.CorrelateServiceAndEditorMappings(regenerateUnreadableSettings: false))
+                {
+                    return;
+                }
+
+                // An open edit dialog targets a row id that may no longer exist.
+                if (_isEditMode && _dialogCoordinator.IsDialogOpen)
+                {
+                    RemappingDialog.Hide();
+                }
+
+                KeyboardMappingService previousService = _mappingService;
+                _mappingService = new KeyboardMappingService();
+                previousService.Dispose();
+                LoadAllMappings();
+                _isReloadPending = false;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Failed to reload Keyboard Manager mappings after activation: " + ex.Message);
+            }
+        }
 
         private void LoadAllMappings()
         {
@@ -1527,15 +1662,28 @@ namespace KeyboardManagerEditorUI.Pages
 
         private async void DeleteSelectedBtn_Click(object sender, RoutedEventArgs e)
         {
-            if (_mappingService == null || SelectedCount == 0)
+            if (!IsServiceRunning || _mappingService == null || SelectedCount == 0)
             {
                 return;
             }
 
-            _bulkDeleteConfirmationFormat ??= CompositeFormat.Parse(ResourceHelper.GetString("BulkDeleteConfirmation_Format"));
-            BulkDeleteConfirmationText.Text = string.Format(CultureInfo.CurrentCulture, _bulkDeleteConfirmationFormat, SelectedCount);
+            void PrepareBulkDeleteDialog()
+            {
+                _bulkDeleteConfirmationFormat ??= CompositeFormat.Parse(ResourceHelper.GetString("BulkDeleteConfirmation_Format"));
+                BulkDeleteConfirmationText.Text = string.Format(CultureInfo.CurrentCulture, _bulkDeleteConfirmationFormat, SelectedCount);
+            }
 
-            if (await BulkDeleteConfirmationDialog.ShowAsync() != ContentDialogResult.Primary)
+            ContentDialogResult? result = await TryShowDialogAsync(
+                BulkDeleteConfirmationDialog,
+                nameof(BulkDeleteConfirmationDialog),
+                PrepareBulkDeleteDialog);
+            if (result != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            RefreshServiceStatus();
+            if (_disposed || !IsServiceRunning || _mappingService == null)
             {
                 return;
             }

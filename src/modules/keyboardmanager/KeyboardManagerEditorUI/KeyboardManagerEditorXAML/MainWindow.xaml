@@ -40,6 +40,7 @@
                     MaxWidth="360"
                     HorizontalAlignment="Stretch"
                     VerticalAlignment="Center"
+                    IsEnabled="{x:Bind MainPageContent.IsServiceRunning, Mode=OneWay}"
                     QueryIcon="Find"
                     Text="{x:Bind MainPageContent.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
                     <AutoSuggestBox.KeyboardAccelerators>

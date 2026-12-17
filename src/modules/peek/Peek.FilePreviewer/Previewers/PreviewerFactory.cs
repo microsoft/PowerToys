@@ -45,6 +45,11 @@ namespace Peek.FilePreviewer.Previewers
                 new(typeof(ShellPreviewHandlerPreviewer), ShellPreviewHandlerPreviewer.IsItemSupported, item => new ShellPreviewHandlerPreviewer(item)),
                 new(typeof(DrivePreviewer), DrivePreviewer.IsItemSupported, item => new DrivePreviewer(item)),
                 new(typeof(SpecialFolderPreviewer), SpecialFolderPreviewer.IsItemSupported, item => new SpecialFolderPreviewer(item)),
+
+                // No recognized extension. The content check is done asynchronously in
+                // LoadDisplayInfoAsync; if it isn't text, the previewer fails over to
+                // the default/info preview.
+                new(typeof(WebBrowserPreviewer), WebBrowserPreviewer.IsFallbackCandidate, item => new WebBrowserPreviewer(item, previewSettings)),
                 new(typeof(UnsupportedFilePreviewer), _ => true, CreateDefaultPreviewer),
             ];
         }

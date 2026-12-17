@@ -125,6 +125,191 @@ namespace ImageResizer.Cli
             Assert.AreEqual(1, directory.FileNames.Count());
         }
 
+        [DataTestMethod]
+        [DataRow("--unit", "99", false)]
+        [DataRow("--unit", "99", true)]
+        [DataRow("--fit", "99", false)]
+        [DataRow("--fit", "99", true)]
+        [DataRow("-u", "-1", false)]
+        [DataRow("-u", "-1", true)]
+        [DataRow("-f", "-1", false)]
+        [DataRow("-f", "-1", true)]
+        [DataRow("--unit", "2147483648", false)]
+        [DataRow("--unit", "2147483648", true)]
+        [DataRow("--fit", "2147483648", false)]
+        [DataRow("--fit", "2147483648", true)]
+        public void Run_WithInvalidEnum_DoesNotCreateOutputOrModifySource(string option, string value, bool replace)
+        {
+            using var directory = new TestDirectory();
+            var testDirectory = Path.GetDirectoryName(typeof(ImageResizerCliExecutorTests).Assembly.Location);
+            var source = Path.Combine(directory, "source.png");
+            File.Copy(Path.Combine(testDirectory, "Test.png"), source);
+            var bytesBefore = File.ReadAllBytes(source);
+            var executor = new ImageResizerCliExecutor();
+            string[] arguments = replace
+                ? [option, value, "--width", "1", "--height", "1", "--destination", directory, "--filename", "result", "--replace", source]
+                : [option, value, "--width", "1", "--height", "1", "--destination", directory, "--filename", "result", source];
+
+            var exitCode = executor.Run(arguments);
+
+            Assert.AreEqual(1, exitCode);
+            Assert.AreEqual("error", executor.CommandName);
+            CollectionAssert.AreEqual(bytesBefore, File.ReadAllBytes(source));
+            Assert.AreEqual(1, directory.FileNames.Count());
+        }
+
+        [DataTestMethod]
+        [DataRow("--replace=false", null)]
+        [DataRow("--replace", "false")]
+        [DataRow("-r=false", null)]
+        [DataRow("-r", "false")]
+        public void Run_WithReplaceFalse_OverridesSettingsReplaceTrueAndWritesToDestination(string option, string value)
+        {
+            using var sourceDirectory = new TestDirectory();
+            using var outputDirectory = new TestDirectory();
+            var testDirectory = Path.GetDirectoryName(typeof(ImageResizerCliExecutorTests).Assembly.Location);
+            var source = Path.Combine(sourceDirectory, "source.png");
+            File.Copy(Path.Combine(testDirectory, "Test.png"), source);
+            var bytesBefore = File.ReadAllBytes(source);
+            var settings = SettingsWithSize(ResizeUnit.Pixel);
+            settings.Replace = true;
+            var executor = new ImageResizerCliExecutor(settings);
+            string[] arguments = value == null
+                ? [option, "--width", "50", "--height", "50", "-d", outputDirectory, source]
+                : [option, value, "--width", "50", "--height", "50", "-d", outputDirectory, source];
+
+            var exitCode = executor.Run(arguments);
+
+            Assert.AreEqual(0, exitCode);
+            Assert.AreEqual("resize", executor.CommandName);
+            Assert.IsFalse(settings.Replace);
+            CollectionAssert.AreEqual(bytesBefore, File.ReadAllBytes(source));
+            Assert.AreEqual(1, outputDirectory.FileNames.Count());
+        }
+
+        [DataTestMethod]
+        [DataRow("--replace=maybe")]
+        [DataRow("--replace:maybe")]
+        [DataRow("--replace=")]
+        [DataRow("-r=maybe")]
+        [DataRow("-?r=maybe")]
+        [DataRow("--shrink-only=maybe")]
+        [DataRow("--ignore-orientation=maybe")]
+        [DataRow("--remove-metadata=maybe")]
+        [DataRow("--keep-date-modified=maybe")]
+        [DataRow("--progress-lines=maybe")]
+        public void Run_WithInvalidBooleanValue_DoesNotCreateOutputOrModifySource(string invalidArgument)
+        {
+            using var sourceDirectory = new TestDirectory();
+            using var outputDirectory = new TestDirectory();
+            var testDirectory = Path.GetDirectoryName(typeof(ImageResizerCliExecutorTests).Assembly.Location);
+            var source = Path.Combine(sourceDirectory, "source.png");
+            File.Copy(Path.Combine(testDirectory, "Test.png"), source);
+            var bytesBefore = File.ReadAllBytes(source);
+            var settings = SettingsWithSize(ResizeUnit.Pixel);
+            settings.Replace = true;
+            var executor = new ImageResizerCliExecutor(settings);
+
+            var exitCode = executor.Run([invalidArgument, "--width", "50", "--height", "50", "-d", outputDirectory, source]);
+
+            Assert.AreEqual(1, exitCode);
+            Assert.AreEqual("error", executor.CommandName);
+            CollectionAssert.AreEqual(bytesBefore, File.ReadAllBytes(source));
+            Assert.AreEqual(0, outputDirectory.FileNames.Count());
+        }
+
+        [DataTestMethod]
+        [DataRow("-d", "--replace=maybe", "-d")]
+        [DataRow("--filename", "--replace=maybe", "--filename=ok")]
+        [DataRow("--filename=", "--replace=maybe", "--filename=ok")]
+        [DataRow("-rd", "-r=maybe", "-d")]
+        public void Run_WithInvalidBooleanAfterNonBooleanOption_DoesNotOverwriteSource(
+            string firstOption,
+            string invalidBoolean,
+            string secondOption)
+        {
+            using var sourceDirectory = new TestDirectory();
+            using var outputDirectory = new TestDirectory();
+            var testDirectory = Path.GetDirectoryName(typeof(ImageResizerCliExecutorTests).Assembly.Location);
+            var source = Path.Combine(sourceDirectory, "source.png");
+            File.Copy(Path.Combine(testDirectory, "Test.png"), source);
+            var bytesBefore = File.ReadAllBytes(source);
+            var settings = SettingsWithSize(ResizeUnit.Pixel);
+            settings.Replace = false;
+            var executor = new ImageResizerCliExecutor(settings);
+            string[] arguments = secondOption == "-d"
+                ? [firstOption, invalidBoolean, secondOption, outputDirectory, source]
+                : [firstOption, invalidBoolean, secondOption, "-d", outputDirectory, source];
+
+            var exitCode = executor.Run(arguments);
+
+            Assert.AreEqual(1, exitCode);
+            Assert.AreEqual("error", executor.CommandName);
+            CollectionAssert.AreEqual(bytesBefore, File.ReadAllBytes(source));
+            Assert.AreEqual(0, outputDirectory.FileNames.Count());
+        }
+
+        [DataTestMethod]
+        [DataRow("--filename", "-d", "-rphoto.jpg")]
+        [DataRow("--filename", "-d", "-?r=maybe")]
+        [DataRow("--filename", "-=--", "--replace=maybe")]
+        public void Run_WithGreedyOptionConsumingAliasOrDashSeparatorBeforeInvalidReplace_DoesNotOverwriteSource(
+            string firstOption,
+            string consumedValue,
+            string invalidReplaceToken)
+        {
+            using var sourceDirectory = new TestDirectory();
+            using var outputDirectory = new TestDirectory();
+            var testDirectory = Path.GetDirectoryName(typeof(ImageResizerCliExecutorTests).Assembly.Location);
+            var source = Path.Combine(sourceDirectory, "source.png");
+            File.Copy(Path.Combine(testDirectory, "Test.png"), source);
+            var bytesBefore = File.ReadAllBytes(source);
+            var settings = SettingsWithSize(ResizeUnit.Pixel);
+            settings.Replace = false;
+            var executor = new ImageResizerCliExecutor(settings);
+
+            var exitCode = executor.Run([firstOption, consumedValue, invalidReplaceToken, "--width", "50", "--height", "50", "-d", outputDirectory, source]);
+
+            Assert.AreEqual(1, exitCode);
+            Assert.AreEqual("error", executor.CommandName);
+            CollectionAssert.AreEqual(bytesBefore, File.ReadAllBytes(source));
+            Assert.AreEqual(0, outputDirectory.FileNames.Count());
+        }
+
+        [TestMethod]
+        public void Run_WithExplicitFalseHelpShowConfigAndProgressLines_ResizesNormally()
+        {
+            using var sourceDirectory = new TestDirectory();
+            using var outputDirectory = new TestDirectory();
+            var testDirectory = Path.GetDirectoryName(typeof(ImageResizerCliExecutorTests).Assembly.Location);
+            var source = Path.Combine(sourceDirectory, "source.png");
+            File.Copy(Path.Combine(testDirectory, "Test.png"), source);
+            var bytesBefore = File.ReadAllBytes(source);
+            var settings = SettingsWithSize(ResizeUnit.Pixel);
+            var executor = new ImageResizerCliExecutor(settings);
+
+            string[] arguments =
+            [
+                "--help=false",
+                "--show-config=false",
+                "--progress-lines=false",
+                "--width",
+                "50",
+                "--height",
+                "50",
+                "-d",
+                outputDirectory,
+                source,
+            ];
+
+            var exitCode = executor.Run(arguments);
+
+            Assert.AreEqual(0, exitCode);
+            Assert.AreEqual("resize", executor.CommandName);
+            CollectionAssert.AreEqual(bytesBefore, File.ReadAllBytes(source));
+            Assert.AreEqual(1, outputDirectory.FileNames.Count());
+        }
+
         [TestMethod]
         [Timeout(10000)]
         public async Task Run_WithEmptyNamedPipe_ReturnsError()

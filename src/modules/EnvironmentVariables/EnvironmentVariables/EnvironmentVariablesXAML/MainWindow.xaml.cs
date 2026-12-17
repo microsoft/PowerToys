@@ -14,16 +14,24 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WinUIEx;
+using WinUIEx.Messaging;
 
 namespace EnvironmentVariables
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "The activation monitor is owned by the WinUI window and disposed in its Closed handler.")]
     public sealed partial class MainWindow : WindowEx
     {
+        private readonly WindowMessageMonitor _activationMonitor;
+
         private EnvironmentVariablesMainPage MainPage { get; }
 
         public MainWindow()
         {
             this.InitializeComponent();
+
+            const string fallbackTitle = "Environment Variables";
+            Title = fallbackTitle;
+            titleBar.Title = fallbackTitle;
 
             ExtendsContentIntoTitleBar = true;
             SetTitleBar(titleBar);
@@ -42,7 +50,7 @@ namespace EnvironmentVariables
             // window title populated.
             if (string.IsNullOrEmpty(title))
             {
-                title = "Environment Variables";
+                title = fallbackTitle;
             }
 
             Title = title;
@@ -50,6 +58,17 @@ namespace EnvironmentVariables
 
             var handle = this.GetWindowHandle();
             RegisterWindow(handle);
+
+            _activationMonitor = new WindowMessageMonitor(this);
+            _activationMonitor.WindowMessageReceived += (_, e) =>
+            {
+                if (ModuleDirectLaunch.HandleActivationMessage(handle, e.Message.MessageId))
+                {
+                    e.Result = 0;
+                    e.Handled = true;
+                }
+            };
+            ModuleDirectLaunch.RegisterActivationWindow(handle);
 
             WindowHelpers.ForceTopBorder1PixelInsetOnWindows10(handle);
             WindowHelpers.BringToForeground(handle);
@@ -80,7 +99,7 @@ namespace EnvironmentVariables
             {
                 case NativeMethods.WindowMessage.WM_SETTINGSCHANGED:
                     {
-                        var lParamStr = Marshal.PtrToStringUTF8(lParam);
+                        var lParamStr = Marshal.PtrToStringUni(lParam);
                         if (lParamStr == "Environment")
                         {
                             // Do not react on self - not nice, re-check this
@@ -103,6 +122,7 @@ namespace EnvironmentVariables
 
         private void Window_Closed(object sender, WindowEventArgs args)
         {
+            _activationMonitor.Dispose();
             (App.Current as EnvironmentVariables.App).EtwTrace?.Dispose();
         }
     }

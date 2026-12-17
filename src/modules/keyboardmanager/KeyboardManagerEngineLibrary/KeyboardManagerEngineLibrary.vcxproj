@@ -30,10 +30,13 @@
       <AdditionalIncludeDirectories>$(RepoRoot)src\;$(RepoRoot)src\modules;$(RepoRoot)src\common\Telemetry;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>false</ConformanceMode>
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="KeyboardEventHandlers.h" />
+    <ClInclude Include="ElevatedShortcutLaunch.h" />
+    <ClInclude Include="$(RepoRoot)src\common\utils\SignatureVerification.h" />
     <ClInclude Include="KeyboardManager.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="State.h" />
@@ -41,6 +44,10 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="KeyboardEventHandlers.cpp" />
+    <ClCompile Include="ElevatedShortcutLaunch.cpp" />
+    <ClCompile Include="$(RepoRoot)src\common\utils\SignatureVerification.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="KeyboardManager.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader Condition="'$(UsePrecompiledHeaders)' != 'false'">Create</PrecompiledHeader>

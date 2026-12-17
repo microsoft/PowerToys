@@ -104,7 +104,8 @@ std::vector<ProcessResult> find_processes_recursive(const std::vector<std::wstri
                     process_info.name,
                     process_info.pid,
                     process_info.user,
-                    std::vector(it->second.begin(), it->second.end())
+                    std::vector(it->second.begin(), it->second.end()),
+                    process_info.user_sid
                 });
         }
     }

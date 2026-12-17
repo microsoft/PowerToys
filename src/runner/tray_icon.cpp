@@ -46,6 +46,7 @@ namespace
     HMENU h_sub_menu = nullptr;
     bool double_click_timer_running = false;
     bool double_clicked = false;
+    bool quick_access_visible_on_press = false;
     POINT tray_icon_click_point;
     std::optional<bool> last_quick_access_state; // Track the last known Quick Access state
 
@@ -109,12 +110,16 @@ bool dispatch_run_on_main_ui_thread(main_loop_callback_function _callback, PVOID
     {
         return false;
     }
-    struct run_on_main_ui_thread_msg* wnd_msg = new struct run_on_main_ui_thread_msg();
+    auto wnd_msg = std::make_unique<run_on_main_ui_thread_msg>();
     wnd_msg->_callback = _callback;
     wnd_msg->data = data;
 
-    PostMessage(tray_icon_hwnd, wm_run_on_main_ui_thread, 0, reinterpret_cast<LPARAM>(wnd_msg));
+    if (!PostMessage(tray_icon_hwnd, wm_run_on_main_ui_thread, 0, reinterpret_cast<LPARAM>(wnd_msg.get())))
+    {
+        return false;
+    }
 
+    wnd_msg.release();
     return true;
 }
 
@@ -181,7 +186,7 @@ void handle_tray_command(HWND window, const WPARAM command_id, LPARAM lparam)
     }
 }
 
-void click_timer_elapsed()
+void click_timer_elapsed(bool hide_quick_access)
 {
     double_click_timer_running = false;
     if (!double_clicked)
@@ -191,7 +196,10 @@ void click_timer_elapsed()
 
         if (get_general_settings().enableQuickAccess)
         {
-            open_quick_access_flyout_window();
+            if (!hide_quick_access)
+            {
+                open_quick_access_flyout_window();
+            }
         }
         else
         {
@@ -229,6 +237,7 @@ LRESULT __stdcall tray_icon_window_proc(HWND window, UINT message, WPARAM wparam
         }
         break;
     case WM_DESTROY:
+        cancel_settings_window_startup();
         // On OS-initiated shutdown skip cross-process cleanup: the shell is tearing
         // down and close_settings_window() blocks up to 1.5s waiting on
         // PowerToys.Settings.exe, which the OS is reaping in parallel. That wait, plus
@@ -357,6 +366,18 @@ LRESULT __stdcall tray_icon_window_proc(HWND window, UINT message, WPARAM wparam
                 TrackPopupMenu(h_sub_menu, TPM_CENTERALIGN | TPM_BOTTOMALIGN, mouse_pointer.x, mouse_pointer.y, 0, window, nullptr);
                 break;
             }
+            case WM_LBUTTONDOWN:
+            {
+                // Capture this gesture before the flyout's focus-loss animation finishes.
+                // The later single-click callback must not reopen what this press dismissed.
+                quick_access_visible_on_press = QuickAccessHost::is_visible();
+                if (quick_access_visible_on_press)
+                {
+                    // Hide now, so a later shortcut is not overridden by the click timer.
+                    QuickAccessHost::hide();
+                }
+                break;
+            }
             case WM_LBUTTONUP:
             {
                 // ignore event if this is the second click of a double click
@@ -367,9 +388,18 @@ LRESULT __stdcall tray_icon_window_proc(HWND window, UINT message, WPARAM wparam
                     double_clicked = false;
 
                     UINT doubleClickTime = GetDoubleClickTime();
-                    std::thread([doubleClickTime]() {
+                    const bool hide_quick_access = quick_access_visible_on_press;
+                    quick_access_visible_on_press = false;
+                    std::thread([doubleClickTime, hide_quick_access]() {
                         std::this_thread::sleep_for(std::chrono::milliseconds(doubleClickTime));
-                        click_timer_elapsed();
+                        if (hide_quick_access)
+                        {
+                            dispatch_run_on_main_ui_thread([](PVOID) { click_timer_elapsed(true); }, nullptr);
+                        }
+                        else
+                        {
+                            dispatch_run_on_main_ui_thread([](PVOID) { click_timer_elapsed(false); }, nullptr);
+                        }
                     }).detach();
                 }
                 break;
@@ -390,9 +420,8 @@ LRESULT __stdcall tray_icon_window_proc(HWND window, UINT message, WPARAM wparam
         {
             if (lparam != NULL)
             {
-                struct run_on_main_ui_thread_msg* msg = reinterpret_cast<struct run_on_main_ui_thread_msg*>(lparam);
+                const std::unique_ptr<run_on_main_ui_thread_msg> msg{ reinterpret_cast<run_on_main_ui_thread_msg*>(lparam) };
                 msg->_callback(msg->data);
-                delete msg;
                 lparam = NULL;
             }
             break;
@@ -512,12 +541,15 @@ void start_tray_icon(bool isProcessElevated, bool theme_adaptive)
 
         // Register callback to update bug report menu item status
         BugReportManager::instance().register_callback([](bool isRunning) {
-            dispatch_run_on_main_ui_thread([](PVOID data) {
-                bool* running = static_cast<bool*>(data);
+            const auto callback = [](PVOID data) {
+                const std::unique_ptr<bool> running{ static_cast<bool*>(data) };
                 update_bug_report_menu_status(*running);
-                delete running;
-            },
-                                           new bool(isRunning));
+            };
+            auto running = std::make_unique<bool>(isRunning);
+            if (dispatch_run_on_main_ui_thread(callback, running.get()))
+            {
+                running.release();
+            }
         });
     }
 }

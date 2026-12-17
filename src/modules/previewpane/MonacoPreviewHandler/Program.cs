@@ -3,10 +3,9 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Globalization;
-using System.Windows.Threading;
 
-using Common.UI;
 using ManagedCommon;
+using ManagedCommon.Threading;
 using PowerToys.Interop;
 
 namespace Microsoft.PowerToys.PreviewHandler.Monaco
@@ -15,7 +14,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Monaco
     {
         private static CancellationTokenSource _tokenSource = new CancellationTokenSource();
 
-        private static MonacoPreviewHandlerControl _previewHandlerControl;
+        private static MonacoPreviewHandlerControl? _previewHandlerControl;
 
         /// <summary>
         ///  The main entry point for the application.
@@ -60,6 +59,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Monaco
 
                     _previewHandlerControl.DoPreview(filePath);
 
+                    var syncContext = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
                     NativeEventWaiter.WaitForEventLoop(
                         Constants.DevFilesPreviewResizeEvent(),
                         () =>
@@ -71,7 +71,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Monaco
                                 Environment.Exit(0);
                             }
                         },
-                        Dispatcher.CurrentDispatcher,
+                        action => syncContext.Post(_ => action(), null),
                         _tokenSource.Token);
                 }
                 else

@@ -8,7 +8,7 @@
         "class": "AdvancedPaste.FuzzTests.FuzzTests",
         "method": "FuzzToJsonFromXmlOrCsv",
         "FuzzingTargetBinaries": [
-          "PowerToys.AdvancedPaste.dll"
+          "AdvancedPaste.FuzzTests.dll"
         ]
       },
       "adoTemplate": {

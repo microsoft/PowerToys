@@ -146,6 +146,8 @@ namespace Peek.Common.UnitTests
             public bool SourceCodeStickyScroll => false;
 
             public bool SourceCodeMinimap => false;
+
+            public long SourceCodeMaxFileSizeBytes => 0;
         }
 
         private sealed class TestFileSystemItem : IFileSystemItem

@@ -3,9 +3,8 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Globalization;
-using System.Windows.Threading;
 
-using Common.UI;
+using ManagedCommon.Threading;
 using Microsoft.PowerToys.Telemetry;
 using PowerToys.Interop;
 
@@ -15,7 +14,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
     {
         private static CancellationTokenSource _tokenSource = new CancellationTokenSource();
 
-        private static SvgPreviewControl _previewHandlerControl;
+        private static SvgPreviewControl? _previewHandlerControl;
 
         /// <summary>
         ///  The main entry point for the application.
@@ -40,7 +39,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
             {
                 if (args.Length == 6)
                 {
-                    ETWTrace etwTrace = new ETWTrace(Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE"), "AppData", "LocalLow", "Microsoft", "PowerToys", "etw"));
+                    ETWTrace etwTrace = new ETWTrace(Path.Combine(Environment.GetEnvironmentVariable("USERPROFILE")!, "AppData", "LocalLow", "Microsoft", "PowerToys", "etw"));
 
                     string filePath = args[0];
                     IntPtr hwnd = IntPtr.Parse(args[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture);
@@ -60,6 +59,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
 
                     _previewHandlerControl.DoPreview(filePath);
 
+                    var syncContext = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
                     NativeEventWaiter.WaitForEventLoop(
                         Constants.SvgPreviewResizeEvent(),
                         () =>
@@ -73,7 +73,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
                                 Environment.Exit(0);
                             }
                         },
-                        Dispatcher.CurrentDispatcher,
+                        action => syncContext.Post(_ => action(), null),
                         _tokenSource.Token);
 
                     etwTrace?.Dispose();

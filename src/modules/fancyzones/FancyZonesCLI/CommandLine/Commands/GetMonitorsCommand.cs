@@ -3,7 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System;
-using System.CommandLine.Invocation;
+using System.CommandLine;
 using System.Globalization;
 
 using FancyZonesCLI.Utils;
@@ -17,10 +17,10 @@ internal sealed partial class GetMonitorsCommand : FancyZonesBaseCommand
     public GetMonitorsCommand()
         : base("get-monitors", Properties.Resources.cmd_get_monitors)
     {
-        AddAlias("m");
+        Aliases.Add("m");
     }
 
-    protected override string Execute(InvocationContext context)
+    protected override string Execute(ParseResult parseResult)
     {
         // Request FancyZones to save current monitor configuration and read it reliably.
         EditorParameters.ParamsWrapper editorParams;
@@ -63,15 +63,17 @@ internal sealed partial class GetMonitorsCommand : FancyZonesBaseCommand
             sb.AppendLine(CultureInfo.InvariantCulture, $"  Position: ({monitor.LeftCoordinate}, {monitor.TopCoordinate})");
             sb.AppendLine(CultureInfo.InvariantCulture, $"  Selected: {monitor.IsSelected}");
 
-            // Find matching applied layout for this monitor using EditorCommon's matching logic.
+            // Find the applied layout for this monitor using its complete device identity.
             if (appliedLayouts.AppliedLayouts != null)
             {
                 var matchedLayout = AppliedLayoutsHelper.FindLayoutForMonitor(
                     appliedLayouts,
                     monitor.Monitor,
+                    monitor.MonitorInstanceId,
                     monitor.MonitorSerialNumber,
                     monitor.MonitorNumber,
-                    monitor.VirtualDesktop);
+                    monitor.VirtualDesktop,
+                    editorParams.Monitors);
 
                 if (matchedLayout != null && matchedLayout.Value.AppliedLayout.Type != null)
                 {

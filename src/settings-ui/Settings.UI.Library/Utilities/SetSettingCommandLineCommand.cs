@@ -27,6 +27,16 @@ public sealed class SetSettingCommandLineCommand
 
     public static void Execute(string settingName, string settingValue, SettingsUtils settingsUtils)
     {
+        Execute(settingName, settingValue, settingsUtils, throwOnSaveFailure: false);
+    }
+
+    public static void ExecuteAndThrowOnSaveFailure(string settingName, string settingValue, SettingsUtils settingsUtils)
+    {
+        Execute(settingName, settingValue, settingsUtils, throwOnSaveFailure: true);
+    }
+
+    private static void Execute(string settingName, string settingValue, SettingsUtils settingsUtils, bool throwOnSaveFailure)
+    {
         Assembly settingsLibraryAssembly = CommandLineUtils.GetSettingsAssembly();
 
         var (moduleName, propertyName) = ParseSettingName(settingName);
@@ -49,6 +59,19 @@ public sealed class SetSettingCommandLineCommand
         var (settingInfo, properties) = CommandLineUtils.LocateSetting(propertyName, settingsConfig);
         settingInfo.SetValue(properties, propertyValue);
 
-        settingsUtils.SaveSettings(settingsConfig.ToJsonString(), settingsConfig.GetModuleName());
+        if (settingsConfig is FileLocksmithSettings fileLocksmithSettings)
+        {
+            FileLocksmithSettingsAdapter.Save(settingsUtils, fileLocksmithSettings, throwOnSaveFailure);
+            return;
+        }
+
+        if (throwOnSaveFailure)
+        {
+            settingsUtils.SaveSettingsOrThrow(settingsConfig.ToJsonString(), settingsConfig.GetModuleName());
+        }
+        else
+        {
+            settingsUtils.SaveSettings(settingsConfig.ToJsonString(), settingsConfig.GetModuleName());
+        }
     }
 }

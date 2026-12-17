@@ -34,6 +34,8 @@
                         Margin="4,0"
                         HorizontalAlignment="Left"
                         VerticalAlignment="Center"
+                        DiagnosticScope="MenuItem"
+                        RequestSite="Filter"
                         SourceKey="{x:Bind Icon}"
                         SourceRequested="{x:Bind help:IconProvider.SourceRequested20}" />
                     <TextBlock
@@ -62,6 +64,7 @@
         Padding="16,5,8,5"
         VerticalAlignment="Center"
         HorizontalContentAlignment="Left"
+        AccessKey="F"
         PreviewKeyDown="FilterDropDownButton_PreviewKeyDown"
         Visibility="{x:Bind ViewModel.ShouldShowFilters, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}">
         <DropDownButton.Content>
@@ -72,17 +75,21 @@
                     Margin="0,0,8,0"
                     VerticalAlignment="Center"
                     AutomationProperties.AccessibilityView="Raw"
+                    DiagnosticScope="Selected"
+                    RequestSite="Filter"
                     SourceRequested="{x:Bind help:IconProvider.SourceRequested20}"
                     Visibility="Collapsed" />
                 <TextBlock x:Name="SelectedFilterText" VerticalAlignment="Center" />
             </StackPanel>
         </DropDownButton.Content>
         <DropDownButton.Flyout>
+            <!--  Let the filter extend beyond the Dock window.  -->
             <Flyout
                 x:Name="FilterFlyout"
                 Closed="FilterFlyout_Closed"
                 Opened="FilterFlyout_Opened"
-                Placement="BottomEdgeAlignedRight">
+                Placement="BottomEdgeAlignedRight"
+                ShouldConstrainToRootBounds="False">
                 <Flyout.FlyoutPresenterStyle>
                     <Style BasedOn="{StaticResource DefaultFlyoutPresenterStyle}" TargetType="FlyoutPresenter">
                         <Setter Property="Padding" Value="0" />

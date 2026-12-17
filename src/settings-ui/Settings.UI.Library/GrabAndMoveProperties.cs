@@ -15,11 +15,16 @@ namespace Microsoft.PowerToys.Settings.UI.Library
             ShowGeometry = new BoolProperty(false);
             UseAltResize = new BoolProperty(true);
             ExcludedApps = new StringProperty();
+            ExcludedAppsForModifier = new StringProperty();
             ModifierKey = new IntProperty(0); // 0 = Alt, 1 = Win
+            OppositeResizeModifier = new IntProperty(0); // 0 = Ctrl, 1 = Shift, 2 = Disabled
         }
 
         [JsonPropertyName("modifierKey")]
         public IntProperty ModifierKey { get; set; }
+
+        [JsonPropertyName("oppositeResizeModifier")]
+        public IntProperty OppositeResizeModifier { get; set; }
 
         [JsonPropertyName("shouldAbsorbAlt")]
         public BoolProperty ShouldAbsorbAlt { get; set; }
@@ -35,5 +40,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library
 
         [JsonPropertyName("excluded_apps")]
         public StringProperty ExcludedApps { get; set; }
+
+        [JsonPropertyName("excluded_apps_for_modifier")]
+        public StringProperty ExcludedAppsForModifier { get; set; }
     }
 }
