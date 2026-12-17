@@ -140,7 +140,7 @@ shared limited-token UI-test runner, not through an elevated test host.
 | 11 | `SortOrderPersistsAcrossEditorRestart`, all three sort orders |
 | 12 | `SortOrderPersistsAcrossEditorRestart` |
 | 13 | `DeleteRemovesOnlyTheSelectedWorkspace` |
-| 14 | `WorkspaceCardOpensEditingPage` |
+| 14 | Not applicable (workspace card overflow menu removed; clicking the card is covered by item 15) |
 | 15 | `WorkspaceCardOpensEditingPage` |
 | 16 | `RemoveAndAddBackUpdatePreviewAndSavedApplicationList` |
 | 17 | `RemoveAndAddBackUpdatePreviewAndSavedApplicationList` |
