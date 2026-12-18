@@ -30,6 +30,8 @@ public partial class ProviderSettingsViewModel : ObservableObject, IDisposable
     private readonly Lock _initializeSettingsLock = new();
 
     private ProviderSettings _providerSettings;
+    private (int Commands, int Fallbacks) _lastCommandCounts;
+    private TopLevelViewModel[]? _commandSource;
 
     private Task? _initializeSettingsTask;
     private bool _disposed;
@@ -42,6 +44,7 @@ public partial class ProviderSettingsViewModel : ObservableObject, IDisposable
         _provider = provider;
         _providerSettings = providerSettings;
         _settingsService = settingsService;
+        _lastCommandCounts = CommandCounts;
 
         LoadingSettings = _provider.Settings?.HasSettings ?? false;
 
@@ -74,11 +77,10 @@ public partial class ProviderSettingsViewModel : ObservableObject, IDisposable
                 return string.Format(CultureInfo.CurrentCulture, ExtensionSubtextDisabledFormat, ExtensionName, Resources.builtin_disabled_extension);
             }
 
-            int commandCount = TopLevelCommands.Count;
+            var (commandCount, fallbackCount) = CommandCounts;
 
-            if (HasFallbackCommands)
+            if (fallbackCount > 0)
             {
-                int fallbackCount = _provider.FallbackItems?.Length ?? 0;
                 bool commandSingular = commandCount == 1;
                 bool fallbackSingular = fallbackCount == 1;
 
@@ -240,28 +242,23 @@ public partial class ProviderSettingsViewModel : ObservableObject, IDisposable
     {
         get
         {
-            if (field is null)
+            var commands = _provider.TopLevelItems;
+            if (field is null || !ReferenceEquals(_commandSource, commands))
             {
-                field = BuildTopLevelViewModels();
+                _commandSource = commands;
+                field = [.. commands];
             }
 
             return field;
         }
     }
 
-    private List<TopLevelViewModel> BuildTopLevelViewModels()
-    {
-        var thisProvider = _provider;
-        var providersCommands = thisProvider.TopLevelItems;
-
-        // Remember! This comes in on the UI thread!
-        return [.. providersCommands];
-    }
-
     [field: AllowNull]
     public List<FallbackSettingsViewModel> FallbackCommands { get; set; } = [];
 
     public bool HasFallbackCommands => _provider.FallbackItems?.Length > 0;
+
+    private (int Commands, int Fallbacks) CommandCounts => (_provider.TopLevelItems.Length, _provider.FallbackItems.Length);
 
     private void BuildFallbackViewModels()
     {
@@ -282,6 +279,17 @@ public partial class ProviderSettingsViewModel : ObservableObject, IDisposable
         }
 
         FallbackCommands = fallbackViewModels;
+    }
+
+    internal bool HasCurrentProviderMetadata()
+    {
+        // A wrapper can acquire its ID and display name after the page opens.
+        return _providerSettings.ProviderId == ProviderId && _providerSettings.ProviderDisplayName == DisplayName;
+    }
+
+    internal void RefreshCommandCounts()
+    {
+        SetProperty(ref _lastCommandCounts, CommandCounts, nameof(ExtensionSubtext));
     }
 
     internal void UpdateFallbackSettings(string id, FallbackSettings settings)
