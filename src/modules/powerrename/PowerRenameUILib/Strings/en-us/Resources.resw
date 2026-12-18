@@ -264,6 +264,12 @@
   <data name="DateTimeCheatSheet_MilliSeconds1D" xml:space="preserve">
     <value>Milliseconds represented only by the first digit.</value>
   </data>
+  <data name="DateTimeCheatSheet_UnixSeconds" xml:space="preserve">
+    <value>Unix timestamp: seconds elapsed since January 1, 1970 (UTC).</value>
+  </data>
+  <data name="DateTimeCheatSheet_UnixMilliseconds" xml:space="preserve">
+    <value>Unix timestamp: milliseconds elapsed since January 1, 1970 (UTC).</value>
+  </data>
   <data name="CheckBox_RegEx.Content" xml:space="preserve">
     <value>Use regular expressions</value>
   </data>
