@@ -12,6 +12,7 @@ Concise guidance for AI contributions. For complete details, see [AGENTS.md](../
 - Add tests when changing behavior
 - Keep hot paths quiet (no logging in hooks/tight loops)
 - A human must write the PR body. Never write the visible PR description.
+- Before opening a PR, sweep open issues with the touched `Product-*` labels. Add `Closes: #x` only for fixes verified by a test or a repro. See [Issue sweep](../AGENTS.md#issue-sweep-before-opening-a-pr).
 
 ## Style Enforcement
 
