@@ -1,0 +1,60 @@
+# Exact-key Cache@2 steps for vcpkg binary archives and registry.
+# Requires VCPKG_ROOT to be set beforehand (for example via steps-install-vcpkg.yml).
+parameters:
+  - name: platform
+    type: string
+    default: '$(BuildPlatform)'
+
+steps:
+  # vcpkg folds its tool and scripts versions, the cmake/powershell-core
+  # versions it pins, and a hash of the MSVC compiler it detects into every
+  # package ABI. Put those in the cache keys so an agent image or VS update
+  # saves a fresh cache instead of exact-hitting stale archives forever.
+  - pwsh: |-
+      $vcpkgExe = Join-Path $env:VCPKG_ROOT 'vcpkg.exe'
+      $versionOutput = & $vcpkgExe version
+      $toolVersion = [regex]::Match(($versionOutput -join "`n"), 'version\s+(\S+)').Groups[1].Value
+      if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($toolVersion)) {
+        throw "Unable to read the vcpkg version from $vcpkgExe"
+      }
+
+      $bundle = Get-Content (Join-Path $env:VCPKG_ROOT 'vcpkg-bundle.json') -Raw -ErrorAction Ignore | ConvertFrom-Json
+      $scriptsVersion = if ($bundle.embeddedsha) { $bundle.embeddedsha } else { git -C $env:VCPKG_ROOT rev-parse HEAD }
+      if ([string]::IsNullOrWhiteSpace($scriptsVersion)) {
+        throw "Unable to determine the vcpkg scripts version for $env:VCPKG_ROOT"
+      }
+
+      $vsInstalls = & 'C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe' -all -prerelease -products * -property installationPath
+      $msvcToolsets = @($vsInstalls |
+        ForEach-Object { Get-ChildItem (Join-Path $_ 'VC\Tools\MSVC') -Directory -ErrorAction Ignore } |
+        ForEach-Object Name | Sort-Object -Unique) -join ','
+      if ([string]::IsNullOrWhiteSpace($msvcToolsets)) {
+        throw 'No MSVC toolsets found'
+      }
+
+      Write-Host "vcpkg tool version:    $toolVersion"
+      Write-Host "vcpkg scripts version: $scriptsVersion"
+      Write-Host "MSVC toolsets:         $msvcToolsets"
+      Write-Host "##vso[task.setvariable variable=VcpkgToolVersion]$toolVersion"
+      Write-Host "##vso[task.setvariable variable=VcpkgScriptsVersion]$scriptsVersion"
+      Write-Host "##vso[task.setvariable variable=VcpkgMsvcToolsets]$msvcToolsets"
+    displayName: Compute vcpkg cache keys
+
+  # Exact keys only, no restoreKeys: a fallback would restore stale content
+  # and the post-job step would save it again under the new key.
+  - task: Cache@2
+    displayName: 'Cache vcpkg binary archives'
+    inputs:
+      key: '"vcpkg-archives" | "$(Agent.OS)" | "${{ parameters.platform }}" | "$(VcpkgToolVersion)" | "$(VcpkgScriptsVersion)" | "$(VcpkgMsvcToolsets)" | vcpkg.json | vcpkg-configuration.json | deps/vcpkg-overlays/**'
+      path: $(LOCALAPPDATA)\vcpkg\archives
+
+  # Not cached: the cmake/powershell-core/7zip vcpkg downloads (~460 MB).
+  # Restoring them takes as long as downloading them.
+
+  # Git object store for the microsoft/vcpkg registry. vcpkg fetches its HEAD
+  # on every install; with this cache restored that fetch is incremental.
+  - task: Cache@2
+    displayName: 'Cache vcpkg registry'
+    inputs:
+      key: '"vcpkg-registries" | "$(Agent.OS)" | vcpkg.json'
+      path: $(LOCALAPPDATA)\vcpkg\registries

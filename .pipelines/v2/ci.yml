@@ -57,8 +57,11 @@ extends:
       umdfHidArm64Image: SHINE-W11-Preview-Testing-arm64-TestSigning
     ${{ else }}:
       umdfHidArm64Image: disabled
-    ${{ if eq(variables['System.PullRequest.IsFork'], 'False') }}:
+    ${{ if ne(variables['System.PullRequest.IsFork'], 'True') }}:
       enableMsBuildCaching: ${{ parameters.enableMsBuildCaching }}
+    # PR CI UI tests use buildSource: buildNowSlim; non-PR CI builds on main/stable keep the full profile.
+    ${{ if eq(variables['Build.Reason'], 'PullRequest') }}:
+      artifactProfile: slim
     runTests: ${{ parameters.runTests }}
     runAffectedUiTests: ${{ parameters.runAffectedUiTests }}
     runCppCodeAnalysis: true

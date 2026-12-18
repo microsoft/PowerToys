@@ -546,6 +546,21 @@ Describe 'MWB Sandbox artifact discovery' {
         $payload.TestExecutable | Should Be (Get-Item -LiteralPath (Join-Path $tests 'MouseWithoutBorders.UITests.exe')).FullName
     }
 
+    It 'accepts single-nested slim artifact layout (x64\Release\tests)' {
+        $slimArtifact = Join-Path $TestDrive "$([guid]::NewGuid().ToString('N'))\build-x64-Release"
+        $slimTests = Join-Path $slimArtifact 'x64\Release\tests\MouseWithoutBorders.UITests'
+        New-Item -ItemType Directory -Path (Join-Path $slimTests 'Payload') -Force | Out-Null
+        foreach ($name in @('MouseWithoutBorders.UITests.exe', 'MouseWithoutBorders.UITests.runtimeconfig.json')) {
+            Set-Content -LiteralPath (Join-Path $slimTests $name) -Value 'test fixture'
+        }
+        foreach ($name in @('Recover-Host.ps1', 'ModernSandboxRecovery.ps1', 'EndpointSupport.ps1', 'NativeSupport.cs', 'MwbTestSigning.ps1')) {
+            Set-Content -LiteralPath (Join-Path $slimTests "Payload\$name") -Value 'test fixture'
+        }
+        $payload = Get-MwbSandboxPayload $slimArtifact
+        $payload.ArtifactRoot | Should Be ([IO.Path]::GetFullPath($slimArtifact))
+        $payload.TestExecutable | Should Be (Get-Item -LiteralPath (Join-Path $slimTests 'MouseWithoutBorders.UITests.exe')).FullName
+    }
+
     It 'rejects duplicate test runners instead of running the pilot twice' {
         $duplicate = Join-Path $product 'tests\duplicate'
         New-Item -ItemType Directory -Path $duplicate -Force | Out-Null
