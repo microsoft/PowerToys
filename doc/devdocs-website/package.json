@@ -11,6 +11,6 @@
     "docmd-plugin-github-source-links": "file:./docmd-plugins/github-source-links"
   },
   "devDependencies": {
-    "@docmd/core": "0.8.6"
+    "@docmd/core": "0.10.2"
   }
 }
