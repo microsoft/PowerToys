@@ -2572,7 +2572,7 @@ SOFTWARE.
 
 ### DesktopFlyouts.WinUI
 
-We use the DesktopFlyouts.WinUI NuGet package to host the Quick Access interface in a desktop flyout window.
+We use the DesktopFlyouts.WinUI NuGet package to host the Quick Access and Power Display desktop flyouts.
 
 **Source**: <https://github.com/0x5bfa/DesktopFlyouts>
 

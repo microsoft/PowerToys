@@ -204,8 +204,6 @@ public partial class MainViewModel
         {
             SaveMonitorsToSettings();
         }
-
-        UIRefreshRequested?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>

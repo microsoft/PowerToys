@@ -45,7 +45,8 @@ namespace PowerDisplay.Helpers
         private const uint MaxSampleAgeMs = 500;
 
         private readonly SettingsUtils _settingsUtils;
-        private readonly Action _toggleWindowAction;
+        private readonly Func<bool> _isFlyoutVisibleOrTransitioning;
+        private readonly Action<bool, TrayIconBounds?> _trayClickAction;
         private readonly Action _exitAction;
         private readonly Action _openSettingsAction;
         private readonly uint _wmTaskbarRestart;
@@ -67,6 +68,7 @@ namespace PowerDisplay.Helpers
         private bool _mouseWheelListenerConstructionFailed;
         private bool _sampleDispatchFailureLogged;
         private bool _boundsFailureLogged;
+        private bool _dismissFlyoutOnButtonUp;
 
         /// <summary>
         /// Raised on the UI thread with the signed number of complete wheel notches delivered over
@@ -91,12 +93,14 @@ namespace PowerDisplay.Helpers
 
         public TrayIconService(
             SettingsUtils settingsUtils,
-            Action toggleWindowAction,
+            Func<bool> isFlyoutVisibleOrTransitioning,
+            Action<bool, TrayIconBounds?> trayClickAction,
             Action exitAction,
             Action openSettingsAction)
         {
             _settingsUtils = settingsUtils;
-            _toggleWindowAction = toggleWindowAction;
+            _isFlyoutVisibleOrTransitioning = isFlyoutVisibleOrTransitioning;
+            _trayClickAction = trayClickAction;
             _exitAction = exitAction;
             _openSettingsAction = openSettingsAction;
             _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
@@ -184,6 +188,7 @@ namespace PowerDisplay.Helpers
 
         public void Destroy()
         {
+            _dismissFlyoutOnButtonUp = false;
             DisposeMouseWheelListener();
             InvalidateMouseWheelHover(disarm: false);
 
@@ -383,6 +388,17 @@ namespace PowerDisplay.Helpers
             _mouseWheelListener?.Arm(bounds, _hoverGeneration);
         }
 
+        private void HandleTrayLeftButtonUp()
+        {
+            // Remember a close gesture even if light-dismiss already hid the flyout during the click.
+            bool dismiss = _dismissFlyoutOnButtonUp || _isFlyoutVisibleOrTransitioning();
+            _dismissFlyoutOnButtonUp = false;
+
+            // Capture the icon before activating the flyout can close the overflow window.
+            TrayIconBounds? anchor = !dismiss && TryQueryTrayIconBounds(out var bounds) ? bounds : null;
+            _dispatcherQueue.TryEnqueue(() => _trayClickAction(dismiss, anchor));
+        }
+
         private unsafe bool TryQueryTrayIconBounds(out TrayIconBounds bounds)
         {
             bounds = default;
@@ -574,8 +590,11 @@ namespace PowerDisplay.Helpers
                                 }
 
                                 break;
+                            case PInvoke.WM_LBUTTONDOWN:
+                                _dismissFlyoutOnButtonUp = _isFlyoutVisibleOrTransitioning();
+                                break;
                             case PInvoke.WM_LBUTTONUP:
-                                _toggleWindowAction?.Invoke();
+                                HandleTrayLeftButtonUp();
                                 break;
                             case WmMouseMove:
                                 HandleTrayMouseMove();
