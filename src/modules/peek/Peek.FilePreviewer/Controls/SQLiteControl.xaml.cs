@@ -6,6 +6,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Globalization;
+using System.Linq;
 
 using CommunityToolkit.WinUI.UI.Controls;
 using Microsoft.UI.Dispatching;
@@ -46,6 +47,12 @@ namespace Peek.FilePreviewer.Controls
             new PropertyMetadata(null));
 
         private double _lastColumnAutoWidth = double.NaN;
+
+        private SqliteTableInfo? _currentTable;
+
+        private Action? _cancelTableDataLoad;
+
+        private bool _disposed;
 
         public ObservableCollection<SqliteTableInfo>? Tables
         {
@@ -118,57 +125,69 @@ namespace Peek.FilePreviewer.Controls
         {
             var tableNode = new TreeViewNode
             {
-                Content = new SqliteTreeNode { Name = table.Name, Glyph = "\uE14E", Table = table, },
+                Content = new SqliteTreeNode { Name = table.Name, Glyph = "\uE8B3", Table = table, },
             };
             foreach (var col in table.Columns)
             {
                 tableNode.Children.Add(new TreeViewNode
                 {
-                    Content = new SqliteTreeNode { Name = col.DisplayText, Glyph = "\uE1C3", },
+                    Content = new SqliteTreeNode { Name = col.DisplayText, Column = col, },
                 });
             }
 
             TableTreeView.RootNodes.Add(tableNode);
         }
 
-        private System.Threading.CancellationTokenSource? _loadTableDataCts;
-
         private async void TableTreeView_ItemInvoked(TreeView sender, TreeViewItemInvokedEventArgs args)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             if (args.InvokedItem is TreeViewNode { Content: SqliteTreeNode { Table: SqliteTableInfo table } })
             {
-                _loadTableDataCts?.Cancel();
-                _loadTableDataCts?.Dispose();
-                _loadTableDataCts = new System.Threading.CancellationTokenSource();
-                var token = _loadTableDataCts.Token;
+                _cancelTableDataLoad?.Invoke();
+
+                using var cts = new System.Threading.CancellationTokenSource();
+                Action cancelCurrentLoad = cts.Cancel;
+                _cancelTableDataLoad = cancelCurrentLoad;
+                var token = cts.Token;
 
                 var previewer = Previewer;
-                if (previewer != null)
+                try
                 {
-                    try
+                    if (previewer != null)
                     {
                         await System.Threading.Tasks.Task.Run(() => previewer.LoadTableDataAsync(table, token), token);
                     }
-                    catch (System.OperationCanceledException)
+
+                    if (!_disposed && !token.IsCancellationRequested)
                     {
-                        return;
-                    }
-                    catch (Microsoft.Data.Sqlite.SqliteException)
-                    {
-                        // A malformed / locked / unsupported table would otherwise crash Peek from this async void handler.
-                        return;
+                        ShowTableData(table);
                     }
                 }
-
-                if (!token.IsCancellationRequested)
+                catch (System.OperationCanceledException)
                 {
-                    ShowTableData(table);
+                    // Superseded by a newer selection, file switch, or control disposal.
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException)
+                {
+                    // A malformed / locked / unsupported table would otherwise crash Peek from this async void handler.
+                }
+                finally
+                {
+                    if (ReferenceEquals(_cancelTableDataLoad, cancelCurrentLoad))
+                    {
+                        _cancelTableDataLoad = null;
+                    }
                 }
             }
         }
 
         private void ShowTableData(SqliteTableInfo table)
         {
+            _currentTable = table;
             _lastColumnAutoWidth = double.NaN;
             TableDataGrid.Columns.Clear();
             foreach (var col in table.Columns)
@@ -178,14 +197,12 @@ namespace Peek.FilePreviewer.Controls
                     Header = col.Name,
                     Binding = new Binding { Path = new PropertyPath($"[{col.BindingKey}]") },
                     IsReadOnly = true,
+                    Tag = col,
+                    Visibility = col.IsIncluded ? Visibility.Visible : Visibility.Collapsed,
                 });
             }
 
             TableDataGrid.ItemsSource = table.Rows;
-
-            // After columns and rows are set, defer measurement until layout has completed
-            // so ActualWidth values are valid when we decide whether to stretch the last column.
-            TableDataGrid.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, AdjustLastColumnWidth);
 
             RecordCountText.Text = table.RowCount > table.Rows.Count
                 ? string.Format(
@@ -198,9 +215,52 @@ namespace Peek.FilePreviewer.Controls
                     ResourceLoaderInstance.ResourceLoader.GetString("Sqlite_Row_Count"),
                     table.RowCount);
 
-            RecordCountHeader.Visibility = Visibility.Visible;
-            TableDataGrid.Visibility = Visibility.Visible;
+            RecordCountFooter.Visibility = Visibility.Visible;
             NoSelectionText.Visibility = Visibility.Collapsed;
+            UpdateDataGridVisibility();
+        }
+
+        private void ColumnCheckBox_Changed(object sender, RoutedEventArgs e)
+        {
+            if (sender is not CheckBox checkBox || checkBox.Tag is not SqliteColumnInfo column)
+            {
+                return;
+            }
+
+            column.IsIncluded = checkBox.IsChecked == true;
+
+            if (_currentTable == null || !_currentTable.Columns.Contains(column))
+            {
+                return;
+            }
+
+            var gridColumn = TableDataGrid.Columns.FirstOrDefault(c => ReferenceEquals(c.Tag, column));
+            gridColumn?.Visibility = column.IsIncluded ? Visibility.Visible : Visibility.Collapsed;
+
+            foreach (var col in TableDataGrid.Columns)
+            {
+                if (col.Width.IsStar)
+                {
+                    col.Width = new DataGridLength(1, DataGridLengthUnitType.Auto);
+                }
+            }
+
+            _lastColumnAutoWidth = double.NaN;
+            UpdateDataGridVisibility();
+        }
+
+        private void UpdateDataGridVisibility()
+        {
+            bool hasVisibleColumns = TableDataGrid.Columns.Any(c => c.Visibility == Visibility.Visible);
+            TableDataGrid.Visibility = hasVisibleColumns ? Visibility.Visible : Visibility.Collapsed;
+            NoColumnsSelectedText.Visibility = hasVisibleColumns ? Visibility.Collapsed : Visibility.Visible;
+
+            if (hasVisibleColumns)
+            {
+                // Defer measurement until layout has completed so ActualWidth values are valid
+                // when deciding whether to stretch the last visible column.
+                TableDataGrid.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, AdjustLastColumnWidth);
+            }
         }
 
         private void TableDataGrid_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -210,12 +270,40 @@ namespace Peek.FilePreviewer.Controls
 
         private void AdjustLastColumnWidth()
         {
-            if (TableDataGrid.Columns.Count == 0 || TableDataGrid.ActualWidth <= 0)
+            if (_disposed || TableDataGrid.ActualWidth <= 0)
             {
                 return;
             }
 
-            var lastCol = TableDataGrid.Columns[^1];
+            var visibleColumns = TableDataGrid.Columns.Where(c => c.Visibility == Visibility.Visible).ToList();
+            if (visibleColumns.Count == 0)
+            {
+                return;
+            }
+
+            var lastCol = visibleColumns[^1];
+
+            // Reset any Star-stretched column that is no longer the last visible column,
+            // or the last column itself if its natural auto-width has not been captured yet.
+            bool needsRelayout = false;
+            foreach (var col in TableDataGrid.Columns)
+            {
+                bool isLastVisible = ReferenceEquals(col, lastCol);
+                if (col.Width.IsStar && (!isLastVisible || double.IsNaN(_lastColumnAutoWidth)))
+                {
+                    col.Width = new DataGridLength(1, DataGridLengthUnitType.Auto);
+                    if (col.Visibility == Visibility.Visible)
+                    {
+                        needsRelayout = true;
+                    }
+                }
+            }
+
+            if (needsRelayout)
+            {
+                TableDataGrid.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, AdjustLastColumnWidth);
+                return;
+            }
 
             // Capture the last column's natural auto-width the first time it is measured.
             // Once the column is Star-stretched we keep using the stored value so that
@@ -231,9 +319,9 @@ namespace Peek.FilePreviewer.Controls
             }
 
             double otherColumnsWidth = 0;
-            for (int i = 0; i < TableDataGrid.Columns.Count - 1; i++)
+            for (int i = 0; i < visibleColumns.Count - 1; i++)
             {
-                otherColumnsWidth += TableDataGrid.Columns[i].ActualWidth;
+                otherColumnsWidth += visibleColumns[i].ActualWidth;
             }
 
             lastCol.Width = otherColumnsWidth + _lastColumnAutoWidth < TableDataGrid.ActualWidth
@@ -243,17 +331,23 @@ namespace Peek.FilePreviewer.Controls
 
         private void ClearDataView()
         {
+            _cancelTableDataLoad?.Invoke();
+            _cancelTableDataLoad = null;
             _lastColumnAutoWidth = double.NaN;
             TableDataGrid.Columns.Clear();
             TableDataGrid.ItemsSource = null;
-            RecordCountHeader.Visibility = Visibility.Collapsed;
+            _currentTable = null;
+            RecordCountFooter.Visibility = Visibility.Collapsed;
             TableDataGrid.Visibility = Visibility.Collapsed;
+            NoColumnsSelectedText.Visibility = Visibility.Collapsed;
             NoSelectionText.Visibility = Visibility.Visible;
         }
 
         public void Dispose()
         {
-            _loadTableDataCts?.Dispose();
+            _disposed = true;
+            _cancelTableDataLoad?.Invoke();
+            _cancelTableDataLoad = null;
         }
 
         public sealed class SqliteTreeNode
@@ -263,6 +357,8 @@ namespace Peek.FilePreviewer.Controls
             public string Glyph { get; set; } = string.Empty;
 
             public SqliteTableInfo? Table { get; set; }
+
+            public SqliteColumnInfo? Column { get; set; }
         }
     }
 }
