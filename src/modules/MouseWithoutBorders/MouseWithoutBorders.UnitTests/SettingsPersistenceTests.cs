@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.IO.Abstractions;
+using System.IO.Abstractions.TestingHelpers;
 using System.Security.Principal;
 using System.Text.Json;
 using Microsoft.PowerToys.Settings.UI.Library;
@@ -114,6 +115,28 @@ public sealed class SettingsPersistenceTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void WriteFailureDuringSaveIsRetriedThroughRealSettingsUtils(bool unauthorizedAccess)
+    {
+        var fileSystem = new MockFileSystem();
+        Exception firstWriteFailure = unauthorizedAccess
+            ? new UnauthorizedAccessException("Synthetic first-write access failure.")
+            : new IOException("The process cannot access the file because it is being used by another process.", unchecked((int)0x80070020));
+        var file = new FailFirstWriteFile(fileSystem, firstWriteFailure);
+        var settingsUtils = new SettingsUtils(file, new SettingPath(fileSystem.Directory, fileSystem.Path));
+        var scheduler = new QueuedSaveScheduler();
+        var settings = new MwbSettings(settingsUtils, CreateSettings(RequestedKey), new PassthroughPairingKeyCodec(), scheduler);
+
+        settings.SaveSettings();
+        scheduler.RunNext();
+
+        Assert.AreEqual(2, file.WriteAttempts);
+        using var saved = JsonDocument.Parse(fileSystem.File.ReadAllText(settingsUtils.GetSettingsFilePath(MouseWithoutBordersSettings.ModuleName)));
+        Assert.AreEqual(RequestedKey, GetKey(saved));
+    }
+
+    [TestMethod]
     public void QueuedSavePreservesPropertiesWhenLiveValuesChange()
     {
         var writer = new RecordingSettingsUtils();
@@ -159,10 +182,33 @@ public sealed class SettingsPersistenceTests
         {
         }
 
-        public override void SaveSettings(string json, string powertoy = "", string fileName = DefaultFileName)
+        public override void SaveSettingsOrThrow(string json, string powertoy = "", string fileName = DefaultFileName)
         {
             BeforeWrite?.Invoke();
             Writes.Add(json);
+        }
+    }
+
+    private sealed class FailFirstWriteFile : MockFile
+    {
+        private readonly Exception firstWriteFailure;
+
+        public FailFirstWriteFile(MockFileSystem fileSystem, Exception firstWriteFailure)
+            : base(fileSystem)
+        {
+            this.firstWriteFailure = firstWriteFailure;
+        }
+
+        public int WriteAttempts { get; private set; }
+
+        public override void WriteAllText(string path, string? contents)
+        {
+            if (++WriteAttempts == 1)
+            {
+                throw firstWriteFailure;
+            }
+
+            base.WriteAllText(path, contents);
         }
     }
 
