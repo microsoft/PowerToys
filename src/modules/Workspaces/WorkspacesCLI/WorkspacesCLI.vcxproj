@@ -69,7 +69,7 @@
   <Import Project="$(RepoRoot)deps\spdlog.props" />
   <Import Project="$(RepoRoot)packages\Microsoft.Windows.CppWinRT.2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.targets" />
   <Import Project="$(RepoRoot)packages\Microsoft.Windows.ImplementationLibrary.1.0.260126.7\build\native\Microsoft.Windows.ImplementationLibrary.targets" />
-  <Target Name="StageWorkspacesCliShim" AfterTargets="Build">
+  <Target Name="StageWorkspacesCliShim" AfterTargets="Build" Condition="'$(CppAnalyzeOnly)' != 'true'">
     <MakeDir Directories="$(OutDir)bin" />
     <Copy SourceFiles="$(OutDir)CliShim\PowerToys.CliShim.exe" DestinationFiles="$(OutDir)bin\PowerToys.Workspaces.CLI.exe" SkipUnchangedFiles="true" />
   </Target>

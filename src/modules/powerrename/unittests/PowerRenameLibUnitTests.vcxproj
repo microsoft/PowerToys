@@ -102,7 +102,7 @@
     </None>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
-  <Target Name="CopyTestData" AfterTargets="Build">
+  <Target Name="CopyTestData" AfterTargets="Build" Condition="'$(CppAnalyzeOnly)' != 'true'">
     <ItemGroup>
       <TestDataFiles Include="$(ProjectDir)testdata\**\*.*" />
     </ItemGroup>

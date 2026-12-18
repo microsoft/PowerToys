@@ -66,14 +66,6 @@
       <ModuleDefinitionFile>dll.def</ModuleDefinitionFile>
       <AdditionalDependencies>runtimeobject.lib;$(CoreLibraryDependencies)</AdditionalDependencies>
     </Link>
-    <PreBuildEvent>
-      <Command>del $(OutDir)\NewPlusPackage.msix /q
-MakeAppx.exe pack /d . /p $(OutDir)NewPlusPackage.msix /nv</Command>
-    </PreBuildEvent>
-    <PostBuildEvent>
-      <Command>
-      </Command>
-    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
     <ClCompile>
@@ -97,14 +89,6 @@ MakeAppx.exe pack /d . /p $(OutDir)NewPlusPackage.msix /nv</Command>
       <ModuleDefinitionFile>dll.def</ModuleDefinitionFile>
       <AdditionalDependencies>runtimeobject.lib;$(CoreLibraryDependencies)</AdditionalDependencies>
     </Link>
-    <PreBuildEvent>
-      <Command>del $(OutDir)\NewPlusPackage.msix /q
-MakeAppx.exe pack /d . /p $(OutDir)NewPlusPackage.msix /nv</Command>
-    </PreBuildEvent>
-    <PostBuildEvent>
-      <Command>
-      </Command>
-    </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="dll_main.h" />
@@ -237,5 +221,39 @@ MakeAppx.exe pack /d . /p $(OutDir)NewPlusPackage.msix /nv</Command>
     </PropertyGroup>
     <Error Condition="!Exists('$(RepoRoot)packages\Microsoft.Windows.CppWinRT.2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.props')" Text="$([System.String]::Format('$(ErrorText)', '$(RepoRoot)packages\Microsoft.Windows.CppWinRT.2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.props'))" />
     <Error Condition="!Exists('$(RepoRoot)packages\Microsoft.Windows.CppWinRT.2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.targets')" Text="$([System.String]::Format('$(ErrorText)', '$(RepoRoot)packages\Microsoft.Windows.CppWinRT.2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.targets'))" />
+  </Target>
+  <!-- Pack only AppxManifest.xml and Assets\**\* via a MakeAppx mapping file (never /d .) so source/project/template files are never bundled into the shipped MSIX. -->
+  <Target Name="_PrepareContextMenuMsixMapping"
+          Condition="'$(CppAnalyzeOnly)' != 'true'">
+    <PropertyGroup>
+      <_ContextMenuMsixMapFile>$(IntDir)NewPlusPackage.msix.map</_ContextMenuMsixMapFile>
+      <_ContextMenuMsixOutput>$(OutDir)NewPlusPackage.msix</_ContextMenuMsixOutput>
+    </PropertyGroup>
+    <ItemGroup>
+      <_ContextMenuMsixAssets Include="$(MSBuildProjectDirectory)\Assets\**\*" />
+      <_ContextMenuMsixMapLines Include="[Files]" />
+      <_ContextMenuMsixMapLines Include="&quot;$(MSBuildProjectDirectory)\AppxManifest.xml&quot; &quot;AppxManifest.xml&quot;" />
+      <_ContextMenuMsixMapLines Include="@(_ContextMenuMsixAssets->'&quot;%(FullPath)&quot; &quot;Assets\%(RecursiveDir)%(Filename)%(Extension)&quot;')" />
+    </ItemGroup>
+    <MakeDir Directories="$(IntDir)" />
+    <WriteLinesToFile File="$(_ContextMenuMsixMapFile)"
+                      Lines="@(_ContextMenuMsixMapLines)"
+                      Overwrite="true"
+                      Encoding="UTF-8"
+                      WriteOnlyWhenDifferent="true" />
+  </Target>
+  <Target Name="BuildContextMenuMsixPackage"
+          AfterTargets="Build"
+          DependsOnTargets="_PrepareContextMenuMsixMapping"
+          Inputs="$(MSBuildProjectDirectory)\AppxManifest.xml;@(_ContextMenuMsixAssets);$(_ContextMenuMsixMapFile)"
+          Outputs="$(_ContextMenuMsixOutput)"
+          Condition="'$(CppAnalyzeOnly)' != 'true'">
+    <PropertyGroup>
+      <_MakeAppxExe Condition="'$(PreferredToolArchitecture)' == 'arm64' and Exists('$(WindowsSdkDir)bin\$(TargetPlatformVersion)\arm64\MakeAppx.exe')">$(WindowsSdkDir)bin\$(TargetPlatformVersion)\arm64\MakeAppx.exe</_MakeAppxExe>
+      <_MakeAppxExe Condition="'$(_MakeAppxExe)' == '' and Exists('$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\MakeAppx.exe')">$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\MakeAppx.exe</_MakeAppxExe>
+      <_MakeAppxExe Condition="'$(_MakeAppxExe)' == ''">MakeAppx.exe</_MakeAppxExe>
+    </PropertyGroup>
+    <MakeDir Directories="$(OutDir)" />
+    <Exec Command="&quot;$(_MakeAppxExe)&quot; pack /f &quot;$(_ContextMenuMsixMapFile)&quot; /p &quot;$(_ContextMenuMsixOutput)&quot; /nv /o" />
   </Target>
 </Project>

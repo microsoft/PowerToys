@@ -72,6 +72,34 @@
     <NoWarn>$(NoWarn);CS8305;SA1500;CA1852</NoWarn>
   </PropertyGroup>
 
+  <!--
+    Disable CsWinRT projection generation for C# projects that do not declare any projection
+    includes, filters, params, or authoring. CsWinRTRemoveWinMDReferences still runs unconditionally
+    so referenced WinRT components (e.g., PowerToys.Interop) are removed from ReferencePath and
+    their implementation DLLs still copy local. Both properties must be overridden without an
+    == '' guard because Microsoft.Windows.CsWinRT.targets is imported earlier and defaults them
+    to true.
+  -->
+  <PropertyGroup Condition="'$(MSBuildProjectExtension)' == '.csproj' and '$(CsWinRTIncludes)' == '' and '$(CsWinRTFilters)' == '' and '$(CsWinRTParams)' == '' and '$(CsWinRTComponent)' != 'true' and '$(CsWinRTPrivateProjection)' != 'true' and '$(CsWinRTIncludesPrivate)' == ''">
+    <CsWinRTGenerateProjection>false</CsWinRTGenerateProjection>
+    <CsWinRTEnabled>false</CsWinRTEnabled>
+  </PropertyGroup>
+
+  <!--
+    Test-project MSBuild optimizations:
+    - Microsoft.Testing.Platform (EnableMSTestRunner=true) clears _IsVSTestTestProject in the
+      .NET SDK, so opt test projects out of ValidateExecutableReferencesMatchSelfContained directly.
+    - Non-WinUI test projects do not produce or consume a project .pri file; override
+      AppxGeneratePriEnabled unconditionally here because MrtCore.PriGen.targets defaults it to
+      true before Directory.Build.targets is imported.
+  -->
+  <PropertyGroup Condition="'$(IsTestProject)' == 'true'">
+    <ValidateExecutableReferencesMatchSelfContained Condition="'$(ValidateExecutableReferencesMatchSelfContained)' == ''">false</ValidateExecutableReferencesMatchSelfContained>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(IsTestProject)' == 'true' and '$(UseWinUI)' != 'true'">
+    <AppxGeneratePriEnabled>false</AppxGeneratePriEnabled>
+  </PropertyGroup>
+
   <!-- Skipped test projects when BuildTests=false: no-op build and remove references.
        This must be in targets (not props) so it runs AFTER the project file adds its items. -->
   <PropertyGroup Condition="'$(_IsSkippedTestProject)' == 'true'">
@@ -109,19 +137,35 @@
        We don't define empty Build/Rebuild/Clean targets here because MSBuild Target definitions with Condition
        on the Target element still override the default targets even when condition is false. -->
 
-  <!-- Clean up unused VC++ runtime DLLs that CopyCppRuntimeToOutputDir copies from the full
-       VCRedist tree (MFC, C++ AMP, OpenMP). No PowerToys binary links against these — verified
-       with dumpbin /dependents across all installed binaries. -->
-  <Target Name="RemoveUnusedVCRuntimeDlls"
-          AfterTargets="Build"
-          Condition="'$(CopyCppRuntimeToOutputDir)' == 'true' and '$(MSBuildProjectExtension)' == '.vcxproj'">
+  <!-- Prevent CopyCppRuntimeToOutputDir from globbing or copying unused VC++ runtime DLLs
+       (MFC, C++ AMP, OpenMP). Narrowing CppRuntimeFilesPath / DebugCppRuntimeFilesPath before
+       ComputeReferenceCLInput also keeps those DLLs out of CopyLocal.read/write tlogs so
+       incremental up-to-date checks stay clean. No PowerToys binary links against these —
+       verified with dumpbin /dependents across all installed binaries. -->
+  <Target Name="FilterUnusedVCRuntimeFilesPath"
+          BeforeTargets="ComputeReferenceCLInput"
+          Condition="'$(CopyCppRuntimeToOutputDir)' == 'true' and '$(ApplicationType)' == '' and '$(MSBuildProjectExtension)' == '.vcxproj'">
+    <PropertyGroup Condition="'$(UseDebugLibraries)' != 'true' and '$(VCToolsRedistInstallDir)' != '' and '$(PlatformShortName)' != '' and '$(PlatformToolsetVersion)' != ''">
+      <_VcCrtSubdir>$(VCToolsRedistInstallDir)$(PlatformShortName)\Microsoft.VC$(PlatformToolsetVersion).CRT</_VcCrtSubdir>
+      <CppRuntimeFilesPath Condition="Exists('$(_VcCrtSubdir)')">$(_VcCrtSubdir)</CppRuntimeFilesPath>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(UseDebugLibraries)' == 'true' and '$(VCToolsRedistInstallDir)' != '' and '$(PlatformShortName)' != '' and '$(PlatformToolsetVersion)' != ''">
+      <_VcDebugCrtSubdir>$(VCToolsRedistInstallDir)Debug_NonRedist\$(PlatformShortName)\Microsoft.VC$(PlatformToolsetVersion).DebugCRT</_VcDebugCrtSubdir>
+      <_UcrtDebugDir Condition="'$(PlatformShortName)' == 'x64'">$(UniversalDebugCRT_ExecutablePath_x64)</_UcrtDebugDir>
+      <_UcrtDebugDir Condition="'$(PlatformShortName)' == 'ARM64'">$(UniversalDebugCRT_ExecutablePath_ARM64)</_UcrtDebugDir>
+      <_UcrtDebugDir Condition="'$(PlatformShortName)' == 'x86'">$(UniversalDebugCRT_ExecutablePath_x86)</_UcrtDebugDir>
+      <DebugCppRuntimeFilesPath Condition="Exists('$(_VcDebugCrtSubdir)')">$(_VcDebugCrtSubdir);$(_UcrtDebugDir)</DebugCppRuntimeFilesPath>
+    </PropertyGroup>
+  </Target>
+
+  <!-- Defensive pre-copy fallback in case a future toolset layout does not match Microsoft.VC*.CRT. -->
+  <Target Name="ExcludeUnusedVCRuntimeCopyLocalPaths"
+          AfterTargets="ComputeReferenceCLInput"
+          BeforeTargets="_CopyFilesMarkedCopyLocal;CopyFilesToOutputDirectory"
+          Condition="'$(CopyCppRuntimeToOutputDir)' == 'true' and '$(ApplicationType)' == '' and '$(MSBuildProjectExtension)' == '.vcxproj'">
     <ItemGroup>
-      <_UnusedVCRuntimeDlls Include="$(OutDir)mfc140*.dll" />
-      <_UnusedVCRuntimeDlls Include="$(OutDir)mfcm140*.dll" />
-      <_UnusedVCRuntimeDlls Include="$(OutDir)vcamp140*.dll" />
-      <_UnusedVCRuntimeDlls Include="$(OutDir)vcomp140*.dll" />
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)"
+                               Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Filename)', '(?i)^(mfc140|mfcm140|vcamp140|vcomp140)'))" />
     </ItemGroup>
-    <Delete Files="@(_UnusedVCRuntimeDlls)" Condition="'@(_UnusedVCRuntimeDlls)' != ''" />
-    <Message Importance="normal" Text="Cleaned up unused VC runtime DLLs: @(_UnusedVCRuntimeDlls)" Condition="'@(_UnusedVCRuntimeDlls)' != ''" />
   </Target>
 </Project>

@@ -1,11 +1,69 @@
 <Project>
   <!--
-    Builds a module's own sparse package after the module builds.
+    Builds a module's own sparse package incrementally after the module builds.
     Set ModuleSparsePackageManifest to the module's AppxManifest.xml (Images\ beside it).
+    Optionally set ModuleSparsePackageName to enable IDE Fast Up-To-Date Check tracking.
     Output: <Platform>\<Configuration>\SparsePackages\<Name>.msix, where Name is the Identity Name without "Microsoft.PowerToys.".
     See doc/devdocs/modules/sparse-identity.md.
   -->
-  <Target Name="BuildModuleSparsePackage" AfterTargets="Build" Condition="'$(ModuleSparsePackageManifest)' != ''">
+  <ItemGroup Condition="'$(ModuleSparsePackageManifest)' != ''">
+    <UpToDateCheckInput Include="$(ModuleSparsePackageManifest)" />
+    <UpToDateCheckInput Include="$(RepoRoot)src\Version.props" />
+    <UpToDateCheckInput Include="$(MSBuildThisFileDirectory)BuildSparsePackage.ps1" />
+    <UpToDateCheckInput Include="$(MSBuildThisFileDirectory)ModuleSparsePackage.targets" />
+    <UpToDateCheckBuilt Include="$(RepoRoot)$(Platform)\$(Configuration)\SparsePackages\$(ModuleSparsePackageName).msix"
+                        Condition="'$(ModuleSparsePackageName)' != ''" />
+  </ItemGroup>
+
+  <Target Name="_PrepareModuleSparsePackage"
+          Condition="'$(ModuleSparsePackageManifest)' != '' and '$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_ModuleSparsePackageName>$(ModuleSparsePackageName)</_ModuleSparsePackageName>
+    </PropertyGroup>
+    <XmlPeek Condition="'$(_ModuleSparsePackageName)' == ''"
+             XmlInputPath="$(ModuleSparsePackageManifest)"
+             Query="/m:Package/m:Identity/@Name"
+             Namespaces="&lt;Namespace Prefix='m' Uri='http://schemas.microsoft.com/appx/manifest/foundation/windows10' /&gt;">
+      <Output TaskParameter="Result" PropertyName="_ModuleSparseIdentityName" />
+    </XmlPeek>
+    <PropertyGroup>
+      <_ModuleSparsePackageName Condition="'$(_ModuleSparsePackageName)' == '' and '$(_ModuleSparseIdentityName)' != ''">$([System.Text.RegularExpressions.Regex]::Replace('$(_ModuleSparseIdentityName)', '^Microsoft\.PowerToys\.', ''))</_ModuleSparsePackageName>
+      <_ModuleSparsePackageOutput Condition="'$(ModuleSparsePackageOutput)' != ''">$(ModuleSparsePackageOutput)</_ModuleSparsePackageOutput>
+      <_ModuleSparsePackageOutput Condition="'$(_ModuleSparsePackageOutput)' == ''">$(RepoRoot)$(Platform)\$(Configuration)\SparsePackages\$(_ModuleSparsePackageName).msix</_ModuleSparsePackageOutput>
+      <_ModuleSparseImagesDir>$([System.IO.Path]::GetDirectoryName('$(ModuleSparsePackageManifest)'))\Images</_ModuleSparseImagesDir>
+      <_ModuleSparseConfigStamp>$(IntermediateOutputPath)$(_ModuleSparsePackageName).sparse.config.stamp</_ModuleSparseConfigStamp>
+      <_ModuleSparseCertThumbprintFile>$(MSBuildThisFileDirectory).user\PowerToysSparse.certificate.sample.thumbprint</_ModuleSparseCertThumbprintFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <_ModuleSparseConfigLines Include="Platform=$(Platform)" />
+      <_ModuleSparseConfigLines Include="Configuration=$(Configuration)" />
+      <_ModuleSparseConfigLines Include="CIBuild=$(CIBuild)" />
+      <_ModuleSparseConfigLines Include="Version=$(Version)" />
+      <_ModuleSparseConfigLines Include="Manifest=$(ModuleSparsePackageManifest)" />
+    </ItemGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <WriteLinesToFile File="$(_ModuleSparseConfigStamp)"
+                      Lines="@(_ModuleSparseConfigLines)"
+                      Overwrite="true"
+                      Encoding="UTF-8"
+                      WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <_ModuleSparsePackageInputs Include="$(ModuleSparsePackageManifest)" />
+      <_ModuleSparsePackageInputs Include="$(MSBuildThisFileDirectory)BuildSparsePackage.ps1" />
+      <_ModuleSparsePackageInputs Include="$(MSBuildThisFileDirectory)ModuleSparsePackage.targets" />
+      <_ModuleSparsePackageInputs Include="$(RepoRoot)src\Version.props" />
+      <_ModuleSparsePackageInputs Include="$(_ModuleSparseImagesDir)\**\*" Condition="Exists('$(_ModuleSparseImagesDir)')" />
+      <_ModuleSparsePackageInputs Include="$(_ModuleSparseConfigStamp)" />
+      <_ModuleSparsePackageInputs Include="$(_ModuleSparseCertThumbprintFile)" Condition="'$(CIBuild)' != 'true' and Exists('$(_ModuleSparseCertThumbprintFile)')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="BuildModuleSparsePackage"
+          AfterTargets="Build"
+          DependsOnTargets="_PrepareModuleSparsePackage"
+          Inputs="@(_ModuleSparsePackageInputs)"
+          Outputs="$(_ModuleSparsePackageOutput)"
+          Condition="'$(ModuleSparsePackageManifest)' != '' and '$(DesignTimeBuild)' != 'true'">
     <PropertyGroup>
       <_ModuleSparseCIParams Condition="'$(CIBuild)' == 'true'">-NoSign -CIBuild</_ModuleSparseCIParams>
     </PropertyGroup>

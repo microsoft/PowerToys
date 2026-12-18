@@ -7,21 +7,6 @@
     <NoSignCI>true</NoSignCI>
   </PropertyGroup>
 
-  <!-- Target to generate sparse MSIX package -->
-  <Target Name="GenerateSparsePackage" BeforeTargets="PrepareForBuild">
-    <!-- Use NoSign only for CI builds to avoid certificate issues on hosted agents -->
-    <PropertyGroup>
-      <NoSignParam Condition="'$(NoSignCI)' == 'true'">-NoSign</NoSignParam>
-      <NoSignParam Condition="'$(NoSignCI)' != 'true'"></NoSignParam>
-      <CIBuildParam Condition="'$(CIBuild)' == 'true'">-CIBuild</CIBuildParam>
-      <CIBuildParam Condition="'$(CIBuild)' != 'true'"></CIBuildParam>
-    </PropertyGroup>
-    
-  <Exec Command="pwsh -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)BuildSparsePackage.ps1&quot; -Platform $(Platform) -Configuration $(Configuration) $(NoSignParam) $(CIBuildParam)" 
-          ContinueOnError="false"
-          WorkingDirectory="$(MSBuildThisFileDirectory)" />
-  </Target>
-
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
       <Configuration>Debug</Configuration>
@@ -116,5 +101,56 @@
 
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
+
+  <!-- Incremental sparse MSIX packaging: capture build/signing config in a stamp file so
+       switching CIBuild/NoSignCI or regenerating the dev cert invalidates the package. -->
+  <Target Name="_PrepareSparsePackageInputs"
+          Condition="'$(CppAnalyzeOnly)' != 'true'">
+    <PropertyGroup>
+      <_SparsePackageOutput>$(RepoRoot)$(Platform)\$(Configuration)\PowerToysSparse.msix</_SparsePackageOutput>
+      <_SparsePackageConfigStamp>$(IntDir)PowerToysSparse.msix.config.stamp</_SparsePackageConfigStamp>
+      <_SparseCertThumbprintFile>$(MSBuildThisFileDirectory).user\PowerToysSparse.certificate.sample.thumbprint</_SparseCertThumbprintFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <_SparsePackageConfigLines Include="Platform=$(Platform)" />
+      <_SparsePackageConfigLines Include="Configuration=$(Configuration)" />
+      <_SparsePackageConfigLines Include="CIBuild=$(CIBuild)" />
+      <_SparsePackageConfigLines Include="NoSignCI=$(NoSignCI)" />
+      <_SparsePackageConfigLines Include="Version=$(Version)" />
+    </ItemGroup>
+    <MakeDir Directories="$(IntDir)" />
+    <WriteLinesToFile File="$(_SparsePackageConfigStamp)"
+                      Lines="@(_SparsePackageConfigLines)"
+                      Overwrite="true"
+                      Encoding="UTF-8"
+                      WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <_SparsePackageInputs Include="$(MSBuildThisFileDirectory)AppxManifest.xml" />
+      <_SparsePackageInputs Include="$(MSBuildThisFileDirectory)BuildSparsePackage.ps1" />
+      <_SparsePackageInputs Include="$(MSBuildThisFileDirectory)Images\**\*" Condition="Exists('$(MSBuildThisFileDirectory)Images')" />
+      <_SparsePackageInputs Include="$(RepoRoot)src\Version.props" />
+      <_SparsePackageInputs Include="$(_SparsePackageConfigStamp)" />
+      <_SparsePackageInputs Include="$(_SparseCertThumbprintFile)" Condition="'$(NoSignCI)' != 'true' and Exists('$(_SparseCertThumbprintFile)')" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Target to generate sparse MSIX package incrementally -->
+  <Target Name="GenerateSparsePackage"
+          BeforeTargets="PrepareForBuild"
+          DependsOnTargets="_PrepareSparsePackageInputs"
+          Inputs="@(_SparsePackageInputs)"
+          Outputs="$(_SparsePackageOutput)"
+          Condition="'$(CppAnalyzeOnly)' != 'true'">
+    <!-- Use NoSign only for CI builds to avoid certificate issues on hosted agents -->
+    <PropertyGroup>
+      <NoSignParam Condition="'$(NoSignCI)' == 'true'">-NoSign</NoSignParam>
+      <NoSignParam Condition="'$(NoSignCI)' != 'true'"></NoSignParam>
+      <CIBuildParam Condition="'$(CIBuild)' == 'true'">-CIBuild</CIBuildParam>
+      <CIBuildParam Condition="'$(CIBuild)' != 'true'"></CIBuildParam>
+    </PropertyGroup>
+    <Exec Command="pwsh -NonInteractive -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)BuildSparsePackage.ps1&quot; -Platform $(Platform) -Configuration $(Configuration) $(NoSignParam) $(CIBuildParam)"
+          ContinueOnError="false"
+          WorkingDirectory="$(MSBuildThisFileDirectory)" />
+  </Target>
 
 </Project>

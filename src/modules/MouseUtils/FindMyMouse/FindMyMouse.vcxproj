@@ -12,6 +12,8 @@
     <WindowsAppSdkBootstrapInitialize>false</WindowsAppSdkBootstrapInitialize>
     <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
     <WindowsAppSDKVerifyTransitiveDependencies>false</WindowsAppSDKVerifyTransitiveDependencies>
+    <!-- Prevent WebView2 Common.targets from copying Microsoft.Web.WebView2.Core.dll into the native OutDir. -->
+    <WebView2EnableCsWinRTProjectionExcludeCoreRef>true</WebView2EnableCsWinRTProjectionExcludeCoreRef>
     <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
   </PropertyGroup>
   <ItemGroup>
@@ -134,12 +136,6 @@
         <PrecompiledHeader>NotUsing</PrecompiledHeader>
       </ClCompile>
     </ItemGroup>
-  </Target>
-  <Target Name="RemoveManagedWebView2CoreFromNativeOutDir" AfterTargets="Build">
-    <ItemGroup>
-      <_ToDelete Include="$(OutDir)Microsoft.Web.WebView2.Core.dll" />
-    </ItemGroup>
-    <Delete Files="@(_ToDelete)" Condition="Exists('%(Identity)')" />
   </Target>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

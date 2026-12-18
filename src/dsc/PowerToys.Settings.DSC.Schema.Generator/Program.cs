@@ -62,7 +62,9 @@ internal sealed class Program
             {
                 var manifestFileContents = DSCGeneration.EmitManifestFileContents();
                 File.WriteAllText(manifestOutputPath, manifestFileContents);
-                var debugSettingsPath = Path.Combine(Directory.GetParent(dllPath).FullName, "PowerToys.Settings.exe");
+                var debugSettingsPath = args.Length >= 4 && !string.IsNullOrWhiteSpace(args[3])
+                    ? args[3]
+                    : Path.Combine(Directory.GetParent(dllPath).FullName, "PowerToys.Settings.exe");
                 outputFileContents = DSCGeneration.EmitModuleFileContents(moduleSettings, generalSettings, debugSettingsPath);
             }
 

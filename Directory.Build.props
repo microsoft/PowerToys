@@ -17,7 +17,6 @@
     <PackageTags>PowerToys</PackageTags>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisMode>Recommended</AnalysisMode>
-    <_SkipUpgradeNetAnalyzersNuGetWarning>true</_SkipUpgradeNetAnalyzersNuGetWarning>
     <NuGetAuditMode>direct</NuGetAuditMode>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>    <!-- Source commit is exposed explicitly via Version.props/version_gen.h. -->
     <PlatformTarget>$(Platform)</PlatformTarget>
@@ -42,23 +41,30 @@
   </PropertyGroup>
 
   <!--
+    Identify test projects unconditionally (shared by BuildTests=false skipping and C++ Release WPO opt-out).
+    Match: projects ending in Test, Tests, UnitTests, UITests, FuzzTests, or in a folder named Tests.
+    Also matches projects starting with UnitTests- or UITest- (e.g., UnitTests-CommonLib).
+  -->
+  <PropertyGroup>
+    <_ProjectName>$(MSBuildProjectName)</_ProjectName>
+    <!-- Match any project ending with "Test" or "Tests" (covers UnitTests, UITests, FuzzTests, etc.) -->
+    <_IsTestProject Condition="$(_ProjectName.EndsWith('Test'))">true</_IsTestProject>
+    <_IsTestProject Condition="$(_ProjectName.EndsWith('Tests'))">true</_IsTestProject>
+    <!-- Match projects starting with UnitTests- or UITest- prefix -->
+    <_IsTestProject Condition="$(_ProjectName.StartsWith('UnitTests-'))">true</_IsTestProject>
+    <_IsTestProject Condition="$(_ProjectName.StartsWith('UITest-'))">true</_IsTestProject>
+    <!-- Match projects in a Tests folder -->
+    <_IsTestProject Condition="$(MSBuildProjectDirectory.Contains('\Tests\'))">true</_IsTestProject>
+  </PropertyGroup>
+
+  <!--
     Completely skip building test projects when BuildTests=false (e.g., Release pipeline).
     This avoids InternalsVisibleTo/signing issues by not compiling test code at all.
-    Match: projects ending in Test, Tests, UnitTests, UITests, FuzzTests, or in a folder named Tests.
-    Also matches projects starting with UnitTests- (e.g., UnitTests-CommonLib).
     Also removes all PackageReference/ProjectReference to prevent NuGet restore and dependency builds.
     Note: Checking both 'false' and 'False' to handle YAML boolean serialization.
   -->
-  <PropertyGroup Condition="'$(BuildTests)' == 'false' or '$(BuildTests)' == 'False'">
-    <_ProjectName>$(MSBuildProjectName)</_ProjectName>
-    <!-- Match any project ending with "Test" or "Tests" (covers UnitTests, UITests, FuzzTests, etc.) -->
-    <_IsSkippedTestProject Condition="$(_ProjectName.EndsWith('Test'))">true</_IsSkippedTestProject>
-    <_IsSkippedTestProject Condition="$(_ProjectName.EndsWith('Tests'))">true</_IsSkippedTestProject>
-    <!-- Match projects starting with UnitTests- or UITest- prefix -->
-    <_IsSkippedTestProject Condition="$(_ProjectName.StartsWith('UnitTests-'))">true</_IsSkippedTestProject>
-    <_IsSkippedTestProject Condition="$(_ProjectName.StartsWith('UITest-'))">true</_IsSkippedTestProject>
-    <!-- Match projects in a Tests folder -->
-    <_IsSkippedTestProject Condition="$(MSBuildProjectDirectory.Contains('\Tests\'))">true</_IsSkippedTestProject>
+  <PropertyGroup Condition="'$(_IsTestProject)' == 'true' and ('$(BuildTests)' == 'false' or '$(BuildTests)' == 'False')">
+    <_IsSkippedTestProject>true</_IsSkippedTestProject>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(_IsSkippedTestProject)' == 'true'">
@@ -96,11 +102,6 @@
     </PackageReference>
     <Compile Include="$(RepoRoot)src\codeAnalysis\GlobalSuppressions.cs" Link="GlobalSuppressions.cs" />
     <AdditionalFiles Include="$(RepoRoot)src\codeAnalysis\StyleCop.json" Link="StyleCop.json" />
-
-    <PackageReference Include="Microsoft.CodeAnalysis.NetAnalyzers">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
   </ItemGroup>
 
   <!-- In CI, we build and test with `/t:Build;Test` -->

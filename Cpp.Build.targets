@@ -13,4 +13,52 @@
   -->
   <Import Project="$(VcpkgRoot)\scripts\buildsystems\msbuild\vcpkg.targets"
           Condition="'$(MSBuildProjectExtension)' == '.vcxproj' and '$(VcpkgEnabled)' == 'true' and Exists('$(VcpkgRoot)\scripts\buildsystems\msbuild\vcpkg.targets')" />
+
+  <!--
+    Use non-incremental /LTCG on CI Release builds when WholeProgramOptimization is enabled.
+    VS defaults x64 WPO builds to UseFastLinkTimeCodeGeneration (/LTCG:incremental), which writes
+    throwaway .iobj/.ipdb files on ephemeral CI agents without any incremental reuse benefit.
+  -->
+  <ItemDefinitionGroup Condition="'$(Configuration)' == 'Release' and '$(CIBuild)' == 'true' and '$(CppAnalyzeOnly)' != 'true' and '$(WholeProgramOptimization)' == 'true'">
+    <Link>
+      <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <!--
+    Analyze-only C++ mode (/p:CppAnalyzeOnly=true):
+    Runs source generation (MIDL/WinMD/version/resource headers) and MSVC /analyze:only static
+    analysis while skipping code optimization, /GL whole-program optimization, resource compilation,
+    static-library archiving, linking, and post-build/pre-link events.
+    PCH-creating translation units (PrecompiledHeader == 'Create') must omit /analyze:only so
+    cl.exe still emits the .pch file required by the remaining translation units.
+  -->
+  <PropertyGroup Condition="'$(CppAnalyzeOnly)' == 'true'">
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+    <PreBuildEventUseInBuild>false</PreBuildEventUseInBuild>
+    <PostBuildEventUseInBuild>false</PostBuildEventUseInBuild>
+    <PreLinkEventUseInBuild>false</PreLinkEventUseInBuild>
+    <BuildLinkTargets />
+    <BuildLibTargets />
+    <BuildCompileTargets>$([MSBuild]::Unescape($([System.Text.RegularExpressions.Regex]::Replace('$(BuildCompileTargets)', '(?m)(?:^|;)\s*(?:_ImpLib|_Lib|_ResourceCompile)\s*(?=;|$)', ''))))</BuildCompileTargets>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup Condition="'$(CppAnalyzeOnly)' == 'true'">
+    <ClCompile>
+      <Optimization>Disabled</Optimization>
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <Target Name="_ConfigureCppAnalyzeOnly"
+          BeforeTargets="ClCompile"
+          Condition="'$(CppAnalyzeOnly)' == 'true' and '@(ClCompile)' != ''">
+    <ItemGroup>
+      <ClCompile>
+        <Optimization>Disabled</Optimization>
+        <WholeProgramOptimization>false</WholeProgramOptimization>
+        <AdditionalOptions Condition="'%(ClCompile.PrecompiledHeader)' != 'Create' and '%(ClCompile.EnablePREfast)' == 'true'">%(ClCompile.AdditionalOptions) /analyze:only</AdditionalOptions>
+      </ClCompile>
+    </ItemGroup>
+  </Target>
 </Project>

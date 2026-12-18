@@ -20,6 +20,7 @@
     <ApplicationIcon>Assets/Hosts/Hosts.ico</ApplicationIcon>
     <!-- MRT from windows app sdk will search for a pri file with the same name of the module before defaulting to resources.pri -->
     <ProjectPriFileName>PowerToys.Hosts.pri</ProjectPriFileName>
+    <ModuleSparsePackageName>Hosts</ModuleSparsePackageName>
     <ModuleSparsePackageManifest>$(MSBuildThisFileDirectory)AppxManifest.xml</ModuleSparsePackageManifest>
   </PropertyGroup>
 

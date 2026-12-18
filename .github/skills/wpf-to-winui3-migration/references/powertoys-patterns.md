@@ -322,19 +322,43 @@ Update `.pipelines/ESRPSigning_core.json` — all module binaries must use `WinU
 <Exec Command="powershell $(MSBuildThisFileDirectory)..\..\..\..\tools\build\convert-resx-to-rc.ps1" />
 ```
 
-### MSIX Packaging: PreBuild → PostBuild
+### MSIX Packaging: Incremental Mapping File Target (Never `pack /d .`)
 
-MSIX packaging must happen AFTER the build (artifacts not ready at PreBuild):
+Never run `MakeAppx.exe pack /d .` or `/d "$(MSBuildThisFileDirectory)."` in a build event — that packs `.cpp`/`.h`/`.vcxproj` source files into the shipped `.msix` and runs unconditionally on every build. Use an incremental `AfterTargets="Build"` target with a generated mapping file in `$(IntDir)` that lists only `AppxManifest.xml` and `Assets\**\*`, invoking the 64-bit Windows SDK `MakeAppx.exe`:
 
 ```xml
-<!-- Before -->
-<PreBuildEvent>MakeAppx.exe pack /d . /p "$(OutDir)Package.msix" /o</PreBuildEvent>
+<!-- Bad: packs entire project directory (source code leak!) and skips incrementality -->
+<PreBuildEvent>MakeAppx.exe pack /d . /p "$(OutDir)Package.msix" /nv</PreBuildEvent>
 
-<!-- After -->
-<PostBuildEvent>
-  if exist "$(OutDir)Package.msix" del "$(OutDir)Package.msix"
-  MakeAppx.exe pack /d "$(MSBuildThisFileDirectory)." /p "$(OutDir)Package.msix" /o
-</PostBuildEvent>
+<!-- Good: incremental target with explicit mapping file -->
+<Target Name="_PrepareContextMenuMsixMapping" Condition="'$(CppAnalyzeOnly)' != 'true'">
+  <PropertyGroup>
+    <_ContextMenuMsixMapFile>$(IntDir)Package.msix.map</_ContextMenuMsixMapFile>
+    <_ContextMenuMsixOutput>$(OutDir)Package.msix</_ContextMenuMsixOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <_ContextMenuMsixAssets Include="$(MSBuildProjectDirectory)\Assets\**\*" />
+    <_ContextMenuMsixMapLines Include="[Files]" />
+    <_ContextMenuMsixMapLines Include="&quot;$(MSBuildProjectDirectory)\AppxManifest.xml&quot; &quot;AppxManifest.xml&quot;" />
+    <_ContextMenuMsixMapLines Include="@(_ContextMenuMsixAssets->'&quot;%(FullPath)&quot; &quot;Assets\%(RecursiveDir)%(Filename)%(Extension)&quot;')" />
+  </ItemGroup>
+  <MakeDir Directories="$(IntDir)" />
+  <WriteLinesToFile File="$(_ContextMenuMsixMapFile)" Lines="@(_ContextMenuMsixMapLines)" Overwrite="true" Encoding="UTF-8" WriteOnlyWhenDifferent="true" />
+</Target>
+<Target Name="BuildContextMenuMsixPackage"
+        AfterTargets="Build"
+        DependsOnTargets="_PrepareContextMenuMsixMapping"
+        Inputs="$(MSBuildProjectDirectory)\AppxManifest.xml;@(_ContextMenuMsixAssets);$(_ContextMenuMsixMapFile)"
+        Outputs="$(_ContextMenuMsixOutput)"
+        Condition="'$(CppAnalyzeOnly)' != 'true'">
+  <PropertyGroup>
+    <_MakeAppxExe Condition="'$(PreferredToolArchitecture)' == 'arm64' and Exists('$(WindowsSdkDir)bin\$(TargetPlatformVersion)\arm64\MakeAppx.exe')">$(WindowsSdkDir)bin\$(TargetPlatformVersion)\arm64\MakeAppx.exe</_MakeAppxExe>
+    <_MakeAppxExe Condition="'$(_MakeAppxExe)' == '' and Exists('$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\MakeAppx.exe')">$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\MakeAppx.exe</_MakeAppxExe>
+    <_MakeAppxExe Condition="'$(_MakeAppxExe)' == ''">MakeAppx.exe</_MakeAppxExe>
+  </PropertyGroup>
+  <MakeDir Directories="$(OutDir)" />
+  <Exec Command="&quot;$(_MakeAppxExe)&quot; pack /f &quot;$(_ContextMenuMsixMapFile)&quot; /p &quot;$(_ContextMenuMsixOutput)&quot; /nv /o" />
+</Target>
 ```
 
 ### RC File Icon Path Escaping
@@ -509,7 +533,7 @@ If the module communicates with the runner or settings UI:
 - [ ] Run `generateAllFileComponents.ps1`; handle phantom artifacts
 - [ ] Update ESRP signing paths to `WinUI3Apps\\`
 - [ ] Fix `$(SolutionDir)` → `$(MSBuildThisFileDirectory)` in build events
-- [ ] Move MSIX packaging from PreBuild to PostBuild
+- [ ] Replace `MakeAppx.exe pack /d .` build events with an incremental `AfterTargets="Build"` mapping-file target
 - [ ] Fix RC file path escaping (double-backslash)
 - [ ] Verify output dir is `WinUI3Apps/`
 

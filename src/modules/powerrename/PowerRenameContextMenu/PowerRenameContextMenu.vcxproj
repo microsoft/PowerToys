@@ -54,10 +54,6 @@
       <AdditionalDependencies>runtimeobject.lib;windowscodecs.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <ModuleDefinitionFile>Source.def</ModuleDefinitionFile>
     </Link>
-    <PreBuildEvent>
-      <Command>del $(OutDir)\PowerRenameContextMenuPackage.msix /q
-MakeAppx.exe pack /d . /p $(OutDir)PowerRenameContextMenuPackage.msix /nv</Command>
-    </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
     <ClCompile>
@@ -78,10 +74,6 @@ MakeAppx.exe pack /d . /p $(OutDir)PowerRenameContextMenuPackage.msix /nv</Comma
       <AdditionalDependencies>runtimeobject.lib;windowscodecs.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <ModuleDefinitionFile>Source.def</ModuleDefinitionFile>
     </Link>
-    <PreBuildEvent>
-      <Command>del $(OutDir)\PowerRenameContextMenuPackage.msix /q
-MakeAppx.exe pack /d . /p $(OutDir)PowerRenameContextMenuPackage.msix /nv</Command>
-    </PreBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="framework.h" />
@@ -155,5 +147,39 @@ MakeAppx.exe pack /d . /p $(OutDir)PowerRenameContextMenuPackage.msix /nv</Comma
     <Error Condition="!Exists('$(RepoRoot)packages\Microsoft.Windows.CppWinRT.2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.props')" Text="$([System.String]::Format('$(ErrorText)', '$(RepoRoot)packages\Microsoft.Windows.CppWinRT.2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.props'))" />
     <Error Condition="!Exists('$(RepoRoot)packages\Microsoft.Windows.CppWinRT.2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.targets')" Text="$([System.String]::Format('$(ErrorText)', '$(RepoRoot)packages\Microsoft.Windows.CppWinRT.2.0.250303.1\build\native\Microsoft.Windows.CppWinRT.targets'))" />
     <Error Condition="!Exists('$(RepoRoot)packages\Microsoft.Windows.ImplementationLibrary.1.0.260126.7\build\native\Microsoft.Windows.ImplementationLibrary.targets')" Text="$([System.String]::Format('$(ErrorText)', '$(RepoRoot)packages\Microsoft.Windows.ImplementationLibrary.1.0.260126.7\build\native\Microsoft.Windows.ImplementationLibrary.targets'))" />
+  </Target>
+  <!-- Pack only AppxManifest.xml and Assets\**\* via a MakeAppx mapping file (never /d .) so source/project files are never bundled into the shipped MSIX. -->
+  <Target Name="_PrepareContextMenuMsixMapping"
+          Condition="'$(CppAnalyzeOnly)' != 'true'">
+    <PropertyGroup>
+      <_ContextMenuMsixMapFile>$(IntDir)PowerRenameContextMenuPackage.msix.map</_ContextMenuMsixMapFile>
+      <_ContextMenuMsixOutput>$(OutDir)PowerRenameContextMenuPackage.msix</_ContextMenuMsixOutput>
+    </PropertyGroup>
+    <ItemGroup>
+      <_ContextMenuMsixAssets Include="$(MSBuildProjectDirectory)\Assets\**\*" />
+      <_ContextMenuMsixMapLines Include="[Files]" />
+      <_ContextMenuMsixMapLines Include="&quot;$(MSBuildProjectDirectory)\AppxManifest.xml&quot; &quot;AppxManifest.xml&quot;" />
+      <_ContextMenuMsixMapLines Include="@(_ContextMenuMsixAssets->'&quot;%(FullPath)&quot; &quot;Assets\%(RecursiveDir)%(Filename)%(Extension)&quot;')" />
+    </ItemGroup>
+    <MakeDir Directories="$(IntDir)" />
+    <WriteLinesToFile File="$(_ContextMenuMsixMapFile)"
+                      Lines="@(_ContextMenuMsixMapLines)"
+                      Overwrite="true"
+                      Encoding="UTF-8"
+                      WriteOnlyWhenDifferent="true" />
+  </Target>
+  <Target Name="BuildContextMenuMsixPackage"
+          AfterTargets="Build"
+          DependsOnTargets="_PrepareContextMenuMsixMapping"
+          Inputs="$(MSBuildProjectDirectory)\AppxManifest.xml;@(_ContextMenuMsixAssets);$(_ContextMenuMsixMapFile)"
+          Outputs="$(_ContextMenuMsixOutput)"
+          Condition="'$(CppAnalyzeOnly)' != 'true'">
+    <PropertyGroup>
+      <_MakeAppxExe Condition="'$(PreferredToolArchitecture)' == 'arm64' and Exists('$(WindowsSdkDir)bin\$(TargetPlatformVersion)\arm64\MakeAppx.exe')">$(WindowsSdkDir)bin\$(TargetPlatformVersion)\arm64\MakeAppx.exe</_MakeAppxExe>
+      <_MakeAppxExe Condition="'$(_MakeAppxExe)' == '' and Exists('$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\MakeAppx.exe')">$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\MakeAppx.exe</_MakeAppxExe>
+      <_MakeAppxExe Condition="'$(_MakeAppxExe)' == ''">MakeAppx.exe</_MakeAppxExe>
+    </PropertyGroup>
+    <MakeDir Directories="$(OutDir)" />
+    <Exec Command="&quot;$(_MakeAppxExe)&quot; pack /f &quot;$(_ContextMenuMsixMapFile)&quot; /p &quot;$(_ContextMenuMsixOutput)&quot; /nv /o" />
   </Target>
 </Project>

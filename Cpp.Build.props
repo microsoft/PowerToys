@@ -36,11 +36,17 @@
     <NuGetTargetMoniker>native,Version=v0.0</NuGetTargetMoniker>
   </PropertyGroup>
 
-  <!-- Run code analysis locally and in PR CI, but not on release CI -->
-  <PropertyGroup Condition="'$(SkipCppCodeAnalysis)' == ''">
-    <RunCodeAnalysis>true</RunCodeAnalysis>
-    <CodeAnalysisRuleSet>$(MsbuildThisFileDirectory)\CppRuleSet.ruleset</CodeAnalysisRuleSet>
+  <!-- Configure C++ code analysis ruleset and exclusions unconditionally so IDE background analysis
+       and manual "Run Code Analysis" (RunCodeAnalysisOnce=true) continue to work in Debug. -->
+  <PropertyGroup>
+    <CodeAnalysisRuleSet>$(MSBuildThisFileDirectory)CppRuleSet.ruleset</CodeAnalysisRuleSet>
     <CAExcludePath>$(MSBuildThisFileDirectory)deps;$(MSBuildThisFileDirectory)packages;$(CAExcludePath)</CAExcludePath>
+  </PropertyGroup>
+
+  <!-- Run C++ code analysis during build in Release, CI, or when explicitly opted in via
+       RunCppCodeAnalysis=true / CppAnalyzeOnly=true. Local Debug builds skip it by default. -->
+  <PropertyGroup Condition="'$(_IsSkippedTestProject)' != 'true' and '$(SkipCppCodeAnalysis)' == '' and ('$(Configuration)' != 'Debug' or '$(CIBuild)' == 'true' or '$(RunCppCodeAnalysis)' == 'true' or '$(CppAnalyzeOnly)' == 'true')">
+    <RunCodeAnalysis>true</RunCodeAnalysis>
   </PropertyGroup>
 
   <!-- C++ source compile-specific things for all configurations -->
@@ -158,7 +164,7 @@
     fallback used by microsoft/terminal (env var → VS-shipped → deps/vcpkg).
   -->
   <PropertyGroup Label="vcpkg">
-    <VcpkgEnabled>true</VcpkgEnabled>
+    <VcpkgEnabled Condition="'$(VcpkgEnabled)' == ''">true</VcpkgEnabled>
     <VcpkgEnableManifest>true</VcpkgEnableManifest>
     <VcpkgManifestEnabled>true</VcpkgManifestEnabled>
     <VcpkgManifestRoot>$(MSBuildThisFileDirectory)</VcpkgManifestRoot>
@@ -190,7 +196,7 @@
     <Error Text="PowerToys requires the 'vcpkg' Visual Studio component, but it was not found.%0A%0AOpen the Visual Studio Installer, click Modify on your VS install, search for 'vcpkg', enable 'C++ vcpkg package manager', and click Modify. (Visual Studio will also prompt you to install missing .vsconfig components when you open PowerToys.slnx.)%0A%0AIf you have vcpkg installed elsewhere, set the VCPKG_ROOT environment variable to its root before building.%0A%0ASearched: '$(VcpkgRoot)\scripts\buildsystems\msbuild\vcpkg.props'" />
   </Target>
   <Import Project="$(VcpkgRoot)\scripts\buildsystems\msbuild\vcpkg.props"
-          Condition="'$(MSBuildProjectExtension)' == '.vcxproj' and Exists('$(VcpkgRoot)\scripts\buildsystems\msbuild\vcpkg.props')" />
+          Condition="'$(MSBuildProjectExtension)' == '.vcxproj' and '$(VcpkgEnabled)' == 'true' and Exists('$(VcpkgRoot)\scripts\buildsystems\msbuild\vcpkg.props')" />
 
 
   <!-- Debug/Release props -->
@@ -200,8 +206,12 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)'=='Release'" Label="Configuration">
     <UseDebugLibraries>false</UseDebugLibraries>
-    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <WholeProgramOptimization Condition="'$(_IsTestProject)' != 'true' and '$(CppAnalyzeOnly)' != 'true'">true</WholeProgramOptimization>
     <LinkIncremental>false</LinkIncremental>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(CppAnalyzeOnly)' == 'true'">
+    <!-- Evaluated before project bodies so projects gating custom build events on RunBuildEvents (e.g. PowerToysSetupCustomActionsVNext) skip them. -->
+    <RunBuildEvents>false</RunBuildEvents>
   </PropertyGroup>
 
 </Project>
