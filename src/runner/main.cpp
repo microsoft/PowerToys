@@ -8,6 +8,7 @@
 #include "trace.h"
 #include "general_settings.h"
 #include "restart_elevated.h"
+#include "elevation_decision.h"
 #include "RestartManagement.h"
 #include "Generated files/resource.h"
 #include "settings_telemetry.h"
@@ -569,6 +570,8 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
     }
 
     int result = 0;
+    // Set when the elevation branch below already restarted this process.
+    bool restarted_inline = false;
     try
     {
         // Singletons initialization order needs to be preserved, first events and
@@ -614,9 +617,14 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
         // Apply the general settings but don't save it as the modules() variable has not been loaded yet
         apply_general_settings(general_settings, false);
         const bool elevated = is_process_elevated();
-        const bool with_dont_elevate_arg = cmdLine.find("--dont-elevate") != std::string::npos;
+        // Old shortcuts may still pass --dont-elevate. This build ignores it on purpose:
+        // the saved run_elevated setting is what decides the elevation.
         const bool run_elevated_setting = general_settings.GetNamedBoolean(L"run_elevated", false);
-        const bool with_restartedElevated_arg = cmdLine.find("--restartedElevated") != std::string::npos;
+        // Which restart started this process, if any. --restartedElevated also contains
+        // --restarted, so check it first.
+        const RestartOrigin restart_origin = cmdLine.find("--restartedElevated") != std::string::npos ? RestartOrigin::Elevated
+                                             : cmdLine.find("--restarted") != std::string::npos   ? RestartOrigin::NonElevated
+                                                                                                  : RestartOrigin::None;
 
         // Update scoobe behavior based on setting and gpo
         bool scoobeSettingDisabled = general_settings.GetNamedBoolean(L"show_whats_new_after_updates", true) == false;
@@ -635,27 +643,72 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
             PTSettingsHelper::save_data_diagnostics(false);
         }
 
-        if (elevated && with_dont_elevate_arg && !run_elevated_setting)
-        {
-            Logger::info("Scheduling restart as non elevated");
-            schedule_restart_as_non_elevated();
-            result = 0;
-        }
-        else if (elevated || !run_elevated_setting || with_dont_elevate_arg || (!elevated && with_restartedElevated_arg))
-        {
-            // The condition (!elevated && with_restartedElevated_arg) solves issue #19307. Restart elevated loop detected, running non-elevated
-            if (!elevated && with_restartedElevated_arg)
+        const auto run_here = [&] {
+            return runner(elevated, open_settings, settings_window, openOobe, openScoobe, showRestartNotificationAfterUpdate);
+        };
+
+        // Restart from here rather than only at the end of WinMain, so a failed restart can keep
+        // this process running in its current token instead of leaving the user without PowerToys.
+        // The instance mutex is released first because the new process has to take it.
+        const auto restart_now = [&](bool as_elevated) {
+            if (as_elevated)
             {
-                Logger::info("Restart as elevated failed. Running non-elevated.");
+                schedule_restart_as_elevated(open_settings);
+            }
+            else
+            {
+                schedule_restart_as_non_elevated(open_settings);
+            }
+            msi_mutex.reset(nullptr);
+            if (restart_if_scheduled())
+            {
+                restarted_inline = true;
+                return true;
             }
 
-            result = runner(elevated, open_settings, settings_window, openOobe, openScoobe, showRestartNotificationAfterUpdate);
+            // The launch failed. Take the mutex back and drop this attempt: the process keeps
+            // running, and a restart scheduled later is still carried out on exit.
+            msi_mutex = create_msi_mutex();
+            cancel_scheduled_restart();
+            return false;
+        };
+
+        const auto action = elevation_action(run_elevated_setting, elevated, restart_origin);
+        if (action == ElevationAction::RunHere)
+        {
+            if (run_elevated_setting && !elevated)
+            {
+                // #19307: the elevated restart came back non-elevated. Running here stops the loop.
+                Logger::info("Restart as elevated failed. Running non-elevated.");
+            }
+            else if (!run_elevated_setting && elevated)
+            {
+                // run_non_elevated() gives the child the shell token, so an elevated shell hands the
+                // restart an elevated token again. Restarting forever would never fix that.
+                Logger::warn(L"Non elevated restart still has an elevated token. Continuing in this process to avoid a restart loop.");
+            }
+
+            result = run_here();
         }
         else
         {
-            Logger::info("Scheduling restart as elevated");
-            schedule_restart_as_elevated(open_settings);
-            result = 0;
+            const bool as_elevated = action == ElevationAction::RestartElevated;
+            Logger::info(as_elevated ? "Scheduling restart as elevated"
+                                     : "Elevated token but run_elevated is off. Scheduling restart as non elevated");
+
+            if (restart_now(as_elevated))
+            {
+                result = 0;
+            }
+            else
+            {
+                // The prompt was cancelled or elevation is not possible. Starting here is better
+                // than leaving the user without PowerToys.
+                Logger::warn(as_elevated ? L"Could not restart PowerToys elevated. Continuing without administrator rights."
+                                         : L"Could not restart PowerToys non elevated. Continuing in the current elevated process.");
+
+                result = run_here();
+            }
         }
     }
     catch (std::runtime_error& err)
@@ -674,7 +727,7 @@ int WINAPI WinMain(HINSTANCE /*hInstance*/, HINSTANCE /*hPrevInstance*/, LPSTR l
         msi_mutex.reset(nullptr);
     }
 
-    if (is_restart_scheduled())
+    if (!restarted_inline && is_restart_scheduled())
     {
         if (!restart_if_scheduled())
         {

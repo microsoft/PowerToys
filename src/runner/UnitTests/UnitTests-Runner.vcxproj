@@ -51,6 +51,7 @@
     <ClCompile Include="GeneralSettingsReaderTests.cpp" />
     <ClCompile Include="SettingsCliTests.cpp" />
     <ClCompile Include="ModuleLoadingTests.cpp" />
+    <ClCompile Include="ElevationDecisionTests.cpp" />
     <ClCompile Include="..\hotkey_conflict_detector.cpp" />
     <ClCompile Include="..\powertoy_module.cpp" />
     <ClCompile Include="..\sparse_package_reconcile.cpp" />
@@ -65,6 +66,7 @@
     <ClInclude Include="..\module_registration.h" />
     <ClInclude Include="..\powertoy_module.h" />
     <ClInclude Include="..\sparse_package_reconcile.h" />
+    <ClInclude Include="..\elevation_decision.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\common\logger\logger.vcxproj">

@@ -210,7 +210,7 @@ UINT __stdcall LaunchPowerToysCA(MSIHANDLE hInstall)
 {
     HRESULT hr = S_OK;
     UINT er = ERROR_SUCCESS;
-    std::wstring installationFolder, path, args;
+    std::wstring installationFolder, path;
     std::wstring commandLine;
 
     hr = WcaInitialize(hInstall, "LaunchPowerToys");
@@ -221,10 +221,7 @@ UINT __stdcall LaunchPowerToysCA(MSIHANDLE hInstall)
     path = installationFolder;
     path += L"\\PowerToys.exe";
 
-    args = L"--dont-elevate";
-
-    commandLine = L"\"" + path + L"\" ";
-    commandLine += args;
+    commandLine = L"\"" + path + L"\"";
 
     BOOL isSystemUser = IsLocalSystem();
 
