@@ -55,15 +55,13 @@
                                     Glyph="&#xEC61;" />
                                 <HyperlinkButton
                                     x:Uid="CmdNotFound_UninstallButton"
-                                    Command="{x:Bind ViewModel.UninstallModuleEventHandler}"
-                                    IsEnabled="{x:Bind ViewModel.IsModuleGpoEnabled, Mode=OneWay, Converter={StaticResource BoolNegationConverter}}" />
+                                    Command="{x:Bind ViewModel.UninstallModuleEventHandler}" />
                             </StackPanel>
                         </tkcontrols:Case>
                         <tkcontrols:Case Value="False">
                             <Button
                                 x:Uid="CmdNotFound_InstallButton"
                                 Command="{x:Bind ViewModel.InstallModuleEventHandler}"
-                                IsEnabled="{x:Bind ViewModel.IsModuleGpoDisabled, Mode=OneWay, Converter={StaticResource BoolNegationConverter}}"
                                 Style="{StaticResource AccentButtonStyle}" />
                         </tkcontrols:Case>
                     </tkcontrols:SwitchPresenter>
@@ -112,8 +110,7 @@
                                             Glyph="&#xEB90;" />
                                         <Button
                                             x:Uid="CmdNotFound_InstallButton"
-                                            Command="{x:Bind ViewModel.InstallPowerShell7EventHandler}"
-                                            IsEnabled="{x:Bind ViewModel.IsModuleGpoDisabled, Mode=OneWay, Converter={StaticResource BoolNegationConverter}}" />
+                                            Command="{x:Bind ViewModel.InstallPowerShell7EventHandler}" />
                                     </StackPanel>
                                 </tkcontrols:Case>
                             </tkcontrols:SwitchPresenter>
@@ -145,19 +142,30 @@
                                             Glyph="&#xEB90;" />
                                         <Button
                                             x:Uid="CmdNotFound_InstallButton"
-                                            Command="{x:Bind ViewModel.InstallWinGetClientModuleEventHandler}"
-                                            IsEnabled="{x:Bind ViewModel.IsModuleGpoDisabled, Mode=OneWay, Converter={StaticResource BoolNegationConverter}}" />
+                                            Command="{x:Bind ViewModel.InstallWinGetClientModuleEventHandler}" />
                                     </StackPanel>
                                 </tkcontrols:Case>
                             </tkcontrols:SwitchPresenter>
                         </tkcontrols:SettingsCard>
                     </tkcontrols:SettingsExpander.Items>
                 </tkcontrols:SettingsExpander>
-                <TextBlock
-                    x:Name="InstallationLogsHeader"
-                    x:Uid="CmdNotFound_ModuleInstallationLogs"
+                <StackPanel
                     Margin="0,12,0,4"
-                    Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <TextBlock
+                        x:Name="InstallationLogsHeader"
+                        x:Uid="CmdNotFound_ModuleInstallationLogs"
+                        VerticalAlignment="Center"
+                        Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                    <ProgressRing
+                        x:Name="OperationProgressRing"
+                        Width="16"
+                        Height="16"
+                        VerticalAlignment="Center"
+                        IsActive="{x:Bind ViewModel.IsOperationInProgress, Mode=OneWay}"
+                        Visibility="{x:Bind ViewModel.IsOperationInProgress, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                </StackPanel>
                 <TextBox
                     Height="300"
                     AutomationProperties.LabeledBy="{x:Bind InstallationLogsHeader}"
