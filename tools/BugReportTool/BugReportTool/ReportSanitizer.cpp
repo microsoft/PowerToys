@@ -281,6 +281,23 @@ namespace
     }
 }
 
+void ReportSanitizer::CopyReportableSettings(const std::filesystem::path& settingsDirectory, const std::filesystem::path& reportDirectory)
+{
+    namespace fs = std::filesystem;
+    fs::create_directory(reportDirectory, settingsDirectory);
+    for (const auto& entry : fs::directory_iterator(settingsDirectory))
+    {
+        const auto name = entry.path().filename();
+        if (_wcsicmp(name.c_str(), L"settings.json.cli-lock") == 0 || _wcsicmp(name.c_str(), L"PowerScripts") == 0)
+        {
+            continue;
+        }
+
+        const auto destination = reportDirectory / name;
+        fs::copy(entry.path(), destination, fs::copy_options::recursive);
+    }
+}
+
 std::vector<std::filesystem::path> ReportSanitizer::Sanitize(const std::filesystem::path& reportDirectory)
 {
     std::vector<std::filesystem::path> removedPaths;

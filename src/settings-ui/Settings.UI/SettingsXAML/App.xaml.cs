@@ -479,6 +479,7 @@ namespace Microsoft.PowerToys.Settings.UI
                 case "PowerLauncher": return typeof(PowerLauncherPage);
                 case "PowerPreview": return typeof(PowerPreviewPage);
                 case "PowerRename": return typeof(PowerRenamePage);
+                case "PowerScripts": return typeof(PowerScriptsPage);
                 case "QuickAccent": return typeof(PowerAccentPage);
                 case "FileExplorer": return typeof(PowerPreviewPage);
                 case "ShortcutGuide": return typeof(ShortcutGuidePage);

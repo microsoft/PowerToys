@@ -42,6 +42,7 @@ $nullVersionExceptions = @(
     "libSkiaSharp.dll",
     "codicon.ttf",
     "e_sqlite3.dll",
+    '^(?:PowerScripts_File_)?wslcsdk\.dll$',
     "getfilesiginforedist.dll",
     "vcamp140_app.dll",
     "vcruntime140_app.dll",

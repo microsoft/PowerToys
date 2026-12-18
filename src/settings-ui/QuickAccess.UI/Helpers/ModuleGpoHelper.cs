@@ -39,6 +39,7 @@ internal static class ModuleGpoHelper
             ModuleType.NewPlus => GPOWrapper.GetConfiguredNewPlusEnabledValue(),
             ModuleType.Peek => GPOWrapper.GetConfiguredPeekEnabledValue(),
             ModuleType.PowerRename => GPOWrapper.GetConfiguredPowerRenameEnabledValue(),
+            ModuleType.PowerScripts => GPOWrapper.GetConfiguredPowerScriptsEnabledValue(),
             ModuleType.PowerLauncher => GPOWrapper.GetConfiguredPowerLauncherEnabledValue(),
             ModuleType.PowerAccent => GPOWrapper.GetConfiguredQuickAccentEnabledValue(),
             ModuleType.Workspaces => GPOWrapper.GetConfiguredWorkspacesEnabledValue(),

@@ -4,6 +4,9 @@
   <!-- Common Framework and Platform Settings -->
   <PropertyGroup>
     <CoreTargetFramework>net11.0</CoreTargetFramework>
+  </PropertyGroup>
+  <!-- Projects with a portable or down-level contract still use the common build settings. -->
+  <PropertyGroup Condition="'$(UsePowerToysWindowsTargeting)' != 'false'">
     <WindowsSdkPackageVersion>10.0.26100.87</WindowsSdkPackageVersion>
     <TargetFramework>$(CoreTargetFramework)-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
