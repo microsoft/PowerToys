@@ -316,19 +316,6 @@ public:
         return powertoys_gpo::getConfiguredKeyboardManagerEnabledValue();
     }
 
-    // Return JSON with the configuration options.
-    virtual bool get_config(wchar_t* buffer, int* buffer_size) override
-    {
-        HINSTANCE hinstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
-
-        // Create a Settings object.
-        PowerToysSettings::Settings settings(hinstance, get_name());
-        settings.set_description(IDS_SETTINGS_DESCRIPTION);
-        settings.set_overview_link(L"https://aka.ms/PowerToysOverview_KeyboardManager");
-
-        return settings.serialize_to_buffer(buffer, buffer_size);
-    }
-
     // Signal from the Settings editor to call a custom action.
     virtual void call_custom_action(const wchar_t* /*action*/) override
     {

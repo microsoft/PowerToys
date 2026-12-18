@@ -68,17 +68,6 @@ public:
         return powertoys_gpo::getConfiguredGrabAndMoveEnabledValue();
     }
 
-    virtual bool get_config(wchar_t* buffer, int* buffer_size) override
-    {
-        HINSTANCE hinstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
-
-        PowerToysSettings::Settings settings(hinstance, get_name());
-        settings.set_description(MODULE_DESC);
-        settings.set_overview_link(L"https://aka.ms/powertoys");
-
-        return settings.serialize_to_buffer(buffer, buffer_size);
-    }
-
     virtual void set_config(const wchar_t* config) override
     {
         try

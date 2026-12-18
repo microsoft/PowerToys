@@ -41,8 +41,6 @@ public:
         return pt_module.get();
     }
 
-    json::JsonObject json_config() const;
-
     void update_hotkeys();
 
     void UpdateHotkeyEx();

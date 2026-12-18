@@ -67,12 +67,6 @@ public:
         return powertoys_gpo::getConfiguredNewPlusEnabledValue();
     }
 
-    virtual bool get_config(_Out_ PWSTR buffer, _Out_ int* buffer_size) override
-    {
-        // Not implemented as Settings are propagating via json
-        return true;
-    }
-
     virtual void set_config(const wchar_t* config) override
     {
         // The following just checks to see if the Template Location was changed for metrics purposes

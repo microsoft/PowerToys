@@ -162,34 +162,10 @@ public:
         return false;
     }
 
-    // Return JSON with the configuration options.
-    virtual bool get_config(wchar_t* buffer, int* buffer_size) override
-    {
-        HINSTANCE hinstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
-
-        // Create a Settings object.
-        PowerToysSettings::Settings settings(hinstance, get_name());
-        settings.set_description(GET_RESOURCE_STRING(IDS_LAUNCHER_SETTINGS_DESC));
-        settings.set_overview_link(L"https://aka.ms/PowerToysOverview_PowerToysRun");
-
-        return settings.serialize_to_buffer(buffer, buffer_size);
-    }
-
     // Signal from the Settings editor to call a custom action.
     // This can be used to spawn more complex editors.
-    virtual void call_custom_action(const wchar_t* action) override
+    virtual void call_custom_action(const wchar_t* /*action*/) override
     {
-        static UINT custom_action_num_calls = 0;
-        try
-        {
-            // Parse the action values, including name.
-            PowerToysSettings::CustomActionObject action_object =
-                PowerToysSettings::CustomActionObject::from_json_string(action);
-        }
-        catch (std::exception&)
-        {
-            // Improper JSON.
-        }
     }
 
     // Called by the runner to pass the updated settings values as a serialized JSON.

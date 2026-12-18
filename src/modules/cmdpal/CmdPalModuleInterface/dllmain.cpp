@@ -178,16 +178,6 @@ public:
         return powertoys_gpo::getConfiguredCmdPalEnabledValue();
     }
 
-    virtual bool get_config(wchar_t* buffer, int* buffer_size) override
-    {
-        HINSTANCE hinstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
-
-        // Create a Settings object.
-        PowerToysSettings::Settings settings(hinstance, get_name());
-
-        return settings.serialize_to_buffer(buffer, buffer_size);
-    }
-
     virtual void call_custom_action(const wchar_t* /*action*/) override
     {
     }

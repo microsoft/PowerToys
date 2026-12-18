@@ -154,11 +154,6 @@ public:
         return app_key.c_str();
     }
 
-    virtual bool get_config(wchar_t* /*buffer*/, int* /*buffer_size*/) override
-    {
-        return false;
-    }
-
     virtual void set_config(const wchar_t* config) override
     {
     }

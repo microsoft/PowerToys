@@ -147,16 +147,6 @@ public:
         return powertoys_gpo::getConfiguredAltWindowCycleEnabledValue();
     }
 
-    virtual bool get_config(wchar_t* buffer, int* buffer_size) override
-    {
-        HINSTANCE hinstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
-
-        PowerToysSettings::Settings settings(hinstance, get_name());
-        settings.set_description(L"Cycle between the windows of the currently focused application.");
-
-        return settings.serialize_to_buffer(buffer, buffer_size);
-    }
-
     virtual void call_custom_action(const wchar_t* /*action*/) override
     {
     }

@@ -433,16 +433,6 @@ public:
         return powertoys_gpo::getConfiguredMouseButtonLockEnabledValue();
     }
 
-    virtual bool get_config(wchar_t* buffer, int* buffer_size) override
-    {
-        HINSTANCE hinstance = reinterpret_cast<HINSTANCE>(&__ImageBase);
-
-        PowerToysSettings::Settings settings(hinstance, get_name());
-        settings.set_description(IDS_MOUSEBUTTONLOCK_NAME);
-
-        return settings.serialize_to_buffer(buffer, buffer_size);
-    }
-
     virtual void call_custom_action(const wchar_t* /*action*/) override {}
 
     virtual void set_config(const wchar_t* config) override

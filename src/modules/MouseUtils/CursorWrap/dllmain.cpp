@@ -180,24 +180,7 @@ public:
 
     // Signal from the Settings editor to call a custom action.
     // This can be used to spawn more complex editors.
-    virtual void call_custom_action(const wchar_t* /*action*/) override {}
-
-    // Called by the runner to pass the updated settings values as a serialized JSON.
-    virtual void set_config(const wchar_t* config) override
-    {
-        try
-        {
-            // Parse the input JSON string.
-            PowerToysSettings::PowerToyValues values =
-                PowerToysSettings::PowerToyValues::from_json_string(config, get_key());
-
-            parse_settings(values);
-        }
-        catch (std::exception&)
-        {
-            Logger::error("Invalid json when trying to parse CursorWrap settings json.");
-        }
-    }
+    virtual void call_custom_action(const wchar_t* /*action*/) {}
 
     // Enable the powertoy
     virtual void enable()
