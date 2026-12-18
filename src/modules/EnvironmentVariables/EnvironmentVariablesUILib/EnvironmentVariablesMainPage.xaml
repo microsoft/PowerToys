@@ -451,7 +451,7 @@
                     x:Uid="AddNewVariableName"
                     AutomationProperties.AutomationId="DefaultVariableNameTextBox"
                     IsSpellCheckEnabled="False"
-                    Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    Text="{x:Bind ((models:Variable)AddDefaultVariableDialog.DataContext).Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                     TextChanged="AddDefaultVariableNameTxtBox_TextChanged" />
                 <TextBox
                     x:Uid="AddNewVariableValue"
@@ -462,7 +462,7 @@
                     ScrollViewer.IsVerticalRailEnabled="True"
                     ScrollViewer.VerticalScrollBarVisibility="Auto"
                     ScrollViewer.VerticalScrollMode="Enabled"
-                    Text="{Binding Values, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    Text="{x:Bind ((models:Variable)AddDefaultVariableDialog.DataContext).Values, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                     TextChanged="AddDefaultVariableValueTxtBox_TextChanged"
                     TextWrapping="Wrap" />
             </StackPanel>
@@ -485,7 +485,7 @@
                         x:Name="EditVariableDialogNameTxtBox"
                         x:Uid="AddNewVariableName"
                         IsSpellCheckEnabled="False"
-                        Text="{Binding Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        Text="{x:Bind ((models:Variable)EditVariableDialog.DataContext).Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                         TextChanged="EditVariableDialogNameTxtBox_TextChanged" />
                     <TextBox
                         x:Name="EditVariableDialogValueTxtBox"
@@ -495,22 +495,22 @@
                         ScrollViewer.IsVerticalRailEnabled="True"
                         ScrollViewer.VerticalScrollBarVisibility="Visible"
                         ScrollViewer.VerticalScrollMode="Enabled"
-                        Text="{Binding Values, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                        Text="{x:Bind ((models:Variable)EditVariableDialog.DataContext).Values, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                         TextChanged="EditVariableDialogValueTxtBox_TextChanged"
                         TextWrapping="Wrap" />
-                    <MenuFlyoutSeparator Visibility="{Binding ShowAsList, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    <MenuFlyoutSeparator Visibility="{x:Bind ((models:Variable)EditVariableDialog.DataContext).ShowAsList, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
                     <Button
                         x:Uid="RemoveDuplicatePathEntries"
                         HorizontalAlignment="Right"
                         AutomationProperties.AutomationId="RemoveDuplicatePathEntriesButton"
                         Click="RemoveDuplicatePathEntriesButton_Click"
-                        Visibility="{Binding IsPath, Converter={StaticResource BoolToVisibilityConverter}}" />
+                        Visibility="{x:Bind ((models:Variable)EditVariableDialog.DataContext).IsPath, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
                     <ItemsControl
                         x:Name="EditVariableValuesList"
                         Margin="0,-8,0,12"
                         HorizontalAlignment="Stretch"
-                        ItemsSource="{Binding ValuesList, Mode=TwoWay}"
-                        Visibility="{Binding ShowAsList, Converter={StaticResource BoolToVisibilityConverter}}">
+                        ItemsSource="{x:Bind ((models:Variable)EditVariableDialog.DataContext).ValuesList, Mode=TwoWay}"
+                        Visibility="{x:Bind ((models:Variable)EditVariableDialog.DataContext).ShowAsList, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="models:ValuesListItem">
                                 <Grid>
@@ -596,6 +596,11 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
+                        <!--
+                            Kept as {Binding}: a TwoWay x:Bind writes the TextBox's normalized text back when the
+                            dialog's DataContext changes, and this box has no TextChanged handler that already did so.
+                            A loaded profile name with a control character would then be shortened and become savable.
+                        -->
                         <TextBox
                             x:Uid="NewProfileNameTxtBox"
                             HorizontalAlignment="Stretch"
@@ -610,7 +615,7 @@
                             Margin="0,0,0,0"
                             VerticalAlignment="Center"
                             AutomationProperties.AutomationId="ProfileEnabledToggle"
-                            IsOn="{Binding IsEnabled, Mode=TwoWay}"
+                            IsOn="{x:Bind ((models:ProfileVariablesSet)AddProfileDialog.DataContext).IsEnabled, Mode=TwoWay}"
                             OffContent=""
                             OnContent="" />
                     </Grid>
@@ -638,7 +643,7 @@
                             Grid.ColumnSpan="2"
                             Margin="0,-8,0,12"
                             HorizontalAlignment="Stretch"
-                            ItemsSource="{Binding Variables, Mode=TwoWay}">
+                            ItemsSource="{x:Bind ((models:ProfileVariablesSet)AddProfileDialog.DataContext).Variables, Mode=TwoWay}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="models:Variable">
                                     <Grid Height="48" ColumnSpacing="8">

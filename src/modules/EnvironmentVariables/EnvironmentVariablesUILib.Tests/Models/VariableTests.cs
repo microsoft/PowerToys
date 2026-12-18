@@ -47,6 +47,16 @@ public class VariableTests
     }
 
     [TestMethod]
+    public void DialogPlaceholder_WithoutName_IsNotListOrPath()
+    {
+        // The edit dialog's XAML placeholder has no name, and x:Bind reads these getters without catching exceptions.
+        var placeholder = new Variable();
+
+        Assert.IsFalse(placeholder.ShowAsList);
+        Assert.IsFalse(placeholder.IsPath);
+    }
+
+    [TestMethod]
     [DataRow(false, VariablesSetType.System)]
     [DataRow(true, VariablesSetType.Profile)]
     public void Clone_EditedListAndFields_DoNotChangeOriginal(bool profile, VariablesSetType expectedScope)
