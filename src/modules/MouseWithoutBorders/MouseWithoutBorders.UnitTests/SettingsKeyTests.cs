@@ -526,9 +526,8 @@ public sealed class SettingsKeyTests
         {
             Encryption.MyKey = key;
             using var stream = new MemoryStream();
-            Assert.ThrowsExactly<CryptographicException>(() => Encryption.GetEncryptedStream(stream));
-            Assert.ThrowsExactly<CryptographicException>(() => Encryption.GetDecryptedStream(stream));
-            Assert.AreEqual(0L, stream.Length);
+            Assert.ThrowsExactly<CryptographicException>(() => AuthenticatedStream.Open(stream, true, false, Encryption.MyKey));
+            Assert.AreEqual(0, stream.ToArray().Length);
         }
         finally
         {

@@ -297,7 +297,7 @@ public static class LoggerTests
                 var dump = output.ToString();
                 Assert.IsFalse(dump.Contains("myKey", StringComparison.OrdinalIgnoreCase));
                 Assert.IsFalse(dump.Contains("synthetic-runtime-key", StringComparison.Ordinal));
-                StringAssert.Contains(dump, "SymAlBlockSize = ");
+                StringAssert.Contains(dump, "PW_LENGTH = ");
                 Assert.AreEqual("synthetic-runtime-key", Encryption.MyKey);
             }
             finally
