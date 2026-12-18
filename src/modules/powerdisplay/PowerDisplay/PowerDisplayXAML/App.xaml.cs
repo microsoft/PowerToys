@@ -7,86 +7,96 @@ using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using ManagedCommon;
+using Microsoft.PowerToys.Common.UI.Controls.Window;
 using Microsoft.PowerToys.Settings.UI.Library;
 using Microsoft.PowerToys.Telemetry;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
-using Microsoft.Windows.AppLifecycle;
+using Microsoft.UI.Xaml.Controls;
 using PowerDisplay.Common;
 using PowerDisplay.Common.Services;
 using PowerDisplay.Helpers;
-using PowerDisplay.Serialization;
+using PowerDisplay.Ipc;
+using PowerDisplay.ViewModels;
 using PowerToys.Interop;
+using WinUIEx;
 
 namespace PowerDisplay
 {
-    /// <summary>
-    /// PowerDisplay application main class
-    /// </summary>
-    public partial class App : Application
+    public sealed partial class App : Application, IDisposable
     {
+        private const uint WmDisplayChange = 0x007E;
+
         private readonly SettingsUtils _settingsUtils = SettingsUtils.Default;
-        private Window? _mainWindow;
-        private int _powerToysRunnerPid;
-        private string? _pipeName;
+        private readonly DispatcherQueue _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
+        private readonly CancellationTokenSource _lifetime = new();
+        private readonly int _powerToysRunnerPid;
+        private readonly string? _pipeName;
+
+        private WindowEx? _lifetimeWindow;
+        private WindowMessageHook? _messageHook;
+        private MainViewModel? _viewModel;
+        private PowerDisplayFlyoutHost? _flyoutHost;
+        private HotkeyService? _hotkeyService;
         private TrayIconService? _trayIconService;
+        private bool _toggleOnStartup;
+        private bool _displayModeRefreshPending;
+        private bool _cliServerStarted;
+        private bool _shuttingDown;
 
         public App(int runnerPid, string? pipeName)
         {
-            Logger.LogInfo($"App constructor: Starting with runnerPid={runnerPid}, pipeName={pipeName ?? "null"}");
             _powerToysRunnerPid = runnerPid;
             _pipeName = pipeName;
 
-            Logger.LogTrace("App constructor: Calling InitializeComponent");
-            this.InitializeComponent();
-
-            // Ensure types used in XAML are preserved for AOT compilation
+            InitializeComponent();
             TypePreservation.PreserveTypes();
 
-            // Note: Logger is already initialized in Program.cs before App constructor
-            Logger.LogTrace("App constructor: InitializeComponent completed");
-
-            // Initialize PowerToys telemetry
             try
             {
                 PowerToysTelemetry.Log.WriteEvent(new Telemetry.Events.PowerDisplayStartEvent());
-                Logger.LogTrace("App constructor: Telemetry event sent");
             }
             catch (Exception ex)
             {
                 Logger.LogWarning($"App constructor: Telemetry failed: {ex.Message}");
             }
 
-            // Initialize language settings
             string appLanguage = LanguageHelper.LoadLanguage();
             if (!string.IsNullOrEmpty(appLanguage))
             {
                 Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = appLanguage;
-                Logger.LogTrace($"App constructor: Language set to {appLanguage}");
             }
 
-            // Handle unhandled exceptions
-            this.UnhandledException += OnUnhandledException;
-            Logger.LogInfo("App constructor: Completed");
+            UnhandledException += (_, e) => Logger.LogError("Unhandled exception", e.Exception);
         }
 
-        /// <summary>
-        /// Handle unhandled exceptions
-        /// </summary>
-        private void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
+        public void Dispose()
         {
-            Logger.LogError("Unhandled exception", e.Exception);
+            if (_shuttingDown)
+            {
+                return;
+            }
+
+            _shuttingDown = true;
+            _lifetime.Cancel();
+            _flyoutHost?.Dispose();
+            _trayIconService?.Destroy();
+            _hotkeyService?.Dispose();
+            _messageHook?.Dispose();
+            if (_viewModel is { } viewModel)
+            {
+                viewModel.InitializationCompleted -= OnViewModelInitializationCompleted;
+                viewModel.Dispose();
+            }
+
+            _lifetimeWindow?.Close();
+            _lifetime.Dispose();
+            GC.SuppressFinalize(this);
         }
 
-        /// <summary>
-        /// Called when the application is launched
-        /// </summary>
-        /// <param name="args">Launch arguments</param>
-        protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
+        protected override async void OnLaunched(LaunchActivatedEventArgs args)
         {
-            Logger.LogInfo("OnLaunched: Application launching");
-
-            // Phase 0: must run before any DDC/CI initialization.
+            // Phase 0: Must run before any DDC/CI initialization.
             try
             {
                 if (CrashRecovery.CreateDefault().DetectOrphanAndDisable())
@@ -95,298 +105,265 @@ namespace PowerDisplay
                     Environment.Exit(0);
                 }
             }
-            catch (Exception phaseZeroEx)
+            catch (Exception ex)
             {
-                Logger.LogError($"Phase 0: auto-disable sequence failed: {phaseZeroEx}");
+                Logger.LogError($"Phase 0: auto-disable sequence failed: {ex}");
                 Environment.Exit(1);
             }
 
             try
             {
-                // Single instance is already ensured by AppInstance.FindOrRegisterForKey() in Program.cs
-                // PID is already parsed in Program.cs and passed to constructor
-
-                // Set up Windows Events monitoring (Awake pattern)
-                // Note: PowerDisplay.exe should NOT listen to RefreshMonitorsEvent
-                // That event is sent BY PowerDisplay TO Settings UI for one-way notification
-                Logger.LogInfo("OnLaunched: Registering Windows Events for IPC...");
-                RegisterWindowEvent(Constants.TogglePowerDisplayEvent(), mw => mw.ToggleWindow(), "Toggle");
-                Logger.LogTrace($"OnLaunched: Registered Toggle event: {Constants.TogglePowerDisplayEvent()}");
-                RegisterEvent(Constants.TerminatePowerDisplayEvent(), () => Environment.Exit(0), "Terminate");
-                Logger.LogTrace($"OnLaunched: Registered Terminate event: {Constants.TerminatePowerDisplayEvent()}");
-                RegisterWindowEvent(
-                    Constants.SettingsUpdatedPowerDisplayEvent(),
-                    mw =>
-                    {
-                        mw.ViewModel.ApplySettingsFromUI();
-
-                        // Refresh tray icon based on updated settings
-                        _trayIconService?.SetupTrayIcon();
-                    },
-                    "SettingsUpdated");
-                RegisterWindowEvent(
-                    Constants.HotkeyUpdatedPowerDisplayEvent(),
-                    mw => mw.ReloadHotkeySettings(),
-                    "HotkeyUpdated");
-                RegisterViewModelEvent(Constants.PowerDisplaySendSettingsTelemetryEvent(), vm => vm.SendSettingsTelemetry(), "SendSettingsTelemetry");
-                RegisterViewModelEvent(
-                    Constants.RescanPowerDisplayMonitorsEvent(),
-                    vm => _ = vm.RefreshMonitorsAsync(),
-                    "RescanMonitors");
-
-                // LightSwitch integration - apply profiles when theme changes
-                RegisterViewModelEvent(PathConstants.LightSwitchLightThemeEventName, vm => vm.ApplyLightSwitchProfile(isLightMode: true), "LightSwitch-Light");
-                RegisterViewModelEvent(PathConstants.LightSwitchDarkThemeEventName, vm => vm.ApplyLightSwitchProfile(isLightMode: false), "LightSwitch-Dark");
-                Logger.LogInfo("OnLaunched: All Windows Events registered");
-
-                // Connect to Named Pipe for IPC with module DLL (if pipe name provided)
-                if (!string.IsNullOrEmpty(_pipeName))
-                {
-                    Logger.LogInfo($"OnLaunched: Starting Named Pipe processing for pipe: {_pipeName}");
-                    ProcessNamedPipe(_pipeName);
-                }
-                else
-                {
-                    Logger.LogInfo("OnLaunched: No pipe name provided, skipping Named Pipe setup");
-                }
-
-                // Monitor Runner process (backup exit mechanism)
                 if (_powerToysRunnerPid > 0)
                 {
-                    Logger.LogInfo($"OnLaunched: PowerDisplay started from PowerToys Runner. Runner pid={_powerToysRunnerPid}");
-
-                    RunnerHelper.WaitForPowerToysRunner(_powerToysRunnerPid, () =>
-                    {
-                        Logger.LogInfo("OnLaunched: PowerToys Runner exited. Exiting PowerDisplay");
-                        Environment.Exit(0);
-                    });
+                    RunnerHelper.WaitForPowerToysRunner(_powerToysRunnerPid, RequestShutdown);
                 }
-                else
+
+                var lifetimeWindow = await InitializeLifetimeWindowAsync();
+                if (_shuttingDown)
                 {
-                    Logger.LogInfo("OnLaunched: PowerDisplay started in standalone mode (no runner PID)");
+                    return;
                 }
 
-                // Create main window
-                Logger.LogInfo("OnLaunched: Creating MainWindow");
-                var mainWindow = new MainWindow();
-                _mainWindow = mainWindow;
-                Logger.LogInfo("OnLaunched: MainWindow created");
+                var viewModel = new MainViewModel();
+                _viewModel = viewModel;
+                viewModel.InitializationCompleted += OnViewModelInitializationCompleted;
+                if (viewModel.IsInitialized)
+                {
+                    StartCliServer(viewModel);
+                }
 
-                // Initialize tray icon service
-                Logger.LogTrace("OnLaunched: Initializing TrayIconService");
-                _trayIconService = new TrayIconService(
+                var flyoutHost = new PowerDisplayFlyoutHost(viewModel);
+                _flyoutHost = flyoutHost;
+                var hotkeyService = new HotkeyService(_settingsUtils, RequestToggleFlyout);
+                _hotkeyService = hotkeyService;
+                _messageHook = new WindowMessageHook(lifetimeWindow, HandleWindowMessage);
+                hotkeyService.Initialize(lifetimeWindow.GetWindowHandle());
+
+                var trayIconService = new TrayIconService(
                     _settingsUtils,
-                    ToggleMainWindow,
-                    Shutdown,
-                    OpenSettings);
-                _trayIconService.MouseWheelScrolled +=
-                    notches => mainWindow.ViewModel.AdjustBrightnessFromTrayWheel(notches);
-                _trayIconService.CanProcessMouseWheel =
-                    () => mainWindow.ViewModel.CanAdjustBrightnessFromTrayWheel;
-                _trayIconService.SetupTrayIcon();
-                Logger.LogTrace("OnLaunched: TrayIconService initialized");
+                    () => flyoutHost.IsVisibleOrTransitioning,
+                    OnTrayIconClicked,
+                    RequestShutdown,
+                    () => SettingsDeepLink.OpenSettings(true));
+                _trayIconService = trayIconService;
+                trayIconService.MouseWheelScrolled += viewModel.AdjustBrightnessFromTrayWheel;
+                trayIconService.CanProcessMouseWheel = () => viewModel.CanAdjustBrightnessFromTrayWheel;
+                trayIconService.SetupTrayIcon();
 
-                // Window visibility depends on launch mode
-                bool isStandaloneMode = _powerToysRunnerPid <= 0;
-                Logger.LogInfo($"OnLaunched: isStandaloneMode={isStandaloneMode}");
-
-                if (isStandaloneMode)
+                RegisterEvent(Constants.TogglePowerDisplayEvent(), ToggleFlyout);
+                RegisterEvent(Constants.TerminatePowerDisplayEvent(), () => Shutdown());
+                RegisterEvent(Constants.SettingsUpdatedPowerDisplayEvent(), () =>
                 {
-                    // Standalone mode - activate and show window immediately
-                    Logger.LogInfo("OnLaunched: Activating window (standalone mode)");
-                    _mainWindow.Activate();
-                    Logger.LogInfo("OnLaunched: Window activated (standalone mode)");
-                }
-                else
+                    viewModel.ApplySettingsFromUI();
+                    trayIconService.SetupTrayIcon();
+                });
+                RegisterEvent(Constants.HotkeyUpdatedPowerDisplayEvent(), hotkeyService.ReloadSettings);
+                RegisterEvent(Constants.PowerDisplaySendSettingsTelemetryEvent(), viewModel.SendSettingsTelemetry);
+                RegisterEvent(Constants.RescanPowerDisplayMonitorsEvent(), () => _ = viewModel.RefreshMonitorsAsync());
+                RegisterEvent(PathConstants.LightSwitchLightThemeEventName, () => viewModel.ApplyLightSwitchProfile(isLightMode: true));
+                RegisterEvent(PathConstants.LightSwitchDarkThemeEventName, () => viewModel.ApplyLightSwitchProfile(isLightMode: false));
+
+                if (!string.IsNullOrEmpty(_pipeName))
                 {
-                    // PowerToys mode - window remains hidden until show event received
-                    // Background initialization runs automatically via MainWindow constructor
-                    Logger.LogInfo("OnLaunched: Window created but hidden, waiting for show/toggle event (PowerToys mode)");
+                    ProcessNamedPipe(_pipeName);
                 }
 
-                Logger.LogInfo("OnLaunched: Application launch completed");
+                bool showOnLaunch = _powerToysRunnerPid <= 0;
+                if (showOnLaunch != _toggleOnStartup)
+                {
+                    flyoutHost.Show();
+                }
+            }
+            catch (OperationCanceledException) when (_shuttingDown)
+            {
+                // The runner can exit while the XAML host is warming up.
             }
             catch (Exception ex)
             {
-                Logger.LogError($"OnLaunched: PowerDisplay startup failed: {ex.Message}\n{ex.StackTrace}");
+                Logger.LogError("PowerDisplay startup failed.", ex);
+                Shutdown(1);
             }
         }
 
-        /// <summary>
-        /// Register a simple event handler (no window access needed)
-        /// </summary>
-        private void RegisterEvent(string eventName, Action action, string logName)
+        internal void RequestToggleFlyout()
         {
-            Logger.LogTrace($"RegisterEvent: Setting up event listener for '{logName}' on event '{eventName}'");
+            _dispatcherQueue.TryEnqueue(ToggleFlyout);
+        }
+
+        private async Task<WindowEx> InitializeLifetimeWindowAsync()
+        {
+            // Keep a hidden top-level HWND for hotkeys and display broadcasts even without a tray icon.
+            // DesktopFlyouts 4.0.0 also needs WinUI to load XAML before the first Show (upstream #39).
+            var content = new Grid();
+            var contentLoaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            content.Loaded += OnLoaded;
+            var window = new WindowEx();
+            _lifetimeWindow = window;
+            try
+            {
+                window.Content = content;
+                await contentLoaded.Task.WaitAsync(_lifetime.Token);
+                return window;
+            }
+            finally
+            {
+                content.Loaded -= OnLoaded;
+            }
+
+            void OnLoaded(object sender, RoutedEventArgs args) => contentLoaded.TrySetResult();
+        }
+
+        private bool HandleWindowMessage(uint message, nuint wParam, nint lParam)
+        {
+            if (_shuttingDown)
+            {
+                return false;
+            }
+
+            if (message == WmDisplayChange && !_displayModeRefreshPending)
+            {
+                // Defer the mode read until the display-setting change that sent the message unwinds.
+                _displayModeRefreshPending = _dispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+                {
+                    _displayModeRefreshPending = false;
+                    if (!_shuttingDown)
+                    {
+                        _viewModel?.RefreshDisplayModes();
+                    }
+                });
+            }
+
+            return _hotkeyService?.HandleMessage(message, wParam) == true;
+        }
+
+        private void OnViewModelInitializationCompleted(object? sender, EventArgs e)
+        {
+            if (!_shuttingDown && sender is MainViewModel viewModel)
+            {
+                StartCliServer(viewModel);
+            }
+        }
+
+        private void StartCliServer(MainViewModel viewModel)
+        {
+            if (!_cliServerStarted)
+            {
+                var handler = new CliRequestHandler(viewModel, _dispatcherQueue);
+                new CliPipeServer(handler, new ManagedCliLogger()).Start(_lifetime.Token);
+                _cliServerStarted = true;
+            }
+        }
+
+        private void RegisterEvent(string eventName, Action action)
+        {
             NativeEventWaiter.WaitForEventLoop(
                 eventName,
                 () =>
                 {
-                    Logger.LogInfo($"[EVENT] {logName} event received from event '{eventName}'");
-                    try
+                    if (!_shuttingDown)
                     {
                         action();
-                        Logger.LogTrace($"[EVENT] {logName} action completed");
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.LogError($"[EVENT] {logName} action failed: {ex.Message}");
                     }
                 },
-                CancellationToken.None);
+                _lifetime.Token);
         }
 
-        /// <summary>
-        /// Register an event handler that operates on MainWindow directly
-        /// NativeEventWaiter already marshals to UI thread
-        /// </summary>
-        private void RegisterWindowEvent(string eventName, Action<MainWindow> action, string logName)
+        private void ToggleFlyout()
         {
-            Logger.LogTrace($"RegisterWindowEvent: Setting up window event listener for '{logName}' on event '{eventName}'");
-            NativeEventWaiter.WaitForEventLoop(
-                eventName,
-                () =>
+            if (_shuttingDown)
+            {
+                return;
+            }
+
+            if (_flyoutHost is null)
+            {
+                _toggleOnStartup = !_toggleOnStartup;
+                return;
+            }
+
+            try
+            {
+                _flyoutHost.Toggle();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("PowerDisplay could not toggle its flyout.", ex);
+            }
+        }
+
+        private void OnTrayIconClicked(bool dismiss, TrayIconBounds? anchor)
+        {
+            if (_shuttingDown)
+            {
+                return;
+            }
+
+            try
+            {
+                if (dismiss)
                 {
-                    Logger.LogInfo($"[EVENT] {logName} window event received from event '{eventName}'");
-                    if (_mainWindow is MainWindow mainWindow)
-                    {
-                        Logger.LogTrace($"[EVENT] {logName}: MainWindow is valid, invoking action");
-                        try
-                        {
-                            action(mainWindow);
-                            Logger.LogTrace($"[EVENT] {logName}: Window action completed");
-                        }
-                        catch (Exception ex)
-                        {
-                            Logger.LogError($"[EVENT] {logName}: Window action failed: {ex.Message}");
-                        }
-                    }
-                    else
-                    {
-                        Logger.LogError($"[EVENT] {logName}: _mainWindow is null or not MainWindow type");
-                    }
-                },
-                CancellationToken.None);
-        }
-
-        /// <summary>
-        /// Register an event handler that operates on ViewModel via DispatcherQueue
-        /// Used for Settings UI IPC events that need ViewModel access
-        /// </summary>
-        private void RegisterViewModelEvent(string eventName, Action<ViewModels.MainViewModel> action, string logName)
-        {
-            NativeEventWaiter.WaitForEventLoop(
-                eventName,
-                () =>
+                    _flyoutHost?.Hide();
+                }
+                else
                 {
-                    Logger.LogInfo($"[EVENT] {logName} event received");
-                    _mainWindow?.DispatcherQueue.TryEnqueue(() =>
-                    {
-                        if (_mainWindow is MainWindow mainWindow && mainWindow.ViewModel != null)
-                        {
-                            action(mainWindow.ViewModel);
-                        }
-                    });
-                },
-                CancellationToken.None);
-        }
-
-        /// <summary>
-        /// Gets the main window instance
-        /// </summary>
-        public Window? MainWindow => _mainWindow;
-
-        /// <summary>
-        /// Toggle the main window visibility
-        /// </summary>
-        private void ToggleMainWindow()
-        {
-            Logger.LogInfo("ToggleMainWindow: Called");
-            if (_mainWindow is MainWindow mainWindow)
-            {
-                Logger.LogTrace($"ToggleMainWindow: MainWindow is valid, current visibility={mainWindow.IsWindowVisible()}");
-                mainWindow.ToggleWindow();
+                    _flyoutHost?.Show(anchor);
+                }
             }
-            else
+            catch (Exception ex)
             {
-                Logger.LogError("ToggleMainWindow: _mainWindow is null or not MainWindow type");
+                Logger.LogError("PowerDisplay could not handle the tray click.", ex);
             }
         }
 
-        /// <summary>
-        /// Open PowerDisplay settings in PowerToys Settings UI
-        /// </summary>
-        private void OpenSettings()
+        private void RequestShutdown()
         {
-            // mainExecutableIsOnTheParentFolder = true because PowerDisplay is a WinUI 3 app
-            // deployed in a subfolder (PowerDisplay\) while PowerToys.exe is in the parent folder
-            SettingsDeepLink.OpenSettings(true);
-        }
-
-        /// <summary>
-        /// Refresh tray icon based on current settings
-        /// </summary>
-        public void RefreshTrayIcon()
-        {
-            _trayIconService?.SetupTrayIcon();
-        }
-
-        /// <summary>
-        /// Check if running standalone (not launched from PowerToys Runner)
-        /// </summary>
-        public bool IsRunningDetachedFromPowerToys()
-        {
-            return _powerToysRunnerPid == -1;
-        }
-
-        /// <summary>
-        /// Shutdown application (Awake pattern - simple and clean)
-        /// </summary>
-        public void Shutdown()
-        {
-            Logger.LogInfo("PowerDisplay shutting down");
-            _trayIconService?.Destroy();
-
-            // Stop the CLI pipe server before exiting.
-            if (_mainWindow is MainWindow mw)
+            if (!_dispatcherQueue.TryEnqueue(() => Shutdown()))
             {
-                mw.Dispose();
+                Environment.Exit(0);
+            }
+        }
+
+        private void Shutdown(int exitCode = 0)
+        {
+            if (_shuttingDown)
+            {
+                return;
             }
 
-            Environment.Exit(0);
+            try
+            {
+                Dispose();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("PowerDisplay shutdown failed.", ex);
+            }
+            finally
+            {
+                Environment.Exit(exitCode);
+            }
         }
 
-        /// <summary>
-        /// Connect to Named Pipe and process messages from module DLL
-        /// </summary>
         private void ProcessNamedPipe(string pipeName)
         {
-            void OnMessage(string message) => _mainWindow?.DispatcherQueue.TryEnqueue(async () => await OnNamedPipeMessage(message));
+            var token = _lifetime.Token;
+            void OnMessage(string message) => _dispatcherQueue.TryEnqueue(async () => await OnNamedPipeMessage(message));
 
-            Task.Run(async () => await NamedPipeProcessor.ProcessNamedPipeAsync(
-                pipeName,
-                connectTimeout: TimeSpan.FromSeconds(10),
-                OnMessage,
-                CancellationToken.None));
+            _ = Task.Run(() => NamedPipeProcessor.ProcessNamedPipeAsync(pipeName, TimeSpan.FromSeconds(10), OnMessage, token));
         }
 
-        /// <summary>
-        /// Handle messages received from the module DLL via Named Pipe
-        /// </summary>
         private async Task OnNamedPipeMessage(string message)
         {
+            if (_shuttingDown)
+            {
+                return;
+            }
+
             var messageParts = message.Split(' ', 2);
             var messageType = messageParts[0];
-
-            Logger.LogInfo($"[NamedPipe] Processing message type: {messageType}");
-
             if (messageType == Constants.PowerDisplayToggleMessage())
             {
-                // Toggle window visibility
-                if (_mainWindow is MainWindow mainWindow)
-                {
-                    mainWindow.ToggleWindow();
-                }
+                ToggleFlyout();
             }
             else if (messageType == Constants.PowerDisplayApplyProfileMessage())
             {
@@ -398,16 +375,13 @@ namespace PowerDisplay
                     return;
                 }
 
-                if (_mainWindow is MainWindow mainWindow && mainWindow.ViewModel != null)
+                if (_viewModel is { } viewModel)
                 {
-                    Logger.LogInfo($"[NamedPipe] Applying profile id: {profileId}");
-                    await mainWindow.ViewModel.ApplyProfileByIdAsync(profileId);
+                    await viewModel.ApplyProfileByIdAsync(profileId);
                 }
             }
             else if (messageType == Constants.PowerDisplayTerminateAppMessage())
             {
-                // Terminate the application
-                Logger.LogInfo("[NamedPipe] Received terminate message");
                 Shutdown();
             }
             else

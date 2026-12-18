@@ -124,10 +124,19 @@ public sealed partial class PowerDisplayEndToEndTests : UITestBase
     {
         await CaptureFailureArtifactsBeforeCleanupAsync();
         virtualMonitors?.Reset();
-        WindowControl.TryCloseByApp(ProcessName, window => window.Title == "Power Display");
 
         if (Session is not null)
         {
+            // Light-dismiss through Settings. WM_CLOSE destroys the DesktopFlyouts 4.0 host.
+            if (FlyoutVisible())
+            {
+                WindowControl.TryBringToForeground(new IntPtr(Session.WindowHandle));
+                if (!WaitHelper.WaitForStable(FlyoutVisible, visible => !visible, 5_000, 2).Succeeded)
+                {
+                    TestContext.WriteLine("The flyout did not light-dismiss during cleanup.");
+                }
+            }
+
             NavigateToModule();
             SetEnabled(true);
         }
@@ -161,14 +170,18 @@ public sealed partial class PowerDisplayEndToEndTests : UITestBase
     [TestMethod]
     public void NotificationIconOpensFlyoutAndEscapeHidesIt()
     {
+        using var process = GetModuleProcesses().Single();
         Step("Clicking the actual notification-area icon");
         var icon = PowerDisplayTray.FindIcon();
         MouseHelper.LeftClickAt(icon.X + (icon.Width / 2), icon.Y + (icon.Height / 2));
         PowerDisplayTray.ParkCursor();
         var flyout = WaitForFlyout();
-        flyout = AssertStableInventory(flyout);
+        AssertStableInventory(flyout);
         CloseFlyout();
-        AssertProcessState(true);
+        Step("Reopening the same process's flyout with the configured shortcut");
+        AssertStableInventory(OpenFlyout());
+        CloseFlyout();
+        Assert.IsFalse(process.HasExited, "Dismissing the flyout must not exit Power Display.");
     }
 
     [TestMethod]
@@ -340,7 +353,10 @@ public sealed partial class PowerDisplayEndToEndTests : UITestBase
         Assert.IsTrue(result.Succeeded, $"Expected {(expected ? "one" : "no")} Power Display process, found {result.LastObservation}.");
     }
 
-    private static bool FlyoutVisible() => WindowsFinder.ListByApp(ProcessName).Any(window => window.Title == "Power Display");
+    private static bool IsFlyoutWindow(WindowsFinder.WindowInfo window) =>
+        window.ClassName.StartsWith("DesktopFlyoutHostClass.", StringComparison.Ordinal);
+
+    private static bool FlyoutVisible() => WindowsFinder.ListByApp(ProcessName).Any(IsFlyoutWindow);
 
     private static JsonElement[] ReadMonitors()
     {
@@ -565,7 +581,7 @@ public sealed partial class PowerDisplayEndToEndTests : UITestBase
 
     private Session WaitForFlyout()
     {
-        var flyout = WindowsFinder.WaitForWindowByApp(ProcessName, window => window.Title == "Power Display", 10_000);
+        var flyout = WindowsFinder.WaitForWindowByApp(ProcessName, IsFlyoutWindow, 10_000);
         Assert.IsNotNull(flyout, "Power Display's flyout did not appear.");
         return flyout;
     }
