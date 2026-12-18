@@ -5,7 +5,9 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using CommunityToolkit.Mvvm.Messaging;
+using CommunityToolkit.WinUI;
 using Microsoft.CmdPal.UI.Controls;
+using Microsoft.CmdPal.UI.Dock;
 using Microsoft.CmdPal.UI.Helpers;
 using Microsoft.CmdPal.UI.ViewModels;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
@@ -29,6 +31,7 @@ using Windows.Storage.Streams;
 using Windows.System;
 using Windows.UI.ViewManagement;
 using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
+using DispatcherQueuePriority = Microsoft.UI.Dispatching.DispatcherQueuePriority;
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 using RS_ = Microsoft.CmdPal.UI.Helpers.ResourceLoaderInstance;
 
@@ -48,6 +51,13 @@ public sealed partial class ImageContentViewer : UserControl
     private readonly object? _zoomButtonToolTip;
     private DispatcherQueueTimer? _resizeDebounceTimer;
     private Microsoft.UI.Xaml.Controls.Page? _parentPage;
+    private ScrollViewer? _detailsViewport;
+    private long _viewportWidthToken;
+    private long _viewportHeightToken;
+    private long _viewportMaxHeightToken;
+    private long _viewportVisibilityToken;
+    private bool _openZoomAfterMenuCloses;
+    private Action<bool>? _closeZoomOverlay;
     private ContentImageViewModel? _observedViewModel;
     private UISettings? _uiSettings;
     private Storyboard? _zoomButtonAnimation;
@@ -80,6 +90,7 @@ public sealed partial class ImageContentViewer : UserControl
         Image.SourceRequestCompleted += Image_SourceRequestCompleted;
         Loaded += ImageContentViewer_Loaded;
         Unloaded += ImageContentViewer_Unloaded;
+        RegisterPropertyChangedCallback(VisibilityProperty, ZoomSourceVisibility_Changed);
     }
 
     private void ImageContentViewer_Loaded(object sender, RoutedEventArgs e)
@@ -91,11 +102,21 @@ public sealed partial class ImageContentViewer : UserControl
         _resizeDebounceTimer.IsRepeating = false;
         _resizeDebounceTimer.Tick += ResizeDebounceTimer_Tick;
 
-        // Hook to parent Page size changes to keep MaxHeight in sync
-        _parentPage = FindParentPage();
-        if (_parentPage is not null)
+        _detailsViewport = FindDetailsViewport();
+        if (_detailsViewport is { } viewport)
         {
-            _parentPage.SizeChanged += ParentPage_SizeChanged;
+            _viewportWidthToken = viewport.RegisterPropertyChangedCallback(ScrollViewer.ViewportWidthProperty, DetailsViewport_Changed);
+            _viewportHeightToken = viewport.RegisterPropertyChangedCallback(ScrollViewer.ViewportHeightProperty, DetailsViewport_Changed);
+            _viewportMaxHeightToken = viewport.RegisterPropertyChangedCallback(MaxHeightProperty, DetailsViewport_Changed);
+            _viewportVisibilityToken = viewport.RegisterPropertyChangedCallback(VisibilityProperty, ZoomSourceVisibility_Changed);
+        }
+        else
+        {
+            _parentPage = FindParentPage();
+            if (_parentPage is not null)
+            {
+                _parentPage.SizeChanged += ParentPage_SizeChanged;
+            }
         }
 
         ApplyViewModel();
@@ -103,6 +124,7 @@ public sealed partial class ImageContentViewer : UserControl
 
     private void ImageContentViewer_Unloaded(object sender, RoutedEventArgs e)
     {
+        DismissZoomForSourceChange();
         ObserveViewModel(null);
         PreviewLayout.MinHeight = 0;
         _zoomButtonHovered = false;
@@ -119,6 +141,15 @@ public sealed partial class ImageContentViewer : UserControl
             _resizeDebounceTimer = null;
         }
 
+        if (_detailsViewport is { } viewport)
+        {
+            viewport.UnregisterPropertyChangedCallback(ScrollViewer.ViewportWidthProperty, _viewportWidthToken);
+            viewport.UnregisterPropertyChangedCallback(ScrollViewer.ViewportHeightProperty, _viewportHeightToken);
+            viewport.UnregisterPropertyChangedCallback(MaxHeightProperty, _viewportMaxHeightToken);
+            viewport.UnregisterPropertyChangedCallback(VisibilityProperty, _viewportVisibilityToken);
+            _detailsViewport = null;
+        }
+
         if (_parentPage is not null)
         {
             _parentPage.SizeChanged -= ParentPage_SizeChanged;
@@ -131,6 +162,7 @@ public sealed partial class ImageContentViewer : UserControl
     {
         if (d is ImageContentViewer { IsLoaded: true } viewer)
         {
+            viewer.DismissZoomForSourceChange();
             viewer.ApplyViewModel();
         }
     }
@@ -168,6 +200,8 @@ public sealed partial class ImageContentViewer : UserControl
         }
     }
 
+    private void DetailsViewport_Changed(DependencyObject sender, DependencyProperty property) => ScheduleResizeUpdate();
+
     private void ParentPage_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         ScheduleResizeUpdate();
@@ -190,7 +224,7 @@ public sealed partial class ImageContentViewer : UserControl
 
         if (_previewDecode is { } decode && XamlRoot is { } root)
         {
-            var bounds = GetPreviewDecodeBounds(root.Size);
+            var bounds = GetPreviewDecodeBounds();
             if (decode.NeedsRefresh(bounds, root.RasterizationScale))
             {
                 Image.RefreshSourceForSizeChange();
@@ -228,6 +262,7 @@ public sealed partial class ImageContentViewer : UserControl
             return;
         }
 
+        DismissZoomForSourceChange();
         if (sourceKey is null)
         {
             PreviewLayout.MinHeight = 0;
@@ -275,7 +310,7 @@ public sealed partial class ImageContentViewer : UserControl
             return;
         }
 
-        var bounds = GetPreviewDecodeBounds(XamlRoot?.Size ?? Size.Empty);
+        var bounds = GetPreviewDecodeBounds();
         var decode = new ImagePreviewDecode(bounds);
         _previewDecode = decode;
         if (!bounds.IsEmpty)
@@ -284,10 +319,16 @@ public sealed partial class ImageContentViewer : UserControl
         }
     }
 
-    private Size GetPreviewDecodeBounds(Size viewportSize) => ImagePreviewDecode.GetBounds(
-        _availableSize,
-        new Size(FitViewbox.MaxWidth, ImageBorder.MaxHeight),
-        viewportSize);
+    private Size GetPreviewDecodeBounds()
+    {
+        var viewportSize = _detailsViewport is { } viewport
+            ? new Size(viewport.ViewportWidth, GetDetailsPreviewHeight(viewport))
+            : XamlRoot?.Size ?? Size.Empty;
+        return ImagePreviewDecode.GetBounds(
+            _availableSize,
+            new Size(FitViewbox.MaxWidth, ImageBorder.MaxHeight),
+            viewportSize);
+    }
 
     // Bitmap streams and files decode to the preview bounds; the zoom viewer loads them at full size.
     private static bool CanDecodeToBounds(IconInfoViewModel? image, ElementTheme theme)
@@ -398,6 +439,46 @@ public sealed partial class ImageContentViewer : UserControl
 
     private void OpenZoomOverlay_Click(object sender, RoutedEventArgs e) => OpenZoomOverlay();
 
+    private void OpenZoomOverlayFromMenu_Click(object sender, RoutedEventArgs e)
+    {
+        _openZoomAfterMenuCloses = true;
+        if (!PreviewMenu.IsOpen)
+        {
+            QueueZoomAfterMenuCloses();
+        }
+    }
+
+    private void PreviewMenu_Closed(object sender, object e) => QueueZoomAfterMenuCloses();
+
+    private void QueueZoomAfterMenuCloses()
+    {
+        if (_openZoomAfterMenuCloses)
+        {
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                if (_openZoomAfterMenuCloses)
+                {
+                    _openZoomAfterMenuCloses = false;
+                    OpenZoomOverlay();
+                }
+            });
+        }
+    }
+
+    private void ZoomSourceVisibility_Changed(DependencyObject sender, DependencyProperty property)
+    {
+        if (sender is UIElement { Visibility: Visibility.Collapsed })
+        {
+            DismissZoomForSourceChange();
+        }
+    }
+
+    private void DismissZoomForSourceChange()
+    {
+        _openZoomAfterMenuCloses = false;
+        _closeZoomOverlay?.Invoke(false);
+    }
+
     protected override void OnKeyDown(KeyRoutedEventArgs e)
     {
         base.OnKeyDown(e);
@@ -425,22 +506,17 @@ public sealed partial class ImageContentViewer : UserControl
 
     private void OpenZoomOverlay()
     {
-        // Full-window overlay using a Popup attached to this control's XamlRoot
-        if (XamlRoot is null)
+        if (_closeZoomOverlay is not null || !IsLoaded || Visibility != Visibility.Visible ||
+            _detailsViewport?.Visibility == Visibility.Collapsed || XamlRoot is not { } root ||
+            Image.SourceKey is not { } sourceKey)
         {
             return;
         }
 
-        var popup = new Popup
-        {
-            IsLightDismissEnabled = false,
-            XamlRoot = XamlRoot,
-        };
-
+        var dockPage = this.FindAscendant<DockPageControl>();
+        var popup = dockPage is null ? new Popup { XamlRoot = root } : null;
         var overlay = new Grid
         {
-            Width = XamlRoot.Size.Width,
-            Height = XamlRoot.Size.Height,
             Background = new AcrylicBrush
             {
                 TintColor = Microsoft.UI.Colors.Black,
@@ -449,15 +525,14 @@ public sealed partial class ImageContentViewer : UserControl
                 FallbackColor = Microsoft.UI.Colors.Gray,
                 AlwaysUseFallback = false,
             },
-            TabFocusNavigation = KeyboardNavigationMode.Local,
+            TabFocusNavigation = KeyboardNavigationMode.Cycle,
         };
 
-        // Close popup on Esc pressed at overlay level
-        overlay.KeyDown += (s, args) =>
+        overlay.KeyDown += (_, args) =>
         {
             if (args.Key == VirtualKey.Escape)
             {
-                popup.IsOpen = false;
+                Close(restoreFocus: true);
                 args.Handled = true;
             }
         };
@@ -471,44 +546,81 @@ public sealed partial class ImageContentViewer : UserControl
             Margin = new Thickness(12),
         };
 
-        closeBtn.Click += (_, __) => popup.IsOpen = false;
+        AutomationProperties.SetName(closeBtn, RS_.GetString("ImageContentViewer_CloseZoomViewer"));
+        closeBtn.Click += (_, _) => Close(restoreFocus: true);
 
-        // Zoom/pan viewer using current icon
         var viewer = new ImageViewer();
-        viewer.Initialize(Image.SourceKey);
-        viewer.HorizontalAlignment = HorizontalAlignment.Stretch;
-        viewer.VerticalAlignment = VerticalAlignment.Stretch;
-
-        // Also close when viewer requests cancellation (e.g., Escape from viewer)
-        viewer.CancelRequested += (_, __) =>
-        {
-            popup.IsOpen = false;
-
-            // Move focus back; otherwise it might go to place where sun doesn't shine in after closing the popup
-            FocusKeyboardTarget(FocusState.Programmatic);
-        };
-
+        viewer.Initialize(sourceKey);
+        viewer.CancelRequested += (_, _) => Close(restoreFocus: true);
         overlay.Children.Add(viewer);
         overlay.Children.Add(closeBtn);
 
-        popup.Child = overlay;
+        Action<bool> closeOverlay = Close;
+        _closeZoomOverlay = closeOverlay;
+        closeBtn.Loaded += (_, _) => DispatcherQueue.TryEnqueue(
+            DispatcherQueuePriority.Low,
+            () =>
+            {
+                if (ReferenceEquals(_closeZoomOverlay, closeOverlay) && !viewer.Focus(FocusState.Programmatic))
+                {
+                    closeBtn.Focus(FocusState.Programmatic);
+                }
+            });
 
-        TypedEventHandler<XamlRoot, XamlRootChangedEventArgs>? onRootChanged = (_, _) =>
+        if (dockPage is not null)
         {
-            overlay.Width = popup.XamlRoot.Size.Width;
-            overlay.Height = popup.XamlRoot.Size.Height;
-        };
-
-        popup.XamlRoot.Changed += onRootChanged;
-
-        popup.Closed += (_, __) =>
+            if (!dockPage.TryShowPageOverlay(overlay, viewer, closeOverlay))
+            {
+                _closeZoomOverlay = null;
+            }
+        }
+        else if (popup is not null)
         {
-            popup.XamlRoot.Changed -= onRootChanged;
-            popup.Child = null;
-        };
+            void SizeOverlay(XamlRoot sender, XamlRootChangedEventArgs args)
+            {
+                overlay.Width = sender.Size.Width;
+                overlay.Height = sender.Size.Height;
+            }
 
-        popup.IsOpen = true;
-        overlay.Focus(FocusState.Programmatic);
+            overlay.Width = root.Size.Width;
+            overlay.Height = root.Size.Height;
+            popup.Child = overlay;
+            root.Changed += SizeOverlay;
+            popup.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_closeZoomOverlay, closeOverlay))
+                {
+                    _closeZoomOverlay = null;
+                }
+
+                root.Changed -= SizeOverlay;
+                popup.Child = null;
+            };
+            popup.IsOpen = true;
+        }
+
+        void Close(bool restoreFocus)
+        {
+            if (_closeZoomOverlay != Close)
+            {
+                return;
+            }
+
+            _closeZoomOverlay = null;
+            if (dockPage is not null)
+            {
+                dockPage.HidePageOverlay(overlay);
+            }
+            else if (popup is not null)
+            {
+                popup.IsOpen = false;
+            }
+
+            if (restoreFocus && IsLoaded)
+            {
+                FocusKeyboardTarget(FocusState.Programmatic);
+            }
+        }
     }
 
     private void ZoomButton_PointerEntered(object sender, PointerRoutedEventArgs e)
@@ -587,6 +699,24 @@ public sealed partial class ImageContentViewer : UserControl
 
     private void Preview_SizeChanged(object sender, SizeChangedEventArgs e) => LayoutOverlayButton();
 
+    private ScrollViewer? FindDetailsViewport()
+    {
+        var isInDetailsPane = false;
+        for (var parent = VisualTreeHelper.GetParent(this); parent is not null; parent = VisualTreeHelper.GetParent(parent))
+        {
+            if (parent is DetailsPane)
+            {
+                isInDetailsPane = true;
+            }
+            else if (isInDetailsPane && parent is ScrollViewer viewport)
+            {
+                return viewport;
+            }
+        }
+
+        return null;
+    }
+
     private Microsoft.UI.Xaml.Controls.Page? FindParentPage()
     {
         DependencyObject? current = this;
@@ -602,12 +732,23 @@ public sealed partial class ImageContentViewer : UserControl
         return null;
     }
 
+    private static double GetDetailsPreviewHeight(ScrollViewer viewport)
+    {
+        // The Dock viewport grows with its contents. Use its height limit to size those contents.
+        return double.IsFinite(viewport.MaxHeight)
+            ? Math.Max(0, viewport.MaxHeight - viewport.BorderThickness.Top - viewport.BorderThickness.Bottom)
+            : viewport.ViewportHeight;
+    }
+
     private void UpdateBorderMaxHeight()
     {
-        var height = _parentPage?.ActualHeight ?? XamlRoot?.Size.Height ?? 0;
-        var pageLimit = height > 0 ? Math.Max(0, height - MaxHeightSafetyPadding) : double.PositiveInfinity;
+        var height = _detailsViewport is { } viewport
+            ? GetDetailsPreviewHeight(viewport)
+            : _parentPage?.ActualHeight ?? XamlRoot?.Size.Height ?? 0;
+        var padding = _detailsViewport is null ? MaxHeightSafetyPadding : 0;
+        var viewportLimit = height > 0 ? Math.Max(0, height - padding) : double.PositiveInfinity;
         var imageLimit = ViewModel?.MaxHeight ?? double.PositiveInfinity;
-        ImageBorder.MaxHeight = Math.Min(pageLimit, imageLimit);
+        ImageBorder.MaxHeight = Math.Min(viewportLimit, imageLimit);
     }
 
     private void LayoutOverlayButton()

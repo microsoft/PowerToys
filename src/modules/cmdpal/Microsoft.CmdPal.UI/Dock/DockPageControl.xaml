@@ -11,7 +11,10 @@
     xmlns:ui="using:CommunityToolkit.WinUI"
     mc:Ignorable="d">
 
-    <Grid MaxHeight="560" Background="{ThemeResource LayerOnAcrylicPrimaryBackgroundBrush}">
+    <Grid
+        x:Name="PageLayout"
+        MaxHeight="560"
+        Background="{ThemeResource LayerOnAcrylicPrimaryBackgroundBrush}">
         <!--
             These transitions are deliberately Storyboards, not the Implicit Show/Hide
             composition animations that ShellPage uses. In this windowed flyout, the
@@ -105,7 +108,10 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0">
+        <Grid
+            x:Name="PageHeader"
+            Grid.Row="0"
+            SizeChanged="PageChrome_SizeChanged">
             <Grid Padding="0,12,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -203,6 +209,7 @@
         </Grid>
 
         <Grid
+            x:Name="PageBody"
             Grid.Row="1"
             BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
             BorderThickness="0,1,0,1">
@@ -249,6 +256,12 @@
         <local:DockPageCommandBar
             x:Name="PageCommandBar"
             Grid.Row="2"
-            CurrentPage="{x:Bind Navigation.CurrentPage, Mode=OneWay}" />
+            CurrentPage="{x:Bind Navigation.CurrentPage, Mode=OneWay}"
+            SizeChanged="PageChrome_SizeChanged" />
+
+        <Canvas
+            x:Name="PageOverlay"
+            Grid.RowSpan="3"
+            SizeChanged="PageOverlay_SizeChanged" />
     </Grid>
 </UserControl>
