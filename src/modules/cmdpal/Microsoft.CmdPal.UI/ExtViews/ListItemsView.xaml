@@ -290,7 +290,7 @@
                         FontSize="14"
                         MaxLines="1"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="{x:Bind Title, Mode=OneWay}"
+                        Text="{x:Bind ((viewModels:ListItemText)Title).Label, Mode=OneWay, FallbackValue=''}"
                         TextTrimming="CharacterEllipsis"
                         TextWrapping="NoWrap" />
 
@@ -302,7 +302,7 @@
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         MaxLines="1"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="{x:Bind Subtitle, Mode=OneWay}"
+                        Text="{x:Bind ((viewModels:ListItemText)Subtitle).Label, Mode=OneWay, FallbackValue=''}"
                         TextTrimming="CharacterEllipsis"
                         TextWrapping="NoWrap"
                         Visibility="{x:Bind ShowSubtitle, Mode=OneWay}" />
@@ -372,7 +372,7 @@
                 BorderThickness="0"
                 CornerRadius="{StaticResource SmallGridViewItemCornerRadius}"
                 Orientation="Vertical"
-                ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}">
+                ToolTipService.ToolTip="{x:Bind ((viewModels:ListItemText)Title).ToolTip, Mode=OneWay, FallbackValue=''}">
 
                 <cpcontrols:IconBox
                     x:Name="GridIconBorder"
@@ -397,7 +397,7 @@
                 AutomationProperties.AutomationId="{x:Bind Command.Id, Mode=OneWay}"
                 AutomationProperties.Name="{x:Bind Title, Mode=OneWay}"
                 CornerRadius="{StaticResource MediumGridViewItemCornerRadius}"
-                ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}">
+                ToolTipService.ToolTip="{x:Bind ((viewModels:ListItemText)Title).ToolTip, Mode=OneWay, FallbackValue=''}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
@@ -424,11 +424,11 @@
                     HorizontalAlignment="Center"
                     CharacterSpacing="12"
                     FontSize="12"
-                    Text="{x:Bind Title, Mode=OneWay}"
+                    Text="{x:Bind ((viewModels:ListItemText)Title).Label, Mode=OneWay, FallbackValue=''}"
                     TextAlignment="Center"
                     TextTrimming="WordEllipsis"
                     TextWrapping="Wrap"
-                    Visibility="{x:Bind LayoutShowsTitle, Mode=OneWay}" />
+                    Visibility="{x:Bind TextLayout.ShowTitle, Mode=OneWay}" />
             </Grid>
         </DataTemplate>
 
@@ -444,7 +444,7 @@
                 BorderThickness="0"
                 CornerRadius="{StaticResource GalleryGridViewItemRadius}"
                 Orientation="Vertical"
-                ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}">
+                ToolTipService.ToolTip="{x:Bind ((viewModels:ListItemText)Title).ToolTip, Mode=OneWay, FallbackValue=''}">
 
                 <Grid
                     Width="{StaticResource GalleryGridSize}"
@@ -472,7 +472,7 @@
                     Padding="4"
                     Orientation="Vertical"
                     Spacing="4"
-                    Visibility="{x:Bind help:BindTransformers.VisibleWhenAny(LayoutShowsTitle, LayoutShowsSubtitle), Mode=OneWay}">
+                    Visibility="{x:Bind TextLayout.ShowText, Mode=OneWay}">
                     <TextBlock
                         x:Name="TitleTextBlock"
                         MaxWidth="152"
@@ -482,11 +482,11 @@
                         CharacterSpacing="12"
                         FontSize="14"
                         Foreground="{ThemeResource TextFillColorPrimary}"
-                        Text="{x:Bind help:BindTransformers.ReserveTextLine(Title), Mode=OneWay}"
+                        Text="{x:Bind ((viewModels:ListItemText)Title).GalleryLabel, Mode=OneWay, FallbackValue=' '}"
                         TextAlignment="Left"
                         TextTrimming="CharacterEllipsis"
                         TextWrapping="NoWrap"
-                        Visibility="{x:Bind LayoutShowsTitle, Mode=OneWay}" />
+                        Visibility="{x:Bind TextLayout.ShowTitle, Mode=OneWay}" />
                     <TextBlock
                         x:Name="SubTitleTextBlock"
                         MaxWidth="152"
@@ -496,11 +496,11 @@
                         CharacterSpacing="11"
                         FontSize="11"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="{x:Bind help:BindTransformers.ReserveTextLine(Subtitle), Mode=OneWay}"
+                        Text="{x:Bind ((viewModels:ListItemText)Subtitle).GalleryLabel, Mode=OneWay, FallbackValue=' '}"
                         TextAlignment="Left"
                         TextTrimming="CharacterEllipsis"
                         TextWrapping="NoWrap"
-                        Visibility="{x:Bind LayoutShowsSubtitle, Mode=OneWay}" />
+                        Visibility="{x:Bind TextLayout.ShowSubtitle, Mode=OneWay}" />
                 </StackPanel>
             </StackPanel>
         </DataTemplate>
