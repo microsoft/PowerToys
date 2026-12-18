@@ -141,7 +141,7 @@ public sealed class KeyboardManagerSettingsInputTests
     // A profile written to one of these names would replace the module
     // settings, the keyboard assignments or the editor's data, so the
     // profile resource refuses them, as the editor does for new profiles.
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("settings")]
     [DataRow("Settings")]
     [DataRow("deviceProfiles")]
@@ -158,7 +158,7 @@ public sealed class KeyboardManagerSettingsInputTests
 
     // Names that are not plain file names keep selecting the default profile
     // (GetProfileFileName), so they are not reported as reserved.
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("default")]
     [DataRow("work")]
     [DataRow("My profile 2")]

@@ -335,7 +335,7 @@ namespace KeyboardManagerEditorUI.UnitTests
         // A hand edit left deviceProfiles.json unparsable (or "null", or empty). It cannot name a new
         // profile, so creating one still works; the file is left as it is. The name only inside a
         // longer string (a keyboard named "Office Keyboard") does not count.
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("{ \"map\": [], \"cycleHotkey\": { \"key\": 112, }, ")]
         [DataRow("{ \"map\": [ { \"device\": \"k1\", \"name\": \"Office Keyboard\", \"profile\": \"Home\" } ], \"cycleHotkey\": { \"key\": 112, }, ")]
         [DataRow("null")]
@@ -351,7 +351,7 @@ namespace KeyboardManagerEditorUI.UnitTests
 
         // The unparsable file may still hold an assignment to that id, in any letter case or with the
         // name escaped: creation fails rather than letting the new profile inherit it later.
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("Office", "{ \"map\": [ { \"device\": \"k1\", \"profile\": \"office\" }, ")]
         [DataRow("仕事", "{ \"map\": [ { \"device\": \"k1\", \"profile\": \"\\u4ED5\\u4E8B\" }, ")]
         public void CreateProfile_WhenTheFileCannotBeParsedAndMayNameTheProfile_Fails(string profile, string content)
@@ -369,7 +369,7 @@ namespace KeyboardManagerEditorUI.UnitTests
 
         // A hand edit left "map": null or a null entry. Both parse; the assignments read as empty (or
         // without the null entry) instead of throwing, so Auto-switch can still be opened to fix them.
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("{ \"map\": null }", "")]
         [DataRow("{ \"map\": [ null, { \"device\": \"k1\", \"profile\": \"Office\" } ] }", "k1=Office")]
         public void GetSavedAssignments_WithANullMapOrEntry_DoesNotThrow(string content, string expected)
@@ -381,7 +381,7 @@ namespace KeyboardManagerEditorUI.UnitTests
 
         // The same files on the update path: deleting another profile's assignments still works, keeps
         // k1 = Office and drops only the null entry.
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("{ \"map\": null }", "")]
         [DataRow("{ \"map\": [ null, { \"device\": \"k1\", \"profile\": \"Office\" }, { \"device\": \"k2\", \"profile\": \"Home\" } ] }", "k1=Office")]
         public void RemoveAssignmentsForProfile_WithANullMapOrEntry_Works(string content, string expected)

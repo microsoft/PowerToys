@@ -24,7 +24,7 @@ namespace KeyboardManagerEditorUI.UnitTests
             Assert.AreEqual("Office Keyboard", Format("Office Keyboard", @"\\?\HID#VID_04FE&PID_0021&MI_00"));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(null)]
         [DataRow("")]
         public void Format_BuildsTheLabelFromTheVendorAndProductIds(string name)

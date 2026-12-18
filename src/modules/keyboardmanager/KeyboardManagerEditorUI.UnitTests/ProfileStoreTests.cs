@@ -845,7 +845,7 @@ namespace KeyboardManagerEditorUI.UnitTests
 
         // The New profile dialog asks this before it closes, so that it can say what is wrong with
         // the name. It must agree with what CreateProfile refuses.
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("")]
         [DataRow("   ")]
         [DataRow("v1.2")]
