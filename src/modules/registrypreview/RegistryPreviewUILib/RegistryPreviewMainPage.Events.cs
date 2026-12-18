@@ -8,11 +8,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using CommunityToolkit.WinUI.UI.Controls;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Data;
 using Windows.Foundation.Metadata;
 using Windows.Storage;
 
@@ -450,9 +448,8 @@ namespace RegistryPreviewUILib
                 listRegistryValues.Add(listViewItem);
             }
 
-            // create a new binding for dataGrid and reattach it, updating the rows
-            Binding listRegistryValuesBinding = new Binding { Source = listRegistryValues };
-            dataGrid.SetBinding(DataGrid.ItemsSourceProperty, listRegistryValuesBinding);
+            // reattach the new list to dataGrid, updating the rows
+            dataGrid.ItemsSource = listRegistryValues;
         }
 
         /// <summary>
