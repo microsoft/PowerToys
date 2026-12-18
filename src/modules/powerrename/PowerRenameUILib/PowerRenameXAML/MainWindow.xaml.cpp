@@ -1043,6 +1043,26 @@ namespace winrt::PowerRenameUI::implementation
             }
         });
 
+        // SplitButton Apply: WinUI 3 SplitButton does not subscribe to IsEnabledChanged,
+        // so sync its CommonStates visual state when IsEnabled changes dynamically.
+        button_rename().IsEnabledChanged([](winrt::Windows::Foundation::IInspectable const& sender, winrt::Microsoft::UI::Xaml::DependencyPropertyChangedEventArgs const&) {
+            if (const auto splitButton = sender.try_as<winrt::Microsoft::UI::Xaml::Controls::SplitButton>())
+            {
+                if (!splitButton.IsEnabled())
+                {
+                    if (const auto flyout = splitButton.Flyout(); flyout && flyout.IsOpen())
+                    {
+                        flyout.Hide();
+                    }
+
+                    winrt::Microsoft::UI::Xaml::VisualStateManager::GoToState(splitButton, L"Disabled", false);
+                }
+                else
+                {
+                    winrt::Microsoft::UI::Xaml::VisualStateManager::GoToState(splitButton, L"Normal", false);
+                }
+            }
+        });
     }
 
     void MainWindow::ToggleItem(int32_t id, bool checked)
