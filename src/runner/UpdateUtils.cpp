@@ -55,19 +55,16 @@ std::wstring AvailableVersionToWstring(const new_version_download_info& info)
     return result;
 }
 
-std::wstring CurrentVersionToNextVersion(const new_version_download_info& info)
-{
-    auto result = VersionHelper{ VERSION_MAJOR, VERSION_MINOR, VERSION_REVISION }.toWstring();
-    result += L" \u2192 "; // Right arrow
-    result += AvailableVersionToWstring(info);
-    return result;
-}
-
 std::wstring UpdateAvailableMessage(const new_version_download_info& info)
 {
-    return info.is_prerelease ?
-               GET_RESOURCE_STRING(IDS_GITHUB_NEW_PREVIEW_VERSION_AVAILABLE) :
-               GET_RESOURCE_STRING(IDS_GITHUB_NEW_VERSION_AVAILABLE);
+    auto message = GET_RESOURCE_STRING(IDS_UPDATE_TOAST_VERSION);
+    constexpr std::wstring_view placeholder = L"{0}";
+    if (const auto pos = message.find(placeholder); pos != std::wstring::npos)
+    {
+        message.replace(pos, placeholder.size(), AvailableVersionToWstring(info));
+    }
+
+    return message;
 }
 
 void ShowNewVersionAvailable(const new_version_download_info& info)
@@ -75,15 +72,15 @@ void ShowNewVersionAvailable(const new_version_download_info& info)
     remove_toasts_by_tag(UPDATING_PROCESS_TOAST_TAG);
 
     toast_params toast_params{ UPDATING_PROCESS_TOAST_TAG, false };
-    std::wstring contents = UpdateAvailableMessage(info);
-    contents += L'\n';
-    contents += CurrentVersionToNextVersion(info);
+    toast_params.hero_image = powertoys_hero_image_path();
 
-    show_toast_with_activations(std::move(contents),
-                                GET_RESOURCE_STRING(IDS_TOAST_TITLE),
+    show_toast_with_activations(UpdateAvailableMessage(info),
+                                GET_RESOURCE_STRING(IDS_UPDATE_TOAST_TITLE),
                                 {},
                                 { link_button{ GET_RESOURCE_STRING(IDS_GITHUB_NEW_VERSION_UPDATE_NOW),
-                                               L"powertoys://update_now/" },
+                                               L"powertoys://update_now/",
+                                               false,
+                                               button_style::success },
                                   link_button{ GET_RESOURCE_STRING(IDS_GITHUB_NEW_VERSION_MORE_INFO),
                                                L"powertoys://open_overview/" } },
                                 std::move(toast_params),
@@ -95,16 +92,14 @@ void ShowOpenSettingsForUpdate(const new_version_download_info& info)
     remove_toasts_by_tag(UPDATING_PROCESS_TOAST_TAG);
 
     toast_params toast_params{ UPDATING_PROCESS_TOAST_TAG, false };
+    toast_params.hero_image = powertoys_hero_image_path();
 
     std::vector<action_t> actions = {
         link_button{ GET_RESOURCE_STRING(IDS_GITHUB_NEW_VERSION_MORE_INFO),
                      L"powertoys://open_overview/" },
     };
-    auto contents = UpdateAvailableMessage(info);
-    contents += L'\n';
-    contents += AvailableVersionToWstring(info);
-    show_toast_with_activations(std::move(contents),
-                                GET_RESOURCE_STRING(IDS_TOAST_TITLE),
+    show_toast_with_activations(UpdateAvailableMessage(info),
+                                GET_RESOURCE_STRING(IDS_UPDATE_TOAST_TITLE),
                                 {},
                                 std::move(actions),
                                 std::move(toast_params),
