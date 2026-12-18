@@ -237,9 +237,8 @@ and report the conflict instead of performing a broad reset.
 
 For shared Notepad and disposable Explorer foreground targets, use the
 [owned fixture helpers](owned-fixtures.md).
-For Shortcut Guide's Calculator taskbar fixture and composed flows, see
-[Shortcut Guide taskbar fixture](modules/shortcut-guide/taskbar-fixture.md) and
-[composed flows](modules/shortcut-guide/composed-flows.md).
+See the Shortcut Guide profile for [composed flows](modules/shortcut-guide.md#composed-flows)
+and [routing Win+N to an owned window](modules/shortcut-guide.md#taskbar-slot-routing).
 For copy/paste/sampling use the [clipboard policy](clipboard-guard.md). Complete the declared
 policy with `Complete-PtClipboardSession` before dependent writer/guard-owner shutdown.
 Preserve mode requires restoration unless the caller explicitly authorizes discarding the

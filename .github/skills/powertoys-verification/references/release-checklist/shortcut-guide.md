@@ -15,15 +15,16 @@
   elevated app. Track HWND/PID and send chords/holds only to the intended foreground.
 - Manifest tests use uniquely named disposable manifests with exact process filters. Keep
   ordinary, search and invalid-key fixtures separate; restore directory/index state afterward.
-- Record taskbar-button identities, order and pin state before taskbar tests. Only the first-slot
-  routing target needs a test-controlled window; multi-monitor/mixed-DPI cases need that hardware.
+- Record taskbar-button identities, order and pin state before taskbar tests. Only the routing
+  target needs a test-controlled window; use its [existing numbered slot](../modules/shortcut-guide.md#taskbar-slot-routing).
+  Multi-monitor/mixed-DPI cases need that hardware.
 - Preserve application/system theme, pane side, Windows-key mode/duration/release policy and
   exclusions. Release held keys, dismiss owned Start/overlays after observations and close only
   owned fixtures. Cleanup cannot substitute for a release/close assertion.
 - Observe resulting state, content, theme and layout, not animation playback or frame-by-frame
   effects. Full focus traversal, visible-focus auditing and spoken screen-reader output are
   outside this checklist; the specified accessibility properties remain required.
-- Use the [module profile](../modules/shortcut-guide.md) for interactions and restoration,.
+- Use the [module profile](../modules/shortcut-guide.md) for interactions and restoration.
 
 ## Shortcut Guide (17 items)
 
