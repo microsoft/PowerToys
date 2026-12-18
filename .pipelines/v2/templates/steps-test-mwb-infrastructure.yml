@@ -10,6 +10,7 @@ steps:
       $tests += Get-Item -LiteralPath (Join-Path $testRoot 'umdfBuild.Tests.ps1')
       $tests += Get-Item -LiteralPath (Join-Path $testRoot 'umdfCi.Tests.ps1')
       $tests += Get-Item -LiteralPath (Join-Path $testRoot 'powerDisplayIddFixture.Tests.ps1')
+      $tests += Get-Item -LiteralPath (Join-Path $testRoot 'resolveCiMetadataOnly.Tests.ps1')
       $tests += Get-Item -LiteralPath (Join-Path $testRoot 'resolveUiTestModules.Tests.ps1')
       $tests += Get-Item -LiteralPath (Join-Path $testRoot 'runUiTestAsUser.Tests.ps1')
       $tests += Get-Item -LiteralPath (Join-Path $testRoot 'uiTestSigningSelection.Tests.ps1')
