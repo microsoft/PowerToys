@@ -228,6 +228,17 @@ public sealed partial class DockWindow : WindowEx,
 
         if (_settings == args.DockSettings)
         {
+            // Pin commands can change without rebuilding any desktop bands.
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!_isDisposed)
+                {
+                    foreach (var band in viewModel.StartItems.Concat(viewModel.CenterItems).Concat(viewModel.EndItems))
+                    {
+                        band.RefreshStaleContextMenus();
+                    }
+                }
+            });
             return;
         }
 

@@ -578,6 +578,42 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
         }
     }
 
+    public bool EnableDock2Go
+    {
+        get => _settingsService.Settings.EnableDock2Go;
+        set => _settingsService.UpdateSettings(s => s with { EnableDock2Go = value });
+    }
+
+    public bool UseTrayPinsForDock2Go
+    {
+        get => _settingsService.Settings.UseTrayPinsForDock2Go;
+        set => _settingsService.UpdateSettings(s => s with { UseTrayPinsForDock2Go = value });
+    }
+
+    public int Dock2GoSizeIndex
+    {
+        get => _settingsService.Settings.Dock2GoSize == DockSize.Compact ? 1 : 0;
+        set
+        {
+            if (value is 0 or 1)
+            {
+                _settingsService.UpdateSettings(s => s with { Dock2GoSize = value == 1 ? DockSize.Compact : DockSize.Default });
+            }
+        }
+    }
+
+    public int Dock2GoStackFromIndex
+    {
+        get => _settingsService.Settings.Dock2GoStackFromRight ? 1 : 0;
+        set
+        {
+            if (value is 0 or 1)
+            {
+                _settingsService.UpdateSettings(s => s with { Dock2GoStackFromRight = value == 1 });
+            }
+        }
+    }
+
     public ObservableCollection<ProviderSettingsViewModel> CommandProviders { get; } = new();
 
     public ObservableCollection<FallbackSettingsViewModel> FallbackRankings { get; set; } = new();
@@ -790,6 +826,10 @@ public partial class SettingsViewModel : INotifyPropertyChanged,
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanEditLowLevelGlobalHotkey)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Hotkey)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(MultilineSearchInput)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EnableDock2Go)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Dock2GoSizeIndex)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Dock2GoStackFromIndex)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UseTrayPinsForDock2Go)));
             },
             CancellationToken.None,
             TaskCreationOptions.None,

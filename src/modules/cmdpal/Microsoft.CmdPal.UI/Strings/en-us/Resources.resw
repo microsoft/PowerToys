@@ -666,6 +666,33 @@ Home: highest position. End: lowest position.</value>
   <data name="Settings_GeneralPage_DisableAnimations_SettingsCard.Header" xml:space="preserve">
     <value>Disable page transition animations</value>
   </data>
+  <data name="Settings_GeneralPage_Dock2Go_SettingsExpander.Header" xml:space="preserve">
+    <value>Dock 2 Go</value>
+  </data>
+  <data name="Settings_GeneralPage_Dock2Go_SettingsExpander.Description" xml:space="preserve">
+    <value>Show pinned bands and commands above Command Palette in the default or compact size. Press F6 to switch focus. Hold Alt and drag a band to reorder it.</value>
+  </data>
+  <data name="Settings_GeneralPage_Dock2GoBands_SettingsCard.Header" xml:space="preserve">
+    <value>Bands</value>
+  </data>
+  <data name="Settings_GeneralPage_Dock2GoChooseBands.Content" xml:space="preserve">
+    <value>Add band</value>
+  </data>
+  <data name="Settings_GeneralPage_Dock2GoEditBands.Content" xml:space="preserve">
+    <value>Edit bands</value>
+  </data>
+  <data name="Settings_GeneralPage_Dock2GoStackFrom_SettingsCard.Header" xml:space="preserve">
+    <value>Stack from</value>
+  </data>
+  <data name="Settings_GeneralPage_Dock2GoUseTrayPins_SettingsCard.Header" xml:space="preserve">
+    <value>Use tray menu pins</value>
+  </data>
+  <data name="Settings_GeneralPage_Dock2GoUseTrayPins_SettingsCard.Description" xml:space="preserve">
+    <value>Share pins and order between Dock 2 Go and the tray menu. Title and subtitle options apply only to Dock 2 Go.</value>
+  </data>
+  <data name="SettingsSearch_Keywords_Dock2Go" xml:space="preserve">
+    <value>bands pins stack from left right alignment tray menu</value>
+  </data>
   <data name="Settings_GeneralPage_EnableDock_SettingsCard.Header" xml:space="preserve">
     <value>Enable Dock</value>
   </data>
@@ -756,6 +783,15 @@ Home: highest position. End: lowest position.</value>
   <data name="SearchBoxContextMenu_HideShelf" xml:space="preserve">
     <value>Hide shelf</value>
     <comment>Context menu item in the search box that disables the quick access shelf</comment>
+  </data>
+  <data name="SearchBoxContextMenu_ShowDock2Go" xml:space="preserve">
+    <value>Show Dock 2 Go</value>
+  </data>
+  <data name="SearchBoxContextMenu_HideDock2Go" xml:space="preserve">
+    <value>Hide Dock 2 Go</value>
+  </data>
+  <data name="SearchBoxContextMenu_EditDock2Go" xml:space="preserve">
+    <value>Edit Dock 2 Go</value>
   </data>
   <data name="SearchBoxContextMenu_Settings_Shortcut" xml:space="preserve">
     <value>Ctrl+,</value>
@@ -2174,6 +2210,87 @@ Home: highest position. End: lowest position.</value>
   </data>
   <data name="PinTo_Dock" xml:space="preserve">
     <value>Dock</value>
+  </data>
+  <data name="PinTo_Dock2Go" xml:space="preserve">
+    <value>Dock 2 Go</value>
+  </data>
+  <data name="Dock2GoOverflowButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>More band commands</value>
+  </data>
+  <data name="Dock2GoOverflowButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>More band commands</value>
+  </data>
+  <data name="Dock2Go_Unpin" xml:space="preserve">
+    <value>Unpin from Dock 2 Go</value>
+  </data>
+  <data name="Dock2Go_EditBand" xml:space="preserve">
+    <value>Edit band</value>
+  </data>
+  <data name="Dock2Go_Edit_SaveToTray" xml:space="preserve">
+    <value>Save to tray menu</value>
+  </data>
+  <data name="Dock2Go_Edit_SaveToDock2Go" xml:space="preserve">
+    <value>Save to Dock 2 Go</value>
+  </data>
+  <data name="Dock2Go_Edit_LoadingBand" xml:space="preserve">
+    <value>Loading band…</value>
+  </data>
+  <data name="Dock2Go_Edit_BandOptions" xml:space="preserve">
+    <value>Options for {0}</value>
+    <comment>{0} is the band name.</comment>
+  </data>
+  <data name="Dock2Go_BandOptions.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Drag to reorder. Press Enter for band options.</value>
+  </data>
+  <data name="Dock2Go_Edit_MoveEarlier" xml:space="preserve">
+    <value>Move band earlier</value>
+  </data>
+  <data name="Dock2Go_Edit_MoveLater" xml:space="preserve">
+    <value>Move band later</value>
+  </data>
+  <data name="Dock2Go_Edit_ReorderHint.Text" xml:space="preserve">
+    <value>Drag bands to reorder them.</value>
+  </data>
+  <data name="Dock2Go_Edit_BandColumn.Text" xml:space="preserve">
+    <value>Band</value>
+  </data>
+  <data name="Dock2Go_Edit_ShowTitle.Text" xml:space="preserve">
+    <value>Show title</value>
+  </data>
+  <data name="Dock2Go_Edit_ShowSubtitle.Text" xml:space="preserve">
+    <value>Show subtitle</value>
+  </data>
+  <data name="Dock2Go_Edit_Unavailable.Text" xml:space="preserve">
+    <value>Unavailable</value>
+  </data>
+  <data name="Dock2Go_Edit_UnavailableBand" xml:space="preserve">
+    <value>Unavailable band</value>
+  </data>
+  <data name="Dock2Go_Edit_Empty.Text" xml:space="preserve">
+    <value>No pinned bands.</value>
+  </data>
+  <data name="Dock2Go_Edit_ShowTitlesFor" xml:space="preserve">
+    <value>Show titles for {0}</value>
+    <comment>{0} is the band name.</comment>
+  </data>
+  <data name="Dock2Go_Edit_ShowSubtitlesFor" xml:space="preserve">
+    <value>Show subtitles for {0}</value>
+    <comment>{0} is the band name.</comment>
+  </data>
+  <data name="Dock2Go_Edit_MoveUp" xml:space="preserve">
+    <value>Move {0} up</value>
+    <comment>{0} is the band name.</comment>
+  </data>
+  <data name="Dock2Go_Edit_MoveDown" xml:space="preserve">
+    <value>Move {0} down</value>
+    <comment>{0} is the band name.</comment>
+  </data>
+  <data name="Dock2Go_Edit_Unpin" xml:space="preserve">
+    <value>Unpin {0}</value>
+    <comment>{0} is the band name.</comment>
+  </data>
+  <data name="Dock2Go_PinInstruction" xml:space="preserve">
+    <value>To pin a command, extension, or app, open its “Pin to...” menu in Command Palette.</value>
   </data>
   <data name="PinTo_Tray" xml:space="preserve">
     <value>Tray menu</value>
