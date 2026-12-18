@@ -10,26 +10,23 @@
 #include "common/utils/MsWindowsSettings.h"
 #include <winrt/Windows.Graphics.h>
 
-#include <winrt/Microsoft.UI.Composition.Interop.h>
-#include <winrt/Microsoft.UI.Dispatching.h>
-#include <winrt/Microsoft.UI.Xaml.h>
-#include <winrt/Microsoft.UI.Xaml.Controls.h>
-#include <winrt/Microsoft.UI.Xaml.Media.h>
-#include <winrt/Microsoft.UI.Xaml.Hosting.h>
-#include <winrt/Microsoft.UI.Interop.h>
-#include <winrt/Microsoft.UI.Content.h>
+#include <windows.ui.composition.interop.h>
+#include <winrt/Windows.UI.Composition.h>
+#include <winrt/Windows.UI.Composition.Desktop.h>
 
 #include <vector>
 
 namespace winrt
 {
     using namespace winrt::Windows::System;
+    using namespace winrt::Windows::UI::Composition;
 }
 
-namespace muxc = winrt::Microsoft::UI::Composition;
-namespace muxx = winrt::Microsoft::UI::Xaml;
-namespace muxxc = winrt::Microsoft::UI::Xaml::Controls;
-namespace muxxh = winrt::Microsoft::UI::Xaml::Hosting;
+namespace ABI
+{
+    using namespace ABI::Windows::System;
+    using namespace ABI::Windows::UI::Composition::Desktop;
+}
 
 #pragma region Super_Sonar_Base_Code
 
@@ -79,7 +76,7 @@ protected:
     DWORD m_fadeDuration = FIND_MY_MOUSE_DEFAULT_ANIMATION_DURATION_MS;
     std::vector<std::wstring> m_excludedApps;
     int m_shakeMinimumDistance = FIND_MY_MOUSE_DEFAULT_SHAKE_MINIMUM_DISTANCE;
-    winrt::Microsoft::UI::Dispatching::DispatcherQueueController m_dispatcherQueueController{ nullptr };
+    winrt::DispatcherQueueController m_dispatcherQueueController{ nullptr };
 
     // Don't consider movements started past these milliseconds to detect shaking.
     int m_shakeIntervalMs = FIND_MY_MOUSE_DEFAULT_SHAKE_INTERVAL_MS;
@@ -644,24 +641,22 @@ struct CompositionSpotlight : SuperSonar<CompositionSpotlight>
 
     DWORD GetExtendedStyle()
     {
-        // Remove WS_EX_NOREDIRECTIONBITMAP for Composition/XAML to allow DWM redirection.
-        return 0;
+        return WS_EX_NOREDIRECTIONBITMAP;
     }
 
     void AfterMoveSonar()
     {
-        const float scale = static_cast<float>(m_surface.XamlRoot().RasterizationScale());
         // Move gradient center
         if (m_spotlightMaskGradient)
         {
-            m_spotlightMaskGradient.EllipseCenter({ static_cast<float>(m_sonarPos.x) / scale,
-                                                    static_cast<float>(m_sonarPos.y) / scale });
+            m_spotlightMaskGradient.EllipseCenter({ static_cast<float>(m_sonarPos.x),
+                                                    static_cast<float>(m_sonarPos.y) });
         }
         // Move spotlight visual (color fill) below masked backdrop
         if (m_spotlight)
         {
-            m_spotlight.Offset({ static_cast<float>(m_sonarPos.x) / scale,
-                                 static_cast<float>(m_sonarPos.y) / scale,
+            m_spotlight.Offset({ static_cast<float>(m_sonarPos.x),
+                                 static_cast<float>(m_sonarPos.y),
                                  0.0f });
         }
     }
@@ -678,16 +673,13 @@ struct CompositionSpotlight : SuperSonar<CompositionSpotlight>
         case WM_OPACITY_ANIMATION_COMPLETED:
             OnOpacityAnimationCompleted();
             break;
-        case WM_SIZE:
-            UpdateIslandSize();
-            break;
         }
         return BaseWndProc(message, wParam, lParam);
     }
 
     void SetSonarVisibility(bool visible)
     {
-        m_batch = m_compositor.GetCommitBatch(muxc::CompositionBatchTypes::Animation);
+        m_batch = m_compositor.GetCommitBatch(winrt::CompositionBatchTypes::Animation);
         BOOL isEnabledAnimations = GetAnimationsEnabled();
         m_animation.Duration(std::chrono::milliseconds{ isEnabledAnimations ? m_fadeDuration : 1 });
         m_batch.Completed([hwnd = m_hwnd](auto&&, auto&&) {
@@ -710,7 +702,7 @@ private:
     try
     {
     // Creating composition resources
-        // Ensure a DispatcherQueue bound to this thread (required by WinAppSDK composition/XAML)
+        // Ensure a DispatcherQueue bound to this thread (required by the compositor)
         if (!m_dispatcherQueueController)
         {
             // Ensure COM is initialized
@@ -727,8 +719,10 @@ private:
 
             try
             {
-                m_dispatcherQueueController =
-                    winrt::Microsoft::UI::Dispatching::DispatcherQueueController::CreateOnCurrentThread();
+                DispatcherQueueOptions options = { sizeof(options), DQTYPE_THREAD_CURRENT, DQTAT_COM_NONE };
+                ABI::IDispatcherQueueController* controller = nullptr;
+                winrt::check_hresult(CreateDispatcherQueueController(options, &controller));
+                *winrt::put_abi(m_dispatcherQueueController) = controller;
                 // DispatcherQueueController created
             }
             catch (const winrt::hresult_error& e)
@@ -738,49 +732,21 @@ private:
             }
         }
 
-        // 1) Create a XAML island and attach it to this HWND
+        // 1) Create the compositor and a composition target for this HWND
         try
         {
-            m_island = winrt::Microsoft::UI::Xaml::Hosting::DesktopWindowXamlSource{};
-            auto windowId = winrt::Microsoft::UI::GetWindowIdFromWindow(m_hwnd);
-            m_island.Initialize(windowId);
-            // Xaml source initialized
+            m_compositor = winrt::Compositor();
+            ABI::IDesktopWindowTarget* target = nullptr;
+            winrt::check_hresult(m_compositor.as<ABI::ICompositorDesktopInterop>()->CreateDesktopWindowTarget(m_hwnd, false, &target));
+            *winrt::put_abi(m_target) = target;
         }
         catch (const winrt::hresult_error& e)
         {
-            Logger::error("Failed to create XAML island: {}", winrt::to_string(e.message()));
+            Logger::error("Failed to create composition target: {}", winrt::to_string(e.message()));
             return false;
         }
 
-        UpdateIslandSize();
-        // Island size set
-
-        // 2) Create a XAML container to host the Composition child visual
-        m_surface = winrt::Microsoft::UI::Xaml::Controls::Grid{};
-
-        // A transparent background keeps hit-testing consistent vs. null brush
-        m_surface.Background(winrt::Microsoft::UI::Xaml::Media::SolidColorBrush{
-            winrt::Microsoft::UI::Colors::Transparent() });
-        m_surface.HorizontalAlignment(muxx::HorizontalAlignment::Stretch);
-        m_surface.VerticalAlignment(muxx::VerticalAlignment::Stretch);
-
-        m_island.Content(m_surface);
-
-        // 3) Get the compositor from the XAML visual tree (pure MUXC path)
-        try
-        {
-            auto elementVisual =
-                winrt::Microsoft::UI::Xaml::Hosting::ElementCompositionPreview::GetElementVisual(m_surface);
-            m_compositor = elementVisual.Compositor();
-            // Compositor acquired
-        }
-        catch (const winrt::hresult_error& e)
-        {
-            Logger::error("Failed to get compositor: {}", winrt::to_string(e.message()));
-            return false;
-        }
-
-        // 4) Build the composition tree
+        // 2) Build the composition tree
         //
         // [root] ContainerVisual (fills host)
         //  \ LayerVisual
@@ -789,15 +755,14 @@ private:
         m_root.RelativeSizeAdjustment({ 1.0f, 1.0f });
         m_root.Opacity(0.0f);
 
-        // Insert our root as a hand-in Visual under the XAML element
-        winrt::Microsoft::UI::Xaml::Hosting::ElementCompositionPreview::SetElementChildVisual(m_surface, m_root);
+        // Insert our root as the root visual of the composition target
+        m_target.Root(m_root);
 
         auto layer = m_compositor.CreateLayerVisual();
         layer.RelativeSizeAdjustment({ 1.0f, 1.0f });
         m_root.Children().InsertAtTop(layer);
 
-        const float scale = static_cast<float>(m_surface.XamlRoot().RasterizationScale());
-        const float rDip = m_sonarRadiusFloat / scale;
+        const float rDip = m_sonarRadiusFloat;
         const float zoom = static_cast<float>(m_sonarZoomFactor);
 
         // Spotlight shape (below backdrop, visible through hole)
@@ -818,7 +783,7 @@ private:
         const float featherPixels = (m_sonarRadius >= 300) ? 2.0f : 1.0f;
         const float featherOffset = 1.0f - featherPixels / (rDip * zoom);
         m_spotlightMaskGradient = m_compositor.CreateRadialGradientBrush();
-        m_spotlightMaskGradient.MappingMode(muxc::CompositionMappingMode::Absolute);
+        m_spotlightMaskGradient.MappingMode(winrt::CompositionMappingMode::Absolute);
         m_maskStopCenter = m_compositor.CreateColorGradientStop();
         m_maskStopCenter.Offset(0.0f);
         m_maskStopCenter.Color(winrt::Windows::UI::ColorHelper::FromArgb(0, 0, 0, 0));
@@ -843,7 +808,7 @@ private:
         m_backdrop.Brush(m_maskBrush);
         layer.Children().InsertAtTop(m_backdrop);
 
-        // 5) Implicit opacity animation on the root
+        // 3) Implicit opacity animation on the root
         m_animation = m_compositor.CreateScalarKeyFrameAnimation();
         m_animation.Target(L"Opacity");
         m_animation.InsertExpressionKeyFrame(1.0f, L"this.FinalValue");
@@ -852,7 +817,7 @@ private:
         collection.Insert(L"Opacity", m_animation);
         m_root.ImplicitAnimations(collection);
 
-        // 6) Spotlight radius shrinks as opacity increases (expression animation)
+        // 4) Spotlight radius shrinks as opacity increases (expression animation)
         SetupRadiusAnimations(rDip * zoom, rDip, featherPixels);
 
         // Composition created successfully
@@ -905,22 +870,6 @@ private:
             radiusExpression2.Expression(expressionText);
             m_circleGeometry.StartAnimation(L"Radius", radiusExpression2);
         }
-    }
-
-    void UpdateIslandSize()
-    {
-        if (!m_island)
-            return;
-
-        RECT rc{};
-        if (!GetClientRect(m_hwnd, &rc))
-            return;
-
-        const int width = rc.right - rc.left;
-        const int height = rc.bottom - rc.top;
-
-        auto bridge = m_island.SiteBridge();
-        bridge.MoveAndResize(winrt::Windows::Graphics::RectInt32{ 0, 0, width, height });
     }
 
 public:
@@ -976,13 +925,12 @@ public:
                     }
                     if (m_circleShape)
                     {
-                        if (auto brush = m_circleShape.FillBrush().try_as<muxc::CompositionColorBrush>())
+                        if (auto brush = m_circleShape.FillBrush().try_as<winrt::CompositionColorBrush>())
                         {
                             brush.Color(m_spotlightColor);
                         }
                     }
-                    const float scale = static_cast<float>(m_surface.XamlRoot().RasterizationScale());
-                    const float rDip = m_sonarRadiusFloat / scale;
+                    const float rDip = m_sonarRadiusFloat;
                     const float zoom = static_cast<float>(m_sonarZoomFactor);
                     const float featherPixels = (m_sonarRadius >= 300) ? 2.0f : 1.0f;
                     const float startRadiusDip = rDip * zoom;
@@ -1009,27 +957,26 @@ public:
     }
 
 private:
-    muxc::Compositor m_compositor{ nullptr };
-    muxxh::DesktopWindowXamlSource m_island{ nullptr };
-    muxxc::Grid m_surface{ nullptr };
+    winrt::Compositor m_compositor{ nullptr };
+    winrt::Desktop::DesktopWindowTarget m_target{ nullptr };
 
-    muxc::ContainerVisual m_root{ nullptr };
-    muxc::CompositionCommitBatch m_batch{ nullptr };
-    muxc::SpriteVisual m_backdrop{ nullptr };
+    winrt::ContainerVisual m_root{ nullptr };
+    winrt::CompositionCommitBatch m_batch{ nullptr };
+    winrt::SpriteVisual m_backdrop{ nullptr };
     // Spotlight shape visuals
-    muxc::CompositionEllipseGeometry m_circleGeometry{ nullptr };
-    muxc::ShapeVisual m_spotlight{ nullptr };
-    muxc::CompositionSpriteShape m_circleShape{ nullptr };
+    winrt::CompositionEllipseGeometry m_circleGeometry{ nullptr };
+    winrt::ShapeVisual m_spotlight{ nullptr };
+    winrt::CompositionSpriteShape m_circleShape{ nullptr };
     // Radial gradient mask components
-    muxc::CompositionMaskBrush m_maskBrush{ nullptr };
-    muxc::CompositionColorBrush m_dimColorBrush{ nullptr };
-    muxc::CompositionRadialGradientBrush m_spotlightMaskGradient{ nullptr };
-    muxc::CompositionColorGradientStop m_maskStopCenter{ nullptr };
-    muxc::CompositionColorGradientStop m_maskStopInner{ nullptr };
-    muxc::CompositionColorGradientStop m_maskStopOuter{ nullptr };
+    winrt::CompositionMaskBrush m_maskBrush{ nullptr };
+    winrt::CompositionColorBrush m_dimColorBrush{ nullptr };
+    winrt::CompositionRadialGradientBrush m_spotlightMaskGradient{ nullptr };
+    winrt::CompositionColorGradientStop m_maskStopCenter{ nullptr };
+    winrt::CompositionColorGradientStop m_maskStopInner{ nullptr };
+    winrt::CompositionColorGradientStop m_maskStopOuter{ nullptr };
     winrt::Windows::UI::Color m_backgroundColor = FIND_MY_MOUSE_DEFAULT_BACKGROUND_COLOR;
     winrt::Windows::UI::Color m_spotlightColor = FIND_MY_MOUSE_DEFAULT_SPOTLIGHT_COLOR;
-    muxc::ScalarKeyFrameAnimation m_animation{ nullptr };
+    winrt::ScalarKeyFrameAnimation m_animation{ nullptr };
 };
 
 #pragma endregion Super_Sonar_Base_Code
