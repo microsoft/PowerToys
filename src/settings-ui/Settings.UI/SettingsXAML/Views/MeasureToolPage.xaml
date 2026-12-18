@@ -62,20 +62,22 @@
                         IsTabStop="{x:Bind ViewModel.ShowContinuousCaptureWarning, Mode=OneWay}"
                         Severity="Warning" />
 
-                    <tkcontrols:SettingsCard
+                    <tkcontrols:SettingsExpander
                         Name="MeasureToolPerColorChannelEdgeDetection"
                         x:Uid="MeasureTool_PerColorChannelEdgeDetection"
-                        HeaderIcon="{ui:FontIcon Glyph=&#xE7FB;}">
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE7FB;}"
+                        IsExpanded="True">
                         <ToggleSwitch x:Uid="MeasureTool_PerColorChannelEdgeDetection_ToggleSwitch" IsOn="{x:Bind ViewModel.PerColorChannelEdgeDetection, Mode=TwoWay}" />
-                    </tkcontrols:SettingsCard>
-
-                    <tkcontrols:SettingsCard Name="MeasureToolPixelTolerance" x:Uid="MeasureTool_PixelTolerance">
-                        <Slider
-                            MinWidth="{StaticResource SettingActionControlMinWidth}"
-                            Maximum="255"
-                            Minimum="0"
-                            Value="{x:Bind ViewModel.PixelTolerance, Mode=TwoWay}" />
-                    </tkcontrols:SettingsCard>
+                        <tkcontrols:SettingsExpander.Items>
+                            <tkcontrols:SettingsCard Name="MeasureToolPixelTolerance" x:Uid="MeasureTool_PixelTolerance">
+                                <Slider
+                                    MinWidth="{StaticResource SettingActionControlMinWidth}"
+                                    Maximum="255"
+                                    Minimum="0"
+                                    Value="{x:Bind ViewModel.PixelTolerance, Mode=TwoWay}" />
+                            </tkcontrols:SettingsCard>
+                        </tkcontrols:SettingsExpander.Items>
+                    </tkcontrols:SettingsExpander>
 
                     <tkcontrols:SettingsCard
                         Name="MeasureToolUnitsOfMeasure"
@@ -93,13 +95,18 @@
                         </ComboBox>
                     </tkcontrols:SettingsCard>
 
-                    <tkcontrols:SettingsCard Name="MeasureToolDrawFeetOnCross" x:Uid="MeasureTool_DrawFeetOnCross">
-                        <ToggleSwitch x:Uid="MeasureTool_DrawFeetOnCross_ToggleSwitch" IsOn="{x:Bind ViewModel.DrawFeetOnCross, Mode=TwoWay}" />
-                    </tkcontrols:SettingsCard>
-
-                    <tkcontrols:SettingsCard Name="MeasureToolMeasureCrossColor" x:Uid="MeasureTool_MeasureCrossColor">
+                    <tkcontrols:SettingsExpander
+                        Name="MeasureToolMeasureCrossColor"
+                        x:Uid="MeasureTool_MeasureCrossColor"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE790;}"
+                        IsExpanded="True">
                         <controls:ColorPickerButton SelectedColor="{x:Bind Path=ViewModel.CrossColor, Mode=TwoWay}" />
-                    </tkcontrols:SettingsCard>
+                        <tkcontrols:SettingsExpander.Items>
+                            <tkcontrols:SettingsCard Name="MeasureToolDrawFeetOnCross" ContentAlignment="Left">
+                                <CheckBox x:Uid="MeasureTool_DrawFeetOnCross" IsChecked="{x:Bind ViewModel.DrawFeetOnCross, Mode=TwoWay}" />
+                            </tkcontrols:SettingsCard>
+                        </tkcontrols:SettingsExpander.Items>
+                    </tkcontrols:SettingsExpander>
                 </controls:SettingsGroup>
             </StackPanel>
         </controls:SettingsPageControl.ModuleContent>
