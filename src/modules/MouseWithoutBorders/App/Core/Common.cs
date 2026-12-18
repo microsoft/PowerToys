@@ -14,7 +14,6 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -833,13 +832,18 @@ internal static class Common
                 package.MachineName = MachineName;
 
                 _ = Sk.TcpSend(t, package);
-                t.EncryptedStream?.Flush();
+                t.MessageStream.Flush();
 
                 return true;
             }
             catch (ExpectedSocketException)
             {
-                t.BackingSocket = null; // To be removed at CloseAnUnusedSocket()
+                t.Retire(); // To be removed at CloseAnUnusedSocket()
+            }
+            catch (ObjectDisposedException)
+            {
+                // A concurrent receive failure can retire it between send and flush.
+                t.Retire();
             }
         }
 
@@ -936,13 +940,13 @@ internal static class Common
                                 }
                                 catch (ExpectedSocketException)
                                 {
-                                    t.BackingSocket = null; // To be removed at CloseAnUnusedSocket()
+                                    t.Retire(); // To be removed at CloseAnUnusedSocket()
                                     updateClientSockets = true;
                                 }
                                 catch (Exception e)
                                 {
                                     Logger.Log(e);
-                                    t.BackingSocket = null; // To be removed at CloseAnUnusedSocket()
+                                    t.Retire(); // To be removed at CloseAnUnusedSocket()
                                     updateClientSockets = true;
                                 }
                             }
@@ -1011,7 +1015,8 @@ internal static class Common
 
                     foreach (TcpSk t in sk.TcpSockets)
                     {
-                        if ((t.Status != SocketStatus.Connected && t.BirthTime < GetTick() - SocketStuff.CONNECT_TIMEOUT) || t.BackingSocket == null)
+                        if ((t.Status != SocketStatus.Connected && t.BirthTime < GetTick() - SocketStuff.CONNECT_TIMEOUT) ||
+                            (t.IsRetired && t.Status != SocketStatus.InvalidKey) || t.BackingSocket == null)
                         {
                             Logger.LogDebug("CloseAnUnusedSocket: " + Logger.MaskName(t.MachineName) + ":" + t.MachineId + "|" + t.Status.ToString());
                             tobeRemoved = t;
@@ -1122,7 +1127,7 @@ internal static class Common
                 {
                     foreach (TcpSk t in sk.TcpSockets)
                     {
-                        if (t.BackingSocket != null && t.BackingSocket.Connected)
+                        if (t.Status == SocketStatus.Connected && t.BackingSocket != null && t.BackingSocket.Connected)
                         {
                             if (TestSend(t))
                             {
@@ -1526,40 +1531,6 @@ internal static class Common
     internal static void UpdateMultipleModeIconAndMenu()
     {
         MainForm?.UpdateMultipleModeIconAndMenu();
-    }
-
-    internal static void SendOrReceiveARandomDataBlockPerInitialIV(Stream st, bool send = true)
-    {
-        byte[] ranData = new byte[Encryption.SymAlBlockSize];
-
-        try
-        {
-            if (send)
-            {
-                ranData = RandomNumberGenerator.GetBytes(Encryption.SymAlBlockSize);
-                st.Write(ranData, 0, ranData.Length);
-            }
-            else
-            {
-                int toRead = ranData.Length;
-                int read = st.ReadEx(ranData, 0, toRead);
-
-                if (read != toRead)
-                {
-                    Logger.LogDebug("Stream has no more data after reading {0} bytes.", read);
-                }
-            }
-        }
-        catch (IOException e)
-        {
-            string log = $"{nameof(SendOrReceiveARandomDataBlockPerInitialIV)}: Exception {(send ? "writing" : "reading")} to the socket stream: {e.InnerException?.GetType()}/{e.Message}. (This is expected when the remote machine closes the connection during desktop switch or reconnection.)";
-            Logger.Log(log);
-
-            if (e.InnerException is not (SocketException or ObjectDisposedException))
-            {
-                throw;
-            }
-        }
     }
 
     private static bool DisableEasyMouseWhenForegroundWindowIsFullscreenSetting()

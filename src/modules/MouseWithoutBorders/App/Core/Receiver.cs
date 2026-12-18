@@ -7,7 +7,6 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.Globalization;
-using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -315,7 +314,7 @@ internal static class Receiver
             case PackageType.ClipboardAsk:
                 Package.PackageReceived.ClipboardAsk++;
 
-                if (package.Des == Common.MachineID)
+                if (package.Des == Common.MachineID && Common.Sk is { } owner)
                 {
                     _ = Task.Run(() =>
                     {
@@ -326,12 +325,14 @@ internal static class Receiver
                             Thread.UpdateThreads(thread);
 
                             string remoteMachine = package.MachineName;
-                            System.Net.Sockets.TcpClient client = Clipboard.ConnectToRemoteClipboardSocket(remoteMachine);
+                            using System.Net.Sockets.TcpClient client = Clipboard.ConnectToRemoteClipboardSocket(remoteMachine);
+                            using var registration = owner.ConnectionLifetime.Register(static state => ((System.Net.Sockets.TcpClient)state).Dispose(), client);
                             bool clientPushData = true;
 
-                            if (Clipboard.ShakeHand(ref remoteMachine, client.Client, out Stream enStream, out Stream deStream, ref clientPushData, ref package.PostAction))
+                            using AuthenticatedStream stream = Clipboard.ShakeHand(ref remoteMachine, client.Client, isClient: true, ref clientPushData, ref package.PostAction);
+                            if (stream != null)
                             {
-                                SocketStuff.SendClipboardData(client.Client, enStream);
+                                SocketStuff.SendClipboardData(stream);
                             }
                         }
                         catch (Exception e)
