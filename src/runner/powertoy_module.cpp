@@ -5,6 +5,7 @@
 #include <common/logger/logger.h>
 #include <common/utils/package.h>
 #include <common/utils/winapi_error.h>
+#include <cwchar>
 
 namespace
 {
@@ -153,14 +154,51 @@ PowertoyModule load_powertoy(const std::wstring_view filename)
     return PowertoyModule(pt_module, handle);
 }
 
-json::JsonObject PowertoyModule::json_config() const
+std::optional<json::JsonObject> PowertoyModule::json_config() const
 {
-    int size = 0;
-    pt_module->get_config(nullptr, &size);
-    std::wstring result;
-    result.resize(static_cast<size_t>(size) - 1);
-    pt_module->get_config(result.data(), &size);
-    return json::JsonObject::Parse(result);
+    if (!pt_module)
+    {
+        return std::nullopt;
+    }
+
+    int required_size = 0;
+    pt_module->get_config(nullptr, &required_size);
+
+    constexpr int max_attempts = 4;
+    for (int attempt = 0; attempt < max_attempts; ++attempt)
+    {
+        if (required_size <= 1)
+        {
+            return std::nullopt;
+        }
+
+        const size_t capacity = static_cast<size_t>(required_size);
+        // Use a raw buffer with one extra sentinel null character (instead of std::wstring)
+        // so the parsed view is always null-terminated (required by C++/WinRT hstring views)
+        // and Debug CRT wcscpy_s fill bytes stay strictly within capacity.
+        std::vector<wchar_t> buffer(capacity + 1, L'\0');
+        int buffer_size = required_size;
+        if (pt_module->get_config(buffer.data(), &buffer_size))
+        {
+            buffer[capacity] = L'\0';
+            const size_t length = wcsnlen(buffer.data(), capacity);
+            if (length == 0)
+            {
+                return std::nullopt;
+            }
+
+            return json::JsonObject::Parse(std::wstring_view(buffer.data(), length));
+        }
+
+        if (buffer_size <= required_size)
+        {
+            return std::nullopt;
+        }
+
+        required_size = buffer_size;
+    }
+
+    return std::nullopt;
 }
 
 PowertoyModule::PowertoyModule(PowertoyModuleIface* pt_module, HMODULE handle) :
