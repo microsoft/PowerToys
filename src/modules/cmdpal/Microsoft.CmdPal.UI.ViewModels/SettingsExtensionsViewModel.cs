@@ -3,22 +3,22 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Collections.ObjectModel;
-using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Globalization;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using Microsoft.CmdPal.UI.ViewModels.Messages;
+using Microsoft.CmdPal.UI.ViewModels.Services;
 using Microsoft.CommandPalette.Extensions.Toolkit;
 
 namespace Microsoft.CmdPal.UI.ViewModels;
 
 /// <summary>
-/// Provides filtering over the list of provider settings view models.
-/// Intended to be used by the UI to bind a TextBox (SearchText) and an ItemsRepeater (FilteredProviders).
+/// Tracks installed providers and filters them for the Extensions page.
 /// </summary>
-public partial class SettingsExtensionsViewModel : ObservableObject
+public sealed partial class SettingsExtensionsViewModel : ObservableObject, IDisposable
 {
     private static readonly CompositeFormat LabelNumberExtensionFound
         = CompositeFormat.Parse(Properties.Resources.builtin_settings_extension_n_extensions_found!);
@@ -26,8 +26,11 @@ public partial class SettingsExtensionsViewModel : ObservableObject
     private static readonly CompositeFormat LabelNumberExtensionInstalled
         = CompositeFormat.Parse(Properties.Resources.builtin_settings_extension_n_extensions_installed!);
 
-    private readonly ObservableCollection<ProviderSettingsViewModel> _source;
+    private readonly TopLevelCommandManager _commandManager;
+    private readonly ISettingsService _settingsService;
     private readonly TaskScheduler _uiScheduler;
+    private OrderedDictionary<CommandProviderWrapper, ProviderSettingsViewModel> _providers = new(ReferenceEqualityComparer.Instance);
+    private bool _disposed;
 
     public ObservableCollection<ProviderSettingsViewModel> FilteredProviders { get; } = [];
 
@@ -52,7 +55,7 @@ public partial class SettingsExtensionsViewModel : ObservableObject
         get
         {
             var hasQuery = !string.IsNullOrWhiteSpace(_searchText);
-            var count = hasQuery ? FilteredProviders.Count : _source.Count;
+            var count = hasQuery ? FilteredProviders.Count : _providers.Count;
             var format = hasQuery ? LabelNumberExtensionFound : LabelNumberExtensionInstalled;
             return string.Format(CultureInfo.CurrentCulture, format, count);
         }
@@ -77,30 +80,103 @@ public partial class SettingsExtensionsViewModel : ObservableObject
 
     public IRelayCommand ReloadExtensionsCommand { get; }
 
-    public SettingsExtensionsViewModel(ObservableCollection<ProviderSettingsViewModel> source, TaskScheduler uiScheduler)
+    public SettingsExtensionsViewModel(TopLevelCommandManager commandManager, ISettingsService settingsService, TaskScheduler uiScheduler)
     {
-        _source = source;
+        _commandManager = commandManager;
+        _settingsService = settingsService;
         _uiScheduler = uiScheduler;
-        _source.CollectionChanged += Source_CollectionChanged;
-        ApplyFilter();
-
         ReloadExtensionsCommand = new RelayCommand(ReloadExtensions);
 
+        _commandManager.PropertyChanged += CommandManager_PropertyChanged;
+        RefreshCommandProviders();
+
         WeakReferenceMessenger.Default.Register<ReloadFinishedMessage>(this, (_, _) =>
-        {
-            Task.Factory.StartNew(() => ShowManualReloadOverlay = false, CancellationToken.None, TaskCreationOptions.None, _uiScheduler);
-        });
+            QueueUpdate(() => ShowManualReloadOverlay = false));
     }
 
-    private void Source_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    public void Dispose()
     {
+        _disposed = true;
+        _commandManager.PropertyChanged -= CommandManager_PropertyChanged;
+        WeakReferenceMessenger.Default.UnregisterAll(this);
+        foreach (var item in _providers.Values)
+        {
+            item.Dispose();
+        }
+    }
+
+    private void CommandManager_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // A full reload publishes several batches. Wait for IsLoading to clear before showing them.
+        if (!_commandManager.IsLoading && e.PropertyName is nameof(TopLevelCommandManager.CommandProviders) or nameof(TopLevelCommandManager.IsLoading))
+        {
+            QueueUpdate(() =>
+            {
+                // Another reload can start while this update waits for the UI thread.
+                if (!_commandManager.IsLoading)
+                {
+                    RefreshCommandProviders();
+                }
+            });
+        }
+    }
+
+    private void QueueUpdate(Action update)
+    {
+        _ = Task.Factory.StartNew(
+            () =>
+            {
+                if (!_disposed)
+                {
+                    update();
+                }
+            },
+            CancellationToken.None,
+            TaskCreationOptions.None,
+            _uiScheduler);
+    }
+
+    private void RefreshCommandProviders()
+    {
+        // Distinct providers can share a settings ID. Each wrapper owns its own row.
+        var updated = new OrderedDictionary<CommandProviderWrapper, ProviderSettingsViewModel>(ReferenceEqualityComparer.Instance);
+        var settings = _settingsService.Settings;
+        foreach (var provider in _commandManager.CommandProviders)
+        {
+            if (string.IsNullOrWhiteSpace(provider.ProviderId) || updated.ContainsKey(provider))
+            {
+                continue;
+            }
+
+            if (!_providers.TryGetValue(provider, out var item) || !item.HasCurrentProviderMetadata())
+            {
+                var (_, providerSettings) = settings.GetProviderSettings(provider);
+                item = new ProviderSettingsViewModel(provider, providerSettings, _settingsService);
+            }
+            else
+            {
+                item.RefreshCommandCounts();
+            }
+
+            updated.Add(provider, item);
+        }
+
+        foreach (var (provider, item) in _providers)
+        {
+            if (!updated.TryGetValue(provider, out var current) || !ReferenceEquals(current, item))
+            {
+                item.Dispose();
+            }
+        }
+
+        _providers = updated;
         ApplyFilter();
     }
 
     private void ApplyFilter()
     {
         var query = _searchText;
-        var filtered = ListHelpers.FilterList(_source, query, Matches);
+        var filtered = ListHelpers.FilterList(_providers.Values, query, Matches);
         ListHelpers.InPlaceUpdateList(FilteredProviders, filtered);
         OnPropertyChanged(nameof(ItemCounterText));
         OnPropertyChanged(nameof(HasResults));

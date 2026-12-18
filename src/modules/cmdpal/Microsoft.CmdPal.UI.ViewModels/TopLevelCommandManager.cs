@@ -521,6 +521,8 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
             DockBands.AddRange(dockBandsToAdd);
         }
 
+        OnPropertyChanged(nameof(CommandProviders));
+
         // Fire background continuations for timed-out loads outside the lock
         foreach (var r in timedOut)
         {
@@ -593,6 +595,7 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
                 }
             }
 
+            OnPropertyChanged(nameof(CommandProviders));
             Logger.LogInfo($"Late-loaded {commands?.Count ?? 0} command(s) and {dockBands?.Count ?? 0} band(s) from {wrapper.ExtensionHost?.Extension?.PackageFullName ?? wrapper.DisplayName} in {sw.ElapsedMilliseconds} ms");
         }
         catch (OperationCanceledException)
@@ -650,9 +653,15 @@ public sealed partial class TopLevelCommandManager : ObservableObject,
                     }
                 }
 
+                int removedCount;
                 lock (_commandProvidersLock)
                 {
-                    _commandProviders.RemoveAll(w => removedProviderIds.Contains(w.ProviderId));
+                    removedCount = _commandProviders.RemoveAll(w => removedProviderIds.Contains(w.ProviderId));
+                }
+
+                if (removedCount > 0)
+                {
+                    OnPropertyChanged(nameof(CommandProviders));
                 }
 
                 await Task.Factory.StartNew(
