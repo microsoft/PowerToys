@@ -29,6 +29,97 @@ namespace LightSwitchThemeHelpers
         return RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof(value));
     }
 
+    LSTATUS DeleteSavedColorPrevalence(HKEY stateKey)
+    {
+        const auto result = RegDeleteValueW(stateKey, SAVED_COLOR_PREVALENCE_VALUE);
+        return result == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : result;
+    }
+
+    LSTATUS UpdateColorPrevalence(HKEY personalizationKey, HKEY stateKey, std::optional<bool> wasLight, bool isLight)
+    {
+        constexpr wchar_t colorPrevalence[] = L"ColorPrevalence";
+        if (!stateKey)
+        {
+            wasLight.reset();
+        }
+
+        if (isLight)
+        {
+            // Only a dark-to-light transition captures the user's choice. While already light,
+            // the value is 0 because of the light theme and must not replace the saved one.
+            LSTATUS saveResult = ERROR_SUCCESS;
+            if (wasLight == false)
+            {
+                DWORD value = 0;
+                DWORD size = sizeof(value);
+                const auto readResult = RegGetValueW(personalizationKey, nullptr, colorPrevalence, RRF_RT_REG_DWORD, nullptr, &value, &size);
+                if (readResult == ERROR_SUCCESS)
+                {
+                    saveResult = RegSetValueExW(stateKey, SAVED_COLOR_PREVALENCE_VALUE, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof(value));
+                }
+                else
+                {
+                    saveResult = DeleteSavedColorPrevalence(stateKey);
+                }
+            }
+
+            const DWORD off = 0;
+            const auto clearResult = RegSetValueExW(personalizationKey, colorPrevalence, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&off), sizeof(off));
+            return saveResult != ERROR_SUCCESS ? saveResult : clearResult;
+        }
+
+        if (wasLight != true)
+        {
+            return ERROR_SUCCESS;
+        }
+
+        // Another theme editor can switch back to light after this write. Keep the saved
+        // value for the light cycle that is still in progress.
+        bool confirmedLight = true;
+        if (ReadThemeValue(personalizationKey, L"SystemUsesLightTheme", confirmedLight) != ERROR_SUCCESS || confirmedLight)
+        {
+            return ERROR_SUCCESS;
+        }
+
+        DWORD saved = 0;
+        DWORD size = sizeof(saved);
+        auto result = RegGetValueW(stateKey, nullptr, SAVED_COLOR_PREVALENCE_VALUE, RRF_RT_REG_DWORD, nullptr, &saved, &size);
+        if (result != ERROR_SUCCESS)
+        {
+            return result == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : result;
+        }
+
+        // Restore only over the 0 written for light. A value the user changed while light
+        // is newer than the saved one.
+        DWORD current = 0;
+        size = sizeof(current);
+        result = RegGetValueW(personalizationKey, nullptr, colorPrevalence, RRF_RT_REG_DWORD, nullptr, &current, &size);
+        if (result == ERROR_SUCCESS && current == 0)
+        {
+            result = RegSetValueExW(personalizationKey, colorPrevalence, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&saved), sizeof(saved));
+            if (result != ERROR_SUCCESS)
+            {
+                return result;
+            }
+        }
+        else if (result != ERROR_SUCCESS && result != ERROR_FILE_NOT_FOUND)
+        {
+            return result;
+        }
+        return DeleteSavedColorPrevalence(stateKey);
+    }
+
+    LSTATUS DiscardSavedColorPrevalenceIfDark(HKEY personalizationKey, HKEY stateKey)
+    {
+        bool light = true;
+        const auto result = ReadThemeValue(personalizationKey, L"SystemUsesLightTheme", light);
+        if (result != ERROR_SUCCESS || light)
+        {
+            return result;
+        }
+        return DeleteSavedColorPrevalence(stateKey);
+    }
+
     LSTATUS ReadNightLightState(HKEY key, bool& enabled)
     {
         constexpr DWORD minimumSize = 25;
@@ -93,21 +184,43 @@ namespace
     LSTATUS WritePersonalizationTheme(const wchar_t* name, bool isLight, bool system)
     {
         HKEY key = nullptr;
-        auto result = RegOpenKeyExW(HKEY_CURRENT_USER, PERSONALIZATION_REGISTRY_PATH, 0, KEY_SET_VALUE, &key);
+        // Only the system theme reads values here; the apps theme stays a write-only open.
+        const REGSAM access = system ? KEY_QUERY_VALUE | KEY_SET_VALUE : KEY_SET_VALUE;
+        auto result = RegOpenKeyExW(HKEY_CURRENT_USER, PERSONALIZATION_REGISTRY_PATH, 0, access, &key);
         if (result != ERROR_SUCCESS)
         {
             return result;
         }
 
-        result = LightSwitchThemeHelpers::WriteThemeValue(key, name, isLight);
-        if (result == ERROR_SUCCESS && system && isLight)
+        std::optional<bool> wasLight;
+        HKEY stateKey = nullptr;
+        if (system)
         {
-            const DWORD value = 0;
-            const auto colorResult = RegSetValueExW(key, L"ColorPrevalence", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof(value));
+            bool current = false;
+            if (LightSwitchThemeHelpers::ReadThemeValue(key, name, current) == ERROR_SUCCESS)
+            {
+                wasLight = current;
+            }
+            const auto stateResult = RegCreateKeyExW(HKEY_CURRENT_USER, LIGHT_SWITCH_STATE_REGISTRY_PATH, 0, nullptr, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, nullptr, &stateKey, nullptr);
+            if (stateResult != ERROR_SUCCESS)
+            {
+                stateKey = nullptr;
+                Logger::warn(L"[LightSwitchLib] Could not open Light Switch state key (error: {}).", stateResult);
+            }
+        }
+
+        result = LightSwitchThemeHelpers::WriteThemeValue(key, name, isLight);
+        if (result == ERROR_SUCCESS && system)
+        {
+            const auto colorResult = LightSwitchThemeHelpers::UpdateColorPrevalence(key, stateKey, wasLight, isLight);
             if (colorResult != ERROR_SUCCESS)
             {
-                Logger::warn(L"[LightSwitchLib] Could not reset ColorPrevalence (error: {}).", colorResult);
+                Logger::warn(L"[LightSwitchLib] Could not update ColorPrevalence (error: {}).", colorResult);
             }
+        }
+        if (stateKey)
+        {
+            RegCloseKey(stateKey);
         }
         RegCloseKey(key);
 
@@ -184,5 +297,25 @@ LSTATUS TryGetNightLightState(bool& enabled)
         result = LightSwitchThemeHelpers::ReadNightLightState(key, enabled);
         RegCloseKey(key);
     }
+    return result;
+}
+
+LSTATUS DiscardStaleColorPrevalence()
+{
+    HKEY stateKey = nullptr;
+    auto result = RegOpenKeyExW(HKEY_CURRENT_USER, LIGHT_SWITCH_STATE_REGISTRY_PATH, 0, KEY_SET_VALUE, &stateKey);
+    if (result != ERROR_SUCCESS)
+    {
+        return result == ERROR_FILE_NOT_FOUND ? ERROR_SUCCESS : result;
+    }
+
+    HKEY key = nullptr;
+    result = RegOpenKeyExW(HKEY_CURRENT_USER, PERSONALIZATION_REGISTRY_PATH, 0, KEY_QUERY_VALUE, &key);
+    if (result == ERROR_SUCCESS)
+    {
+        result = LightSwitchThemeHelpers::DiscardSavedColorPrevalenceIfDark(key, stateKey);
+        RegCloseKey(key);
+    }
+    RegCloseKey(stateKey);
     return result;
 }
