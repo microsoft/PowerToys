@@ -325,15 +325,20 @@ internal static class Receiver
                             Thread.UpdateThreads(thread);
 
                             string remoteMachine = package.MachineName;
-                            using System.Net.Sockets.TcpClient client = Clipboard.ConnectToRemoteClipboardSocket(remoteMachine);
-                            using var registration = owner.ConnectionLifetime.Register(static state => ((System.Net.Sockets.TcpClient)state).Dispose(), client);
+                            using System.Net.Sockets.TcpClient client = Clipboard.ConnectToRemoteClipboardSocket(remoteMachine, owner);
+                            var socket = client.Client;
+                            using var registration = owner.ConnectionLifetime.Register(static state => ((System.Net.Sockets.Socket)state).Dispose(), socket);
                             bool clientPushData = true;
 
-                            using AuthenticatedStream stream = Clipboard.ShakeHand(ref remoteMachine, client.Client, isClient: true, ref clientPushData, ref package.PostAction);
-                            if (stream != null)
+                            using AuthenticatedStream stream = Clipboard.ShakeHand(ref remoteMachine, socket, isClient: true, ref clientPushData, ref package.PostAction, owner);
+                            if (stream != null && !owner.ConnectionLifetime.IsCancellationRequested)
                             {
-                                SocketStuff.SendClipboardData(stream);
+                                owner.SendClipboardData(stream);
                             }
+                        }
+                        catch (Exception e) when (Clipboard.IsConnectionCancellation(e, owner.ConnectionLifetime))
+                        {
+                            Logger.LogDebug("Clipboard push canceled.");
                         }
                         catch (Exception e)
                         {

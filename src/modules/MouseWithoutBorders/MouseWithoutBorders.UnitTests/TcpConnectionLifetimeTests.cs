@@ -210,13 +210,18 @@ public sealed class TcpConnectionLifetimeTests
     }
 
     [TestMethod]
-    public async Task AuthenticatedPeerCannotSendControlBeforeItsIdentification()
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task AuthenticatedPeerMustProvideValidIdentificationBeforeControl(bool malformedIdentity)
     {
         using var pair = await MessagePair.Create();
         Task<DATA> setup = Task.Run(() => SocketStuff.OpenMessageConnection(pair.Server, "SYNTHETIC-B", (ID)202));
         using var peer = await Task.Run(() => AuthenticatedStream.Open(
             new NetworkStream(pair.ClientSocket, ownsSocket: true), true, false, PairingKey)).WaitAsync(Deadline);
-        SocketStuff.WriteMessageFrame(peer, Message(false, 71).Bytes);
+        DATA firstMessage = malformedIdentity
+            ? new DATA { Type = PackageType.Handshake, Src = ID.NONE, MachineName = "SYNTHETIC-A" }
+            : Message(false, 71);
+        SocketStuff.WriteMessageFrame(peer, firstMessage.Bytes);
         DATA localHello = SocketStuff.ReadMessageFrame(peer, out _);
         Assert.AreEqual(PackageType.Handshake, localHello.Type);
         await Assert.ThrowsExceptionAsync<InvalidDataException>(async () => await setup.WaitAsync(Deadline));

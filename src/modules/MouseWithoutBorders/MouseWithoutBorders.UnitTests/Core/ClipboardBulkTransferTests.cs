@@ -25,12 +25,7 @@ public sealed class ClipboardBulkTransferTests
         byte[] payload = RandomNumberGenerator.GetBytes(length);
         await TransferAsync(
             push,
-            sender =>
-            {
-                using var source = new MemoryStream(payload);
-                SocketStuff.WriteClipboardPayload(sender, source);
-                sender.CompleteWriting();
-            },
+            sender => SocketStuff.SendClipboardMemoryPayload(sender, payload),
             receiver =>
             {
                 using var destination = new MemoryStream();
@@ -48,13 +43,7 @@ public sealed class ClipboardBulkTransferTests
     {
         await TransferAsync(
             push,
-            sender =>
-            {
-                using var source = new MemoryStream(new byte[length]);
-                SocketStuff.WriteClipboardPayload(sender, source);
-
-                // Close TCP after the final data record, without completing the transfer.
-            },
+            sender => sender.Write(new byte[length]),
             receiver =>
             {
                 using var destination = new MemoryStream();
@@ -65,39 +54,70 @@ public sealed class ClipboardBulkTransferTests
     }
 
     [DataTestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task StagedFileReplacesExistingDestinationOnlyAfterAuthenticatedEnd(bool complete)
+    [DataRow(false, 0, true, false)]
+    [DataRow(true, Common.NETWORK_STREAM_BUF_SIZE, true, false)]
+    [DataRow(false, Common.NETWORK_STREAM_BUF_SIZE, false, false)]
+    [DataRow(true, 0, false, false)]
+    [DataRow(true, Common.NETWORK_STREAM_BUF_SIZE, true, true)]
+    public async Task StagedFileRequiresAuthenticatedEndAndActiveLifetime(bool push, int length, bool complete, bool cancelAfterBody)
     {
         string directory = Path.Combine(AppContext.BaseDirectory, Guid.NewGuid().ToString("N"));
         string path = Path.Combine(directory, "received.bin");
         byte[] original = "existing"u8.ToArray();
-        byte[] payload = RandomNumberGenerator.GetBytes(Common.NETWORK_STREAM_BUF_SIZE);
+        byte[] payload = RandomNumberGenerator.GetBytes(length);
         _ = Directory.CreateDirectory(directory);
         try
         {
             File.WriteAllBytes(path, original);
             await TransferAsync(
-                false,
+                push,
                 sender =>
                 {
-                    using var source = new MemoryStream(payload);
-                    SocketStuff.WriteClipboardPayload(sender, source);
                     if (complete)
                     {
-                        sender.CompleteWriting();
+                        using var source = new MemoryStream(payload);
+                        SocketStuff.SendClipboardFilePayload(sender, source, fileName: null);
+                    }
+                    else if (length == 0)
+                    {
+                        // A diagnostic header has neither a leased source nor a usable path.
+                        SocketStuff.SendClipboardFilePayload(sender, leasedFileStream: null, fileName: null);
+                    }
+                    else
+                    {
+                        sender.Write(payload);
                     }
                 },
                 receiver =>
                 {
                     using var destination = new ReceivedDestinationFile(path, File.Delete, (from, to) => File.Move(from, to, overwrite: true));
-                    bool Receive() => Clipboard.ReceivePayload(receiver, destination.Stream, payload.Length, () => { });
+                    using var lifetime = new CancellationTokenSource();
 
-                    if (complete)
+                    void ReportProgress()
+                    {
+                        CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+                        if (cancelAfterBody && destination.Stream.Length == payload.Length)
+                        {
+                            lifetime.Cancel();
+                        }
+                    }
+
+                    bool Receive() => Clipboard.ReceivePayload(
+                        receiver,
+                        null,
+                        payload.Length,
+                        ReportProgress,
+                        destination,
+                        lifetime.Token);
+
+                    if (cancelAfterBody)
+                    {
+                        Assert.ThrowsException<OperationCanceledException>(() => Receive());
+                        Assert.AreEqual(payload.LongLength, destination.Stream.Length);
+                    }
+                    else if (complete)
                     {
                         Assert.IsTrue(Receive());
-                        CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
-                        destination.Complete();
                     }
                     else
                     {
@@ -106,7 +126,7 @@ public sealed class ClipboardBulkTransferTests
                     }
                 });
 
-            CollectionAssert.AreEqual(complete ? payload : original, File.ReadAllBytes(path));
+            CollectionAssert.AreEqual(complete && !cancelAfterBody ? payload : original, File.ReadAllBytes(path));
             Assert.AreEqual(1, Directory.GetFiles(directory).Length);
         }
         finally
@@ -116,23 +136,22 @@ public sealed class ClipboardBulkTransferTests
     }
 
     [DataTestMethod]
-    [DataRow(2)]
-    [DataRow(4)]
-    [DataRow(32)]
-    public async Task AuthenticatedEndDoesNotExcuseShortBodyOrLegacyPadding(int wireLength)
+    [DataRow(3, 2)]
+    [DataRow(3, 4)]
+    [DataRow(3, 32)]
+    [DataRow(4, 8)]
+    [DataRow(0, 1)]
+    [DataRow(Common.NETWORK_STREAM_BUF_SIZE, Common.NETWORK_STREAM_BUF_SIZE + 1)]
+    public async Task AuthenticatedEndDoesNotExcuseShortBodyOrLegacyPadding(int expectedLength, int wireLength)
     {
         await TransferAsync(
             false,
-            sender =>
-            {
-                using var source = new MemoryStream(new byte[wireLength]);
-                SocketStuff.WriteClipboardPayload(sender, source);
-                sender.CompleteWriting();
-            },
+            sender => SocketStuff.SendClipboardMemoryPayload(sender, new byte[wireLength]),
             receiver =>
             {
                 using var destination = new MemoryStream();
-                Assert.IsFalse(Clipboard.ReceivePayload(receiver, destination, 3, () => { }));
+                Assert.IsFalse(Clipboard.ReceivePayload(receiver, destination, expectedLength, () => { }));
+                Assert.AreEqual(wireLength < expectedLength ? 0L : expectedLength, destination.Length);
             });
     }
 

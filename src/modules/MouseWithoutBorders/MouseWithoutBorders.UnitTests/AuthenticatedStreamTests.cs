@@ -75,19 +75,21 @@ public sealed class AuthenticatedStreamTests
     }
 
     [TestMethod]
-    public void UnsupportedVersionStopsAfterTheInitialWrite()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void UnsupportedProtocolStopsAfterTheInitialWrite(bool legacyFormat)
     {
         byte[] hello = InitialHello(isClient: true, isClipboard: false);
         byte[] clipboardHello = InitialHello(isClient: true, isClipboard: true);
 
         // The version ends the common prefix immediately before the channel purpose.
         int prefixLength = hello.AsSpan().CommonPrefixLength(clipboardHello);
-        hello[prefixLength - 1] ^= 1;
+        hello[legacyFormat ? 0 : prefixLength - 1] ^= 1;
         using var incoming = new BlockingCollection<byte>(new ConcurrentQueue<byte>(hello));
         using var outgoing = new BlockingCollection<byte>();
         using var transport = new Loopback(incoming, outgoing);
         incoming.CompleteAdding();
-        Assert.Throws<InvalidDataException>(() => AuthenticatedStream.Open(transport, false, false, PairingKey));
+        Assert.ThrowsExactly<UnsupportedProtocolVersionException>(() => AuthenticatedStream.Open(transport, false, false, PairingKey));
         Assert.IsTrue(outgoing.IsAddingCompleted);
         CollectionAssert.AreEqual(transport.InitialWrite, outgoing.ToArray());
     }
@@ -161,7 +163,7 @@ public sealed class AuthenticatedStreamTests
         using var transport = new Loopback(incoming, outgoing);
         incoming.Add(42);
         incoming.CompleteAdding();
-        Assert.Throws<IOException>(() => AuthenticatedStream.Open(transport, isClient, isClipboard, PairingKey));
+        Assert.ThrowsExactly<EndOfStreamException>(() => AuthenticatedStream.Open(transport, isClient, isClipboard, PairingKey));
         Assert.IsTrue(outgoing.IsAddingCompleted);
         return transport.InitialWrite;
     }
@@ -218,8 +220,8 @@ public sealed class AuthenticatedStreamTests
         using var client = new Loopback(replies, requests);
         using var server = new Loopback(requests, replies);
         await Task.WhenAll(
-            Task.Run(() => Assert.Throws<TException>(() => AuthenticatedStream.Open(client, true, false, PairingKey))),
-            Task.Run(() => Assert.Throws<TException>(() => AuthenticatedStream.Open(server, sameRole, serverClipboard, serverKey))));
+            Task.Run(() => Assert.ThrowsExactly<TException>(() => AuthenticatedStream.Open(client, true, false, PairingKey))),
+            Task.Run(() => Assert.ThrowsExactly<TException>(() => AuthenticatedStream.Open(server, sameRole, serverClipboard, serverKey))));
         Assert.IsFalse(client.CanWrite);
         Assert.IsFalse(server.CanWrite);
     }

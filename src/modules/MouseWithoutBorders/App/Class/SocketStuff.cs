@@ -1368,6 +1368,16 @@ namespace MouseWithoutBorders.Class
             }
         }
 
+        internal void ReportProtocolMismatch(bool isClient)
+        {
+            if (isClient && !ConnectionLifetime.IsCancellationRequested && Interlocked.Exchange(ref protocolWarningShown, 1) == 0)
+            {
+                const string notice = "Update Mouse Without Borders on both computers to the same version. Keep your existing pairing key.";
+                Logger.Log(notice);
+                Common.ShowToolTip(notice, 10000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
+            }
+        }
+
         private void RunTcpConnection(TcpSk tcp, string machineName, bool isClient)
         {
             string remoteMachine = string.Empty;
@@ -1451,16 +1461,10 @@ namespace MouseWithoutBorders.Class
                     MachineStuff.UpdateClientSockets("MainTCPRoutine");
                 }
             }
-            catch (InvalidDataException e)
+            catch (UnsupportedProtocolVersionException e)
             {
                 UpdateTcpSockets(currentTcp, SocketStatus.Error);
-                if (isClient && Interlocked.Exchange(ref protocolWarningShown, 1) == 0)
-                {
-                    const string notice = "Update Mouse Without Borders on both computers to the same version. Keep your existing pairing key.";
-                    Logger.Log(notice);
-                    Common.ShowToolTip(notice, 10000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus);
-                }
-
+                ReportProtocolMismatch(isClient);
                 Logger.Log(e);
                 return;
             }
@@ -1471,7 +1475,7 @@ namespace MouseWithoutBorders.Class
                 Logger.Log(e);
                 return;
             }
-            catch (CryptographicException e)
+            catch (Exception e) when (e is CryptographicException or InvalidDataException)
             {
                 UpdateTcpSockets(currentTcp, SocketStatus.Error);
                 Logger.Log(e);
@@ -1605,7 +1609,7 @@ namespace MouseWithoutBorders.Class
                             System.Threading.Thread thread = Thread.CurrentThread;
                             thread.Name = $"{nameof(SendOrReceiveClipboardData)}.{thread.ManagedThreadId}";
                             Thread.UpdateThreads(thread);
-                            SendOrReceiveClipboardData(accepted, ConnectionLifetime);
+                            SendOrReceiveClipboardData(accepted);
                         }).Start();
                     }
                     catch (Exception e)
@@ -1618,8 +1622,9 @@ namespace MouseWithoutBorders.Class
             while (true);
         }
 
-        private static void SendOrReceiveClipboardData(Socket s, CancellationToken lifetime)
+        private void SendOrReceiveClipboardData(Socket s)
         {
+            var lifetime = ConnectionLifetime;
             using var registration = lifetime.Register(static state => ((Socket)state).Dispose(), s);
             try
             {
@@ -1629,7 +1634,7 @@ namespace MouseWithoutBorders.Class
 
                 bool clientPushData = false;
                 ClipboardPostAction postAction = ClipboardPostAction.Other;
-                using AuthenticatedStream stream = Clipboard.ShakeHand(ref remoteEndPoint, s, isClient: false, ref clientPushData, ref postAction);
+                using AuthenticatedStream stream = Clipboard.ShakeHand(ref remoteEndPoint, s, isClient: false, ref clientPushData, ref postAction, this);
 
                 if (stream == null)
                 {
@@ -1655,13 +1660,17 @@ namespace MouseWithoutBorders.Class
                     SendClipboardData(stream);
                 }
             }
+            catch (Exception e) when (Clipboard.IsConnectionCancellation(e, lifetime))
+            {
+                Logger.LogDebug("Clipboard connection canceled.");
+            }
             catch (Exception e)
             {
                 Logger.Log(e);
             }
         }
 
-        internal static void SendClipboardData(AuthenticatedStream ecStream)
+        internal void SendClipboardData(AuthenticatedStream ecStream)
         {
             if (Common.RunWithNoAdminRight && Setting.Values.OneWayClipboardMode)
             {
@@ -1767,14 +1776,7 @@ namespace MouseWithoutBorders.Class
 
                         ecStream.Write(header, 0, header.Length);
 
-                        // A diagnostic-only header must not authenticate as a successful empty file.
-                        bool sent = leasedFileStream != null
-                            ? SendFileEx(ecStream, leasedFileStream, lastDragDropFile)
-                            : !string.IsNullOrEmpty(fileName) && SendFile(ecStream, fileName);
-                        if (sent)
-                        {
-                            ecStream.CompleteWriting();
-                        }
+                        SendClipboardFilePayload(ecStream, leasedFileStream, fileName, ConnectionLifetime);
                     }
                     catch (IOException e)
                     {
@@ -1810,11 +1812,7 @@ namespace MouseWithoutBorders.Class
                     if (data != null)
                     {
                         ecStream.Write(header, 0, header.Length);
-                        if (SendData(ecStream, data))
-                        {
-                            ecStream.CompleteWriting();
-                            Logger.LogDebug("Text sent: " + data.Length.ToString(CultureInfo.CurrentCulture));
-                        }
+                        SendClipboardMemoryPayload(ecStream, data, ConnectionLifetime);
                     }
                 }
                 catch (IOException e)
@@ -1842,11 +1840,7 @@ namespace MouseWithoutBorders.Class
                 try
                 {
                     ecStream.Write(header, 0, header.Length);
-                    if (SendData(ecStream, data))
-                    {
-                        ecStream.CompleteWriting();
-                        Logger.LogDebug("Image sent: " + data.Length.ToString(CultureInfo.CurrentCulture));
-                    }
+                    SendClipboardMemoryPayload(ecStream, data, ConnectionLifetime);
                 }
                 catch (IOException e)
                 {
@@ -1870,12 +1864,25 @@ namespace MouseWithoutBorders.Class
             }
         }
 
-        private static bool SendFileEx(AuthenticatedStream ecStream, string fileName)
+        internal static void SendClipboardFilePayload(AuthenticatedStream ecStream, Stream leasedFileStream, string fileName, CancellationToken lifetime = default)
+        {
+            // A diagnostic-only header must not authenticate as a successful empty file.
+            bool sent = leasedFileStream != null
+                ? SendFileEx(ecStream, leasedFileStream, lifetime)
+                : !string.IsNullOrEmpty(fileName) && SendFile(ecStream, fileName, lifetime);
+            if (sent)
+            {
+                ecStream.CompleteWriting();
+                Logger.LogDebug("Clipboard file write completed.");
+            }
+        }
+
+        private static bool SendFileEx(AuthenticatedStream ecStream, string fileName, CancellationToken lifetime)
         {
             try
             {
                 using FileStream fileStream = File.OpenRead(fileName);
-                return SendFileEx(ecStream, fileStream, fileName);
+                return SendFileEx(ecStream, fileStream, lifetime);
             }
             catch (Exception e)
             {
@@ -1883,13 +1890,17 @@ namespace MouseWithoutBorders.Class
             }
         }
 
-        private static bool SendFileEx(AuthenticatedStream ecStream, Stream fileStream, string fileName)
+        private static bool SendFileEx(AuthenticatedStream ecStream, Stream fileStream, CancellationToken lifetime)
         {
             try
             {
                 WriteClipboardPayload(ecStream, fileStream);
-                Logger.LogDebug("File sent: " + fileName);
                 return true;
+            }
+            catch (Exception e) when (Clipboard.IsConnectionCancellation(e, lifetime))
+            {
+                Logger.LogDebug("Clipboard file write canceled.");
+                return false;
             }
             catch (Exception e)
             {
@@ -1913,7 +1924,7 @@ namespace MouseWithoutBorders.Class
             return false;
         }
 
-        private static bool SendFile(AuthenticatedStream ecStream, string fileName)
+        private static bool SendFile(AuthenticatedStream ecStream, string fileName, CancellationToken lifetime)
         {
             bool r = false;
 
@@ -1921,18 +1932,18 @@ namespace MouseWithoutBorders.Class
             {
                 if (fileName.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) + @"\" + Common.BinaryName + @"\ScreenCaptures\", StringComparison.CurrentCultureIgnoreCase))
                 {
-                    r = SendFileEx(ecStream, fileName);
+                    r = SendFileEx(ecStream, fileName, lifetime);
                 }
             }
             else
             {
-                _ = Launch.ImpersonateLoggedOnUserAndDoSomething(() => { r = SendFileEx(ecStream, fileName); });
+                _ = Launch.ImpersonateLoggedOnUserAndDoSomething(() => { r = SendFileEx(ecStream, fileName, lifetime); });
             }
 
             return r;
         }
 
-        internal static void WriteClipboardPayload(AuthenticatedStream destination, Stream source)
+        private static void WriteClipboardPayload(AuthenticatedStream destination, Stream source)
         {
             byte[] buffer = new byte[Common.NETWORK_STREAM_BUF_SIZE];
             int read;
@@ -1942,22 +1953,22 @@ namespace MouseWithoutBorders.Class
             }
         }
 
-        private static bool SendData(AuthenticatedStream ecStream, byte[] data)
+        internal static void SendClipboardMemoryPayload(AuthenticatedStream ecStream, byte[] data, CancellationToken lifetime = default)
         {
-            bool r = false;
-
             try
             {
-                using MemoryStream f = new(data);
-                WriteClipboardPayload(ecStream, f);
-                Logger.LogDebug("Data sent: " + data.Length.ToString(CultureInfo.InvariantCulture));
-                r = true;
+                ecStream.Write(data);
+            }
+            catch (Exception e) when (Clipboard.IsConnectionCancellation(e, lifetime))
+            {
+                Logger.LogDebug("Clipboard data write canceled.");
+                return;
             }
             catch (Exception e)
             {
                 if (e is IOException)
                 {
-                    string log = $"{nameof(SendData)}: Exception accessing the socket: {e.InnerException?.GetType()}/{e.Message}. (This is expected when the remote machine closes the connection during desktop switch or reconnection.)";
+                    string log = $"{nameof(SendClipboardMemoryPayload)}: Exception accessing the socket: {e.InnerException?.GetType()}/{e.Message}. (This is expected when the remote machine closes the connection during desktop switch or reconnection.)";
                     Logger.Log(log);
                 }
                 else
@@ -1966,9 +1977,11 @@ namespace MouseWithoutBorders.Class
                 }
 
                 Common.ShowToolTip(e.Message, 1000, ToolTipIcon.Warning, Setting.Values.ShowClipNetStatus, logText: Logger.FormatException(e));
+                return;
             }
 
-            return r;
+            ecStream.CompleteWriting();
+            Logger.LogDebug("Clipboard data write completed: " + data.Length.ToString(CultureInfo.InvariantCulture));
         }
 
         private TcpSk AddTcpSocket(bool isClient, Socket s, SocketStatus status, string machineName)

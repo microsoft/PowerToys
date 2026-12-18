@@ -11,6 +11,10 @@ using System.Threading;
 
 namespace MouseWithoutBorders.Core;
 
+internal sealed class UnsupportedProtocolVersionException() : IOException("The peer uses an unsupported Mouse Without Borders protocol version.")
+{
+}
+
 // One instance owns one TCP connection. Neither direction can be moved to another socket.
 internal sealed class AuthenticatedStream : Stream
 {
@@ -108,10 +112,15 @@ internal sealed class AuthenticatedStream : Stream
             transport.Write(local);
             transport.Flush();
             transport.ReadExactly(remote);
-            if (!remote[..(protocol.Length + 1)].SequenceEqual(local[..(protocol.Length + 1)]) ||
+            if (!remote.StartsWith(protocol))
+            {
+                throw new UnsupportedProtocolVersionException();
+            }
+
+            if (remote[protocol.Length] != local[protocol.Length] ||
                 remote[protocol.Length + 1] != (isClient ? 0 : 1))
             {
-                throw new InvalidDataException("The connection version, channel or role does not match.");
+                throw new InvalidDataException("The connection channel or role does not match.");
             }
 
             Rfc2898DeriveBytes.Pbkdf2(pairingKey, transcript, keys, KeyDerivationIterations, HashAlgorithmName.SHA512);

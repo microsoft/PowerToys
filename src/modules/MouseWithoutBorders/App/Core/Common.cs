@@ -63,7 +63,6 @@ using Thread = MouseWithoutBorders.Core.Thread;
 [module: SuppressMessage("Microsoft.Usage", "CA1806:DoNotIgnoreMethodResults", Scope = "member", Target = "MouseWithoutBorders.Common.#ImpersonateLoggedOnUserAndDoSomething(System.Threading.ThreadStart)", MessageId = "MouseWithoutBorders.NativeMethods.WTSQueryUserToken(System.UInt32,System.IntPtr@)", Justification = "Dotnet port with style preservation")]
 [module: SuppressMessage("Microsoft.Design", "CA1031:DoNotCatchGeneralExceptionTypes", Scope = "member", Target = "MouseWithoutBorders.Common.#CreateLowIntegrityProcess(System.String,System.String,System.Int32,System.Boolean,System.Int64)", Justification = "Dotnet port with style preservation")]
 [module: SuppressMessage("Microsoft.Design", "CA1031:DoNotCatchGeneralExceptionTypes", Scope = "member", Target = "MouseWithoutBorders.Common.#CreateProcessInInputDesktopSession(System.String,System.String,System.String,System.Boolean,System.Int16)", Justification = "Dotnet port with style preservation")]
-[module: SuppressMessage("Microsoft.Design", "CA1031:DoNotCatchGeneralExceptionTypes", Scope = "member", Target = "MouseWithoutBorders.Common.#SkSend(MouseWithoutBorders.DATA,System.Boolean,System.Int32)", Justification = "Dotnet port with style preservation")]
 [module: SuppressMessage("Microsoft.Design", "CA1031:DoNotCatchGeneralExceptionTypes", Scope = "member", Target = "MouseWithoutBorders.Common.#ReceiveClipboardDataUsingTCP(MouseWithoutBorders.DATA,System.Boolean,System.Net.Sockets.Socket)", Justification = "Dotnet port with style preservation")]
 [module: SuppressMessage("Microsoft.Design", "CA1031:DoNotCatchGeneralExceptionTypes", Scope = "member", Target = "MouseWithoutBorders.Common.#UpdateMachineMatrix(MouseWithoutBorders.DATA)", Justification = "Dotnet port with style preservation")]
 [module: SuppressMessage("Microsoft.Design", "CA1031:DoNotCatchGeneralExceptionTypes", Scope = "member", Target = "MouseWithoutBorders.Common.#ReopenSockets(System.Boolean)", Justification = "Dotnet port with style preservation")]
@@ -502,7 +501,7 @@ internal static class Common
         package.Des = des;
         package.MachineName = MachineName;
 
-        SkSend(package, null, false);
+        SkSend(package, null);
     }
 
     internal static void SendHeartBeat(bool initial = false)
@@ -533,7 +532,7 @@ internal static class Common
         package.Md.Y = requestedXY.Y;
         package.Md.WheelDelta = (int)nextMachine;
 
-        SkSend(package, null, false);
+        SkSend(package, null);
 
         Logger.LogDebug("SendNextMachine done.");
     }
@@ -818,7 +817,7 @@ internal static class Common
         return topMostMessageForm != null;
     }
 
-    private static bool TestSend(TcpSk t)
+    private static bool TestSend(SocketStuff owner, TcpSk t)
     {
         ID remoteMachineID;
 
@@ -831,7 +830,7 @@ internal static class Common
                 package.Des = remoteMachineID = (ID)t.MachineId;
                 package.MachineName = MachineName;
 
-                _ = Sk.TcpSend(t, package);
+                _ = owner.TcpSend(t, package);
                 t.MessageStream.Flush();
 
                 return true;
@@ -851,7 +850,7 @@ internal static class Common
         return false;
     }
 
-    internal static bool IsConnectedTo(ID remoteMachineID)
+    internal static bool IsConnectedTo(ID remoteMachineID, SocketStuff owner = null)
     {
         bool updateClientSockets = false;
 
@@ -860,7 +859,7 @@ internal static class Common
             return true;
         }
 
-        SocketStuff sk = Common.Sk;
+        SocketStuff sk = owner ?? Sk;
 
         if (sk != null)
         {
@@ -872,7 +871,7 @@ internal static class Common
                     {
                         if (t.Status == SocketStatus.Connected && (uint)remoteMachineID == t.MachineId)
                         {
-                            if (TestSend(t))
+                            if (TestSend(sk, t))
                             {
                                 return true;
                             }
@@ -886,7 +885,7 @@ internal static class Common
             }
         }
 
-        if (updateClientSockets)
+        if (updateClientSockets && ReferenceEquals(sk, Sk))
         {
             MachineStuff.UpdateClientSockets(nameof(IsConnectedTo));
         }
@@ -902,11 +901,11 @@ internal static class Common
     private static long totalSendTime;
 #endif
 
-    internal static void SkSend(DATA data, uint? exceptDes, bool includeHandShakingSockets)
+    internal static void SkSend(DATA data, uint? exceptDes, SocketStuff owner = null)
     {
         bool connected = false;
 
-        SocketStuff sk = Sk;
+        SocketStuff sk = owner ?? Sk;
 
         if (sk != null)
         {
@@ -923,9 +922,14 @@ internal static class Common
 
                 lock (sk.TcpSocketsLock)
                 {
+                    if (sk.ConnectionLifetime.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
                     foreach (TcpSk t in sk.TcpSockets)
                     {
-                        if (t != null && t.BackingSocket != null && (t.Status == SocketStatus.Connected || (t.Status == SocketStatus.Handshaking && includeHandShakingSockets)))
+                        if (t != null && t.BackingSocket != null && t.Status == SocketStatus.Connected)
                         {
                             if (t.MachineId == (uint)data.Des || (data.Des == ID.ALL && t.MachineId != exceptDes && MachineStuff.InMachineMatrix(t.MachineName)))
                             {
@@ -952,6 +956,11 @@ internal static class Common
                             }
                         }
                     }
+                }
+
+                if (sk.ConnectionLifetime.IsCancellationRequested)
+                {
+                    return;
                 }
 
                 if (!connected && data.Des != ID.ALL)
@@ -1129,7 +1138,7 @@ internal static class Common
                     {
                         if (t.Status == SocketStatus.Connected && t.BackingSocket != null && t.BackingSocket.Connected)
                         {
-                            if (TestSend(t))
+                            if (TestSend(sk, t))
                             {
                                 Logger.LogDebug($"{nameof(AtLeastOneSocketEstablished)} returning true: {Logger.MaskName(t.MachineName)}");
                                 return true;
@@ -1144,9 +1153,9 @@ internal static class Common
         return false;
     }
 
-    internal static bool IsConnectedByAClientSocketTo(string machineName)
+    internal static bool IsConnectedByAClientSocketTo(string machineName, SocketStuff owner = null)
     {
-        SocketStuff sk = Common.Sk;
+        SocketStuff sk = owner ?? Sk;
 
         if (sk != null)
         {
@@ -1166,10 +1175,8 @@ internal static class Common
         return false;
     }
 
-    internal static IPAddress GetConnectedClientSocketIPAddressFor(string machineName)
+    internal static IPAddress GetConnectedClientSocketIPAddressFor(string machineName, SocketStuff sk)
     {
-        SocketStuff sk = Common.Sk;
-
         if (sk != null)
         {
             lock (sk.TcpSocketsLock)
