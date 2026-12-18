@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using PowerAccent.Core.Tools;
 using static PowerAccent.Core.PowerAccent;
 
 namespace PowerAccent.Core.UnitTests;
@@ -20,24 +21,33 @@ public sealed class CharacterRankingTests
     public void FrequencyUsesDisplayedCase()
     {
         static uint Frequency(string character) => character is "Ω" or "α" ? 2u : 1u;
+        static string[] Sort(string[] candidates) => CharactersUsageInfo.SortByUsage(candidates, Frequency, static _ => 0);
 
         string[] mapped = ["α", "ω"];
-        CollectionAssert.AreEqual(ExpectedUpperOmegaFirst, RankCharacters(mapped, true, true, Frequency, _ => 0));
-        CollectionAssert.AreEqual(ExpectedLowerMappingOrder, RankCharacters(mapped, false, true, Frequency, _ => 0));
+        CollectionAssert.AreEqual(ExpectedUpperOmegaFirst, RankCharacters(mapped, true, true, Sort));
+        CollectionAssert.AreEqual(ExpectedLowerMappingOrder, RankCharacters(mapped, false, true, Sort));
     }
 
     [TestMethod]
     public void EqualCountsUseRecencyThenMappingOrder()
     {
         string[] mapped = ["α", "ω"];
-        CollectionAssert.AreEqual(ExpectedUpperOmegaFirst, RankCharacters(mapped, true, true, _ => 1, c => c == "Ω" ? 2 : 1));
-        CollectionAssert.AreEqual(ExpectedUpperMappingOrder, RankCharacters(mapped, true, true, _ => 1, _ => 1));
+        CollectionAssert.AreEqual(
+            ExpectedUpperOmegaFirst,
+            RankCharacters(mapped, true, true, static candidates => CharactersUsageInfo.SortByUsage(candidates, static _ => 1, static c => c == "Ω" ? 2 : 1)));
+        CollectionAssert.AreEqual(
+            ExpectedUpperMappingOrder,
+            RankCharacters(mapped, true, true, static candidates => CharactersUsageInfo.SortByUsage(candidates, static _ => 1, static _ => 1)));
     }
 
     [TestMethod]
     public void SortingDisabledPreservesUppercaseMappingOrder()
     {
-        var result = RankCharacters(["α", "ϑ", "ß"], true, false, c => c == "ẞ" ? 2u : 1u, _ => 0);
+        var result = RankCharacters(
+            ["α", "ϑ", "ß"],
+            true,
+            false,
+            static _ => throw new AssertFailedException("Sort should not be called when usage sorting is disabled."));
 
         CollectionAssert.AreEqual(ExpectedSortingDisabled, result);
     }
@@ -46,7 +56,11 @@ public sealed class CharacterRankingTests
     public void UppercaseDuplicatesAreRemovedBeforeUsageSort()
     {
         string[] mapped = ["σ", "ς", "ϛ"];
-        var result = RankCharacters(mapped, true, true, c => c == "Σ" ? 2u : 1u, _ => 0);
+        var result = RankCharacters(
+            mapped,
+            true,
+            true,
+            static candidates => CharactersUsageInfo.SortByUsage(candidates, static c => c == "Σ" ? 2u : 1u, static _ => 0));
 
         CollectionAssert.AreEqual(ExpectedSigmaDeduplicated, result);
     }

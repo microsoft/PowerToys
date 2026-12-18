@@ -54,7 +54,11 @@ public partial class PowerAccent : IDisposable
         _keyboardListener = new KeyboardListener();
         _keyboardListener.InitHook();
         _settingService = new SettingsService(_keyboardListener);
-        _usageInfo = new CharactersUsageInfo();
+        _usageInfo = new CharactersUsageInfo(() => _settingService.SortByUsageFrequency);
+        _settingService.UsageFrequencySortingEnabled += _usageInfo.ResumeCheckpoint;
+
+        // Settings may have changed while the usage history was being loaded.
+        _usageInfo.ResumeCheckpoint();
 
         SetEvents();
     }
@@ -137,7 +141,7 @@ public partial class PowerAccent : IDisposable
     {
         var characters = CharacterMappings.GetCharacters(letterKey, _settingService.SelectedLang);
         bool sortByUsage = _settingService.SortByUsageFrequency;
-        if (!sortByUsage && !_usageInfo.Empty())
+        if (!sortByUsage)
         {
             _usageInfo.Clear();
         }
@@ -146,11 +150,10 @@ public partial class PowerAccent : IDisposable
             characters,
             WindowsFunctions.IsCapsLockState() || WindowsFunctions.IsShiftState(),
             sortByUsage,
-            _usageInfo.GetUsageFrequency,
-            _usageInfo.GetLastUsageTimestamp);
+            _usageInfo.SortByUsage);
     }
 
-    internal static string[] RankCharacters(string[] characters, bool uppercase, bool sortByUsage, Func<string, uint> frequency, Func<string, long> lastUsed)
+    internal static string[] RankCharacters(string[] characters, bool uppercase, bool sortByUsage, Func<string[], string[]> sort)
     {
         if (uppercase)
         {
@@ -164,9 +167,7 @@ public partial class PowerAccent : IDisposable
             }
         }
 
-        return sortByUsage
-            ? characters.OrderByDescending(frequency).ThenByDescending(lastUsed).ToArray()
-            : characters;
+        return sortByUsage ? sort(characters) : characters;
     }
 
     private static string GetCharacterDescription(string character)
@@ -432,17 +433,19 @@ public partial class PowerAccent : IDisposable
         return _settingService.Position;
     }
 
-    public void SaveUsageInfo()
-    {
-        if (_settingService.SortByUsageFrequency)
-        {
-            _usageInfo.Save();
-        }
-    }
-
     public void Dispose()
     {
         _keyboardListener.UnInitHook();
+        _settingService.UsageFrequencySortingEnabled -= _usageInfo.ResumeCheckpoint;
+        try
+        {
+            _usageInfo.Save();
+        }
+        finally
+        {
+            _usageInfo.Dispose();
+        }
+
         GC.SuppressFinalize(this);
     }
 

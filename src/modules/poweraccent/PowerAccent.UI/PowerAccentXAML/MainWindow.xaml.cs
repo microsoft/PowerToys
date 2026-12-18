@@ -256,7 +256,6 @@ public sealed partial class MainWindow : TransparentWindow, IDisposable
 
     public void Dispose()
     {
-        _powerAccent.SaveUsageInfo();
         _powerAccent.Dispose();
 
         // Close the overlay before application shutdown closes its hidden owner.
