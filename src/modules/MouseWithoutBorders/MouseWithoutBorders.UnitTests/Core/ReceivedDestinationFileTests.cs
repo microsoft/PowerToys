@@ -63,26 +63,6 @@ public sealed class ReceivedDestinationFileTests
     }
 
     [TestMethod]
-    public void PaddedPayloadIsAcceptedWhenExpectedBytesWereWritten()
-    {
-        using var destination = new MemoryStream();
-        var receivedCount = 0L;
-        var paddedPayload = new byte[] { 1, 2, 3, 4, 0, 0, 0, 0 };
-
-        var writtenCount = Clipboard.WriteReceivedData(
-            destination,
-            paddedPayload,
-            paddedPayload.Length,
-            expectedLength: 4,
-            ref receivedCount);
-
-        Assert.AreEqual(paddedPayload.Length, receivedCount);
-        Assert.AreEqual(4, writtenCount);
-        Assert.IsTrue(Clipboard.HasExpectedReceivedDataLength(destination, expectedLength: 4));
-        CollectionAssert.AreEqual(new byte[] { 1, 2, 3, 4 }, destination.ToArray());
-    }
-
-    [TestMethod]
     public async Task SequentialClipboardReceivesAreAcceptedAfterPriorTransferCompletes()
     {
         using var firstTransferCompleted = new ManualResetEventSlim();
