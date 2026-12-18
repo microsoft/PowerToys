@@ -115,15 +115,6 @@ namespace Awake.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Exit.
-        /// </summary>
-        internal static string AWAKE_EXIT {
-            get {
-                return ResourceManager.GetString("AWAKE_EXIT", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   Looks up a localized string similar to Exiting because the provided process ID is Awake&apos;s own..
         /// </summary>
         internal static string AWAKE_EXIT_BIND_TO_SELF_FAILURE_MESSAGE {
@@ -196,51 +187,6 @@ namespace Awake.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Keep awake indefinitely.
-        /// </summary>
-        internal static string AWAKE_KEEP_INDEFINITELY {
-            get {
-                return ResourceManager.GetString("AWAKE_KEEP_INDEFINITELY", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Keep awake on interval.
-        /// </summary>
-        internal static string AWAKE_KEEP_ON_INTERVAL {
-            get {
-                return ResourceManager.GetString("AWAKE_KEEP_ON_INTERVAL", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Keep screen on.
-        /// </summary>
-        internal static string AWAKE_KEEP_SCREEN_ON {
-            get {
-                return ResourceManager.GetString("AWAKE_KEEP_SCREEN_ON", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Allow screen to turn off while locked.
-        /// </summary>
-        internal static string AWAKE_ALLOW_DISPLAY_OFF_LOCKED {
-            get {
-                return ResourceManager.GetString("AWAKE_ALLOW_DISPLAY_OFF_LOCKED", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Keep awake until expiration date and time.
-        /// </summary>
-        internal static string AWAKE_KEEP_UNTIL_EXPIRATION {
-            get {
-                return ResourceManager.GetString("AWAKE_KEEP_UNTIL_EXPIRATION", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   Looks up a localized string similar to {0} minute.
         /// </summary>
         internal static string AWAKE_MINUTE {
@@ -255,15 +201,6 @@ namespace Awake.Properties {
         internal static string AWAKE_MINUTES {
             get {
                 return ResourceManager.GetString("AWAKE_MINUTES", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to Off (keep using the selected power plan).
-        /// </summary>
-        internal static string AWAKE_OFF {
-            get {
-                return ResourceManager.GetString("AWAKE_OFF", resourceCulture);
             }
         }
         
@@ -295,29 +232,11 @@ namespace Awake.Properties {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Expiring.
-        /// </summary>
-        internal static string AWAKE_TRAY_TEXT_EXPIRATION {
-            get {
-                return ResourceManager.GetString("AWAKE_TRAY_TEXT_EXPIRATION", resourceCulture);
-            }
-        }
-
-        /// <summary>
         ///   Looks up a localized string similar to Indefinite.
         /// </summary>
         internal static string AWAKE_TRAY_TEXT_INDEFINITE {
             get {
                 return ResourceManager.GetString("AWAKE_TRAY_TEXT_INDEFINITE", resourceCulture);
-            }
-        }
-
-        /// <summary>
-        ///   Looks up a localized string similar to Passive.
-        /// </summary>
-        internal static string AWAKE_TRAY_TEXT_OFF {
-            get {
-                return ResourceManager.GetString("AWAKE_TRAY_TEXT_OFF", resourceCulture);
             }
         }
 
@@ -345,6 +264,144 @@ namespace Awake.Properties {
         internal static string AWAKE_TRAY_REMAINING {
             get {
                 return ResourceManager.GetString("AWAKE_TRAY_REMAINING", resourceCulture);
+            }
+        }
+
+        internal static string AWAKE_FLYOUT_TITLE {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_TITLE", resourceCulture);
+            }
+        }
+
+        internal static string AWAKE_FLYOUT_MODE_OFF {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_MODE_OFF", resourceCulture);
+            }
+        }
+
+        internal static string AWAKE_FLYOUT_AWAKE_UNTIL {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_AWAKE_UNTIL", resourceCulture);
+            }
+        }
+
+        internal static string AWAKE_FLYOUT_AWAKE_INDEFINITELY {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_AWAKE_INDEFINITELY", resourceCulture);
+            }
+        }
+
+        internal static string AWAKE_FLYOUT_WHILE_APP_RUNS {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_WHILE_APP_RUNS", resourceCulture);
+            }
+        }
+
+        internal static string AWAKE_FLYOUT_CUSTOM {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_CUSTOM", resourceCulture);
+            }
+        }
+
+        internal static string AWAKE_FLYOUT_CARD_WHILE_APP {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_CARD_WHILE_APP", resourceCulture);
+            }
+        }
+
+        internal static string AWAKE_FLYOUT_CARD_CUSTOM_UNTIL {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_CARD_CUSTOM_UNTIL", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0}d {1}h.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_DURATION_DAYS_HOURS {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_DURATION_DAYS_HOURS", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0}h {1}m {2}s.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_DURATION_HOURS_MINUTES_SECONDS {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_DURATION_HOURS_MINUTES_SECONDS", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0}h {1}m.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_DURATION_HOURS_MINUTES {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_DURATION_HOURS_MINUTES", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0}m {1}s.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_DURATION_MINUTES_SECONDS {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_DURATION_MINUTES_SECONDS", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0}h.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_DURATION_HOURS_SHORT {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_DURATION_HOURS_SHORT", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0}m.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_DURATION_MINUTES_SHORT {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_DURATION_MINUTES_SHORT", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to {0}s.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_DURATION_SECONDS_SHORT {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_DURATION_SECONDS_SHORT", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to min.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_UNIT_MIN {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_UNIT_MIN", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to hour.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_UNIT_HOUR {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_UNIT_HOUR", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to hours.
+        /// </summary>
+        internal static string AWAKE_FLYOUT_UNIT_HOURS {
+            get {
+                return ResourceManager.GetString("AWAKE_FLYOUT_UNIT_HOURS", resourceCulture);
             }
         }
     }
