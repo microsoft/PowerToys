@@ -4,10 +4,8 @@
 
 using System;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
-using System.Text;
+using System.IO;
 
 using Microsoft.PowerToys.ThumbnailHandler.Svg;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -20,263 +18,198 @@ namespace SvgThumbnailProviderUnitTests
         [TestMethod]
         public void LoadSimpleSVGShouldReturnNonNullBitmap()
         {
-            var svgBuilder = new StringBuilder();
-            svgBuilder.AppendLine("<svg viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\">");
-            svgBuilder.AppendLine("\t<circle cx=\"50\" cy=\"50\" r=\"50\">");
-            svgBuilder.AppendLine("\t</circle>");
-            svgBuilder.AppendLine("</svg>");
-
-            SvgThumbnailProvider svgThumbnailProvider = new SvgThumbnailProvider(null);
-            svgThumbnailProvider.SvgContents = svgBuilder.ToString();
-            svgThumbnailProvider.SvgContentsReady.Set();
-            Bitmap? thumbnail = svgThumbnailProvider.GetThumbnail(256);
+            using Bitmap? thumbnail = GetThumbnail("<svg viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"50\" cy=\"50\" r=\"50\" /></svg>", 256);
 
             Assert.IsNotNull(thumbnail);
-            Assert.IsTrue(thumbnail.Width > 0);
-            Assert.IsTrue(thumbnail.Height > 0);
+            Assert.AreEqual(256, thumbnail.Width);
+            Assert.AreEqual(256, thumbnail.Height);
         }
 
         [TestMethod]
-        public void CheckBlockedElementsShouldReturnNonNullBitmapIfBlockedElementsIsPresentInNestedLevel()
+        public void ScriptElementsAreIgnored()
         {
-            var svgBuilder = new StringBuilder();
-            svgBuilder.AppendLine("<svg viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\">");
-            svgBuilder.AppendLine("\t<circle cx=\"50\" cy=\"50\" r=\"50\">");
-            svgBuilder.AppendLine("\t\t<script>alert(\"valid-message\")</script>");
-            svgBuilder.AppendLine("\t</circle>");
-            svgBuilder.AppendLine("</svg>");
+            using Bitmap? thumbnail = GetThumbnail(
+                "<svg viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"50\" cy=\"50\" r=\"50\"><script>alert(\"valid-message\")</script></circle></svg>",
+                256);
 
-            SvgThumbnailProvider svgThumbnailProvider = new SvgThumbnailProvider(null);
-            svgThumbnailProvider.SvgContents = svgBuilder.ToString();
-            svgThumbnailProvider.SvgContentsReady.Set();
-            Bitmap? thumbnail = svgThumbnailProvider.GetThumbnail(256);
-            Assert.IsTrue(thumbnail != null);
+            Assert.IsNotNull(thumbnail);
         }
 
         [TestMethod]
-        public void CheckThatWidthAndHeightAreParsedCorrectly1()
+        [DataRow("viewBox=\"0 0 380.99999 304.79999\" width=\"1px\" height=\"20pt\"")]
+        [DataRow("height=\"1152\" width=\"2000vh\"")]
+        [DataRow("viewBox=\"0 0 380.99999 304.79999\" width=\"2000\"")]
+        public void CheckThatWidthAndHeightAreParsedCorrectly(string sizeAttributes)
         {
-            SvgThumbnailProvider svgThumbnailProvider = new SvgThumbnailProvider(null);
-            svgThumbnailProvider.SvgContents = @"
-<svg
+            string svg = $@"<svg
    xmlns:dc=""http://purl.org/dc/elements/1.1/""
-    xmlns:rdf=""http://www.w3.org/1999/02/22-rdf-syntax-ns#""
+   xmlns:rdf=""http://www.w3.org/1999/02/22-rdf-syntax-ns#""
    xmlns:svg=""http://www.w3.org/2000/svg""
    xmlns=""http://www.w3.org/2000/svg""
    xmlns:xlink=""http://www.w3.org/1999/xlink""
    id=""svg8""
    version=""1.1""
-   viewBox=""0 0 380.99999 304.79999"" width=""1px"" height=""20pt"" >
-";
+   {sizeAttributes}><rect width=""100%"" height=""100%"" fill=""red"" /></svg>";
 
-            svgThumbnailProvider.SvgContentsReady.Set();
-            Bitmap? thumbnail = svgThumbnailProvider.GetThumbnail(256);
-            Assert.IsTrue(thumbnail != null);
+            using Bitmap? thumbnail = GetThumbnail(svg, 256);
+
+            Assert.IsNotNull(thumbnail);
+            Assert.IsTrue(thumbnail.Width == 256 || thumbnail.Height == 256, "The longest side must match the requested size.");
         }
 
         [TestMethod]
-        public void CheckThatWidthAndHeightAreParsedCorrectly2()
+        public void InkscapeNamespaceOrderIsSupported()
         {
-            SvgThumbnailProvider svgThumbnailProvider = new SvgThumbnailProvider(null);
-            svgThumbnailProvider.SvgContents = @"
+            // #17527: Inkscape v1.1 declares the default namespace before the svg prefix.
+            string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:svg=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><svg:rect width=\"10\" height=\"10\" fill=\"blue\" /></svg>";
 
-<svg
-   xmlns:dc=""http://purl.org/dc/elements/1.1/""
-    xmlns:rdf=""http://www.w3.org/1999/02/22-rdf-syntax-ns#""
-   xmlns:svg=""http://www.w3.org/2000/svg""
-   xmlns=""http://www.w3.org/2000/svg""
-   xmlns:xlink=""http://www.w3.org/1999/xlink""
-   id=""svg8""
-   version=""1.1""
-   height=""1152"" width=""2000vh"" >
-";
+            using Bitmap? thumbnail = GetThumbnail(svg, 32);
 
-            svgThumbnailProvider.SvgContentsReady.Set();
-            Bitmap? thumbnail = svgThumbnailProvider.GetThumbnail(256);
-            Assert.IsTrue(thumbnail != null);
+            Assert.IsNotNull(thumbnail);
+            Assert.AreEqual(Color.FromArgb(255, 0, 0, 255), thumbnail.GetPixel(16, 16));
         }
 
         [TestMethod]
-        public void CheckThatWidthAndHeightAreParsedCorrectly3()
+        [DataRow("<p>foo</p>")]
+        [DataRow("")]
+        [DataRow("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\">")]
+        public void InvalidSvgShouldReturnNullBitmap(string content)
         {
-            SvgThumbnailProvider svgThumbnailProvider = new SvgThumbnailProvider(null);
-            svgThumbnailProvider.SvgContents = @"
+            using Bitmap? thumbnail = GetThumbnail(content, 256);
 
-<svg
-   xmlns:dc=""http://purl.org/dc/elements/1.1/""
-    xmlns:rdf=""http://www.w3.org/1999/02/22-rdf-syntax-ns#""
-   xmlns:svg=""http://www.w3.org/2000/svg""
-   xmlns=""http://www.w3.org/2000/svg""
-   xmlns:xlink=""http://www.w3.org/1999/xlink""
-   id=""svg8""
-   version=""1.1""
-   viewBox=""0 0 380.99999 304.79999"" width=""2000"" >
-";
-            svgThumbnailProvider.SvgContentsReady.Set();
-            Bitmap? thumbnail = svgThumbnailProvider.GetThumbnail(256);
-            Assert.IsTrue(thumbnail != null);
+            Assert.IsNull(thumbnail);
         }
 
         [TestMethod]
-        public void CheckNoSvgShouldReturnNullBitmap()
+        public void HtmlDocumentShouldReturnNullBitmap()
         {
-            var svgBuilder = new StringBuilder();
-            svgBuilder.AppendLine("<p>foo</p>");
+            using var provider = new SvgThumbnailProvider("HelperFiles/file2.svg");
 
-            SvgThumbnailProvider svgThumbnailProvider = new SvgThumbnailProvider(null);
-            svgThumbnailProvider.SvgContents = svgBuilder.ToString();
-            svgThumbnailProvider.SvgContentsReady.Set();
-            Bitmap? thumbnail = svgThumbnailProvider.GetThumbnail(256);
-            Assert.IsTrue(thumbnail == null);
+            using Bitmap? thumbnail = provider.GetThumbnail(256);
+
+            Assert.IsNull(thumbnail);
         }
 
         [TestMethod]
-        public void CheckNoSvgEmptyStringShouldReturnNullBitmap()
+        [DataRow(0u)]
+        [DataRow(10001u)]
+        public void InvalidSizeShouldReturnNullBitmap(uint cx)
         {
-            SvgThumbnailProvider svgThumbnailProvider = new SvgThumbnailProvider(null);
-            svgThumbnailProvider.SvgContents = string.Empty;
-            svgThumbnailProvider.SvgContentsReady.Set();
-            Bitmap? thumbnail = svgThumbnailProvider.GetThumbnail(256);
-            Assert.IsTrue(thumbnail == null);
+            using Bitmap? thumbnail = GetThumbnail("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\" />", cx);
+
+            Assert.IsNull(thumbnail);
         }
 
         [TestMethod]
-        public void CheckNoSvgNullStringShouldReturnNullBitmap()
+        public void MissingFileShouldReturnNullBitmap()
         {
-            SvgThumbnailProvider svgThumbnailProvider = new SvgThumbnailProvider(null);
-            svgThumbnailProvider.SvgContents = string.Empty;
-            svgThumbnailProvider.SvgContentsReady.Set();
+            using var provider = new SvgThumbnailProvider("HelperFiles/does-not-exist.svg");
 
-            Bitmap? thumbnail = svgThumbnailProvider.GetThumbnail(256);
-            Assert.IsTrue(thumbnail == null);
-        }
-
-        [TestMethod]
-        public void CheckZeroSizedThumbnailShouldReturnNullBitmap()
-        {
-            string content = "<svg></svg>";
-            SvgThumbnailProvider svgThumbnailProvider = new SvgThumbnailProvider(null);
-            svgThumbnailProvider.SvgContents = content;
-            svgThumbnailProvider.SvgContentsReady.Set();
-            Bitmap? thumbnail = svgThumbnailProvider.GetThumbnail(0);
-            Assert.IsTrue(thumbnail == null);
-        }
-
-        [TestMethod]
-        public void CheckBlockedElementsShouldReturnBitmapHTMLWrapped()
-        {
-            var svgBuilder = new StringBuilder();
-            svgBuilder.AppendLine("<html>");
-            svgBuilder.AppendLine("<head>");
-            svgBuilder.AppendLine("<meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\">");
-            svgBuilder.AppendLine("<meta http-equiv=\"Content-Type\" content=\"text/html\" charset=\"utf-8\">");
-            svgBuilder.AppendLine("</head>");
-            svgBuilder.AppendLine("<body>");
-            svgBuilder.AppendLine("<svg viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\">");
-            svgBuilder.AppendLine("<circle cx=\"50\" cy=\"50\" r=\"50\">");
-            svgBuilder.AppendLine("</circle>");
-            svgBuilder.AppendLine("</svg>");
-            svgBuilder.AppendLine("</body>");
-            svgBuilder.AppendLine("</html>");
-
-            SvgThumbnailProvider svgThumbnailProvider = new SvgThumbnailProvider(null);
-            svgThumbnailProvider.SvgContents = svgBuilder.ToString();
-            svgThumbnailProvider.SvgContentsReady.Set();
-
-            Bitmap? thumbnail = svgThumbnailProvider.GetThumbnail(256);
-            Assert.IsTrue(thumbnail != null);
+            Assert.IsNull(provider.GetThumbnail(256));
         }
 
         [TestMethod]
         public void GetThumbnailValidStreamSVG()
         {
-            var filePath = "HelperFiles/file1.svg";
+            using var provider = new SvgThumbnailProvider("HelperFiles/file1.svg");
 
-            SvgThumbnailProvider svgThumbnailProvider = new SvgThumbnailProvider(filePath);
+            using Bitmap? bitmap = provider.GetThumbnail(256);
 
-            Bitmap? bitmap = svgThumbnailProvider.GetThumbnail(256);
-
-            Assert.IsTrue(bitmap != null);
-        }
-
-        [TestMethod]
-        public void GetThumbnailValidStreamHTML()
-        {
-            var filePath = "HelperFiles/file2.svg";
-
-            SvgThumbnailProvider svgThumbnailProvider = new SvgThumbnailProvider(filePath);
-
-            Bitmap? bitmap = svgThumbnailProvider.GetThumbnail(256);
-
-            Assert.IsTrue(bitmap != null);
+            Assert.IsNotNull(bitmap);
         }
 
         [TestMethod]
         public void SvgCommentsAreHandledCorrectly()
         {
-            var filePath = "HelperFiles/WithComments.svg";
+            using var provider = new SvgThumbnailProvider("HelperFiles/WithComments.svg");
 
-            SvgThumbnailProvider svgThumbnailProvider = new SvgThumbnailProvider(filePath);
+            using Bitmap? bitmap = provider.GetThumbnail(8);
 
-            Bitmap? bitmap = svgThumbnailProvider.GetThumbnail(8);
-
-            Assert.IsTrue(bitmap != null);
+            Assert.IsNotNull(bitmap);
         }
 
         [TestMethod]
-        public void ResizeImageShouldPreserveAlphaChannel()
+        [DataRow(200, 100, 256, 128)]
+        [DataRow(100, 200, 128, 256)]
+        [DataRow(10, 10, 256, 256)]
+        public void ThumbnailKeepsAspectRatioAndFillsRequestedSize(int width, int height, int expectedWidth, int expectedHeight)
         {
-            Bitmap source = new Bitmap(64, 64, PixelFormat.Format32bppArgb);
-            using (var graphics = Graphics.FromImage(source))
-            {
-                graphics.CompositingMode = CompositingMode.SourceCopy;
-                graphics.Clear(Color.FromArgb(128, 255, 0, 0));
-            }
+            using Bitmap? thumbnail = GetThumbnail($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\"><rect width=\"100%\" height=\"100%\" fill=\"red\" /></svg>", 256);
 
-            using Bitmap? resized = SvgThumbnailProvider.ResizeImage(source, 32, 32);
-
-            Assert.IsNotNull(resized);
-            Assert.AreEqual(PixelFormat.Format32bppArgb, resized.PixelFormat);
-
-            Color center = resized.GetPixel(resized.Width / 2, resized.Height / 2);
-            Assert.AreEqual(128, center.A, "Resizing must not force the output to be opaque.");
-        }
-
-        [TestMethod]
-        [DataRow(256, 256, PixelFormat.Format32bppArgb, false)]
-        [DataRow(256, 128, PixelFormat.Format32bppArgb, false)]
-        [DataRow(128, 256, PixelFormat.Format32bppArgb, false)]
-        [DataRow(256, 300, PixelFormat.Format32bppArgb, true)]
-        [DataRow(300, 256, PixelFormat.Format32bppArgb, true)]
-        [DataRow(384, 384, PixelFormat.Format32bppArgb, true)]
-        [DataRow(128, 128, PixelFormat.Format32bppArgb, true)]
-        [DataRow(256, 256, PixelFormat.Format24bppRgb, true)]
-        [DataRow(256, 256, PixelFormat.Format32bppRgb, true)]
-        public void IsResizeRequiredShouldOnlySkipFittingArgbImages(int width, int height, PixelFormat pixelFormat, bool expected)
-        {
-            using Bitmap image = new Bitmap(width, height, pixelFormat);
-
-            Assert.AreEqual(expected, SvgThumbnailProvider.IsResizeRequired(image, 256));
+            Assert.IsNotNull(thumbnail);
+            Assert.AreEqual(expectedWidth, thumbnail.Width);
+            Assert.AreEqual(expectedHeight, thumbnail.Height);
+            Assert.AreEqual(Color.FromArgb(255, 255, 0, 0), thumbnail.GetPixel(thumbnail.Width / 2, thumbnail.Height / 2));
         }
 
         [TestMethod]
         public void GetThumbnailShouldPreserveTransparentBackground()
         {
-            var svgBuilder = new StringBuilder();
-            svgBuilder.AppendLine("<svg viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\">");
-            svgBuilder.AppendLine("\t<circle cx=\"50\" cy=\"50\" r=\"25\" fill=\"red\">");
-            svgBuilder.AppendLine("\t</circle>");
-            svgBuilder.AppendLine("</svg>");
-
-            SvgThumbnailProvider svgThumbnailProvider = new SvgThumbnailProvider(null);
-            svgThumbnailProvider.SvgContents = svgBuilder.ToString();
-            svgThumbnailProvider.SvgContentsReady.Set();
-
-            using Bitmap? thumbnail = svgThumbnailProvider.GetThumbnail(256);
+            using Bitmap? thumbnail = GetThumbnail("<svg viewBox=\"0 0 100 100\" xmlns=\"http://www.w3.org/2000/svg\"><circle cx=\"50\" cy=\"50\" r=\"25\" fill=\"red\" /></svg>", 256);
 
             Assert.IsNotNull(thumbnail);
             Assert.AreEqual(PixelFormat.Format32bppArgb, thumbnail.PixelFormat);
             Assert.AreEqual(0, thumbnail.GetPixel(0, 0).A, "The thumbnail background must stay transparent.");
+            Assert.AreEqual(Color.FromArgb(255, 255, 0, 0), thumbnail.GetPixel(128, 128));
+        }
+
+        [TestMethod]
+        public void SemiTransparentPixelsUseStraightAlpha()
+        {
+            using Bitmap? thumbnail = GetThumbnail("<svg viewBox=\"0 0 10 10\" xmlns=\"http://www.w3.org/2000/svg\"><rect width=\"10\" height=\"10\" fill=\"red\" fill-opacity=\"0.5\" /></svg>", 16);
+
+            Assert.IsNotNull(thumbnail);
+            Color pixel = thumbnail.GetPixel(8, 8);
+            Assert.AreEqual(255, pixel.R, "Color channels must not be premultiplied.");
+            Assert.IsTrue(Math.Abs(pixel.A - 128) <= 1, $"Unexpected alpha {pixel.A}.");
+        }
+
+        [TestMethod]
+        public void ExternalImagesAreNotLoaded()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            Directory.CreateDirectory(directory);
+            try
+            {
+                string imagePath = Path.Combine(directory, "red.png");
+                using (var red = new Bitmap(4, 4, PixelFormat.Format32bppArgb))
+                {
+                    using (var graphics = Graphics.FromImage(red))
+                    {
+                        graphics.Clear(Color.Red);
+                    }
+
+                    red.Save(imagePath, ImageFormat.Png);
+                }
+
+                string svgPath = Path.Combine(directory, "external.svg");
+                File.WriteAllText(svgPath, $"<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 10 10\"><image width=\"10\" height=\"10\" xlink:href=\"red.png\" /><image width=\"10\" height=\"10\" xlink:href=\"{new Uri(imagePath).AbsoluteUri}\" /></svg>");
+
+                using var provider = new SvgThumbnailProvider(svgPath);
+                using Bitmap? thumbnail = provider.GetThumbnail(16);
+
+                Assert.IsNotNull(thumbnail);
+                Assert.AreEqual(0, thumbnail.GetPixel(8, 8).A, "Images outside the SVG must not be loaded.");
+            }
+            finally
+            {
+                Directory.Delete(directory, true);
+            }
+        }
+
+        private static Bitmap? GetThumbnail(string svg, uint cx)
+        {
+            string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".svg");
+            File.WriteAllText(path, svg);
+            try
+            {
+                using var provider = new SvgThumbnailProvider(path);
+                return provider.GetThumbnail(cx);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
         }
     }
 }

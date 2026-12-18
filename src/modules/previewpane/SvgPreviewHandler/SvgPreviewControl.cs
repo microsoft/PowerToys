@@ -2,16 +2,11 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-using System.Net.Http;
-using System.Reflection;
-using System.Runtime.CompilerServices;
-
 using Common;
 using Common.Utilities;
+using Microsoft.PowerToys.FilePreviewCommon;
 using Microsoft.PowerToys.PreviewHandler.Svg.Telemetry.Events;
 using Microsoft.PowerToys.Telemetry;
-using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.WinForms;
 using SvgPreviewHandler;
 
 namespace Microsoft.PowerToys.PreviewHandler.Svg
@@ -27,46 +22,14 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
         private readonly SvgPreviewHandler.Settings _settings = new();
 
         /// <summary>
-        /// Generator for the actual preview file
+        /// The SVG being previewed. It is kept so it can be rendered again at a new size when the preview is resized.
         /// </summary>
-        private readonly SvgHTMLPreviewGenerator _previewGenerator = new();
+        private SvgImage? _image;
 
         /// <summary>
-        /// WebView2 Control to display Svg.
+        /// Picture box control to display the rendered SVG.
         /// </summary>
-        private WebView2? _browser;
-
-        /// <summary>
-        /// WebView2 Environment
-        /// </summary>
-        private CoreWebView2Environment? _webView2Environment;
-
-        /// <summary>
-        /// Name of the virtual host
-        /// </summary>
-        private const string VirtualHostName = "PowerToysLocalSvg";
-
-        /// <summary>
-        /// URI of the local file saved with the contents
-        /// </summary>
-        private Uri? _localFileURI;
-
-        /// <summary>
-        /// Gets the path of the current assembly.
-        /// </summary>
-        /// <remarks>
-        /// Source: https://stackoverflow.com/a/283917/14774889
-        /// </remarks>
-        private static string? AssemblyDirectory
-        {
-            get
-            {
-                string codeBase = Assembly.GetExecutingAssembly().Location;
-                UriBuilder uri = new UriBuilder(codeBase);
-                string path = Uri.UnescapeDataString(uri.Path);
-                return Path.GetDirectoryName(path);
-            }
-        }
+        private PictureBox? _pictureBox;
 
         /// <summary>
         /// Text box to display the information about blocked elements from Svg.
@@ -77,12 +40,6 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
         /// Represent if a text box info bar is added for showing message.
         /// </summary>
         private bool _infoBarAdded;
-
-        /// <summary>
-        /// Represent WebView2 user data folder path.
-        /// </summary>
-        private string _webView2UserDataFolder = System.Environment.GetEnvironmentVariable("USERPROFILE") +
-                                "\\AppData\\LocalLow\\Microsoft\\PowerToys\\SvgPreview-Temp";
 
         public SvgPreviewControl()
         {
@@ -106,9 +63,6 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
                 return;
             }
 
-            CleanupWebView2UserDataFolder();
-
-            string? svgData = null;
             bool blocked = false;
 
             try
@@ -118,39 +72,21 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
                     throw new ArgumentException($"{nameof(dataSource)} for {nameof(SvgPreviewControl)} must be a string but was a '{typeof(T)}'");
                 }
 
-                using (var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read))
+                byte[] svgData = File.ReadAllBytes(filePath);
+
+                using (var reader = new StreamReader(new MemoryStream(svgData)))
                 {
-                    using (var reader = new StreamReader(stream))
-                    {
-                        svgData = reader.ReadToEnd();
-                    }
+                    blocked = SvgPreviewHandlerHelper.CheckBlockedElements(reader.ReadToEnd());
                 }
 
-                blocked = SvgPreviewHandlerHelper.CheckBlockedElements(svgData);
+                // External files are never loaded and scripts never run: only images embedded as data URLs are drawn.
+                using var svgStream = new MemoryStream(svgData);
+                _image = SvgImage.Load(svgStream);
             }
             catch (Exception ex)
             {
                 PreviewError(ex, dataSource);
                 return;
-            }
-
-            try
-            {
-                // Fixes #17527 - Inkscape v1.1 swapped order of default and svg namespaces in svg file (default first, svg after).
-                // That resulted in parser being unable to parse it correctly and instead of svg, text was previewed.
-                // MS Edge and Firefox also couldn't preview svg files with mentioned order of namespaces definitions.
-                svgData = SvgPreviewHandlerHelper.SwapNamespaces(svgData);
-                svgData = SvgPreviewHandlerHelper.AddStyleSVG(svgData);
-            }
-            catch (Exception ex)
-            {
-                try
-                {
-                    PowerToysTelemetry.Log.WriteEvent(new SvgFilePreviewError { Message = ex.Message });
-                }
-                catch
-                { // Should not crash if sending telemetry is failing. Ignore the exception.
-                }
             }
 
             try
@@ -164,7 +100,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
                     AddTextBoxControl(Properties.Resource.BlockedElementInfoText);
                 }
 
-                AddWebViewControl(svgData);
+                AddPictureBoxControl();
                 Resize += FormResized;
                 base.DoPreview(dataSource);
                 try
@@ -179,6 +115,39 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
             {
                 PreviewError(ex, dataSource);
             }
+        }
+
+        /// <inheritdoc/>
+        public override void Unload()
+        {
+            ReleasePreview();
+            base.Unload();
+        }
+
+        /// <inheritdoc/>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                ReleasePreview();
+            }
+
+            base.Dispose(disposing);
+        }
+
+        /// <summary>
+        /// Gets the largest size to render the SVG at: the space available, but no larger than the SVG's own size at the current DPI.
+        /// </summary>
+        /// <param name="image">The SVG image.</param>
+        /// <param name="available">The space available for the preview, in pixels.</param>
+        /// <param name="dpi">The DPI of the display the preview is on.</param>
+        /// <returns>The largest width and height to fit the SVG in.</returns>
+        private static Size GetMaxRenderSize(SvgImage image, Size available, int dpi)
+        {
+            float scale = dpi / 96f;
+            return new Size(
+                Math.Clamp((int)MathF.Ceiling(image.Size.Width * scale), 1, available.Width),
+                Math.Clamp((int)MathF.Ceiling(image.Size.Height * scale), 1, available.Height));
         }
 
         /// <summary>
@@ -207,76 +176,73 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
             }
         }
 
-        // Disable loading resources.
-        private void CoreWebView2_BlockExternalResources(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
+        /// <summary>
+        /// Adds a PictureBox Control to Control Collection, filling the space below the info bar.
+        /// </summary>
+        private void AddPictureBoxControl()
         {
-            // Show local file we've saved with the svg contents. Block all else.
-            if (new Uri(e.Request.Uri) != _localFileURI)
+            _pictureBox = new PictureBox();
+            _pictureBox.Dock = DockStyle.Fill;
+            _pictureBox.SizeMode = PictureBoxSizeMode.CenterImage;
+            SvgPreviewBackground.Apply(_pictureBox, _settings, DeviceDpi);
+            Controls.Add(_pictureBox);
+
+            // Dock the picture box last so it fills the space the info bar leaves.
+            _pictureBox.BringToFront();
+
+            // Hook the events only now, so the layout passes above don't each render the SVG.
+            _pictureBox.SizeChanged += PictureBoxSizeChanged;
+            _pictureBox.DpiChangedAfterParent += PictureBoxDpiChanged;
+            RenderPreview();
+        }
+
+        private void PictureBoxSizeChanged(object? sender, EventArgs e) => TryRenderPreview(rescaleBackground: false);
+
+        /// <summary>
+        /// Rescales the background and re-renders the SVG when the preview moves to a display with different scaling.
+        /// </summary>
+        private void PictureBoxDpiChanged(object? sender, EventArgs e) => TryRenderPreview(rescaleBackground: true);
+
+        /// <summary>
+        /// Renders the SVG again after the picture box changed, showing the error message if that fails.
+        /// </summary>
+        /// <param name="rescaleBackground">Whether to scale the background again for the picture box's current DPI.</param>
+        private void TryRenderPreview(bool rescaleBackground)
+        {
+            try
             {
-                // This handler is only subscribed on _browser.CoreWebView2, so _browser is always set here.
-                e.Response = _browser!.CoreWebView2.Environment.CreateWebResourceResponse(null, 403, "Forbidden", null);
+                if (rescaleBackground && _pictureBox != null)
+                {
+                    SvgPreviewBackground.Apply(_pictureBox, _settings, DeviceDpi);
+                }
+
+                RenderPreview();
+            }
+            catch (Exception ex)
+            {
+                PreviewError(ex, _image);
             }
         }
 
         /// <summary>
-        /// Adds a WebView2 Control to Control Collection.
+        /// Renders the SVG to fit the picture box, unless the current image already has the right size.
         /// </summary>
-        /// <param name="svgData">Svg to display on Browser Control.</param>
-        private void AddWebViewControl(string svgData)
+        private void RenderPreview()
         {
-            _browser = new WebView2();
-            _browser.DefaultBackgroundColor = Color.Transparent;
-            _browser.Dock = DockStyle.Fill;
-
-            // Prevent new windows from being opened.
-            var webView2Options = new CoreWebView2EnvironmentOptions("--block-new-web-contents");
-            ConfiguredTaskAwaitable<CoreWebView2Environment>.ConfiguredTaskAwaiter
-               webView2EnvironmentAwaiter = CoreWebView2Environment
-                   .CreateAsync(userDataFolder: _webView2UserDataFolder, options: webView2Options)
-                   .ConfigureAwait(true).GetAwaiter();
-            webView2EnvironmentAwaiter.OnCompleted(async () =>
+            if (_image == null || _pictureBox == null || _pictureBox.ClientSize.Width <= 0 || _pictureBox.ClientSize.Height <= 0)
             {
-                try
-                {
-                    _webView2Environment = webView2EnvironmentAwaiter.GetResult();
-                    await _browser.EnsureCoreWebView2Async(_webView2Environment).ConfigureAwait(true);
-                    _browser.CoreWebView2.SetVirtualHostNameToFolderMapping(VirtualHostName, AssemblyDirectory, CoreWebView2HostResourceAccessKind.Deny);
-                    _browser.CoreWebView2.Settings.AreDefaultScriptDialogsEnabled = false;
-                    _browser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
-                    _browser.CoreWebView2.Settings.AreDevToolsEnabled = false;
-                    _browser.CoreWebView2.Settings.AreHostObjectsAllowed = false;
-                    _browser.CoreWebView2.Settings.IsGeneralAutofillEnabled = false;
-                    _browser.CoreWebView2.Settings.IsPasswordAutosaveEnabled = false;
-                    _browser.CoreWebView2.Settings.IsScriptEnabled = false;
-                    _browser.CoreWebView2.Settings.IsWebMessageEnabled = false;
+                return;
+            }
 
-                    // Don't load any resources.
-                    _browser.CoreWebView2.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
-                    _browser.CoreWebView2.WebResourceRequested += CoreWebView2_BlockExternalResources;
+            Size maxSize = GetMaxRenderSize(_image, _pictureBox.ClientSize, DeviceDpi);
+            if (_pictureBox.Image?.Size == _image.GetFitSize(maxSize.Width, maxSize.Height))
+            {
+                return;
+            }
 
-                    string generatedPreview = _previewGenerator.GeneratePreview(svgData);
-
-                    // WebView2.NavigateToString() limitation
-                    // See https://learn.microsoft.com/dotnet/api/microsoft.web.webview2.core.corewebview2.navigatetostring?view=webview2-dotnet-1.0.864.35#remarks
-                    // While testing the limit, it turned out it is ~1.5MB, so to be on a safe side we go for 1.5m bytes
-                    if (generatedPreview.Length > 1_500_000)
-                    {
-                        string filename = _webView2UserDataFolder + "\\" + Guid.NewGuid().ToString() + ".html";
-                        File.WriteAllText(filename, generatedPreview);
-                        _localFileURI = new Uri(filename);
-                        _browser.Source = _localFileURI;
-                    }
-                    else
-                    {
-                        _browser.NavigateToString(generatedPreview);
-                    }
-
-                    Controls.Add(_browser);
-                }
-                catch (Exception)
-                {
-                }
-            });
+            Image? previous = _pictureBox.Image;
+            _pictureBox.Image = _image.Render(maxSize.Width, maxSize.Height);
+            previous?.Dispose();
         }
 
         /// <summary>
@@ -312,6 +278,7 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
             { // Should not crash if sending telemetry is failing. Ignore the exception.
             }
 
+            ReleasePreview();
             Controls.Clear();
             _infoBarAdded = true;
             AddTextBoxControl(Properties.Resource.SvgNotPreviewedError);
@@ -319,23 +286,24 @@ namespace Microsoft.PowerToys.PreviewHandler.Svg
         }
 
         /// <summary>
-        /// Cleanup the previously created tmp html files from svg files bigger than 2MB.
+        /// Releases the SVG image and the rendered bitmaps.
         /// </summary>
-        private void CleanupWebView2UserDataFolder()
+        private void ReleasePreview()
         {
-            try
+            if (_pictureBox != null)
             {
-                // Cleanup temp dir
-                var dir = new DirectoryInfo(_webView2UserDataFolder);
+                _pictureBox.SizeChanged -= PictureBoxSizeChanged;
+                _pictureBox.DpiChangedAfterParent -= PictureBoxDpiChanged;
+                _pictureBox.Image?.Dispose();
+                _pictureBox.Image = null;
+                _pictureBox.BackgroundImage?.Dispose();
+                _pictureBox.BackgroundImage = null;
+                _pictureBox.Dispose();
+                _pictureBox = null;
+            }
 
-                foreach (var file in dir.EnumerateFiles("*.html"))
-                {
-                    file.Delete();
-                }
-            }
-            catch (Exception)
-            {
-            }
+            _image?.Dispose();
+            _image = null;
         }
     }
 }

@@ -12,52 +12,6 @@ namespace SvgPreviewHandlerUnitTests
     [STATestClass]
     public class SvgPreviewHandlerHelperTests
     {
-        [DataTestMethod]
-        [DataRow("<svg?>")]
-        [DataRow("<svg?>?>")]
-        [DataRow("<svg")]
-        [Timeout(5000)]
-        public void AddStyleSvgWithoutClosingTagShouldReturnOriginalInput(string svgData)
-        {
-            Assert.AreEqual(svgData, SvgPreviewHandlerHelper.AddStyleSVG(svgData));
-        }
-
-        [DataTestMethod]
-        [DataRow("")]
-        [DataRow(" \r\n")]
-        [DataRow("\uFEFF<?xml version=\"1.0\"?>\r\n<!-- illustration -->\r\n")]
-        [Timeout(5000)]
-        public void AddStyleSvgShouldPreserveSupportedPrefixes(string prefix)
-        {
-            const string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 50\" width=\"100\" height=\"50\"><path d=\"M0 0 L100 50\"/><rect x=\"10\" y=\"10\" width=\"40\" height=\"20\" fill=\"blue\"/></svg>";
-            var actual = SvgPreviewHandlerHelper.AddStyleSVG(prefix + svg);
-            var expectedPrefix = prefix.Replace("<?xml version=\"1.0\"?>", string.Empty);
-
-            StringAssert.StartsWith(actual, expectedPrefix + "<svg ");
-            StringAssert.Contains(actual, "xmlns=\"http://www.w3.org/2000/svg\"");
-            StringAssert.Contains(actual, "viewBox=\"0 0 100 50\"");
-            StringAssert.Contains(actual, "style=\"");
-            StringAssert.Contains(actual, "max-width: 100px");
-            StringAssert.Contains(actual, "max-height: 50px");
-            StringAssert.EndsWith(actual, "<path d=\"M0 0 L100 50\"/><rect x=\"10\" y=\"10\" width=\"40\" height=\"20\" fill=\"blue\"/></svg>");
-            Assert.IsFalse(actual.Contains("width=\"100\""));
-            Assert.IsFalse(actual.Contains("height=\"50\""));
-            Assert.IsFalse(actual.Contains("<?xml"));
-        }
-
-        [TestMethod]
-        [Timeout(5000)]
-        public void AddStyleSvgShouldAdvancePastProcessingInstructionTerminatorInsideAttribute()
-        {
-            const string svg = "<svg data-note=\"?>\" viewBox=\"0 0 100 50\"><path d=\"M0 0 L100 50\"/></svg>";
-
-            var actual = SvgPreviewHandlerHelper.AddStyleSVG(svg);
-
-            StringAssert.StartsWith(actual, "<svg data-note=\"?>\" viewBox=\"0 0 100 50\" style=\"");
-            StringAssert.Contains(actual, "position: absolute; top: 50%; left: 50%;");
-            StringAssert.EndsWith(actual, "<path d=\"M0 0 L100 50\"/></svg>");
-        }
-
         [TestMethod]
         public void CheckBlockedElementsShouldReturnTrueIfABlockedElementIsPresent()
         {
@@ -131,6 +85,35 @@ namespace SvgPreviewHandlerUnitTests
         }
 
         [DataTestMethod]
+        [DataRow("<image href=\"https://example.com/beacon.png\" width=\"10\" height=\"10\"/>")]
+        [DataRow("<image xlink:href=\"picture.png\" width=\"10\" height=\"10\"/>")]
+        [DataRow("<filter id=\"f\"><feImage href=\"file:///C:/picture.png\"/></filter>")]
+        public void CheckBlockedElementsShouldReturnTrueIfAnImageReferencesAnotherFileOrUrl(string element)
+        {
+            // Act
+            bool foundFilteredElement = SvgPreviewHandlerHelper.CheckBlockedElements(WrapInSvg(element));
+
+            // Assert
+            Assert.IsTrue(foundFilteredElement);
+        }
+
+        [DataTestMethod]
+        [DataRow("<image href=\"data:image/png;base64,iVBORw0KGgo=\" width=\"10\" height=\"10\"/>")]
+        [DataRow("<image xlink:href=\" DATA:image/svg+xml;utf8,&lt;svg/&gt;\" width=\"10\" height=\"10\"/>")]
+        [DataRow("<filter id=\"f\"><feImage href=\"data:image/png;base64,iVBORw0KGgo=\"/></filter>")]
+        [DataRow("<image width=\"10\" height=\"10\"/>")]
+        [DataRow("<image href=\"\" width=\"10\" height=\"10\"/>")]
+        [DataRow("<rect id=\"r\" width=\"10\" height=\"10\"/><filter id=\"f\"><feImage href=\" #r\"/></filter>")]
+        public void CheckBlockedElementsShouldReturnFalseIfImagesAreEmbeddedAsDataUrls(string element)
+        {
+            // Act
+            bool foundFilteredElement = SvgPreviewHandlerHelper.CheckBlockedElements(WrapInSvg(element));
+
+            // Assert
+            Assert.IsFalse(foundFilteredElement);
+        }
+
+        [DataTestMethod]
         [DataRow("")]
         [DataRow("  ")]
         [DataRow(null)]
@@ -145,5 +128,8 @@ namespace SvgPreviewHandlerUnitTests
             // Assert
             Assert.IsFalse(foundFilteredElement);
         }
+
+        private static string WrapInSvg(string content) =>
+            $"<svg width=\"200\" height=\"200\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">{content}</svg>";
     }
 }

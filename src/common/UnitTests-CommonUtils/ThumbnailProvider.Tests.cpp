@@ -994,7 +994,7 @@ namespace UnitTestsCommonUtils
             }
         }
 
-        TEST_METHOD (LaunchInJob_ConcurrentSvgProvidersUseSeparateProfiles)
+        TEST_METHOD (LaunchInJob_ConcurrentSvgProvidersRenderWithoutBrowserProfiles)
         {
             const auto configuration = resolve_integration_configuration(
                 get_test_module_path(),
@@ -1031,12 +1031,12 @@ namespace UnitTestsCommonUtils
                 input.replace_extension(L".bmp");
                 Assert::IsTrue(is_loadable_bitmap(input));
                 input.replace_extension(L".WebView2");
-                Assert::IsTrue(
-                    std::filesystem::is_directory(input),
-                    L"Each SVG parser must create its own browser profile beside its staged input.");
+                Assert::IsFalse(
+                    std::filesystem::exists(input),
+                    L"SVG thumbnails are rendered in-process and must not create a browser profile.");
             }
 
-            Assert::IsTrue(directory.cleanup(), L"Concurrent SVG browser data must be removed.");
+            Assert::IsTrue(directory.cleanup(), L"Concurrent SVG thumbnail files must be removed.");
         }
 
         TEST_METHOD (LaunchInJob_Timeout_TerminatesParentAndDescendant)
