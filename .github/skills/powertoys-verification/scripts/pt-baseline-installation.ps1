@@ -19,8 +19,9 @@ function ConvertTo-PtBaselineVersion {
 }
 
 function Invoke-PtBaselineGitHub {
-    param([Parameter(Mandatory)][string]$Endpoint)
-    $text = & gh api --hostname github.com $Endpoint
+    param([Parameter(Mandatory)][string]$Endpoint,[switch]$AllowMissingTag)
+    $text = & gh api --hostname github.com $Endpoint 2>&1
+    if ($LASTEXITCODE -ne 0 -and $AllowMissingTag -and $text -match 'HTTP 404') { return }
     if ($LASTEXITCODE -ne 0) { throw "Official release lookup failed: $Endpoint (gh exit $LASTEXITCODE)" }
     ($text -join "`n") | ConvertFrom-Json -Depth 50
 }
@@ -36,8 +37,12 @@ function Resolve-PtBaselineRelease {
     $repo = 'repos/microsoft/PowerToys'
     if ($Version) {
         $normalized = ConvertTo-PtBaselineVersion $Version
-        $tagVersion = if ($normalized.EndsWith('.0')) { $normalized.Substring(0, $normalized.Length - 2) } else { $normalized }
-        $releases = @(Invoke-PtBaselineGitHub "$repo/releases/tags/v$tagVersion")
+        $tagVersion = $Version -replace '^v',''
+        $releases = @(Invoke-PtBaselineGitHub "$repo/releases/tags/v$tagVersion" -AllowMissingTag:$normalized.EndsWith('.0'))
+        if (-not $releases.Count) {
+            $alternate = if ($tagVersion -eq $normalized) { $normalized.Substring(0, $normalized.Length - 2) } else { $normalized }
+            $releases = @(Invoke-PtBaselineGitHub "$repo/releases/tags/v$alternate")
+        }
     }
     elseif ($Channel -eq 'Stable') {
         $releases = @(Invoke-PtBaselineGitHub "$repo/releases/latest")

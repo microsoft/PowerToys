@@ -213,9 +213,8 @@ function Start-PtOwnedProcess {
     $session=Get-PtActiveResourceSession
     if(-not $session){throw 'A resource session is required.'}
     Assert-PtResourceSession $session
-    if($session.ResourcePlan -and -not @($session.ResourcePlan.Resources|Where-Object {
-        $_.Ownership -eq 'Owned' -and ($_.Kind -eq 'Window' -or
-            ($_.Kind -eq 'Process' -and $_.FilePath -ieq [IO.Path]::GetFullPath($FilePath)))
+    if(-not [IO.Path]::IsPathFullyQualified($FilePath) -or -not @($session.ResourcePlan.Resources|Where-Object {
+        $_.Kind -eq 'Process' -and $_.Ownership -eq 'Owned' -and $_.FilePath -ieq $FilePath
     }).Count){throw 'Owned process launch is not declared in the run resource plan.'}
     $before=@(Get-Process|Select-Object -ExpandProperty Id)
     $record=[pscustomobject]@{Id=[guid]::NewGuid().ToString('N');FilePath=$FilePath;Arguments=$ArgumentList

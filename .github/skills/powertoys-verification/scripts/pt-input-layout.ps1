@@ -25,22 +25,22 @@ public static class PtInputLayout {
 
     [ComImport, Guid("71C6E74D-0F28-11D8-A82A-00065B84435C"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IEnumTfInputProcessorProfiles {
-        int Clone(out IEnumTfInputProcessorProfiles ppEnum);
-        int Next(uint ulCount, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 0)] TF_INPUTPROCESSORPROFILE[] pProfile, out uint pcFetch);
-        int Reset();
-        int Skip(uint ulCount);
+        [PreserveSig] int Clone(out IEnumTfInputProcessorProfiles ppEnum);
+        [PreserveSig] int Next(uint ulCount, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 0)] TF_INPUTPROCESSORPROFILE[] pProfile, out uint pcFetch);
+        [PreserveSig] int Reset();
+        [PreserveSig] int Skip(uint ulCount);
     }
 
     [ComImport, Guid("71C6E74C-0F28-11D8-A82A-00065B84435C"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface ITfInputProcessorProfileMgr {
-        int ActivateProfile(uint dwProfileType, ushort langid, ref Guid clsid, ref Guid guidProfile, IntPtr hkl, uint dwFlags);
-        int DeactivateProfile(uint dwProfileType, ushort langid, ref Guid clsid, ref Guid guidProfile, IntPtr hkl, uint dwFlags);
-        int GetProfile(uint dwProfileType, ushort langid, ref Guid clsid, ref Guid guidProfile, IntPtr hkl, out TF_INPUTPROCESSORPROFILE pProfile);
-        int EnumProfiles(ushort langid, out IEnumTfInputProcessorProfiles ppEnum);
-        int ReleaseInputProcessor(ref Guid rclsid, uint dwFlags);
-        int RegisterProfile(ref Guid rclsid, ushort langid, ref Guid guidProfile, [MarshalAs(UnmanagedType.LPWStr)] string pchDesc, uint cchDesc, [MarshalAs(UnmanagedType.LPWStr)] string pchIconFile, uint cchFile, uint uIconIndex, IntPtr hklsubstitute, uint dwPreferredLayout, bool bEnabledByDefault, uint dwFlags);
-        int UnregisterProfile(ref Guid rclsid, ushort langid, ref Guid guidProfile, uint dwFlags);
-        int GetActiveProfile(ref Guid catid, out TF_INPUTPROCESSORPROFILE pProfile);
+        [PreserveSig] int ActivateProfile(uint dwProfileType, ushort langid, ref Guid clsid, ref Guid guidProfile, IntPtr hkl, uint dwFlags);
+        [PreserveSig] int DeactivateProfile(uint dwProfileType, ushort langid, ref Guid clsid, ref Guid guidProfile, IntPtr hkl, uint dwFlags);
+        [PreserveSig] int GetProfile(uint dwProfileType, ushort langid, ref Guid clsid, ref Guid guidProfile, IntPtr hkl, out TF_INPUTPROCESSORPROFILE pProfile);
+        [PreserveSig] int EnumProfiles(ushort langid, out IEnumTfInputProcessorProfiles ppEnum);
+        [PreserveSig] int ReleaseInputProcessor(ref Guid rclsid, uint dwFlags);
+        [PreserveSig] int RegisterProfile(ref Guid rclsid, ushort langid, ref Guid guidProfile, [MarshalAs(UnmanagedType.LPWStr)] string pchDesc, uint cchDesc, [MarshalAs(UnmanagedType.LPWStr)] string pchIconFile, uint cchFile, uint uIconIndex, IntPtr hklsubstitute, uint dwPreferredLayout, bool bEnabledByDefault, uint dwFlags);
+        [PreserveSig] int UnregisterProfile(ref Guid rclsid, ushort langid, ref Guid guidProfile, uint dwFlags);
+        [PreserveSig] int GetActiveProfile(ref Guid catid, out TF_INPUTPROCESSORPROFILE pProfile);
     }
 
     public sealed class TsfProfile {
@@ -236,7 +236,7 @@ function Set-PtInputProfile {
     Switch a foreground identity-checked window to an already-installed keyboard layout via TSF + WM_INPUTLANGCHANGEREQUEST.
     .NOTES
     Never installs language packs or modifies User Profile. Restore with Restore-PtKeyboardLayoutSnapshot using the
-    returned OriginalSnapshot and ExpectedLayout @($receipt.TargetLayout).
+    returned OriginalSnapshot, ExpectedLayout $receipt.TargetLayout and ExpectedTsfProfile $receipt.After.TsfProfile.
     #>
     [CmdletBinding()]
     param(
@@ -266,8 +266,10 @@ function Set-PtInputProfile {
     }
     $snapshot = Get-PtKeyboardLayoutSnapshot -Target $Target
     $targetHkl = [PtInputLayout]::LoadLayoutHandle($Klid.ToUpperInvariant())
-    $alreadyMatches = ($snapshot.Layout -eq $targetHkl) -and
-        ($null -eq $snapshot.TsfProfile -or ($snapshot.TsfProfile.ProfileType -eq 2 -and $snapshot.TsfProfile.LangId -eq $LangId))
+    $targetTsf = if ($snapshot.TsfProfile) {
+        [pscustomobject]@{ ProfileType=2; LangId=$LangId; Clsid=[guid]::Empty.ToString(); GuidProfile=[guid]::Empty.ToString(); Hkl=$targetHkl }
+    }
+    $alreadyMatches = ($snapshot.Layout -eq $targetHkl) -and (Test-PtTsfProfileEqual $snapshot.TsfProfile $targetTsf)
     if ($alreadyMatches) {
         return [pscustomobject]@{
             OriginalSnapshot = $snapshot
@@ -293,17 +295,22 @@ function Set-PtInputProfile {
             if ($curHkl -ne $targetHkl) { return $false }
             if ($snapshot.TsfProfile) {
                 $curTsf = [PtInputLayout]::ReadTsfProfile()
-                return ($null -ne $curTsf -and $curTsf.ProfileType -eq 2 -and $curTsf.LangId -eq $LangId)
+                return (Test-PtTsfProfileEqual $curTsf $targetTsf)
             }
             $true
         } | Out-Null
+        $after = Get-PtKeyboardLayoutSnapshot -Target $Target
+        if ($after.Layout -ne $targetHkl -or ($targetTsf -and -not (Test-PtTsfProfileEqual $after.TsfProfile $targetTsf))) {
+            throw 'Input profile changed before the final switch snapshot.'
+        }
     } catch {
         $originalError = $_
         $originalError.Exception.Data['OriginalSnapshot'] = $snapshot
         $originalError.Exception.Data['TargetLayout'] = $targetHkl
+        $originalError.Exception.Data['ExpectedTsfProfile'] = $targetTsf
         if ($mutationStarted) {
             try {
-                Restore-PtKeyboardLayoutSnapshot -Snapshot $snapshot -ExpectedLayout @($targetHkl, $snapshot.Layout) | Out-Null
+                Restore-PtKeyboardLayoutSnapshot -Snapshot $snapshot -ExpectedLayout $targetHkl -ExpectedTsfProfile $targetTsf | Out-Null
                 $originalError.Exception.Data['RolledBack'] = $true
             } catch {
                 $originalError.Exception.Data['RolledBack'] = $false
@@ -312,7 +319,6 @@ function Set-PtInputProfile {
         }
         throw
     }
-    $after = Get-PtKeyboardLayoutSnapshot -Target $Target
     [pscustomobject]@{
         OriginalSnapshot = $snapshot
         TargetLayout = $targetHkl
@@ -332,7 +338,8 @@ function Restore-PtKeyboardLayoutSnapshot {
     #>
     param(
         [Parameter(Mandatory)]$Snapshot,
-        [Parameter(Mandatory)][ValidateCount(1,16)][long[]]$ExpectedLayout
+        [Parameter(Mandatory)][ValidateCount(1,16)][long[]]$ExpectedLayout,
+        $ExpectedTsfProfile
     )
     Initialize-PtInputLayoutNative
     if ($Snapshot.Schema -cne 'PtKeyboardLayout.v1' -or
@@ -350,6 +357,9 @@ function Restore-PtKeyboardLayoutSnapshot {
     if ($changed) {
         if ($hklChanged -and ($before -notin $ExpectedLayout)) {
             throw 'Keyboard-layout restoration conflict: current layout is neither original nor an expected owned post-state.'
+        }
+        if ($tsfChanged -and (-not $ExpectedTsfProfile -or -not (Test-PtTsfProfileEqual $beforeTsf $ExpectedTsfProfile))) {
+            throw 'TSF restoration conflict: current profile is neither original nor the expected owned post-state.'
         }
         if ([PtDesktop]::GetForegroundWindow().ToInt64() -ne $Snapshot.Target.hwnd) {
             throw 'Restore the original physical desktop before its keyboard layout; this helper does not activate windows.'
@@ -371,7 +381,10 @@ function Restore-PtKeyboardLayoutSnapshot {
         if ([PtInputLayout]::Read($Snapshot.Target.hwnd) -ne $before) {
             throw 'Keyboard-layout restoration conflict: layout changed during the guarded check.'
         }
-        if ($hasTsf) {
+        if ($hasTsf -and -not (Test-PtTsfProfileEqual ([PtInputLayout]::ReadTsfProfile()) $beforeTsf)) {
+            throw 'TSF restoration conflict: profile changed during the guarded check.'
+        }
+        if ($tsfChanged) {
             [PtInputLayout]::ActivateTsfProfile([uint32]$Snapshot.TsfProfile.ProfileType, [uint16]$Snapshot.TsfProfile.LangId,
                 [string]$Snapshot.TsfProfile.Clsid, [string]$Snapshot.TsfProfile.GuidProfile, [long]$Snapshot.TsfProfile.Hkl)
         }

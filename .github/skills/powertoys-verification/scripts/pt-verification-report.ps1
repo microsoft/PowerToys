@@ -302,7 +302,7 @@ function Get-PtReportVideoCoverage {
             $child=$assertions[$reference]
             $qualified=@()
             if($child -and $child.Verdict -in 'PASS','FAIL'){
-                $paths=@($child.Evidence|Where-Object {$_.Kind -eq 'Video' -and $_.Path -cin $videos -and -not $_.Synthetic}|ForEach-Object Path)
+                $paths=@($child.Evidence|Where-Object {$_.Kind -eq 'Video' -and $_.Path -cin $videos -and -not $_.ReferenceOnly -and -not $_.Synthetic}|ForEach-Object Path)
                 $qualified=@($child.MediaRanges|Where-Object {$null -ne $_ -and $_.Path -cin $paths})
             }
             if($qualified.Count){$covered+=@($reference);$ranges+=@($qualified)}else{$missing+=@($reference)}

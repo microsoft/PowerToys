@@ -48,7 +48,7 @@ only disables legacy IMM32, not TSF TIPs) can have physical Latin or Space keyst
 If a non-IME Latin keyboard layout (such as `en-US` `0409:00000409`) is already enabled in User Profile,
 switch the foreground owned target with `Set-PtInputProfile -Target $target` before Latin-entry cases
 (`QA-ARROWS`, `QA-DELAY`, `QA-HOLD`, `QA-EXCLUSIONS`) and restore the exact original TSF profile and
-HKL in `finally` with `Restore-PtKeyboardLayoutSnapshot -Snapshot $receipt.OriginalSnapshot -ExpectedLayout @($receipt.TargetLayout)`.
+HKL in `finally` with `Restore-PtKeyboardLayoutSnapshot -Snapshot $receipt.OriginalSnapshot -ExpectedLayout $receipt.TargetLayout -ExpectedTsfProfile $receipt.After.TsfProfile`.
 Never install a new keyboard layout; if no non-IME Latin layout is enabled, record that prerequisite explicitly.
 
 For Latin, same-process/different-window and exclusion comparisons, the checked-in

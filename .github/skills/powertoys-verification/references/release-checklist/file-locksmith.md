@@ -20,7 +20,7 @@
 - Preserve independent outcomes for file/directory/drive scope, Reload, automatic delisting and both menu tiers.
 - See the [module profile](../modules/file-locksmith.md) for control interaction and restoration mechanics.
 
-## File Locksmith (10 items)
+## File Locksmith (11 items)
 
 ### Entry points and scan scope
 
@@ -54,6 +54,9 @@
 
 - [ ] **Large process list rendering** [ID: FL-LARGE-LIST] [ADMIN: NO]
   In File Explorer, right-click the drive where Windows is installed and select `Unlock with File Locksmith`. Verify the File Locksmith process is **non-elevated**. With more process rows than fit in the window, **scroll to the bottom and back to the top**. Confirm the list reaches both ends and File Locksmith stays responsive without crashing.
+
+- [ ] **Large process list after administrator restart** [ID: FL-LARGE-LIST-ADMIN] [ADMIN: YES]
+  Open the Windows drive in File Locksmith from non-elevated Explorer. Choose **Restart as an administrator** and confirm the replacement process is elevated. Once the drive scan has more rows than fit in the window, scroll to the bottom and back to the top. Confirm both ends are reachable and the elevated window stays responsive without crashing.
 
 ### Module enablement
 

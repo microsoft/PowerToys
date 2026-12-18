@@ -320,8 +320,13 @@ function Copy-PtFancyZonesCaseTemplate {
     $before=Get-PtFancyZonesSnapshotJson $FzCase.Driver.ExpectedModule 'custom-layouts.json'
     $maximum=0
     foreach($layout in @($before.'custom-layouts')){
-        if($layout.name -cmatch ('^'+[regex]::Escape($Template)+' \((\d+)\)$')){
-            $maximum=[Math]::Max($maximum,[int]$Matches[1])
+        $name=[string]$layout.name
+        if(-not $name.StartsWith($Template,[StringComparison]::CurrentCulture)){continue}
+        $open=$name.LastIndexOf('(')
+        $close=$name.LastIndexOf(')')
+        $index=0
+        if($open -ge 0 -and $close -gt $open -and [int]::TryParse($name.Substring($open+1,$close-$open-1),[ref]$index)){
+            $maximum=[Math]::Max($maximum,$index)
         }
     }
     $newName="$Template ($($maximum+1))"

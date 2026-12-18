@@ -119,7 +119,7 @@ resulting cropped window strictly by HWND and process identity.
 | Win32 source window | Thumbnail, Reparent, Screenshot | Non-maximized Medium-IL Win32 fixture with changing counter/clock and interactive control; record PID, HWND, rect, styles | Close owned crop first, verify source restored, then close fixture | Source parent/styles/rect restored before exit; no orphan crop |
 | Packaged app fixture | Packaged crops & fallback | Single-window compatible packaged app with changing content; Calculator only for compatibility fallback check | Close owned crop first, then owned app | Packaged app usable after crop close |
 | Settings & shortcuts | All Settings/shortcut cases | Snapshot root `settings.json`, `CropAndLock\settings.json`, and Settings UI state | Restore original enablement and all three shortcuts through UI/runtime sync, then guarded byte rollback | All three physical bindings and original file bytes verified |
-| Upgrade fixture | `CAL-UPGRADE` | Authorized isolated v0.96 -> v0.100 upgrade environment with Crop And Lock explicitly enabled | Never alter live installation on a shared desktop | Explicitly enabled state and shortcuts survive upgrade |
+| Upgrade fixture | `CAL-UPGRADE` | Separately prepared, authorized v0.96 -> exact release under test upgrade with Crop And Lock explicitly enabled | Leave the Scenario A installation untouched | Compare recorded versions, enablement and shortcuts before and after upgrade |
 
 ## References
 

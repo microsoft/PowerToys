@@ -1,5 +1,6 @@
 # pt-workspaces-fixtures.ps1
-# Exact-process and temp-file lifecycle helpers for Workspaces verification fixtures.
+# Exact-process, owned-tab and temp-file lifecycle helpers for Workspaces verification fixtures.
+if (-not (Get-Command New-PtNotepadFixture -ErrorAction Ignore)) { . "$PSScriptRoot\pt-owned-fixtures.ps1" }
 
 function Assert-PtWorkspacesFixtureSession {
     param([Parameter(Mandatory)]$Session)
@@ -17,7 +18,7 @@ function New-PtWorkspacesFixtureSession {
     .EXAMPLE
     $fixtures = New-PtWorkspacesFixtureSession
     try {
-        $notepad = Start-PtWorkspacesNotepadFixture -Session $fixtures
+        $notepad = Start-PtWorkspacesNotepadFixture -Session $fixtures -Workspace $workspace
         # Drive the test case.
     } finally {
         Stop-PtWorkspacesFixtureSession -Session $fixtures
@@ -29,6 +30,7 @@ function New-PtWorkspacesFixtureSession {
     $session = [pscustomobject]@{
         BaselinePids = [System.Collections.Generic.HashSet[int]]::new()
         Processes = [System.Collections.Generic.List[object]]::new()
+        NotepadFixtures = [System.Collections.Generic.List[object]]::new()
         Files = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     }
     foreach ($process in Get-Process) {
@@ -52,6 +54,7 @@ function Add-PtWorkspacesFixtureProcess {
 
     Assert-PtWorkspacesFixtureSession -Session $Session
     $process = Get-Process -Id $Id -ErrorAction Stop
+    if ($process.ProcessName -eq 'notepad') { throw 'Use the owned Notepad tab fixture, not process cleanup.' }
     if ($Session.BaselinePids.Contains($process.Id)) {
         throw "Refusing to register pre-existing process PID $($process.Id) as a disposable fixture."
     }
@@ -91,12 +94,13 @@ function Add-PtWorkspacesFixtureFile {
 function Start-PtWorkspacesNotepadFixture {
     <#
     .SYNOPSIS
-    Create a uniquely named temp file, open it in Notepad, and register both for exact cleanup.
+    Track the actual Notepad tab, never the launcher or shared host process.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]$Session,
-        [string]$Content = 'PowerToys Workspaces fixture'
+        [string]$Content = 'PowerToys Workspaces fixture',
+        [string]$Workspace = $env:TEMP
     )
 
     Assert-PtWorkspacesFixtureSession -Session $Session
@@ -104,35 +108,20 @@ function Start-PtWorkspacesNotepadFixture {
         throw 'Notepad is already running. Use a different isolated fixture rather than sharing a user process.'
     }
 
-    $path = Join-Path $env:TEMP "ptws-$([guid]::NewGuid()).txt"
-    Set-Content -LiteralPath $path -Value $Content
-    Add-PtWorkspacesFixtureFile -Session $Session -Path $path | Out-Null
-
-    $process = Start-Process notepad.exe -ArgumentList "`"$path`"" -PassThru
-    Start-Sleep -Milliseconds 500
-    if ($process.HasExited) {
-        $fileName = [System.IO.Path]::GetFileName($path)
-        $matches = @(Get-Process -Name notepad -ErrorAction SilentlyContinue |
-            Where-Object { $_.MainWindowTitle -like "*$fileName*" })
-        if ($matches.Count -ne 1) {
-            throw "Could not resolve exactly one Notepad process for fixture '$fileName'."
-        }
-
-        $process = $matches[0]
-    }
-
-    Add-PtWorkspacesFixtureProcess -Session $Session -Id $process.Id | Out-Null
+    $fixture = New-PtNotepadFixture -Workspace $Workspace -Content $Content
+    $Session.NotepadFixtures.Add($fixture)
     return [pscustomobject]@{
-        Path = $path
-        ProcessId = $process.Id
-        Hwnd = $process.MainWindowHandle
+        Path = $fixture.Path
+        ProcessId = $fixture.Identity.processId
+        Hwnd = $fixture.Identity.hwnd
+        ReceiptPath = $fixture.ReceiptPath
     }
 }
 
 function Stop-PtWorkspacesFixtureSession {
     <#
     .SYNOPSIS
-    Gracefully close only registered processes, force exact survivors, and remove registered files.
+    Release owned Notepad tabs separately, then close registered processes and remove files.
     #>
     [CmdletBinding()]
     param(
@@ -144,6 +133,12 @@ function Stop-PtWorkspacesFixtureSession {
     $closed = 0
     $forced = 0
     $removedFiles = 0
+
+    foreach ($fixture in $Session.NotepadFixtures) {
+        if ($fixture.Closed) { continue }
+        Remove-PtNotepadFixture -Fixture $fixture | Out-Null
+        $removedFiles++
+    }
 
     foreach ($record in @($Session.Processes)) {
         $process = Get-Process -Id $record.Id -ErrorAction SilentlyContinue
@@ -167,13 +162,14 @@ function Stop-PtWorkspacesFixtureSession {
     }
 
     foreach ($path in @($Session.Files)) {
-        if (Test-Path -LiteralPath $path -PathType Leaf) {
-            Remove-Item -LiteralPath $path -Force
+        if (Test-Path -LiteralPath $path -PathType Leaf -ErrorAction Stop) {
+            Remove-Item -LiteralPath $path -Force -ErrorAction Stop
             $removedFiles++
         }
     }
 
     $Session.Processes.Clear()
+    $Session.NotepadFixtures.Clear()
     $Session.Files.Clear()
     $Session.BaselinePids.Clear()
     return [pscustomobject]@{

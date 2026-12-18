@@ -14,7 +14,7 @@ One file per module; a verification run loads only its module's file.
 | Crop And Lock | 9 / 10 | `crop-and-lock.md` |
 | Environment Variables | 3 / 8 | `environment-variables.md` |
 | FancyZones | 31 / 138 | `fancyzones.md` |
-| File Locksmith | 10 / 10 | `file-locksmith.md` |
+| File Locksmith | 11 / 11 | `file-locksmith.md` |
 | Hosts File Editor | 18 / 45 | `hosts-file-editor.md` |
 | Image Resizer | 12 / 18 | `image-resizer.md` |
 | Keyboard Manager | 24 / 123 | `keyboard-manager.md` |

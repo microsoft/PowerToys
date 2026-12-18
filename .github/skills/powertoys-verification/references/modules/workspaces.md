@@ -234,8 +234,9 @@ up front; restoring defaults or choosing a weaker comparison afterward is not re
 ### Helper boundaries
 
 `scripts/pt-workspaces-fixtures.ps1` tracks disposable processes/files, not the whole module:
-`New-PtWorkspacesFixtureSession` starts a tracker; `Start-PtWorkspacesNotepadFixture` creates
-a unique temp-file fixture; `Add-PtWorkspacesFixtureProcess` records PID/start time;
+`New-PtWorkspacesFixtureSession` starts a tracker; `Start-PtWorkspacesNotepadFixture -Session $fixtures -Workspace $workspace`
+uses the [owned Notepad tab](../owned-fixtures.md) and its receipt, never process termination.
+`Add-PtWorkspacesFixtureProcess` records PID/start time for other dedicated processes;
 `Add-PtWorkspacesFixtureFile` registers an exact **new disposable** path.
 The session rejects pre-existing PIDs, and Notepad setup refuses an already-running Notepad.
 Resolve packaged-app HWNDs from the actual fixture, not a short-lived launcher PID.

@@ -118,16 +118,21 @@ try {
             Write-Host "  WARN - Multiple PowerToys Runner processes detected in session $($me.SessionId): $(($runners.Id) -join ', ')" -ForegroundColor Yellow
         }
         $foreign = @()
+        $unreadable = @()
         foreach ($p in $ptProcs) {
             $pp = try { $p.MainModule.FileName } catch { $null }
-            if ($runnerDir -and $pp -and -not $pp.StartsWith($runnerDir, [StringComparison]::OrdinalIgnoreCase)) {
+            if (-not $pp) { $unreadable += $p.Id; continue }
+            if ($runnerDir -and -not $pp.StartsWith($runnerDir, [StringComparison]::OrdinalIgnoreCase)) {
                 $foreign += "PID $($p.Id) ($($p.ProcessName): $pp)"
             }
+        }
+        if (-not $runnerDir -or $unreadable.Count) {
+            Write-Host "  WARN - Install isolation unverified: Runner directory '$runnerDir'; unreadable process paths (PIDs): $($unreadable -join ', ')" -ForegroundColor Yellow
         }
         if ($foreign.Count -gt 0) {
             Write-Host "  WARN - Out-of-install PowerToys process(es) detected (can compete on settings.json in a rewrite loop!):" -ForegroundColor Yellow
             foreach ($line in $foreign) { Write-Host "    $line" -ForegroundColor Yellow }
-        } else {
+        } elseif ($runnerDir -and -not $unreadable.Count) {
             "  Out-of-install PT processes    = 0 (all $($ptProcs.Count) processes match Runner dir)"
         }
     }

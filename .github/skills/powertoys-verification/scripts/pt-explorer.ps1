@@ -377,38 +377,43 @@ function Set-PtModuleEnabledViaSettingsUI {
     <# .SYNOPSIS Toggle a module's master enable switch via Settings UI (--open-settings=<PageTag>). #>
     param([Parameter(Mandatory)][string]$PageTag, [Parameter(Mandatory)][bool]$Enabled, [string]$EnabledKey, [int]$TimeoutSec = 20)
     if (-not (Test-PtDesktopInteractive)) { throw 'BLK-ENV: desktop locked / no foreground; cannot drive the Settings UI toggle.' }
-    Start-Process "$env:LOCALAPPDATA\PowerToys\PowerToys.exe" -ArgumentList "--open-settings=$PageTag" -EA SilentlyContinue
-    $h = $null; $deadline = (Get-Date).AddSeconds($TimeoutSec)
-    do {
-        Start-Sleep 1
-        $w = try {
-            (Invoke-PtWinApp -Arguments @('list-windows','--json') | ConvertFrom-Json) |
-                Where-Object { $_.title -match 'PowerToys Settings' } | Select-Object -First 1
-        } catch { $null }
-        if ($w) { $h = [int]$w.hwnd }
-    } while (-not $h -and (Get-Date) -lt $deadline)
-    if (-not $h) { throw "Could not find the PowerToys Settings window after --open-settings=$PageTag." }
-    Start-Sleep 2
-    $sel = $null; $state = $null; $deadline = (Get-Date).AddSeconds($TimeoutSec)
-    do {
-        $dump = try { ((Invoke-PtWinApp -Arguments @('inspect','-w',"$h",'--depth','12')) | Out-String) -split "`r?`n" } catch { @() }
-        $line = $dump | Where-Object { $_ -match '\[(on|off)\]' } | Select-Object -First 1
-        if ($line -and $line -match '^\s*(\S+)\b.*\[(on|off)\]') { $sel = $matches[1]; $state = $matches[2]; break }
-        Start-Sleep 1
-    } while ((Get-Date) -lt $deadline)
-    if (-not $sel) { throw "Could not locate the enable ToggleSwitch on the '$PageTag' Settings page." }
-    $want = if ($Enabled) { 'on' } else { 'off' }
-    if ($state -ne $want) {
-        Invoke-PtWinApp -Arguments @('invoke',$sel,'-w',"$h") | Out-Null
-        Start-Sleep 3
-        $dump = ((Invoke-PtWinApp -Arguments @('inspect','-w',"$h",'--depth','12')) | Out-String) -split "`r?`n"
-        $line = $dump | Where-Object { $_ -match [regex]::Escape($sel) -and $_ -match '\[(on|off)\]' } | Select-Object -First 1
-        if ($line -and $line -match '\[(on|off)\]') { $state = $matches[1] }
+    if (-not (Get-Command Get-PtLifecycleRunner -ErrorAction Ignore)) { . "$PSScriptRoot\pt-module-lifecycle.ps1" }
+    $runner = Get-PtLifecycleRunner
+    $profile = @{
+        ProcessName = 'PowerToys.Settings'
+        ProcessPath = Join-Path (Split-Path -Parent $runner.path) 'WinUI3Apps\PowerToys.Settings.exe'
+        PageAutomationId = "${PageTag}NavItem"
+        ModuleKey = $EnabledKey
     }
-    $flag = $null
-    if ($EnabledKey) {
-        Start-Sleep 1
-        try { $flag = (Get-Content "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json" -Raw | ConvertFrom-Json).enabled.$EnabledKey } catch {}
+    Start-Process -FilePath $runner.path -ArgumentList "--open-settings=$PageTag" -ErrorAction Stop
+    $snapshot = Wait-PtCondition -Description "selected Settings page $PageTag" -TimeoutSeconds $TimeoutSec -Probe {
+        $hosts = @(foreach ($process in Get-PtLifecycleProcesses $profile $runner.sessionId) {
+            Get-PtNativeWindow -ProcessId $process.processId -ClassName WinUIDesktopWin32WindowClass -Visible
+        })
+        if ($hosts.Count -ne 1 -or $hosts[0].Minimized) { return }
+        $target = Get-PtWindowIdentity $hosts[0].Hwnd
+        try {
+            $page = Resolve-PtUiElement -Hwnd $target.hwnd -AutomationId $profile.PageAutomationId -ControlType ListItem
+            if (-not $page.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { return }
+            $profile.ToggleName = $page.Current.Name
+            $candidate = @{ SettingsTarget = $target; Profile = $profile }
+            Get-PtLifecycleToggle $candidate | Out-Null
+            $candidate
+        } catch {
+            if ($_.Exception.Data['PtUiResolutionStatus'] -eq 'Missing') { return }
+            throw
+        }
     }
-    [pscustomobject]@{ SettingsHwnd = $h; Selector = $sel; State = $state; EnabledFlag = $flag; Matched = ($state -eq $want) }
+    $toggle = Get-PtLifecycleToggle $snapshot
+    if ($toggle.Enabled -ne $Enabled) { $toggle.Pattern.Toggle() }
+    Wait-PtCondition -Description "$PageTag enablement = $Enabled" -TimeoutSeconds $TimeoutSec -Probe {
+        $current = Get-PtLifecycleToggle $snapshot
+        if ($current.Enabled -ne $Enabled) { return }
+        $flag = if ($EnabledKey) { Get-PtLifecycleConfiguredEnabled $profile }
+        if ($EnabledKey -and $flag -ne $Enabled) { return }
+        [pscustomobject]@{
+            SettingsHwnd = $snapshot.SettingsTarget.hwnd; Selector = $current.Control.Current.AutomationId
+            State = if ($current.Enabled) { 'on' } else { 'off' }; EnabledFlag = $flag; Matched = $true
+        }
+    }
 }

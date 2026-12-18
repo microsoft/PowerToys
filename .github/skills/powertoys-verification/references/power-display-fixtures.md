@@ -348,11 +348,10 @@ Declare this lifecycle obligation as an `Other` resource with explicit Action/Ve
 do not falsely promise same-HWND preservation across an intentional module transition.
 
 Predeclare the owned focus window, Welcome secondary and standalone surface when selected,
-each as a `Window` resource with explicit ownership and cleanup. In a borrowed-module run,
-the standalone surface can have the exact GUI `FilePath` on its Window resource: continue
-using `Start-PtOwnedProcess` and its exact launch/exit receipt, while the separate logical
-lifecycle obligation accounts for the final Runner-started replacement. Do not add a
-blanket same-executable Process scope that would misclassify that expected replacement.
+each as a `Window` resource with explicit ownership and cleanup. A Window alone does not
+authorize `Start-PtOwnedProcess`. Use the [standalone process scope](#launch-owned-standalone-instance)
+only when the GUI is originally absent. Keep borrowed-module lifecycle checks separate:
+replacing the original process would violate the standalone scope's identity checks.
 Do not append predictable resources after input checkpoints or rewrite an old plan.
 
 Use `Get-PtModuleLifecycleSnapshot` for the selected page and a runtime-resolved Resident

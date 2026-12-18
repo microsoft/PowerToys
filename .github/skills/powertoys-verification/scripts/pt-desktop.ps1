@@ -36,6 +36,18 @@ public static class PtDesktop {
         return value!=0;
     }
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+    [DllImport("gdi32.dll", SetLastError=true)] static extern bool BitBlt(IntPtr dest, int dx, int dy, int width, int height, IntPtr source, int x, int y, uint operation);
+    public static void CopyLayeredScreen(IntPtr dest, int x, int y, int width, int height) {
+        const uint SRCCOPY = 0x00CC0020, CAPTUREBLT = 0x40000000;
+        IntPtr screen = GetDC(IntPtr.Zero);
+        if (screen == IntPtr.Zero) throw new InvalidOperationException("Screen DC unavailable.");
+        try {
+            if (!BitBlt(dest, 0, 0, width, height, screen, x, y, SRCCOPY | CAPTUREBLT))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+        } finally { ReleaseDC(IntPtr.Zero, screen); }
+    }
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll", SetLastError=true)] static extern bool GetWindowRect(IntPtr h, out RECT rect);
     [DllImport("user32.dll", SetLastError=true)] static extern bool GetClientRect(IntPtr h, out RECT rect);
@@ -417,10 +429,14 @@ function Save-PtPassiveScreenshot {
         } elseif ($scoped) {
             [Drawing.Rectangle]::new($before.scope.Left, $before.scope.Top, $before.scope.Width, $before.scope.Height)
         } else { [Windows.Forms.SystemInformation]::VirtualScreen }
-        $bitmap = [Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
+        $bitmap = [Drawing.Bitmap]::new($bounds.Width, $bounds.Height, [Drawing.Imaging.PixelFormat]::Format32bppRgb)
         try {
             $graphics = [Drawing.Graphics]::FromImage($bitmap)
-            try { $graphics.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bounds.Size) }
+            try {
+                $dc = $graphics.GetHdc()
+                try { [PtDesktop]::CopyLayeredScreen($dc, $bounds.Left, $bounds.Top, $bounds.Width, $bounds.Height) }
+                finally { $graphics.ReleaseHdc($dc) }
+            }
             finally { $graphics.Dispose() }
             $stream = [IO.File]::Open($Path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
             try { $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png) }

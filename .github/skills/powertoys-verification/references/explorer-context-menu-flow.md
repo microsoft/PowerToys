@@ -81,9 +81,9 @@ UI enable switch**. Two reasons the UI toggle is the correct method:
    `references/modules/new-plus.md`).
 
 Use the shipped helper **`Set-PtModuleEnabledViaSettingsUI`** (`scripts/pt-explorer.ps1`).
-It opens Settings straight on the module page via `--open-settings=<tag>`, discovers the enable
-ToggleSwitch by its `[on]/[off]` state (the AutomationId carries a per-session suffix — never
-hard-code it), flips it only if needed, and cross-checks the `enabled.<key>` flag for evidence:
+It opens `--open-settings=<tag>` through the current session's Runner, verifies the selected
+navigation item in that installation's Settings window and matches the switch by the localized
+module name. It toggles only if needed and checks `enabled.<key>` when supplied:
 
 ```powershell
 . "$skill\scripts\pt-explorer.ps1"

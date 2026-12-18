@@ -52,63 +52,30 @@ function Start-PtWindowRecording {
     $proc = $null
     $stdoutTask = $null
     $stderrTask = $null
-    $videoDir = [IO.Path]::GetDirectoryName($videoPath)
-    $frameLeaf = if ($frameRoot) { [IO.Path]::GetFileName($frameRoot) } else { $null }
-    $preExisting = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    if ([IO.Directory]::Exists($videoDir)) {
-        foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($videoDir)) { [void]$preExisting.Add($entry) }
-    }
+    $startupLog = [Text.StringBuilder]::new()
     try {
         $psi = New-PtCommandProcessStartInfo -Executable $WinAppExecutable -Arguments @($argsList) -CreateNoWindow
         $psi.Environment['WINAPP_UI_WORKFLOW_ID'] = $wfId
         $proc = [Diagnostics.Process]::Start($psi)
         if (-not $proc) { throw "Failed to start '$WinAppExecutable'." }
         $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
-        $stderrTask = $proc.StandardError.ReadToEndAsync()
 
-        # Bounded capture-readiness handshake: detect winapp's staged frame bundle (.<leaf>.<guid>.staging)
-        # or staged MP4 temp sibling (<guid>.mp4) written during active capture, or final output files,
-        # and surface early startup exits immediately before the caller drives UI.
-        $deadline = [DateTimeOffset]::UtcNow.AddSeconds($ReadyTimeoutSeconds)
-        $ready = $false
-        $stagingPattern = if ($frameLeaf) { '^\.' + [regex]::Escape($frameLeaf) + '\.[0-9a-fA-F]{32}\.staging$' } else { $null }
-        while ([DateTimeOffset]::UtcNow -lt $deadline) {
-            if ($proc.HasExited) {
-                $outText = $stdoutTask.GetAwaiter().GetResult()
-                $errText = $stderrTask.GetAwaiter().GetResult()
-                throw "winapp ui record exited during startup ($($proc.ExitCode)): stdout=$outText stderr=$errText"
+        # winapp --json signals the first committed frame on stderr, even without --frames.
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($true) {
+            $remaining = $ReadyTimeoutSeconds * 1000 - $clock.ElapsedMilliseconds
+            $read = $proc.StandardError.ReadLineAsync()
+            if ($remaining -le 0 -or -not $read.Wait([int]$remaining)) {
+                throw "Timed out waiting for recording-started for '$videoPath': $startupLog"
             }
-            $hasFinalFrames = $frameRoot -and [IO.Directory]::Exists($frameRoot) -and @([IO.Directory]::EnumerateFileSystemEntries($frameRoot)).Count -gt 0
-            $hasFinalVideo = [IO.File]::Exists($videoPath) -and ([IO.FileInfo]$videoPath).Length -gt 0
-            if ($hasFinalFrames -or $hasFinalVideo) {
-                $ready = $true
-                break
-            }
-            if ([IO.Directory]::Exists($videoDir)) {
-                foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($videoDir)) {
-                    if ($preExisting.Contains($entry)) { continue }
-                    $leaf = [IO.Path]::GetFileName($entry)
-                    if ($stagingPattern -and $leaf -match $stagingPattern -and [IO.Directory]::Exists($entry)) {
-                        $stagedFrames = Join-Path $entry 'frames'
-                        $stagedIndex = Join-Path $entry 'frames.ndjson'
-                        if (([IO.Directory]::Exists($stagedFrames) -and @([IO.Directory]::EnumerateFileSystemEntries($stagedFrames)).Count -gt 0) -or
-                            ([IO.File]::Exists($stagedIndex) -and ([IO.FileInfo]$stagedIndex).Length -gt 0)) {
-                            $ready = $true
-                            break
-                        }
-                    } elseif ($leaf -match '^[0-9a-fA-F]{32}\.mp4$' -and [IO.File]::Exists($entry)) {
-                        # Mp4SinkWriterEncoder creates <guid>.mp4 in the output directory as soon as Media Foundation encoding initializes.
-                        $ready = $true
-                        break
-                    }
-                }
-                if ($ready) { break }
-            }
-            Start-Sleep -Milliseconds 50
+            $line = $read.GetAwaiter().GetResult()
+            if ($null -eq $line) { throw "winapp ui record ended before recording-started: $startupLog" }
+            [void]$startupLog.AppendLine($line)
+            try { $message = ConvertFrom-PtReportJson $line } catch { continue }
+            if ($message.event -ceq 'recording-started' -and $message.path -ieq $videoPath) { break }
         }
-        if (-not $ready) {
-            throw "Timed out after ${ReadyTimeoutSeconds}s waiting for winapp ui record to begin capturing '$videoPath'."
-        }
+        $stderrTask = $proc.StandardError.ReadToEndAsync()
+        if ($proc.HasExited) { throw "winapp ui record exited during startup ($($proc.ExitCode)): $startupLog" }
     } catch {
         if ($proc) {
             try {
@@ -146,6 +113,7 @@ function Start-PtWindowRecording {
         Process            = $proc
         ProcessId          = $proc.Id
         StdoutTask         = $stdoutTask
+        StartupLog         = $startupLog.ToString()
         StderrTask         = $stderrTask
         Completed          = $false
     }
@@ -184,7 +152,7 @@ function Complete-PtWindowRecording {
             $jobResult = [pscustomobject]@{
                 ExitCode = $proc.ExitCode
                 Stdout   = $Recording.StdoutTask.GetAwaiter().GetResult()
-                Stderr   = $Recording.StderrTask.GetAwaiter().GetResult()
+                Stderr   = $Recording.StartupLog + $Recording.StderrTask.GetAwaiter().GetResult()
             }
         }
     } finally {

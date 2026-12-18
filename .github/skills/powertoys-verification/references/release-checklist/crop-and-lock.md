@@ -65,4 +65,4 @@
 ### Upgrade persistence
 
 - [ ] **Preserve an explicitly enabled module** [ID: CAL-UPGRADE] [ADMIN: YES]
-  Starting from a v0.96 installation where Crop And Lock was explicitly enabled, upgrade to v0.100 without deleting PowerToys settings. Confirm the module remains enabled and all configured shortcuts still work; the new clean-install default must not overwrite an explicit persisted state.
+  Use a separately authorized, isolated fixture prepared by upgrading v0.96 with Crop And Lock explicitly enabled to the exact release under test, preserving settings. Verify the recorded before/after versions, enabled state and configured shortcuts. Confirm the module remains enabled and all shortcuts still work. Never replace the Scenario A installation; if the fixture is unavailable, block only this case.
