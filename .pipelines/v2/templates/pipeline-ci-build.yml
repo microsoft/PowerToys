@@ -29,6 +29,21 @@ parameters:
   - name: runTests
     type: boolean
     default: true
+  - name: buildInstallers
+    type: boolean
+    default: true
+  - name: buildSdk
+    type: boolean
+    default: true
+  - name: publishArtifacts
+    type: boolean
+    default: true
+  - name: artifactProfile
+    type: string
+    default: full
+    values:
+      - full
+      - slim
   - name: runAffectedUiTests
     type: boolean
     default: false
@@ -95,6 +110,9 @@ stages:
             msBuildCacheIsReadOnly: ${{ parameters.msBuildCacheIsReadOnly }}
             runTests: ${{ parameters.runTests }}
             buildTests: true
+            buildInstallers: ${{ parameters.buildInstallers }}
+            publishArtifacts: ${{ parameters.publishArtifacts }}
+            artifactProfile: ${{ parameters.artifactProfile }}
             variables:
               # MSVC /analyze roughly doubles C++ compile time, so the build jobs skip it.
               # When runCppCodeAnalysis is set, the CppCodeAnalysis stage runs it in parallel instead.
@@ -175,24 +193,25 @@ stages:
                   - Resolve
                 condition: and(succeeded(), eq(dependencies.Resolve.outputs['resolve.hasUiTests'], 'true'))
 
-  - stage: Build_SDK
-    displayName: Build Command Palette Toolkit SDK
-    dependsOn: []
-    jobs:
-      - template: job-build-sdk.yml
-        parameters:
-          pool:
-            ${{ if eq(variables['System.CollectionId'], 'cb55739e-4afe-46a3-970f-1b49d8ee7564') }}:
-              name: SHINE-INT-L
-            ${{ else }}:
-              name: SHINE-OSS-L
-            ${{ if eq(parameters.useVSPreview, true) }}:
-              demands: ImageOverride -equals SHINE-VS18-Preview
-            ${{ else }}:
-              demands: ImageOverride -equals SHINE-VS18-Latest
-          buildConfigurations: [Release]
-          official: false
-          codeSign: false
+  - ${{ if eq(parameters.buildSdk, true) }}:
+    - stage: Build_SDK
+      displayName: Build Command Palette Toolkit SDK
+      dependsOn: []
+      jobs:
+        - template: job-build-sdk.yml
+          parameters:
+            pool:
+              ${{ if eq(variables['System.CollectionId'], 'cb55739e-4afe-46a3-970f-1b49d8ee7564') }}:
+                name: SHINE-INT-L
+              ${{ else }}:
+                name: SHINE-OSS-L
+              ${{ if eq(parameters.useVSPreview, true) }}:
+                demands: ImageOverride -equals SHINE-VS18-Preview
+              ${{ else }}:
+                demands: ImageOverride -equals SHINE-VS18-Latest
+            buildConfigurations: [Release]
+            official: false
+            codeSign: false
 
   - ${{ if eq(parameters.runCppCodeAnalysis, true) }}:
     - stage: CppCodeAnalysis
@@ -210,4 +229,5 @@ stages:
                 demands: ImageOverride -equals SHINE-VS18-Preview
               ${{ else }}:
                 demands: ImageOverride -equals SHINE-VS18-Latest
+            enablePackageCaching: true
             useVSPreview: ${{ parameters.useVSPreview }}

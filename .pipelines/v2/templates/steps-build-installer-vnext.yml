@@ -58,7 +58,7 @@ steps:
         ${{ parameters.additionalBuildOptions }}
       platform: $(BuildPlatform)
       configuration: $(BuildConfiguration)
-      clean: true
+      clean: false # preserve logger.lib, EtwTrace.lib, and intermediate .obj/.pch outputs from the main build
       msbuildArchitecture: x64
       maximumCpuCount: true
 

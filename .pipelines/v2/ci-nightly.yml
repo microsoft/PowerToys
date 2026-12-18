@@ -36,3 +36,9 @@ extends:
     buildPlatforms: ${{ parameters.buildPlatforms }}
     enableMsBuildCaching: ${{ parameters.enableMsBuildCaching }}
     msBuildCacheIsReadOnly: ${{ parameters.msBuildCacheIsReadOnly }}
+    # Skip installer packaging, SDK, and artifact upload while keeping runTests (true) and
+    # MSBuildMainBuildTargets (Build;Test) identical to PR CI so MSBuildCache warmup keys match.
+    buildInstallers: false
+    buildSdk: false
+    publishArtifacts: false
+    artifactProfile: slim
