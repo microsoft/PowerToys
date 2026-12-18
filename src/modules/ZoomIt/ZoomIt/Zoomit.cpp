@@ -23,6 +23,7 @@
 #include "ImageEncoder.h"
 #include "ZoomAnimation.h"
 #include "ClipboardPayload.h"
+#include "RecordingClipboard.h"
 #include "PasteChaperone.h"
 #include "DictationSession.h"
 #include "DictationBadge.h"
@@ -349,51 +350,6 @@ private:
     bool m_showOnTaskbar;
 };
 
-
-//----------------------------------------------------------------------------
-//
-// Saves specified filePath to clipboard.
-//
-//----------------------------------------------------------------------------
-bool SaveToClipboard( const WCHAR* filePath, HWND hwnd )
-{
-    if( filePath == NULL || hwnd == NULL || wcslen( filePath ) == 0 )
-    {
-        return false;
-    }
-
-    size_t size = sizeof(DROPFILES) + sizeof(WCHAR) * ( _tcslen( filePath ) + 1 ) + sizeof(WCHAR);
-
-    HDROP hDrop   = static_cast<HDROP>(GlobalAlloc( GHND, size ));
-    if (hDrop == NULL)
-    {
-        return false;
-    }
-
-    DROPFILES* dFiles = static_cast<DROPFILES*>(GlobalLock( hDrop ));
-    if (dFiles == NULL)
-    {
-        GlobalFree( hDrop );
-        return false;
-    }
-
-    dFiles->pFiles = sizeof(DROPFILES);
-    dFiles->fWide = TRUE;
-
-    wcscpy( reinterpret_cast<WCHAR*>(& dFiles[1]), filePath);
-    GlobalUnlock( hDrop );
-
-    if( OpenClipboard( hwnd ) )
-    {
-        EmptyClipboard();
-        SetClipboardData( CF_HDROP, hDrop );
-        CloseClipboard();
-    }
-
-    GlobalFree( hDrop );
-
-    return true;
-}
 
 //----------------------------------------------------------------------
 //
