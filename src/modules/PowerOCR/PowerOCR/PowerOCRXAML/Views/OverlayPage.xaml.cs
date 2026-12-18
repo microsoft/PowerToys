@@ -4,6 +4,7 @@
 
 using System;
 
+using ManagedCommon.Settings;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -29,7 +30,6 @@ public sealed partial class OverlayPage : UserControl
     private OCROverlay? _parentWindow;
     private IOverlayManager? _manager;
     private DisplayCapture? _capture;
-    private SettingsDeepLink? _settingsDeepLink;
     private IDisposable? _cursorClipLease;
     private Pointer? _activePointer;
 
@@ -65,13 +65,11 @@ public sealed partial class OverlayPage : UserControl
         OCROverlay parentWindow,
         DisplayCapture capture,
         IOverlayManager manager,
-        OverlaySessionViewModel viewModel,
-        SettingsDeepLink settingsDeepLink)
+        OverlaySessionViewModel viewModel)
     {
         _parentWindow = parentWindow;
         _manager = manager;
         _capture = capture;
-        _settingsDeepLink = settingsDeepLink;
         ViewModel = viewModel;
 
         AutomationProperties.SetName(this, parentWindow.Title);
@@ -543,7 +541,7 @@ public sealed partial class OverlayPage : UserControl
 
     private void OpenSettings()
     {
-        _settingsDeepLink?.Open();
+        SettingsDeepLink.OpenSettings(SettingsDeepLink.SettingsWindow.PowerOCR);
         _manager?.CloseAll(cancelled: false);
     }
 
