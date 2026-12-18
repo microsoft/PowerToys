@@ -53,6 +53,13 @@ namespace
     static ThemeListener theme_listener;
     static bool theme_adaptive_enabled = false;
     static bool update_available = false;
+    static bool update_badge_enabled = true;
+
+    // The badge follows the update notification setting; the "Update available" menu item follows update_available alone.
+    bool show_update_badge()
+    {
+        return update_available && update_badge_enabled;
+    }
 
     void log_session_end_message(UINT message, WPARAM wparam, LPARAM lparam)
     {
@@ -440,11 +447,11 @@ static HICON get_icon(Theme theme)
     std::wstring icon_path = get_module_folderpath();
     if (theme == Theme::Dark)
     {
-        icon_path += update_available ? L"\\svgs\\PowerToysWhiteUpdate.ico" : L"\\svgs\\PowerToysWhite.ico";
+        icon_path += show_update_badge() ? L"\\svgs\\PowerToysWhiteUpdate.ico" : L"\\svgs\\PowerToysWhite.ico";
     }
     else
     {
-        icon_path += update_available ? L"\\svgs\\PowerToysDarkUpdate.ico" : L"\\svgs\\PowerToysDark.ico";
+        icon_path += show_update_badge() ? L"\\svgs\\PowerToysDarkUpdate.ico" : L"\\svgs\\PowerToysDark.ico";
     }
     Logger::trace(L"get_icon: Loading icon from path: {}", icon_path);
 
@@ -482,6 +489,7 @@ void update_bug_report_menu_status(bool isRunning)
 void start_tray_icon(bool isProcessElevated, bool theme_adaptive)
 {
     theme_adaptive_enabled = theme_adaptive;
+    update_badge_enabled = are_update_notifications_enabled();
     auto h_instance = reinterpret_cast<HINSTANCE>(&__ImageBase);
 
     // Check if an update is available at startup
@@ -490,7 +498,7 @@ void start_tray_icon(bool isProcessElevated, bool theme_adaptive)
 
     HICON const icon = theme_adaptive
                            ? get_icon(ThemeHelpers::GetSystemTheme())
-                           : LoadIcon(h_instance, MAKEINTRESOURCE(update_available ? APPICON_UPDATE : APPICON));
+                           : LoadIcon(h_instance, MAKEINTRESOURCE(show_update_badge() ? APPICON_UPDATE : APPICON));
     if (icon)
     {
         UINT id_tray_icon = 1;
@@ -562,6 +570,21 @@ void set_tray_icon_visible(bool shouldIconBeVisible)
     Shell_NotifyIcon(NIM_MODIFY, &tray_icon_data);
 }
 
+static void refresh_tray_icon_badge()
+{
+    if (theme_adaptive_enabled)
+    {
+        tray_icon_data.hIcon = get_icon(ThemeHelpers::GetSystemTheme());
+    }
+    else
+    {
+        auto h_instance = reinterpret_cast<HINSTANCE>(&__ImageBase);
+        tray_icon_data.hIcon = LoadIcon(h_instance, MAKEINTRESOURCE(show_update_badge() ? APPICON_UPDATE : APPICON));
+    }
+
+    Shell_NotifyIcon(NIM_MODIFY, &tray_icon_data);
+}
+
 void set_tray_icon_update_available(bool available)
 {
     if (update_available == available)
@@ -571,18 +594,19 @@ void set_tray_icon_update_available(bool available)
 
     update_available = available;
     Logger::info(L"set_tray_icon_update_available: update_available={}", update_available);
+    refresh_tray_icon_badge();
+}
 
-    if (theme_adaptive_enabled)
+void set_tray_icon_update_badge_enabled(bool enabled)
+{
+    if (update_badge_enabled == enabled)
     {
-        tray_icon_data.hIcon = get_icon(ThemeHelpers::GetSystemTheme());
-    }
-    else
-    {
-        auto h_instance = reinterpret_cast<HINSTANCE>(&__ImageBase);
-        tray_icon_data.hIcon = LoadIcon(h_instance, MAKEINTRESOURCE(available ? APPICON_UPDATE : APPICON));
+        return;
     }
 
-    Shell_NotifyIcon(NIM_MODIFY, &tray_icon_data);
+    update_badge_enabled = enabled;
+    Logger::info(L"set_tray_icon_update_badge_enabled: update_badge_enabled={}", update_badge_enabled);
+    refresh_tray_icon_badge();
 }
 
 void set_tray_icon_theme_adaptive(bool theme_adaptive)
@@ -605,7 +629,7 @@ void set_tray_icon_theme_adaptive(bool theme_adaptive)
     // If not requesting adaptive icon, or if adaptive icon failed to load, use default icon
     if (!icon)
     {
-        icon = LoadIcon(h_instance, MAKEINTRESOURCE(update_available ? APPICON_UPDATE : APPICON));
+        icon = LoadIcon(h_instance, MAKEINTRESOURCE(show_update_badge() ? APPICON_UPDATE : APPICON));
         if (theme_adaptive && icon)
         {
             // We requested adaptive but had to fall back, so update the flag
