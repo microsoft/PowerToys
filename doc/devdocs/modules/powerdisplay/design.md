@@ -14,6 +14,8 @@
 6. [Component Design](#component-design)
    - [PowerDisplay Module Internal Structure](#powerdisplay-module-internal-structure)
    - [DisplayChangeWatcher - Monitor Hot-Plug Detection](#displaychangewatcher---monitor-hot-plug-detection)
+   - [Monitor Recovery After Display Events](#monitor-recovery-after-display-events)
+   - [Rescan UI and In-Place Monitor List Reconciliation](#rescan-ui-and-in-place-monitor-list-reconciliation)
    - [Tray Icon Mouse Wheel Control](#tray-icon-mouse-wheel-control)
    - [DDC/CI and WMI Interaction Architecture](#ddcci-and-wmi-interaction-architecture)
    - [IMonitorController Interface Methods](#imonitorcontroller-interface-methods)
@@ -205,8 +207,13 @@ src/modules/powerdisplay/
 │   │   ├── VcpCapabilities.cs        # Parsed VCP capabilities
 │   │   └── VcpFeatureValue.cs        # VCP feature value (current/min/max)
 │   ├── Services/
-│   │   ├── DisplayRotationService.cs # Display rotation via ChangeDisplaySettingsEx
-│   │   └── MonitorStateManager.cs    # State persistence (debounced save) and restore on startup
+│   │   ├── DisplayEventFilter.cs        # Classifies Win32 messages that should rescan
+│   │   ├── DisplayRotationService.cs    # Display rotation via ChangeDisplaySettingsEx
+│   │   ├── MonitorDiscoveryGap.cs       # Active inventory IDs missing from discovery
+│   │   ├── MonitorListReconciler.cs     # In-place monitor list updates
+│   │   ├── MonitorRecoveryScheduler.cs  # Bounded 10s decaying rediscovery retry
+│   │   ├── MonitorScanUiState.cs        # Flyout scanning / list visibility
+│   │   └── MonitorStateManager.cs       # State persistence (debounced save) and restore on startup
 │   ├── Utils/
 │   │   ├── ColorTemperatureHelper.cs # Color temp utilities
 │   │   ├── EventHelper.cs            # Windows Event utilities
@@ -233,8 +240,10 @@ src/modules/powerdisplay/
 │   ├── Configuration/
 │   │   └── AppConstants.cs           # Application constants
 │   ├── Helpers/
-│   │   ├── DisplayChangeWatcher.cs   # Monitor hot-plug detection (WinRT DeviceWatcher)
-│   │   ├── MonitorManager.cs         # Discovery orchestrator
+│   │   ├── DisplayChangeWatcher.cs        # Display/hot-plug detection (WinRT + Win32 events)
+│   │   ├── DisplayEventMessageWindow.cs   # Hidden tool window for Win32 display events
+│   │   ├── DisplayEventNative.cs          # P/Invoke for the display-event window
+│   │   ├── MonitorManager.cs              # Discovery orchestrator
 │   │   ├── NativeEventWaiter.cs      # Windows Event waiting
 │   │   ├── ResourceLoaderInstance.cs # Resource loader singleton
 │   │   ├── SettingsDeepLink.cs       # Deep link to Settings UI
@@ -300,7 +309,8 @@ flowchart TB
             MainViewModel
             MonitorViewModel
             MonitorManager
-            DisplayChangeWatcher["DisplayChangeWatcher<br/>(Hot-Plug Detection)"]
+            DisplayChangeWatcher["DisplayChangeWatcher<br/>(Hot-Plug + Win32 Events)"]
+            MonitorRecoveryScheduler["MonitorRecoveryScheduler<br/>(10s Decaying Retry)"]
             LightSwitchService["LightSwitchService<br/>(Theme Handler)"]
         end
 
@@ -347,7 +357,8 @@ flowchart TB
     LightSwitchService -.->|"Get profile id"| MainViewModel
     MainViewModel --> MonitorViewModel
     MonitorViewModel --> MonitorManager
-    DisplayChangeWatcher -.->|"DisplayChanged event"| MainViewModel
+    DisplayChangeWatcher -.->|"DisplayChanging / DisplayChanged"| MainViewModel
+    MainViewModel --> MonitorRecoveryScheduler
 
     %% App to services and profile persistence
     MainViewModel --> ProfileHelper
@@ -390,30 +401,102 @@ flowchart TB
 
 ### DisplayChangeWatcher - Monitor Hot-Plug Detection
 
-The `DisplayChangeWatcher` component provides automatic detection of monitor connect/disconnect events using the WinRT DeviceWatcher API.
+`DisplayChangeWatcher` detects display and session changes and emits coalesced
+refresh signals to `MainViewModel`. It starts after initial monitor discovery
+completes. Three independent sources feed the same debounce path:
 
-**Key Features:**
-- Uses `DisplayMonitor.GetDeviceSelector()` to watch for display device changes
-- Implements 1-second debouncing to coalesce rapid connect/disconnect events
-- Triggers `DisplayChanged` event to notify `MainViewModel` for monitor list refresh
-- Runs continuously after initial monitor discovery completes
+1. A WinRT `DeviceWatcher` created with `DisplayMonitor.GetDeviceSelector()`.
+   `Added` and `Removed` schedule a rescan. `Updated` is subscribed but ignored,
+   because property-level updates fire frequently and are not actionable here.
+2. `GUID_CONSOLE_DISPLAY_STATE` (`RegisterPowerSettingNotification`). A
+   transition into ON (from off or dimmed) schedules a rescan. The watcher is
+   seeded to ON so Windows' subscription echo does not trigger a spurious
+   refresh. Blanking (`ON` → `OFF` / `DIMMED`) does not rescan.
+3. A hidden top-level tool window (`DisplayEventMessageWindow`) for Win32
+   events that do not always surface as DeviceWatcher `Added`/`Removed` or as a
+   console-wide display-state change — for example, powering a monitor off and
+   back on while the PC stays awake.
 
-**Implementation Details:**
-```csharp
-// Device selector for display monitors
-string selector = DisplayMonitor.GetDeviceSelector();
-_deviceWatcher = DeviceInformation.CreateWatcher(selector);
+**Why a hidden top-level window.** A message-only window (`HWND_MESSAGE`) does
+not receive broadcast `WM_DISPLAYCHANGE`. The window is therefore created as a
+zero-size, inactive tool window (`WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`,
+`WS_POPUP`) on a dedicated STA thread with its own `GetMessage` loop, so
+delivery does not depend on the WinUI dispatcher pumping Win32 messages.
+Registrations are torn down on dispose (`UnregisterDeviceNotification`,
+`WTSUnRegisterSessionNotification`, destroy the window, and exit the thread).
 
-// Events monitored
-_deviceWatcher.Added += OnDeviceAdded;      // New monitor connected
-_deviceWatcher.Removed += OnDeviceRemoved;  // Monitor disconnected
-_deviceWatcher.Updated += OnDeviceUpdated;  // Monitor properties changed
-```
+The window forwards a rescan only when `DisplayEventFilter` accepts the
+message:
 
-**Debouncing Strategy:**
-- Each device change event schedules a `DisplayChanged` event after 1 second
-- Subsequent events within the debounce window cancel the previous timer
-- This prevents excessive refreshes when multiple monitors change simultaneously
+- `WM_DISPLAYCHANGE`
+- `WM_DEVICECHANGE` with `DBT_DEVICEARRIVAL`, `DBT_DEVICEREMOVECOMPLETE`, or
+  `DBT_DEVNODES_CHANGED`, after `RegisterDeviceNotification` for
+  `GUID_DEVINTERFACE_MONITOR` (`{E6F07B5F-EE97-4A90-B076-33F57BF4EAA7}`)
+- `WM_WTSSESSION_CHANGE` with `WTS_CONSOLE_CONNECT` or `WTS_SESSION_UNLOCK`,
+  after `WTSRegisterSessionNotification` for the current session
+
+**Debouncing.** Every accepted change fires `DisplayChanging` synchronously on
+the dispatcher (so the ViewModel can show a compact scanning indicator without
+clearing the list) and then schedules a debounced `DisplayChanged`. The delay
+is `MonitorRefreshDelay` from settings (clamped to 1–30 seconds, default 5),
+not a fixed 1-second timeout. A later event within the window cancels the
+previous timer so rapid plug/unplug or mode changes coalesce into a single
+rediscovery pass. There is no periodic polling.
+
+---
+
+### Monitor Recovery After Display Events
+
+An event-triggered rescan can still complete before DDC/CI capabilities are
+available. In that case the monitor is omitted from the discovered list even
+though `QueryDisplayConfig` still lists it as an active path.
+`MonitorDiscoveryGap.FindUnresolvedIds` (exposed via
+`MonitorManager.GetUnresolvedActiveDisplayIds`) compares that active inventory
+against the discovered set and ignores blacklisted displays.
+
+When the comparison is non-empty after an event-triggered pass,
+`MainViewModel` starts `MonitorRecoveryScheduler`. The default schedule waits
+1s, 2s, 3s, then 4s (10 seconds total, `MaxRetryBudget`) and re-runs discovery
+after each delay. The series stops early when every active display is
+resolved, a new display or session event arrives (which cancels the series and
+starts a fresh debounced pass), the user clicks Refresh (which cancels the
+series and does not start a new one), or the scheduler is disposed. If the
+budget is exhausted with displays still unresolved, the scheduler goes idle
+and waits for the next real event or a manual Refresh. There is no background
+polling after the budget is spent.
+
+A genuine unplug shrinks the active inventory, so those IDs are not treated as
+unresolved and do not start a 10-second retry. Recovery attempts update the
+list in place and do not leave `IsScanning` set for the entire retry budget.
+
+---
+
+### Rescan UI and In-Place Monitor List Reconciliation
+
+The flyout used to hide the monitor list for the whole scan (`HasMonitors` was
+`!IsScanning && Monitors.Count > 0`), and `UpdateMonitorList` cleared and
+rebuilt every `MonitorViewModel`. That blanked already-connected cards when a
+monitor was plugged in or recovered.
+
+`MonitorScanUiState` now derives visibility as follows:
+
+- `HasMonitors` is true when `Monitors.Count > 0`, even if a scan is running.
+- `ShowScanningPlaceholder` (the full-panel `ProgressRing`) is shown only when
+  `IsScanning` is true and the list is empty (startup or zero monitors).
+- `ShowBackgroundScanningIndicator` shows a 16px status-bar `ProgressRing`
+  when `IsScanning` is true and at least one card is already on screen.
+- `IsInteractionEnabled` stays true during a background rescan if the list is
+  already populated. Interaction is still blocked while `IsLoading` is true,
+  or while scanning an empty list.
+
+`UpdateMonitorList` uses `MonitorListReconciler` to update the
+`ObservableCollection` in place: survivors are updated with
+`MonitorViewModel.UpdateFromDiscovered` (and moved if `MonitorNumber` order
+changed), new monitors are inserted in order, and only IDs that have left the
+desired sequence are disposed and removed. Cards for displays that are still
+in the active `QueryDisplayConfig` inventory but were not materialized in this
+pass (typically DDC/CI unreadiness) are kept until a later retry resolves them
+or they leave the inventory.
 
 ---
 
@@ -1259,6 +1342,12 @@ flowchart TB
 > **Settings Restore:** When `RestoreSettingsOnStartup` is enabled, `RestoreMonitorSettingsAsync()` is called
 > after monitor discovery to restore saved brightness, contrast, color temperature, and volume values
 > to the hardware. The UI remains in "scanning" state until restore completes.
+>
+> **Event-triggered rediscovery:** After `DisplayChangeWatcher` raises `DisplayChanged`,
+> `MainViewModel` runs the same discovery path and then starts `MonitorRecoveryScheduler`
+> if any active `QueryDisplayConfig` display is still unresolved. The flyout list is
+> reconciled in place rather than cleared; see [Monitor Recovery After Display Events](#monitor-recovery-after-display-events)
+> and [Rescan UI and In-Place Monitor List Reconciliation](#rescan-ui-and-in-place-monitor-list-reconciliation).
 
 #### DDC/CI Discovery (Three-Phase Approach)
 
@@ -1695,7 +1784,7 @@ sequenceDiagram
 
 ### Already Implemented
 
-- **Monitor Hot-Plug**: `DisplayChangeWatcher` uses WinRT DeviceWatcher + DisplayMonitor API with 1-second debouncing
+- **Monitor Hot-Plug and Recovery**: `DisplayChangeWatcher` combines WinRT DeviceWatcher, `GUID_CONSOLE_DISPLAY_STATE`, and Win32 display/device/session hooks, debounced by `MonitorRefreshDelay`. Unresolved active displays after an event-triggered rescan are retried for up to 10 seconds (1s + 2s + 3s + 4s). The flyout keeps existing monitor cards visible and reconciles the list in place.
 - **Display Rotation**: `DisplayRotationService` uses Windows ChangeDisplaySettingsEx API
 - **LightSwitch Integration**: Automatic profile application on theme changes via `LightSwitchService`
 - **Monitor Identification**: Overlay windows showing monitor numbers via `IdentifyWindow`
