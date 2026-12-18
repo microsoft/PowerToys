@@ -13,7 +13,7 @@ public sealed class SocketMappingTests
     private static readonly string[] SingleMapping = ["PEER 192.0.2.1"];
     private static readonly string[] CombinedMappings = ["PEER 192.0.2.1", "POLICY 192.0.2.2", "PEER 192.0.2.3", "USER 192.0.2.4"];
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(null)]
     [DataRow("")]
     [DataRow("\r\n")]
@@ -24,7 +24,7 @@ public sealed class SocketMappingTests
         CollectionAssert.AreEqual(SingleMapping, mappings);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("", "")]
     [DataRow("\r\n", "")]
     [DataRow("", "\r\n")]
@@ -44,7 +44,7 @@ public sealed class SocketMappingTests
         CollectionAssert.AreEqual(Array.Empty<string>(), SocketStuff.GetName2IpMappingLines(string.Empty, string.Empty));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("POLICY 192.0.2.2", "", true)]
     [DataRow("", "PEER 192.0.2.1", true)]
     [DataRow("POLICY 192.0.2.2", "PEER 192.0.2.1", true)]

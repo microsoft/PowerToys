@@ -18,7 +18,7 @@ namespace Microsoft.CmdPal.UI.ViewModels.UnitTests;
 [TestClass]
 public partial class QuickAccessShelfResolverTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(-1, "")]
     [DataRow(0, "1")]
     [DataRow(8, "9")]
@@ -29,7 +29,7 @@ public partial class QuickAccessShelfResolverTests
         Assert.AreEqual(expectedDigit, QuickAccessShelfResolver.IndexToShortcutDigit(index));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow((int)VirtualKey.Number1, 0)]
     [DataRow((int)VirtualKey.Number5, 4)]
     [DataRow((int)VirtualKey.Number9, 8)]
@@ -40,7 +40,7 @@ public partial class QuickAccessShelfResolverTests
         Assert.AreEqual(expectedIndex, QuickAccessShelfShortcuts.GetTopRowShortcutIndex((VirtualKey)key));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow((int)VirtualKey.Number4, (int)(VirtualKeyModifiers.Menu | VirtualKeyModifiers.Shift), 4, (int)QuickAccessShelfShortcuts.SelectionShortcutTarget.Visible)]
     [DataRow((int)VirtualKey.Number4, (int)VirtualKeyModifiers.Menu, 4, (int)QuickAccessShelfShortcuts.SelectionShortcutTarget.Visible)]
     [DataRow((int)VirtualKey.Number4, (int)(VirtualKeyModifiers.Menu | VirtualKeyModifiers.Shift), 3, (int)QuickAccessShelfShortcuts.SelectionShortcutTarget.Unavailable)]
@@ -61,7 +61,7 @@ public partial class QuickAccessShelfResolverTests
         Assert.AreEqual((QuickAccessShelfShortcuts.SelectionShortcutTarget)expectedTarget, target);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow((int)VirtualKeyModifiers.None, 4, (int)QuickAccessShelfShortcuts.SelectionShortcutTarget.Visible)]
     [DataRow((int)VirtualKeyModifiers.Shift, 4, (int)QuickAccessShelfShortcuts.SelectionShortcutTarget.Visible)]
     [DataRow((int)VirtualKeyModifiers.None, 3, (int)QuickAccessShelfShortcuts.SelectionShortcutTarget.Unavailable)]
@@ -274,7 +274,7 @@ public partial class QuickAccessShelfResolverTests
         Assert.IsTrue(result.All(item => !item.StartsNewSection));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(0, 300, 0)]
     [DataRow(1, 40, 1)]
     [DataRow(3, 128, 3)]

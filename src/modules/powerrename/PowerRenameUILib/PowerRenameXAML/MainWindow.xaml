@@ -191,7 +191,7 @@
         <Grid
             Grid.Row="1"
             Grid.Column="0"
-            MaxWidth="359"
+            MaxWidth="400"
             HorizontalAlignment="Stretch"
             VerticalAlignment="Stretch">
             <Grid.RowDefinitions>
@@ -566,7 +566,8 @@
                         x:Uid="TextBox_ApplyTo"
                         Margin="0,16,0,8"
                         FontSize="12"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextWrapping="Wrap" />
 
                     <StackPanel
                         Grid.Row="1"
@@ -620,7 +621,8 @@
                         x:Uid="TextBlock_TextFormatting"
                         Margin="0,16,0,8"
                         FontSize="12"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        TextWrapping="Wrap" />
 
 
                     <StackPanel Orientation="Horizontal" Spacing="4">
@@ -641,12 +643,20 @@
                             Content="AA"
                             FontWeight="Medium" />
                         <ToggleButton
+                            x:Name="toggleButton_sentenceCase"
+                            x:Uid="ToggleButton_SentenceCase"
+                            Height="32"
+                            MinHeight="0"
+                            AutomationProperties.AutomationId="toggleButton_sentenceCase"
+                            Content="Aa"
+                            FontWeight="Medium" />
+                        <ToggleButton
                             x:Name="toggleButton_titleCase"
                             x:Uid="ToggleButton_TitleCase"
                             Height="32"
                             MinHeight="0"
                             AutomationProperties.AutomationId="toggleButton_titleCase"
-                            Content="Aa"
+                            Content="Aa a"
                             FontWeight="Medium" />
                         <ToggleButton
                             x:Name="toggleButton_capitalize"
@@ -691,8 +701,10 @@
                             Grid.Row="0"
                             Grid.Column="0"
                             Margin="0,0,0,8"
+                            VerticalAlignment="Bottom"
                             FontSize="12"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap" />
 
                         <ComboBox
                             x:Name="comboBox_fileTimeParts"
@@ -713,8 +725,10 @@
                             Grid.Row="0"
                             Grid.Column="2"
                             Margin="0,0,0,8"
+                            VerticalAlignment="Bottom"
                             FontSize="12"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextWrapping="Wrap" />
 
                         <ComboBox
                             x:Name="comboBox_metadataSource"

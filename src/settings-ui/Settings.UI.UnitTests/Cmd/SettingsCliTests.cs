@@ -50,7 +50,7 @@ public class SettingsCliTests
         var settingsFilePath = settingsUtils.GetSettingsFilePath();
         mockFileSystem.AddFile(settingsFilePath, new MockFileData(corruptSettings));
 
-        Assert.ThrowsException<InvalidOperationException>(() =>
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
             SettingsCliHelper.GetModulesAndStatus(settingsUtils, _ => null));
 
         Assert.AreEqual(corruptSettings, mockFileSystem.File.ReadAllText(settingsFilePath));
@@ -65,7 +65,7 @@ public class SettingsCliTests
         Assert.IsNull(status.GroupPolicy);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void TestSetModuleEnabledAppliesThroughRunnerWithoutWritingSettings(bool enabled)
@@ -115,14 +115,14 @@ public class SettingsCliTests
     [TestMethod]
     public void TestSetModuleEnabledRejectsGroupPolicyLockedModule()
     {
-        Assert.ThrowsException<InvalidOperationException>(() =>
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
             SettingsCliHelper.SetModuleEnabled(
                 "FancyZones",
                 enabled: true,
                 settingsUtils,
                 _ => false,
                 (_, _) => throw new AssertFailedException("GPO-locked modules must not contact Runner.")));
-        Assert.ThrowsException<InvalidOperationException>(() =>
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
             SettingsCliHelper.SetModuleEnabled(
                 "FancyZones",
                 enabled: false,
@@ -134,7 +134,7 @@ public class SettingsCliTests
     [TestMethod]
     public void TestStoppedRunnerDoesNotCreateSettings()
     {
-        var error = Assert.ThrowsException<InvalidOperationException>(() =>
+        var error = Assert.ThrowsExactly<InvalidOperationException>(() =>
             SettingsCliHelper.SetModuleEnabled(
                 "FancyZones",
                 false,
@@ -146,7 +146,7 @@ public class SettingsCliTests
         Assert.IsFalse(mockFileSystem.Directory.Exists(Path.GetDirectoryName(settingsUtils.GetSettingsFilePath())));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("Start PowerToys before enabling or disabling a module.")]
     [DataRow("Module is not available in the running PowerToys instance; no settings were changed.")]
     [DataRow("Module could not be loaded by the running PowerToys instance; no settings were changed.")]
@@ -156,7 +156,7 @@ public class SettingsCliTests
         const string original = "{\"enabled\":{\"FancyZones\":true},\"show_tray_icon\":false}";
         var path = settingsUtils.GetSettingsFilePath();
         mockFileSystem.AddFile(path, new MockFileData(original));
-        var error = Assert.ThrowsException<InvalidOperationException>(() =>
+        var error = Assert.ThrowsExactly<InvalidOperationException>(() =>
             SettingsCliHelper.SetModuleEnabled(
                 "FancyZones",
                 false,
@@ -170,7 +170,7 @@ public class SettingsCliTests
     [TestMethod]
     public void TestGroupPolicyIsCheckedBeforeContactingRunner()
     {
-        Assert.ThrowsException<InvalidOperationException>(() =>
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
             SettingsCliHelper.SetModuleEnabled(
                 "FancyZones",
                 true,
@@ -179,7 +179,7 @@ public class SettingsCliTests
                 (_, _) => throw new AssertFailedException("GPO-locked modules must not contact the Runner.")));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("ImageResizer", "Image Resizer")]
     [DataRow("PowerLauncher", "PowerToys Run")]
     [DataRow("FancyZones", "FancyZones")]
@@ -195,19 +195,19 @@ public class SettingsCliTests
         RunnerModuleStateClient.ValidateResponse("applied");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("")]
     [DataRow("unexpected")]
     [DataRow("saved")]
     public void TestInvalidRunnerAcknowledgementFails(string response)
     {
-        Assert.ThrowsException<IOException>(() => RunnerModuleStateClient.ValidateResponse(response));
+        Assert.ThrowsExactly<IOException>(() => RunnerModuleStateClient.ValidateResponse(response));
     }
 
     [TestMethod]
     public void TestRunnerErrorAcknowledgementFails()
     {
-        var error = Assert.ThrowsException<InvalidOperationException>(() =>
+        var error = Assert.ThrowsExactly<InvalidOperationException>(() =>
             RunnerModuleStateClient.ValidateResponse("error: Cannot persist settings."));
         Assert.AreEqual("Cannot persist settings.", error.Message);
     }
@@ -246,11 +246,11 @@ public class SettingsCliTests
     public void TestRunnerDiscoveryTimesOutWhenNoCandidateHasAPipe()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
-        Assert.ThrowsException<OperationCanceledException>(() =>
+        Assert.ThrowsExactly<OperationCanceledException>(() =>
             RunnerModuleStateClient.Connect(new[] { -1, -2 }, timeout.Token));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("enable")]
     [DataRow("disable")]
     [DataRow("status")]
@@ -261,7 +261,7 @@ public class SettingsCliTests
         Assert.IsTrue(parseResult.Errors.Count > 0);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(new string[] { "list" }, "list")]
     [DataRow(new string[] { "status", "FancyZones" }, "status")]
     [DataRow(new string[] { "enable", "FancyZones" }, "enable")]

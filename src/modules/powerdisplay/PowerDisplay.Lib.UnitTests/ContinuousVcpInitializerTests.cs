@@ -158,7 +158,7 @@ public sealed class ContinuousVcpInitializerTests
         Assert.IsNull(store.LastFeature);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(DdcErrorClassifier.ErrorGraphicsInvalidPhysicalMonitorHandle)]
     [DataRow(DdcErrorClassifier.ErrorGraphicsMonitorNoLongerExists)]
     public void Initialize_PhysicalMonitorUnavailableRejectsCacheAndStopsRemainingReads(int errorCode)

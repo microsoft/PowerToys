@@ -75,7 +75,7 @@ public class ProgramTokenTests
     public void ApplyProfileWithId_IsNotVersion()
         => Assert.IsFalse(Program.IsVersionRequest(Parse("apply-profile", "5")));
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("[suggest]", new[] { "set", "-n", "bad", "--brightness", "50" })]
     [DataRow("[suggest:32]", new[] { "set", "-n", "bad", "--brightness", "50" })]
     [DataRow("[suggest]", new[] { "set", "--brightness", "invalid" })]
@@ -93,7 +93,7 @@ public class ProgramTokenTests
         Assert.IsTrue(parsed.Errors.Count > 0, "Completion directives must not hide errors before manual command dispatch.");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("[suggest]")]
     [DataRow("[suggest:32]")]
     public void SuggestDirective_MissingResponseFile_PreservesParseError(string directive)
@@ -172,7 +172,7 @@ public class ProgramTokenTests
         Assert.IsTrue(parsed.GetValue(CliOptions.Quiet), "a bare --quiet resolves to true");
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("--json", "apply-profile", "17")]
     [DataRow("apply-profile", "--json", "17")]
     [DataRow("apply-profile", "17", "--json")]
@@ -186,7 +186,7 @@ public class ProgramTokenTests
         Assert.AreEqual(ArgumentArity.Zero, CliOptions.Json.Arity);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("--json", "profiles")]
     [DataRow("profiles", "--json")]
     public void Json_ParsesBeforeOrAfterProfilesCommand(string first, string second)

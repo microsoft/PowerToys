@@ -512,7 +512,7 @@ public partial class RecentCommandsTests : CommandPaletteUnitTestBase
             }
             else
             {
-                Assert.AreEqual(unweighted, 0, $"Item {item.Title} didn't match the query, so should have a weighted score of zero");
+                Assert.AreEqual(0, unweighted, $"Item {item.Title} didn't match the query, so should have an unweighted score of zero");
                 Assert.AreEqual(unweighted, weighted);
             }
         }

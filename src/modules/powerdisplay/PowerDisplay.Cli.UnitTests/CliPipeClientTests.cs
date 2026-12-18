@@ -132,7 +132,7 @@ public class CliPipeClientTests
 
         var client = new CliPipeClient();
 
-        // Assert.ThrowsExceptionAsync<T> matches the exact type, so TaskCanceledException
+        // Assert.ThrowsExactlyAsync<T> matches the exact type, so TaskCanceledException
         // (which derives from OperationCanceledException) would fail it.  Use a manual
         // try/catch so any subclass of OperationCanceledException is accepted.
         try

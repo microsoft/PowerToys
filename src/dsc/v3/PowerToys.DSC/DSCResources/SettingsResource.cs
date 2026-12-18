@@ -45,7 +45,9 @@ public sealed class SettingsResource : BaseResource
             { nameof(ModuleType.CropAndLock),               CreateModuleFunctionData<CropAndLockSettings> },
             { nameof(ModuleType.EnvironmentVariables),      CreateModuleFunctionData<EnvironmentVariablesSettings> },
             { nameof(ModuleType.FancyZones),                CreateModuleFunctionData<FancyZonesSettings> },
-            { nameof(ModuleType.FileLocksmith),             CreateModuleFunctionData<FileLocksmithSettings> },
+
+            // File Locksmith stores its settings in file-locksmith-settings.json rather than in settings.json
+            { nameof(ModuleType.FileLocksmith),             input => new FileLocksmithSettingsFunctionData(input) },
             { nameof(ModuleType.FindMyMouse),               CreateModuleFunctionData<FindMyMouseSettings> },
             { nameof(ModuleType.Hosts),                     CreateModuleFunctionData<HostsSettings> },
             { nameof(ModuleType.ImageResizer),              CreateModuleFunctionData<ImageResizerSettings> },

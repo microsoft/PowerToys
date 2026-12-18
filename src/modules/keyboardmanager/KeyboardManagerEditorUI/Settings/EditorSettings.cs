@@ -26,5 +26,7 @@ namespace KeyboardManagerEditorUI.Settings
         /// no profile at all. <see cref="CurrentSchemaVersion"/> means every row names its profiles.
         /// </summary>
         public int SchemaVersion { get; set; }
+
+        public MappingSortOrder SortOrder { get; set; } = MappingSortOrder.Default;
     }
 }

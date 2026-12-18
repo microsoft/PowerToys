@@ -42,7 +42,7 @@ public sealed class KeyboardManagerEditorTests : KeyboardManagerTestBase
     [TestCleanup]
     public Task CleanupTest() => CleanupKeyboardManagerTestAsync();
 
-    [TestMethod("KeyboardManager.Editor.CreateEditPersistDelete")]
+    [TestMethod(DisplayName = "KeyboardManager.Editor.CreateEditPersistDelete")]
     [TestCategory("Keyboard Manager")]
     public void CreatesEditsPersistsAndDeletesRemapping()
     {
@@ -252,7 +252,7 @@ public sealed class KeyboardManagerEditorTests : KeyboardManagerTestBase
             $"The editor did not create a fresh A to B profile while retaining inactive D to E metadata. Profile: {KeyboardManagerSettings.ReadProfile().ToJsonString()}; editor settings: {KeyboardManagerSettings.ReadEditorSettings().ToJsonString()}");
     }
 
-    [TestMethod("KeyboardManager.Editor.InputAndValidation")]
+    [TestMethod(DisplayName = "KeyboardManager.Editor.InputAndValidation")]
     [TestCategory("Keyboard Manager")]
     public void DialogSupportsRecordingDropdownsKeyboardAndValidation()
     {
@@ -374,7 +374,7 @@ public sealed class KeyboardManagerEditorTests : KeyboardManagerTestBase
             "Enter did not save the valid app-specific Ctrl+B to D mapping.");
     }
 
-    [TestMethod("KeyboardManager.Editor.ActionPersistence")]
+    [TestMethod(DisplayName = "KeyboardManager.Editor.ActionPersistence")]
     [TestCategory("Keyboard Manager")]
     public void PersistsAndReloadsSpecialActions()
     {

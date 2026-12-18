@@ -11,7 +11,7 @@ namespace Microsoft.CmdPal.Ext.Indexer.UnitTests;
 [TestClass]
 public class SearchNoticeInfoBuilderTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow((int)SearchQuery.QueryState.NullDataSource)]
     [DataRow((int)SearchQuery.QueryState.CreateSessionFailed)]
     [DataRow((int)SearchQuery.QueryState.CreateCommandFailed)]
@@ -52,7 +52,7 @@ public class SearchNoticeInfoBuilderTests
         Assert.AreEqual(Resources.Indexer_SearchFailedMessageTip, notice.Value.Subtitle);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow((int)SearchQuery.QueryState.Completed)]
     [DataRow((int)SearchQuery.QueryState.NoResults)]
     [DataRow((int)SearchQuery.QueryState.AllNoise)]

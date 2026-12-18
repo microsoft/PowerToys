@@ -16,7 +16,7 @@ namespace Microsoft.CmdPal.Ext.System.UnitTests;
 [TestClass]
 public class QueryTests : CommandPaletteUnitTestBase
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("shutdown", "Shutdown computer")]
     [DataRow("restart", "Restart computer")]
     [DataRow("sign out", "Sign out of computer")]
