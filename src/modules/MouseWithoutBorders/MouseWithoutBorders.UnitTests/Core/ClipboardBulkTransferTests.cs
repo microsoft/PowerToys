@@ -15,7 +15,7 @@ namespace MouseWithoutBorders.UnitTests.Core;
 [TestClass]
 public sealed class ClipboardBulkTransferTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, Common.NETWORK_STREAM_BUF_SIZE + 17)]
     [DataRow(true, 0)]
     [DataRow(true, 35)]
@@ -34,7 +34,7 @@ public sealed class ClipboardBulkTransferTests
             });
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, Common.NETWORK_STREAM_BUF_SIZE)]
     [DataRow(true, Common.NETWORK_STREAM_BUF_SIZE - Package.PACKAGE_SIZE)]
     [DataRow(true, Common.NETWORK_STREAM_BUF_SIZE)]
@@ -47,13 +47,13 @@ public sealed class ClipboardBulkTransferTests
             receiver =>
             {
                 using var destination = new MemoryStream();
-                Assert.ThrowsException<EndOfStreamException>(() =>
+                Assert.ThrowsExactly<EndOfStreamException>(() =>
                     Clipboard.ReceivePayload(receiver, destination, length, () => { }));
                 Assert.AreEqual((long)length, destination.Length);
             });
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, 0, true, false)]
     [DataRow(true, Common.NETWORK_STREAM_BUF_SIZE, true, false)]
     [DataRow(false, Common.NETWORK_STREAM_BUF_SIZE, false, false)]
@@ -112,7 +112,7 @@ public sealed class ClipboardBulkTransferTests
 
                     if (cancelAfterBody)
                     {
-                        Assert.ThrowsException<OperationCanceledException>(() => Receive());
+                        Assert.ThrowsExactly<OperationCanceledException>(() => Receive());
                         Assert.AreEqual(payload.LongLength, destination.Stream.Length);
                     }
                     else if (complete)
@@ -121,7 +121,7 @@ public sealed class ClipboardBulkTransferTests
                     }
                     else
                     {
-                        Assert.ThrowsException<EndOfStreamException>(() => Receive());
+                        Assert.ThrowsExactly<EndOfStreamException>(() => Receive());
                         Assert.AreEqual(payload.LongLength, destination.Stream.Length);
                     }
                 });
@@ -135,7 +135,7 @@ public sealed class ClipboardBulkTransferTests
         }
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(3, 2)]
     [DataRow(3, 4)]
     [DataRow(3, 32)]

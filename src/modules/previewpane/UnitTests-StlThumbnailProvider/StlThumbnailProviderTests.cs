@@ -108,7 +108,7 @@ namespace StlThumbnailProviderUnitTests
             Assert.AreEqual(0L, stream.Position);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(true, false, false, DisplayName = "Leading CRLF")]
         [DataRow(false, true, false, DisplayName = "UTF-8 BOM")]
         [DataRow(false, false, true, DisplayName = "Uppercase SOLID")]

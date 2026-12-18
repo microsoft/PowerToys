@@ -12,7 +12,7 @@ namespace MouseWithoutBorders.UnitTests.Core;
 [TestClass]
 public sealed class EncryptionTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("mwb-dpapi:v1:AQID", false)]
     [DataRow(" MWB-DPAPI:v2:AQID ", false)]
     [DataRow("mwb- dpapi:v1:AQID", false)]

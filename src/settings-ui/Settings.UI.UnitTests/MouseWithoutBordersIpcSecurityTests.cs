@@ -33,7 +33,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
     [TestClass]
     public sealed class MouseWithoutBordersIpcSecurityTests
     {
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(false)]
         [DataRow(true)]
         public async Task RpcHelpersOwnFreshVerifiedPipesAcrossDelayedClosureAndServerRestart(bool failFirstRequest)
@@ -60,7 +60,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                 var keyTask = (Task<string>)contract.GetMethod("GetCurrentPairingKey")!.Invoke(endpoint, null)!;
                 if (failRequest)
                 {
-                    var remoteError = await Assert.ThrowsExceptionAsync<JsonRpcRemoteException>(() => keyTask.WaitAsync(TimeSpan.FromSeconds(5)));
+                    var remoteError = await Assert.ThrowsExactlyAsync<JsonRpcRemoteException>(() => keyTask.WaitAsync(TimeSpan.FromSeconds(5)));
                     Assert.AreEqual(-32000, remoteError.ErrorCode);
                     Assert.AreEqual("Synthetic pairing request failure.", remoteError.Message);
                     Assert.AreEqual(typeof(InvalidOperationException).FullName, remoteError.RemoteTypeName);
@@ -136,7 +136,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             await using var client = pair.Client;
             var shutdownRequested = false;
 
-            await Assert.ThrowsExceptionAsync<TimeoutException>(() =>
+            await Assert.ThrowsExactlyAsync<TimeoutException>(() =>
                 MouseWithoutBordersIpc.ShutdownAndWaitForServerExitAsync(
                     client,
                     () => shutdownRequested = true,
@@ -151,7 +151,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.AreEqual(
                 "PowerToys.MouseWithoutBorders.v2.SettingsSync.Session.42",
                 MouseWithoutBordersIpc.GetSettingsSyncPipeName(42));
-            Assert.ThrowsException<ArgumentOutOfRangeException>(() => MouseWithoutBordersIpc.GetSettingsSyncPipeName(-1));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => MouseWithoutBordersIpc.GetSettingsSyncPipeName(-1));
         }
 
         [TestMethod]
@@ -289,7 +289,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
 
             await using (var fakeServer = RestrictedNamedPipeServer.Create(pipeName, currentIdentity.User!))
             {
-                Assert.ThrowsException<Win32Exception>(() => RestrictedNamedPipeServer.Create(pipeName, currentIdentity.User!));
+                Assert.ThrowsExactly<Win32Exception>(() => RestrictedNamedPipeServer.Create(pipeName, currentIdentity.User!));
 
                 var waitTask = fakeServer.WaitForConnectionAsync();
                 await using var fakeClient = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
@@ -439,7 +439,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(1)]
         [DataRow(7)]
         public void CustomRootTrustChainAcceptsIntermediateFromExtraStore(int validityDays)
@@ -636,7 +636,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.AreEqual(4, (int)stateType.GetField("Status")!.GetValue(states.GetValue(1))!);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("GenerateNewKey")]
         [DataRow("ConnectToMachine")]
         [DataRow("Reconnect")]
@@ -655,8 +655,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             {
                 var arguments = methodName == "ConnectToMachine" ? new object[] { "fixture-peer", "fixture-value" } : Array.Empty<object>();
                 var invocation = contract!.GetMethod(methodName)!.Invoke(endpoint, arguments);
-                Assert.IsInstanceOfType<Task>(invocation, "State-changing requests need an acknowledgement before their channel is disposed.");
-                var operation = (Task)invocation!;
+                var operation = Assert.IsInstanceOfType<Task>(invocation, "State-changing requests need an acknowledgement before their channel is disposed.");
                 await target.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 Assert.IsFalse(operation.IsCompleted, "Sending the request is not completion of the remote operation.");
                 target.Release.SetResult();
@@ -697,7 +696,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("ConnectToMachine")]
         [DataRow("GenerateNewKey")]
         [DataRow("Reconnect")]
@@ -746,7 +745,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("ConnectToMachine")]
         [DataRow("GenerateNewKey")]
         [DataRow("Reconnect")]
@@ -774,7 +773,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                     serverRpc.Dispose();
                     server.Dispose();
 
-                    await Assert.ThrowsExceptionAsync<IOException>(() => operation.WaitAsync(TimeSpan.FromSeconds(5)));
+                    await Assert.ThrowsExactlyAsync<IOException>(() => operation.WaitAsync(TimeSpan.FromSeconds(5)));
                     Assert.IsFalse(await handledOperation.WaitAsync(TimeSpan.FromSeconds(5)));
                     Assert.IsTrue(errorVisible);
                     Assert.AreEqual(0, successfulCompletions);
@@ -809,7 +808,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("image", "wrong-image")]
         [DataRow("user", "wrong-user")]
         [DataRow("session", "wrong-session")]
@@ -825,7 +824,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             var connectionTask = ConnectSettingsSyncHelperAsync(pipeName, expectedImage, expectedUser, expectedSession);
             await waitTask.WaitAsync(TimeSpan.FromSeconds(5));
 
-            var exception = await Assert.ThrowsExceptionAsync<UnauthorizedAccessException>(() => connectionTask);
+            var exception = await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => connectionTask);
 
             StringAssert.Contains(exception.Message, rejectionReason);
             var bytesRead = await server.ReadAsync(new byte[1]).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
@@ -967,7 +966,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("MouseWithoutBorders_SettingsSyncErrorInfoBar")]
         [DataRow("MouseWithoutBorders_PairingUpdateFailed")]
         public void SettingsCommandAndPairingFailuresAreAnnounced(string resourceId)

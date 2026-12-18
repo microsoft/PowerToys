@@ -19,7 +19,7 @@ namespace Wox.Test
     {
         private const int ErrorAccessDenied = 5;
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("")]
         [DataRow("2")]
         [DataRow("1.5")]
@@ -40,7 +40,7 @@ namespace Wox.Test
             WithPrivateClipboard(() =>
             {
                 ClipboardHelper.SetText("previous");
-                WithClipboardLocked(() => Assert.ThrowsException<Win32Exception>(() => ClipboardHelper.SetText("replacement")));
+                WithClipboardLocked(() => Assert.ThrowsExactly<Win32Exception>(() => ClipboardHelper.SetText("replacement")));
                 Assert.AreEqual("previous", System.Windows.Clipboard.GetText());
             });
         }

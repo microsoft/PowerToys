@@ -256,7 +256,7 @@ public class AppIconProtocolProcessorTests
         Assert.AreSame(stream, result.BitmapStream);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task PreservesFallbackCandidatesAfterEveryThumbnailMisses(bool jumbo)
@@ -278,7 +278,7 @@ public class AppIconProtocolProcessorTests
             result.FallbackIconStrings);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     [Timeout(5_000)]
@@ -342,7 +342,7 @@ public class AppIconProtocolProcessorTests
         Assert.AreSame(stream, result.BitmapStream);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public async Task MissingShortcutUsesConfiguredIconFallback(bool jumbo)

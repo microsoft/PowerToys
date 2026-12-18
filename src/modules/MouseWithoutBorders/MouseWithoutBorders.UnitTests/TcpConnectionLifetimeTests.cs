@@ -79,10 +79,10 @@ public sealed class TcpConnectionLifetimeTests
     public async Task StreamIsUnavailableBeforeAuthenticationAndCannotBeReopened()
     {
         using var pair = await MessagePair.Create();
-        Assert.ThrowsException<IOException>(() => _ = pair.Client.MessageStream);
+        Assert.ThrowsExactly<IOException>(() => _ = pair.Client.MessageStream);
         Assert.AreEqual(0, pair.ServerSocket.Available);
         await pair.Open();
-        Assert.ThrowsException<InvalidOperationException>(() => pair.Client.OpenMessageConnection());
+        Assert.ThrowsExactly<InvalidOperationException>(() => pair.Client.OpenMessageConnection());
         SocketStuff.WriteMessageFrame(pair.Client.MessageStream, Message(false, 20).Bytes);
         Assert.AreEqual(20, SocketStuff.TcpReceiveData(pair.Server, out _).Id);
     }
@@ -99,7 +99,7 @@ public sealed class TcpConnectionLifetimeTests
         first.Client.Status = SocketStatus.Connected;
         Assert.AreNotEqual(SocketStatus.Connected, first.Client.Status);
         Assert.IsTrue(first.ClientSocket.SafeHandle.IsClosed);
-        Assert.ThrowsException<ObjectDisposedException>(() => _ = first.Client.MessageStream);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => _ = first.Client.MessageStream);
         Assert.IsFalse(oldStream.CanWrite);
         SocketStuff.WriteMessageFrame(survivor.Client.MessageStream, Message(false, 30).Bytes);
         Assert.AreEqual(30, SocketStuff.TcpReceiveData(survivor.Server, out _).Id);
@@ -129,7 +129,7 @@ public sealed class TcpConnectionLifetimeTests
         pair.Client.MessageStream.Write(frame, 0, partialLength);
         pair.Client.MessageStream.CompleteWriting();
         InitAndCleanup.ReopenSocketDueToReadError = allowReconnect;
-        Assert.ThrowsException<ExpectedSocketException>(() => SocketStuff.TcpReceiveData(pair.Server, out _));
+        Assert.ThrowsExactly<ExpectedSocketException>(() => SocketStuff.TcpReceiveData(pair.Server, out _));
         Assert.IsTrue(pair.Server.IsRetired);
         Assert.AreEqual(allowReconnect ? InitAndCleanup.REOPEN_WHEN_WSAECONNRESET : 0, InitAndCleanup.PleaseReopenSocket);
         Assert.IsFalse(InitAndCleanup.ReopenSocketDueToReadError);
@@ -144,7 +144,7 @@ public sealed class TcpConnectionLifetimeTests
         await pair.Open();
         InitAndCleanup.ReopenSocketDueToReadError = allowReconnect;
         pair.ClientSocket.Shutdown(SocketShutdown.Send);
-        Assert.ThrowsException<ExpectedSocketException>(() => SocketStuff.TcpReceiveData(pair.Server, out _));
+        Assert.ThrowsExactly<ExpectedSocketException>(() => SocketStuff.TcpReceiveData(pair.Server, out _));
         Assert.IsTrue(pair.Server.IsRetired);
         Assert.AreEqual(allowReconnect ? InitAndCleanup.REOPEN_WHEN_WSAECONNRESET : 0, InitAndCleanup.PleaseReopenSocket);
         Assert.IsFalse(InitAndCleanup.ReopenSocketDueToReadError);
@@ -203,7 +203,7 @@ public sealed class TcpConnectionLifetimeTests
         Assert.IsFalse(setup.IsCompletedSuccessfully);
         Assert.IsFalse(peer.IsCompletedSuccessfully);
         Assert.IsTrue(product.IsRetired);
-        Assert.ThrowsException<ObjectDisposedException>(() => _ = product.MessageStream);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => _ = product.MessageStream);
         Assert.AreEqual(0U, product.MachineId);
         Assert.AreNotEqual(SocketStatus.Connected, product.Status);
         Assert.IsFalse(SocketStuff.InvalidKeyFound, "Pure setup must not publish global/UI peer state.");
@@ -224,7 +224,7 @@ public sealed class TcpConnectionLifetimeTests
         SocketStuff.WriteMessageFrame(peer, firstMessage.Bytes);
         DATA localHello = SocketStuff.ReadMessageFrame(peer, out _);
         Assert.AreEqual(PackageType.Handshake, localHello.Type);
-        await Assert.ThrowsExceptionAsync<InvalidDataException>(async () => await setup.WaitAsync(Deadline));
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(async () => await setup.WaitAsync(Deadline));
         Assert.IsTrue(pair.Server.IsRetired);
         Assert.AreEqual(0U, pair.Server.MachineId);
         Assert.AreNotEqual(SocketStatus.Connected, pair.Server.Status);
@@ -236,9 +236,9 @@ public sealed class TcpConnectionLifetimeTests
         using var pair = await MessagePair.Create();
         Task<DATA> setup = Task.Run(() => SocketStuff.OpenMessageConnection(pair.Server, "SYNTHETIC-B", (ID)202));
         pair.ClientSocket.Shutdown(SocketShutdown.Send);
-        await Assert.ThrowsExceptionAsync<EndOfStreamException>(async () => await setup.WaitAsync(Deadline));
+        await Assert.ThrowsExactlyAsync<EndOfStreamException>(async () => await setup.WaitAsync(Deadline));
         Assert.IsTrue(pair.Server.IsRetired);
-        Assert.ThrowsException<ObjectDisposedException>(() => _ = pair.Server.MessageStream);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => _ = pair.Server.MessageStream);
         Assert.IsFalse(SocketStuff.InvalidKeyFound);
     }
 

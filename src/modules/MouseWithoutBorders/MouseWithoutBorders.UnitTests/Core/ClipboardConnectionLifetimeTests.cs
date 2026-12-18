@@ -24,7 +24,7 @@ public sealed class ClipboardConnectionLifetimeTests
             .SetValue(owner, lifetime.Token);
         lifetime.Cancel();
 
-        var error = Assert.ThrowsException<OperationCanceledException>(() => Clipboard.ConnectToRemoteClipboardSocket("127.0.0.1", owner));
+        var error = Assert.ThrowsExactly<OperationCanceledException>(() => Clipboard.ConnectToRemoteClipboardSocket("127.0.0.1", owner));
         Assert.AreEqual(lifetime.Token, error.CancellationToken);
     }
 

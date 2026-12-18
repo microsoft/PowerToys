@@ -31,7 +31,7 @@ namespace WorkspacesEditor.UnitTests
 
         private static readonly IntPtr DpiAwarenessContextPerMonitorAwareV2 = new(-4);
 
-        [DataTestMethod]
+        [TestMethod]
         [TestCategory("Editor.Overlay")]
         [DataRow(96u, 4)]
         [DataRow(120u, 5)]

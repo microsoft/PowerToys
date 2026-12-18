@@ -73,7 +73,7 @@ public sealed partial class ManualListItemsViewTests
         _dispatcher = await ready.Task.WaitAsync(TimeSpan.FromSeconds(15));
     }
 
-    [ClassCleanup]
+    [AssemblyCleanup]
     public static Task Cleanup() => _dispatcher is null ? Task.CompletedTask : OnUiThread(() =>
     {
         _window.Content = null;
@@ -81,7 +81,7 @@ public sealed partial class ManualListItemsViewTests
         return Task.CompletedTask;
     });
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, false)]
     [DataRow(true, false)]
     [DataRow(false, true)]
@@ -119,7 +119,7 @@ public sealed partial class ManualListItemsViewTests
         Assert.AreEqual(offset, scroll.VerticalOffset, 1, "LoadMore must not scroll a consumed reset back to the top.");
     });
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public Task HomeFollowsLateFirstResultsUntilUserSelection(bool isGrid) => OnUiThread(async () =>
@@ -141,7 +141,7 @@ public sealed partial class ManualListItemsViewTests
         Assert.AreSame(later, fixture.Items.SelectedItem, "Explicit selection must end Home's first-result tracking.");
     });
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public Task ForcedRefreshAcknowledgesDirectSelectionWithoutReplayingEffects(bool isGrid) => OnUiThread(async () =>
@@ -183,7 +183,7 @@ public sealed partial class ManualListItemsViewTests
         void OnSearchSuggestionChanged(object? sender, PageSearchSuggestionChangedEventArgs e) => suggestions++;
     });
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public Task TemporarilyUnboundItemsCanClearAndReselectTheSameItem(bool isGrid) => OnUiThread(async () =>
@@ -290,7 +290,7 @@ public sealed partial class ManualListItemsViewTests
         }
     });
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false, false)]
     [DataRow(true, false)]
     [DataRow(false, true)]

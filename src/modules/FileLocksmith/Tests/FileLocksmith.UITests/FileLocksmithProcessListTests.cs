@@ -51,12 +51,10 @@ public sealed class FileLocksmithProcessListTests : UITestBase
         settingsSnapshot = SettingsConfigHelper.PreserveFile(FileLocksmithUi.SettingsFilePath);
     }
 
-    [ClassCleanup(ClassCleanupBehavior.EndOfClass)]
+    [ClassCleanup]
     public static void RestoreSettings()
     {
-        // MSTest skips the inherited StopSharedScope when this cleanup throws, so call it here first
-        // (https://github.com/microsoft/testfx/blob/v3.8.3/src/Adapter/MSTest.TestAdapter/Execution/TestClassInfo.cs#L632-L649).
-        // Stopping Runner and Settings first also means nothing rewrites the file after it is restored.
+        // Stop Runner and Settings before restoring the file so they cannot rewrite it afterward.
         var failures = new List<Exception>();
         try
         {
@@ -112,7 +110,7 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     /// Checklist: End task on each listed process terminates it and removes its row, leaving the
     /// empty-list state behind.
     /// </summary>
-    [TestMethod("FileLocksmith.List.EndTask")]
+    [TestMethod(DisplayName = "FileLocksmith.List.EndTask")]
     [TestCategory("File Locksmith")]
     public void EndTaskTerminatesEachProcessAndRemovesItsRow()
     {
@@ -150,7 +148,7 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     /// <summary>
     /// Checklist: cancelling the End task confirmation leaves the process running and its row listed.
     /// </summary>
-    [TestMethod("FileLocksmith.List.EndTaskCancel")]
+    [TestMethod(DisplayName = "FileLocksmith.List.EndTaskCancel")]
     [TestCategory("File Locksmith")]
     public void CancelledEndTaskKeepsProcessAndRow()
     {
@@ -176,7 +174,7 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     /// Checklist: with the setting that skips confirmation for processes you own turned on, End task
     /// on the current user's own process ends it without a confirmation dialog.
     /// </summary>
-    [TestMethod("FileLocksmith.List.EndTaskSkipsConfirmationForOwnProcess")]
+    [TestMethod(DisplayName = "FileLocksmith.List.EndTaskSkipsConfirmationForOwnProcess")]
     [TestCategory("File Locksmith")]
     public void EndTaskSkipsConfirmationForOwnProcess()
     {
@@ -200,7 +198,7 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     /// Checklist: when End task is clicked, an open window uses the current value of the setting
     /// that skips confirmation for processes you own, not the value it saw when it opened.
     /// </summary>
-    [TestMethod("FileLocksmith.List.EndTaskRereadsSetting")]
+    [TestMethod(DisplayName = "FileLocksmith.List.EndTaskRereadsSetting")]
     [TestCategory("File Locksmith")]
     public void EndTaskUsesSettingChangedWhileWindowIsOpen()
     {
@@ -226,7 +224,7 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     /// saved to the module file, and End task then ends the current user's own process without a
     /// confirmation dialog; turning the switch off again brings the confirmation back.
     /// </summary>
-    [TestMethod("FileLocksmith.List.SettingsToggleControlsEndTaskConfirmation")]
+    [TestMethod(DisplayName = "FileLocksmith.List.SettingsToggleControlsEndTaskConfirmation")]
     [TestCategory("File Locksmith")]
     public void SettingsToggleControlsEndTaskConfirmation()
     {
@@ -272,7 +270,7 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     /// <summary>
     /// Checklist: a process started after the scan is only picked up once Reload is pressed.
     /// </summary>
-    [TestMethod("FileLocksmith.List.Reload")]
+    [TestMethod(DisplayName = "FileLocksmith.List.Reload")]
     [TestCategory("File Locksmith")]
     public void ReloadRediscoversRestartedProcess()
     {
@@ -298,7 +296,7 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     /// <summary>
     /// Checklist: closing a listed process delists it automatically, with no manual refresh.
     /// </summary>
-    [TestMethod("FileLocksmith.List.AutoDelist")]
+    [TestMethod(DisplayName = "FileLocksmith.List.AutoDelist")]
     [TestCategory("File Locksmith")]
     public void ExitedProcessIsDelistedWithoutReload()
     {
@@ -326,7 +324,7 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     /// assertions live in the file and directory tests, and this one asserts the volume-wide scan
     /// produced rows at all and stayed alive while they were scrolled.
     /// </remarks>
-    [TestMethod("FileLocksmith.List.DriveScan")]
+    [TestMethod(DisplayName = "FileLocksmith.List.DriveScan")]
     [TestCategory("File Locksmith")]
     public void DriveScanListsLockingProcessesAndSurvivesScrolling()
     {
@@ -361,7 +359,7 @@ public sealed class FileLocksmithProcessListTests : UITestBase
     /// Checklist: a non-elevated File Locksmith cannot see a higher-integrity process and offers
     /// "Restart as administrator"; the elevated window drops that button and does see the process.
     /// </summary>
-    [TestMethod("FileLocksmith.List.Elevation")]
+    [TestMethod(DisplayName = "FileLocksmith.List.Elevation")]
     [TestCategory("File Locksmith")]
     public void NonElevatedInstanceCannotSeeElevatedProcess()
     {

@@ -68,12 +68,11 @@ namespace ColorPicker.UnitTests.Mouse
         }
 
         [TestMethod]
-        [ExpectedException(typeof(InvalidOperationException))]
         public void TryGetPixelColor_unexpected_exception_propagates()
         {
-            _ = MouseInfoProvider.TryGetPixelColor(
+            Assert.ThrowsExactly<InvalidOperationException>(() => MouseInfoProvider.TryGetPixelColor(
                 () => throw new InvalidOperationException("unexpected – must not be caught"),
-                out _);
+                out _));
         }
     }
 }

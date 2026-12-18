@@ -26,24 +26,28 @@ public sealed class SandboxTimeoutTests
     [TestMethod]
     public void EndpointStartupHasFifteenMinutesAndSeparateReplyHeadroom()
     {
-        Assert.AreEqual(15, SandboxTimeouts.EndpointStartupMinutes);
-        Assert.AreEqual(1200, SandboxTimeouts.EndpointStartRequestSeconds);
-        Assert.IsTrue(SandboxTimeouts.EndpointStartRequestSeconds > SandboxTimeouts.EndpointStartupMinutes * 60);
+        var startup = TimeSpan.FromMinutes(SandboxTimeouts.EndpointStartupMinutes);
+        var request = TimeSpan.FromSeconds(SandboxTimeouts.EndpointStartRequestSeconds);
+        Assert.AreEqual(TimeSpan.FromMinutes(15), startup);
+        Assert.AreEqual(TimeSpan.FromSeconds(1200), request);
+        Assert.IsTrue(request > startup);
         Assert.AreEqual(TimeSpan.FromMinutes(23), SandboxTimeouts.RecoveryRun);
     }
 
     [TestMethod]
     public void GuestCleanupHasAnIndependentRequestBudget()
     {
-        Assert.AreEqual(300, SandboxTimeouts.GuestStopRequestSeconds);
-        Assert.IsTrue(SandboxTimeouts.GuestStopRequestSeconds < SandboxTimeouts.EndpointStartRequestSeconds);
+        var stop = TimeSpan.FromSeconds(SandboxTimeouts.GuestStopRequestSeconds);
+        Assert.AreEqual(TimeSpan.FromSeconds(300), stop);
+        Assert.IsTrue(stop < TimeSpan.FromSeconds(SandboxTimeouts.EndpointStartRequestSeconds));
     }
 
     [TestMethod]
     public void EvidenceCollectionHasItsOwnBoundedRequestBudget()
     {
-        Assert.AreEqual(180, SandboxTimeouts.EndpointEvidenceRequestSeconds);
-        Assert.IsTrue(SandboxTimeouts.EndpointEvidenceRequestSeconds < SandboxTimeouts.GuestStopRequestSeconds);
+        var evidence = TimeSpan.FromSeconds(SandboxTimeouts.EndpointEvidenceRequestSeconds);
+        Assert.AreEqual(TimeSpan.FromSeconds(180), evidence);
+        Assert.IsTrue(evidence < TimeSpan.FromSeconds(SandboxTimeouts.GuestStopRequestSeconds));
     }
 
     [TestMethod]

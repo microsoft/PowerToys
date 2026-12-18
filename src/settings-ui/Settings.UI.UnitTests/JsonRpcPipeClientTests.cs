@@ -72,7 +72,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.AreEqual(MultiByteEchoArguments[1], parameters[1].GetString());
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(1)]
         [DataRow(3)]
         [DataRow(7)]
@@ -90,7 +90,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.AreEqual("second-value", await client.InvokeStringAsync("Second"));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("")]
         [DataRow("Content-Length: 10")]
         [DataRow("Content-Length: 10\r")]
@@ -101,10 +101,10 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             using var stream = new RecordingResponseStream(Encoding.UTF8.GetBytes(rawResponse));
             using var client = new JsonRpcPipeClient(stream);
 
-            await Assert.ThrowsExceptionAsync<IOException>(() => client.InvokeVoidAsync("Reconnect"));
+            await Assert.ThrowsExactlyAsync<IOException>(() => client.InvokeVoidAsync("Reconnect"));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("MalformedHeader\r\n\r\n{}")]
         [DataRow(": 2\r\n\r\n{}")]
         [DataRow("Content-Length: 2\n\n{}")]
@@ -121,7 +121,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             using var stream = new RecordingResponseStream(Encoding.UTF8.GetBytes(rawResponse));
             using var client = new JsonRpcPipeClient(stream);
 
-            await Assert.ThrowsExceptionAsync<InvalidDataException>(() => client.InvokeVoidAsync("Reconnect"));
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(() => client.InvokeVoidAsync("Reconnect"));
         }
 
         [TestMethod]
@@ -138,18 +138,18 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             using (var stream = new RecordingResponseStream(Encoding.ASCII.GetBytes(manyHeaders.ToString())))
             using (var client = new JsonRpcPipeClient(stream))
             {
-                await Assert.ThrowsExceptionAsync<InvalidDataException>(() => client.InvokeVoidAsync("Reconnect"));
+                await Assert.ThrowsExactlyAsync<InvalidDataException>(() => client.InvokeVoidAsync("Reconnect"));
             }
 
             var oversizedHeader = $"X-Long: {new string('a', 5000)}\r\nContent-Length: 2\r\n\r\n{{}}";
             using (var stream = new RecordingResponseStream(Encoding.ASCII.GetBytes(oversizedHeader)))
             using (var client = new JsonRpcPipeClient(stream))
             {
-                await Assert.ThrowsExceptionAsync<InvalidDataException>(() => client.InvokeVoidAsync("Reconnect"));
+                await Assert.ThrowsExactlyAsync<InvalidDataException>(() => client.InvokeVoidAsync("Reconnect"));
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("not-valid-json")]
         [DataRow("[]")]
         [DataRow("""{"id":1,"result":"ok"}""")]
@@ -165,7 +165,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             using var stream = new RecordingResponseStream(FrameMessage(Encoding.UTF8.GetBytes(responseBody)));
             using var client = new JsonRpcPipeClient(stream);
 
-            await Assert.ThrowsExceptionAsync<InvalidDataException>(() => client.InvokeStringAsync("GetCurrentPairingKey"));
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(() => client.InvokeStringAsync("GetCurrentPairingKey"));
         }
 
         [TestMethod]
@@ -182,7 +182,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.AreEqual(string.Empty, await client.InvokeStringAsync("GetCurrentPairingKey"));
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(true)]
         [DataRow(false)]
         public async Task FailedOrCanceledReadAfterPriorMessageDoesNotReplayStaleBuffer(bool cancelRead)
@@ -212,12 +212,12 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
 
             if (cancelRead)
             {
-                await Assert.ThrowsExceptionAsync<OperationCanceledException>(
+                await Assert.ThrowsExactlyAsync<OperationCanceledException>(
                     () => client.InvokeStringAsync("Second", cancellationToken: cancellation.Token));
             }
             else
             {
-                await Assert.ThrowsExceptionAsync<IOException>(() => client.InvokeStringAsync("Second"));
+                await Assert.ThrowsExactlyAsync<IOException>(() => client.InvokeStringAsync("Second"));
             }
 
             Assert.AreEqual("third", await client.InvokeStringAsync("Third"));
@@ -248,9 +248,9 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
                 var firstCall = client.InvokeStringAsync("First");
                 await readStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-                Assert.ThrowsException<InvalidOperationException>(() => client.Notify("Shutdown"));
-                await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => client.NotifyAsync("Shutdown"));
-                await Assert.ThrowsExceptionAsync<InvalidOperationException>(() => client.InvokeVoidAsync("Reconnect"));
+                Assert.ThrowsExactly<InvalidOperationException>(() => client.Notify("Shutdown"));
+                await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => client.NotifyAsync("Shutdown"));
+                await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => client.InvokeVoidAsync("Reconnect"));
 
                 releaseRead.SetResult();
                 Assert.AreEqual("first", await firstCall.WaitAsync(TimeSpan.FromSeconds(5)));
@@ -269,7 +269,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             using (var stream = new RecordingResponseStream(FrameMessage(Encoding.UTF8.GetBytes(detailedError))))
             using (var client = new JsonRpcPipeClient(stream))
             {
-                var exception = await Assert.ThrowsExceptionAsync<JsonRpcRemoteException>(() => client.InvokeVoidAsync("Reconnect"));
+                var exception = await Assert.ThrowsExactlyAsync<JsonRpcRemoteException>(() => client.InvokeVoidAsync("Reconnect"));
                 Assert.AreEqual(-32000, exception.ErrorCode);
                 Assert.AreEqual("Remote failure", exception.Message);
                 Assert.AreEqual("System.InvalidOperationException", exception.RemoteTypeName);
@@ -279,7 +279,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             using (var stream = new RecordingResponseStream(FrameMessage(Encoding.UTF8.GetBytes(minimalError))))
             using (var client = new JsonRpcPipeClient(stream))
             {
-                var exception = await Assert.ThrowsExceptionAsync<JsonRpcRemoteException>(() => client.InvokeVoidAsync("Unknown"));
+                var exception = await Assert.ThrowsExactlyAsync<JsonRpcRemoteException>(() => client.InvokeVoidAsync("Unknown"));
                 Assert.AreEqual(-32601, exception.ErrorCode);
                 Assert.AreEqual("Method not found", exception.Message);
                 Assert.IsNull(exception.RemoteTypeName);
@@ -289,7 +289,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             using (var stream = new RecordingResponseStream(FrameMessage(Encoding.UTF8.GetBytes(nullIdError))))
             using (var client = new JsonRpcPipeClient(stream))
             {
-                var exception = await Assert.ThrowsExceptionAsync<JsonRpcRemoteException>(() => client.InvokeVoidAsync("Reconnect"));
+                var exception = await Assert.ThrowsExactlyAsync<JsonRpcRemoteException>(() => client.InvokeVoidAsync("Reconnect"));
                 Assert.AreEqual(-32600, exception.ErrorCode);
                 Assert.AreEqual("Invalid Request", exception.Message);
                 Assert.IsNull(exception.RemoteTypeName);
@@ -325,9 +325,9 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             using var client = new JsonRpcPipeClient(stream);
             client.Dispose();
 
-            Assert.ThrowsException<ObjectDisposedException>(() => client.Notify("Shutdown"));
-            await Assert.ThrowsExceptionAsync<ObjectDisposedException>(() => client.NotifyAsync("Shutdown"));
-            await Assert.ThrowsExceptionAsync<ObjectDisposedException>(() => client.InvokeVoidAsync("Reconnect"));
+            Assert.ThrowsExactly<ObjectDisposedException>(() => client.Notify("Shutdown"));
+            await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => client.NotifyAsync("Shutdown"));
+            await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => client.InvokeVoidAsync("Reconnect"));
         }
 
         [TestMethod]
@@ -383,7 +383,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             Assert.AreEqual(0, (int)statusField.GetValue(states.GetValue(2))!);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("{}")]
         [DataRow("123")]
         [DataRow("""["not-an-object"]""")]
@@ -395,7 +395,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
         [DataRow("""[{"Name":"PC","Status":99999999999999999999}]""")]
         public void ParseMachineSocketStatesRejectsMalformedPayloads(string json)
         {
-            var exception = Assert.ThrowsException<TargetInvocationException>(() => InvokeParseMachineSocketStates(json));
+            var exception = Assert.ThrowsExactly<TargetInvocationException>(() => InvokeParseMachineSocketStates(json));
             Assert.IsInstanceOfType<InvalidDataException>(exception.InnerException);
         }
 
@@ -449,7 +449,7 @@ namespace Microsoft.PowerToys.Settings.UI.UnitTests
             lease.Dispose();
             lease.Dispose();
 
-            await Assert.ThrowsExceptionAsync<ObjectDisposedException>(() => semaphore.EnterAsync());
+            await Assert.ThrowsExactlyAsync<ObjectDisposedException>(() => semaphore.EnterAsync());
         }
 
         private static Array? InvokeParseMachineSocketStates(string json)
