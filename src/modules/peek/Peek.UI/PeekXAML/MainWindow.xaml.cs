@@ -340,8 +340,15 @@ namespace Peek.UI
                     (nint)peekWindowHandle,
                     handle => IsValidWindowHandle(new Windows.Win32.Foundation.HWND(handle))));
 
+            if (!TitleBarControl.Pinned && !this.IsOnSameMonitor(targetWindowHandle))
+            {
+                // Move Peek onto the target monitor before reading Peek's own DPI,
+                // as the invoking window may have a different DPI awareness context.
+                this.CenterOnMonitor(targetWindowHandle);
+            }
+
             var monitorSize = targetWindowHandle.GetMonitorSize();
-            var monitorScale = targetWindowHandle.GetMonitorScale();
+            var monitorScale = this.GetMonitorScale();
 
             // If no size is requested, try to fit to the monitor size.
             Size requestedSize = e.PreviewSize.MonitorSize ?? monitorSize;
