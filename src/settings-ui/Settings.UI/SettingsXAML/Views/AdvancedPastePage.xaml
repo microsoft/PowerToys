@@ -372,7 +372,7 @@
                                 <ToggleSwitch
                                     ui:FrameworkElementExtensions.AncestorType="tkcontrols:SettingsCard"
                                     AutomationProperties.Name="{Binding (ui:FrameworkElementExtensions.Ancestor).Header, RelativeSource={RelativeSource Self}}"
-                                    IsOn="{Binding IsShown, Mode=TwoWay}"
+                                    IsOn="{x:Bind ViewModel.AdditionalActions.PasteAsFile.IsShown, Mode=TwoWay}"
                                     OffContent=""
                                     OnContent="" />
                             </tkcontrols:SettingsExpander.Content>
@@ -382,21 +382,21 @@
                                 <tkcontrols:SettingsCard
                                     Name="PasteAsTxtFile"
                                     x:Uid="PasteAsTxtFile"
-                                    DataContext="{Binding PasteAsTxtFile, Mode=TwoWay}"
+                                    DataContext="{x:Bind ViewModel.AdditionalActions.PasteAsFile.PasteAsTxtFile, Mode=OneWay}"
                                     IsEnabled="{x:Bind ViewModel.AdditionalActions.PasteAsFile.IsShown, Mode=OneWay}">
                                     <ContentControl ContentTemplate="{StaticResource AdditionalActionTemplate}" />
                                 </tkcontrols:SettingsCard>
                                 <tkcontrols:SettingsCard
                                     Name="PasteAsPngFile"
                                     x:Uid="PasteAsPngFile"
-                                    DataContext="{Binding PasteAsPngFile, Mode=TwoWay}"
+                                    DataContext="{x:Bind ViewModel.AdditionalActions.PasteAsFile.PasteAsPngFile, Mode=OneWay}"
                                     IsEnabled="{x:Bind ViewModel.AdditionalActions.PasteAsFile.IsShown, Mode=OneWay}">
                                     <ContentControl ContentTemplate="{StaticResource AdditionalActionTemplate}" />
                                 </tkcontrols:SettingsCard>
                                 <tkcontrols:SettingsCard
                                     Name="PasteAsJpgFile"
                                     x:Uid="PasteAsJpgFile"
-                                    DataContext="{Binding PasteAsJpgFile, Mode=TwoWay}"
+                                    DataContext="{x:Bind ViewModel.AdditionalActions.PasteAsFile.PasteAsJpgFile, Mode=OneWay}"
                                     IsEnabled="{x:Bind ViewModel.AdditionalActions.PasteAsFile.IsShown, Mode=OneWay}">
                                     <ContentControl ContentTemplate="{StaticResource AdditionalActionTemplate}" />
                                 </tkcontrols:SettingsCard>
@@ -413,7 +413,7 @@
                                 <tkcontrols:SettingsCard
                                     Name="PasteAsHtmlFile"
                                     x:Uid="PasteAsHtmlFile"
-                                    DataContext="{Binding PasteAsHtmlFile, Mode=TwoWay}"
+                                    DataContext="{x:Bind ViewModel.AdditionalActions.PasteAsFile.PasteAsHtmlFile, Mode=OneWay}"
                                     IsEnabled="{x:Bind ViewModel.AdditionalActions.PasteAsFile.IsShown, Mode=OneWay}">
                                     <ContentControl ContentTemplate="{StaticResource AdditionalActionTemplate}" />
                                 </tkcontrols:SettingsCard>
@@ -431,7 +431,7 @@
                                 <ToggleSwitch
                                     ui:FrameworkElementExtensions.AncestorType="tkcontrols:SettingsCard"
                                     AutomationProperties.Name="{Binding (ui:FrameworkElementExtensions.Ancestor).Header, RelativeSource={RelativeSource Self}}"
-                                    IsOn="{Binding IsShown, Mode=TwoWay}"
+                                    IsOn="{x:Bind ViewModel.AdditionalActions.Transcode.IsShown, Mode=TwoWay}"
                                     OffContent=""
                                     OnContent="" />
                             </tkcontrols:SettingsExpander.Content>
@@ -441,14 +441,14 @@
                                 <tkcontrols:SettingsCard
                                     Name="TranscodeToMp3"
                                     x:Uid="TranscodeToMp3"
-                                    DataContext="{Binding TranscodeToMp3, Mode=TwoWay}"
+                                    DataContext="{x:Bind ViewModel.AdditionalActions.Transcode.TranscodeToMp3, Mode=OneWay}"
                                     IsEnabled="{x:Bind ViewModel.AdditionalActions.Transcode.IsShown, Mode=OneWay}">
                                     <ContentControl ContentTemplate="{StaticResource AdditionalActionTemplate}" />
                                 </tkcontrols:SettingsCard>
                                 <tkcontrols:SettingsCard
                                     Name="TranscodeToMp4"
                                     x:Uid="TranscodeToMp4"
-                                    DataContext="{Binding TranscodeToMp4, Mode=TwoWay}"
+                                    DataContext="{x:Bind ViewModel.AdditionalActions.Transcode.TranscodeToMp4, Mode=OneWay}"
                                     IsEnabled="{x:Bind ViewModel.AdditionalActions.Transcode.IsShown, Mode=OneWay}">
                                     <ContentControl ContentTemplate="{StaticResource AdditionalActionTemplate}" />
                                 </tkcontrols:SettingsCard>
@@ -573,7 +573,7 @@
             x:Name="CustomActionDialog"
             x:Uid="CustomActionDialog"
             Closed="CustomActionDialog_Closed"
-            IsPrimaryButtonEnabled="{Binding IsValid, Mode=OneWay, UpdateSourceTrigger=PropertyChanged}"
+            IsPrimaryButtonEnabled="{x:Bind ((models:AdvancedPasteCustomAction)CustomActionDialog.DataContext).IsValid, Mode=OneWay}"
             IsSecondaryButtonEnabled="True"
             PrimaryButtonStyle="{ThemeResource AccentButtonStyle}">
             <ContentDialog.DataContext>
