@@ -107,6 +107,7 @@ namespace Peek.FilePreviewer
         private bool isLoadingIndicatorVisible;
 
         private CancellationTokenSource _cancellationTokenSource = new();
+        private IFileSystemItem? _displayedImageItem;
 
         public FilePreview()
         {
@@ -205,6 +206,30 @@ namespace Peek.FilePreviewer
         public ISpecialFolderPreviewer? SpecialFolderPreviewer => Previewer as ISpecialFolderPreviewer;
 
         public IUnsupportedFilePreviewer? UnsupportedFilePreviewer => Previewer as IUnsupportedFilePreviewer;
+
+        /// <summary>
+        /// Only return true when the <paramref name="item"/> is the same as the currently
+        /// displayed preview, and the preview has finished loading. Prevents destructive
+        /// actions against an item that is not yet displayed, such as deleting an image
+        /// file while its preview is still loading.
+        /// </summary>
+        public bool IsDisplayedPreviewCurrent(IFileSystemItem? item)
+        {
+            if (item is null || !ReferenceEquals(Item, item))
+            {
+                return false;
+            }
+
+            if (Previewer is IImagePreviewer imagePreviewer)
+            {
+                return imagePreviewer.State == PreviewState.Loaded &&
+                    ReferenceEquals(_displayedImageItem, item);
+            }
+
+            // Only images have a front/back buffer swap, so other previewers are
+            // considered current if they are loaded.
+            return true;
+        }
 
         public IFileSystemItem? Item
         {
@@ -445,6 +470,7 @@ namespace Peek.FilePreviewer
                 return;
             }
 
+            var targetItem = Item;
             var previewSize = await Previewer.GetPreviewSizeAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -460,6 +486,7 @@ namespace Peek.FilePreviewer
             // use Win32/DWM independently of this WinUI swap. The previous frame may
             // briefly remain visible while the window geometry changes.
             ImagePreview.InstantSwap();
+            _displayedImageItem = imagePreviewer.Frame is not null ? targetItem : null;
         }
 
         private async Task UpdatePreviewAsync(CancellationToken cancellationToken)
@@ -521,6 +548,7 @@ namespace Peek.FilePreviewer
             VideoPreview.Source = null;
             AudioPreview.Source = null;
             ImagePreview.Clear();
+            _displayedImageItem = null;
             ArchivePreview.Source = null;
             BrowserPreview.Source = null;
             SqlitePreview.Tables = null;

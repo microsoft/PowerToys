@@ -100,7 +100,9 @@ namespace Peek.UI
 
         private async Task DeleteItem()
         {
-            if (ViewModel.CurrentItem == null || _isDeleteInProgress)
+            if (ViewModel.CurrentItem == null ||
+                _isDeleteInProgress ||
+                !FilePreviewer.IsDisplayedPreviewCurrent(ViewModel.CurrentItem))
             {
                 return;
             }
