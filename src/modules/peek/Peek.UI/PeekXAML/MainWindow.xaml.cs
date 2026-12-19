@@ -178,6 +178,7 @@ namespace Peek.UI
                 {
                     Initialize(selectedItem, launchWindowHandle);
                     Activate(); // Brings existing window into focus in case it was previously minimized
+                    WindowHelpers.BringToForeground(this.GetWindowHandle());
                 }
                 else
                 {
@@ -332,14 +333,11 @@ namespace Peek.UI
         /// <param name="e">PreviewSizeChangedArgs</param>
         private void FilePreviewer_PreviewSizeChanged(object sender, PreviewSizeChangedArgs e)
         {
-            var foregroundWindowHandle = Windows.Win32.PInvoke_PeekUI.GetForegroundWindow();
-            var fallbackWindowHandle = IsValidWindowHandle(foregroundWindowHandle)
-                ? foregroundWindowHandle
-                : new Windows.Win32.Foundation.HWND(this.GetWindowHandle());
+            var peekWindowHandle = new Windows.Win32.Foundation.HWND(this.GetWindowHandle());
             var targetWindowHandle = new Windows.Win32.Foundation.HWND(
                 _launchMonitorTarget.ResolveForSizeUpdate(
                     TitleBarControl.Pinned,
-                    (nint)fallbackWindowHandle,
+                    (nint)peekWindowHandle,
                     handle => IsValidWindowHandle(new Windows.Win32.Foundation.HWND(handle))));
 
             var monitorSize = targetWindowHandle.GetMonitorSize();
@@ -365,7 +363,13 @@ namespace Peek.UI
             }
 
             ViewModel.ScalingFactor = this.GetMonitorScale();
-            ShowWindowAndBringToForeground();
+
+            // Keep activation in the open path so a delayed resize does not reactivate Peek
+            // if the user switched away while an image was decoding.
+            if (!AppWindow.IsVisible)
+            {
+                ShowWindowAndBringToForeground();
+            }
         }
 
         private void ShowWindowAndBringToForeground()
