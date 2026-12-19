@@ -474,13 +474,25 @@ namespace Peek.FilePreviewer
             var previewSize = await Previewer.GetPreviewSizeAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
+            // When no previous image is on screen (first launch, reopen, or switching
+            // from a non-image previewer), size the window immediately so it opens at the
+            // correct aspect ratio.
+            bool sizeBeforeLoad = _displayedImageItem is null;
+            if (sizeBeforeLoad)
+            {
+                PreviewSizeChanged?.Invoke(this, new PreviewSizeChangedArgs(previewSize));
+            }
+
             await imagePreviewer.LoadPreviewAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
             ImagePreview.ScalingFactor = ScalingFactor;
             ImagePreview.PrepareNextImage(imagePreviewer.Frame);
 
-            PreviewSizeChanged?.Invoke(this, new PreviewSizeChangedArgs(previewSize));
+            if (!sizeBeforeLoad)
+            {
+                PreviewSizeChanged?.Invoke(this, new PreviewSizeChangedArgs(previewSize));
+            }
 
             // The snapshot keeps source and bounds paired, but window moves and resizing
             // use Win32/DWM independently of this WinUI swap. The previous frame may

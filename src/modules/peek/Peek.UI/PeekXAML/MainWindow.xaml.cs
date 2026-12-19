@@ -46,6 +46,7 @@ namespace Peek.UI
         /// </summary>
         private bool _isDeleteInProgress;
         private bool _exitAfterClose;
+        private bool _pendingInitialShow;
 
         private IntPtr _keyboardHookHandle;
         private NativeMethods.LowLevelKeyboardProc? _keyboardHookProc;
@@ -164,8 +165,20 @@ namespace Peek.UI
                     this.CenterOnMonitor(launchWindowHandle);
                 }
 
+                // Keep the newly created window cloaked until the first PreviewSizeChanged
+                // resizes it, avoiding a visible jump from WinUI's default window dimensions.
+                SetCloaked(true);
                 Activate();
+                _pendingInitialShow = true;
                 Initialize(selectedItem, launchWindowHandle);
+
+                if (ViewModel.CurrentItem == null)
+                {
+                    _pendingInitialShow = false;
+                    this.Hide();
+                    SetCloaked(false);
+                }
+
                 return;
             }
 
@@ -179,8 +192,11 @@ namespace Peek.UI
                 if (IsNewSingleSelectedItem(selectedItem))
                 {
                     Initialize(selectedItem, launchWindowHandle);
-                    Activate(); // Brings existing window into focus in case it was previously minimized
-                    WindowHelpers.BringToForeground(this.GetWindowHandle());
+                    if (ViewModel.CurrentItem != null && !_pendingInitialShow)
+                    {
+                        Activate(); // Brings existing window into focus in case it was previously minimized
+                        WindowHelpers.BringToForeground(this.GetWindowHandle());
+                    }
                 }
                 else
                 {
@@ -270,13 +286,6 @@ namespace Peek.UI
             _cachedWindowHandle = new Windows.Win32.Foundation.HWND(this.GetWindowHandle());
             InstallKeyboardHook();
 
-            // Image decoding can outlast the spinner delay. A reopened window must be
-            // visible independently of the deferred image resize and buffer swap.
-            if (wasHidden)
-            {
-                ShowWindowAndBringToForeground();
-            }
-
             bootTime.Stop();
 
             PowerToysTelemetry.Log.WriteEvent(new OpenedEvent() { FileExtension = ViewModel.CurrentItem?.Extension ?? string.Empty, HotKeyToVisibleTimeMs = bootTime.ElapsedMilliseconds });
@@ -288,11 +297,13 @@ namespace Peek.UI
             {
                 // Keep teardown best-effort: one failure must not skip later cleanup
                 // or prevent the CLI/-FilePath exit-after-close contract.
+                _pendingInitialShow = false;
                 Interlocked.Increment(ref _navigationSessionId);
                 TryRunUninitializeStep(_launchMonitorTarget.Clear, nameof(LaunchMonitorTarget));
                 TryRunUninitializeStep(UninstallKeyboardHook, nameof(UninstallKeyboardHook));
                 TryRunUninitializeStep(this.Restore, "Restore");
                 TryRunUninitializeStep(() => this.Hide(), "Hide");
+                TryRunUninitializeStep(CancelPendingUncloak, nameof(CancelPendingUncloak));
                 TryRunUninitializeStep(ViewModel.Uninitialize, nameof(ViewModel.Uninitialize));
                 TryRunUninitializeStep(() => ViewModel.ScalingFactor = 1, nameof(ViewModel.ScalingFactor));
                 TryRunUninitializeStep(() => this.Content.KeyUp -= Content_KeyUp, nameof(Content_KeyUp));
@@ -378,17 +389,19 @@ namespace Peek.UI
 
             // Keep activation in the open path so a delayed resize does not reactivate Peek
             // if the user switched away while an image was decoding.
-            if (!AppWindow.IsVisible)
+            if (!AppWindow.IsVisible || _pendingInitialShow)
             {
-                ShowWindowAndBringToForeground();
+                bool alreadyCloaked = _pendingInitialShow;
+                _pendingInitialShow = false;
+                ShowWindowAndBringToForeground(alreadyCloaked);
             }
         }
 
-        private void ShowWindowAndBringToForeground()
+        private void ShowWindowAndBringToForeground(bool alreadyCloaked = false)
         {
             // A hidden WinUI window has no frame yet; showing it directly flashes black. Keep it cloaked until XAML has rendered.
-            bool wasHidden = !AppWindow.IsVisible;
-            if (wasHidden)
+            bool needsUncloak = alreadyCloaked || !AppWindow.IsVisible;
+            if (!alreadyCloaked && !AppWindow.IsVisible)
             {
                 SetCloaked(true);
             }
@@ -396,13 +409,24 @@ namespace Peek.UI
             this.Show();
             WindowHelpers.BringToForeground(this.GetWindowHandle());
 
-            if (wasHidden)
+            if (needsUncloak)
             {
                 UncloakAfterFirstFrames();
             }
         }
 
         private EventHandler<object>? _uncloakOnRendering;
+
+        private void CancelPendingUncloak()
+        {
+            if (_uncloakOnRendering != null)
+            {
+                Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= _uncloakOnRendering;
+                _uncloakOnRendering = null;
+            }
+
+            SetCloaked(false);
+        }
 
         private void SetCloaked(bool cloaked)
         {
