@@ -4,8 +4,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Security.Principal;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -13,6 +15,7 @@ using System.Threading;
 using Microsoft.PowerToys.Settings.UI.Library;
 using PowerToys.DSC.Models.KeyboardManager;
 using PowerToys.DSC.Models.ResourceObjects;
+using PowerToys.DSC.Properties;
 
 namespace PowerToys.DSC.Models.FunctionData;
 
@@ -29,11 +32,23 @@ public sealed class ProfileFunctionData : BaseFunctionData
     public const string SettingsEventName = "PowerToys_KeyboardManager_Event_Settings";
 
     private static readonly SettingsUtils _settingsUtils = SettingsUtils.Default;
+    private static readonly CompositeFormat ReservedProfileNameError = CompositeFormat.Parse(Resources.ReservedProfileNameError);
     private readonly Func<bool> _isProcessElevated;
 
     // Structural problems with the input JSON (missing or null required
     // members) detected before the model is materialized.
     private readonly IList<string> _inputErrors;
+
+    // The profile file this instance works on, resolved from the active
+    // configuration once, on first use. Get, Test and Set of one operation
+    // must all work on the same file: the active profile can change in
+    // between (device auto-switch, the cycle hotkey), and a Set that resolved
+    // it again would overwrite a profile that was never compared.
+    private string? _profileFileName;
+
+    // The active configuration value when it was refused (see
+    // IsReservedProfileName); set by the same single resolution.
+    private string? _refusedProfileName;
 
     // The stored profile is serialized without null properties to match the
     // shape written by the C++ editor; the engine's JSON reader throws on
@@ -57,6 +72,12 @@ public sealed class ProfileFunctionData : BaseFunctionData
     /// Gets the warnings collected while reading the current profile.
     /// </summary>
     public IList<string> Warnings { get; } = [];
+
+    // Reading or writing must never reach a file that is not a profile, even
+    // if a caller did not check TryResolveProfileFile first.
+    private string ProfileFileName => TryResolveProfileFile(out var error)
+        ? _profileFileName!
+        : throw new InvalidOperationException(error);
 
     /// <summary>
     /// Gets or sets the check used to decide whether the current process is
@@ -103,8 +124,11 @@ public sealed class ProfileFunctionData : BaseFunctionData
     /// </summary>
     public void GetState()
     {
-        var profile = _settingsUtils.GetSettingsOrDefault<KeyboardManagerProfile>(
-            KeyboardManagerSettings.ModuleName, GetProfileFileName());
+        // Read without writing: GetSettingsOrDefault would replace a profile
+        // file it cannot parse (e.g. one that is being written) with an empty
+        // profile, and a read must never erase the remappings.
+        var profile = _settingsUtils.GetSettingsOrDefaultReadOnly<KeyboardManagerProfile>(
+            KeyboardManagerSettings.ModuleName, ProfileFileName);
         Output.Profile = KbmProfileConverter.FromProfile(profile, Warnings);
     }
 
@@ -131,7 +155,7 @@ public sealed class ProfileFunctionData : BaseFunctionData
 
         var profile = KbmProfileConverter.ToProfile(Input.Profile);
         var profileJson = JsonSerializer.Serialize(profile, _profileSerializerOptions);
-        _settingsUtils.SaveSettings(profileJson, KeyboardManagerSettings.ModuleName, GetProfileFileName());
+        _settingsUtils.SaveSettings(profileJson, KeyboardManagerSettings.ModuleName, ProfileFileName);
 
         return SignalSettingsChangedEvent();
     }
@@ -183,15 +207,75 @@ public sealed class ProfileFunctionData : BaseFunctionData
     }
 
     /// <summary>
-    /// Gets the profile file name selected by the module's active
-    /// configuration, e.g. "default.json".
+    /// Resolves, on first use, the profile file selected by the module's
+    /// active configuration, e.g. "default.json". Fails when that value is
+    /// the name of one of Keyboard Manager's own files (see
+    /// <see cref="IsReservedProfileName"/>): nothing is read or written then.
     /// </summary>
-    /// <returns>The profile file name.</returns>
-    private static string GetProfileFileName()
+    /// <param name="error">The message that names the refused value, or null when the profile file was resolved.</param>
+    /// <returns>True when the profile file was resolved; otherwise false.</returns>
+    public bool TryResolveProfileFile([NotNullWhen(false)] out string? error)
     {
-        var settings = _settingsUtils.GetSettingsOrDefault<KeyboardManagerSettings>(KeyboardManagerSettings.ModuleName);
-        var activeConfiguration = settings.Properties?.ActiveConfiguration?.Value;
-        return $"{(string.IsNullOrEmpty(activeConfiguration) ? "default" : activeConfiguration)}.json";
+        if (_profileFileName == null && _refusedProfileName == null)
+        {
+            // Read without writing, for the same reason as in GetState: a read
+            // that meets a half-written settings.json must not reset the active
+            // profile and the profile list to their defaults.
+            var settings = _settingsUtils.GetSettingsOrDefaultReadOnly<KeyboardManagerSettings>(KeyboardManagerSettings.ModuleName);
+            var activeConfiguration = settings.Properties?.ActiveConfiguration?.Value;
+            if (IsReservedProfileName(activeConfiguration))
+            {
+                _refusedProfileName = activeConfiguration;
+            }
+            else
+            {
+                _profileFileName = GetProfileFileName(activeConfiguration);
+            }
+        }
+
+        error = _refusedProfileName == null
+            ? null
+            : string.Format(CultureInfo.InvariantCulture, ReservedProfileNameError, _refusedProfileName);
+        return error == null;
+    }
+
+    /// <summary>
+    /// Whether an active configuration value is a plain file name that
+    /// Keyboard Manager keeps for its own files: "settings", "deviceProfiles",
+    /// "profileMetadata", names starting with "editorSettings", and names with
+    /// a dot. "{name}.json" is then not a remapping profile, and writing a
+    /// profile to it would replace the module settings, the keyboard
+    /// assignments or the editor's data. The editor refuses these names for
+    /// profiles by the same rule.
+    /// </summary>
+    /// <param name="activeConfiguration">The active configuration value from the module settings.</param>
+    /// <returns>True when the value names one of Keyboard Manager's own files.</returns>
+    public static bool IsReservedProfileName(string? activeConfiguration)
+    {
+        return IsPlainFileName(activeConfiguration) &&
+            KeyboardManagerSettings.IsReservedProfileFileStem(activeConfiguration);
+    }
+
+    /// <summary>
+    /// Gets the profile file name for an active configuration value. The
+    /// value becomes a file name, so one that is empty or is not a plain file
+    /// name (it has a path separator or another character a file name cannot
+    /// have) selects "default.json" instead of a file somewhere else.
+    /// </summary>
+    /// <param name="activeConfiguration">The active configuration value from the module settings.</param>
+    /// <returns>The profile file name.</returns>
+    public static string GetProfileFileName(string? activeConfiguration)
+    {
+        const string DefaultProfile = "default";
+        return $"{(IsPlainFileName(activeConfiguration) ? activeConfiguration : DefaultProfile)}.json";
+    }
+
+    private static bool IsPlainFileName([NotNullWhen(true)] string? name)
+    {
+        return !string.IsNullOrWhiteSpace(name) &&
+            name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) < 0 &&
+            name != "." &&
+            name != "..";
     }
 
     /// <summary>
