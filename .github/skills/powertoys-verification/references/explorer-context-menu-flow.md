@@ -4,7 +4,7 @@
 
 This is the *true user flow*: open Explorer → select file(s) → right-click → click the module's menu item. Use it when an item's assertion is specifically about the **context menu** (e.g. "the entry appears / no longer appears", "right-click → X launches the module on the selection"). For the module's *internal* behavior you can still prefer a faster back-door (CLI / `last-run.log` / Named Event) — see each module profile — but the menu presence/launch itself can only be observed this way.
 
-All the machinery lives in **`scripts/pt-explorer-contextmenu.ps1`** — dot-source it and call the functions; this doc only shows the invocations, not re-implementations. Functions:
+All the machinery lives in **`scripts/pt-explorer.ps1`** — dot-source it and call the functions; this doc only shows the invocations, not re-implementations. Functions:
 `Test-PtDesktopInteractive`, `Open-PtExplorerWindow`, `Open-PtBackgroundContextMenu`, `Open-PtExplorerContextMenu`, `Open-PtShowMoreOptionsMenu`, `Open-PtShiftRightClickMenu`, `Expand-PtModernSubmenu`, `Get-PtContextMenuItems`, `Invoke-PtContextMenuItem`, `Set-PtModuleEnabledViaSettingsUI`.
 
 **One pattern for every menu:** an `Open-Pt…ContextMenu` opener returns a menu HWND; then `Get-PtContextMenuItems -MenuHwnd <h>` reads it and `Invoke-PtContextMenuItem -MenuHwnd <h> -ItemName <n>` acts on it — identically for the background, file, and legacy `#32768` menus.
@@ -15,10 +15,10 @@ All the machinery lives in **`scripts/pt-explorer-contextmenu.ps1`** — dot-sou
 
 | The item asserts… | First approach | Why |
 |---|---|---|
-| **The menu itself** — entry *appears / no longer appears*, "right-click → select X", caption / localization of the entry | **Synthetic Explorer menu (this doc)** — the *only* valid observer | The CLI/back-door is **blind to the menu**: it runs even when the entry is correctly hidden, so it gives a false PASS (the L652 trap). If the desktop is locked → `BLK-ENV`; do **not** substitute the CLI. |
+| **The menu itself** — entry *appears / no longer appears*, "right-click → select X", caption / localization of the entry | **Synthetic Explorer menu (this doc)** — the *only* valid observer | The CLI/back-door is **blind to the menu**: it runs even when the entry is correctly hidden, so it gives a false PASS. If the desktop is locked → `BLK-ENV`; do **not** substitute the CLI. |
 | **Module behavior** — engine finds the lockers, images get resized, files get renamed (the menu is just the trigger) | **CLI / back-door** (`FileLocksmithCLI.exe`, `last-run.log`, Named Event, DSC) | Instant, deterministic, foreground-free, works on a locked desktop. Synthetic adds ~10s + foreground/retry fragility without changing the assertion. |
 
-**Golden-path rule (do once per module):** run **one** full synthetic right-click → invoke-the-item → confirm-launch. That proves the menu→launch wiring is actually registered *and* validates that the fast back-door is behaviorally equivalent to the real menu (e.g. File Locksmith L641 `step-04/05` did exactly this). After that one golden run, trust the back-door for the remaining behavior items.
+**Golden-path rule (do once per module):** run **one** full synthetic right-click → invoke-the-item → confirm-launch. That proves the menu→launch wiring is actually registered *and* validates that the fast back-door is behaviorally equivalent to the real menu. After that one golden run, trust the back-door for the remaining behavior items.
 
 Net: for a context-menu module, **most items are behavior → CLI-first**; the **menu-presence/absence/launch/localization items → synthetic-first**; plus one golden-path synthetic launch.
 
@@ -36,7 +36,7 @@ Net: for a context-menu module, **most items are behavior → CLI-first**; the *
 **Window hygiene when opening one window per menu (pitfall #13).** Because you open a **fresh Explorer window per menu**, and a module UI launched from the menu (or via CLI) can appear **behind** those windows, close each Explorer window when the item's menu tests end — and `Force-PtForeground -AppId <moduleAppId>` the launched UI before observing/screenshotting. This keeps a recording on the right window and stops stale windows piling up in the z-order. Close by matching your disposable-fixture folder name so you never quit the user's own Explorer windows: `(New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -match '<fixture-tag>' } | ForEach-Object { $_.Quit() }`.
 
 **Other constraints:**
-- **Settings for these modules live in a module-OWNED file, not the PT-store `settings.json`** — see `SKILL.md` pitfall #12. The context-menu handler reads e.g. `power-rename-settings.json` / `file-locksmith-settings.json` / `image-resizer-settings.json` / `NewPlus\settings.json` at launch; editing the PT-store `<Module>\settings.json` (what `Get-PtModuleSettings` reads) often has **no effect** on the live handler. Drive icon/extended-menu/feature toggles via the module-owned file + relaunch (restart runner+Explorer for the menu handlers), then restore.
+- **Settings for these modules live in a module-OWNED file, not the PT-store `settings.json`** — see `SKILL.md` pitfall #12. The context-menu handler reads e.g. `power-rename-settings.json` / `file-locksmith-settings.json` / `image-resizer-settings.json` / `NewPlus\settings.json` at its profile's reload boundary; editing the PT-store `<Module>\settings.json` (what `Get-PtModuleSettings` reads) often has **no effect** on the live handler. For an approved file-driven fixture, use the module-owned file and reopen the menu or relaunch the owned module as specified, then restore. Do not restart Runner/Explorer merely because a selector or menu observation failed; an explicitly required full PowerToys restart uses the [shared contract](module-lifecycle.md#full-powertoys-restart).
 - This is the **Win11 packaged** context menu (`Microsoft.UI.Content.PopupWindowSiteBridge` / "PopupHost"). The packaged module commands appear **only** here — not in classic `Shell.Application.Verbs()` and not via `CoCreate` of the command CLSID (`REGDB_E_CLASSNOTREGISTERED`). On Win10, or under "Show more options", you'd get the classic menu instead (different structure) — see **[Reading the legacy "Show more options" (`#32768`) menu](#reading-the-legacy-show-more-options-32768-menu)** below.
 - The menu exists in the UIA tree **only while open** — you must open it with real input first; you can't enumerate it cold.
 - A menu-launched module UI runs **non-elevated** (Explorer's integrity), even if your agent shell is elevated. Mind elevation-visibility (e.g. a non-elevated File Locksmith can't see higher-IL processes — match locker integrity with `scripts/pt-nonelevated.ps1`).
@@ -44,7 +44,7 @@ Net: for a context-menu module, **most items are behavior → CLI-first**; the *
 ## Recipe (robust)
 
 ```powershell
-. "$skill\scripts\pt-explorer-contextmenu.ps1"
+. "$skill\scripts\pt-explorer.ps1"
 
 # 0) Guard: must be an unlocked desktop
 if (-not (Test-PtDesktopInteractive)) { <# mark BLK-ENV, cite references/environment-setup.md #> }
@@ -80,13 +80,13 @@ UI enable switch**. Two reasons the UI toggle is the correct method:
    runs the enable-time `CopyTemplateExamples` that seeds the default templates (see
    `references/modules/new-plus.md`).
 
-Use the shipped helper **`Set-PtModuleEnabledViaSettingsUI`** (`scripts/pt-explorer-contextmenu.ps1`).
-It opens Settings straight on the module page via `--open-settings=<tag>`, discovers the enable
-ToggleSwitch by its `[on]/[off]` state (the AutomationId carries a per-session suffix — never
-hard-code it), flips it only if needed, and cross-checks the `enabled.<key>` flag for evidence:
+Use the shipped helper **`Set-PtModuleEnabledViaSettingsUI`** (`scripts/pt-explorer.ps1`).
+It opens `--open-settings=<tag>` through the current session's Runner, verifies the selected
+navigation item in that installation's Settings window and matches the switch by the localized
+module name. It toggles only if needed and checks `enabled.<key>` when supplied:
 
 ```powershell
-. "$skill\scripts\pt-explorer-contextmenu.ps1"
+. "$skill\scripts\pt-explorer.ps1"
 try {
     $r = Set-PtModuleEnabledViaSettingsUI -PageTag PowerRename -Enabled $false -EnabledKey PowerRename
     # $r.State -eq 'off', $r.EnabledFlag -eq $false  → now assert the menu entry is GONE
@@ -166,7 +166,7 @@ distinct ways in, and they are NOT interchangeable:**
 | You need… | Opener | What it gives |
 |---|---|---|
 | The classic menu **without** extended verbs (e.g. "is X *also* in Show more options") | `Open-PtShowMoreOptionsMenu -MenuHwnd <modernMenu>` (invokes "Show more options") | `#32768` populated with `CMF_NORMAL` verbs. **Extended-verbs-only entries are (correctly) ABSENT here.** |
-| The **extended** menu (`CMF_EXTENDEDVERBS`) — REQUIRED for any *"Extended context menu only"* / "Appear only in extended menu" entry (e.g. PowerRename L394 combos 3–4) | `Open-PtShiftRightClickMenu -ExplorerHwnd <h> -FileName <f>` (**genuine Shift+right-click**) | `#32768` populated with normal **+ extended** verbs. |
+| The **extended** menu (`CMF_EXTENDEDVERBS`) — REQUIRED for any *"Extended context menu only"* / "Appear only in extended menu" entry (e.g. PowerRename `PR-MENU-OPTIONS`) | `Open-PtShiftRightClickMenu -ExplorerHwnd <h> -FileName <f>` (**genuine Shift+right-click**) | `#32768` populated with normal **+ extended** verbs. |
 
 > **Do not use "Show more options" to look for an extended-only entry.** `Show more options` does **not**
 > pass `CMF_EXTENDEDVERBS`, so an entry a module registered as extended-only is legitimately missing there —
@@ -183,7 +183,7 @@ fully readable once you obtain the HWND, which both openers do via Win32
 an exact, locale-accurate present/absent signal, no OCR or screenshot guessing.
 
 ```powershell
-. "$skill\scripts\pt-explorer-contextmenu.ps1"
+. "$skill\scripts\pt-explorer.ps1"
 
 # (a) Non-extended classic menu — via "Show more options":
 $menu    = Open-PtExplorerContextMenu -ExplorerHwnd $hwnd -FileName 'a.txt'   # or Open-PtBackgroundContextMenu
@@ -222,5 +222,4 @@ present/absent assertions.
 | launched UI shows nothing | menu-launched UI is non-elevated and can't see higher-IL targets | match target integrity (`scripts/pt-nonelevated.ps1`) |
 
 ## Referenced by
-- `references/modules/file-locksmith.md` (L641/L652 — real right-click launch + menu present/absent)
-- *(future)* `references/modules/image-resizer.md`, `references/modules/power-rename.md`, `references/modules/new-plus.md` — reference this doc for their context-menu items.
+- `references/modules/file-locksmith.md`, `references/modules/image-resizer.md`, `references/modules/power-rename.md`, `references/modules/new-plus.md`, `references/modules/registry-preview.md`.

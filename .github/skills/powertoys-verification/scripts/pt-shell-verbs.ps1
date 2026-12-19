@@ -4,7 +4,7 @@
 # SCOPE WARNING: this does NOT find PowerToys context-menu items on Win11. PT registers
 # PowerRename, Image Resizer, File Locksmith, New+ etc. via IExplorerCommand (Tier-1 modern
 # menu), which is invisible to Shell.Application.Verbs(). For PT-context-menu drives, use
-# `pt-explorer-contextmenu.ps1` (synthetic right-click + UIA invoke). See
+# `pt-explorer.ps1` (synthetic right-click + UIA invoke). See
 # `explorer-context-menu-flow.md` for the canonical pattern.
 #
 # Useful for: enumerating non-PT classic verbs (Open, Edit, Send-to, third-party shell extensions),
@@ -46,7 +46,7 @@ function Invoke-PtShellVerb {
     )
     $verb = Get-PtShellVerbs -Path $Path | Where-Object { $_.Name -match $NamePattern } | Select-Object -First 1
     if (-not $verb) {
-        Write-Warning "No classic shell verb matching '$NamePattern' on '$Path'. (Win11 PT modern-menu items are NOT visible here - use pt-explorer-contextmenu.ps1 instead.)"
+        Write-Warning "No classic shell verb matching '$NamePattern' on '$Path'. (Win11 PT modern-menu items are NOT visible here - use pt-explorer.ps1 instead.)"
         return $false
     }
     $verb.Verb.DoIt()

@@ -1,122 +1,177 @@
 # Pre-flight checks, bootstrap, and state hygiene
 
-This doc covers the **agent-runtime** environment probing and lifecycle hooks. Read alongside `SKILL.md` (the playbook) and `references/environment-setup.md` (one-time user env prep).
+Use this checklist to decide which checks can run, what to preserve before driving the product,
+and what evidence to collect before signoff. See the [playbook](../SKILL.md) for the full run
+and [environment setup](environment-setup.md) for one-time machine preparation.
 
-## Pre-flight checks (do these first; abort if any fails)
+## Tool preparation before the run
 
-1. **Admin check** — `Test-PtAdmin` must return the elevation level matching `[ADMIN: YES]` items in the module's checklist. If the module contains `[ADMIN: YES]` items and `Test-PtAdmin` returns `False`, **STOP** and tell the user "this module requires an elevated session". Do NOT silently mark those items BLOCKED-LACK-ADMIN — that hides a fixable env issue.
+Follow [winapp toolchain policy](winapp-toolchain.md): use the latest official stable CLI
+by default, honor an explicit version pin, preserve the actual installation channel, and
+verify the selected executable from a fresh shell after an update. Read release-tag-matched
+upstream docs and the current command help/schema before deciding a capability is missing.
+Retain the release, executable/package identity and documentation snapshots as inputs.
+Do not update during execution/resume, silently bypass setup failures, or change PowerToys
+bits as part of updating this automation dependency.
 
-2. **PT runner present** — `Test-PtRunnerAdmin` should show the runner exists. If it doesn't exist, start PowerToys (`Start-Process "$env:LOCALAPPDATA\PowerToys\PowerToys.exe"`).
+## Pre-flight checks (do these first)
 
-3. **Module installed** — `Get-PtModuleSettings -ModuleDir <ModuleDir>` (or `Get-CmdPalSettings` for CmdPal) returns non-null.
+1. **Admin check — skip admin-required coverage by default when not elevated.** Run `Test-PtAdmin` and record the result. If it returns `False`, skip `[ADMIN: YES]` items and continue all `[ADMIN: NO]` items. Do not abort the module, request additional authorization to skip, or attempt elevation just to run those checks.
 
-4. **Interactive-desktop availability + session attachment** — the single most common cause of false-BLOCKED reports is a session mismatch where the agent runs in an elevated **non-console session** (e.g. RDP that's been disconnected/minimized, fast user switching, run-as-different-user, or scheduled-task-with-highest-privilege). In that scenario `Test-PtAdmin=True` but `GetForegroundWindow()=0` and `SendInput` returns `ERROR_ACCESS_DENIED (5)` — input injection cannot reach the active desktop.
+   Retain every item in the inventory. Record each skipped `[ADMIN: YES]` item via `Add-PtVerificationDispositions` as `SKIPPED` with category `SKIP-ADMIN` (`requires elevation; current session is not elevated`) and the `Test-PtAdmin=False` evidence. Do not claim full sign-off with skipped coverage. This known prerequisite skip does not require trying privileged entry-paths.
 
-   ```powershell
-   # Sessions
-   $agentSession   = [Diagnostics.Process]::GetCurrentProcess().SessionId
-   $consoleSession = (Get-Process explorer -EA SilentlyContinue | Select-Object -First 1).SessionId
-   "Agent session=$agentSession  Console explorer session=$consoleSession"
+2. **Target runtime matches the declared BITS.** Identify the intended current-session Runner/host
+   by actual path, process generation and integrity. `Test-PtRunnerAdmin` is an elevation probe,
+   not proof of the artifact under test. On the installed path, locate the actual installation;
+   on the local-build path, verify the selected build output and do not start an installed copy
+   as a fallback. If the target is absent, record it and perform any authorized launch later as
+   explicit setup, after preservation. The template's `Preflight` callback remains read-only.
 
-   # Foreground + Shell COM probe (use scripts/pt-session-diagnose.ps1 for the full version)
-   Add-Type 'using System; using System.Runtime.InteropServices; public class FG4 { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }'
-   $hasFg = $false
-   for ($i = 0; $i -lt 5; $i++) { if ([FG4]::GetForegroundWindow() -ne [IntPtr]::Zero) { $hasFg=$true; break }; Start-Sleep -Milliseconds 200 }
-   $shellOk = $false
-   try { $shellOk = (@((New-Object -ComObject Shell.Application).Windows()).Count -ge 0) } catch {}
-   "Interactive desktop: ForegroundOk=$hasFg  ShellComOk=$shellOk"
+   For an installed-module check that needs Runner, starting a stopped Runner through its normal
+   non-elevated Windows shortcut is expected setup unless there is a concrete conflict.
+   Record the initial state, preserve affected resources before launch, and verify in cleanup
+   that Runner is stopped again. If it was already running, leave it running.
+   Check `pt-session-diagnose.ps1`'s **PowerToys process isolation** output for any orphaned or
+   out-of-install `PowerToys*.exe` processes (e.g., an old local Debug build) competing on
+   `%LOCALAPPDATA%\Microsoft\PowerToys\settings.json` before capturing baselines or mutating state.
 
-   if (-not $hasFg -and $agentSession -ne $consoleSession) {
-       Write-Host "===========================================================" -ForegroundColor Red
-       Write-Host "NON-INTERACTIVE SESSION DETECTED" -ForegroundColor Red
-       Write-Host "Agent is in Session $agentSession but the active console is Session $consoleSession." -ForegroundColor Red
-       Write-Host "SendInput, global hotkeys, and arrow-key navigation will NOT work here." -ForegroundColor Red
-       Write-Host "Items requiring input injection will be marked BLK-ENV up-front." -ForegroundColor Red
-       Write-Host "Mitigation: see references/environment-setup.md, or relaunch in console session:" -ForegroundColor Yellow
-       Write-Host "  psexec -accepteula -h -i $consoleSession -s pwsh.exe" -ForegroundColor Yellow
-       Write-Host "===========================================================" -ForegroundColor Red
-       # Continue verification — schema/UIA/CLI-based tests still produce real evidence
-   }
-   ```
+3. **Target module is available and ready.** Check the appropriate executable/DLL/package and its
+   actual host against BITS. Existing settings are read-only configuration evidence, not proof of
+   installation, loading or readiness. A new module PR may have no prior settings; preserve that
+   absence instead of fabricating configuration to pass this check. On a build path, inspect
+   build/registration side effects before invoking build targets, not only before launching UI.
 
-   **Key distinction** (all rows assume `Admin=True`):
-   - **ForegroundOk + ShellComOk** → Everything works — interactive elevated session.
-   - **ShellComOk only (ForegroundOk false)** → Non-interactive (e.g. Session ≠ console, RDP minimized, screen locked, screensaver). Only schema / UIA-invoke / CLI / Named-Event tests work. Mark input-injection items as `BLK-ENV` and **cite `references/environment-setup.md` in the report** so the user can fix env and re-run.
-   - **Neither (ShellComOk false)** → Session 0 / service context — even Shell COM fails. Very few tests possible.
+4. **Check the input desktop, displays, and DPI scaling separately from elevation.** Run
+   [`pt-session-diagnose.ps1`](../scripts/pt-session-diagnose.ps1) as a recorded preflight step,
+   not as a helper import. It reports the shell and Explorer sessions, foreground HWND,
+   Shell COM availability, active TSF/IME profile, and each display's `DeviceName` (`\\.\DISPLAY<N>`),
+   physical resolution, and DPI scale %. An elevated token or an RDP session marked *Active*
+   does not prove that input can reach the target.
 
-5. **Discipline: try AT LEAST 2 distinct entry-paths before marking BLOCKED.** For Peek/FZ/Workspaces/Image Resizer/PowerRename/File Locksmith specifically, the obvious entry-path is the global hotkey but Shell.Application COM driving Explorer also works — see per-module profiles under `references/modules/`. Marking BLOCKED after trying only the CLI launch (a common trap) hides easily-PASS-able items in an interactive session.
+   If the foreground HWND is zero, use [`Test-PtInteractiveDesktop`](../scripts/pt-explorer.ps1)
+   for a bounded recheck. If there is still no foreground, do not inject input; record `BLK-ENV`
+   for affected checks and cite [environment setup](environment-setup.md). A Shell COM failure
+   blocks routes that need Explorer automation, not all verification. Continue independent
+   UIA, CLI, named-event or file checks where their own prerequisites hold.
 
-## Bootstrap (paste at start of your verification script)
+   Use the reported display count to determine multi-monitor eligibility (`BLK-HARDWARE` on
+   1-display hosts) and the live `\\.\DISPLAY<N>` number for monitor-indexed JSON files
+   (e.g., Workspaces `monitor-configuration` and FancyZones `applied-layouts.json`). Because
+   `winapp` / UIA returns **physical pixels** while default `pwsh.exe` threads are DPI-unaware,
+   always use `[PtDesktop]::SetCursorPos` (`scripts/pt-desktop.ps1`) or wrap custom P/Invoke
+   mouse/window-rect calls in `SetThreadDpiAwarenessContext((IntPtr)(-4))` (`PER_MONITOR_AWARE_V2`)
+   so coordinates match 1:1 at any display scale (`100%`, `125%`, `150%`, `200%`, or mixed-DPI).
 
-```powershell
-$skill = '<this skill folder>'   # the folder containing SKILL.md
-Get-ChildItem "$skill\scripts" -Filter '*.ps1' | ForEach-Object { . $_.FullName }
+5. **Discipline: try AT LEAST 2 distinct entry-paths before marking a drivable item BLOCKED.** The default missing-elevation skips in check 1 are exempt; do not attempt privileged operations to satisfy this rule. For Peek/FZ/Workspaces/Image Resizer/PowerRename/File Locksmith specifically, the obvious entry-path is the global hotkey but Shell.Application COM driving Explorer also works — see per-module profiles under `references/modules/`. Marking BLOCKED after trying only the CLI launch (a common trap) hides easily-PASS-able items in an interactive session.
 
-$workspace = "$env:TEMP\verify-<Module>-$(Get-Date -Format yyyyMMdd-HHmmss)"
-New-Item -ItemType Directory -Path $workspace, "$workspace\artifacts" | Out-Null
-$report = "$workspace\verify-<Module>.md"
+6. **Match each required child to an observer before mutation.** Identify UIA, pixels, time-series/video,
+   speech, process or persistence evidence as appropriate. Record an unavailable observer as a specific
+   coverage limitation; do not spend repeated static captures trying to prove animation, first-frame
+   flashes or complete speech. Immediately check the first capture for occlusion and missing landmarks.
 
-"# <Module> verification — $(Get-Date -Format 'yyyy-MM-dd HH:mm')" | Set-Content $report
-"" | Add-Content $report
-"## Pre-flight" | Add-Content $report
-"- IsAdmin: $(Test-PtAdmin)" | Add-Content $report
-"- PT runner: PID=$((Test-PtRunnerAdmin).Pid) Elevated=$((Test-PtRunnerAdmin).Elevated)" | Add-Content $report
+7. **Verify rollback capability, not just backup existence.** Identify every affected resource, ownership,
+   integrity level, restore operation and comparison. On a shared non-admin desktop, do not use Show
+   Desktop or equivalent broad mutations if any affected user/elevated window cannot safely be restored.
+   Block that variant or use an already authorized disposable environment; never close user windows
+   or expand privileges to simplify fixtures. Capture page/tab/IME state when it will be changed.
 
-# Then proceed with pre-flight checks #4-#6 above and write their results into the report.
-```
+## One run, bounded work, incremental review
+
+- Keep one assessment run; use local reopen/correction for observer mistakes rather than creating a
+  replacement full run. Preserve valid failures and all original evidence.
+- Review 3-5 related items at a time, before broad state changes. Record raw data first, inspect
+  capture quality and exact saved values (including every shortcut modifier), then commit judgments.
+  Use `Get-PtVerificationReview`, not repeated full evidence validation, to locate pending reviews.
+- Lint every new or edited run-local driver `.ps1` with
+  `pwsh -NoProfile -Command ". '$skill\scripts\pt-driver-lint.ps1'; Test-PtDriverScript -Path '<driver.ps1>' -ThrowOnError"`
+  before launching it against live PowerToys UI (~0.3s, catches syntax errors, unknown `*-Pt*`
+  commands, and invalid `-ParamName` typos before mutating desktop state).
+- Use `Invoke-PtVerificationCase` / `Invoke-PtVerificationStep` with `try { ... } finally { ... }`
+  for recorded execution and cleanup. Do not use failure counters or an unrelated recording error
+  to mark other cases unavailable; no automatic retry is added. Keep per-call timeouts,
+  target/input guards, and explicit restoration. For interrupted execution, inspect and recover
+  affected resources ([session safety](session-safety.md#independent-runs-and-interrupted-work))
+  before requesting a new invocation; do not replay the old gesture.
+- If a shared host disappears, stop dependent driving. Diagnose the originating transition once;
+  recover explicitly as Diagnostic. Start later independent Normal cases only after
+  readiness is demonstrated. If recovery fails, reference the same obstacle instead of repeated waits.
+
+## Bootstrap
+
+Use PowerShell 7. Prepare the explicit item/subassertion inventory and actual source-input
+list from [recording-workflow.md](recording-workflow.md) before any UI discovery.
+Use the [run template](../templates/verification-run.ps1) and its
+[shared invocation](recording-workflow.md#1-prepare). In `-Preflight`,
+run the session diagnostic and record `Test-PtAdmin` and `Test-PtRunnerAdmin`. Put launches,
+navigation and other mutations in `-Cases`, after capturing their baselines. Where manual
+bootstrap is supported, use [Step 1 of the playbook](../SKILL.md#step-1--bootstrap).
 
 ## State hygiene (CRITICAL — always restore)
 
-Wrap any settings/registry mutation in try/finally:
+For Color Picker, Workspaces, Shortcut Guide and Environment Variables, use the [shared session contract](session-safety.md):
+capture borrowed Settings state before navigation, register actual owned creations,
+declare cleanup dependencies and verify restoration against this run's original snapshots. The thin template
+enables this layer; direct drivers must open it explicitly. Never close a pre-existing
+Editor/Settings/Welcome window merely to obtain a cleaner fixture. Unsupported IME,
+draft or unexposed UI state remains an explicit preservation limitation.
+On cleanup failure, name the unresolved resources and preserve their original baselines.
+Resolve them before subsequent dependent work; the next module runs its own preflight.
 
-```powershell
-# Per-item: settings.json edits
-$bk = Backup-PtModuleSettings -ModuleDir <ModuleDir>
-try {
-    # ... mutate + assert ...
-} finally {
-    Restore-PtModuleSettings -ModuleDir <ModuleDir> -BackupPath $bk
-}
+Wrap settings and registry mutations in `try`/`finally` using the
+[paired snapshot helpers](helper-workflow.md#pair-snapshots-with-restoration-before-changing-state).
+Prepare and persist capture/restore pairs before mutation, including original absence. Native
+window placement is not a backup of application page/tab/IME state. The scenario's UI-only
+mutation contract still applies; do not overwrite unrelated state.
 
-# After GPO/admin tests
-Remove-Item HKLM:\Software\Policies\PowerToys -Recurse -Force -EA SilentlyContinue
-Remove-Item HKCU:\Software\Policies\PowerToys -Recurse -Force -EA SilentlyContinue
-Remove-Item 'C:\Windows\PolicyDefinitions\PowerToys.admx' -Force -EA SilentlyContinue
-Remove-Item 'C:\Windows\PolicyDefinitions\en-US\PowerToys.adml' -Force -EA SilentlyContinue
+For an existing file, pass the known test-written state to `Restore-PtFileSnapshot -ExpectedState`
+and record the comparison as restoration evidence. Use [owned directory rollback](directory-snapshots.md)
+for an originally absent file; do not pre-create it to satisfy an existing-file API.
+Never infer a known post-state from a fresh snapshot of unexplained concurrent changes.
 
-# Spawned processes (notepad, regedit, etc.) — kill by PID, not by name
-foreach ($pid in $spawnedPids) { Stop-Process -Id $pid -Force -EA SilentlyContinue }
-```
+Close only tracked test-owned windows/tabs, not shared host processes. Restore only the specific
+files/registry values the case owned; never remove whole policy trees as a cleanup shortcut.
 
-## Final wrap-up (run AFTER all per-item tables are written)
+## Final wrap-up (after incremental item review)
 
-1. **Run state-hygiene cleanup** above for everything that wasn't restored per-item.
-2. **Write the top-of-report summary** per `references/reporting-format.md` §B.
-3. **Write the §G Retrospective** — reflect on the run itself: every friction (classified by source + severity + minutes/attempts cost + suggested fix), or `Everything was smooth — no friction encountered.` See `references/reporting-format.md` §G. Don't skip it; it's how the skill improves.
-4. **Verify every screenshot referenced in the report actually exists on disk** (before the move, while paths still resolve under `$workspace`):
-   ```powershell
-   $missing = Get-Content $report | Select-String 'artifacts/L\d+/step-\d+-[^\.\s]+\.(png|txt|log|json|ps1)' -AllMatches |
-       ForEach-Object { $_.Matches.Value } | Sort-Object -Unique |
-       Where-Object { -not (Test-Path (Join-Path $workspace $_)) }
-   if ($missing) { Write-Warning "Missing artifacts: $($missing -join ', ')" }
-   ```
-5. **Move the workspace to the sign-off archive** (LAST step, after the report + artifact check pass):
-   ```powershell
-   $signoff = "$env:OneDrive\PowerToys\Module-Signoff"
-   New-Item -ItemType Directory -Path $signoff -Force | Out-Null
-   $final = Join-Path $signoff (Split-Path $workspace -Leaf)
-   Move-Item -Path $workspace -Destination $final -Force
-   $report = Join-Path $final (Split-Path $report -Leaf)
-   ```
-   The report uses **relative** `artifacts/…` paths, so the whole tree moves intact.
-6. **Print the FINAL (moved) report path** as the very last line of your response — the `…\Module-Signoff\verify-<Module>-<timestamp>\verify-<Module>.md` path, NOT the temp path.
+1. **Run state-hygiene cleanup** in a Normal Cleanup recording context for everything not restored
+   per-item. Register the baseline comparisons as Restoration evidence; a successful command is
+   not proof of restored state. Record every required subassertion, including NOT-OBSERVED parts
+   of failed items, and complete the inventory without promoting diagnostic recovery to PASS.
+2. **Extract execution statistics before final sealing.** After execution and cleanup
+   operations settle, pin the Task 1 session-log cutoff. The same agent reads that bounded
+   history to produce `statistics.json`: group direct agent requests by tool type, and use
+   outer case steps for attempts, driver duration, span and errors. Do not count nested
+   helper calls or loop iterations. The fixed exporter displays these tables in `report.html`.
+   Exclude Task 2
+   statistics/report work, retain case attribution gaps, and never invent missing counts.
+   Register the JSON through the reporting-only Diagnostic step or the template's
+   `-Report` callback. See [statistics rules](reporting-format.md#agent-origin-execution-statistics).
+   Use the documented timezone-preserving parser and sanity checks; an empty parsed result is not
+   evidence that no agent requests occurred.
+3. **Finalize using the fixed exporter.** Pass the statistics-informed §G retrospective to
+   `Complete-PtVerificationRun`; use `-NoFriction` only when justified. Validate the workspace
+   with `Test-PtVerificationArchive`.
+   The exporter generates readable `report.html`, complete `details.md` and machine-readable results,
+   and rejects missing/changed evidence. Historical cleanup failures and the latest restoration
+   receipts are shown separately; the overall signoff gate remains conservative.
+   Use `Export-PtVerificationReport` for an interrupted/partial run; do not erase its failed steps.
+4. **Archive only after validation succeeds**, following
+   [SKILL.md Step 7](../SKILL.md#step-7--archive-the-workspace-to-the-sign-off-folder-do-this-last)
+   for the scenario-specific destination and archive validation. Never merge into or overwrite an
+   earlier archive. Preserve relative evidence paths; keep a live recovery workspace in place and
+   archive an immutable copy when moving it would break an unresolved obligation.
+5. **Print the archived report path or PR-batch index**, not only the temporary path.
 
 ## Hard rules
 
-- **Never silently send keys via SendInput** to a target window without first calling `Assert-PtForegroundOrAbort -AppId <id>`. Keys silently leak to your terminal if the target isn't foreground.
-- **Never mark BLOCKED without trying at least 2 distinct entry-paths from the drive-stack** (SKILL.md §2). If you can't drive the item, name the specific obstacle (not "I can't").
+- **Never silently send keys via SendInput** without a foreground guard. Prefer `-Hwnd <exact-window>`
+  or `Send-PtChord -Hwnd`; `-AppId` alone cannot distinguish multiple windows of one process.
+- **Try at least 2 distinct entry-paths from the drive-stack before marking BLOCKED** (SKILL.md §2), except for the default missing-elevation skips in pre-flight check 1. Always name the specific obstacle and retain the skipped coverage in the report.
 - **Never assume any external repo is cloned locally.** The helpers under `scripts/` are self-contained. Use `Test-Path` guards before referencing any external path.
 - **Never invent test steps for a `[CLARITY: VAGUE-*]` item** — mark it **FAIL (cause: checklist-ambiguous)** and quote the original wording so the user can fix the checklist. The checklist is test code; an undefinable test is a broken test.
 - **Always restore state** before exiting (even on error). State hygiene wraps every mutation in try/finally.
 - **Separate the two FAIL causes**: *product* FAILs are bugs to file; *checklist* FAILs (stale feature or ambiguous spec) are items to rewrite/prune. If a large share of a module's items are checklist-FAILs, the checklist needs an overhaul before re-verifying — don't punt drivable items into a FAIL.
-- **Never continue past 3 consecutive errors against the same item** — mark it BLOCKED with the concrete symptom/obstacle and move on. Per-item budget is ~5 minutes; if stuck longer, it's BLOCKED (name the wall).
+- **Never treat failure counters as proof that other cases cannot run.** Record the actual
+  failed operation and affected prerequisites, preserve its error, and continue independent
+  coverage when safe. Missing execution records and interrupted gestures are not ordinary
+  completed failures: restore owned state and retain those evidence gaps.
