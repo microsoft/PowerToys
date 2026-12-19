@@ -10,7 +10,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Peek.FilePreviewer.Models;
 using Windows.Foundation;
 
-namespace Peek.Common.UnitTests
+namespace Peek.FilePreviewer.UnitTests
 {
     [TestClass]
     public class ImagePreviewBufferTests

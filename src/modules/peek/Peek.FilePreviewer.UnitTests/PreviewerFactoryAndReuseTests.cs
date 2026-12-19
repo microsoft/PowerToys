@@ -16,7 +16,7 @@ using Peek.FilePreviewer.Previewers;
 using Peek.FilePreviewer.Previewers.Interfaces;
 using Windows.Storage;
 
-namespace Peek.Common.UnitTests
+namespace Peek.FilePreviewer.UnitTests
 {
     [TestClass]
     public class PreviewerFactoryAndReuseTests
