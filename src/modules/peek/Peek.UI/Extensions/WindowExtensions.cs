@@ -1,11 +1,13 @@
-﻿// Copyright (c) Microsoft Corporation
+// Copyright (c) Microsoft Corporation
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.Runtime.InteropServices;
 
 using ManagedCommon;
 using Microsoft.UI.Xaml;
+using Peek.UI.Helpers;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
@@ -20,6 +22,14 @@ namespace Peek.UI.Extensions
         {
             var hwnd = new HWND(window.GetWindowHandle());
             return hwnd.GetMonitorScale();
+        }
+
+        internal static bool IsOnSameMonitor(this Window window, HWND otherWindow)
+        {
+            var hwnd = new HWND(window.GetWindowHandle());
+            var windowMonitor = PInvoke_PeekUI.MonitorFromWindow(hwnd, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST);
+            var otherMonitor = PInvoke_PeekUI.MonitorFromWindow(otherWindow, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST);
+            return windowMonitor == otherMonitor;
         }
 
         internal static void CenterOnMonitor(this Window window, HWND hwndDesktop, double? width = null, double? height = null)
@@ -48,17 +58,64 @@ namespace Peek.UI.Extensions
             MONITORINFO info = default(MONITORINFO);
             info.cbSize = 40;
             PInvoke_PeekUI.GetMonitorInfo(monitor, ref info);
-            var dpi = PInvoke_PeekUI.GetDpiForWindow(new HWND((nint)hwndDesktop));
             PInvoke_PeekUI.GetWindowRect(hwndToCenter, out RECT windowRect);
-            var scalingFactor = dpi / 96d;
-            var w = width.HasValue ? (int)(width * scalingFactor) : windowRect.right - windowRect.left;
-            var h = height.HasValue ? (int)(height * scalingFactor) : windowRect.bottom - windowRect.top;
+
+            var currentWidth = Math.Max(1, windowRect.right - windowRect.left);
+            var currentHeight = Math.Max(1, windowRect.bottom - windowRect.top);
+            var monitorWidth = Math.Max(1, info.rcMonitor.right - info.rcMonitor.left);
+            var monitorHeight = Math.Max(1, info.rcMonitor.bottom - info.rcMonitor.top);
             var cx = (info.rcMonitor.left + info.rcMonitor.right) / 2;
             var cy = (info.rcMonitor.bottom + info.rcMonitor.top) / 2;
-            var left = cx - (w / 2);
-            var top = cy - (h / 2);
 
-            SetWindowPosOrThrow(hwndToCenter, default(HWND), left, top, w, h, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+            void MoveToTargetMonitor()
+            {
+                // Keep the window within the target monitor so Windows updates Peek's
+                // monitor and DPI even when moving a large window onto a smaller display.
+                var moveWidth = Math.Min(currentWidth, monitorWidth);
+                var moveHeight = Math.Min(currentHeight, monitorHeight);
+                var moveLeft = cx - (moveWidth / 2);
+                var moveTop = cy - (moveHeight / 2);
+
+                if (moveWidth == currentWidth && moveHeight == currentHeight)
+                {
+                    SetWindowPosOrThrow(hwndToCenter, default(HWND), moveLeft, moveTop, 0, 0, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE);
+                }
+                else
+                {
+                    SetWindowPosOrThrow(hwndToCenter, default(HWND), moveLeft, moveTop, moveWidth, moveHeight, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+                }
+            }
+
+            if (!width.HasValue && !height.HasValue)
+            {
+                MoveToTargetMonitor();
+                return;
+            }
+
+            var currentMonitor = PInvoke_PeekUI.MonitorFromWindow(hwndToCenter, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST);
+            WindowPlacementHelper.Apply(
+                currentMonitor != monitor,
+                MoveToTargetMonitor,
+                () =>
+                {
+                    // Use Peek's own DPI after relocation rather than hwndDesktop's DPI,
+                    // since the invoking window may have a different DPI awareness context.
+                    var dpi = PInvoke_PeekUI.GetDpiForWindow(hwndToCenter);
+                    var scalingFactor = dpi > 0 ? dpi / 96d : 1d;
+
+                    // Quantize requested size to the nearest physical pixel so content sizing stays stable
+                    // and does not alternate between under/over-allocation during repeated resizes.
+                    var w = width.HasValue
+                        ? Math.Max(1, (int)Math.Round(width.Value * scalingFactor, MidpointRounding.AwayFromZero))
+                        : currentWidth;
+                    var h = height.HasValue
+                        ? Math.Max(1, (int)Math.Round(height.Value * scalingFactor, MidpointRounding.AwayFromZero))
+                        : currentHeight;
+                    var left = cx - (w / 2);
+                    var top = cy - (h / 2);
+
+                    SetWindowPosOrThrow(hwndToCenter, default(HWND), left, top, w, h, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+                });
         }
 
         private static void SetWindowPosOrThrow(HWND hWnd, HWND hWndInsertAfter, int x, int y, int cx, int cy, SET_WINDOW_POS_FLAGS uFlags)

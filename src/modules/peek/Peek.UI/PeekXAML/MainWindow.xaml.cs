@@ -4,6 +4,7 @@
 
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 
 using ManagedCommon;
@@ -37,6 +38,7 @@ namespace Peek.UI
 
         private readonly ThemeListener? themeListener;
         private readonly IUserSettings userSettings;
+        private readonly LaunchMonitorTarget _launchMonitorTarget = new();
 
         /// <summary>
         /// Whether the delete confirmation dialog is currently open. Used to ensure only one
@@ -44,10 +46,12 @@ namespace Peek.UI
         /// </summary>
         private bool _isDeleteInProgress;
         private bool _exitAfterClose;
+        private bool _pendingInitialShow;
 
         private IntPtr _keyboardHookHandle;
         private NativeMethods.LowLevelKeyboardProc? _keyboardHookProc;
         private Windows.Win32.Foundation.HWND _cachedWindowHandle;
+        private int _navigationSessionId;
 
         public MainWindow()
         {
@@ -99,7 +103,9 @@ namespace Peek.UI
 
         private async Task DeleteItem()
         {
-            if (ViewModel.CurrentItem == null || _isDeleteInProgress)
+            if (ViewModel.CurrentItem == null ||
+                _isDeleteInProgress ||
+                !FilePreviewer.IsDisplayedPreviewCurrent(ViewModel.CurrentItem))
             {
                 return;
             }
@@ -107,6 +113,7 @@ namespace Peek.UI
             try
             {
                 _isDeleteInProgress = true;
+                ViewModel.SuspendNavigation();
 
                 if (userSettings.ConfirmFileDelete)
                 {
@@ -124,6 +131,7 @@ namespace Peek.UI
             }
             finally
             {
+                ViewModel.ResumeNavigation();
                 _isDeleteInProgress = false;
             }
         }
@@ -146,10 +154,31 @@ namespace Peek.UI
                 _exitAfterClose = true;
             }
 
+            var launchWindowHandle = GetLaunchWindowHandle(selectedItem);
+
             if (firstActivation)
             {
+                // Establish the launch monitor's DPI before activation replaces Explorer
+                // as the foreground window and before the first preview is sized.
+                if (IsValidWindowHandle(launchWindowHandle))
+                {
+                    this.CenterOnMonitor(launchWindowHandle);
+                }
+
+                // Keep the newly created window cloaked until the first PreviewSizeChanged
+                // resizes it, avoiding a visible jump from WinUI's default window dimensions.
+                SetCloaked(true);
                 Activate();
-                Initialize(selectedItem);
+                _pendingInitialShow = true;
+                Initialize(selectedItem, launchWindowHandle);
+
+                if (ViewModel.CurrentItem == null)
+                {
+                    _pendingInitialShow = false;
+                    this.Hide();
+                    SetCloaked(false);
+                }
+
                 return;
             }
 
@@ -162,8 +191,12 @@ namespace Peek.UI
             {
                 if (IsNewSingleSelectedItem(selectedItem))
                 {
-                    Initialize(selectedItem);
-                    Activate(); // Brings existing window into focus in case it was previously minimized
+                    Initialize(selectedItem, launchWindowHandle);
+                    if (ViewModel.CurrentItem != null && !_pendingInitialShow)
+                    {
+                        Activate(); // Brings existing window into focus in case it was previously minimized
+                        WindowHelpers.BringToForeground(this.GetWindowHandle());
+                    }
                 }
                 else
                 {
@@ -172,7 +205,7 @@ namespace Peek.UI
             }
             else
             {
-                Initialize(selectedItem);
+                Initialize(selectedItem, launchWindowHandle);
             }
         }
 
@@ -187,6 +220,9 @@ namespace Peek.UI
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated)
             {
+                Interlocked.Increment(ref _navigationSessionId);
+                ViewModel.CancelPendingNavigation();
+
                 var userSettings = Application.Current.GetService<IUserSettings>();
                 if (userSettings.CloseAfterLosingFocus)
                 {
@@ -197,23 +233,31 @@ namespace Peek.UI
 
         private void PreviousNavigationInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
+            _launchMonitorTarget.Clear();
             ViewModel.AttemptPreviousNavigation();
+            args.Handled = true;
         }
 
         private void NextNavigationInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
+            _launchMonitorTarget.Clear();
             ViewModel.AttemptNextNavigation();
+            args.Handled = true;
         }
 
         private void CloseInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
             Uninitialize();
+            args.Handled = true;
         }
 
-        private void Initialize(SelectedItem selectedItem)
+        private void Initialize(SelectedItem selectedItem, Windows.Win32.Foundation.HWND launchWindowHandle)
         {
             var bootTime = new System.Diagnostics.Stopwatch();
             bootTime.Start();
+
+            Interlocked.Increment(ref _navigationSessionId);
+            _launchMonitorTarget.BeginInitialization((nint)launchWindowHandle);
 
             FilePreviewer.ShowFilePreviewTooltip = Application.Current.GetService<IUserSettings>().ShowFilePreviewTooltip;
 
@@ -223,7 +267,16 @@ namespace Peek.UI
             // don't show anything - just return silently to avoid stealing focus
             if (ViewModel.CurrentItem == null)
             {
+                _launchMonitorTarget.Clear();
                 return;
+            }
+
+            // Reopening a hidden, unpinned window must move to the invoking monitor before reading
+            // its DPI or showing, so delayed sizing does not fall back to the previous monitor.
+            bool wasHidden = !AppWindow.IsVisible;
+            if (wasHidden && !TitleBarControl.Pinned && IsValidWindowHandle(launchWindowHandle))
+            {
+                this.CenterOnMonitor(launchWindowHandle);
             }
 
             ViewModel.ScalingFactor = this.GetMonitorScale();
@@ -244,9 +297,13 @@ namespace Peek.UI
             {
                 // Keep teardown best-effort: one failure must not skip later cleanup
                 // or prevent the CLI/-FilePath exit-after-close contract.
+                _pendingInitialShow = false;
+                Interlocked.Increment(ref _navigationSessionId);
+                TryRunUninitializeStep(_launchMonitorTarget.Clear, nameof(LaunchMonitorTarget));
                 TryRunUninitializeStep(UninstallKeyboardHook, nameof(UninstallKeyboardHook));
                 TryRunUninitializeStep(this.Restore, "Restore");
                 TryRunUninitializeStep(() => this.Hide(), "Hide");
+                TryRunUninitializeStep(CancelPendingUncloak, nameof(CancelPendingUncloak));
                 TryRunUninitializeStep(ViewModel.Uninitialize, nameof(ViewModel.Uninitialize));
                 TryRunUninitializeStep(() => ViewModel.ScalingFactor = 1, nameof(ViewModel.ScalingFactor));
                 TryRunUninitializeStep(() => this.Content.KeyUp -= Content_KeyUp, nameof(Content_KeyUp));
@@ -273,6 +330,18 @@ namespace Peek.UI
             }
         }
 
+        private static Windows.Win32.Foundation.HWND GetLaunchWindowHandle(SelectedItem selectedItem)
+        {
+            return selectedItem is SelectedItemByWindowHandle selectedWindow
+                ? selectedWindow.WindowHandle
+                : Windows.Win32.PInvoke_PeekUI.GetForegroundWindow();
+        }
+
+        private static bool IsValidWindowHandle(Windows.Win32.Foundation.HWND windowHandle)
+        {
+            return (nint)windowHandle != 0 && Windows.Win32.PInvoke_PeekUI.GetDpiForWindow(windowHandle) != 0;
+        }
+
         /// <summary>
         /// Handle FilePreviewerSizeChanged event to adjust window size and position accordingly.
         /// </summary>
@@ -280,10 +349,22 @@ namespace Peek.UI
         /// <param name="e">PreviewSizeChangedArgs</param>
         private void FilePreviewer_PreviewSizeChanged(object sender, PreviewSizeChangedArgs e)
         {
-            var foregroundWindowHandle = Windows.Win32.PInvoke_PeekUI.GetForegroundWindow();
+            var peekWindowHandle = new Windows.Win32.Foundation.HWND(this.GetWindowHandle());
+            var targetWindowHandle = new Windows.Win32.Foundation.HWND(
+                _launchMonitorTarget.ResolveForSizeUpdate(
+                    TitleBarControl.Pinned,
+                    (nint)peekWindowHandle,
+                    handle => IsValidWindowHandle(new Windows.Win32.Foundation.HWND(handle))));
 
-            var monitorSize = foregroundWindowHandle.GetMonitorSize();
-            var monitorScale = foregroundWindowHandle.GetMonitorScale();
+            if (!TitleBarControl.Pinned && !this.IsOnSameMonitor(targetWindowHandle))
+            {
+                // Move Peek onto the target monitor before reading Peek's own DPI,
+                // as the invoking window may have a different DPI awareness context.
+                this.CenterOnMonitor(targetWindowHandle);
+            }
+
+            var monitorSize = targetWindowHandle.GetMonitorSize();
+            var monitorScale = this.GetMonitorScale();
 
             // If no size is requested, try to fit to the monitor size.
             Size requestedSize = e.PreviewSize.MonitorSize ?? monitorSize;
@@ -301,12 +382,26 @@ namespace Peek.UI
 
             if (!TitleBarControl.Pinned)
             {
-                this.CenterOnMonitor(foregroundWindowHandle, desiredWindowWidth, desiredWindowHeight);
+                this.CenterOnMonitor(targetWindowHandle, desiredWindowWidth, desiredWindowHeight);
             }
 
+            ViewModel.ScalingFactor = this.GetMonitorScale();
+
+            // Keep activation in the open path so a delayed resize does not reactivate Peek
+            // if the user switched away while an image was decoding.
+            if (!AppWindow.IsVisible || _pendingInitialShow)
+            {
+                bool alreadyCloaked = _pendingInitialShow;
+                _pendingInitialShow = false;
+                ShowWindowAndBringToForeground(alreadyCloaked);
+            }
+        }
+
+        private void ShowWindowAndBringToForeground(bool alreadyCloaked = false)
+        {
             // A hidden WinUI window has no frame yet; showing it directly flashes black. Keep it cloaked until XAML has rendered.
-            bool wasHidden = !AppWindow.IsVisible;
-            if (wasHidden)
+            bool needsUncloak = alreadyCloaked || !AppWindow.IsVisible;
+            if (!alreadyCloaked && !AppWindow.IsVisible)
             {
                 SetCloaked(true);
             }
@@ -314,13 +409,24 @@ namespace Peek.UI
             this.Show();
             WindowHelpers.BringToForeground(this.GetWindowHandle());
 
-            if (wasHidden)
+            if (needsUncloak)
             {
                 UncloakAfterFirstFrames();
             }
         }
 
         private EventHandler<object>? _uncloakOnRendering;
+
+        private void CancelPendingUncloak()
+        {
+            if (_uncloakOnRendering != null)
+            {
+                Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= _uncloakOnRendering;
+                _uncloakOnRendering = null;
+            }
+
+            SetCloaked(false);
+        }
 
         private void SetCloaked(bool cloaked)
         {
@@ -540,14 +646,34 @@ namespace Peek.UI
                     {
                         if (ViewModel.DisplayItemCount > 1)
                         {
-                            handled = DispatcherQueue.TryEnqueue(() => ViewModel.AttemptPreviousNavigation());
+                            var sessionId = Volatile.Read(ref _navigationSessionId);
+                            handled = DispatcherQueue.TryEnqueue(() =>
+                            {
+                                if (!CanDispatchKeyboardNavigation(sessionId))
+                                {
+                                    return;
+                                }
+
+                                _launchMonitorTarget.Clear();
+                                ViewModel.AttemptPreviousNavigation();
+                            });
                         }
                     }
                     else if (!ctrlPressed && altPressed && !shiftPressed && !winPressed && hookStruct.vkCode == VK_RIGHT)
                     {
                         if (ViewModel.DisplayItemCount > 1)
                         {
-                            handled = DispatcherQueue.TryEnqueue(() => ViewModel.AttemptNextNavigation());
+                            var sessionId = Volatile.Read(ref _navigationSessionId);
+                            handled = DispatcherQueue.TryEnqueue(() =>
+                            {
+                                if (!CanDispatchKeyboardNavigation(sessionId))
+                                {
+                                    return;
+                                }
+
+                                _launchMonitorTarget.Clear();
+                                ViewModel.AttemptNextNavigation();
+                            });
                         }
                     }
 
@@ -563,6 +689,14 @@ namespace Peek.UI
             }
 
             return NativeMethods.CallNextHookEx(_keyboardHookHandle, nCode, wParam, lParam);
+        }
+
+        private bool CanDispatchKeyboardNavigation(int expectedSessionId)
+        {
+            return Volatile.Read(ref _navigationSessionId) == expectedSessionId &&
+                AppWindow.IsVisible &&
+                !_isDeleteInProgress &&
+                Windows.Win32.PInvoke_PeekUI.GetForegroundWindow() == _cachedWindowHandle;
         }
 
         public void Dispose()
