@@ -1205,9 +1205,9 @@ function Add-PtVerificationAssertion {
     if ($Verdict -eq 'PASS' -and -not @($Evidence | Where-Object { -not $_.ReferenceOnly }).Count) {
         throw 'Cross-attempt references cannot establish a fresh PASS; observe the Normal path in this attempt.'
     }
-    if ($Verdict -eq 'PASS' -and (Test-PtReportAssertionRollup $metadata) -and
+    if ($Verdict -eq 'PASS' -and $metadata.Scenario -ne 'InfrastructureAcceptance' -and
         -not @($Evidence | Where-Object { -not $_.ReferenceOnly -and -not $_.Synthetic }).Count) {
-        throw 'Checklist assertion PASS requires fresh, non-synthetic evidence of the behavior.'
+        throw 'Product assertion PASS requires fresh, non-synthetic evidence of the behavior.'
     }
     Add-PtReportEvent $Attempt.Run 'AssertionObserved' @{
         AssertionId = $AssertionId; Verdict = $Verdict; Category = $Category; Reason = $Reason; Evidence = $Evidence
