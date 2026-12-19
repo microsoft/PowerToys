@@ -215,7 +215,7 @@
     <value>Close</value>
   </data>
   <data name="PT_VERSION_CHANGE_ASK_FOR_COMPUTER_RESTART" xml:space="preserve">
-    <value>A new PowerToys version has been installed. Please restart the computer, when possible, to fully reload File Explorer extensions.</value>
+    <value>A new PowerToys version has been installed. Please restart the computer when possible to fully reload File Explorer extensions.</value>
     <comment>File Explorer refers to the Windows File Explorer application.</comment>
   </data>
   <data name="TRAY_ICON_ADMIN_TOOLTIP" xml:space="preserve">
