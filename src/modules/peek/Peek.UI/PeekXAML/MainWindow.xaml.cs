@@ -4,6 +4,7 @@
 
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 
 using ManagedCommon;
@@ -49,6 +50,7 @@ namespace Peek.UI
         private IntPtr _keyboardHookHandle;
         private NativeMethods.LowLevelKeyboardProc? _keyboardHookProc;
         private Windows.Win32.Foundation.HWND _cachedWindowHandle;
+        private int _navigationSessionId;
 
         public MainWindow()
         {
@@ -202,6 +204,7 @@ namespace Peek.UI
         {
             if (args.WindowActivationState == WindowActivationState.Deactivated)
             {
+                Interlocked.Increment(ref _navigationSessionId);
                 ViewModel.CancelPendingNavigation();
 
                 var userSettings = Application.Current.GetService<IUserSettings>();
@@ -237,6 +240,7 @@ namespace Peek.UI
             var bootTime = new System.Diagnostics.Stopwatch();
             bootTime.Start();
 
+            Interlocked.Increment(ref _navigationSessionId);
             _launchMonitorTarget.BeginInitialization((nint)launchWindowHandle);
 
             FilePreviewer.ShowFilePreviewTooltip = Application.Current.GetService<IUserSettings>().ShowFilePreviewTooltip;
@@ -284,6 +288,7 @@ namespace Peek.UI
             {
                 // Keep teardown best-effort: one failure must not skip later cleanup
                 // or prevent the CLI/-FilePath exit-after-close contract.
+                Interlocked.Increment(ref _navigationSessionId);
                 TryRunUninitializeStep(_launchMonitorTarget.Clear, nameof(LaunchMonitorTarget));
                 TryRunUninitializeStep(UninstallKeyboardHook, nameof(UninstallKeyboardHook));
                 TryRunUninitializeStep(this.Restore, "Restore");
@@ -617,8 +622,14 @@ namespace Peek.UI
                     {
                         if (ViewModel.DisplayItemCount > 1)
                         {
+                            var sessionId = Volatile.Read(ref _navigationSessionId);
                             handled = DispatcherQueue.TryEnqueue(() =>
                             {
+                                if (!CanDispatchKeyboardNavigation(sessionId))
+                                {
+                                    return;
+                                }
+
                                 _launchMonitorTarget.Clear();
                                 ViewModel.AttemptPreviousNavigation();
                             });
@@ -628,8 +639,14 @@ namespace Peek.UI
                     {
                         if (ViewModel.DisplayItemCount > 1)
                         {
+                            var sessionId = Volatile.Read(ref _navigationSessionId);
                             handled = DispatcherQueue.TryEnqueue(() =>
                             {
+                                if (!CanDispatchKeyboardNavigation(sessionId))
+                                {
+                                    return;
+                                }
+
                                 _launchMonitorTarget.Clear();
                                 ViewModel.AttemptNextNavigation();
                             });
@@ -648,6 +665,14 @@ namespace Peek.UI
             }
 
             return NativeMethods.CallNextHookEx(_keyboardHookHandle, nCode, wParam, lParam);
+        }
+
+        private bool CanDispatchKeyboardNavigation(int expectedSessionId)
+        {
+            return Volatile.Read(ref _navigationSessionId) == expectedSessionId &&
+                AppWindow.IsVisible &&
+                !_isDeleteInProgress &&
+                Windows.Win32.PInvoke_PeekUI.GetForegroundWindow() == _cachedWindowHandle;
         }
 
         public void Dispose()
