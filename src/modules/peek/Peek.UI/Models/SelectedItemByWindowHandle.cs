@@ -2,6 +2,9 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
+
+using Peek.Common.Models;
 using Peek.UI.Extensions;
 using Peek.UI.Helpers;
 using Windows.Win32.Foundation;
@@ -17,7 +20,9 @@ namespace Peek.UI.Models
             WindowHandle = windowHandle;
         }
 
-        public override bool Matches(string? path)
+        public override bool Matches(string? path) => Matches(path, matchesCurrentShellItem: null);
+
+        public override bool Matches(string? path, Func<IShellItem, bool>? matchesCurrentShellItem)
         {
             var selectedItems = FileExplorerHelper.GetSelectedItems(WindowHandle);
             var selectedItemsCount = selectedItems?.GetCount() ?? 0;
@@ -26,9 +31,19 @@ namespace Peek.UI.Models
                 return false;
             }
 
-            var fileExplorerSelectedItemPath = selectedItems.GetItemAt(0).ToIFileSystemItem().Path;
-            var currentItemPath = path;
-            return fileExplorerSelectedItemPath != null && currentItemPath != null && fileExplorerSelectedItemPath != currentItemPath;
+            IShellItem firstSelectedItem = selectedItems.GetItemAt(0);
+            if (matchesCurrentShellItem != null)
+            {
+                return !matchesCurrentShellItem(firstSelectedItem);
+            }
+
+            string fileExplorerSelectedItemPath = firstSelectedItem.GetPath();
+            if (string.IsNullOrEmpty(fileExplorerSelectedItemPath))
+            {
+                return true;
+            }
+
+            return path != null && !string.Equals(fileExplorerSelectedItemPath, path, StringComparison.OrdinalIgnoreCase);
         }
     }
 }

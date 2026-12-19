@@ -109,6 +109,9 @@ namespace Peek.UI
                 return;
             }
 
+            // Remove any temporary files that were not cleaned up from a previous session.
+            ShellItemStreamHelper.DeleteTempDirectory();
+
             var cmdArgs = Environment.GetCommandLineArgs();
             if (cmdArgs?.Length > 1)
             {
@@ -140,6 +143,7 @@ namespace Peek.UI
             NativeEventWaiter.WaitForEventLoop(Constants.TerminatePeekEvent(), () =>
             {
                 ShellPreviewHandlerPreviewer.ReleaseHandlerFactories();
+                ShellItemStreamHelper.DeleteTempDirectory();
                 EtwTrace?.Dispose();
                 Environment.Exit(0);
             });
@@ -156,6 +160,7 @@ namespace Peek.UI
 
             RunnerHelper.WaitForPowerToysRunner(powerToysRunnerPid, () =>
             {
+                ShellItemStreamHelper.DeleteTempDirectory();
                 EtwTrace?.Dispose();
                 Environment.Exit(0);
             });
@@ -235,28 +240,35 @@ namespace Peek.UI
         /// <summary>
         /// Handle Peek hotkey
         /// </summary>
-        private void OnShowPeek()
+        private async void OnShowPeek()
         {
-            // null means explorer, not null means CLI
-            if (_selectedItem == null)
+            try
             {
-                // Need to read the foreground HWND before activating Peek to avoid focus stealing
-                // Foreground HWND must always be Explorer or Desktop
-                var foregroundWindowHandle = Windows.Win32.PInvoke_PeekUI.GetForegroundWindow();
-                _selectedItem = new SelectedItemByWindowHandle(foregroundWindowHandle);
+                // null means explorer, not null means CLI
+                if (_selectedItem == null)
+                {
+                    // Need to read the foreground HWND before activating Peek to avoid focus stealing
+                    // Foreground HWND must always be Explorer or Desktop
+                    var foregroundWindowHandle = Windows.Win32.PInvoke_PeekUI.GetForegroundWindow();
+                    _selectedItem = new SelectedItemByWindowHandle(foregroundWindowHandle);
+                }
+
+                if (Window == null)
+                {
+                    Window = new MainWindow();
+                }
+
+                SelectedItem selectedItem = _selectedItem;
+                bool launchedFromCli = _launchedFromCli;
+                _launchedFromCli = false;
+                _selectedItem = null;
+
+                await Window.ToggleAsync(selectedItem, launchedFromCli);
             }
-
-            bool firstActivation = false;
-
-            if (Window == null)
+            catch (Exception ex)
             {
-                firstActivation = true;
-                Window = new MainWindow();
+                Logger.LogError($"Unhandled exception in Peek OnShowPeek: {ex.Message}", ex);
             }
-
-            Window.Toggle(firstActivation, _selectedItem, _launchedFromCli);
-            _launchedFromCli = false;
-            _selectedItem = null;
         }
 
         protected virtual void Dispose(bool disposing)

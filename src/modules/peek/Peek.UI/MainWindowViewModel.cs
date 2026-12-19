@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -23,8 +24,13 @@ using static Peek.UI.Native.NativeMethods;
 
 namespace Peek.UI
 {
-    public partial class MainWindowViewModel : ObservableObject
+    public partial class MainWindowViewModel : ObservableObject, IDisposable
     {
+        /// <summary>
+        /// The time in milliseconds to wait before showing a loading indicator while resolving an item.
+        /// </summary>
+        internal const int LoadingIndicationDelayMs = 250;
+
         /// <summary>
         /// The minimum time in milliseconds between navigation events.
         /// </summary>
@@ -42,6 +48,27 @@ namespace Peek.UI
         private readonly HashSet<int> _deletedItemIndexes = [];
 
         private static readonly string _defaultWindowTitle = ResourceLoaderInstance.ResourceLoader.GetString("AppTitle/Title");
+
+        /// <summary>
+        /// Whether the current item is taking noticeably long to load (e.g. extracting from an archive).
+        /// </summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsShowingLoadingIndicator))]
+        private bool _isLoadingItem;
+
+        /// <summary>
+        /// Whether the window has been shown early while waiting for the first preview size to arrive.
+        /// Keeps the loading indicator continuous across the prep-to-preview handoff without collapsing FilePreview.
+        /// </summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsShowingLoadingIndicator))]
+        private bool _isAwaitingInitialPreview;
+
+        public bool IsShowingLoadingIndicator => IsLoadingItem || IsAwaitingInitialPreview;
+
+        private DispatcherTimer? _loadingIndicationDelayTimer;
+        private CancellationTokenSource? _currentItemLoadingCts;
+        private bool _disposed;
 
         /// <summary>
         /// The actual index of the current item in the items array. Does not necessarily
@@ -62,6 +89,13 @@ namespace Peek.UI
         [ObservableProperty]
         private IFileSystemItem? _currentItem;
 
+        /// <summary>
+        /// Checks whether <paramref name="shellItem"/> refers to the same shell item as the
+        /// currently displayed item without triggering re-extraction.
+        /// </summary>
+        public bool MatchesCurrentShellItem(IShellItem shellItem) =>
+            Items != null && Items.MatchesShellItemAt(_currentIndex, shellItem);
+
         partial void OnCurrentItemChanged(IFileSystemItem? value)
         {
             WindowTitle = value != null
@@ -75,7 +109,7 @@ namespace Peek.UI
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(DisplayItemCount))]
         [NotifyPropertyChangedFor(nameof(HasMultipleItems))]
-        private IReadOnlyList<IFileSystemItem>? _items;
+        private IPreviewItemSource? _items;
 
         /// <summary>
         /// The number of items selected and available to preview. Decreases as the user deletes
@@ -137,28 +171,46 @@ namespace Peek.UI
             NavigationThrottleTimer.Interval = TimeSpan.FromMilliseconds(NavigationThrottleDelayMs);
         }
 
-        public void Initialize(SelectedItem selectedItem)
+        public bool TryPrepareItems(SelectedItem selectedItem)
         {
+            CancelAndDisposeLoadingCts();
+            StopItemLoadingIndication();
+            IsAwaitingInitialPreview = false;
+            IsErrorVisible = false;
+            _deletedItemIndexes.Clear();
+            _currentIndex = DisplayIndex = 0;
+            _navigationDirection = NavigationDirection.Forwards;
+
             switch (selectedItem)
             {
                 case SelectedItemsByPaths selectedItemsByPaths:
-                    InitializeFromCliPaths(selectedItemsByPaths.Paths);
+                    PrepareCliPaths(selectedItemsByPaths.Paths);
                     break;
 
                 case SelectedItemByPath selectedItemByPath:
-                    InitializeFromCli(selectedItemByPath.Path);
+                    PrepareCliPaths(new[] { selectedItemByPath.Path });
                     break;
 
                 case SelectedItemByWindowHandle selectedItemByWindowHandle:
-                    InitializeFromExplorer(selectedItemByWindowHandle.WindowHandle);
+                    PrepareExplorerItems(selectedItemByWindowHandle.WindowHandle);
                     break;
 
                 default:
                     throw new NotImplementedException($"Invalid type of selected item: '{selectedItem.GetType().FullName}'");
             }
+
+            if (Items == null || Items.Count == 0)
+            {
+                CurrentItem = null;
+                return false;
+            }
+
+            return true;
         }
 
-        private void InitializeFromExplorer(HWND foregroundWindowHandle)
+        public Task LoadCurrentItemAsync() => LoadCurrentItemAtIndexAsync(_currentIndex);
+
+        private void PrepareExplorerItems(HWND foregroundWindowHandle)
         {
             try
             {
@@ -167,22 +219,12 @@ namespace Peek.UI
             catch (Exception ex)
             {
                 Logger.LogError("Failed to get File Explorer Items.", ex);
+                Items = null;
             }
-
-            _currentIndex = DisplayIndex = 0;
-
-            CurrentItem = (Items != null && Items.Count > 0) ? Items[0] : null;
         }
 
-        private void InitializeFromCli(string path)
+        private void PrepareCliPaths(IReadOnlyList<string> paths)
         {
-            InitializeFromCliPaths(new[] { path });
-        }
-
-        private void InitializeFromCliPaths(IReadOnlyList<string> paths)
-        {
-            _currentIndex = DisplayIndex = 0;
-
             var items = new List<IFileSystemItem>(paths.Count);
             foreach (var path in paths)
             {
@@ -192,12 +234,15 @@ namespace Peek.UI
                     : new FileItem(path, name));
             }
 
-            Items = items;
-            CurrentItem = items.Count > 0 ? items[0] : null;
+            Items = new StaticPreviewItemSource(items);
         }
 
         public void Uninitialize()
         {
+            CancelAndDisposeLoadingCts();
+            StopItemLoadingIndication();
+            IsAwaitingInitialPreview = false;
+
             _currentIndex = DisplayIndex = 0;
             CurrentItem = null;
             _deletedItemIndexes.Clear();
@@ -206,11 +251,23 @@ namespace Peek.UI
             IsErrorVisible = false;
         }
 
-        public void AttemptPreviousNavigation() => Navigate(NavigationDirection.Backwards);
+        public void AttemptPreviousNavigation() => NavigateSafely(NavigationDirection.Backwards);
 
-        public void AttemptNextNavigation() => Navigate(NavigationDirection.Forwards);
+        public void AttemptNextNavigation() => NavigateSafely(NavigationDirection.Forwards);
 
-        private void Navigate(NavigationDirection direction, bool isAfterDelete = false)
+        private async void NavigateSafely(NavigationDirection direction)
+        {
+            try
+            {
+                await NavigateAsync(direction);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"Unhandled error during navigation: {ex.Message}", ex);
+            }
+        }
+
+        private async Task NavigateAsync(NavigationDirection direction, bool isAfterDelete = false)
         {
             if (NavigationThrottleTimer.IsEnabled)
             {
@@ -219,6 +276,8 @@ namespace Peek.UI
 
             if (Items == null || Items.Count == _deletedItemIndexes.Count)
             {
+                CancelAndDisposeLoadingCts();
+                StopItemLoadingIndication();
                 _currentIndex = DisplayIndex = 0;
                 CurrentItem = null;
                 return;
@@ -234,8 +293,6 @@ namespace Peek.UI
             }
             while (_deletedItemIndexes.Contains(_currentIndex));
 
-            CurrentItem = Items[_currentIndex];
-
             // If we're navigating forwards after a delete operation, the displayed index does not
             // change, e.g. "(2/3)" becomes "(2/2)".
             if (isAfterDelete && direction == NavigationDirection.Forwards)
@@ -244,8 +301,114 @@ namespace Peek.UI
             }
 
             DisplayIndex = MathHelper.Modulo(DisplayIndex + offset, DisplayItemCount);
-
             NavigationThrottleTimer.Start();
+
+            await LoadCurrentItemAtIndexAsync(_currentIndex);
+        }
+
+        private async Task LoadCurrentItemAtIndexAsync(int index)
+        {
+            CancellationToken token = StartItemLoadingIndication();
+
+            try
+            {
+                if (Items == null || index < 0 || index >= Items.Count)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(index), "Index out of bounds for available items.");
+                }
+
+                IFileSystemItem? resolvedItem = await Items.GetItemAtAsync(index, token);
+
+                token.ThrowIfCancellationRequested();
+
+                StopItemLoadingIndication(token);
+
+                if (resolvedItem != null)
+                {
+                    CurrentItem = resolvedItem;
+                }
+                else
+                {
+                    CurrentItem = null;
+                    string errorMessage = ResourceLoaderInstance.ResourceLoader.GetString("CompressedItemExtractionError");
+                    Logger.LogError($"Could not resolve preview item at index {index}.");
+                    ShowError(errorMessage);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                StopItemLoadingIndication(token);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"Error loading item at index {index}: {ex.Message}", ex);
+                if (!token.IsCancellationRequested)
+                {
+                    StopItemLoadingIndication(token);
+                    CurrentItem = null;
+                    string errorMessage = ResourceLoaderInstance.ResourceLoader.GetString("CompressedItemExtractionError");
+                    ShowError(errorMessage);
+                }
+            }
+        }
+
+        private CancellationToken StartItemLoadingIndication()
+        {
+            CancelAndDisposeLoadingCts();
+            _currentItemLoadingCts = new CancellationTokenSource();
+            CancellationToken token = _currentItemLoadingCts.Token;
+
+            StartLoadingTimer(token);
+            IsErrorVisible = false;
+
+            return token;
+        }
+
+        private void StopItemLoadingIndication(CancellationToken? originatingToken = null)
+        {
+            if (originatingToken == null || (_currentItemLoadingCts != null && _currentItemLoadingCts.Token == originatingToken))
+            {
+                StopLoadingTimer();
+                IsLoadingItem = false;
+            }
+        }
+
+        private void StartLoadingTimer(CancellationToken token)
+        {
+            StopLoadingTimer();
+
+            _loadingIndicationDelayTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(LoadingIndicationDelayMs),
+            };
+
+            _loadingIndicationDelayTimer.Tick += (_, _) =>
+            {
+                if (!token.IsCancellationRequested)
+                {
+                    IsLoadingItem = true;
+                }
+
+                StopLoadingTimer();
+            };
+
+            _loadingIndicationDelayTimer.Start();
+        }
+
+        private void StopLoadingTimer()
+        {
+            _loadingIndicationDelayTimer?.Stop();
+            _loadingIndicationDelayTimer = null;
+        }
+
+        private void CancelAndDisposeLoadingCts()
+        {
+            if (_currentItemLoadingCts != null)
+            {
+                _currentItemLoadingCts.Cancel();
+                _currentItemLoadingCts.Dispose();
+                _currentItemLoadingCts = null;
+            }
         }
 
         /// <summary>
@@ -253,9 +416,9 @@ namespace Peek.UI
         /// </summary>
         /// <param name="skipConfirmationChecked">The IsChecked property of the "Don't ask me
         /// again" checkbox on the delete confirmation dialog.</param>
-        public void DeleteItem(bool? skipConfirmationChecked, nint hwnd)
+        public async Task DeleteItemAsync(bool? skipConfirmationChecked, nint hwnd)
         {
-            if (CurrentItem == null)
+            if (CurrentItem == null || CurrentItem.IsTemporary)
             {
                 return;
             }
@@ -309,7 +472,7 @@ namespace Peek.UI
                 ReinstateDeletedFile(item, index);
             });
 
-            Navigate(_navigationDirection, isAfterDelete: true);
+            await NavigateAsync(_navigationDirection, isAfterDelete: true);
         }
 
         /// <summary>
@@ -414,6 +577,27 @@ namespace Peek.UI
             }
 
             ((DispatcherTimer)sender).Stop();
+        }
+
+        protected virtual void Dispose(bool disposing)
+        {
+            if (!_disposed)
+            {
+                if (disposing)
+                {
+                    CancelAndDisposeLoadingCts();
+                    StopLoadingTimer();
+                    NavigationThrottleTimer.Stop();
+                }
+
+                _disposed = true;
+            }
+        }
+
+        public void Dispose()
+        {
+            Dispose(disposing: true);
+            GC.SuppressFinalize(this);
         }
     }
 }

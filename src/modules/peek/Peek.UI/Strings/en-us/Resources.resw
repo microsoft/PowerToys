@@ -373,6 +373,10 @@
     <value>No files selected or this folder is not supported for preview.</value>
     <comment>Displayed when Peek is activated in a virtual folder (like Home or Recent) where file selection cannot be retrieved.</comment>
   </data>
+  <data name="CompressedItemExtractionError" xml:space="preserve">
+    <value>Could not prepare this item for preview.</value>
+    <comment>Displayed when a virtual shell item (such as a file inside a compressed archive or on a portable device) could not be prepared for preview.</comment>
+  </data>
   <data name="DeleteFileError_NotFound" xml:space="preserve">
     <value>The file cannot be found. Please check if the file has been moved, renamed, or deleted.</value>
     <comment>Displayed if the file or path was not found</comment>
