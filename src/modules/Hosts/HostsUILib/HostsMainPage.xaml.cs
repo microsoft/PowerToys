@@ -18,7 +18,23 @@ namespace HostsUILib.Views
 {
     public partial class HostsMainPage : Page
     {
+        public static readonly DependencyProperty DialogEntryProperty = DependencyProperty.Register(
+            nameof(DialogEntry),
+            typeof(Entry),
+            typeof(HostsMainPage),
+            new PropertyMetadata(null));
+
         public MainViewModel ViewModel { get; private set; }
+
+        /// <summary>
+        /// Gets or sets the entry shown in <see cref="EntryDialog"/>. The add and edit flows replace it
+        /// before the dialog opens, so it is a dependency property that the dialog's bindings follow.
+        /// </summary>
+        public Entry DialogEntry
+        {
+            get => (Entry)GetValue(DialogEntryProperty);
+            set => SetValue(DialogEntryProperty, value);
+        }
 
         public ICommand NewDialogCommand => new AsyncRelayCommand(OpenNewDialogAsync);
 
@@ -38,6 +54,7 @@ namespace HostsUILib.Views
         {
             InitializeComponent();
             ViewModel = viewModel;
+            DialogEntry = new Entry();
 
             DataContext = ViewModel;
         }
@@ -67,18 +84,18 @@ namespace HostsUILib.Views
             EntryDialog.PrimaryButtonText = resourceLoader.GetString("UpdateBtn");
             EntryDialog.PrimaryButtonCommand = UpdateCommand;
             var clone = ViewModel.Selected.Clone();
-            EntryDialog.DataContext = clone;
+            DialogEntry = clone;
             await EntryDialog.ShowAsync();
         }
 
         private void Add()
         {
-            ViewModel.Add(EntryDialog.DataContext as Entry);
+            ViewModel.Add(DialogEntry);
         }
 
         private void Update()
         {
-            ViewModel.Update(Entries.SelectedIndex, EntryDialog.DataContext as Entry);
+            ViewModel.Update(Entries.SelectedIndex, DialogEntry);
         }
 
         private void Delete()
@@ -239,7 +256,7 @@ namespace HostsUILib.Views
             EntryDialog.PrimaryButtonText = resourceLoader.GetString("AddBtn");
             EntryDialog.PrimaryButtonCommand = AddCommand;
 
-            EntryDialog.DataContext = template == null
+            DialogEntry = template == null
                 ? new Entry(ViewModel.NextId, string.Empty, string.Empty, string.Empty, true)
                 : new Entry(ViewModel.NextId, template.Address, template.Hosts, template.Comment, template.Active);
 
