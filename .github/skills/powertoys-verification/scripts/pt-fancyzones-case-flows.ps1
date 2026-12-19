@@ -244,17 +244,25 @@ function Save-PtFancyZonesDefaultEvidence {
     } finally {Invoke-PtFancyZonesCaseButton SecondaryButton}
 }
 
+function Get-PtFancyZonesTemplateType {
+    param([Parameter(Mandatory)][string]$Name)
+    $types=@{Columns='columns';Rows='rows';Grid='grid';Focus='focus';'Priority grid'='priority-grid';'No layout'='blank'}
+    if(-not $types.ContainsKey($Name)){throw "Unsupported layout template: $Name"}
+    $types[$Name]
+}
+
 function Set-PtFancyZonesCaseZoneCount {
     param([Parameter(Mandatory)][string]$Template,[Parameter(Mandatory)][ValidateRange(1,64)][int]$Count)
+    $tag=Get-PtFancyZonesTemplateType $Template
     Open-PtFancyZonesCaseLayoutProperties $Template
     $scope=New-PtFancyZonesDriverScope $FzCase.Driver
-    $scope.TemplateTypes=@($Template.ToLowerInvariant())
+    $scope.TemplateTypes=@($tag)
     $FzCase.Driver.TemplateTypes=@($FzCase.Driver.TemplateTypes+$scope.TemplateTypes|Sort-Object -Unique)
     $defaults=Get-PtFancyZonesSnapshotJson $FzCase.Driver.ExpectedModule 'default-layouts.json'
-    $referencing=@($defaults.'default-layouts'|Where-Object {$_.layout.type -ceq $Template.ToLowerInvariant()})
+    $referencing=@($defaults.'default-layouts'|Where-Object {$_.layout.type -ceq $tag})
     foreach($reference in $referencing){$reference.layout.'zone-count'=$Count}
     $scope|Add-Member NoteProperty PredictedDefaults $defaults
-    Invoke-PtFancyZonesDriverAction -Context $FzCase.Driver -Scope $scope -ArgumentList @($Count,$Template.ToLowerInvariant(),$defaults) -Action {
+    Invoke-PtFancyZonesDriverAction -Context $FzCase.Driver -Scope $scope -ArgumentList @($Count,$tag,$defaults) -Action {
         param($count,$type,$predictedDefaults)
         $root=[Windows.Automation.AutomationElement]::FromHandle([IntPtr]$FzCase.Driver.Editor.hwnd)
         $elements=@($root.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)|
@@ -291,9 +299,8 @@ function Apply-PtFancyZonesCaseLayout {
     $device=ConvertTo-PtFancyZonesDevice $monitors[0]
     $custom=Get-PtFancyZonesSnapshotJson $FzCase.Driver.ExpectedModule 'custom-layouts.json'
     $layouts=@($custom.'custom-layouts'|Where-Object name -CEQ $Name)
-    $types=@{Columns='columns';Rows='rows';Grid='grid';Focus='focus';'Priority grid'='priority-grid';'No layout'='blank'}
-    if($layouts.Count -gt 1 -or ($layouts.Count -eq 0 -and -not $types.ContainsKey($Name))){throw 'Layout expectation is ambiguous or unsupported.'}
-    $expectation=if($layouts.Count){@{Uuid=$layouts[0].uuid}}else{@{Type=$types[$Name]}}
+    if($layouts.Count -gt 1){throw 'Layout expectation is ambiguous.'}
+    $expectation=if($layouts.Count){@{Uuid=$layouts[0].uuid}}else{@{Type=Get-PtFancyZonesTemplateType $Name}}
     $scope=New-PtFancyZonesDriverScope $FzCase.Driver
     Invoke-PtFancyZonesDriverAction -Context $FzCase.Driver -Scope $scope -ArgumentList @($Name,$device,$expectation) -Action {
         param($name,$targetDevice,$expectedLayout)
