@@ -75,12 +75,16 @@ Use its read-only `-Observe` callback before tray overflow cleanup can deactivat
 flyout. Run `Wait-PtShortcutGuideQuickAccess` against the foreground `PowerToys.QuickAccess.exe`
 window for the expected enablement. For `Save-PtSgEntryCapture`, probe with
 `Get-PtSgQuickAccessState` and check readiness with `Test-PtSgQuickAccessReady`.
+For both entry routes, supply a safe physical `-Region` inside the observed window
+and `-OpaqueBackgroundIdentity` covering the crop behind any transparency. Both
+windows must be registered as owned. For borrowed windows retain UIA observations
+instead of adopting them or capturing the desktop.
 
 Require two matching observations of a non-minimized, uncloaked foreground window,
 its controls and tile availability. Recheck the live flyout before invoking the enabled
 tile once; observe the resulting overlay count and content. Check disabled and re-enabled
-states independently. Retry only observations/capture, not the action. Keep rejected
-images and sidecars as evidence, not ready screenshots.
+states independently. Retry only observations/capture, not the action. Discard unsafe
+pixels; a safe capture that misses readiness is evidence, not a passing screenshot.
 
 For the rail, use `Invoke-PtShortcutGuideSettings -Session $guideSession -SettingsTarget $settings`.
 The item handles `Tapped`, not selection alone. Use `Get-PtSgSettingsLandingState` to

@@ -175,7 +175,7 @@ function Join-PtVideoPresentation {
             }
             Sources = $sources
         }
-        $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestTarget -Encoding utf8
+        $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestTarget -Encoding utf8 -ErrorAction Stop
         $succeeded = $true
 
         [pscustomobject]@{

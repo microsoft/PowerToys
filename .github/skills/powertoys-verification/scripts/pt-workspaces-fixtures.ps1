@@ -133,45 +133,49 @@ function Stop-PtWorkspacesFixtureSession {
     $closed = 0
     $forced = 0
     $removedFiles = 0
+    $failures = [System.Collections.Generic.List[Exception]]::new()
 
-    foreach ($fixture in $Session.NotepadFixtures) {
-        if ($fixture.Closed) { continue }
-        Remove-PtNotepadFixture -Fixture $fixture | Out-Null
-        $removedFiles++
+    foreach ($fixture in @($Session.NotepadFixtures)) {
+        try {
+            Remove-PtNotepadFixture -Fixture $fixture -ErrorAction Stop | Out-Null
+            $null = $Session.NotepadFixtures.Remove($fixture)
+            $removedFiles++
+        } catch { $failures.Add($_.Exception) }
     }
 
     foreach ($record in @($Session.Processes)) {
-        $process = Get-Process -Id $record.Id -ErrorAction SilentlyContinue
-        if (-not $process -or $process.StartTime.ToUniversalTime() -ne $record.StartTimeUtc) {
-            continue
-        }
+        try {
+            $process = Get-Process -Id $record.Id -ErrorAction SilentlyContinue
+            if ($process -and $process.StartTime.ToUniversalTime() -eq $record.StartTimeUtc) {
+                if ($process.MainWindowHandle) {
+                    $null = $process.CloseMainWindow()
+                    $null = $process.WaitForExit($GracePeriodMilliseconds)
+                }
 
-        if ($process.MainWindowHandle) {
-            $null = $process.CloseMainWindow()
-            $null = $process.WaitForExit($GracePeriodMilliseconds)
-        }
-
-        $survivor = Get-Process -Id $record.Id -ErrorAction SilentlyContinue
-        if ($survivor -and $survivor.StartTime.ToUniversalTime() -eq $record.StartTimeUtc) {
-            $survivor.Kill()
-            $survivor.WaitForExit()
-            $forced++
-        } else {
-            $closed++
-        }
+                $survivor = Get-Process -Id $record.Id -ErrorAction SilentlyContinue
+                if ($survivor -and $survivor.StartTime.ToUniversalTime() -eq $record.StartTimeUtc) {
+                    $survivor.Kill()
+                    $survivor.WaitForExit()
+                    $forced++
+                } else {
+                    $closed++
+                }
+            }
+            $null = $Session.Processes.Remove($record)
+        } catch { $failures.Add($_.Exception) }
     }
 
     foreach ($path in @($Session.Files)) {
-        if (Test-Path -LiteralPath $path -PathType Leaf -ErrorAction Stop) {
-            Remove-Item -LiteralPath $path -Force -ErrorAction Stop
-            $removedFiles++
-        }
+        try {
+            if (Test-Path -LiteralPath $path -PathType Leaf -ErrorAction Stop) {
+                Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+                $removedFiles++
+            }
+            $null = $Session.Files.Remove($path)
+        } catch { $failures.Add($_.Exception) }
     }
 
-    $Session.Processes.Clear()
-    $Session.NotepadFixtures.Clear()
-    $Session.Files.Clear()
-    $Session.BaselinePids.Clear()
+    if ($failures.Count) { throw [AggregateException]::new('Workspaces fixture cleanup incomplete.', $failures) }
     return [pscustomobject]@{
         ClosedProcesses = $closed
         ForcedProcesses = $forced

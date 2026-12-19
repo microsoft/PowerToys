@@ -1,5 +1,5 @@
 #requires -Version 7.2
-foreach($dependency in 'pt-shortcut-guide-flow','pt-uia'){
+foreach($dependency in 'pt-shortcut-guide-flow','pt-uia','pt-owned-capture'){
     . "$PSScriptRoot\$dependency.ps1"
 }
 
@@ -187,38 +187,44 @@ function Invoke-PtShortcutGuideSettings {
 
 function Save-PtSgEntryCapture {
     <# .SYNOPSIS
-    Reobserve a settling window without repeating its action; retain rejected captures as evidence, not screenshots proving PASS.
+    Capture only the observed target over an owned opaque background. Never retry the action.
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Attempt,[Parameter(Mandatory)][string]$Name,
         [Parameter(Mandatory)][scriptblock]$Probe,[Parameter(Mandatory)][scriptblock]$Ready,
+        [Parameter(Mandatory)]$OpaqueBackgroundIdentity,[Parameter(Mandatory)]$Region,
         [ValidateRange(0.5,15)][double]$TimeoutSeconds=5)
     $clock=[Diagnostics.Stopwatch]::StartNew()
     $rejected=[Collections.Generic.List[object]]::new()
     $observations=[Collections.Generic.List[object]]::new()
+    $image=$null
     try{
         do{
             $remaining=$TimeoutSeconds-$clock.Elapsed.TotalSeconds
             if($remaining -lt 0.1){throw 'Window did not settle for a valid passive capture before the observation timeout.'}
-            Wait-PtSgEntryState -Description "$Name capture readiness" -Probe $Probe -Ready $Ready `
-                -TimeoutSeconds $remaining -Observations $observations|Out-Null
-            $image=New-PtVerificationArtifactPath $Attempt "$Name.png"
+            $settled=Wait-PtSgEntryState -Description "$Name capture readiness" -Probe $Probe -Ready $Ready `
+                -TimeoutSeconds $remaining -Observations $observations
+            if(-not $image){$image=New-PtVerificationArtifactPath $Attempt "$Name.png"}
             try{
-                $capture=Save-PtPassiveScreenshot -Path $image -Observe $Probe
+                $capture=Save-PtOwnedScreenshot -Path $image -WindowIdentity @($settled.Target) `
+                    -OpaqueBackgroundIdentity $OpaqueBackgroundIdentity -Region $Region -Observe $Probe
             }catch{
                 if($_.Exception.Data['PtCaptureStatus'] -ne 'ObservationChanged'){throw}
-                $rejected.Add((Add-PtVerificationArtifact $Attempt $image Evidence 'Rejected unstable capture; not passing screenshot evidence'))
-                $rejected.Add((Add-PtVerificationArtifact $Attempt "$image.state.json" Evidence 'Unstable capture before/after state'))
+                # The owned capture helper discards unsafe pixels; reuse the empty reservation.
                 continue
             }
-            if(-not (& $Ready $capture.before.observation) -or -not (& $Ready $capture.after.observation)){
+            $before=$capture.before.observation.Observation
+            $after=$capture.after.observation.Observation
+            if($before.Target.hwnd -ne $settled.Target.hwnd -or $after.Target.hwnd -ne $settled.Target.hwnd -or
+                -not (& $Ready $before) -or -not (& $Ready $after)){
                 $rejected.Add((Add-PtVerificationArtifact $Attempt $image Evidence 'Capture no longer satisfies target readiness'))
                 $rejected.Add((Add-PtVerificationArtifact $Attempt "$image.state.json" Evidence 'Capture readiness mismatch'))
+                $image=$null
                 continue
             }
             $photo=Add-PtVerificationArtifact $Attempt $image Screenshot 'Settled target and unchanged before/after passive capture'
             $sidecar=Add-PtVerificationArtifact $Attempt "$image.state.json" Evidence 'Settled capture state'
-            return [pscustomobject]@{State=$capture.after.observation;Screenshot=$photo;StateEvidence=$sidecar
+            return [pscustomobject]@{State=$after;Screenshot=$photo;StateEvidence=$sidecar
                 RejectedCaptures=$rejected.ToArray();Observations=$observations.ToArray()}
         }while($clock.Elapsed.TotalSeconds -lt $TimeoutSeconds)
         throw 'Window did not settle for a valid passive capture before the observation timeout.'

@@ -20,6 +20,7 @@ function ConvertTo-PtBaselineVersion {
 
 function Invoke-PtBaselineGitHub {
     param([Parameter(Mandatory)][string]$Endpoint,[switch]$AllowMissingTag)
+    $PSNativeCommandUseErrorActionPreference = $false
     $text = & gh api --hostname github.com $Endpoint 2>&1
     if ($LASTEXITCODE -ne 0 -and $AllowMissingTag -and $text -match 'HTTP 404') { return }
     if ($LASTEXITCODE -ne 0) { throw "Official release lookup failed: $Endpoint (gh exit $LASTEXITCODE)" }
