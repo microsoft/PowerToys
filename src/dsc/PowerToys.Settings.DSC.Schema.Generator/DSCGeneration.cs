@@ -362,7 +362,20 @@ class {{module.Name}} {
                     $moduleRef = $CurrentState.$moduleName
                     foreach ($property in $obtainedModuleSettings.PSObject.Properties) {
                         $propertyName = $property.Name
-                        $moduleRef.$propertyName = $property.Value
+                        # ConvertFrom-Json produces PSCustomObject entries for the two Hashtable[] properties.
+                        if (($moduleName -eq "PowerLauncher" -and $propertyName -eq "Plugins") -or
+                            ($moduleName -eq "ImageResizer" -and $propertyName -eq "ImageresizerSizes")) {
+                            $moduleRef.$propertyName = @(foreach ($entry in $property.Value) {
+                                $row = @{}
+                                foreach ($field in $entry.PSObject.Properties) {
+                                    $row[$field.Name] = $field.Value
+                                }
+
+                                $row
+                            })
+                        } else {
+                            $moduleRef.$propertyName = $property.Value
+                        }
                     }
                 }
 
