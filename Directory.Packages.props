@@ -133,7 +133,7 @@
     <PackageVersion Include="UnitsNet" Version="5.75.1" />
     <PackageVersion Include="UTF.Unknown" Version="2.8.0" />
     <PackageVersion Include="WinUIEx" Version="2.9.3" />
-    <PackageVersion Include="WmiLight" Version="6.14.0" />
+    <PackageVersion Include="WmiLight" Version="7.4.0" />
     <PackageVersion Include="WyHash" Version="1.0.5" />
     <PackageVersion Include="YamlDotNet" Version="18.1.1" />
     <PackageVersion Include="WixToolset.Firewall.wixext" Version="5.0.2" />
