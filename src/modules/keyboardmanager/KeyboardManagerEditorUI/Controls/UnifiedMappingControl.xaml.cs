@@ -154,6 +154,7 @@ namespace KeyboardManagerEditorUI.Controls
             ActionKeys.ItemsSource = _actionKeys;
             TriggerEmptyKeyDropDown.KeyChanged += TriggerEmptyKeyDropDown_KeyChanged;
             ActionEmptyKeyDropDown.KeyChanged += ActionEmptyKeyDropDown_KeyChanged;
+            ConditionComboBox.SelectionChanged += (_, _) => RaiseValidationStateChanged();
 
             _triggerKeys.CollectionChanged += (_, _) =>
             {
