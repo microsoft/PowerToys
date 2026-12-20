@@ -4,6 +4,7 @@
 
 using System;
 
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Windows.Data.Json;
 using WinUIEx;
@@ -27,6 +28,22 @@ namespace RegistryPreview
                 if (jsonWindowPlacement == null)
                 {
                     return;
+                }
+
+                if (sender.Presenter is OverlappedPresenter presenter)
+                {
+                    if (presenter.State == OverlappedPresenterState.Minimized)
+                    {
+                        return;
+                    }
+
+                    bool maximized = presenter.State == OverlappedPresenterState.Maximized;
+                    jsonWindowPlacement.SetNamedValue("appWindow.Maximized", JsonValue.CreateBooleanValue(maximized));
+                    if (maximized)
+                    {
+                        // Keep the last normal bounds for Restore Down.
+                        return;
+                    }
                 }
 
                 jsonWindowPlacement.SetNamedValue("appWindow.Position.X", JsonValue.CreateNumberValue(AppWindow.Position.X));
