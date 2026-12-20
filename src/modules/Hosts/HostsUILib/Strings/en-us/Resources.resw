@@ -325,7 +325,7 @@
     <value>Quit</value>
   </data>
   <data name="WarningDialog_Text" xml:space="preserve">
-    <value>Altering hosts file has direct real world impact of how this computer resolves domain names.</value>
+    <value>Altering the hosts file has direct real world impact on how this computer resolves domain names.</value>
     <comment>"Hosts" refers to the system hosts file, do not loc</comment>
   </data>
   <data name="WarningDialog_Title" xml:space="preserve">
