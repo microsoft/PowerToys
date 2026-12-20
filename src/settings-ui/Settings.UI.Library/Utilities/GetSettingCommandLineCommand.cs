@@ -78,6 +78,19 @@ public sealed class GetSettingCommandLineCommand
 
             foreach (var settingName in settings)
             {
+                // DSC's additional settings are arrays, not scalar command-line values.
+                if (settingsConfig is PowerLauncherSettings launcher && settingName == nameof(PowerLauncherSettings.Plugins))
+                {
+                    moduleSettings.Add(settingName, launcher.Plugins ?? Array.Empty<PowerLauncherPluginSettings>());
+                    continue;
+                }
+
+                if (settingsConfig is ImageResizerSettings resizer && settingName == nameof(ImageResizerProperties.ImageresizerSizes))
+                {
+                    moduleSettings.Add(settingName, resizer.Properties?.ImageresizerSizes?.Value ?? new());
+                    continue;
+                }
+
                 var value = CommandLineUtils.GetPropertyValue(settingName, settingsConfig);
                 if (value != null)
                 {
