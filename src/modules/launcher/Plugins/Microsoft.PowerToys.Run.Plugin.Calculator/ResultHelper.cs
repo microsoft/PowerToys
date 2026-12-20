@@ -15,6 +15,8 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator
 {
     public static class ResultHelper
     {
+        private const string ResultFormat = "0.############################";
+
         public static Result CreateResult(CalculateResult result, string iconPath, CultureInfo inputCulture, CultureInfo outputCulture)
         {
             return CreateResult(result.RoundedResult, iconPath, inputCulture, outputCulture);
@@ -31,12 +33,12 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator
             return new Result
             {
                 // Using CurrentCulture since this is user facing
-                Title = roundedResult?.ToString(outputCulture),
+                Title = roundedResult?.ToString(ResultFormat, outputCulture),
                 IcoPath = iconPath,
                 Score = 300,
                 SubTitle = Properties.Resources.wox_plugin_calculator_copy_number_to_clipboard,
                 Action = c => Action(roundedResult, outputCulture),
-                QueryTextDisplay = roundedResult?.ToString(inputCulture),
+                QueryTextDisplay = roundedResult?.ToString(ResultFormat, inputCulture),
             };
         }
 
@@ -50,7 +52,7 @@ namespace Microsoft.PowerToys.Run.Plugin.Calculator
                 {
                     try
                     {
-                        ClipboardHelper.SetText(roundedResult?.ToString(culture));
+                        ClipboardHelper.SetText(roundedResult?.ToString(ResultFormat, culture));
                         ret = true;
                     }
                     catch (ExternalException ex)
