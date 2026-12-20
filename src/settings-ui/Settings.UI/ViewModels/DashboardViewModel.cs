@@ -733,9 +733,13 @@ namespace Microsoft.PowerToys.Settings.UI.ViewModels
         private ObservableCollection<DashboardModuleItem> GetModuleItemsPeek()
         {
             ISettingsRepository<PeekSettings> moduleSettingsRepository = SettingsRepository<PeekSettings>.GetInstance(SettingsUtils.Default);
+            var properties = moduleSettingsRepository.SettingsConfig.Properties;
+            var shortcut = properties.EnableSpaceToActivate.Value
+                ? new HotkeySettings(false, false, false, false, 0x20)
+                : properties.ActivationShortcut;
             var list = new List<DashboardModuleItem>
             {
-                new DashboardModuleShortcutItem() { Label = resourceLoader.GetString("Peek_ShortDescription"), Shortcut = moduleSettingsRepository.SettingsConfig.Properties.ActivationShortcut.GetKeysList() },
+                new DashboardModuleShortcutItem() { Label = resourceLoader.GetString("Peek_ShortDescription"), Shortcut = shortcut.GetKeysList() },
             };
             return new ObservableCollection<DashboardModuleItem>(list);
         }
