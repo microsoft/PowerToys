@@ -83,7 +83,7 @@ private:
     // Time to wait for process to close after sending WM_CLOSE signal
     static const int MAX_WAIT_MILLISEC = 10000;
 
-    Hotkey m_hotkey;
+    Hotkey m_hotkey{};
 
     // Handle to event used to invoke MouseJump
     HANDLE m_hInvokeEvent;
@@ -104,6 +104,9 @@ private:
                 m_hotkey.shift = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_SHIFT);
                 m_hotkey.ctrl = jsonHotkeyObject.GetNamedBoolean(JSON_KEY_CTRL);
                 m_hotkey.key = static_cast<unsigned char>(jsonHotkeyObject.GetNamedNumber(JSON_KEY_CODE));
+
+                // An explicitly saved zero key means Clear. Only missing settings need the default.
+                return;
             }
             catch (...)
             {
