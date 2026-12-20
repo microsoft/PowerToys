@@ -937,7 +937,7 @@ namespace KeyboardManagerEditorUI.Controls
             {
                 ActionType.KeyOrShortcut => GetActionKeys().Count > 0,
                 ActionType.Text => !string.IsNullOrEmpty(TextContentBox?.Text),
-                ActionType.OpenUrl => !string.IsNullOrWhiteSpace(UrlPathInput?.Text),
+                ActionType.OpenUrl => ValidationHelper.ValidateUrl(UrlPathInput?.Text) == ValidationErrorType.NoError,
                 ActionType.OpenApp => !string.IsNullOrWhiteSpace(ProgramPathInput?.Text),
                 ActionType.Disable => true,
                 _ => false,
@@ -1252,10 +1252,14 @@ namespace KeyboardManagerEditorUI.Controls
                     break;
 
                 case ActionType.OpenUrl:
-                    if (UrlPathInput != null && _urlPathDirty && string.IsNullOrWhiteSpace(UrlPathInput.Text))
+                    if (UrlPathInput != null && _urlPathDirty)
                     {
-                        ShowValidationErrorFromType(ValidationErrorType.EmptyUrl);
-                        return;
+                        var urlError = ValidationHelper.ValidateUrl(UrlPathInput.Text);
+                        if (urlError != ValidationErrorType.NoError)
+                        {
+                            ShowValidationErrorFromType(urlError);
+                            return;
+                        }
                     }
 
                     break;
