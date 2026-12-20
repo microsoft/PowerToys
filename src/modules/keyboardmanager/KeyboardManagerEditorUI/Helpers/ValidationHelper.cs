@@ -26,6 +26,7 @@ namespace KeyboardManagerEditorUI.Helpers
             { ValidationErrorType.SelfMapping, (ResourceHelper.GetString("Validation_SelfMapping_Title"), ResourceHelper.GetString("Validation_SelfMapping_Message")) },
             { ValidationErrorType.EmptyTargetText, (ResourceHelper.GetString("Validation_EmptyTargetText_Title"), ResourceHelper.GetString("Validation_EmptyTargetText_Message")) },
             { ValidationErrorType.EmptyUrl, (ResourceHelper.GetString("Validation_EmptyUrl_Title"), ResourceHelper.GetString("Validation_EmptyUrl_Message")) },
+            { ValidationErrorType.InvalidUrl, (ResourceHelper.GetString("Validation_InvalidUrl_Title"), ResourceHelper.GetString("Validation_InvalidUrl_Message")) },
             { ValidationErrorType.EmptyProgramPath, (ResourceHelper.GetString("Validation_EmptyProgramPath_Title"), ResourceHelper.GetString("Validation_EmptyProgramPath_Message")) },
             { ValidationErrorType.OneKeyMapping, (ResourceHelper.GetString("Validation_OneKeyMapping_Title"), ResourceHelper.GetString("Validation_OneKeyMapping_Message")) },
         };
@@ -174,6 +175,18 @@ namespace KeyboardManagerEditorUI.Helpers
             return ValidationErrorType.NoError;
         }
 
+        public static ValidationErrorType ValidateUrl(string? url)
+        {
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                return ValidationErrorType.EmptyUrl;
+            }
+
+            return Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.IsWellFormedOriginalString()
+                ? ValidationErrorType.NoError
+                : ValidationErrorType.InvalidUrl;
+        }
+
         public static ValidationErrorType ValidateUrlMapping(
             List<string> originalKeys,
             string url,
@@ -183,9 +196,10 @@ namespace KeyboardManagerEditorUI.Helpers
             bool isEditMode = false,
             string? editingId = null)
         {
-            if (string.IsNullOrWhiteSpace(url))
+            var urlError = ValidateUrl(url);
+            if (urlError != ValidationErrorType.NoError)
             {
-                return ValidationErrorType.EmptyUrl;
+                return urlError;
             }
 
             return ValidateProgramOrUrlMapping(originalKeys, isAppSpecific, appName, mappingService, isEditMode, editingId);
