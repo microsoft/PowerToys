@@ -9,7 +9,7 @@
 
 - Start enabled with no borrowed ruler session. Use a normal-user opaque test surface, known physical edges and pixels only unless testing extra units.
 - Preserve enablement, preferences, shortcut, clipboard and desktop state. Protect clipboard history too. Without safe publication, measure visually and cancel **before** committing. Never infer a copy from an overlay.
-- Use [session safety](../session-safety.md) and the [clipboard guard](../clipboard-guard.md). Restore the originals and verify them; close only owned surfaces.
+- Follow the [Screen Ruler fixture and restoration rules](../modules/screen-ruler.md#fixtures-and-restoration). Restore the originals and verify them; close only owned surfaces.
 
 ## Screen Ruler (19 items)
 
