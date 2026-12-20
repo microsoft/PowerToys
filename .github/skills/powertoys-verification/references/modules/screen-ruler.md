@@ -47,7 +47,7 @@ Settings can coexist with the utility. The toolbar stays available in measuremen
 | Continuous capture, per-channel detection, draw feet | Selected page > Button by localized setting name with TogglePattern | Reveal the intended control and toggle only if its state differs. |
 | Pixel tolerance | Selected page > Slider named for pixel tolerance | Set RangeValuePattern within its reported limits; wait for persistence. |
 | Extra units | Selected page > ComboBox `ComboBox_ScreenRuler_UnitsOfMeasure` | Use `Select-PtComboBoxItem` with the current HWND, ID and exact realized item name. |
-| Line color | Selected page > Button named for line color | Invoke; inspect the new picker for its editable color field and commit action. Do not treat a draft swatch as saved. |
+| Line color | Selected page > Button named for line color | Invoke; resolve the flyout's hex Edit, set the value and move focus to commit. Color is two-way bound; check persistence before closing the flyout. |
 
 **Toolbar and active surface.** Wait for a unique visible toolbar in the new process and resolve its controls before selecting a tool. Use native window enumeration during measurement.
 
@@ -79,6 +79,7 @@ Settings can coexist with the utility. The toolbar stays available in measuremen
 | Settings selection works but toggle refuses | Check minimized state even after a snapshot; surface before navigation. | UIA selection does not imply visible, enabled interaction. |
 | Process present but control absent | Wait for the scoped toolbar rather than sending another shortcut. | A second activation can terminate the first generation. |
 | Spacing goes blank | Inspect the native overlay, not its automation tree; move inside the known patch away from the toolbar cutout. | UIA enumeration can disturb active capture. |
+| Bounds collapses to the last point | The tool samples the cursor independently of mouse messages. Establish the starting pixel before Down, verify the held button and move through intermediate positions. Inspect a growing box before interpreting the endpoint. | A single jump immediately after Down can lose the origin; a queued move is not evidence of a drag. |
 | Only the background is captured | Check continuous capture and display affinity. Use an authorized external observer for an excluded overlay. | Excluded pixels do not show that the overlay was missing. |
 | Exit refused with unowned HWNDs | Register siblings with `Register-PtCreatedProcessWindows -Creation` on the original launch record before stopping it. | Never adopt a pre-existing toolbar or kill by name. |
 
@@ -96,6 +97,14 @@ Settings can coexist with the utility. The toolbar stays available in measuremen
 ### Helper boundaries
 
 `Clipboard.cpp` can call `OpenClipboard(nullptr)`. An ownerless write cannot meet the shared guard's PID/start-time confirmation. Neither a sequence increment nor matching text proves ownership. Require a safe attribution path or an isolated, explicitly disposable clipboard before committing. Otherwise hover only; for a held Bounds selection right-click to clear it **before** releasing left, then dismiss idle Bounds. Do not use Escape to cancel a pending Bounds copy.
+
+### Execution notes
+
+Launch [the pixel fixture](../../scripts/fixtures/Show-PtScreenRulerFixture.ps1) in a dedicated STA PowerShell process via `Start-PtOwnedProcess` with a unique `-Title` and the physical monitor origin (`-Left`, `-Top`). Register its HWND by launch record and title prefix. Verify the entire 840 by 620 client fits and is visible **before** selecting a tool. Use client offsets, not scaled DIPs:
+
+- White patches at (1,1) and (240,250) on dark gray isolate the first row/column and total color difference. Verify real screen pixels before using an edge adjacent to the desktop boundary.
+- At (200,450) a white patch adjoins a gray strip with a 12-level difference per channel. Hold the sampling point inside white; compare the right edge across tolerance or channel changes. For each wheel notch, check the exact foreground overlay and `[PtTaskbarNative]::PointWindow` at the current pointer, then use `Send-PtTaskbarMouse -Kind WheelUp` or `WheelDown` without repositioning.
+- At (500,250) the width alternates; the title suffix reports the width after repaint. Compare two distinct phases while measuring, not just while setting up. Do not substitute these synthetic patches for the Paint workflow.
 
 ### Restoration order
 
