@@ -470,6 +470,12 @@
   <data name="Validation_EmptyUrl_Message" xml:space="preserve">
     <value>Please enter the URL to open when the shortcut is pressed.</value>
   </data>
+  <data name="Validation_InvalidUrl_Title" xml:space="preserve">
+    <value>Invalid URL</value>
+  </data>
+  <data name="Validation_InvalidUrl_Message" xml:space="preserve">
+    <value>Enter a complete URL, such as https://example.com.</value>
+  </data>
   <data name="Validation_EmptyProgramPath_Title" xml:space="preserve">
     <value>Missing program path</value>
   </data>
