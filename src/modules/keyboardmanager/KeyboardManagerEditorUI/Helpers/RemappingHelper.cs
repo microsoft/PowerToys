@@ -2,7 +2,9 @@
 // The Microsoft Corporation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
+using System;
 using System.Collections.Generic;
+using KeyboardManagerEditorUI.Interop;
 using Windows.System;
 
 namespace KeyboardManagerEditorUI.Helpers
@@ -50,5 +52,72 @@ namespace KeyboardManagerEditorUI.Helpers
         {
             modifierKeys.Sort((a, b) => GetModifierSortOrder(a).CompareTo(GetModifierSortOrder(b)));
         }
+
+        /// <summary>
+        /// Returns true when the trigger key sequence contains exactly one non-empty key.
+        /// </summary>
+        public static bool IsSingleKeyTrigger(IEnumerable<string>? triggerKeys)
+        {
+            if (triggerKeys is null)
+            {
+                return false;
+            }
+
+            int count = 0;
+            foreach (string key in triggerKeys)
+            {
+                if (!string.IsNullOrWhiteSpace(key))
+                {
+                    count++;
+                    if (count > 1)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return count == 1;
+        }
+
+        /// <summary>
+        /// Returns true when the single-key remap condition (Always / Alone) is applicable in the editor UI:
+        /// a keyboard single-key trigger paired with a Key/Shortcut or Disable action.
+        /// </summary>
+        public static bool IsSingleKeyConditionApplicable(
+            bool isKeyTrigger,
+            IEnumerable<string>? triggerKeys,
+            bool isKeyOrDisableAction) =>
+            isKeyTrigger && isKeyOrDisableAction && IsSingleKeyTrigger(triggerKeys);
+
+        /// <summary>
+        /// Returns the effective single-key remap condition, falling back to <see cref="SingleKeyRemapCondition.Always"/>
+        /// when the condition is not applicable or is not a defined enum value.
+        /// </summary>
+        public static SingleKeyRemapCondition GetEffectiveCondition(
+            SingleKeyRemapCondition selectedCondition,
+            bool isConditionApplicable) =>
+            isConditionApplicable && Enum.IsDefined(selectedCondition)
+                ? selectedCondition
+                : SingleKeyRemapCondition.Always;
+
+        /// <summary>
+        /// Returns true when a persisted mapping supports <see cref="SingleKeyRemapCondition.Alone"/>:
+        /// a <see cref="ShortcutOperationType.RemapShortcut"/> entry (single-key to key, single-key to
+        /// shortcut, or single-key Disable) with a single trigger key code.
+        /// </summary>
+        internal static bool IsSingleKeyConditionApplicable(ShortcutOperationType operationType, string? originalKeys) =>
+            operationType == ShortcutOperationType.RemapShortcut &&
+            !string.IsNullOrWhiteSpace(originalKeys) &&
+            IsSingleKeyTrigger(originalKeys.Split(';', StringSplitOptions.RemoveEmptyEntries));
+
+        /// <summary>
+        /// Normalizes a persisted mapping's condition to <see cref="SingleKeyRemapCondition.Always"/>
+        /// whenever the mapping is not eligible for a single-key condition.
+        /// </summary>
+        internal static SingleKeyRemapCondition GetEffectiveCondition(
+            ShortcutOperationType operationType,
+            string? originalKeys,
+            SingleKeyRemapCondition condition) =>
+            GetEffectiveCondition(condition, IsSingleKeyConditionApplicable(operationType, originalKeys));
     }
 }

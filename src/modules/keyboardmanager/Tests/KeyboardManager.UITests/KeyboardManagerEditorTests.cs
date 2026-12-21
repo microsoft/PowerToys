@@ -352,13 +352,23 @@ public sealed class KeyboardManagerEditorTests : KeyboardManagerTestBase
 
         save = FindExact<Button>(editorProcess, "Save", timeoutMS: 5_000);
         Assert.IsNotNull(save, "The app-specific mapping did not expose Save.");
-        Step("Attempting to save without an application name");
-        save!.Invoke(msPostAction: 300);
-        Assert.IsNotNull(FindExact<Button>(editorProcess, "Save", timeoutMS: 2_000), "An app-specific mapping saved without an application name.");
+        Step("Verifying Save is disabled without an application name");
+        Assert.IsTrue(
+            editor.WaitFor(
+                () => FindExact<Button>(editorProcess, "Save", timeoutMS: 500) is { IsEnabled: false },
+                timeoutMS: 5_000,
+                pollIntervalMS: 200),
+            "Save remained enabled for an app-specific mapping without an application name.");
 
         var appName = editorProcess.Find<TextBox>(By.AccessibilityId("AppNameTextBox"), timeoutMS: 5_000);
         var currentProcess = Path.GetFileNameWithoutExtension(Environment.ProcessPath)!;
         appName.SetText(currentProcess);
+        Assert.IsTrue(
+            editor.WaitFor(
+                () => FindExact<Button>(editorProcess, "Save", timeoutMS: 500) is { IsEnabled: true },
+                timeoutMS: 5_000,
+                pollIntervalMS: 200),
+            "Save did not re-enable after entering an application name.");
         appName.Focus();
 
         Step("Saving the valid app-specific mapping with Enter");

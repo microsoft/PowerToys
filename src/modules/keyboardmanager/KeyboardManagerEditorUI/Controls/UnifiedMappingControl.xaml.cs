@@ -148,7 +148,15 @@ namespace KeyboardManagerEditorUI.Controls
 
         public UnifiedMappingControl()
         {
-            this.InitializeComponent();
+            try
+            {
+                _internalUpdate = true;
+                this.InitializeComponent();
+            }
+            finally
+            {
+                _internalUpdate = false;
+            }
 
             TriggerKeys.ItemsSource = _triggerKeys;
             ActionKeys.ItemsSource = _actionKeys;
@@ -178,8 +186,10 @@ namespace KeyboardManagerEditorUI.Controls
 
         private void UserControl_Loaded(object sender, RoutedEventArgs e)
         {
-            // Set up event handlers for app-specific checkbox
+            // Set up event handlers for app-specific checkbox without accumulating duplicate subscriptions.
+            AppSpecificCheckBox.Checked -= AppSpecificCheckBox_Changed;
             AppSpecificCheckBox.Checked += AppSpecificCheckBox_Changed;
+            AppSpecificCheckBox.Unchecked -= AppSpecificCheckBox_Changed;
             AppSpecificCheckBox.Unchecked += AppSpecificCheckBox_Changed;
 
             // Activate keyboard hook for the trigger input
@@ -192,6 +202,12 @@ namespace KeyboardManagerEditorUI.Controls
 
         private void UnifiedMappingControl_Unloaded(object sender, RoutedEventArgs e)
         {
+            if (AppSpecificCheckBox != null)
+            {
+                AppSpecificCheckBox.Checked -= AppSpecificCheckBox_Changed;
+                AppSpecificCheckBox.Unchecked -= AppSpecificCheckBox_Changed;
+            }
+
             Reset();
             CleanupKeyboardHook();
         }
@@ -593,14 +609,23 @@ namespace KeyboardManagerEditorUI.Controls
             AppNameTextBox.Visibility = AppSpecificCheckBox.IsChecked == true
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+
+            UpdateAppSpecificCheckBoxState();
+            RaiseValidationStateChanged();
         }
 
         private void UpdateAppSpecificCheckBoxState()
         {
+            if (AppSpecificCheckBox == null || AppNameTextBox == null)
+            {
+                return;
+            }
+
             // Only enable app-specific remapping for shortcuts (multiple keys).
             bool isShortcut = _triggerKeys.Count(k => !string.IsNullOrEmpty(k)) > 1;
             bool alreadyChecked = AppSpecificCheckBox.IsChecked == true;
 
+            bool previousInternalUpdate = _internalUpdate;
             try
             {
                 _internalUpdate = true;
@@ -614,8 +639,18 @@ namespace KeyboardManagerEditorUI.Controls
             }
             finally
             {
-                _internalUpdate = false;
+                _internalUpdate = previousInternalUpdate;
             }
+        }
+
+        private void ConditionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_internalUpdate)
+            {
+                return;
+            }
+
+            RaiseValidationStateChanged();
         }
 
         #endregion
@@ -626,6 +661,16 @@ namespace KeyboardManagerEditorUI.Controls
         {
             CleanupKeyboardHook();
             UncheckAllToggleButtons();
+        }
+
+        private void AppNameTextBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_internalUpdate)
+            {
+                return;
+            }
+
+            RaiseValidationStateChanged();
         }
 
         private void TextContentBox_GotFocus(object sender, RoutedEventArgs e)
@@ -903,10 +948,13 @@ namespace KeyboardManagerEditorUI.Controls
         public ElevationLevel GetElevationLevel() => (ElevationLevel)(ElevationComboBox?.SelectedIndex ?? 0);
 
         /// <summary>
-        /// Gets the single-key remap condition (Always/Alone). Only meaningful for single-key remaps.
+        /// Gets the single-key remap condition (Always/Alone). Returns <see cref="SingleKeyRemapCondition.Always"/>
+        /// when the current mapping is not eligible for a single-key condition.
         /// </summary>
         public KeyboardManagerEditorUI.Interop.SingleKeyRemapCondition GetCondition() =>
-            (KeyboardManagerEditorUI.Interop.SingleKeyRemapCondition)(ConditionComboBox?.SelectedIndex ?? 0);
+            RemappingHelper.GetEffectiveCondition(
+                (KeyboardManagerEditorUI.Interop.SingleKeyRemapCondition)(ConditionComboBox?.SelectedIndex ?? 0),
+                IsConditionApplicable());
 
         /// <summary>
         /// Gets the window visibility (for OpenApp action type).
@@ -1083,7 +1131,16 @@ namespace KeyboardManagerEditorUI.Controls
         {
             if (ConditionComboBox != null)
             {
-                ConditionComboBox.SelectedIndex = (int)condition;
+                bool previousInternalUpdate = _internalUpdate;
+                try
+                {
+                    _internalUpdate = true;
+                    ConditionComboBox.SelectedIndex = (int)RemappingHelper.GetEffectiveCondition(condition, IsConditionApplicable());
+                }
+                finally
+                {
+                    _internalUpdate = previousInternalUpdate;
+                }
             }
         }
 
@@ -1114,15 +1171,28 @@ namespace KeyboardManagerEditorUI.Controls
         /// </summary>
         public void SetAppSpecific(bool isAppSpecific, string appName)
         {
-            if (AppSpecificCheckBox != null)
+            bool previousInternalUpdate = _internalUpdate;
+            try
             {
-                AppSpecificCheckBox.IsChecked = isAppSpecific;
-                if (isAppSpecific && AppNameTextBox != null)
+                _internalUpdate = true;
+
+                if (AppSpecificCheckBox != null)
                 {
-                    AppNameTextBox.Text = appName;
-                    AppNameTextBox.Visibility = Visibility.Visible;
+                    AppSpecificCheckBox.IsChecked = isAppSpecific;
+                }
+
+                if (AppNameTextBox != null)
+                {
+                    AppNameTextBox.Text = isAppSpecific ? (appName ?? string.Empty) : string.Empty;
+                    AppNameTextBox.Visibility = isAppSpecific ? Visibility.Visible : Visibility.Collapsed;
                 }
             }
+            finally
+            {
+                _internalUpdate = previousInternalUpdate;
+            }
+
+            UpdateAppSpecificCheckBoxState();
         }
 
         #endregion
@@ -1202,13 +1272,19 @@ namespace KeyboardManagerEditorUI.Controls
             }
         }
 
+        private bool IsConditionApplicable() =>
+            RemappingHelper.IsSingleKeyConditionApplicable(
+                CurrentTriggerType == TriggerType.KeyOrShortcut,
+                _triggerKeys,
+                CurrentActionType is ActionType.KeyOrShortcut or ActionType.Disable);
+
         /// <summary>
         /// Shows the single-key remap "Condition" (Always / Alone) combo box only when the mapping is a
         /// single-key remap whose action is a key/shortcut or Disable — the cases where the alone
         /// condition is meaningful and supported by the engine (a key/shortcut alone target, or an
         /// "alone-disable" that swallows a solo tap while the key still works in combination). Only
         /// toggles visibility; never changes the selection, so a condition set via
-        /// <see cref="SetCondition"/> during load is preserved.
+        /// <see cref="SetCondition"/> during load or temporarily cleared during recording is preserved.
         /// </summary>
         private void UpdateConditionVisibility()
         {
@@ -1217,12 +1293,7 @@ namespace KeyboardManagerEditorUI.Controls
                 return;
             }
 
-            int nonEmptyTriggerKeys = _triggerKeys.Count(k => !string.IsNullOrEmpty(k));
-            bool isSingleKeyRemap = CurrentTriggerType == TriggerType.KeyOrShortcut
-                && nonEmptyTriggerKeys == 1
-                && (CurrentActionType == ActionType.KeyOrShortcut || CurrentActionType == ActionType.Disable);
-
-            ConditionComboBox.Visibility = isSingleKeyRemap
+            ConditionComboBox.Visibility = IsConditionApplicable()
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         }
@@ -1335,38 +1406,48 @@ namespace KeyboardManagerEditorUI.Controls
                 StartInPathInput.Text = string.Empty;
             }
 
-            if (AppNameTextBox != null)
+            bool previousInternalUpdate = _internalUpdate;
+            try
             {
-                AppNameTextBox.Text = string.Empty;
-                AppNameTextBox.Visibility = Visibility.Collapsed;
-            }
+                _internalUpdate = true;
 
-            // Reset checkboxes
-            if (AppSpecificCheckBox != null)
-            {
-                AppSpecificCheckBox.IsChecked = false;
-                AppSpecificCheckBox.IsEnabled = false;
-            }
+                if (AppNameTextBox != null)
+                {
+                    AppNameTextBox.Text = string.Empty;
+                    AppNameTextBox.Visibility = Visibility.Collapsed;
+                }
 
-            // Reset app combo boxes
-            if (ElevationComboBox != null)
-            {
-                ElevationComboBox.SelectedIndex = 0;
-            }
+                // Reset checkboxes
+                if (AppSpecificCheckBox != null)
+                {
+                    AppSpecificCheckBox.IsChecked = false;
+                    AppSpecificCheckBox.IsEnabled = false;
+                }
 
-            if (ConditionComboBox != null)
-            {
-                ConditionComboBox.SelectedIndex = 0;
-            }
+                // Reset app combo boxes
+                if (ElevationComboBox != null)
+                {
+                    ElevationComboBox.SelectedIndex = 0;
+                }
 
-            if (IfRunningComboBox != null)
-            {
-                IfRunningComboBox.SelectedIndex = 0;
-            }
+                if (ConditionComboBox != null)
+                {
+                    ConditionComboBox.SelectedIndex = 0;
+                }
 
-            if (VisibilityComboBox != null)
+                if (IfRunningComboBox != null)
+                {
+                    IfRunningComboBox.SelectedIndex = 0;
+                }
+
+                if (VisibilityComboBox != null)
+                {
+                    VisibilityComboBox.SelectedIndex = 0;
+                }
+            }
+            finally
             {
-                VisibilityComboBox.SelectedIndex = 0;
+                _internalUpdate = previousInternalUpdate;
             }
 
             HideValidationMessage();

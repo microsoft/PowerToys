@@ -693,6 +693,201 @@ namespace KeyboardManagerEditorUI.UnitTests
                 settings.ShortcutSettingsDictionary, "20", isEditMode: false, appName: string.Empty, editingId: null, AreKeysEqual, SingleKeyRemapCondition.Always));
         }
 
+        [TestMethod]
+        public void RemappingIsAlone_ShouldBeTrue_ForEligibleSingleKeyRemapsWithAloneCondition()
+        {
+            var singleKeyToKey = new Remapping
+            {
+                Shortcut = new List<string> { "Caps Lock" },
+                RemappedKeys = new List<string> { "Esc" },
+                Condition = SingleKeyRemapCondition.Alone,
+            };
+            var singleKeyToShortcut = new Remapping
+            {
+                Shortcut = new List<string> { "Caps Lock" },
+                RemappedKeys = new List<string> { "Ctrl", "C" },
+                Condition = SingleKeyRemapCondition.Alone,
+            };
+            var singleKeyDisabled = new Remapping
+            {
+                Shortcut = new List<string> { "Caps Lock" },
+                RemappedKeys = new List<string>(),
+                Condition = SingleKeyRemapCondition.Alone,
+            };
+            var singleKeyAlways = new Remapping
+            {
+                Shortcut = new List<string> { "Caps Lock" },
+                RemappedKeys = new List<string> { "Esc" },
+                Condition = SingleKeyRemapCondition.Always,
+            };
+
+            Assert.IsTrue(singleKeyToKey.IsAlone);
+            Assert.IsTrue(singleKeyToShortcut.IsAlone);
+            Assert.IsTrue(singleKeyDisabled.IsAlone);
+            Assert.IsFalse(singleKeyAlways.IsAlone);
+        }
+
+        [TestMethod]
+        public void RemappingIsAlone_ShouldBeFalse_ForMultiKeyOrEmptyTriggerEvenWithAloneCondition()
+        {
+            var multiKeyToShortcut = new Remapping
+            {
+                Shortcut = new List<string> { "Ctrl", "A" },
+                RemappedKeys = new List<string> { "Ctrl", "B" },
+                Condition = SingleKeyRemapCondition.Alone,
+            };
+            var multiKeyToSingleKey = new Remapping
+            {
+                Shortcut = new List<string> { "Ctrl", "A" },
+                RemappedKeys = new List<string> { "B" },
+                Condition = SingleKeyRemapCondition.Alone,
+            };
+            var multiKeyDisabled = new Remapping
+            {
+                Shortcut = new List<string> { "Ctrl", "A" },
+                RemappedKeys = new List<string>(),
+                Condition = SingleKeyRemapCondition.Alone,
+            };
+            var emptyTrigger = new Remapping
+            {
+                Shortcut = new List<string>(),
+                RemappedKeys = new List<string> { "B" },
+                Condition = SingleKeyRemapCondition.Alone,
+            };
+            var whitespaceTrigger = new Remapping
+            {
+                Shortcut = new List<string> { "   " },
+                RemappedKeys = new List<string> { "B" },
+                Condition = SingleKeyRemapCondition.Alone,
+            };
+            var nullTrigger = new Remapping
+            {
+                Shortcut = null,
+                RemappedKeys = new List<string> { "B" },
+                Condition = SingleKeyRemapCondition.Alone,
+            };
+
+            Assert.IsFalse(multiKeyToShortcut.IsAlone);
+            Assert.IsFalse(multiKeyToSingleKey.IsAlone);
+            Assert.IsFalse(multiKeyDisabled.IsAlone);
+            Assert.IsFalse(emptyTrigger.IsAlone);
+            Assert.IsFalse(whitespaceTrigger.IsAlone);
+            Assert.IsFalse(nullTrigger.IsAlone);
+        }
+
+        [TestMethod]
+        [DataRow(true, "A", true, true)]
+        [DataRow(true, "Ctrl;", true, true)]
+        [DataRow(true, "Ctrl;A", true, false)]
+        [DataRow(true, "A", false, false)]
+        [DataRow(false, "A", true, false)]
+        [DataRow(true, "", true, false)]
+        [DataRow(true, null, true, false)]
+        public void IsSingleKeyConditionApplicable_ShouldMatchTriggerAndActionEligibility(
+            bool isKeyTrigger,
+            string triggerKeysCsv,
+            bool isKeyOrDisableAction,
+            bool expectedApplicable)
+        {
+            string[] triggerKeys = triggerKeysCsv?.Split(';');
+
+            Assert.AreEqual(
+                expectedApplicable,
+                RemappingHelper.IsSingleKeyConditionApplicable(isKeyTrigger, triggerKeys, isKeyOrDisableAction));
+        }
+
+        [TestMethod]
+        public void IsSingleKeyConditionApplicable_ShouldReturnFalse_ForEmptyTriggerCollection()
+        {
+            Assert.IsFalse(RemappingHelper.IsSingleKeyConditionApplicable(
+                isKeyTrigger: true,
+                triggerKeys: Array.Empty<string>(),
+                isKeyOrDisableAction: true));
+        }
+
+        [TestMethod]
+        public void GetEffectiveCondition_ShouldReturnAlways_WhenInapplicableOrUndefined()
+        {
+            Assert.AreEqual(
+                SingleKeyRemapCondition.Alone,
+                RemappingHelper.GetEffectiveCondition(SingleKeyRemapCondition.Alone, isConditionApplicable: true));
+            Assert.AreEqual(
+                SingleKeyRemapCondition.Always,
+                RemappingHelper.GetEffectiveCondition(SingleKeyRemapCondition.Always, isConditionApplicable: true));
+            Assert.AreEqual(
+                SingleKeyRemapCondition.Always,
+                RemappingHelper.GetEffectiveCondition(SingleKeyRemapCondition.Alone, isConditionApplicable: false));
+            Assert.AreEqual(
+                SingleKeyRemapCondition.Always,
+                RemappingHelper.GetEffectiveCondition((SingleKeyRemapCondition)(-1), isConditionApplicable: true));
+            Assert.AreEqual(
+                SingleKeyRemapCondition.Always,
+                RemappingHelper.GetEffectiveCondition((SingleKeyRemapCondition)99, isConditionApplicable: true));
+        }
+
+        [TestMethod]
+        [DataRow(ShortcutOperationType.RemapShortcut, "20", SingleKeyRemapCondition.Alone, SingleKeyRemapCondition.Alone)]
+        [DataRow(ShortcutOperationType.RemapShortcut, "20", SingleKeyRemapCondition.Always, SingleKeyRemapCondition.Always)]
+        [DataRow(ShortcutOperationType.RemapShortcut, "162;65", SingleKeyRemapCondition.Alone, SingleKeyRemapCondition.Always)]
+        [DataRow(ShortcutOperationType.RemapText, "20", SingleKeyRemapCondition.Alone, SingleKeyRemapCondition.Always)]
+        [DataRow(ShortcutOperationType.RunProgram, "162;80", SingleKeyRemapCondition.Alone, SingleKeyRemapCondition.Always)]
+        [DataRow(ShortcutOperationType.OpenUri, "162;85", SingleKeyRemapCondition.Alone, SingleKeyRemapCondition.Always)]
+        [DataRow(ShortcutOperationType.RemapShortcut, "", SingleKeyRemapCondition.Alone, SingleKeyRemapCondition.Always)]
+        [DataRow(ShortcutOperationType.RemapShortcut, null, SingleKeyRemapCondition.Alone, SingleKeyRemapCondition.Always)]
+        public void GetEffectiveCondition_ForPersistedMapping_ShouldAllowAloneOnlyForSingleKeyRemapShortcut(
+            ShortcutOperationType operationType,
+            string originalKeys,
+            SingleKeyRemapCondition condition,
+            SingleKeyRemapCondition expectedCondition)
+        {
+            Assert.AreEqual(expectedCondition, RemappingHelper.GetEffectiveCondition(operationType, originalKeys, condition));
+        }
+
+        [TestMethod]
+        public void NormalizeSettings_ShouldResetStaleAloneConditionOnInapplicableMappingsAndPreserveSingleKeyAlone()
+        {
+            var singleKeyAlone = CreateMapping(ShortcutOperationType.RemapShortcut, "20", "27");
+            singleKeyAlone.Condition = SingleKeyRemapCondition.Alone;
+            var multiKeyStaleAlone = CreateMapping(ShortcutOperationType.RemapShortcut, "162;65", "162;66");
+            multiKeyStaleAlone.Condition = SingleKeyRemapCondition.Alone;
+            var singleKeyTextStaleAlone = CreateMapping(ShortcutOperationType.RemapText, "65", "hello");
+            singleKeyTextStaleAlone.Condition = SingleKeyRemapCondition.Alone;
+            var settings = CreateEditorSettings(
+                ("single-alone-id", singleKeyAlone, true),
+                ("multi-stale-id", multiKeyStaleAlone, true),
+                ("text-stale-id", singleKeyTextStaleAlone, true));
+
+            Assert.IsTrue(SettingsManager.NormalizeSettings(settings));
+            Assert.AreEqual(SingleKeyRemapCondition.Alone, settings.ShortcutSettingsDictionary["single-alone-id"].Shortcut.Condition);
+            Assert.AreEqual(SingleKeyRemapCondition.Always, settings.ShortcutSettingsDictionary["multi-stale-id"].Shortcut.Condition);
+            Assert.AreEqual(SingleKeyRemapCondition.Always, settings.ShortcutSettingsDictionary["text-stale-id"].Shortcut.Condition);
+        }
+
+        [TestMethod]
+        public void DuplicateMapping_ShouldIgnoreStaleAloneConditionOnMultiKeyShortcuts()
+        {
+            var existingAlways = CreateScopedMapping(ShortcutOperationType.RemapShortcut, IssueTrigger, string.Empty);
+            var settingsWithAlways = CreateEditorSettings(("existing-id", existingAlways, true));
+
+            var proposedStaleAlone = CreateScopedMapping(ShortcutOperationType.RemapShortcut, IssueTrigger, string.Empty);
+            proposedStaleAlone.Condition = SingleKeyRemapCondition.Alone;
+
+            Assert.IsTrue(DuplicateMappingHelper.IsDuplicateMapping(
+                settingsWithAlways.ShortcutSettingsDictionary, IssueTrigger, isEditMode: false, appName: string.Empty, editingId: null, AreKeysEqual, SingleKeyRemapCondition.Alone));
+            Assert.IsTrue(DuplicateMappingHelper.HasDuplicateEditorMapping(
+                settingsWithAlways.ShortcutSettingsDictionary, proposedStaleAlone, null, AreKeysEqual));
+
+            var existingCorruptAlone = CreateScopedMapping(ShortcutOperationType.RemapShortcut, IssueTrigger, string.Empty);
+            existingCorruptAlone.Condition = SingleKeyRemapCondition.Alone;
+            var settingsWithCorruptAlone = CreateEditorSettings(("existing-id", existingCorruptAlone, true));
+
+            var proposedAlways = CreateScopedMapping(ShortcutOperationType.RemapShortcut, IssueTrigger, string.Empty);
+            Assert.IsTrue(DuplicateMappingHelper.IsDuplicateMapping(
+                settingsWithCorruptAlone.ShortcutSettingsDictionary, IssueTrigger, isEditMode: false, appName: string.Empty, editingId: null, AreKeysEqual, SingleKeyRemapCondition.Always));
+            Assert.IsTrue(DuplicateMappingHelper.HasDuplicateEditorMapping(
+                settingsWithCorruptAlone.ShortcutSettingsDictionary, proposedAlways, null, AreKeysEqual));
+        }
+
         private static EditorSettings CreateEditorSettings(string mappingId, ShortcutOperationType operationType, string originalKeys, string targetKeys) =>
             CreateEditorSettings(mappingId, CreateMapping(operationType, originalKeys, targetKeys));
 

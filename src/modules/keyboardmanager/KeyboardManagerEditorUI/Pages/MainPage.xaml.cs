@@ -1268,7 +1268,7 @@ namespace KeyboardManagerEditorUI.Pages
                     IsActive = shortcutSettings.IsActive,
 
                     // Round-trip the dual-key condition so the list badge and edit dialog reflect Alone.
-                    Condition = mapping.Condition,
+                    Condition = RemappingHelper.GetEffectiveCondition(mapping.OperationType, mapping.OriginalKeys, mapping.Condition),
                     TriggerKeyCodes = ParseVkCodes(mapping.OriginalKeys),
                     SearchableText = BuildSearchableText(originalKeyNames.Concat(isDisabled ? Enumerable.Empty<string>() : remappedKeyNames).Append(mapping.TargetApp ?? string.Empty)),
                 };

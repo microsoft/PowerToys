@@ -9,6 +9,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
+using KeyboardManagerEditorUI.Helpers;
 using KeyboardManagerEditorUI.Interop;
 
 namespace KeyboardManagerEditorUI.Settings
@@ -727,7 +728,7 @@ namespace KeyboardManagerEditorUI.Settings
                     changed = true;
                 }
 
-                changed |= NormalizeMappingStrings(shortcutSettings.Shortcut);
+                changed |= NormalizeMapping(shortcutSettings.Shortcut);
                 normalizedMappings.Add(entry.Key, shortcutSettings);
             }
 
@@ -767,7 +768,7 @@ namespace KeyboardManagerEditorUI.Settings
             return settings;
         }
 
-        private static bool NormalizeMappingStrings(ShortcutKeyMapping mapping)
+        private static bool NormalizeMapping(ShortcutKeyMapping mapping)
         {
             bool changed = false;
             changed |= SetEmptyIfNull(mapping.TargetKeys, value => mapping.TargetKeys = value);
@@ -777,6 +778,17 @@ namespace KeyboardManagerEditorUI.Settings
             changed |= SetEmptyIfNull(mapping.ProgramArgs, value => mapping.ProgramArgs = value);
             changed |= SetEmptyIfNull(mapping.StartInDirectory, value => mapping.StartInDirectory = value);
             changed |= SetEmptyIfNull(mapping.UriToOpen, value => mapping.UriToOpen = value);
+
+            SingleKeyRemapCondition effectiveCondition = RemappingHelper.GetEffectiveCondition(
+                mapping.OperationType,
+                mapping.OriginalKeys,
+                mapping.Condition);
+            if (mapping.Condition != effectiveCondition)
+            {
+                mapping.Condition = effectiveCondition;
+                changed = true;
+            }
+
             return changed;
         }
 

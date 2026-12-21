@@ -32,7 +32,9 @@ namespace KeyboardManagerEditorUI.Helpers
         public Interop.SingleKeyRemapCondition Condition { get; set; } = Interop.SingleKeyRemapCondition.Always;
 
         // True when this single-key remap only fires on a solo tap; drives the "Alone" badge in the list.
-        public bool IsAlone => Condition == Interop.SingleKeyRemapCondition.Alone;
+        public bool IsAlone =>
+            Condition == Interop.SingleKeyRemapCondition.Alone &&
+            RemappingHelper.IsSingleKeyTrigger(Shortcut);
 
         public IReadOnlyList<int> TriggerKeyCodes { get; set; } = Array.Empty<int>();
 
