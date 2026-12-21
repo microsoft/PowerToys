@@ -16,8 +16,8 @@
   loopback or documentation addresses. Never replace the hosts file with a canned
   fixture, remove unrelated entries, weaken permissions or take ownership.
 - Establish attributed post-states and conflict-aware restoration before mutation.
-  Preserve borrowed windows/drafts, Settings navigation, clipboard and desktop
-  state. Verify disk restoration and live UI/cache restoration separately.
+  Preserve borrowed windows/drafts, Settings navigation and desktop state. Follow the
+  [clipboard policy](../clipboard-guard.md) if used. Verify disk and live UI/cache restoration separately.
 - Observe only synthetic content; keep original hosts contents and clipboard
   payloads private. An external editor must be a real, safely owned text editor.
 - Use the shared [session](../session-safety.md), [recording](../recording-workflow.md),

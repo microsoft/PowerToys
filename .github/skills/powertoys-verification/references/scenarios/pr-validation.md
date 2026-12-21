@@ -132,9 +132,9 @@ unrelated recovery. Block only a demonstrated dependency: identify the current r
 process generation, the proposed operation and how it would disturb the unresolved resource.
 An old receipt or an absent former process is not by itself a reason to block all Runner
 transitions. Historical recovery can remain unresolved while independent current operations
-proceed. For a caller-declared disposable test clipboard, select the
-[Disposable policy](../clipboard-guard.md#select-the-policy-before-clipboard-access);
-do not create a preservation keeper or require original-content restoration. Retiring a
+proceed. Follow the [clipboard policy](../clipboard-guard.md#select-the-policy-before-clipboard-access):
+use `Disposable` for explicit non-preservation or `ClearOnExit` for an explicit request
+to clear the last test copy at run end. Neither starts a preservation keeper. Retiring a
 previously preserved original instead requires explicit discard authority and its recorded
 disposition, not a silent change to the earlier policy.
 Carry unresolved obligations into the new batch's closeout with their source-report

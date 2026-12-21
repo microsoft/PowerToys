@@ -10,7 +10,7 @@
 
 - Preserve original monitor hardware values, module/general/Light Switch settings, profiles,
   discovery state, window ownership and desktop state. Restore the original values, not defaults.
-  See [fixture boundaries](../power-display-fixtures.md) and the [shared recording workflow](../recording-workflow.md).
+  See [fixtures and restoration](../modules/power-display.md#fixtures-and-restoration) and the [shared recording workflow](../recording-workflow.md).
 - Use collision-checked owned profiles/mappings. Do not expose existing profile names,
   monitor identifiers, clipboard content or unrelated desktop pixels in shared evidence.
 - Real hardware readback is required for hardware effects; a slider, cached CLI value or
@@ -18,7 +18,7 @@
   conditions independently reportable.
 - Record every declared matrix row under its existing child assertion, with a local
   monitor alias, actual observations and unmet prerequisites. Partial rows do not pass
-  the whole child; see [condition recording](../power-display-fixtures.md#condition-recording).
+  the whole child; see [condition recording](../modules/power-display.md#condition-recording).
 - Input-source, color-temperature, power-state, rotation, hot-plug, sleep, crash recovery,
   policy and migration cases require an appropriate disposable setup and recovery authority.
   Never risk the only remote-control display, induce a crash, bypass a blacklist or seed
@@ -474,10 +474,10 @@
 - [ ] **VCP capability details** [ID: PD-CAPABILITIES] [ADMIN: NO]
   With a monitor advertising VCP capabilities, open its Settings details and compare code
   names/values with the independently captured capability string. Copy the VCP list and
-  verify the selected monitor's text using a private clipboard guard, then restore every
-  original format. This is not the separately introduced diagnostics-copy feature.
+  verify the selected monitor's text privately, then complete the [clipboard policy](../clipboard-guard.md)
+  during cleanup. This is not the separately introduced diagnostics-copy feature.
   - **PD-CAPABILITIES.details**: For an advertised VCP-capable monitor, Settings details match independently captured capability code names/values.
-  - **PD-CAPABILITIES.copy**: Copy the selected monitor's VCP list with a private complete clipboard guard; verify owned copied text and restore all original formats.
+  - **PD-CAPABILITIES.copy**: The copied VCP list matches the selected monitor's independently observed capabilities.
 
 - [ ] **Settings navigation while active** [ID: PD-SETTINGS-LIVE] [ADMIN: NO]
   Open the Power Display page while its module is running, navigate away and return,

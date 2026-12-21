@@ -8,7 +8,7 @@
 
 ## Fixtures & conventions
 
-- Use a disposable, clearly rendered text/blank scene. Preserve the complete supported clipboard privately before capture; restore and verify it before stopping any clipboard provider.
+- Use a disposable, clearly rendered text/blank scene. Guard OCR copies under the declared clipboard policy. Check cancellation and blank-region behavior against the immediately preceding clipboard state, before cleanup.
 - Preserve original module enablement, shortcut, preferred language, Settings page/placement, pointer and foreground. Restore originals, not defaults; leave unrelated user windows and settings untouched.
 - Measure physical display bounds and DPI. Mixed-DPI, negative-origin, additional OCR-language and non-English UI conditions require those actual environments; do not install languages or rearrange displays to manufacture coverage.
 - Use the shared [session-safety](../session-safety.md), [clipboard](../clipboard-guard.md), [shortcut](../shortcut-recorder.md) and [capture](../helper-workflow.md) contracts. Keep per-condition observations even when cases share setup.

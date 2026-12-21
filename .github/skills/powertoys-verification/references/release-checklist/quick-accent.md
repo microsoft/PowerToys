@@ -11,8 +11,8 @@
 - Use an owned Notepad document, never an existing user tab. Record its exact window/process and keyboard layout. Keep a second owned text window for focus-transfer checks.
 - Unless a case selects another mode, use **Left, Right or Space** with a mapped Latin letter; explicitly prepare each case rather than inheriting the previous mode or selection.
 - Preserve original enablement, all Quick Accent settings, and the existence/bytes of `UsageInfo.json` before activation: opening the toolbar with frequency sorting off can clear usage history. Restore after the last module shutdown/startup.
-- Change settings through the shipped Settings UI. Keep clipboard payloads private; reference-guide copying requires the supported preservation guard, not a text-only backup of arbitrary formats.
-- Capture only owned text, the Quick Accent toolbar and its Settings surfaces. Keep screenshots as candidates, not accepted visual baselines. See the [fixture guide](../quick-accent-fixtures.md) for input, preservation and cleanup.
+- Change settings through the shipped Settings UI. Use the [clipboard policy](../clipboard-guard.md) for guide copies. Keep payloads private and verify policy completion separately from copy results.
+- Capture only owned text, the Quick Accent toolbar and its Settings surfaces. See [fixtures and restoration](../modules/quick-accent.md#fixtures-and-restoration) for input, preservation and cleanup.
 - Establish that the installed build supports the required toolbar, press-and-hold and reference-guide controls. Keep build/source applicability evidence in the run inputs, not inferred from a version prefix.
 
 ## Quick Accent (18 items)
@@ -145,9 +145,9 @@
   - **QA-GUIDE-DESCRIPTION**: Hover shows the correct Unicode description; combining marks have dotted-circle display aid.
 
 - [ ] **Reference-guide copying** [ID: QA-COPY] [ADMIN: NO]
-  With the supported private clipboard guard, click an ordinary character and then a combining mark in the guide. Each copies its exact underlying text; the dotted-circle display aid is not copied. Restore and verify the original clipboard formats and payloads without exposing them in evidence.
-  - **QA-COPY-ORDINARY**: Prerequisite: Clipboard formats supported by preservation guard. Click copies exact ordinary character and restores private baseline.
-  - **QA-COPY-COMBINING**: Prerequisite: Clipboard formats supported by preservation guard. Click copies underlying combining mark without dotted circle and restores private baseline.
+  Click an ordinary character and then a combining mark in the guide. Verify each copy before the next action. Complete the declared clipboard policy after both observations.
+  - **QA-COPY-ORDINARY**: Clicking an ordinary character copies its exact underlying text.
+  - **QA-COPY-COMBINING**: Clicking a combining mark copies the underlying mark without the dotted-circle display aid.
 
 - [ ] **Settings sizing and localization** [ID: QA-SETTINGS] [ADMIN: NO]
   Resize the owned/reversibly positioned Settings surface smaller and larger. Character-set selection, search and Save/Cancel remain reachable without the old clipped fixed-column layout. In an existing non-English Windows/app locale, verify the module's Settings labels, set names and attribution wording are localized where translations ship; proper names remain intact. Do not change Windows language or sign out as part of ordinary coverage.

@@ -55,6 +55,7 @@ namespace PtClipboard
         private readonly List<Entry> entries = new List<Entry>();
         private readonly IntPtr owner;
         private bool disposed;
+        private bool hasConfirmedWrite;
         public uint ExpectedSequence { get; private set; }
         public bool Restored { get; private set; }
         public string Policy { get; private set; } = "Preserve";
@@ -84,7 +85,7 @@ namespace PtClipboard
         private void Lock()
         {
             if (disposed) throw new ObjectDisposedException(nameof(ClipboardGuard));
-            if (Policy != "Disposable" && !NativeWindow.IsWindow(owner)) throw new InvalidOperationException("Clipboard owner window no longer exists.");
+            if (Policy == "Preserve" && !NativeWindow.IsWindow(owner)) throw new InvalidOperationException("Clipboard owner window no longer exists.");
             var clock = Stopwatch.StartNew();
             while (!OpenClipboard(owner))
             {
@@ -102,7 +103,7 @@ namespace PtClipboard
                 // Retry lock acquisition only. The action is never replayed, and Check still
                 // rejects a changed sequence after acquiring the clipboard.
                 Thread.Sleep(10);
-                if (Policy != "Disposable" && !NativeWindow.IsWindow(owner)) throw new InvalidOperationException("Clipboard owner window no longer exists.");
+                if (Policy == "Preserve" && !NativeWindow.IsWindow(owner)) throw new InvalidOperationException("Clipboard owner window no longer exists.");
             }
         }
 
@@ -139,16 +140,17 @@ namespace PtClipboard
 
         public ClipboardGuard(long ownerHwnd) : this(ownerHwnd, IntPtr.Zero, 0) { }
 
-        private ClipboardGuard(string reason)
+        private ClipboardGuard(string policy, string reason)
         {
-            if (string.IsNullOrWhiteSpace(reason)) throw new ArgumentException("Disposable clipboard requires an explicit policy reason.", nameof(reason));
-            Policy = "Disposable";
+            if (string.IsNullOrWhiteSpace(reason)) throw new ArgumentException(policy + " clipboard requires an explicit policy reason.", nameof(reason));
+            Policy = policy;
             PolicyReason = reason;
-            Disposition = "NotPreserved";
+            if (policy == "Disposable") Disposition = "NotPreserved";
             ExpectedSequence = GetClipboardSequenceNumber();
         }
 
-        public static ClipboardGuard CreateDisposable(string reason) { return new ClipboardGuard(reason); }
+        public static ClipboardGuard CreateDisposable(string reason) { return new ClipboardGuard("Disposable", reason); }
+        public static ClipboardGuard CreateClearOnExit(string reason) { return new ClipboardGuard("ClearOnExit", reason); }
 
         public ClipboardGuard(long ownerHwnd, IntPtr pngBitmap, uint expectedSequence)
         {
@@ -200,6 +202,7 @@ namespace PtClipboard
         {
             if (Restored) throw new InvalidOperationException("Clipboard guard already restored.");
             if (Disposition == "DiscardedByPolicy") throw new InvalidOperationException("Clipboard original was discarded by policy.");
+            if (Policy == "ClearOnExit" && Disposition != "Pending") throw new InvalidOperationException("Clipboard cleanup already completed.");
             if (GetClipboardSequenceNumber() != ExpectedSequence) throw new InvalidOperationException("Clipboard conflict: unacknowledged write.");
         }
 
@@ -259,6 +262,7 @@ namespace PtClipboard
                 GetWriterStartTicks(pendingWriter) != pendingWriterStartTicks)
                 throw new InvalidOperationException("Pending clipboard write no longer matches its sealed sequence/writer identity.");
             ExpectedSequence = actual;
+            hasConfirmedWrite = true;
             PendingWriteState = "None";
         }
 
@@ -274,7 +278,8 @@ namespace PtClipboard
             Lock();
             try
             {
-                if (Restored || PendingWriteState != "None" || beforeSequence != ExpectedSequence)
+                if (Restored || (Policy == "ClearOnExit" && Disposition != "Pending") ||
+                    PendingWriteState != "None" || beforeSequence != ExpectedSequence)
                     throw new InvalidOperationException("Stale clipboard action receipt or pending transaction.");
                 uint actual = GetClipboardSequenceNumber();
                 uint pid;
@@ -282,6 +287,7 @@ namespace PtClipboard
                 if (actual == beforeSequence || pid != (uint)writerPid || writerPid <= 0)
                     throw new InvalidOperationException("Clipboard write not attributable to the declared writer.");
                 ExpectedSequence = actual;
+                hasConfirmedWrite = true;
                 return actual;
             }
             finally { Unlock(); }
@@ -310,9 +316,35 @@ namespace PtClipboard
             else GlobalFree(handle);
         }
 
+        public void ClearOnExit()
+        {
+            if (Policy != "ClearOnExit") throw new InvalidOperationException("Clipboard clearing was not authorized.");
+            if (Disposition != "Pending") return;
+            if (!hasConfirmedWrite && PendingWriteState == "None")
+            {
+                Disposition = "NoWrite";
+                return;
+            }
+
+            // Keep the sequence check, clear and empty-format readback under one lock.
+            Lock();
+            try
+            {
+                if (PendingWriteState == "ConfirmationPending") ConfirmWriteLocked();
+                if (!hasConfirmedWrite || PendingWriteState != "None" || ExpectedSequence == 0)
+                    throw new InvalidOperationException("Cannot clear an unconfirmed clipboard write.");
+                Check();
+                if (!EmptyClipboard()) throw Failure("EmptyClipboard");
+                if (EnumClipboardFormats(0) != 0) throw new InvalidOperationException("Clipboard still contains formats after clearing.");
+                if (Marshal.GetLastWin32Error() != 0) throw Failure("EnumClipboardFormats");
+            }
+            finally { Unlock(); }
+            Disposition = "Cleared";
+        }
+
         public void Restore()
         {
-            if (Policy == "Disposable") throw new InvalidOperationException("Disposable clipboard has no original to restore; complete the session without restoration.");
+            if (Policy != "Preserve") throw new InvalidOperationException(Policy + " clipboard has no original to restore; complete the declared policy instead.");
             Lock();
             var allocated = new List<IntPtr>();
             bool emptied = false;
@@ -362,6 +394,7 @@ namespace PtClipboard
         public void Discard(string reason)
         {
             if (disposed) throw new ObjectDisposedException(nameof(ClipboardGuard));
+            if (Policy == "ClearOnExit") throw new InvalidOperationException("ClearOnExit has no saved original to discard.");
             if (string.IsNullOrWhiteSpace(reason)) throw new ArgumentException("Discard requires an explicit policy reason.", nameof(reason));
             if (Restored || Disposition == "DiscardedByPolicy") return;
             ReleaseSnapshot();
@@ -378,7 +411,9 @@ namespace PtClipboard
         public void Dispose()
         {
             if (disposed) return;
-            if (RequireRestorationBeforeDispose && !Restored && Policy != "Disposable" && Disposition != "DiscardedByPolicy")
+            if (Policy == "ClearOnExit" && Disposition == "Pending")
+                throw new InvalidOperationException("Complete ClearOnExit before disposing the clipboard guard.");
+            if (RequireRestorationBeforeDispose && !Restored && Policy == "Preserve" && Disposition != "DiscardedByPolicy")
                 throw new InvalidOperationException("Restore the registered clipboard guard before disposal.");
             ReleaseSnapshot();
             disposed = true;

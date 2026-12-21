@@ -65,7 +65,7 @@ through `New-PtTextExtractorState` before navigation.
 
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
-| Text Extractor - enable switch | Text Extractor page > `AutomationId=EnableTextExtractorToggleSwitch` (`Button` with TogglePattern). | Use shared Resident lifecycle snapshot/transition APIs; restore clipboard and dismiss owned overlays before disable. |
+| Text Extractor - enable switch | Text Extractor page > `AutomationId=EnableTextExtractorToggleSwitch` (`Button` with TogglePattern). | Use shared Resident lifecycle snapshot/transition APIs; satisfy clipboard dependencies and dismiss owned overlays before disable. |
 | Activation shortcut | Enabled Text Extractor page > Group `TextExtractorActivationShortcut` > `Button` `EditButton`. | Use the shared shortcut recorder with page `TextExtractorNavItem`, property segments `@('properties','ActivationShortcut')`, and `-WithinAutomationId TextExtractorActivationShortcut`. Save/restore through the dialog; test activation separately. |
 | Preferred language | Enabled Text Extractor page (durable original captured before navigation) > `ComboBox` `AutomationId=TextExtractorLanguageComboBox`. | Wrap `Select-PtComboBoxItem` in `Invoke-PtTextExtractorPreferenceChange` with the intended native name and wait for persistence in the callback. Restore with the [state adapter](#helper-boundaries), not a nonexistent default-language option. |
 
@@ -116,9 +116,8 @@ belonging to the exact OCR process ID.
 - Wrap OCR copies with `Invoke-PtClipboardWrite`, using actual writer PID/start time
   and waiting for completion inside its action. Only then read attributed synthetic
   output. Retain exact spaces, line breaks and tabs; overlay closure is not accuracy.
-- Clipboard `Restore()` is terminal, not idempotent. Once `Restored=true`, assert and
-  dispose; do not AssertUnchanged, restore or write again on that guard. Retain one
-  live guard for a capture group, or create another only after verified restoration.
+- With `ClearOnExit`, reuse the guard across captures. Verify Cancel and blank regions
+  leave the current sequence unchanged before final cleanup. Never reuse a completed guard.
 - Fixture and WinUI bounds are physical pixels. DPI-unaware `Screen.AllScreens` may
   be virtualized; never mix its geometry or multiply physical coordinates by scale.
 - Use `Save-PtPassiveScreenshot` with current `-WindowIdentity` and a contained
@@ -147,7 +146,7 @@ belonging to the exact OCR process ID.
 |---|---|---|---|---|
 | Owned OCR scene | Selection / capture / overlay images | Launch `Show-PtTextExtractorFixture.ps1` through `Start-PtOwnedProcess`; new local directory, exact PID/start and ready HWND. | Register every native sibling; normal main-window close through `Stop-PtOwnedProcess` / `Close-PtTrackedWindow`. | Exact process/windows absent; no untracked sibling remains. |
 | OCR overlays | Activation | No pre-existing overlay; track newly observed identities under borrowed resident process. | Owned Cancel/Escape, not process kill. | All owned overlays absent; original enablement restored. |
-| Clipboard keeper | Capture / cancellation | Complete supported formats captured privately; original provider retained. | Restore once, assert, dispose before provider shutdown. | Native readback, no pending write, keeper exited. History is separate. |
+| Clipboard guard | Capture / cancellation | Declared policy and known input; retain original provider for Preserve. | Complete policy after observations. | Check disposition and any keeper exit. History is separate. |
 | Borrowed Settings | Navigation / configuration | Snapshot page, expansion, scroll and native placement before navigation. | Shared Settings UI restore; never close borrowed window. | Fresh original-state comparison after final navigation. |
 | General/module settings | Enablement / shortcut / preference | Preserve general settings separately. The OCR state adapter encrypts the complete existing module file, including empty preference, version and original formatting, before navigation. | Restore enablement separately; the state adapter composes selected-file rollback and unchanged-shortcut UI writeback without closing Settings/Runner. | Byte hash equals the durable original after final UI operations; cache writeback matches all declared fields. Unknown changes are conflicts, not new baselines. |
 | Input / desktop | Physical gestures | Desktop/layout snapshots and original cursor clip; actual process integrity. | Release owned input; pointer before scene close; final Settings, foreground and layout restoration. | Fresh physical pointer, original foreground/layout and clip rectangle after all writes. |
@@ -166,7 +165,7 @@ before input. It does not drive OCR, preserve state or assert results.
 Use the shared [recorder/template](../recording-workflow.md),
 [resource plan](../session-safety.md), [lifecycle](../module-lifecycle.md),
 [clipboard](../clipboard-guard.md) and [shortcut recorder](../shortcut-recorder.md).
-The keeper does not preserve clipboard history/cloud sync; establish separate safe
+No clipboard policy preserves history/cloud sync; establish separate safe
 handling if enabled. These helpers do not authorize policy, diagnostic-data, theme or
 language changes. Settings snapshots do not preserve unexposed drafts/IME composition.
 For preference changes, `scripts\pt-text-extractor-state.ps1` provides:
@@ -188,7 +187,7 @@ it is not a read-only operation or the shortcut helper's default no-op.
 ### Restoration order
 
 1. Release owned input, cancel owned overlays/popups and compare cursor clipping.
-2. Restore clipboard before module disable/provider exit; dispose only after the gate.
+2. Complete Preserve before module disable/provider exit. Complete ClearOnExit only in final cleanup.
 3. Restore preference with the state adapter while the module is enabled; observe a
    new overlay's selected language independently. Restore other shortcut/enablement
    changes separately and account for startup-written sidecars.

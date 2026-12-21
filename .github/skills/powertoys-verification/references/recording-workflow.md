@@ -18,7 +18,7 @@ an unrelated action can fail. A cleanup error must not erase an observation or t
 
 Use PowerShell 7 and a **new, not-yet-created** workspace under `%TEMP%`. Declare `BITS`,
 finish [tool preparation](winapp-toolchain.md), then freeze the actual inputs, not just a Git SHA.
-For A, use `Import-PtAssertionInventory` and pass its `Items` unchanged. For B, include the
+For A, use the [module checklist instructions](scenarios/index.md#module-checklist). For B, include the
 PR description, diff and derived checklist (each custom `-Inputs` entry requires an explicit
 `Role` such as `Checklist` or `Other`). In both, include the driver, template, profile
 and other source/tool snapshots used; the template adds the skill and shared helpers.
@@ -34,6 +34,34 @@ return-object property names without reading raw `.ps1` sources.
 If the run touches borrowed Settings, clipboard, windows or providers, declare ownership,
 cleanup dependencies and actual baseline comparisons in the [resource plan](session-safety.md).
 
+### Report callback
+
+Define this callback before starting the run. It executes after cleanup. Use only the
+executing agent's authorized session log, verified session ID and known outer entry
+call IDs. The example assumes continuous execution; for recovery separated by reporting,
+pass distinct intervals so reporting time is excluded.
+
+```powershell
+$report = {
+    param($attempt)
+    $journal = @(Read-PtReportEvents $attempt.Run)
+    $cleanup = $journal | Where-Object {
+        $_.Type -eq 'AttemptStopped' -and $_.Phase -eq 'Cleanup'
+    } | Select-Object -Last 1
+    if (-not $cleanup) { throw 'Execution/cleanup cutoff is unavailable.' }
+    Add-PtAgentExecutionStatistics -Attempt $attempt -SessionLogPath $sessionLogPath `
+        -SessionId $executionSessionId -EntryToolCallId $entryToolCallIds `
+        -ExecutionSegments @(@{ StartUtc=$journal[0].Timestamp; EndUtc=$cleanup.Timestamp }) | Out-Null
+}
+```
+
+### Run the template
+
+`Cases` receives the run; `Preflight` and `Report` receive their active attempts. The
+template runs cleanup in `finally` and exports the report. It does not choose product
+actions or assign verdicts. Supply actual retrospective rows or use `-NoFriction`
+instead when justified.
+
 ```powershell
 $arguments = @{
     Skill = $skill; Workspace = $workspace; Module = $module; Bits = $bits
@@ -45,11 +73,6 @@ $arguments = @{
 if ($scenario -eq 'B') { $arguments.VideoPlan = $videoPlan }
 $export = & "$skill\templates\verification-run.ps1" @arguments
 ```
-
-`Cases` receives the run; `Preflight` and `Report` receive their active attempts. The
-template runs cleanup in `finally` and exports the report. It does not choose product
-actions or assign verdicts. Supply the [statistics callback](reporting-format.md#report-callback)
-for `Report`; use actual retrospective rows (or explicit `-NoFriction` instead if justified).
 
 ## 2. Drive the specified action
 
@@ -98,8 +121,8 @@ Do not pass the assertion on command success, retry silently, or substitute a na
 - Record what actually changed: UIA for selection/focus, counters for memory, pixels for
   rendering. Attach fresh evidence to each Normal judgment. Use `-Detail` for large output;
   keep private payloads out of the report. Review screenshots or playback before citing them.
-- Review every 3–5 related cases with `Get-PtVerificationReview -Run $run`. Record every
-  remaining child as `BLOCKED` with a concrete prerequisite or `NOT-OBSERVED` for unfinished
+- Review every 3–5 related cases with `Get-PtVerificationReview -Run $run`. Use `SKIPPED`
+  for policy exclusions, `BLOCKED` for concrete obstacles and `NOT-OBSERVED` for unfinished
   work. `Add-PtVerificationDispositions` accepts a batch of previously unobserved children.
   Complete the item with `Complete-PtVerificationItem` after reviewing **all** its children.
 - In new Scenario A runs, all reviewed Normal assertions passing means **item PASS**.
@@ -119,7 +142,10 @@ material if restoration is incomplete; continue independent checks where safe.
 
 ## 5. Export
 
-After cleanup, close the execution interval and register sanitized statistics in `Report`.
+After cleanup, follow the [reporting format](reporting-format.md) for execution statistics,
+retrospective and final review. Close the execution interval and register sanitized
+statistics in `Report`. If reporting fails, repair the unsealed report without replaying
+product interactions or starting another cleanup attempt just to attach statistics.
 The fixed exporter produces `report.html`, `details.md`, `results.json` and an integrity
 manifest (`Complete-PtVerificationRun` already writes these final files; do not call
 `Export-PtVerificationReport -Final` again afterward or it will reject overwriting).

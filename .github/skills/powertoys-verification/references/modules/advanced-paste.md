@@ -16,7 +16,7 @@ Source-derived Settings/UI identifiers below must be confirmed against the insta
 
 ## Entry paths
 
-Preserve the clipboard, Windows clipboard-history preference, module settings, shortcuts and
+Declare the [clipboard policy](../clipboard-guard.md). Preserve the history preference, module settings, shortcuts and
 borrowed Settings state using [Fixtures and restoration](#fixtures-and-restoration) before
 activation. Re-copy fresh synthetic source before each independent conversion test.
 
@@ -127,17 +127,18 @@ target editor before opening Advanced Paste so paste actions deliver back to tha
 | Fixture / resource | When needed | Ownership & baseline | Cleanup / restore | Verification |
 |---|---|---|---|---|
 | Rich-text & plain-text targets | Conversions, auto-copy | Owned disposable editor (WordPad/RichTextBox fixture, Notepad, owned VS Code/Chrome tab) | Close owned fixtures/tabs only | Unrelated user windows intact |
-| Clipboard & history | All paste/history cases | Shared clipboard keeper; snapshot `HKCU\Software\Microsoft\Clipboard\EnableClipboardHistory` | Release any test clipboard lock; delete only owned history entries; restore clipboard and history flag before stopping keeper | Original clipboard formats and history setting restored |
+| Clipboard & history | All paste/history cases | Shared clipboard guard; snapshot `HKCU\Software\Microsoft\Clipboard\EnableClipboardHistory` | Release any test clipboard lock; delete only owned history entries and restore the history flag separately | Declared clipboard disposition and original history setting |
 | Settings & shortcuts | Configuration, custom actions, providers | Snapshot root `settings.json` and `AdvancedPaste\settings.json`; Settings UI snapshot | Restore UI toggles, shortcuts, custom actions and provider selection first, then guarded file rollback with writers quiescent | Exact original settings, shortcuts and enablement |
 | Migration fixture | `AP-SETTINGS-UPGRADE` | Isolated authorized pre-upgrade settings fixture | Never corrupt live user settings; clean up only isolated fixture | Original live settings untouched |
 
 ### Restoration order
 
-1. Release any owned clipboard lock, close Advanced Paste overlays/flyouts and owned editors.
+1. Release any owned clipboard lock. Observe the follow-up paste without clearing or
+   re-copying. Complete the clipboard policy in final cleanup before closing dependent
+   providers, overlays/flyouts and owned editors.
 2. Delete only test-owned custom actions/providers and history entries; restore original
    Settings toggles, shortcuts and Windows clipboard-history flag.
-3. Restore the preserved clipboard before shutting down the clipboard keeper, then restore
-   borrowed Settings navigation/placement and verify original state.
+3. Restore borrowed Settings navigation/placement and verify original state.
 
 ## References
 

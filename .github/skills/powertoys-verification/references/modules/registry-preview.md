@@ -176,7 +176,7 @@ and verify the original main identity survives.
 | Regedit/key/preferences | Export/import | Same-user ownership; selected kinds/absence/containers | Close; guarded key/preferences restore | Exact baseline |
 | Association | Default app | Selected HKCU Classes/ProgID/OpenWith and intermediate-key absence; effective default/UserChoice | Original UI value; attributed registry restore | Kinds/absence, handler |
 | CmdPal/provider | Palette | Query/navigation/history, pins/order, provider lifetime | Proven live-state restoration before driving | Disk alone insufficient |
-| Clipboard | Paste/copy | Shared keeper, private formats | Restore before writer/provider release | Payload-free receipt |
+| Clipboard | Paste/copy | [Shared clipboard policy](../clipboard-guard.md), private formats | Complete the policy before dependent provider release | Payload-free disposition receipt |
 | Windows app mode | Theme | Mode; borrowed Windows Settings state | Proven reversible UI required | Mode/page/window |
 
 ### Helper boundaries
@@ -184,7 +184,7 @@ and verify the original main identity survives.
 Reuse [session](../session-safety.md), [owned-fixture](../owned-fixtures.md) and
 [file/directory](../directory-snapshots.md) contracts; persist private originals before
 mutation. Notepad `.txt` fixture receipts cannot adopt Edit-opened `.reg` tabs.
-Clipboard writes need the keeper and history/cloud exclusion formats.
+Guard clipboard writes and retain history/cloud exclusion formats under every policy.
 
 `pt-registry-preview-state.ps1` **restores placement only**. Capture with
 `New-PtRegistryPreviewFileState` using the resolved module directory and owned private
@@ -208,7 +208,7 @@ final UI writes. Never relabel concurrent data as owned; verify live state separ
 
 ### Restoration order
 
-1. Release input; restore clipboard before writer/provider release.
+1. Release input; complete the clipboard policy before dependent writer/provider release.
 2. Resolve owned drafts/modals and close owned editors/tabs/Regedit; restore borrowed
    tabs. Keep main Settings visible during owned Welcome closure. Restore pointer before
    owned Explorer closure; establish cache-writer exit.

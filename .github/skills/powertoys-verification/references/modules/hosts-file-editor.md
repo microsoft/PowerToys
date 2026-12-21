@@ -150,7 +150,7 @@ live-theme checks, preserving original Windows mode and borrowed window state.
 | Settings windows | UI/theme | Page/back stack, expansion/scroll, modes, placement | Logical state, then native placement | Fresh UI/mode/placement |
 | External document | Auto-refresh | Owned document; borrowed tabs/drafts | Normal close; restore selection | Original tabs/process |
 | CmdPal/provider | Extension | History, pins, preferences, query/page/selection/scroll, identities | Same-kind undo; approved lifecycle only | Live/cache/files; unrelated history |
-| Desktop/clipboard | Input | Foreground/pointer; private keeper if used | Pointer before focus; keeper last | Compare privately |
+| Desktop/clipboard | Input | Foreground/pointer; [clipboard policy](../clipboard-guard.md) if used | Pointer before focus; complete clipboard policy separately | Compare privately |
 
 ### Helper boundaries
 

@@ -10,8 +10,8 @@
 ## Fixtures & conventions
 
 - Use a test-owned known-color surface and disposable history colors. Preserve settings,
-  history, clipboard, window placement and any companion state before mutation; restore
-  the exact original values and close only test-owned surfaces.
+  history, window placement and any companion state before mutation; restore the exact
+  original values and close only test-owned surfaces. Declare and verify the [clipboard policy](../clipboard-guard.md).
 - Confirm the installed UI stack and activation model. The three picker/editor user flows
   can be configured through activation and mouse-button settings, not necessarily three
   identically named options. A later WinUI artifact requires its migration inclusion to be
@@ -54,7 +54,7 @@
 ### Clipboard and color formats
 
 - [ ] **Picker and editor clipboard formats** [ID: CP-COPY-FORMATS] [ADMIN: NO] [CLARITY: REWRITTEN]
-  Select each of two clipboard formats in Settings and pick a known color; independently compare actual clipboard text with that color's expected representation. In the editor, copy at least two displayed format rows for the same color and compare each actual clipboard value with its own row. Preserve both routes and restore the clipboard and original default format.
+  Select each of two clipboard formats in Settings and pick a known color; independently compare actual clipboard text with that color's expected representation. In the editor, copy at least two displayed format rows for the same color and compare each actual clipboard value with its own row. Preserve both routes, restore the original default format and complete the declared clipboard policy.
   - **CP06**: Change Color format for clipboard in Settings and pick a known color. The actual clipboard text uses the selected format and represents the sampled color. Exercise two different formats and restore the original. Source L90.
   - **CP07**: Copy at least two displayed formats from the editor for the same selected color. Each actual clipboard value matches that row's representation and the selected color. Source L91.
 

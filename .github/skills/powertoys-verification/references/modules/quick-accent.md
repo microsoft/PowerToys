@@ -14,7 +14,7 @@ Use the [checklist](../release-checklist/quick-accent.md).
 
 ## Entry paths
 
-Capture [baselines](../quick-accent-fixtures.md) first; verify the owned editor's foreground/focus.
+Capture [baselines](#fixtures-and-restoration) first; verify the owned editor's foreground/focus.
 
 | Intent | Entry / destination |
 |---|---|
@@ -22,9 +22,17 @@ Capture [baselines](../quick-accent-fixtures.md) first; verify the owned editor'
 | Trigger-key activation | Select a permitted trigger mode; hold letter, tap trigger, observe, release. |
 | Press-and-hold | Select hold mode; hold letter alone. Pre-threshold trigger cancels; post-threshold input navigates. |
 | Select sets | Expand Character sets; invoke Manage character sets once. Changes are drafts until Save. |
-| Browse guide | Activate `ReferenceGuideCard`; resolve the new Settings-owned window. Copy requires clipboard preservation. |
+| Browse guide | Activate `ReferenceGuideCard`; resolve the new Settings-owned window. Only copying needs the clipboard guard. |
 
-Do not substitute a standalone worker for Runner ownership.
+Use the [Resident lifecycle](../module-lifecycle.md) with `QuickAccentNavItem`,
+`Toggle_QuickAccent` and the worker path resolved from Runner. A ready process does not
+prove a visible toolbar. Do not substitute a standalone worker for Runner ownership.
+
+For `Invoke-PtQuickAccentGesture`, pass the focused editor HWND, letter VK and an
+`-Observe` callback. Supply `-TriggerCode` only for a trigger-key mode. Observe selection
+and navigate while the letter is held; read inserted text after release. `-DelayMs`
+controls the gesture, not readiness. Time threshold checks independently. The helper
+releases owned keys in `finally`; recheck foreground before any additional input.
 
 ## UI state-transition map
 
@@ -77,6 +85,11 @@ child controls; changes inside the character-sets dialog remain drafts until Sav
 | Toolbar position / description / sorting / initial selection | Matching Quick Accent section > Toolbar position `ComboBox`; labeled description, usage-frequency and initial-selection toggles. | Select/toggle the requested preference, then observe an actual gesture. |
 | Excluded apps | `Group` `AutomationId=QuickAccentExcludedApps` > child `Button` (`ExpandCollapsePattern`) > descendant `Edit` (empty `AutomationId`; UIA `Name` is placeholder text such as `Example: Teams.exe`). | Expand the child `Button`, locate the single descendant `Edit` inside `QuickAccentExcludedApps` (do not match by `Name` or offscreen rect height), scroll into view, SetValue + focus commit; retain all unrelated lines. |
 
+Pass the Settings HWND, localized Manage button name and action to
+`Invoke-PtQuickAccentCharacterDialog`. It refuses an existing modal and passes the
+search element and Settings identity to the callback. Resolve siblings in that draft;
+Save or Cancel explicitly. Cleanup cancels only the same surviving draft.
+
 **Owned editor & Quick Accent toolbar.** Keep the owned text editor foregrounded during
 held-letter activation and toolbar navigation.
 
@@ -86,14 +99,14 @@ held-letter activation and toolbar navigation.
 | Quick Accent toolbar character list | Uncloaked toolbar while owner editor is foreground > `QuickAccentCharacterList` `ListItems`. | Send physical arrows or Space (Shift+Space reverses); read the selected peer and inspect pixels. |
 
 **Reference guide window.** Register the newly opened secondary window as owned and
-preserve clipboard contents before copying characters.
+establish the clipboard policy before copying characters.
 
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
 | Open Reference guide | Quick Accent page > Character sets section > `ReferenceGuideCard`. | Invoke or use a guarded fresh-bounds click; register the new secondary window. |
 | Filter / browse Reference guide | Reference guide HWND > `SearchBox` / `TextBox`; `LanguagesListView`. | SetValue and read binding; scroll and rediscover virtualized rows. |
 | Character tooltip (hover) | Reference guide HWND > set/key row > character `Button` matched by Unicode name. | Hover and observe the fresh associated tooltip and pixels, not just Name. |
-| Copy character | Reference guide HWND > character `Button` (clipboard preserved). | Use `Invoke-PtClipboardWrite` with the actual Settings writer for one completed copy. |
+| Copy character | Reference guide HWND > character `Button`. | Use `Invoke-PtClipboardWrite` with the actual Settings writer for one completed copy. |
 | Close Reference guide | Owned secondary Reference guide window > Close/back control or WindowPattern. | Apply shared ownership checks and preserve borrowed sibling windows. |
 
 ## How to observe the results
@@ -101,6 +114,10 @@ preserve clipboard contents before copying characters.
 - Under `properties`, `activation_key`, `do_not_activate_on_game_mode`, `show_description`,
   `sort_by_usage_frequency`, `start_selection_from_the_left` are scalars; `toolbar_position`,
   `input_time_ms`, `hold_duration_ms`, `selected_lang`, `excluded_apps` use `.value`.
+- After Save, check `selected_lang.value` before testing a mapping. A selection pattern
+  can leave the checkbox draft unchanged. Clear Select all without a filter, check empty
+  Save is disabled, then use a scoped row/checkbox click if needed. `ALL` does not
+  establish a single-language setup.
 - Read exact inserted Unicode from the same editor that received input, without clipboard.
   Keep Notepad's IME/layout condition distinct from an owned Latin fixture.
 - Combine identity, DWM cloak, list structure and owner foreground. Selection is not painted
@@ -118,6 +135,7 @@ preserve clipboard contents before copying characters.
 | Symptom / condition | Diagnose / recover | Interpretation boundary |
 |---|---|---|
 | No visible toolbar | Check mode, sets, owner focus/token, held input and cloak | Process/input success is not activation. |
+| Lifecycle reports visible UI after release | Check the tracked HWND's DWM cloak state. | Retain the helper refusal; do not close the resident host or bypass the guard. |
 | Unexpected Notepad Space text | Record IME/layout; separately compare owned Latin input | Do not substitute fixture results. |
 | Search does not filter | Verify physical UserInput in the draft | Guide binding differs; SetValue alone is insufficient. |
 | Missing set/heading | Filter/scroll, rediscover, compare pixels | Virtualization is not absence. |
@@ -136,24 +154,72 @@ preserve clipboard contents before copying characters.
 | Text fixtures | Entry/focus/exclusion | Shared Notepad tab or tracked two-window Latin host | Owned tab/form close; verify host exit | Unrelated windows preserved |
 | Settings/usage files | Before first gesture | Private bytes/existence and known post-state | Shared guarded rollback after worker exit | Exact after final startup |
 | Settings/guide | Navigation/configuration | Shared snapshot; separate borrowed/owned identities | Restore main; close owned draft/guide | Supported page/placement/scroll |
-| Clipboard | Guide copy | Shared keeper; history considered separately | Restore before provider exit | Supported formats/payloads preserved |
+| Clipboard | Guide copy | [Shared policy](../clipboard-guard.md); history and cloud sync are separate | Complete before provider exit | Verify the declared disposition, not helper return alone |
 | Desktop/input/recorder | Input/capture | Original desktop; owned keys/process | Pointer before final owned close/high-IL foreground | Final readback; owned absence |
 
-### Helper boundaries
+### Owned input and copying
 
-The [fixture guide](../quick-accent-fixtures.md) owns API wiring. `pt-quick-accent.ps1` only
-composes held input and draft lifetime; preservation and recording remain shared.
+- Use the [session plan](../session-safety.md) and [owned Notepad tab](../owned-fixtures.md).
+  For same-process focus changes use `scripts\fixtures\quick-accent-text.ps1` as a
+  recorded input. Declare the exact PowerShell executable, launch via `Start-PtOwnedProcess`
+  with `-NoProfile -STA -File`, unique `-Title` and fresh `-OutputFile`. Verify receipt,
+  PID/start time and integrity, register siblings and resolve `OwnedText1` and `OwnedText2`.
+  These controls do not replace required Notepad observations.
+- `ImeMode.Disable` does not disable TSF. Check `Get-PtInputMethodState` for interception
+  of letters or Space. If needed, use `Set-PtInputProfile` on the foreground owned target
+  with an already enabled Latin layout. Never install a layout. In `finally`, while the
+  target is still available, pass the receipt's `OriginalSnapshot`, `TargetLayout` and
+  `After.TsfProfile` to `Restore-PtKeyboardLayoutSnapshot` as `-Snapshot`, `-ExpectedLayout`
+  and `-ExpectedTsfProfile`. Refuse an unexpected profile even if the layout matches.
+- For guide copying, use `New-PtClipboardSession` before the first click. Identify the
+  Settings writer by PID/start time and wait for each publication inside its write action.
+  Observe each copied value before the next click. Keep the same `ClearOnExit` guard
+  through both copies and complete it only at run end. A copy limitation does not block browsing.
+
+### Downstream hooks
+
+With Keyboard Manager enabled and an authorized temporary mapping, read
+`activeConfiguration.value` from its settings and snapshot that profile JSON before
+changing `remapShortcuts.global`. Choose an unused shortcut with side-specific modifiers,
+for example `162;160;120` to `162;160;75`. Signal `PowerToys_KeyboardManager_Event_Settings`
+after the change; the engine does not watch the file. Confirm the remap in the
+[keyboard observer](../owned-fixtures.md#keyboard-input-observer) before the gesture.
+
+Compare owner down/up events in `keys.jsonl`, released key state and remap behavior
+after a false start. For injection use `Invoke-PtQuickAccentLlKeyCapture` around a real
+commit and inspect Backspace and Unicode/arrow event `ExtraInfo`. In `finally`, restore
+the known owned file change with `Restore-PtFileSnapshot -ExpectedState`, signal reload
+again and verify both original bytes and original key delivery.
+
+### Settings and usage files
+
+Snapshot `settings.json` and `UsageInfo.json` **before** any gesture or shutdown.
+Use `Get-PtFileSnapshot` and guarded existing-file restore only when both states exist.
+For possible deletion or original absence use a [bounded directory snapshot](../directory-snapshots.md)
+with those two owned relative paths. Track root existence separately. Never stop Runner
+to unlock `ModuleInterface\Logs`. If sorting is off and usage originally absent, a
+narrower settings-only check can verify unchanged usage absence, not recover new history.
+
+Preserve the main window via the [Settings adapter](../session-safety.md#borrow-settings-before-navigation).
+On first entry capture local expanders/scroll with `Read-PtSettingsUiState`; restore via
+`Set-PtSettingsUiState` and verify `Test-PtSettingsUiStateMatch -AllowWinUiFloatReadback`
+before restoring the original page. Unnamed controls may require a separate observer.
 
 ### Restoration order
 
-1. Release input/capture, cancel owned drafts; restore clipboard before guide/provider exit.
-2. Reverse settings through UI; disable Quick Accent through shared lifecycle and observe exit.
+1. Release input/capture, cancel owned drafts and complete the clipboard policy before guide/provider exit.
+2. Reverse settings through UI; use `Set-PtModuleEnabled` on the lifecycle snapshot and observe worker exit.
    Navigate away from its cached page before exact file rollback.
-3. Roll back owned files against known post-state; restore enablement and compare after startup.
-4. Restore Settings snapshot, pointer before final owned-window closure, then foreground.
+3. Roll back owned files against known post-state; use `Restore-PtModuleLifecycleSnapshot` and compare after startup.
+4. Restore Settings, then the pointer before closing owned text windows. Verify fixture exit and restore foreground.
    No gesture/write/startup follows final usage restoration.
 
 ### Restoration verification
 
 Compare settings/usage bytes/existence, enabled/runtime state, unrelated General fields,
 supported UI, desktop and owned absence. Keep the original baseline, conflicts and normal logs.
+
+## References
+
+- `scripts\pt-quick-accent.ps1` handles gestures, character drafts and injected-key observation.
+- [Shared recording workflow](../recording-workflow.md) and [clipboard guard](../clipboard-guard.md).

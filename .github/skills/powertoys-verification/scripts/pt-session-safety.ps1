@@ -368,8 +368,8 @@ function Assert-PtRunResourcePlan {
             if($step.Count -ne 1){throw "Resource $($resource.Id) has no matching cleanup Action/Verify step."}
             if($resource.Kind -eq 'Clipboard' -and $step[0].Phase -cne 'Clipboard'){throw 'Clipboard resources require a Clipboard-phase restore step.'}
             if($resource.Kind -eq 'Clipboard'){
-                if($null -ne $resource.Policy -and $resource.Policy -cnotin 'Preserve','Disposable'){throw 'Clipboard policy must be Preserve or Disposable.'}
-                if($resource.Policy -ceq 'Disposable' -and [string]::IsNullOrWhiteSpace($resource.Reason)){throw 'Disposable clipboard requires an explicit policy reason.'}
+                if($null -ne $resource.Policy -and $resource.Policy -cnotin 'Preserve','Disposable','ClearOnExit'){throw 'Clipboard policy must be Preserve, Disposable or ClearOnExit.'}
+                if($resource.Policy -cin 'Disposable','ClearOnExit' -and [string]::IsNullOrWhiteSpace($resource.Reason)){throw "$($resource.Policy) clipboard requires an explicit policy reason."}
             }
             if($resource.Kind -eq 'Window' -and $resource.Ownership -cnotin 'Borrowed','Owned'){
                 throw 'Window resources must explicitly declare Borrowed or Owned.'
@@ -495,9 +495,12 @@ function Register-PtFixtureWindowOwnership {
 
 function Test-PtClipboardResolved {
     <#.SYNOPSIS
-    Check completion of preservation policy, not equality of clipboard contents.
+    Check the recorded completion disposition, not equality of clipboard contents.
     #>
     param([Parameter(Mandatory)]$Guard)
+    if($Guard.Policy -ceq 'ClearOnExit'){
+        return ($Guard.Disposition -cin 'Cleared','NoWrite' -and -not [string]::IsNullOrWhiteSpace($Guard.PolicyReason))
+    }
     ($Guard.Restored -is [bool] -and $Guard.Restored) -or
         ($Guard.Disposition -ceq 'DiscardedByPolicy' -and -not [string]::IsNullOrWhiteSpace($Guard.DiscardReason)) -or
         ($Guard.Policy -ceq 'Disposable' -and $Guard.Disposition -ceq 'NotPreserved' -and
@@ -551,6 +554,8 @@ function Assert-PtProcessRelease {
             }
             Save-PtResourceSession $session
         }
+        # ClearOnExit has no original data provider to retain between cases.
+        if($obligation.Policy -ceq 'ClearOnExit'){continue}
         $affected=@($ProcessId|Where-Object {
             $_ -eq $obligation.OwnerProcessId -or $_ -in $obligation.WriterProcessIds
         })
@@ -709,6 +714,9 @@ function Complete-PtResourceSession {
         $reason=if($record.Restored){'Original clipboard restored.'}
             elseif($record.Disposition -eq 'DiscardedByPolicy'){"Original clipboard discarded, not restored: $($record.DiscardReason)"}
             elseif($record.Policy -eq 'Disposable'){"Disposable clipboard was not captured or restored: $($record.PolicyReason)"}
+            elseif($record.Disposition -eq 'Cleared'){"Last confirmed clipboard write cleared; zero formats verified: $($record.PolicyReason)"}
+            elseif($record.Disposition -eq 'NoWrite'){'No clipboard write by this run; current contents left untouched.'}
+            elseif($record.Policy -eq 'ClearOnExit'){'Clipboard clearing was not verified; do not clear an unknown write.'}
             else{'Clipboard preservation remains unresolved; only dependent releases are blocked.'}
         $rows+=@([pscustomobject]@{Resource="clipboard-$($record.Id)";Status=$(if(Test-PtClipboardResolved $record){'PASS'}else{'BLOCKED'})
             Restored=$record.Restored;Disposition=$record.Disposition;Reason=$reason})
@@ -739,7 +747,10 @@ function Complete-PtResourceSession {
     $evidence=Add-PtVerificationArtifact -Attempt $Attempt -Path $file -Kind Restoration -Description 'Ownership/dependency completion, not arbitrary desktop equality'
     $verdict=if(@($rows|Where-Object Status -ne 'PASS').Count){'BLOCKED'}else{'PASS'}
     $reason='Recorded ownership and release obligations only; Settings and file comparisons remain separately required.'
-    if(@($session.Obligations|Where-Object {$_.Disposition -eq 'DiscardedByPolicy' -or $_.Policy -eq 'Disposable'}).Count){
+    $clearPolicy=$session.Obligations|Where-Object Policy -CEQ 'ClearOnExit'
+    if($clearPolicy){
+        $reason+=" Clipboard ClearOnExit: $($clearPolicy.Disposition); no original was backed up or restored."
+    }elseif(@($session.Obligations|Where-Object {$_.Disposition -eq 'DiscardedByPolicy' -or $_.Policy -eq 'Disposable'}).Count){
         $reason+=' Clipboard preservation was explicitly waived; this does not certify its contents as restored.'
     }
     Add-PtVerificationRestoration -Attempt $Attempt -Verdict $verdict -Reason $reason -Evidence @($evidence)

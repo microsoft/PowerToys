@@ -128,7 +128,7 @@ rows into view before locating child controls. Read toggle state before changing
 
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
-| Color Picker - enable switch | Color Picker page > `ToggleSwitch` `AutomationId=Toggle_ColorPicker`. | Use `Get-PtModuleLifecycleSnapshot`, `Set-PtModuleEnabled` and `Restore-PtModuleLifecycleSnapshot` with the profile below. Close owned picker/editor surfaces and restore clipboard before disabling; observe process state separately. |
+| Color Picker - enable switch | Color Picker page > `ToggleSwitch` `AutomationId=Toggle_ColorPicker`. | Use `Get-PtModuleLifecycleSnapshot`, `Set-PtModuleEnabled` and `Restore-PtModuleLifecycleSnapshot` with the profile below. Close owned picker/editor surfaces and satisfy clipboard dependencies before disabling; observe process state separately. |
 | Activation shortcut | Enabled Color Picker page > Activation Shortcut card > `EditButton`; owned dialog > `PrimaryButton` / `CloseButton`. | Use the common shortcut recorder with page `ColorPickerNavItem`, CP settings file and literal property segments `@('properties','ActivationShortcut')`; capture/set/restore the original binding, not Reset. |
 | Activation behavior | Enabled Color Picker page > **Activation behavior** card > `ComboBox`. | Expand and select the observed localized **Open editor** or **Pick a color first** option using SelectionItemPattern or a targeted physical click; do not use the obsolete three-option model. |
 | Mouse actions - Primary / Middle / Secondary click | Enabled Color Picker page > expanded **Mouse actions** > requested Primary/Middle/Secondary click card > `ComboBox`. | Expand the target button's ComboBox and select its requested option. Scope by the button card because the same option captions occur in all three ComboBoxes. |
@@ -251,7 +251,7 @@ NOT-OBSERVED means an assertion lacks observation, not automatically a BLOCKED v
 | CmdPal commands are missing or provider initialization reports an error | Inspect provider configuration, effective module enablement/policy, actual query results and fresh logs. Attribute errors such as `E_NOINTERFACE` to their actual component. See the command conditions below; app search is not this provider. | Required availability can fail once premises and observation are established; missing prerequisites/driver errors require their own cause. An HRESULT alone does not locate the defect, and downstream unexecuted actions remain NOT-OBSERVED. |
 | Named-event helper lookup fails in a driver phase | Apply [per-phase helper initialization](../helper-workflow.md#load-and-check-the-driver-before-mutation) and check the requested friendly-name mapping before signaling. | A script-scope/import failure is not evidence that Color Picker is unavailable. Establish driver readiness without automatically restarting the product. |
 | Clipboard sequence changes but text is still empty/unavailable | Observe the same recorded copy with the bounded read-out and [clipboard ownership contract](../clipboard-guard.md); retain actual data/owner/timing. | Sequence change is not materialized or correct text. Empty data is neither copy success nor permission to bypass the guard or repeat the action blindly. |
-| Initial clipboard preservation cannot materialize a registered format, such as `EnterpriseDataProtectionId` | Preserve the capture error and inspect format/owner metadata only; registered numeric IDs are session-specific. Continue independent no-copy checks and ask the user to provide a disposable clipboard if full copy coverage is needed. | Never remove the protected format or substitute a text-only backup. Picker selection and editor Copy remain blocked until complete preservation is possible. Non-copy adjustment can create owned history fixtures, but verify it leaves the clipboard sequence unchanged. |
+| Preserve cannot materialize a format such as `EnterpriseDataProtectionId` | Keep the error and inspect format/owner metadata only. Continue independent no-copy checks. | Never change the frozen policy or substitute a text-only backup. Only a separately authorized non-preserving run can waive backup. Verify non-copy adjustments leave the sequence unchanged. |
 | Saved JSON differs after serialization | Compare at the predeclared semantic/byte level using [How to observe the results](#how-to-observe-the-results) and [restoration rules](#fixtures-and-restoration). Identify the writer and preserve original guard bytes. | Root-property reordering alone is not a semantic regression; behavioral array/format order still matters. Semantic equality does not cancel a byte-guard conflict. |
 | CmdPal reappears or its flag changes during cleanup | Follow the companion ordering in [Restoration order](#restoration-order), observe both flags and stable writer shutdown, and keep the conflict evidence. | A transient zero-process count is not quiescence. Attribute the lifecycle/write failure separately from the command or color assertion; do not automatically recycle AppX. |
 
@@ -279,7 +279,7 @@ before mutation; clipboard and user-window data stay local.
 |---|---|---|---|---|
 | Opaque swatch window | Sampling, copy and magnifier cases | Owned fixture with declared colors, live bounds/DPI and exact PID/start/path/HWND | Close only the owned fixture after any foreground/clipboard dependencies are finished | Owned window/process gone; user windows retained |
 | Color Picker settings and history | Shortcut, behavior, formats, selection or history writes | Original `settings.json`, `colorHistory.json`, chord and format/history order; known test-written file state | Use guarded `Restore-PtFileSnapshot -ExpectedState` for existing files, or explicit-owned directory rollback for existence changes; do not register user files as disposable fixtures | Original existence/contents at the declared comparison level; order preserved where behavioral |
-| Clipboard and guard owner | Any action that can copy | Original supported formats in `New-PtClipboardSession`'s separate STA keeper; use `Invoke-PtClipboardWrite` with the actual writer and bounded completion observation | Restore while data providers/keeper remain alive; reconnect by receipt after controller failure, never kill an unresolved keeper | Guard restoration verified; empty text or a successful click is not proof |
+| Clipboard and guard owner | Any action that can copy | `New-PtClipboardSession`; use `Invoke-PtClipboardWrite` with the actual writer and bounded completion observation | Complete the declared policy; retain unresolved Preserve providers | Verify the disposition independently of copy results |
 | Color Picker enablement and touched Settings UI | Activation, settings or lifecycle checks | Original enabled state, Settings page/window identity/placement, foreground and pointer | Use explicit UI state changes and the supplied lifecycle callbacks; retain pre-existing Settings/What's new windows | Original enabled state and touched UI state observed after the final lifecycle operation |
 | CmdPal companion state | Only selected integration checks | Original companion enablement, touched configuration files and window identities; separate from Color Picker ownership | Restore the declared companion resources with their own writer/lifecycle accounting; no automatic AppX recycle | Both original enable flags and relevant configuration/UI state verified; no unintended revival |
 
@@ -298,19 +298,15 @@ If a restore plan cannot safely handle this baseline, defer only its dependent m
 
 Use the fixed `New-PtVerificationRun` / `Invoke-PtVerificationCase` recorder and explicit
 lifecycle operations; there is no second `Invoke-PtRestoredState` wrapper on this baseline.
-After `$clipboard.Restore()`, call `Assert-PtClipboardRestored` before every writer disable,
-shutdown or guard-owner disposal. Preserve the guard/provider if restoration fails.
-Clipboard backup stays in the keeper's memory across ordinary controller exit. Forced keeper
-termination, logoff or reboot loses it; the receipt contains no recoverable clipboard payload.
+Only `Preserve` uses a keeper. On restoration failure retain its provider and reconnect
+by receipt. With `ClearOnExit`, keep one guard across all picker and editor copies.
 
 ### Restoration order
 
-1. Inside the recorded case's `finally`, restore the clipboard before writer shutdown and before
-   destroying the STA guard owner; dispose the guard after successful restoration. On failure,
-   retain any still-needed guard/owner/provider for explicit recovery and gate destructive
-   cleanup as above. Do not treat an unexpected sequence/owner change as an authorized copy.
+1. Complete `Preserve` before writer shutdown. For `ClearOnExit`, complete only in final
+   cleanup. Never treat an unexpected sequence/owner change as an authorized copy.
 2. End owned picker/editor activity and restore UI-only properties, such as the captured
-   shortcut, while the required controls are available. Only after the clipboard guard passes,
+   shortcut, while the required controls are available. After any preservation dependencies,
    use `Set-PtModuleEnabled` when needed to quiesce the controlled writer; wait for actual shutdown.
    If both modules were changed and both writers must stop, disable/quiesce Color Picker
    before the CmdPal companion; recheck both saved enable flags and stable process quiescence
@@ -327,7 +323,7 @@ termination, logoff or reboot loses it; the receipt contains no recoverable clip
 
 ### Restoration verification
 
-- Confirm the original clipboard through the guard, original file existence/required
+- Confirm the declared clipboard disposition, original file existence/required
   contents, complete shortcut fields and behavioral history/format order.
 - Confirm Color Picker and any touched CmdPal companion return to their original enablement
   and lifecycle state after the last enable/disable/startup operation.

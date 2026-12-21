@@ -9,15 +9,15 @@
 ## Fixtures & conventions
 
 - Use a disposable rich-text target and synthetic rich text, HTML, XML/CSV, images and selected text.
-  Preserve the original clipboard, AP settings, shortcut bindings, custom actions and owned history changes.
+  Declare the [clipboard policy](../clipboard-guard.md); preserve AP settings, shortcut bindings, custom actions and history.
 - Re-copy fresh source for independent conversion attempts. The clipboard-after-paste case instead follows
   the plain-text conversion without copying again; it must observe the transformed clipboard.
 - AI execution requires an authorized provider/endpoint and any necessary credentials; never put credentials
   or private prompts in evidence. Missing AI prerequisites do not block plain-text, Markdown or JSON coverage.
 - Snapshot the original Windows clipboard-history setting and isolate owned entries; do not clear user history.
-  Release any owned clipboard lock and restore the clipboard before stopping its preservation helper.
+  Release any owned clipboard lock before policy cleanup. Do not clear between dependent cases.
 - Use isolated migration fixtures for old settings, close only owned windows and restore original settings,
-  shortcuts and clipboard/history state rather than resetting defaults.
+  shortcuts and history settings rather than resetting defaults. Verify clipboard cleanup separately.
 - See the [module profile](../modules/advanced-paste.md) for control interaction and restoration mechanics.
 
 ## Advanced Paste (29 items)

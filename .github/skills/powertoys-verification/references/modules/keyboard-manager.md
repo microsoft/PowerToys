@@ -140,7 +140,7 @@ owned text targets, and close only creation-proven windows.
   The helper releases only accepted key-downs even after failure. Record each order separately.
 - Distinguish actual Ctrl+V remaps from text replacement. Builds using `Helpers::SendTextInput`
   emit Unicode input and Shift+Enter directly; text-only cases need no clipboard read/write.
-  Clipboard-based builds and actual paste actions still require complete preservation.
+  Clipboard-based builds and actual paste actions still require a [clipboard guard](../clipboard-guard.md).
 
 ### Observation rules
 
@@ -189,7 +189,7 @@ The friendly-key round trip remains a separate requirement.
 | Owned editor activation | Launch/reopen | Declare exact executable before `Invoke-PtOwnedProcessActivation`; register new PID/start/path and sibling HWNDs | `Stop-PtOwnedProcess` with normal tracked close | Owned processes/windows absent; existing editor untouched |
 | [Keyboard input observer](../owned-fixtures.md#keyboard-input-observer) | Ordinary key output | Run-owned process/windows; separately capture original foreground with `Get-PtKeyboardLayoutSnapshot` | Normal exit, then guarded `Restore-PtKeyboardLayoutSnapshot` after desktop restoration | Released keys, owned resources absent, original foreground layout freshly matches |
 | `New-PtNotepadFixture` | App-specific/document cases | Owned document; borrowed tabs and captured foreground lifetime | Paired removal with explicit owned-edit discard before foreground owner exits | Original tabs/selection/placement; owned tab/file absent |
-| Clipboard session | Paste matrix | Supported private baseline and owned synthetic writes | Restore before owner/writer release | Original supported data restored without disclosure |
+| Clipboard session | Paste matrix | Declared policy and owned synthetic writes | Keep dependent paste inputs intact until observed; complete the policy in cleanup | Verified disposition without disclosing data |
 | App/browser/Shell fixture | Conditional actions | Exact owned tab/window/process and starting state | Scoped normal close and original-state restoration | No owned survivors; unrelated resources unchanged |
 | Windows app theme | Theme assertion only | Original app/Windows mode, affected personalization values, Windows Settings page/window and editor mapping state | Restore through Colors UI before closing owned Settings; then restore borrowed windows | Original personalization values/kinds/existence, editor theme/mappings and Settings state; no Settings-only theme substitution |
 

@@ -1,16 +1,13 @@
 # Reporting format
 
-This doc defines the **required** report shape for every per-module verification run.
+Use this guide at report time. For setup and live execution, follow the
+[recording workflow](recording-workflow.md).
 `report.html` is the primary human review view; `details.md` retains the exhaustive, reproducible
 trace modeled on `PR-validation\Round1\PR-47211-validation\report.md`. Compact presentation
 never removes registered assertions, changes verdicts, or replaces the detailed record.
 
-Use the reusable recorder and exporter in [Recording workflow](recording-workflow.md) and
-[Recorder & helper API reference](recorder-reference.md)
-instead of building a report generator during each run. Initialize its explicit item and
-subassertion inventory before discovery; snapshot the actual source inputs, including
-dirty-worktree helper versions. The templates below describe the rendered report, not
-permission to reconstruct commands or observations after the fact.
+The fixed exporter uses the frozen inputs and recorded steps. The examples describe
+the rendered report; do not reconstruct commands or observations after the fact.
 
 Daily review uses `Get-PtVerificationReview`, an explicitly unvalidated incremental view.
 It is not a substitute for either exported report. Large raw observations belong in
@@ -313,10 +310,9 @@ The compact view follows the contract above and links to these sections.
 
 ## Agent-origin execution statistics
 
-For every new module run, collect agent-origin execution statistics using
-`scripts\pt-agent-statistics.ps1` (`Add-PtAgentExecutionStatistics`) inside the template's
-`-Report` callback before `Complete-PtVerificationRun`. Do not write a run-local session-log
-parser or open a second Cleanup attempt just to attach statistics.
+For every new run, use the [report callback](recording-workflow.md#report-callback)
+before `Complete-PtVerificationRun`. Do not write a run-local session-log parser
+or open a second Cleanup attempt just to attach statistics.
 
 - **Boundary:** count only the closed **Task 1** execution segment(s) (preflight through the
   final cleanup cutoff) and exclude Task 2 reporting/export/archive calls. For recovery separated
@@ -326,32 +322,6 @@ parser or open a second Cleanup attempt just to attach statistics.
   run ID and renders module totals, agent tool counts, and per-case metrics inline in `report.html`.
 - **Unavailability:** if session logs or attribution are unavailable, report partial/unavailable
   coverage explicitly rather than fabricating zeroes or modifying sealed historical archives.
-### Report callback
-
-Pass this block as `-Report` to the template for a continuous run. Supply the executing
-agent's authorized session log, its verified session ID and any known outer entry call IDs.
-The helper registers the sanitized statistics artifact; do not scan other sessions or
-write a separate extractor. For recovery separated by reporting, supply distinct execution
-segments instead of counting the intervening reporting time.
-
-```powershell
-$report = {
-    param($attempt)
-    $journal = @(Read-PtReportEvents $attempt.Run)
-    $cleanup = $journal | Where-Object {
-        $_.Type -eq 'AttemptStopped' -and $_.Phase -eq 'Cleanup'
-    } | Select-Object -Last 1
-    if (-not $cleanup) { throw 'Execution/cleanup cutoff is unavailable.' }
-    Add-PtAgentExecutionStatistics -Attempt $attempt -SessionLogPath $sessionLogPath `
-        -SessionId $executionSessionId -EntryToolCallId $entryToolCallIds `
-        -ExecutionSegments @(@{ StartUtc=$journal[0].Timestamp; EndUtc=$cleanup.Timestamp }) | Out-Null
-}
-```
-
-If reporting fails after cleanup, repair only this reporting step in the unsealed run.
-Never fabricate missing counts, start another cleanup attempt merely to attach statistics,
-or repeat the product interaction to fix the report.
-
 ## §G — Retrospective (self-reflection)
 
 After the run, reflect on the **process** (not the product) so the skill itself gets better over time. **If nothing slowed you down, write exactly one line: `Everything was smooth — no friction encountered.`** Otherwise, list each friction as a row and assign a source + severity.

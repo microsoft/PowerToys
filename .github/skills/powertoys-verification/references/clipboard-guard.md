@@ -1,34 +1,34 @@
 # Shared clipboard guard
 
-Use `scripts\pt-clipboard.ps1`. Its default **Preserve** policy keeps the original
-in memory in a separate STA **keeper process**, accessed through a current-user-only named
-pipe. Ordinary controller exceptions/exits do not dispose that backup. It uses the native
-primitive in `pt-clipboard.ps1`/`.cs`, not a second recorder or lifecycle framework.
-The shared recorder and [helper workflow](helper-workflow.md) remain authoritative.
-
-Importing the helper does not access the clipboard. `Initialize-PtClipboardGuard` compiles
-the local native source only. `New-PtClipboardSession -Workspace` starts the keeper,
-checks its PID/start-time handshake and explicitly requests capture. **Disposable** policy
-starts no keeper, captures no formats and requires no original-content restoration.
+Use `scripts\pt-clipboard.ps1` for clipboard-dependent cases. Importing the helper or
+compiling `pt-clipboard-guard.cs` does not access the clipboard.
 
 ## Select the policy before clipboard access
 
-When the caller explicitly says the target test session's clipboard is disposable, select
-`Disposable` without asking again. Record that authority as `Reason`; a machine merely being
-called a dev/test machine is not permission to discard other resources. Otherwise retain
-the default `Preserve`. Neither mode authorizes changing unrelated windows, files, settings or GPO.
-Clipboard restore/keeper recipes in module profiles describe Preserve mode; use policy-aware
-cleanup for an explicitly Disposable session without weakening any other preservation requirement.
+| Caller authorization | Policy | Final disposition |
+|---|---|---|
+| No explicit waiver | `Preserve` (default) | `Restored` after verifying the original supported formats and payloads |
+| May lose the original, leave the current contents alone | `Disposable` | `NotPreserved`; no cleanup write |
+| Dedicated test run explicitly requests an empty clipboard afterward | `ClearOnExit` | `Cleared` after verifying zero formats, or `NoWrite` if the guard never wrote |
 
-Declare one `Clipboard` resource with `Policy='Disposable'` and `Reason` in the original
-resource plan; `New-PtClipboardSession` inherits it. Explicit arguments cannot override a
-different frozen plan. Without a resource plan, use:
+Declare one `Clipboard` resource in the original [resource plan](session-safety.md).
+`New-PtClipboardSession` inherits its policy; explicit arguments cannot override it.
+Both opt-in policies require a nonblank `Reason` documenting caller authority. Neither
+captures the original or starts a keeper. A test-machine label alone is not permission.
+These policies apply only to the current clipboard, not Win+V history, sync or other state.
+
+### Clear once after the last case
+
+Create one guard in `Cases` before the first clipboard operation. Retain it across
+cases and call `Complete-PtClipboardSession` once in the final Normal `Clipboard`
+cleanup step. Verify with `Test-PtClipboardResolved`. Do not put completion in a
+per-case `finally`. Without a resource session, use a single outer `try`/`finally`:
 
 ```powershell
-$guard = New-PtClipboardSession -Workspace $workspace -Policy Disposable `
-    -Reason 'Caller explicitly permits disposable clipboard contents for this test session'
+$guard = New-PtClipboardSession -Workspace $workspace -Policy ClearOnExit `
+    -Reason 'Caller requested clearing the last test copy on this dedicated test machine'
 try {
-    # Seed known fixture contents; do not rely on whatever was already on the clipboard.
+    # Run all dependent checks here, guarding each publication with its actual writer.
     Invoke-PtClipboardWrite -Guard $guard -WriterProcessId $writerPid `
         -WriterStartTicks $writerStartTicks -Action $publishAndWaitForCompletion `
         -Observe $verifyTargetAndRecordEvidence
@@ -37,14 +37,22 @@ try {
 }
 ```
 
-Disposable cleanup leaves the current clipboard untouched. Its disposition is `NotPreserved`,
-not `Restored`; failed actions remain failures but create no preservation dependency on
-writer shutdown. A new case gets a new guard and known fixture data, not a replay of an
-uncertain action.
+Seed independent cases with known fixture data using the same guarded write path.
+Do not overwrite the value between dependent operations (for example, Advanced Paste
+conversion and re-paste). Check Cancel, no-result and unchanged-clipboard assertions
+**before** cleanup. Clearing is not evidence that the product copied the right data.
+
+The guard checks the last confirmed sequence under the clipboard lock, empties the
+clipboard and verifies that no formats remain. Empty text is not an empty clipboard.
+A newer copy, ambiguous write, lock failure or failed readback leaves cleanup unresolved.
+Keep the failure and continue unrelated cleanup. Never force a clear, replay a copy or
+create a replacement guard on resume. A lost in-process guard cannot authorize a clear.
+
+### Guard operations
 
 | API | Contract |
 |---|---|
-| `New-PtClipboardSession -Workspace [-Policy Preserve/Disposable -Reason ...]` | Preserve by default through an STA keeper. Explicit Disposable policy creates an in-process sequence guard only; no payload capture, owner window or keeper. |
+| `New-PtClipboardSession -Workspace [-Policy Preserve/Disposable/ClearOnExit -Reason ...]` | Preserve uses a separate STA keeper with a PID/start-time handshake and current-user-only pipe. The other policies use an in-process sequence guard. |
 | `Connect-PtClipboardSession -ReceiptPath` | Reconnect to that still-live keeper and observe its status; reconnects matching release obligations after opening the original resource session. |
 | `New-PtClipboardGuard -OwnerHwnd` | Low-level preserving primitive for an owned window or keeper. It cannot survive its process exit. Unsupported formats/handles or oversized data fail before any write. |
 | `$guard.AssertUnchanged()` | Check the current sequence against the last acknowledged write; does not grant ownership of new data. |
@@ -53,12 +61,14 @@ uncertain action.
 | `Register-PtClipboardWrite -Guard -BeforeSequence -WriterProcessId -WriterStartTicks` | Legacy just-observed acknowledgment. No pending-action recovery if its lock acquisition fails; use the composed write API for new runs. |
 | `$guard.Restore()` | Confirm a sealed pending action if needed, then compare/restore/read back under the lock. Unknown writes fail rather than overwrite. Partial restore failures retain the original buffers. |
 | `Assert-PtClipboardRestored -Guard` | Gate subsequent writer shutdown/disposal explicitly. Throws for false/unknown restoration; no implicit lifecycle action. |
-| `Assert-PtClipboardResolved -Guard` | Accept actual restoration, explicit `DiscardedByPolicy`, or declared Disposable `NotPreserved`. This does not certify restored bytes. |
-| `Complete-PtClipboardSession -Guard` | Restore in Preserve mode; skip restoration in Disposable mode. Dispose and verify keeper exit when present. |
+| `Assert-PtClipboardResolved -Guard` | Require the declared disposition. `Cleared`, `NoWrite`, `NotPreserved` and `DiscardedByPolicy` are not restored bytes. |
+| `Complete-PtClipboardSession -Guard` | Apply the selected policy, dispose the guard and verify keeper exit when present. |
 | `Complete-PtClipboardSession -Guard -DiscardOriginal -Reason ...` | Explicitly discard a saved original without writing the current clipboard, record the reason, resolve only its release dependency, and close its keeper. |
-| `$guard.Dispose()` | Free the snapshot after restoration or explicit discard; Disposable guards have no snapshot. Preserving keepers refuse unresolved disposal, even outside a resource session. |
+| `$guard.Dispose()` | Release resources, never clear the clipboard. Preserving keepers and `ClearOnExit` guards refuse unresolved disposal. |
 
-Inside a recorded case, use this pattern. Pass the actual application writer, not the
+### Preserve and recover
+
+In Preserve mode, use this pattern. Pass the actual application writer, not the
 keeper PID. `Action` must contain only publication and the minimum completion handshake.
 An asynchronously scheduled copy that has not yet written cannot be sealed as complete.
 Put target UIA assertions, screenshots and reporting in `Observe` or a later recorded step.
@@ -111,8 +121,8 @@ Older live keepers do not gain commands when their script file is updated. If on
 Any retirement of that old process needs its own explicitly authorized, identity-checked
 shutdown. This limitation still does not establish a conflict with unrelated verification.
 
-These states constrain write replay and Preserve-mode restoration, not Disposable cleanup
-or an explicitly authorized discard.
+These states constrain write replay and cleanup. Only a sealed, attributable write can
+be confirmed during `ClearOnExit`; a prepared or failed action is not a confirmed copy.
 
 | Pending state | Recovery boundary |
 |---|---|

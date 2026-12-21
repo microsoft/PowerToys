@@ -1,40 +1,38 @@
 # Scenario router
 
-This skill runs in **two scenarios**. They share ~80% of the machinery (the `winapp ui` drive
-techniques in `../winapp-ui-testing.md`, the helper scripts, the per-module profiles in `../modules/`,
-the classification taxonomy, state hygiene, and the report format). They differ on only a couple of
-axes. **Pick the scenario first, read its doc, then run the shared engine in `SKILL.md`.**
+Choose the source of the checks and declare `BITS` in the report header **before driving**.
+Both routes use the [recording workflow](../recording-workflow.md).
 
-| Axis | A — Module checklist | B — PR validation |
-|---|---|---|
-| **Checklist source** | **Supplied** file (`../release-checklist/<module>.md`) | **Derived** by the agent from each PR's description + diff |
-| **Scope** | 1 module, exhaustive (e.g. 88 items) | 1 PR (deep) — or a release/hotfix set, one folder per PR |
-| **Bits under test** | Installed shipped artifact (READ-ONLY) | **Depends on a sub-decision** — see below |
-| **Discipline** | Mutate only via user-facing UI; restore in `finally{}` | Installed-path: same as A · Build-path: build & sideload unreleased bits, then restore |
+| Request | Route |
+|---|---|
+| Verify one module against a supplied checklist, e.g. "sign off Color Picker" | [A — Module checklist](#module-checklist) |
+| Validate an open or merged PR, release, hotfix or milestone | [B — PR validation](./pr-validation.md); derive claims from each PR's description and diff, one report folder per PR |
 
-| If the task is… | Scenario | Read |
-|---|---|---|
-| "verify all `<Module>` checklist items", "sign off Color Picker", a supplied checklist file | **A** | [`module-checklist.md`](./module-checklist.md) |
-| "validate PR #N" (open **or** merged), "review this fix before merge", "build it and test the fix", "verify the PRs in this release / hotfix / milestone", "sign off 0.X.Y" | **B** | [`pr-validation.md`](./pr-validation.md) |
+## Module checklist
 
-**PR validation is one scenario** whether the PR is open, merged, or part of a release set — the hard
-part (deriving drivable claims from the PR) is identical. What varies is only *which bits you run*,
-resolved by the sub-decision below.
+**Scenario A: one module per run.** Use the installed build, never a sideload or replacement.
 
----
-
-## The one contract that differs — declare `BITS` first
-
-The only real conflict is **what "the bits under test" are** and therefore what you're allowed to
-touch. Resolve it explicitly at the start of every run and **echo it in the report header** so a
-reviewer can trust the evidence chain.
-
-**Scenario A** — always the installed artifact:
 ```
 BITS: installed shipped artifact <version> (read-only)
 ```
 
-**Scenario B** — the sub-decision is **"is the PR's code already in the build under test?"**
+1. Find `../release-checklist/<module>.md` in the [checklist index](../release-checklist/index.md).
+   Record the Markdown as an input and the total scenario count in the report.
+2. Load `Import-PtAssertionInventory -ChecklistPath $checklistPath` and pass `Items` unchanged.
+   The loader reads `[ADMIN: NO]` or `[ADMIN: YES]`, optional clarity (default `CLEAR`),
+   and inline `- **<id>**: <expectation>` bullets indented by two spaces. Without bullets
+   it creates `<Id>.behavior`.
+3. Use `../modules/<module>.md` if present. Otherwise use the [shared techniques](../../SKILL.md)
+   and runtime discovery. Keep findings in the archive; authoring requires a separate request.
+4. Run the full checklist unless explicitly scoped. Record each required assertion
+   and input independently, even when sharing setup.
+   In a non-elevated session skip admin-only cases with `SKIP-ADMIN` and continue.
+   For an explicitly scoped run, mark excluded coverage `SKIP-POLICY`; do not claim full sign-off.
+
+## PR validation
+
+**Scenario B:** Is the PR's code already in the build under test?
+
 ```
 BITS: installed shipped artifact <version> (read-only)          # yes — merged AND shipped in the build
 BITS: local build of <Module> @ <sha/branch>, sideloaded        # no  — unmerged, or merged-but-unreleased
@@ -48,6 +46,8 @@ user to choose again: merged with confirmed inclusion uses the preinstalled arti
 create a fresh worktree and build runner, Settings, the related module(s) and required dependencies.
 Use the existing local build scripts on the current machine. Do not add a VM requirement or
 provision a VM as a fallback. Deployment/state-preservation boundaries still apply.
+
+## Installation boundaries
 
 - **Installed / read-only (A, and B when the code is already shipped)** — the artifact is immutable.
   Forbidden: copying source-built files into the install or `%LOCALAPPDATA%\...\PowerToys\...`,

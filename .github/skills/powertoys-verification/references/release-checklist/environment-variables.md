@@ -26,8 +26,8 @@
   `RegistryEnvironmentAdapterFunctionalTests`), and human-consented elevated/System-variable checks
   (administrator launch + System variable add/edit/remove) are tracked separately outside this
   non-admin checklist.
-- Detailed setup, UI adapters and exact cleanup are in the [module profile](../modules/environment-variables.md)
-  and [fixture guide](../environment-variables-fixtures.md). Read the checked-in UI suite
+- See the [module profile](../modules/environment-variables.md) for setup, private UI reads
+  and exact cleanup. Read the checked-in UI suite
   (`src\modules\EnvironmentVariables\EnvironmentVariables.UITests\EnvironmentVariablesTests.cs`)
   for matching scenario fixture data.
 

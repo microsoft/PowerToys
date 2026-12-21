@@ -39,8 +39,9 @@ and `Verify`; Clipboard requires phase `Clipboard`, and Window requires explicit
 `Ownership=Borrowed/Owned`. A Settings resource requires its known positive HWND and
 uses the template's built-in adapter, not a substitute cleanup callback.
 Declare at most one clipboard resource. Its optional `Policy` defaults to `Preserve`;
-`Disposable` requires a nonblank `Reason` recording the caller's authority. For example:
-`@{Id='clipboard';Kind='Clipboard';Policy='Disposable';Reason=$callerAuthority;RestoreStep='clipboard'}`.
+`Disposable` and `ClearOnExit` require a nonblank `Reason` recording the caller's authority.
+For a dedicated test session with explicit end-of-run clearing permission, declare
+`@{Id='clipboard';Kind='Clipboard';Policy='ClearOnExit';Reason=$callerAuthority;RestoreStep='clipboard'}`.
 Use `Complete-PtClipboardSession` in that cleanup step and `Test-PtClipboardResolved` in
 its verifier, not `$guard.Restored`: authorized non-preservation is not byte restoration.
 For a case that explicitly restarts PowerToys, a main Settings resource can declare
@@ -80,7 +81,7 @@ Use the same template for the actual module driver, not only its smoke test.
 | `Register-PtCreatedProcessWindows -Creation` | Repeated sibling discovery for one resolved creation. Retains verified existing owned records and registers only new HWNDs; rejects changed process identity, conflicting ownership and a live HWND with a closed record. Does not close anything or adopt a borrowed process. |
 | `Close-PtTrackedWindow -Identity` | In an active resource session, require explicit ownership and satisfied clipboard dependencies before WM_CLOSE. Reject an unowned same-process sibling. |
 | `Invoke-PtOwnedWindowReopen -Identity -Creation -ResolveHwnd` | Close a launch-owned window, observe process exit, launch a new instance and resolve its new HWND. Does not close/recreate borrowed Settings or adopt a packaged shared host. |
-| `Assert-PtProcessRelease -ProcessId` | Refuse only the specified protected owner/writer PIDs while their preservation obligation is unresolved. Disposable or explicitly discarded clipboard originals do not block release; unrelated obligations remain enforced. |
+| `Assert-PtProcessRelease -ProcessId` | Refuse only the specified protected owner/writer PIDs while their preservation obligation is unresolved. `Disposable` and `ClearOnExit` retain no original provider. Confirm each write while the writer is live. |
 | `Complete-PtResourceSession -Attempt` | Record actual owned-window/process absence, borrowed identity preservation, clipboard status and fresh Settings comparison in Normal Cleanup. No automatic close, kill or full-desktop success claim. |
 
 Declare the PowerToys extension executable before a Command Palette test that can activate it,
@@ -205,21 +206,27 @@ $plan = @(
 ```
 
 Preserved clipboard payload stays in memory; only obligation metadata is persisted.
-Explicit Disposable policy captures no original and starts no keeper. Register intended
+`Disposable` and `ClearOnExit` capture no original and start no keeper. Register intended
 writers **before** copying with `Invoke-PtClipboardWrite`; put target assertions and reporting
 in its post-publication `Observe` callback or a later step.
 Preserve-mode disposal requires restoration or explicit, reasoned `DiscardedByPolicy`.
 Completion records that distinction without setting `Restored=true` for discarded data.
-After ordinary controller exit, open the original
+For `ClearOnExit`, use one run-wide guard. Keep the live guard in a shared holder if
+the plan is built before `Cases` creates it. Run the clipboard step after the final
+dependent observation, not between cases. Verify `Cleared` or `NoWrite`; a conflict
+blocks clipboard cleanup, not unrelated resources. Do not depend on this step for
+writer shutdown solely to preserve an original that was never captured.
+
+In Preserve mode, after ordinary controller exit, open the original
 resource session and reconnect with `Connect-PtClipboardSession -ReceiptPath`; only a
 still-live keeper can supply the original. A receipt alone cannot resurrect memory lost
 when the keeper itself was terminated. See the [clipboard contract](clipboard-guard.md).
 
 ## Independent runs and interrupted work
 
-Each module run captures the actual starting state of **every resource it will touch**,
-including borrowed/shared Settings, clipboard, foreground and fixtures, not only its own
-settings file. Its cleanup must restore that baseline and produce fresh comparisons.
+Each module run captures the actual starting state of borrowed/shared Settings, foreground,
+fixtures and other affected resources, not only its own settings file. Restore those
+baselines and verify the declared clipboard policy separately.
 Returning from `finally` without an error is not proof of restoration.
 
 If cleanup fails, preserve the original snapshots and identify the unresolved resource in
@@ -230,8 +237,8 @@ the operation that would disturb it. Do not infer this dependency merely from th
 of an old unresolved receipt, an observer exception or another run's failed cleanup.
 Absent old processes do not prove historical restoration, but their history alone is not
 a present process-release conflict. Retain the old outcome and assess current readiness.
-An explicitly disposable clipboard or authorized discard is not an outstanding
-preservation dependency; unrelated file/window/setting obligations remain intact.
+Non-preserving clipboard policies and authorized discard are not outstanding preservation
+dependencies; unrelated file/window/setting obligations remain intact.
 The next module performs
 its own normal preflight. It does not read another run's state digests, import its baseline
 or automatically roll back changes made between runs. Earlier reports remain unchanged.

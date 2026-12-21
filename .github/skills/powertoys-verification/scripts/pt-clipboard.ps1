@@ -69,23 +69,43 @@ function Assert-PtClipboardRestored {
 
 function Assert-PtClipboardResolved {
     <#.SYNOPSIS
-    Distinguish restored data from an explicit no-preservation/discard disposition.
+    Check the declared policy without treating cleared or discarded data as restored.
     #>
     param([Parameter(Mandatory)]$Guard)
     if(-not (Test-PtClipboardResolved $Guard)){
-        throw 'Clipboard obligation is not resolved; restore it or explicitly authorize discarding its original.'
+        throw 'Clipboard obligation is not resolved; complete the declared clipboard policy.'
     }
     Assert-PtProcessRelease -ProcessId @()
 }
 
 function Complete-PtClipboardSession {
     <#.SYNOPSIS
-    Apply the declared clipboard policy and close only its keeper, without clearing the current clipboard.
+    Complete the declared policy. Only ClearOnExit may clear the last confirmed test write.
     #>
     param([Parameter(Mandatory)]$Guard,[switch]$DiscardOriginal,[string]$Reason)
     $ErrorActionPreference='Stop'
     if($DiscardOriginal -and [string]::IsNullOrWhiteSpace($Reason)){throw 'DiscardOriginal requires an explicit policy reason.'}
     if(-not $DiscardOriginal -and $PSBoundParameters.ContainsKey('Reason')){throw 'Reason requires DiscardOriginal.'}
+    if($Guard.Policy -eq 'ClearOnExit'){
+        if($DiscardOriginal){throw 'ClearOnExit has no original to discard.'}
+        $attempt=Get-PtActiveVerificationAttempt
+        $resources=Get-PtActiveResourceSession
+        if(($attempt -or $resources) -and ($attempt.Phase -ne 'Cleanup' -or $attempt.Kind -ne 'Normal' -or
+            ($resources -and $attempt.Run.Id -ne $resources.RunId))){
+            throw 'Complete ClearOnExit only in final Normal Cleanup, not between cases.'
+        }
+        if($resources){
+            Assert-PtResourceSession $resources
+            $owned=@($resources.Obligations|Where-Object {
+                $_.Policy -ceq 'ClearOnExit' -and [object]::ReferenceEquals($global:PtLiveResourceGuards[$_.Id],$Guard)
+            })
+            if($owned.Count -ne 1){throw 'ClearOnExit requires the original guard for this run.'}
+        }
+        $Guard.ClearOnExit()
+        Assert-PtClipboardResolved $Guard
+        $Guard.Dispose()
+        return
+    }
     $keeper=$null
     try{
         if($Guard.PSObject.Properties['PipeName']){
@@ -343,10 +363,10 @@ function Connect-PtClipboardSession {
 
 function New-PtClipboardSession {
     <#.SYNOPSIS
-    Preserve through a separate STA keeper by default; explicitly disposable sessions capture no original.
+    Preserve by default. Disposable and ClearOnExit use in-process guards without a backup.
     #>
     param([Parameter(Mandatory)][string]$Workspace,
-        [ValidateSet('Preserve','Disposable')][string]$Policy='Preserve',[string]$Reason)
+        [ValidateSet('Preserve','Disposable','ClearOnExit')][string]$Policy='Preserve',[string]$Reason)
     $ErrorActionPreference='Stop'
     $resources=Get-PtActiveResourceSession
     if($resources -and $resources.ResourcePlan -and -not @($resources.ResourcePlan.Resources|Where-Object Kind -EQ 'Clipboard').Count){
@@ -360,13 +380,20 @@ function New-PtClipboardSession {
         if($PSBoundParameters.ContainsKey('Reason') -and $Reason -cne $declarations[0].Reason){throw 'Clipboard policy reason differs from the original resource plan.'}
         $Policy=$declaredPolicy;$Reason=$declarations[0].Reason
     }
-    if($Policy -notin 'Preserve','Disposable'){throw 'Unknown clipboard policy.'}
-    if($Policy -eq 'Disposable' -and [string]::IsNullOrWhiteSpace($Reason)){throw 'Disposable clipboard requires an explicit policy reason.'}
+    if($Policy -notin 'Preserve','Disposable','ClearOnExit'){throw 'Unknown clipboard policy.'}
+    if($Policy -ne 'Preserve' -and [string]::IsNullOrWhiteSpace($Reason)){throw "$Policy clipboard requires an explicit policy reason."}
     Initialize-PtClipboardGuard
     $directory=(Get-Item -LiteralPath $Workspace -ErrorAction Stop).FullName
     Assert-PtReportNoLink $directory
-    if($Policy -eq 'Disposable'){
-        $guard=[PtClipboard.ClipboardGuard]::CreateDisposable($Reason)
+    if($Policy -ne 'Preserve'){
+        if($Policy -eq 'ClearOnExit'){
+            if($resources -and @($resources.Obligations|Where-Object Kind -eq 'Clipboard').Count){
+                throw 'Reuse the original run-wide ClearOnExit guard; do not establish a new sequence baseline.'
+            }
+            $guard=[PtClipboard.ClipboardGuard]::CreateClearOnExit($Reason)
+        }else{
+            $guard=[PtClipboard.ClipboardGuard]::CreateDisposable($Reason)
+        }
         if($resources){Add-PtClipboardObligation -Guard $guard -OwnerProcessId $PID}
         return $guard
     }

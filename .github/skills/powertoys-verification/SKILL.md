@@ -6,25 +6,8 @@ license: Complete terms in LICENSE.txt
 
 ## When to use this skill
 
-Use this skill whenever you need to **verify PowerToys behavior with the winapp CLI** and emit a
-structured PASS / FAIL / BLOCKED verdict with evidence (UIA enumeration, log line, settings.json
-diff, screenshot, etc.). It runs in **two scenarios** that share the same drive techniques,
-helpers, taxonomy and report format — and differ only on what the checklist is and what bits you test:
-
-| Scenario | Trigger | Checklist source | Bits under test |
-|---|---|---|---|
-| **A — Module checklist** | "verify all `<Module>` items", "sign off Color Picker" | Supplied file (`references/release-checklist/<module>.md`) | Installed shipped artifact (read-only) |
-| **B — PR validation** | "validate PR #N" (open or merged), "build it and test the fix", "verify the PRs in this release/hotfix", "sign off 0.X.Y" | **Derived** from each PR's description + diff | **Installed** shipped artifact if the code is already in the build; **build + sideload** if it isn't (unmerged / not-yet-released) |
-
-> **Step 0 for every run — pick the scenario.** Read **`references/scenarios/index.md`** (the
-> router + the "bits under test" contract + the verdict-vocabulary mapping), then read the one
-> matching scenario doc (`references/scenarios/{module-checklist,pr-validation}.md`). For **B**, also
-> resolve the bits sub-decision ("is the PR's code in the build under test?") before driving.
-> This `SKILL.md` is the *shared engine* (drive techniques, helpers, taxonomy, pitfalls) common to both.
-
-Each item produces a PASS / FAIL / BLOCKED verdict with evidence. For **A** the checklist is
-supplied; for **B** you derive it from the PR(s). The skill is the *how* — independent of any
-specific checklist.
+Verify PowerToys with the winapp CLI against a module checklist (A) or PR, release or
+hotfix claims (B). Record evidence for each PASS, FAIL, BLOCKED or SKIPPED result.
 
 For unattended PR requests, use the [Scenario B batch procedure](references/scenarios/pr-validation.md#unattended-batch-procedure).
 PR numbers and unattended intent are sufficient; preparation, failure isolation, recovery handoff,
@@ -32,22 +15,23 @@ archival and draft-only publication defaults are defined there.
 **Scenario B is video-first:** record each changed visual/UX claim unless genuinely nonvisual
 or concretely blocked. Screenshots supplement video; they do not silently replace it.
 
-## Required reads (in order)
+## What to read and when
 
-1. **`references/scenarios/index.md`** — **read FIRST**: the scenario router (A/B), the
-   **"bits under test" contract** (installed-and-immutable, vs build-and-sideload for a PR whose code
-   isn't in the build under test), and the verdict-vocabulary mapping. Then read the **one** matching
-   scenario doc: `references/scenarios/module-checklist.md` (A) · `pr-validation.md` (B).
-   For B, also read [PR visual evidence](references/visual-evidence.md) and freeze its
-   [video plan](references/visual-evidence.md#freeze-the-pr-video-plan) before runtime driving.
-2. **`references/winapp-toolchain.md`** — resolve the latest official stable CLI before a new run unless an explicit version is pinned; read matching release-tag documentation and actual command help/schema. Keep that tool identity fixed during execution.
-3. **This `SKILL.md`** — the shared engine: the 3-bucket drive-technique selector (Step 2), classification taxonomy, critical pitfalls, helper-script catalog.
-4. **`references/modules/<module>.md` IF IT EXISTS** — per-module entry-paths, item-by-item recipes, common BLOCKED traps, fixture lists, source citations. **Always check `references/modules/` first.** If no profile exists, use this skill plus source/runtime discovery; keep findings in the run artifacts instead of automatically creating a profile.
-5. **`references/pre-flight.md`** — pre-flight checks, bootstrap snippet, state-hygiene cleanup, final wrap-up, hard rules.
-6. **`references/recording-workflow.md`**, **`references/recorder-reference.md`**, and **`references/reporting-format.md`** — recording loop, concise helper/recorder API signatures, HTML review and `details.md` trace rules, statistics, and retrospective.
-7. **`references/release-checklist/<module>.md` — SCENARIO A ONLY** — the supplied checklist for the module under test (one file per module; see `references/release-checklist/index.md`). **This file IS the set of items to verify.** For B the checklist is derived from the PR(s) instead.
+1. **Step 0:** Read the [scenario router](references/scenarios/index.md) first and declare `BITS`.
+   For A, follow its [module checklist section](references/scenarios/index.md#module-checklist)
+   and load only the requested `references/release-checklist/<module>.md`.
+   For B, follow [PR validation](references/scenarios/pr-validation.md) and
+   [freeze the video plan](references/visual-evidence.md#freeze-the-pr-video-plan) before driving.
+2. **Before execution:** Follow the [winapp toolchain policy](references/winapp-toolchain.md),
+   read `references/modules/<module>.md` if present, and check [pre-flight and restoration](references/pre-flight.md).
+3. **During the run:** Use the [recording workflow](references/recording-workflow.md)
+   for setup, recorded actions, observations, cleanup and export. Use Steps 2–3 below
+   to select the input route and classify results.
+4. **At report time:** Read the [reporting format](references/reporting-format.md)
+   for statistics, retrospective and final review. Do not recreate the exporter by hand.
 
 **On-demand references (load only when relevant):**
+- [Recorder reference](references/recorder-reference.md) — exact API signatures, corrections, recovery and archive internals.
 - **`references/winapp-ui-testing.md`** — PowerToys-specific `winapp ui` gotchas (scoped queries, DataTemplate ListItem, PostMessage/SendInput, sparse UIA trees).
 - **`references/explorer-context-menu-flow.md`** — when the module registers an Explorer right-click entry (PowerRename, File Locksmith, Image Resizer, New+, Preview Pane, Registry Preview).
 - **`references/environment-setup.md`** — when RDP, sleep, lock, or detached input desktop causes `BLK-ENV`.
@@ -61,9 +45,9 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
 | `scripts/pt-awake.ps1` | Read-only system-wide execution-state observation with optional Awake process-generation guards; no process-specific attribution, power mutation or physical sleep claim. |
 | `scripts/pt-always-on-top.ps1` | Read-only identity-checked pin/topmost/layered-alpha, physical frame, virtual-desktop and Game Mode observations. Does not drive the module or prove rendered border/audio behavior. |
 | `scripts/pt-text-extractor-state.ps1` | Private durable OCR originals, declared preference writes, exact file rollback and recreated-Settings cache writeback; see [Text Extractor state boundaries](references/modules/text-extractor.md#helper-boundaries). |
-| `scripts/pt-environment-variables-state.ps1` | Module-specific private DPAPI journal, exact file/HKCU raw-kind restoration and owned-variable UI guards. Use the shared recorder/ownership adapters with the [private fixture integration](references/environment-variables-fixtures.md#wip-run-integration). |
-| `scripts/pt-environment-variables-ui.ps1` | Scoped owned rows/menus, target-checked draft input/commit/cancel and private Applied/native full-value reads. Reuse these [UI adapters](references/environment-variables-fixtures.md#reusable-ui-adapters) instead of generating a new locator/reader per case; observations are not product verdicts. |
-| `scripts/pt-clipboard.ps1` + `pt-clipboard-guard.cs` | Policy-aware clipboard preservation via a separate STA keeper (`hosts/clipboard-keeper.ps1`), publication/observation, and `Complete-PtClipboardSession` cleanup/discard. Explicit Disposable mode starts no keeper. See [clipboard policy](references/clipboard-guard.md). |
+| `scripts/pt-environment-variables-state.ps1` | [Private DPAPI journal](references/modules/environment-variables.md#private-baselines), exact file/HKCU raw-kind restoration and owned-variable UI guards. |
+| `scripts/pt-environment-variables-ui.ps1` | [Scoped UI adapters](references/modules/environment-variables.md#reusable-ui-adapters) for owned rows/menus, guarded drafts and private Applied/native value reads. |
+| `scripts/pt-clipboard.ps1` + `pt-clipboard-guard.cs` | Guarded writes and [clipboard cleanup](references/clipboard-guard.md): `Preserve` via STA keeper by default, `Disposable` or `ClearOnExit` only by explicit request. |
 | `scripts/pt-shared-events.ps1` | `Invoke-PtSharedEvent`, `Test-PtSharedEvent`, `Get-PtSharedEventCatalog` — 56-entry friendly-name map for PT Named Events (CmdPal.Show, AOT.Pin, PowerLauncher.Invoke, LightSwitch.Toggle, ZoomIt.Draw, ...). The deterministic, foreground-free, UIPI-immune way to trigger a module. |
 | `scripts/pt-sendinput-chord.ps1` | `Send-PtChord`, `Invoke-PtHeldKeys`, `Wait-PtHotkeyAccepted`, plus DPI-aware mouse `SendInput` primitives (`Initialize-PtTaskbarNative`, `Get-PtTaskbarPointer`, `Send-PtTaskbarMouse`). Prefer Named Events unless the binding/input itself is under test. |
 | `scripts/pt-foreground-guard.ps1` | Exact-HWND guards plus explicit `Restore-PtForegroundAfterShell` for a test-opened Start/Search transition. Ordinary guards never dismiss UI automatically. |
@@ -71,7 +55,7 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
 | `scripts/pt-video-capture.ps1` | `Start-PtWindowRecording` / `Complete-PtWindowRecording` — non-focus-stealing background `winapp ui record` (`CreateNoWindow`, separate stdout/stderr, `WINAPP_UI_WORKFLOW_ID` + `yield`), `.frames` bundle validation, and measured MP4 duration via `Get-PtReportVideoDuration`. See [PR visual evidence](references/visual-evidence.md#concurrent-recording-and-input). |
 | `scripts/pt-video-presentation.ps1` | `Format-PtDrawtextValue`, `New-PtVideoSegment`, `Join-PtVideoPresentation` — Windows-safe FFmpeg captioning, uniform scaling/cropping, stream-copy concatenation, full decode validation, review PNG extraction, and `delivery-manifest.json` provenance. See [PR visual evidence](references/visual-evidence.md#7-make-the-presentation-understandable-alone). |
 | `scripts/pt-uia.ps1` | Scoped control resolution and `Select-PtComboBoxItem`: exact type plus AutomationId/name, runtime-identity deduplication, supported-pattern selection and actual readback. Never chooses the first caption match. |
-| `scripts/pt-quick-accent.ps1` | Quick Accent held-letter gestures over shared input and owned character-dialog lifetime. File/UI/clipboard preservation stays in shared helpers; see [fixture integration](references/quick-accent-fixtures.md). |
+| `scripts/pt-quick-accent.ps1` | Quick Accent held-letter gestures, owned character dialogs and [input fixtures](references/modules/quick-accent.md#owned-input-and-copying). |
 | `scripts/pt-ui-observation.ps1` | Read-only `Get-PtUiObservation`: typed actual properties, native LiveSetting, structured Missing/Ambiguous/Unsupported/Stale/ReadError failures; no placeholder/default fallback. See [UI observations](references/ui-observations.md). |
 | `scripts/pt-shortcut-recorder.ps1` | Common WinUI shortcut snapshot, safe readiness handshake, Save/Cancel and original-value restoration. Caller supplies the page/control/settings path; no module activation, Reset shortcut or JSON bypass. See [shortcut recorder](references/shortcut-recorder.md). |
 | `scripts/pt-owned-fixtures.ps1` | `New/Remove-PtNotepadFixture` and `New/Remove-PtExplorerFixture`: persisted ownership receipts, explicit localized Notepad discard labels, asynchronous closure, isolated Explorer windows, unsaved-edit consent and partial-cleanup retry. See [owned fixtures](references/owned-fixtures.md). |
@@ -83,7 +67,7 @@ or concretely blocked. Screenshots supplement video; they do not silently replac
 | `scripts/pt-shortcut-guide.ps1`, `pt-shortcut-guide-flow.ps1`, `pt-shortcut-guide-entrypoints.ps1`, `pt-shortcut-guide-taskbar.ps1` | Shortcut Guide host and content readiness, [open/close and hold flows](references/modules/shortcut-guide.md#composed-flows), [Quick Access and Settings](references/modules/shortcut-guide.md#quick-access-and-settings), and [taskbar slot routing](references/modules/shortcut-guide.md#taskbar-slot-routing). |
 | `scripts/pt-driver-lint.ps1` | Pure-AST helper inspector and pre-run driver linter (~0.3s, skips `Add-Type`): `Get-PtHelperSignatures -Pattern '<name>'` (exact parameters & return keys without reading raw `.ps1`) and `Test-PtDriverScript -Path <driver.ps1> -ThrowOnError` (catches syntax errors, unknown `*-Pt*` calls, and invalid/missing `-ParamName`s before touching live UI). |
 | `scripts/pt-verification-report.ps1` | Thin case lifecycle, `Import-PtAssertionInventory` (inline [release checklists](references/release-checklist/index.md)), incremental `Get-PtVerificationReview`, concise observations with raw-detail attachments, shared source snapshots, compact HTML report plus complete details. See [recording workflow](references/recording-workflow.md) and [recorder reference](references/recorder-reference.md). |
-| `scripts/pt-agent-statistics.ps1` | Read one declared session log and produce/register existing-schema agent statistics: overlapping entry calls, explicit attribution, outer case metrics and wait unions, without exposing payloads. Use the [report callback](references/reporting-format.md#report-callback), not a run-local extractor. |
+| `scripts/pt-agent-statistics.ps1` | Read one declared session log and register agent statistics without exposing payloads. Use the [report callback](references/recording-workflow.md#report-callback), not a run-local extractor. |
 | `scripts/pt-verification-render.ps1` | Read-only HTML review rendering (`report.html`); complete commands remain in `details.md`. |
 | `scripts/pt-admin-probe.ps1` | `Test-PtAdmin`, `Test-ProcessElevated`, `Test-PtRunnerAdmin` — TokenElevation probes to verify your session and the PT runner have the right elevation for the test. |
 | `scripts/pt-clipboard-diff.ps1` | `Get-PtClipboardFormats`, `Compare-PtClipboardFormatDiff`, `Set-PtClipboardRich` — multi-format clipboard inspection for Advanced Paste tests. |
@@ -102,12 +86,13 @@ Get-ChildItem "$skill\scripts" -Filter '*.ps1' |
 ```
 
 All verified modules share the [canonical capability inventory](references/helper-workflow.md#canonical-capability-inventory).
-Environment Variables uses the same recorder and run-local cleanup with its
-[module-specific private preservation boundary](references/environment-variables-fixtures.md#wip-run-integration).
+For Environment Variables, keep [sensitive UI reads](references/modules/environment-variables.md#private-observations) out of recorded output.
 Capture Settings navigation/placement and establish window ownership before changing them;
 no native snapshot certifies page/IME state or another run's unresolved cleanup.
-Use Disposable clipboard policy when the caller explicitly permits losing that session's
-contents; never extend that permission to other state. Block later work only for a demonstrated
+Use `ClearOnExit` when explicitly asked to empty the test clipboard after the run;
+reuse one guard across cases and clear only the last confirmed test write. Permission
+to discard the original alone means `Disposable`, not permission to clear. Otherwise
+use `Preserve`. Never extend that permission to other state. Block later work only for a demonstrated
 current resource dependency, not merely an old recovery receipt. See
 [clipboard policy](references/clipboard-guard.md) and [independent-run safety](references/session-safety.md#independent-runs-and-interrupted-work).
 Declare and track headless helper/provider processes too: use `Start-PtOwnedProcess` for
@@ -128,17 +113,9 @@ For Color Picker, Workspaces, Shortcut Guide, Environment Variables and Quick Ac
 the template's ownership, Settings-baseline and cleanup checks. The generic manual bootstrap
 below remains for other modules and explicitly scoped recorder work.
 
-For Environment Variables, load `references\release-checklist\environment-variables.md`
-with `Import-PtAssertionInventory` and pass its 3-scenario `Items` unchanged to the template.
-Use the private fixture integration for preservation; do not copy an older run's assertion
-grouping or report generator. Backend logic/data permutations are covered by the module's
-unit and adapter test suites added in #52365.
-
-Every other supplied Scenario A checklist also has a matching frozen inventory. Load it
-with `Import-PtAssertionInventory -ChecklistPath <checklist.md>`, retain its `Items` unchanged and record the checklist input,
-including when using the generic manual bootstrap. The template enforces these definitions
-for all 22 modules; only the five aligned profiles above require its resource-plan adapter.
-An inventory is a coverage contract, not proof of complete execution/restoration support.
+Use the [frozen Markdown inventory](references/scenarios/index.md#module-checklist)
+for every Scenario A run, including manual bootstrap. The inventory defines coverage;
+it does not prove execution or restoration.
 
 ```powershell
 $module = 'AdvancedPaste'  # or 'CmdPal', 'FZ', 'Peek', ...
@@ -311,13 +288,10 @@ Different failure reasons stay distinct because each drives a different remediat
 
 ## Step 4 — Report format
 
-**See `references/reporting-format.md` for the full template** and use the fixed recorder/exporter
-in [recording-workflow.md](references/recording-workflow.md), rather than writing a new generator
-per run. New exports produce **`report.html`**: overview, coverage and expandable assertions,
-followed by restoration and expandable run details. Use its search, verdict filters and
-assertion links for review; keep complete evidence and commands in `details.md` and JSON.
-No manually curated visual gallery is required. This includes mandatory **§G Retrospective**, with source, severity, cost and a concrete
-fix for every friction, or an explicit `Everything was smooth — no friction encountered.`
+Use the [recording workflow](references/recording-workflow.md#5-export) to export
+`report.html`, `details.md`, `results.json` and the artifact manifest. Review the
+[reporting format](references/reporting-format.md) at closeout, including the mandatory
+retrospective. A custom generator or manually curated gallery is unnecessary.
 
 For Scenario B visual/UX claims, **produce reviewed video**, including static UI changes.
 Use [PR visual evidence](references/visual-evidence.md) and the frozen video plan; account for
@@ -328,21 +302,10 @@ are Blocked. Missing/blocked required video withholds complete signoff, not othe
 Preserve raw frames and separate delivery integrity. Baseline non-reproduction must not block
 the target video; use the [scripted baseline lifecycle](references/baseline-installation.md).
 
-Every executing agent must also produce the
-[agent-origin execution statistics](references/reporting-format.md#agent-origin-execution-statistics):
-after Task 1 (verification plus cleanup), extract a fixed event/time range from its own
-session log and correlate explicit case IDs with the verification journal. Produce
-`statistics.json` with **agent tool-type counts** and per-case attempts, outer driver time,
-span and driver errors. The fixed exporter renders these tables **inline in `report.html`**
-under expandable Execution statistics;
-do not replace them with a separate Markdown link or all-zero winapp/helper columns.
-**Do not count script-internal calls or expand loops.** Task 2's extraction/report work is
-excluded even though the same session is still running. State unavailable/unassigned data,
-register sanitized statistics before sealing (template `-Report` callback), then base the
-retrospective on those measurements. No extra agent or coordinator is required.
-Use the [timezone-safe parsing examples](references/reporting-format.md#log-schemas-and-timezone-safe-parsing)
-and validate the result against known agent request IDs. Do not publish zero counts after
-a parse/filter failure or include verdict-assignment/reporting time as case execution.
+Every executing agent must register sanitized [execution statistics](references/reporting-format.md#agent-origin-execution-statistics)
+before sealing. Count direct agent requests and outer case steps through cleanup, not
+helper loops or reporting work. Check attribution against actual request IDs. Report
+unavailable measurements explicitly, never as zero.
 
 ## Step 5 — State hygiene (CRITICAL)
 
@@ -447,10 +410,7 @@ run for Scenario A**, **one PR per report folder for B**. Resolve these placehol
 | `<ModuleDir>` | settings.json sub-dir under `%LOCALAPPDATA%\Microsoft\PowerToys\` (e.g. `AdvancedPaste`, `FancyZones`, `PowerToys Run` (with space)). |
 | `<N>` | Scenario A: total item count for the module. Scenario B: the GitHub PR number. |
 
-**Execution order:** `references/scenarios/index.md` (pick scenario + set `BITS`) → the matching
-`references/scenarios/<scenario>.md` (inputs, discipline, and build+sideload deploy steps for B when the code isn't in the build) → `references/pre-flight.md`
-→ per item, the §2 drive-stack (this file) → `references/reporting-format.md` per-item table →
-Step 6 verifier loop → `references/pre-flight.md` §Final wrap-up → Step 7 archive → print the final report path.
+Follow [What to read and when](#what-to-read-and-when) and the [recording workflow](references/recording-workflow.md).
 
 ## What NOT to do
 

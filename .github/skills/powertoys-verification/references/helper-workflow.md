@@ -17,7 +17,7 @@ run; do not load helpers from another worktree to fill an unresolved dependency.
 | Runner tray and normal launch | `pt-runner-ui.ps1` | Real tray menu Invoke, hit-guarded right-click, and attested Windows Shell shortcut Open. |
 | Live settings reads | `pt-file-io.ps1` | Shared read/write/delete handles prevent readers blocking normal writers. |
 | File and directory restoration | `pt-state-snapshot.ps1`, `pt-directory-snapshot.ps1` | Explicit `-ExpectedState` guarded rollback; directory and bounded file-set rollback for owned existence changes. |
-| Clipboard policy | `pt-clipboard.ps1` + `pt-clipboard-guard.cs` | Preserve by default via STA keeper; explicit Disposable sessions start no keeper. No private payload on disk. |
+| Clipboard policy | `pt-clipboard.ps1` + `pt-clipboard-guard.cs` | Preserve by default via STA keeper. `Disposable` and `ClearOnExit` use sequence guards without backups. No private payload on disk. |
 | Scoped passive & owned capture | `Save-PtPassiveScreenshot`, `pt-owned-capture.ps1` | Physical union for owner/popup identities; full outward-rounded owned control bounds with runtime geometry checks. |
 | Owned application fixtures | `pt-owned-fixtures.ps1` | Shared Notepad tab and disposable Explorer window fixtures; never adopt a user window. |
 | Ownership, Settings, and cleanup | `pt-session-safety.ps1`, `pt-settings-session.ps1` | Borrowed/created resources, pre-navigation Settings UI state, and dependency-ordered cleanup. See [session safety](session-safety.md). |
@@ -239,9 +239,8 @@ For shared Notepad and disposable Explorer foreground targets, use the
 [owned fixture helpers](owned-fixtures.md).
 See the Shortcut Guide profile for [composed flows](modules/shortcut-guide.md#composed-flows)
 and [routing Win+N to an owned window](modules/shortcut-guide.md#taskbar-slot-routing).
-For copy/paste/sampling use the [clipboard policy](clipboard-guard.md). Complete the declared
-policy with `Complete-PtClipboardSession` before dependent writer/guard-owner shutdown.
-Preserve mode requires restoration unless the caller explicitly authorizes discarding the
-saved original; Disposable mode needs neither a backup nor original-content restoration.
+For copy/paste/sampling use the [clipboard policy](clipboard-guard.md). Complete `Preserve`
+before dependent provider shutdown. `Disposable` leaves the current clipboard alone.
+For `ClearOnExit`, reuse one guard and call `Complete-PtClipboardSession` only at final cleanup.
 `Assert-PtClipboardRestored` remains strict; use `Assert-PtClipboardResolved` for policy-aware
 release. Retain failures without turning unrelated process transitions into recovery work.
