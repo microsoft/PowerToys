@@ -123,7 +123,7 @@ namespace PowerScripts.UI.ViewModels
 
         public bool ShowsInCommandPalette => _commandPaletteEnabled && PowerScriptsViewModel.PowerScriptConsumerItem.AppliesTo("command-palette", this);
 
-        public bool ShowsInFileExplorer => false;
+        public bool ShowsInFileExplorer => _fileExplorerEnabled && PowerScriptsViewModel.PowerScriptConsumerItem.AppliesTo("file-explorer", this);
 
         public bool ShowsNowhere => !ShowsInAdvancedPaste && !ShowsInCommandPalette && !ShowsInFileExplorer;
 
