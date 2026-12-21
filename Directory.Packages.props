@@ -90,7 +90,7 @@
     <PackageVersion Include="Moq" Version="4.18.4" />
     <PackageVersion Include="MSTest" Version="$(MSTestVersion)" />
     <PackageVersion Include="MSTest.TestFramework" Version="$(MSTestVersion)" />
-    <PackageVersion Include="NJsonSchema" Version="11.4.0" />
+    <PackageVersion Include="NJsonSchema" Version="11.6.2" />
     <!-- Transitive pin: keeps one Newtonsoft.Json version across apps. -->
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageVersion Include="NLog" Version="6.2.2" />
