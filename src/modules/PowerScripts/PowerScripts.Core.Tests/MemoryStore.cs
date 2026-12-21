@@ -20,6 +20,8 @@ internal sealed class MemoryStore(Action? beforeUpdate = null) : ISettingsStore
         }
     }
 
+    public string? ReadBlobSnapshot(string key) => ReadBlob(key);
+
     public void WriteBlob(string key, string contents) => UpdateBlob(key, _ => contents);
 
     public bool UpdateBlob(string key, Func<string?, string?> update)

@@ -13,7 +13,7 @@ public sealed class ConsumerSettings
     private static readonly string[] KnownConsumers = ["advanced-paste", "keyboard-manager", "command-palette", "file-explorer"];
     private readonly ISettingsStore _store;
     private readonly Func<string, string, bool?> _readPolicy;
-    private readonly Func<bool> _moduleEnabled;
+    private readonly Func<bool>? _moduleEnabled;
     private readonly Func<bool> _legacyAdvancedPasteEnabled;
 
     public ConsumerSettings(
@@ -24,19 +24,26 @@ public sealed class ConsumerSettings
     {
         _store = store ?? SettingsStore.Current;
         _readPolicy = readPolicy ?? PowerScriptsPolicies.Read;
-        _moduleEnabled = moduleEnabled ?? ModuleState.IsPowerScriptsEnabled;
+        _moduleEnabled = moduleEnabled;
         _legacyAdvancedPasteEnabled = legacyAdvancedPasteEnabled ?? ReadLegacyAdvancedPasteEnabled;
     }
 
-    public ConsumerSettingsSnapshot GetSnapshot() => new(
-        IsModuleEnabled(),
-        PowerScriptsPolicies.ReadUtility("PowerScripts", _readPolicy).HasValue,
-        KnownConsumers.Select(Get).ToArray());
+    public ConsumerSettingsSnapshot GetSnapshot()
+    {
+        var config = LoadConfig();
+        var preferences = GetPreferences(config);
+        var module = GetModuleState(config);
+        return new(
+            module.Enabled,
+            module.PolicyControlled,
+            KnownConsumers.Select(id => ResolveState(id, preferences, module.Enabled)).ToArray());
+    }
 
     public ConsumerState Get(string consumerId)
     {
         ArgumentException.ThrowIfNullOrEmpty(consumerId);
-        return ResolveState(consumerId, GetPreferences(LoadConfig()));
+        var config = LoadConfig();
+        return ResolveState(consumerId, GetPreferences(config), GetModuleState(config).Enabled);
     }
 
     public void Set(string consumerId, bool enabled)
@@ -50,7 +57,7 @@ public sealed class ConsumerSettings
             config =>
             {
                 var preferences = GetPreferences(config);
-                if (!ResolveState(consumerId, preferences).CanChange)
+                if (!ResolveState(consumerId, preferences, GetModuleState(config).Enabled).CanChange)
                 {
                     throw new InvalidOperationException("The PowerScripts integration cannot be changed while its module is disabled or Group Policy controls it.");
                 }
@@ -70,7 +77,7 @@ public sealed class ConsumerSettings
             _store);
     }
 
-    private ConsumerState ResolveState(string consumerId, JsonObject? preferences)
+    private ConsumerState ResolveState(string consumerId, JsonObject? preferences, bool moduleEnabled)
     {
         var userEnabled = preferences?[consumerId] is { } saved
             ? saved.GetValue<bool>()
@@ -89,7 +96,6 @@ public sealed class ConsumerSettings
             _ => null,
         };
         var parentDisabled = parent is not null && PowerScriptsPolicies.ReadUtility(parent, _readPolicy) == false;
-        var moduleEnabled = IsModuleEnabled();
         var reason = !moduleEnabled ? "module-disabled" : parentDisabled ? "parent-policy-disabled" : null;
         return new ConsumerState(
             consumerId,
@@ -100,16 +106,13 @@ public sealed class ConsumerSettings
             reason);
     }
 
-    private bool IsModuleEnabled() =>
-        PowerScriptsPolicies.ReadUtility("PowerScripts", _readPolicy) ?? _moduleEnabled();
-
-    private JsonObject LoadConfig()
+    private (bool Enabled, bool PolicyControlled) GetModuleState(JsonObject config)
     {
-        var text = _store is FileSettingsStore files
-            ? ReadOptionalFile(Path.Combine(files.BaseDirectory, PowerScriptsPaths.ConfigFileName))
-            : _store.ReadBlob(PowerScriptsPaths.ConfigFileName);
-        return PowerScriptsConfig.Parse(text);
+        var policy = PowerScriptsPolicies.ReadUtility("PowerScripts", _readPolicy);
+        return (policy ?? _moduleEnabled?.Invoke() ?? ModuleState.IsUserEnabled(config), policy.HasValue);
     }
+
+    private JsonObject LoadConfig() => PowerScriptsConfig.Parse(_store.ReadBlobSnapshot(PowerScriptsPaths.ConfigFileName));
 
     private static JsonObject? GetPreferences(JsonObject config) =>
         config["consumers"] is null ? null : config["consumers"] as JsonObject ??

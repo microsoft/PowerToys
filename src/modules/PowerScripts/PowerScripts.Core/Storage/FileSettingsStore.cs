@@ -13,8 +13,8 @@ namespace PowerScripts.Core.Storage;
 /// what the module has always written (<c>trust.json</c>, <c>config.json</c>). This is what keeps the
 /// current developer/demo experience — including choosing a scripts folder — working unchanged.
 ///
-/// A corrupt or unreadable blob is reported as <c>null</c> (absent) rather than throwing, matching the
-/// module's long-standing "unreadable settings fall back to defaults" behavior.
+/// <see cref="ReadBlob"/> treats an unreadable blob as absent for callers that fall back to defaults.
+/// Snapshot reads and updates propagate errors other than absence.
 /// </summary>
 public sealed class FileSettingsStore : ISettingsStore
 {
@@ -43,11 +43,29 @@ public sealed class FileSettingsStore : ISettingsStore
         }
     }
 
+    public string? ReadBlobSnapshot(string key) => WithBlobLock(key, ReadCurrent);
+
     public void WriteBlob(string key, string contents) => UpdateBlob(key, _ => contents);
 
     public bool UpdateBlob(string key, Func<string?, string?> update)
     {
         ArgumentNullException.ThrowIfNull(update);
+        return WithBlobLock(key, path =>
+        {
+            var current = ReadCurrent(path);
+            var contents = update(current);
+            if (contents is null)
+            {
+                return false;
+            }
+
+            WriteAtomically(path, contents, replaceExisting: current is not null);
+            return true;
+        });
+    }
+
+    private T WithBlobLock<T>(string key, Func<string, T> action)
+    {
         var path = Path.GetFullPath(ResolvePath(key));
         var identity = OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path;
         var mutexName = "Global\\PowerToys.PowerScripts.Settings." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
@@ -66,15 +84,7 @@ public sealed class FileSettingsStore : ISettingsStore
 
         try
         {
-            var current = ReadCurrent(path);
-            var contents = update(current);
-            if (contents is null)
-            {
-                return false;
-            }
-
-            WriteAtomically(path, contents, replaceExisting: current is not null);
-            return true;
+            return action(path);
         }
         finally
         {

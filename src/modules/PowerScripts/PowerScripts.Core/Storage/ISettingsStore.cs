@@ -24,6 +24,9 @@ public interface ISettingsStore
     /// </summary>
     string? ReadBlob(string key);
 
+    /// <summary>Reads a snapshot serialized with updates. Only a missing blob returns null; other read errors propagate.</summary>
+    string? ReadBlobSnapshot(string key);
+
     /// <summary>
     /// Writes (creating or overwriting) the text blob stored under <paramref name="key"/>. Analogous
     /// to the broker's <c>PutBlob</c>. In the future protected-store implementation this is the only
