@@ -131,12 +131,12 @@ actual popup belonging to the owned target; this is not a Settings-window contro
   multiline `ExcludedApps` TextBox normalizes CRLF to CR internally.
 - `Get-PtAlwaysOnTopDesktop` reads membership, not desktop ownership.
   `Get-PtAlwaysOnTopGameMode` reads actual exclusive-D3D notification state, not preference.
-  In `scripts\fixtures\AlwaysOnTopD3DFixture.cs`, construct `PtAotD3DFixture` with an
+  For `AOT-GAME`, construct [PtAotD3DFixture](../../scripts/fixtures/AlwaysOnTopD3DFixture.cs) with an
   owned WinForms Form and HAL (1) or reference (2) device on its UI thread. Independently
   recheck notification state before input. D3D itself can set topmost: establish the
   fixture baseline before testing the module. Never repeat a chord until a marker appears.
-- `scripts\fixtures\ProcessAudioMeter.cs` exposes a bounded `PtProcessAudioMeter`
-  for exact PID/start-time and duration. Arm before input, finish, dispose in `finally`.
+- For `AOT-SOUND` and `AOT-SOUND-FAILED`, arm [PtProcessAudioMeter](../../scripts/fixtures/ProcessAudioMeter.cs)
+  with the exact PID, start ticks and duration (500-5000 ms) before input. Call `Finish()` and dispose in `finally`.
   It samples session peaks across active render endpoints and checks endpoint stability.
   Require exclusive non-system attribution, unmuted positive volume, initial silence,
   a complete post-input interval and a positive control before interpreting sound-off
@@ -161,7 +161,7 @@ actual popup belonging to the owned target; this is not a Settings-window contro
 
 | Fixture / resource | When needed | Ownership & baseline | Cleanup / restore | Verification |
 |---|---|---|---|---|
-| `scripts\fixtures\Show-PtDesktopFixture.ps1` | Ordinary pin/overlap/keys | `Start-PtOwnedProcess`; unique state directory, ready receipt and HWNDs | Unpin, compare alpha, normal tracked closure | Exact process/windows absent; selected thread-layout receipt agrees. |
+| [Show-PtDesktopFixture.ps1](../../scripts/fixtures/Show-PtDesktopFixture.ps1) | Ordinary pin/overlap/keys | `Start-PtOwnedProcess`; unique state directory, ready receipt and HWNDs | Unpin, compare alpha, normal tracked closure | Exact process/windows absent; compare layout receipt if `-InputLanguage` was used. |
 | Settings/desktop | Navigation/input | Shared snapshots; borrowed identity remains borrowed | Shared restore; close only creation-proven Settings | Original page/expansion/scroll/placement/pointer; disclose draft/IME/focus limits. |
 | Module/root files and placement | UI/lifecycle | Private named-file bytes/existence plus semantics | UI values first; conflict-guarded byte cleanup with quiescent owned writers | Original bytes/existence and runtime/cache after final writes/startup. |
 | Sidecar/log namespace | Activation | Bounded original names/existence; existing logs product-owned | Only attributed new additions removable | Report deltas; no directory-wide cleanup/equality claim. |

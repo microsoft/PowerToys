@@ -99,8 +99,8 @@ modal is open and its target variable has been verified as owned.
 | Control (English label / purpose) | Scoped UIA locator | Interaction / commit behavior |
 |---|---|---|
 | Default variable draft fields & actions | Default draft > `DefaultVariableNameTextBox`, `DefaultVariableValueTextBox`; local `PrimaryButton` / `SecondaryButton`. | SetValue, read both fields and commit state, then Save or Cancel. |
-| Edit owned variable value | Variable menu > `EditVariableMenuItem` > Variable draft > `EditVariableDialogNameTxtBox` / `EditVariableDialogValueTxtBox`. | Invoke Edit, then call `Set-PtEnvOwnedVariableValue` with HWND/journal/resource ID/value (guards target before input and Save). |
-| Rename owned variable | Variable draft > current name `Edit` (both source and destination names registered and collision-checked). | Verify original before input and destination before Save. The value-only helper does not implement rename. |
+| Edit owned variable value | Variable menu > `EditVariableMenuItem` > Variable draft > `EditVariableDialogNameTxtBox` / `EditVariableDialogValueTxtBox`. | Invoke Edit, then use `Read-PtEnvDraft` / `Set-PtEnvDraftField` / `Complete-PtEnvDraft` (`-Kind EditVariable`) to verify the target before input and Save. |
+| Rename owned variable | Variable draft > current name `Edit` (both source and destination names registered and collision-checked). | Verify original before input and destination before Save. |
 | PATH entry value & row options | Variable draft for verified PATH owner > row-local `VariableListEntryValueTextBox`, `PathEntryOptionsButton`. | SetValue then move focus for LostFocus commit; re-resolve after each change. |
 | PATH entry menu actions | Selected row's PATH menu > `MoveUpPathEntryMenuItem`, `MoveDownPathEntryMenuItem`, `DeletePathEntryMenuItem`, `InsertBeforePathEntryMenuItem`, `InsertAfterPathEntryMenuItem`. | Invoke the intended item; outer Save commits. Do not assume drag/drop. |
 | Remove duplicate PATH entries | Variable draft (included build, PATH owner) > `RemoveDuplicatePathEntriesButton`. | Discover availability, Invoke, then Save or Cancel separately. |
@@ -116,7 +116,7 @@ the flyout closes only the flyout; the outer profile dialog must still be commit
 
 ### Reusable UI adapters
 
-Use `scripts\pt-environment-variables-ui.ps1` inside a recorded step. `Resolve-PtEnvUiRow`
+Use `scripts\pt-environment-variables.ps1` inside a recorded step. `Resolve-PtEnvUiRow`
 requires a unique match under the correct scope. Match variable names case-insensitively,
 but profile names exactly. For a profile menu use `Open-PtEnvOwnedMenu -OwnedProfileName`
 only after establishing ownership of that profile.
@@ -157,10 +157,7 @@ with independently approved static labels, IDs and synthetic names, never the ob
 environment as an allowlist. Output only safe comparisons, not raw PATH/TMP or journal data.
 
 An automation dialog can cover the entire dimmed editor. Capture only verified synthetic
-child bounds, never the full panel. For separately requested native comparisons use
-`Read-PtEnvNativeVariable` on an owned `#32770` dialog and its dedicated creation receipt.
-Read full values or ordered entries privately; a clipped name is not identity. Cancel
-owned child dialogs before the parent. Native comparisons are not routine checklist steps.
+child bounds, never the full panel.
 
 ## Troubleshooting
 
@@ -176,7 +173,6 @@ owned child dialogs before the parent. Native comparisons are not routine checkl
 | Delete confirmation cannot be found by XAML class name | The live provider can expose it as a `Window` with class `Popup`, named by the exact owned target. Resolve Yes/No inside that popup and await its complete structure without repeating the gesture. | `ContentDialog` and an invented dialog AutomationId are not reliable live selectors. |
 | A repeated Remove menu ID selects a hidden or stale item | After opening the exact owned row's menu, select the unique visible, enabled MenuItem by runtime identity before invoking it. | A flat AutomationId lookup can include cached menus from other rows. |
 | PATH's named ItemsControl has no automation peer | Inspect the actual ScrollViewer children; pair each `VariableListEntryValueTextBox` with its adjacent `PathEntryOptionsButton`. Read empty entries through ValuePattern. | Do not require `EditVariableValuesList` to exist as an AutomationId or select a repeated row button globally. |
-| Native list-row Invoke returns successfully but no Edit dialog opens | The native provider can implement Invoke as selection only. Use the reader's foreground-guarded double-click on the exact scoped row, then observe a new owned Edit dialog and Cancel it after reading. | A selected row or a successful Invoke is not proof that an editor opened. |
 | Expected confirmation disappears or its tree is missing | Check the recorded editor PID/start time and HWND before another inspection. Correlate Application Error/Windows Error Reporting events, retaining timestamp, PID, faulting module and exception code. | A terminated editor is not merely a missing selector; recover explicitly as Diagnostic and preserve the originating Normal evidence. |
 | Edited name lacks raw baseline | Stop mutations, retain journal; recover from known original raw value/type. | Inherited expanded-value equality cannot establish restoration. |
 | Absent profiles file becomes `[]` | Confirm the editor created exactly that array during the owned edit and exclude intervening writers. Seal the owned change, then restore absence after exit. | `EditVariable` also saves profiles; `[]` is not the same as absence. |
@@ -190,7 +186,7 @@ owned child dialogs before the parent. Native comparisons are not routine checkl
 
 ### Private baselines
 
-Before mutation, use `New-PtEnvJournal` from `scripts\pt-environment-variables-state.ps1`
+Before mutation, use `New-PtEnvJournal` from `scripts\pt-environment-variables.ps1`
 in a unique local TEMP directory **outside the archive**. Keep this current-user DPAPI
 journal private. Use `Add-PtEnvTrackedResource` once per resource and save the initial
 ID, existence and fingerprint receipts. Resume with the original journal and resource plan.

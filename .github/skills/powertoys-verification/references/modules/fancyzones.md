@@ -88,7 +88,7 @@ locating toggles or numeric fields.
 | FancyZones - enable switch | FancyZones page > `AutomationId=EnableFancyZonesToggleSwitch` (TogglePattern). | Use the [lifecycle adapter](../module-lifecycle.md) and require the actual process result. |
 | Launch layout editor | Enabled FancyZones page > `Button` `AutomationId=LaunchLayoutEditorButton`. | Use a physical CLI click when InvokePattern is absent. |
 | Activation / zone shortcut | FancyZones page > unique setting row > scoped `ShortcutControl` button (`ResetBtn` in the dialog is a `Hyperlink`, not a `Button`). | Establish foreground before opening the dialog; use the [shortcut recorder](../shortcut-recorder.md) for Save/Cancel/Reset, then test the real binding. |
-| FancyZones option controls | FancyZones page > intended expanded card > typed toggle, ComboBox or numeric peer (scroll **Window behavior** / **Overlapping zones** into view to realize virtualized controls; transparency label is `"Make the dragged window transparent"`). | Use `Set-PtFancyZonesBoolean` (excluding nested cards) or the control's supported pattern. |
+| FancyZones option controls | FancyZones page > intended expanded card > typed toggle, ComboBox or numeric peer (scroll **Window behavior** / **Overlapping zones** into view to realize virtualized controls; transparency label is `"Make the dragged window transparent"`). | Use `Show-PtFancyZonesCaseSetting`, `Set-PtFancyZonesCaseOption`, `Set-PtFancyZonesBoolean` (excluding nested cards), or the control's supported pattern. |
 
 **FancyZones Editor — main list, dialogs & properties.** Resolve controls in the exact
 editor HWND and its active modal dialog before operating cards or layout properties.
@@ -161,7 +161,8 @@ scrolled control can report `IsOffscreen=false`; realize it fully first. Default
 control, not New layout or Save/Cancel. The opaque editor client is source-verified; this is
 not permission to capture translucent overlays without an owned opaque backdrop.
 
-For overlays/transparency, use `Save-PtFancyZonesCaseOverlayCapture` over the authored fixture.
+For overlays/transparency, use `Show-PtFancyZonesCaseWindow -Backgrounds` and
+`Save-PtFancyZonesCaseOverlayCapture` over the authored fixture.
 Its opaque checkerboard provides structure for before/during/after transparency comparison.
 Custom screen captures of `WS_EX_LAYERED` overlays (`FancyZones_ZonesOverlay` / translucent
 dragged windows) must include `CAPTUREBLT` (`0x40CC0020`, not default `Graphics.CopyFromScreen`
@@ -193,7 +194,7 @@ accepted visual reference.
 | Selected FancyZones files | Host/editor/CLI | Private original bytes and absence; declared writes only | Quiesce writers; guarded file-set restore | Exact final bytes/existence |
 | General files and Settings | Options/navigation | Original enable bit, files, page, scroll and placement | Disable owned host, restore UI, then files | Runtime/configuration and UI agree |
 | Layouts/defaults/digits | Editing/switching | Creation-owned UUIDs and collision-free mappings | Restore only declared state | Originals preserved; test additions absent |
-| `FancyZonesSurface.cs` fixture | Input, geometry, capture | `Start-PtOwnedProcess`; exact siblings; opaque patterned background | Normal exit marker; tracked shutdown | Owned windows/process absent |
+| [FancyZonesSurface.cs](../../scripts/fixtures/FancyZonesSurface.cs) | `FZ-DRAG`, geometry, capture | Compile as a .NET Framework WinForms executable with `System.Web.Extensions`; pass its path to `Start-PtFancyZonesCaseSurface -FixturePath` | Normal exit marker; tracked shutdown | Owned windows/process absent |
 | `New-PtExplorerFixture` | Real Explorer interaction | Owned folder/HWND; shared process borrowed | `Remove-PtExplorerFixture` | Only owned window/folder removed |
 | Editor/geometry/previews | Editor flows | Declared activation; existing editor borrowed | Cancel owned draft; register siblings; normal exit | No owned preview/surface remains |
 | Task View transition | Desktop/pin observations | Initially absent visible surface; exact opening receipt | Scoped finally dismissal before host/UI cleanup | Original surface hidden/absent, foreground restored |
@@ -216,12 +217,9 @@ no ownership; process tracking alone does not restore files, UI or virtual deskt
 host creation, preserved Settings identity, installed editor path and private recovery directory.
 `Invoke-PtFancyZonesDriverAction` freezes record scope before input and privately retains
 confirmed recovery state on errors. Add layout UUIDs, fixture paths and mappings only from
-current-run ownership receipts. Native first-wins assignment identity and editor
-monitor-number/last-match serialization are modeled separately.
-
-Use `Invoke-PtFancyZonesFileAction` only for complete deterministic predeclared JSON predictions.
-Do not make a desired business result a prerequisite for retaining an attributable failed
-result. Unknown concurrent changes remain conflicts. No initial baseline is replaced.
+current-run ownership receipts. Do not make a desired business result a prerequisite for
+retaining an attributable failed result; unknown concurrent changes remain conflicts and
+no initial baseline is replaced.
 
 ### Restoration order
 

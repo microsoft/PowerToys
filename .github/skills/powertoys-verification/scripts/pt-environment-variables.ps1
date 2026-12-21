@@ -1,18 +1,294 @@
+#requires -Version 7.2
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT license. See LICENSE in the project root.
 
 <#
 .SYNOPSIS
-Environment Variables row, draft and private observation adapters.
+Environment Variables private recovery journal, row/draft adapters and private UI observations.
 .NOTES
 Call live functions inside an outer recorded step. Trees and text stay private; publish only
 Compare-PtEnvUiValue receipts. No product verdict, retry of a write, registry change or
 implicit product restart. Resolve targets afresh with the common window identity APIs.
 #>
-foreach ($dependency in 'pt-environment-variables-state','pt-ui-observation','pt-session-safety','pt-foreground-guard') {
+foreach ($dependency in 'pt-file-io','pt-verification-report','pt-ui-observation','pt-session-safety','pt-foreground-guard') {
     . "$PSScriptRoot\$dependency.ps1"
 }
 
+#region Private recovery journal and state preservation
+function Get-PtEnvResourceState {
+    param([Parameter(Mandatory)]$Resource)
+
+    if ($Resource.Type -eq 'File') {
+        try {
+            $bytes = Read-PtSharedFileBytes -Path $Resource.Path
+            return @{ Exists = $true; Bytes = [Convert]::ToBase64String($bytes) }
+        }
+        catch [IO.FileNotFoundException] { return @{ Exists = $false } }
+        catch [IO.DirectoryNotFoundException] { return @{ Exists = $false } }
+    }
+
+    if ($Resource.Type -ne 'UserVariable') { throw 'Unsupported resource type.' }
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($Resource.SubKey, $false)
+    if ($null -eq $key) { throw 'The tracked registry key no longer exists.' }
+    try {
+        if ($key.GetValueNames() -notcontains $Resource.Name) { return @{ Exists = $false } }
+        $kind = $key.GetValueKind($Resource.Name)
+        if ($kind -notin @([Microsoft.Win32.RegistryValueKind]::String, [Microsoft.Win32.RegistryValueKind]::ExpandString)) {
+            throw 'Only String and ExpandString environment values can be preserved.'
+        }
+        return @{
+            Exists = $true
+            Kind = $kind.ToString()
+            Value = $key.GetValue($Resource.Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        }
+    }
+    finally { $key.Dispose() }
+}
+
+function Get-PtEnvStateFingerprint {
+    param([Parameter(Mandatory)]$State)
+    $canonical = [ordered]@{}
+    foreach ($key in @($State.Keys | Sort-Object)) { $canonical[$key] = $State[$key] }
+    Get-PtReportHash ([Text.Encoding]::UTF8.GetBytes(($canonical | ConvertTo-Json -Compress)))
+}
+
+function ConvertFrom-PtEnvJsonElement {
+    param([System.Text.Json.JsonElement]$Element)
+    switch ($Element.ValueKind) {
+        ([System.Text.Json.JsonValueKind]::Object) {
+            $table = @{}
+            foreach ($prop in $Element.EnumerateObject()) {
+                $table[$prop.Name] = ConvertFrom-PtEnvJsonElement $prop.Value
+            }
+            return $table
+        }
+        ([System.Text.Json.JsonValueKind]::Array) {
+            $list = [Collections.Generic.List[object]]::new()
+            foreach ($item in $Element.EnumerateArray()) {
+                $list.Add((ConvertFrom-PtEnvJsonElement $item))
+            }
+            return ,$list.ToArray()
+        }
+        ([System.Text.Json.JsonValueKind]::String) { return $Element.GetString() }
+        ([System.Text.Json.JsonValueKind]::Number) {
+            [long]$i64 = 0
+            if ($Element.TryGetInt64([ref]$i64)) { return $i64 }
+            return $Element.GetDouble()
+        }
+        ([System.Text.Json.JsonValueKind]::True) { return $true }
+        ([System.Text.Json.JsonValueKind]::False) { return $false }
+        default { return $null }
+    }
+}
+
+function Read-PtEnvJournal {
+    param([Parameter(Mandatory)][string]$JournalPath)
+    $secure = Get-Content -LiteralPath $JournalPath -Raw -ErrorAction Stop | ConvertTo-SecureString -ErrorAction Stop
+    $plain = [Net.NetworkCredential]::new('', $secure).Password
+    $doc = [System.Text.Json.JsonDocument]::Parse($plain)
+    try {
+        $journal = ConvertFrom-PtEnvJsonElement $doc.RootElement
+    }
+    finally { $doc.Dispose() }
+    if ($journal -isnot [hashtable] -or $journal.Version -ne 1) { throw 'Unsupported recovery journal version.' }
+    return $journal
+}
+
+function Write-PtEnvJournal {
+    param([Parameter(Mandatory)][string]$JournalPath, [Parameter(Mandatory)]$Journal)
+    $encrypted = ($Journal | ConvertTo-Json -Depth 20 -Compress) |
+        ConvertTo-SecureString -AsPlainText -Force | ConvertFrom-SecureString
+    Write-PtAtomicText -Path $JournalPath -Content $encrypted
+}
+
+function New-PtEnvJournal {
+    <#
+    .SYNOPSIS
+    Create a current-user DPAPI-encrypted recovery journal outside the evidence archive.
+    .NOTES
+    Requires PowerShell 7 on Windows. Does not mutate product state or create product files.
+    #>
+    param([Parameter(Mandatory)][string]$JournalPath)
+    if (Test-Path -LiteralPath $JournalPath) { throw 'Recovery journal already exists; do not replace its baseline.' }
+    if (-not (Test-Path -LiteralPath (Split-Path -Parent $JournalPath) -PathType Container)) {
+        throw 'Create a private recovery directory before creating the journal.'
+    }
+    Write-PtEnvJournal -JournalPath $JournalPath -Journal @{ Version = 1; Resources = @{} }
+}
+
+function Add-PtEnvTrackedResource {
+    <#
+    .SYNOPSIS
+    Register a file or named HKCU value before its first mutation; repeat registration is an error.
+    #>
+    [CmdletBinding(DefaultParameterSetName = 'File')]
+    param(
+        [Parameter(Mandatory, Position = 0)][string]$JournalPath,
+        [Parameter(Mandatory, Position = 1)][string]$Id,
+        [Parameter(Mandatory, ParameterSetName = 'File')][string]$FilePath,
+        [Parameter(Mandatory, ParameterSetName = 'Variable')][string]$UserVariableName,
+        [Parameter(ParameterSetName = 'Variable')][string]$RegistrySubKey = 'Environment'
+    )
+    $journal = Read-PtEnvJournal $JournalPath
+    if ($journal.Resources.ContainsKey($Id)) { throw 'Resource already tracked; retain the original baseline.' }
+    if ($PSCmdlet.ParameterSetName -eq 'File') {
+        if (-not [IO.Path]::IsPathFullyQualified($FilePath)) { throw 'FilePath must be absolute.' }
+        $resource = @{ Type = 'File'; Path = [IO.Path]::GetFullPath($FilePath) }
+    }
+    else {
+        if ([string]::IsNullOrWhiteSpace($UserVariableName) -or $UserVariableName.Contains('=') -or $UserVariableName.Contains([char]0)) {
+            throw 'Invalid tracked variable name.'
+        }
+        $resource = @{ Type = 'UserVariable'; Name = $UserVariableName; SubKey = $RegistrySubKey }
+    }
+    foreach ($existing in $journal.Resources.Values) {
+        if (($resource.Type -eq 'File' -and $existing.Type -eq 'File' -and $resource.Path -eq $existing.Path) -or
+            ($resource.Type -eq 'UserVariable' -and $existing.Type -eq 'UserVariable' -and
+                $resource.Name -eq $existing.Name -and $resource.SubKey -eq $existing.SubKey)) {
+            throw 'The same resource is already registered under another ID.'
+        }
+    }
+    $resource.Baseline = Get-PtEnvResourceState $resource
+    $resource.Expected = $resource.Baseline
+    $journal.Resources[$Id] = $resource
+    Write-PtEnvJournal $JournalPath $journal
+    [pscustomobject]@{ Id = $Id; Exists = $resource.Baseline.Exists; Fingerprint = Get-PtEnvStateFingerprint $resource.Baseline }
+}
+
+function Get-PtEnvResourceReceipt {
+    param([Parameter(Mandatory)][string]$JournalPath, [Parameter(Mandatory)][string]$Id)
+    $journal = Read-PtEnvJournal $JournalPath
+    if (-not $journal.Resources.ContainsKey($Id)) { throw 'Resource is not registered.' }
+    $current = Get-PtEnvResourceState $journal.Resources[$Id]
+    [pscustomobject]@{ Id = $Id; Exists = $current.Exists; Fingerprint = Get-PtEnvStateFingerprint $current }
+}
+
+function Set-PtEnvOwnedPostState {
+    <#
+    .SYNOPSIS
+    Seal an independently verified owned UI write, not an arbitrary current state.
+    .NOTES
+    The caller must validate the action's complete semantic diff before passing its receipt.
+    This is not an atomic ownership lock. Unknown or intervening writes must not be sealed.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$JournalPath,
+        [Parameter(Mandatory)][string]$Id,
+        [Parameter(Mandatory)][string]$Fingerprint,
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][string]$ActionEvidence
+    )
+    $journal = Read-PtEnvJournal $JournalPath
+    if (-not $journal.Resources.ContainsKey($Id)) { throw 'Resource is not registered.' }
+    $resource = $journal.Resources[$Id]
+    $current = Get-PtEnvResourceState $resource
+    if ((Get-PtEnvStateFingerprint $current) -ne $Fingerprint) { throw "Post-state conflict for resource '$Id'." }
+    $resource.Expected = $current
+    $resource.ActionEvidence = $ActionEvidence
+    Write-PtEnvJournal $JournalPath $journal
+}
+
+function Restore-PtEnvJournal {
+    <#
+    .SYNOPSIS
+    Restore only registered resources whose current state equals baseline or sealed owned post-state.
+    .NOTES
+    Close owned writers first. Conflicts fail before any writes; concurrent changes can still race.
+    Restores raw value kinds and file absence. Does not notify running apps, manage processes,
+    restore directories/ACLs/timestamps or delete the journal. Verify after the final product writer.
+    #>
+    param([Parameter(Mandatory)][string]$JournalPath)
+    $journal = Read-PtEnvJournal $JournalPath
+    foreach ($id in $journal.Resources.Keys) {
+        $resource = $journal.Resources[$id]
+        $actual = Get-PtEnvStateFingerprint (Get-PtEnvResourceState $resource)
+        if ($actual -ne (Get-PtEnvStateFingerprint $resource.Expected) -and
+            $actual -ne (Get-PtEnvStateFingerprint $resource.Baseline)) {
+            throw "Restoration conflict for resource '$id'; recovery journal retained."
+        }
+    }
+
+    foreach ($id in $journal.Resources.Keys) {
+        $resource = $journal.Resources[$id]
+        $actual = Get-PtEnvStateFingerprint (Get-PtEnvResourceState $resource)
+        $baseline = $resource.Baseline
+        if ($actual -eq (Get-PtEnvStateFingerprint $baseline)) { continue }
+        if ($actual -ne (Get-PtEnvStateFingerprint $resource.Expected)) {
+            throw "Concurrent restoration conflict for resource '$id'; recovery journal retained."
+        }
+        if ($resource.Type -eq 'File') {
+            if ($baseline.Exists) { [IO.File]::WriteAllBytes($resource.Path, [Convert]::FromBase64String($baseline.Bytes)) }
+            else { [IO.File]::Delete($resource.Path) }
+        }
+        else {
+            $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($resource.SubKey, $true)
+            if ($null -eq $key) { throw 'The tracked registry key no longer exists.' }
+            try {
+                if ($baseline.Exists) {
+                    $key.SetValue($resource.Name, $baseline.Value, [Microsoft.Win32.RegistryValueKind]$baseline.Kind)
+                }
+                else { $key.DeleteValue($resource.Name, $false) }
+            }
+            finally { $key.Dispose() }
+        }
+    }
+    foreach ($id in $journal.Resources.Keys) {
+        $resource = $journal.Resources[$id]
+        $actual = Get-PtEnvStateFingerprint (Get-PtEnvResourceState $resource)
+        if ($actual -ne (Get-PtEnvStateFingerprint $resource.Baseline)) {
+            throw "Final baseline verification failed for resource '$id'; recovery journal retained."
+        }
+        [pscustomobject]@{ Id = $id; Restored = $true; Fingerprint = $actual }
+    }
+}
+
+function ConvertTo-PtEnvSafeUiInventory {
+    <#
+    .SYNOPSIS
+    Project a parsed winapp UI tree without disclosing unapproved names or values.
+    .NOTES
+    Pass only static control names/IDs and exact run-owned synthetic names in the allowlists.
+    Slugs are returned only for approved names. Arbitrary value/help/text properties are omitted.
+    #>
+    param(
+        [Parameter(Mandatory)]$Tree,
+        [string[]]$AllowedNames = @(),
+        [string[]]$AllowedAutomationIds = @()
+    )
+    function Visit-PtEnvUiNode($Node, [string]$IndexPath) {
+        if ($null -eq $Node) { return }
+        if ($Node -is [System.Collections.IList]) {
+            for ($i = 0; $i -lt $Node.Count; $i++) { Visit-PtEnvUiNode $Node[$i] "$IndexPath[$i]" }
+            return
+        }
+        if ($Node -isnot [pscustomobject]) { return }
+        $properties = $Node.PSObject.Properties
+        $nameProperty = $properties['name']
+        $idProperty = $properties['automationId']
+        $allowedName = $null -ne $nameProperty -and $AllowedNames -ccontains [string]$nameProperty.Value
+        $allowedId = $null -ne $idProperty -and $AllowedAutomationIds -ccontains [string]$idProperty.Value
+        if ($allowedName -or $allowedId) {
+            $safe = [ordered]@{ IndexPath = $IndexPath }
+            if ($allowedName) { $safe.Name = $nameProperty.Value }
+            if ($allowedId) { $safe.AutomationId = $idProperty.Value }
+            foreach ($field in @('type', 'controlType', 'isEnabled', 'isOffscreen', 'bounds')) {
+                if ($null -ne $properties[$field]) { $safe[$field] = $properties[$field].Value }
+            }
+            foreach ($field in @('slug', 'selector')) {
+                if ($allowedName -and $null -ne $properties[$field]) { $safe[$field] = $properties[$field].Value }
+            }
+            [pscustomobject]$safe
+        }
+        foreach ($property in $properties) {
+            if ($property.Value -is [pscustomobject] -or $property.Value -is [System.Collections.IList]) {
+                Visit-PtEnvUiNode $property.Value "$IndexPath.$($property.Name)"
+            }
+        }
+    }
+    Visit-PtEnvUiNode $Tree '$'
+}
+#endregion
+
+#region Scoped UI, draft and private observation adapters
 function Stop-PtEnvUiOperation {
     param([string]$Status, [string]$Operation)
     $error = [InvalidOperationException]::new("Environment UI ${Status}: $Operation. Private provider payload withheld.")
@@ -358,138 +634,4 @@ function ConvertFrom-PtEnvAppliedPairs {
     [pscustomobject]@{Status=$(if ($matches.Count) {'Observed'} else {'Absent'});Present=($matches.Count -eq 1)
         Value=$(if ($matches.Count) {$Texts[$matches[0]+1]} else {$null});Method='Nonvirtualized Applied TextBlock pairs'}
 }
-
-function Read-PtEnvPrivateName {
-    param($Target,[string]$Selector)
-    Assert-PtUiObservationTarget $Target
-    try {
-        $raw=Invoke-PtWinApp -Arguments @('get-property',$Selector,'--property','Name','-w',"$($Target.hwnd)",'--json') -SkipRecording
-        $result=ConvertFrom-PtReportJson $raw
-    } catch { Stop-PtEnvUiOperation ReadError 'Native complete Name property' }
-    if ($result.properties.Name -isnot [string]) { Stop-PtEnvUiOperation Incomplete 'Native full Name property not exposed' }
-    Assert-PtUiObservationTarget $Target
-    $result.properties.Name
-}
-
-function Resolve-PtEnvNativeList {
-    param($Target,[ValidateSet('User','System')][string]$Scope)
-    $id=if($Scope -eq 'User'){'402'}else{'400'}
-    $list=Wait-PtCondition -Description 'native environment list provider ready' -TimeoutSeconds 5 -Probe {
-        $nodes=@(Get-PtEnvUiDescendants (Read-PtEnvPrivateTree $Target)|Where-Object automationId -CEQ $id)
-        if($nodes.Count){Select-PtEnvUiNode $nodes -Visible}
-    }
-    if ($list.className -cne 'SysListView32') { Stop-PtEnvUiOperation Incomplete 'Unexpected native list class' }
-    $list
-}
-
-function Read-PtEnvNativeRow {
-    param($Target,$Creation,$Row,[string]$ListName,[bool]$ExactName)
-    $child = $null; $failure = $null; $stage = 'open-row'
-    try {
-        if (-not $Row.isEnabled) { Stop-PtEnvUiOperation Disabled 'Native variable cannot be opened' }
-        $before = @(Get-PtNativeWindow -ProcessId $Target.processId -ClassName '#32770' | ForEach-Object Hwnd)
-        # The native list's Invoke can select a row without opening its editor.
-        Assert-PtForegroundOrAbort -Hwnd $Target.hwnd
-        Invoke-PtWinApp -Arguments @('click',$Row.selector,'-w',"$($Target.hwnd)",'--double') -SkipRecording | Out-Null
-        $stage = 'wait-child'
-        $window = Wait-PtCondition -Description 'new owned native variable editor' -TimeoutSeconds 5 -Probe {
-            $found = @(Get-PtNativeWindow -ProcessId $Target.processId -ClassName '#32770' -Visible | Where-Object Hwnd -NotIn $before)
-            if ($found.Count -gt 1) { Stop-PtEnvUiOperation Ambiguous 'Multiple new native editors' }
-            if ($found.Count -eq 1) { $found[0] }
-        }
-        $child = Get-PtWindowIdentity -Hwnd $window.Hwnd
-        Register-PtCreatedWindow -Identity $child -Creation $Creation | Out-Null
-        $stage = 'read-child'
-        $tree = Read-PtEnvPrivateTree $child
-        $edits = @(Get-PtEnvUiDescendants $tree | Where-Object { $_.type -ceq 'Edit' -and $_.isOffscreen -eq $false })
-        if ($edits.Count -eq 2) {
-            $values = @(foreach ($field in $edits) { Invoke-PtEnvPrivateAction $child get-value $field.selector })
-            if ([string]::IsNullOrEmpty($values[0])) { Stop-PtEnvUiOperation Incomplete 'Native Edit name is empty; identity unproven' }
-            $actualName = $values[0]; $value = $values[1]; $method = 'Native complete Edit name and value through winapp'
-        } else {
-            if (-not $ExactName) { Stop-PtEnvUiOperation Incomplete 'Ordered-entry dialog cannot confirm a clipped variable name' }
-            $actualName = $ListName
-            $lists = @(Get-PtEnvUiDescendants $tree | Where-Object { $_.type -eq 'List' -and $_.isOffscreen -eq $false })
-            $pathList = Select-PtEnvUiNode $lists -Visible
-            $entries = @(Get-PtEnvUiChildren $pathList | Where-Object type -CEQ ListItem)
-            if (-not $entries.Count) { Stop-PtEnvUiOperation Incomplete 'Native ordered entries not exposed' }
-            $value = (@(foreach ($entry in $entries) { Read-PtEnvPrivateName $child $entry.selector })) -join ';'
-            $method = 'Native ordered entries from selected exact row'
-        }
-        [pscustomobject]@{Name=$actualName;Value=$value;Method=$method;NameLength=$actualName.Length;ListNameLength=$ListName.Length}
-    } catch {
-        $status = $_.Exception.Data['PtEnvUiStatus']
-        if (-not $status) { $status = $_.Exception.Data['PtUiResolutionStatus'] }
-        $frame = ($_.ScriptStackTrace -split "`n")[0]
-        $failure = [InvalidOperationException]::new("Environment UI native observation failed at $stage ($($_.Exception.GetType().Name), status=$status, $frame); private provider payload withheld.")
-        $failure.Data['PtEnvUiStatus'] = if ($status) { $status } else { 'ReadError' }
-        throw $failure
-    } finally {
-        if ($child) {
-            try {
-                $cancel = Select-PtEnvUiNode @(Get-PtEnvUiDescendants (Read-PtEnvPrivateTree $child) |
-                    Where-Object { $_.type -ceq 'Button' -and $_.automationId -ceq '2' }) -Visible
-                Assert-PtUiObservationTarget $child
-                Invoke-PtWinApp -Arguments @('invoke',$cancel.selector,'-w',"$($child.hwnd)") -SkipRecording | Out-Null
-                Wait-PtCondition -Description 'native child canceled without saving' -TimeoutSeconds 5 -Probe {
-                    -not @(Get-PtNativeWindow -ProcessId $child.processId -ClassName $child.className |
-                        Where-Object Hwnd -EQ $child.hwnd).Count
-                } | Out-Null
-            } catch {
-                if ($failure) {
-                    $failure.Data['NativeCleanupFailure'] = 'Native child cancellation failed; retain owned window for cleanup.'
-                } else { Stop-PtEnvUiOperation CleanupError 'Native child cancellation failed; retain owned window for cleanup' }
-            }
-        }
-
-    }
-}
-
-function Read-PtEnvNativeVariable {
-    <#.SYNOPSIS
-    Read one native User/System variable, confirming clipped list names in a canceled Edit dialog.
-    .NOTES
-    Requires a registered owned dedicated native dialog. Each candidate is read without saving.
-    Never substitute registry data, expected text, or a prefix match for the actual full name.
-    #>
-    param([Parameter(Mandatory)]$Target, [Parameter(Mandatory)]$Creation,
-        [Parameter(Mandatory)][string]$Name, [ValidateSet('User','System')][string]$Scope='User')
-    Assert-PtUiObservationTarget $Target
-    $session = Get-PtActiveResourceSession
-    if (-not $session -or $Creation.ProcessId -ne $Target.processId) { Stop-PtEnvUiOperation WrongTarget 'Owned native creation required' }
-    $owned = @($session.Windows | Where-Object { $_.Identity.hwnd -eq $Target.hwnd -and $_.Ownership -eq 'Owned' })
-    if ($owned.Count -ne 1 -or $Creation.ProcessStartTicks -ne $Target.processStartTicks -or $owned[0].Creation -cne $Creation.Id) {
-        Stop-PtEnvUiOperation WrongTarget 'Native window/creation identity differs'
-    }
-    $list = Resolve-PtEnvNativeList $Target $Scope
-    $rows = @(Get-PtEnvUiDescendants $list|Where-Object type -CEQ ListItem)
-    if (-not $rows.Count) { Stop-PtEnvUiOperation Incomplete 'Native row provider has no observed item peers' }
-    $candidates = @(foreach($row in $rows){
-        if (-not [string]::IsNullOrEmpty($row.name)) {
-            $visiblePrefix = $row.name.TrimEnd([char]0x2026).TrimEnd('.')
-            if ($visiblePrefix.Length -gt 0 -and -not $Name.StartsWith($visiblePrefix,[StringComparison]::OrdinalIgnoreCase)) {
-                continue
-            }
-        }
-        $listName=Read-PtEnvPrivateName $Target $row.selector
-        if ([string]::IsNullOrEmpty($listName)) { Stop-PtEnvUiOperation Incomplete 'Native row name unavailable' }
-        $prefix=$listName.TrimEnd([char]0x2026).TrimEnd('.')
-        $exact=[string]::Equals($listName,$Name,[StringComparison]::OrdinalIgnoreCase)
-        if ($exact -or ($Name.Length -gt 259 -and $prefix.Length -gt 0 -and $Name.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase))) {
-            [pscustomobject]@{Row=$row;Name=$listName;Exact=$exact}
-        }
-    })
-    $exactCandidates=@($candidates|Where-Object Exact)
-    if($exactCandidates.Count){$candidates=$exactCandidates}
-    $observations = @(foreach($candidate in $candidates){
-        $actual=Read-PtEnvNativeRow $Target $Creation $candidate.Row $candidate.Name $candidate.Exact
-        if ([string]::Equals($actual.Name,$Name,[StringComparison]::OrdinalIgnoreCase)) { $actual }
-        elseif ($candidate.Exact) { Stop-PtEnvUiOperation WrongTarget 'Native identity changed between list and Edit dialog' }
-    })
-    if ($observations.Count -gt 1) { Stop-PtEnvUiOperation Ambiguous 'Multiple native full names match' }
-    if (-not $observations.Count) {
-        return [pscustomobject]@{Status='Absent';Present=$false;Value=$null;Method='Native name enumeration with prefix candidates independently checked'}
-    }
-    [pscustomobject]@{Status='Observed';Present=$true;Value=$observations[0].Value;Method=$observations[0].Method
-        NameLength=$observations[0].NameLength;ListNameLength=$observations[0].ListNameLength}
-}
+#endregion

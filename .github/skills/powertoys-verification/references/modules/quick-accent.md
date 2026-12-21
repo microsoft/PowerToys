@@ -160,8 +160,8 @@ establish the clipboard policy before copying characters.
 ### Owned input and copying
 
 - Use the [session plan](../session-safety.md) and [owned Notepad tab](../owned-fixtures.md).
-  For same-process focus changes use `scripts\fixtures\quick-accent-text.ps1` as a
-  recorded input. Declare the exact PowerShell executable, launch via `Start-PtOwnedProcess`
+  For `QA-FOCUS-WINDOW`, record [quick-accent-text.ps1](../../scripts/fixtures/quick-accent-text.ps1)
+  as an input. Declare the exact `pwsh` executable, launch via `Start-PtOwnedProcess`
   with `-NoProfile -STA -File`, unique `-Title` and fresh `-OutputFile`. Verify receipt,
   PID/start time and integrity, register siblings and resolve `OwnedText1` and `OwnedText2`.
   These controls do not replace required Notepad observations.

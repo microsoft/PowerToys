@@ -1,6 +1,7 @@
 # Copyright (c) Microsoft Corporation.
 # Licensed under the MIT license. See LICENSE in the project root.
 #requires -Version 7.2
+. "$PSScriptRoot\pt-file-io.ps1"
 . "$PSScriptRoot\pt-directory-snapshot.ps1"
 . "$PSScriptRoot\pt-verification-report.ps1"
 
@@ -81,11 +82,7 @@ function Set-PtRegistryPreviewExpectedFiles {
     [IO.File]::WriteAllText($path,(ConvertTo-Json $ExpectedState -Depth 12),[Text.UTF8Encoding]::new($false))
     $receipt=ConvertFrom-PtReportJson ([IO.File]::ReadAllText($ReceiptPath))
     $receipt.Expected=[pscustomobject]@{Name=$name;Sha256=(Get-FileHash -LiteralPath $path).Hash}
-    $temporary="$ReceiptPath.$([guid]::NewGuid().ToString('N')).tmp"
-    try{
-        [IO.File]::WriteAllText($temporary,(ConvertTo-Json $receipt -Depth 8),[Text.UTF8Encoding]::new($false))
-        [IO.File]::Move($temporary,$ReceiptPath,$true)
-    }finally{if([IO.File]::Exists($temporary)){[IO.File]::Delete($temporary)}}
+    Write-PtAtomicText -Path $ReceiptPath -Content (ConvertTo-Json $receipt -Depth 8)
 }
 
 function Restore-PtRegistryPreviewFiles {

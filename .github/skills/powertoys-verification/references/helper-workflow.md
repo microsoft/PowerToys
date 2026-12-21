@@ -23,8 +23,8 @@ run; do not load helpers from another worktree to fill an unresolved dependency.
 | Ownership, Settings, and cleanup | `pt-session-safety.ps1`, `pt-settings-session.ps1` | Borrowed/created resources, pre-navigation Settings UI state, and dependency-ordered cleanup. See [session safety](session-safety.md). |
 | Stable assertions | `pt-verification-report.ps1` | [Inline checklist assertion IDs](release-checklist/index.md), not run-local child generation. |
 
-Module-specific adapters stay scoped to their own profiles (`pt-environment-variables-*.ps1`,
-`pt-fancyzones-*.ps1`, `pt-shortcut-guide-*.ps1`, `pt-quick-accent.ps1`, `pt-power-display.ps1`,
+Module-specific adapters stay scoped to their own profiles (`pt-environment-variables.ps1`,
+`pt-fancyzones.ps1`, `pt-shortcut-guide.ps1`, `pt-quick-accent.ps1`, `pt-power-display.ps1`,
 `pt-text-extractor-state.ps1`, `pt-always-on-top.ps1`, `pt-awake.ps1`, `pt-registry-preview-state.ps1`,
 `pt-workspaces-fixtures.ps1`).
 
@@ -55,7 +55,8 @@ Use `Get-PtVerificationInputs -Skill $skill -Inputs $explicitInputs` when creati
 run. It includes the real `SKILL.md`, every top-level `.ps1`/`.cs` helper source and
 the keeper's `scripts\hosts\clipboard-keeper.ps1` entry point
 loaded by this bootstrap; native companion files must not be omitted. Supply the checklist,
-profile, driver and actually used reference/asset files in `$explicitInputs`. The thin
+profile, driver and actually used reference/asset files in `$explicitInputs`. Include each
+`scripts\fixtures` source or data file used; that folder is not auto-loaded. The thin
 run template calls this helper automatically. Keep inputs immutable during the run.
 Use `ConvertFrom-PtReportJson` for identity/receipt JSON so timestamps and Int64 fields
 retain the engine's agreed representation.

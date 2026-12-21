@@ -37,7 +37,7 @@ only to the affected variants.
 
 ### Composed flows
 
-`pt-shortcut-guide-flow.ps1` requires an existing local workspace, an owned foreground
+`pt-shortcut-guide.ps1` requires an existing local workspace, an owned foreground
 identity from `Get-PtWindowIdentity`, released modifiers and a [ready, hidden host](#observation-rules).
 Do not adopt an open guide or Start/Search panel, force focus after entry or retry activation.
 
@@ -265,7 +265,7 @@ is infeasible, avoid that variant only. Visible bounds alone do not prove placem
 
 ### Taskbar slot routing
 
-`pt-shortcut-guide-taskbar.ps1` requires a visible, horizontal, single-row primary taskbar.
+`pt-shortcut-guide.ps1` requires a visible, horizontal, single-row primary taskbar.
 Track at least three app IDs and physical bounds. Match exactly one owned target by regex
 in its natural slot (1–9 or `0` for slot 10). Start from a different stable foreground
 fixture. Keep the pointer off the taskbar; never drag, change pins, write Taskband or
