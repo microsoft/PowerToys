@@ -70,6 +70,7 @@ namespace PtClipboard
         public uint PendingSequence { get; private set; }
         private int pendingWriter;
         private long pendingWriterStartTicks;
+        private bool pendingAllowFlushedOwner;
 
         private static long GetWriterStartTicks(int processId)
         {
@@ -219,6 +220,11 @@ namespace PtClipboard
 
         public void BeginWrite(int writerPid, long writerStartTicks)
         {
+            BeginWrite(writerPid, writerStartTicks, false);
+        }
+
+        public void BeginWrite(int writerPid, long writerStartTicks, bool allowFlushedOwner)
+        {
             Lock();
             try
             {
@@ -228,6 +234,7 @@ namespace PtClipboard
                     throw new InvalidOperationException("Clipboard writer identity changed.");
                 pendingWriter = writerPid;
                 pendingWriterStartTicks = writerStartTicks;
+                pendingAllowFlushedOwner = allowFlushedOwner;
                 PendingSequence = 0;
                 PendingWriteState = "Prepared";
             }
@@ -256,13 +263,17 @@ namespace PtClipboard
             if (Restored || PendingWriteState != "ConfirmationPending")
                 throw new InvalidOperationException("No completed clipboard action awaiting confirmation.");
             uint actual = GetClipboardSequenceNumber();
-            uint writer;
-            NativeWindow.GetWindowThreadProcessId(GetClipboardOwner(), out writer);
-            if (PendingSequence == ExpectedSequence || actual != PendingSequence || writer != (uint)pendingWriter ||
+            IntPtr ownerHwnd = GetClipboardOwner();
+            uint writer = 0;
+            if (ownerHwnd != IntPtr.Zero) NativeWindow.GetWindowThreadProcessId(ownerHwnd, out writer);
+            bool ownerMatches = (ownerHwnd != IntPtr.Zero && writer == (uint)pendingWriter) ||
+                (pendingAllowFlushedOwner && ownerHwnd == IntPtr.Zero);
+            if (PendingSequence == ExpectedSequence || actual != PendingSequence || !ownerMatches ||
                 GetWriterStartTicks(pendingWriter) != pendingWriterStartTicks)
                 throw new InvalidOperationException("Pending clipboard write no longer matches its sealed sequence/writer identity.");
             ExpectedSequence = actual;
             hasConfirmedWrite = true;
+            pendingAllowFlushedOwner = false;
             PendingWriteState = "None";
         }
 

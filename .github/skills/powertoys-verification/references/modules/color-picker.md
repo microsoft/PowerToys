@@ -375,8 +375,8 @@ For this WinUI run, use tag `v0.101.2572.0`:
 - `src\settings-ui\Settings.UI.Library\ColorPickerProperties.cs` - persisted field shapes.
 - `src\settings-ui\Settings.UI\SettingsXAML\Controls\ShortcutControl\ShortcutControl.xaml.cs`
   `OpenDialogButton_Click` and `ShortcutDialog_PrimaryButtonClick` - physical shortcut capture and Save.
-- `scripts\pt-uia.ps1` `Resolve-PtUiElement`, `scripts\pt-ui-observation.ps1`
-  `Get-PtUiObservation`, and `scripts\pt-desktop.ps1` `Invoke-PtWinApp` - scoped WIP operations.
+- `scripts\pt-uia.ps1` (`Resolve-PtUiElement`, `Get-PtUiObservation`) and
+  `scripts\pt-desktop.ps1` (`Invoke-PtWinApp`) - scoped WIP operations.
 - `src\modules\cmdpal\ext\Microsoft.CmdPal.Ext.PowerToys\Modules\ColorPickerModuleCommandProvider.cs` -
   command inventory and IDs.
 - `src\modules\cmdpal\ext\Microsoft.CmdPal.Ext.PowerToys\Helpers\ModuleEnablementService.cs`

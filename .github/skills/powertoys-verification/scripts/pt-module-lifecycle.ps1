@@ -6,7 +6,7 @@ Profile-driven native module lifecycle and explicit UI enable/disable/restart.
 No process killing, Runner restart, module activation, JSON settings writes or automatic recovery.
 Ready means the declared native lifecycle contract, not rendered content or functional health.
 #>
-foreach($dependency in 'pt-file-io','pt-ui-observation','pt-shared-events'){. "$PSScriptRoot\$dependency.ps1"}
+foreach($dependency in 'pt-file-io','pt-uia','pt-shared-events'){. "$PSScriptRoot\$dependency.ps1"}
 
 function Initialize-PtLifecycleNative {
 if(-not ('PtLifecycleProcess' -as [type])){

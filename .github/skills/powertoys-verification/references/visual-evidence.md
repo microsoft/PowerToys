@@ -473,7 +473,7 @@ document its absence; do not fabricate a comparison.
   codec, legibility, privacy and local playback. Check every local review-page link.
 
 FFmpeg filters such as `drawtext`, `drawbox`, `trim`, `setpts`, `scale` and `pad` can
-prepare labeled segments. Prefer [`pt-video-presentation.ps1`](../scripts/pt-video-presentation.ps1)
+prepare labeled segments. Prefer [`pt-video-capture.ps1`](../scripts/pt-video-capture.ps1)
 (`New-PtVideoSegment` / `Join-PtVideoPresentation`), which handles Windows `drawtext` escaping
 (`fontfile='C\:/Windows/Fonts/segoeui.ttf'` and `\:` for literal colons in `text='...'`),
 uniform scaling/cropping, stream-copy concatenation, full decode validation, review PNG

@@ -5,7 +5,7 @@ FancyZones display model, layout plans, scoped file/driver actions, Task View tr
 .NOTES
 No live product operations occur on import. Private snapshots stay out of public evidence.
 #>
-foreach ($dependency in 'pt-file-io','pt-desktop','pt-directory-snapshot','pt-verification-report','pt-uia','pt-session-safety','pt-state-snapshot','pt-foreground-guard','pt-sendinput-chord','pt-shared-events','pt-owned-capture') {
+foreach ($dependency in 'pt-file-io','pt-desktop','pt-directory-snapshot','pt-verification-report','pt-uia','pt-session-safety','pt-state-snapshot','pt-foreground-guard','pt-sendinput-chord','pt-shared-events') {
     . "$PSScriptRoot\$dependency.ps1"
 }
 

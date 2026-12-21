@@ -28,7 +28,7 @@ duplicate; cite by section.
   Open **one menu per fresh Explorer window**, and let the menu **settle ~0.5s** before reading (the PR entry
   populates a beat after the base verbs).
 
-For the Win11 IExplorerCommand vs classic HKCR distinction, see `scripts/pt-shell-verbs.ps1` header — PR is **modern-menu-only on Win11**, so classic-verb enumeration via Shell.Application **will not find it**.
+For the Win11 IExplorerCommand vs classic HKCR distinction, see the classic shell-verbs section of `scripts/pt-explorer.ps1` — PR is **modern-menu-only on Win11**, so classic-verb enumeration via Shell.Application **will not find it**.
 
 ### 1. Direct CLI launch with file args — PREFERRED for UI-driven tests (verified 2026-06-10)
 ```powershell
@@ -179,7 +179,7 @@ artifacts; profile maintenance is a separate task.
 - **`set-value` on search/replace DOES fire the preview** (TextChanged works, unlike CmdPal) — Apply button enabling/disabling is a reliable match/no-match signal. The search/replace Edit AutomationIds are random per launch (`txt-textbox-XXXX`); discover them each launch by name (`Edit "Search for"` / `Edit "Replace with"`).
 - **Disk mutation is real** — run renames against `$env:TEMP\pr-test-<random>`, not real fixtures.
 - **Foreground + window hygiene (pitfall #13):** the PR window (and Settings) can open **behind** the temp Explorer window you opened for the context-menu test, so a recording/screenshot shows the wrong window. **(a)** After `Start-Process …PowerToys.PowerRename.exe` (or opening Settings), call `Force-PtForeground -AppId PowerToys.PowerRename` (or `-AppId PowerToys.Settings`) before observing. **(b)** Since each menu test opens a **fresh** Explorer window, close them **per item** so they don't stack in the foreground: `(New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -match 'pr-fixture|pr-enum' } | ForEach-Object { $_.Quit() }` (match your disposable-fixture folder name so you never close the user's Explorer windows).
-- **COM cache staleness** when re-checking verbs after enable/disable — call `Reset-PtShellComCache` from `scripts/pt-shell-verbs.ps1`.
+- **COM cache staleness** when re-checking verbs after enable/disable — call `Reset-PtShellComCache` from `scripts/pt-explorer.ps1`.
 - **Don't** try `Invoke-PtShellVerb 'PowerRename'` — returns False on Win11 (no classic registration). Use synthetic menu via `Invoke-PtContextMenuItem` or direct-CLI.
 - **Don't skip the synthetic-menu test for menu-presence** — the CLI back-door false-PASSes when the entry is correctly hidden (see `references/explorer-context-menu-flow.md`).
 

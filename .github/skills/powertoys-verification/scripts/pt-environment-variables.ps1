@@ -10,7 +10,7 @@ Call live functions inside an outer recorded step. Trees and text stay private; 
 Compare-PtEnvUiValue receipts. No product verdict, retry of a write, registry change or
 implicit product restart. Resolve targets afresh with the common window identity APIs.
 #>
-foreach ($dependency in 'pt-file-io','pt-verification-report','pt-ui-observation','pt-session-safety','pt-foreground-guard') {
+foreach ($dependency in 'pt-file-io','pt-verification-report','pt-uia','pt-session-safety','pt-foreground-guard') {
     . "$PSScriptRoot\$dependency.ps1"
 }
 

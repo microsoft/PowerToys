@@ -1,5 +1,5 @@
 # Settings-specific UI state over canonical identities, with explicit Runner-restart handover.
-foreach($dependency in 'pt-ui-observation','pt-state-snapshot','pt-foreground-guard'){. "$PSScriptRoot\$dependency.ps1"}
+foreach($dependency in 'pt-uia','pt-state-snapshot','pt-foreground-guard'){. "$PSScriptRoot\$dependency.ps1"}
 
 function Get-PtSettingsAutomationRoot {
     param([Parameter(Mandatory)][long]$Hwnd)

@@ -89,8 +89,10 @@ target editor before opening Advanced Paste so paste actions deliver back to tha
 ## How to observe the results
 
 - **Plain-text / format stripping:** use `Get-PtClipboardFormats` and `Compare-PtClipboardFormatDiff`
-  (`scripts/pt-clipboard-diff.ps1`) to confirm `HTML Format` / RTF are removed while `UnicodeText`
-  remains (including on an immediate follow-up `Ctrl+V` without re-copying).
+  (`scripts/pt-clipboard.ps1`) to confirm `HTML Format` / RTF are removed while `UnicodeText`
+  remains (including on an immediate follow-up `Ctrl+V` without re-copying). Because
+  `PowerToys.AdvancedPaste` calls WinRT `Clipboard.Flush()` (disassociating `GetClipboardOwner()`),
+  pass `-AllowFlushedOwner` to `Invoke-PtClipboardWrite` when guarding its clipboard updates.
 - **Target editor content:** Notepad RichEdit is not reliably UIA-readable; read transformed
   output from an owned editor via `Ctrl+A`, `Ctrl+C` under the clipboard guard (or from an owned
   WinForms/WPF rich-text fixture's exposed control text) and compare against expected plain text,

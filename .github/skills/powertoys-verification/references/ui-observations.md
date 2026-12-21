@@ -1,6 +1,6 @@
 # Read-only UI observations
 
-`scripts/pt-ui-observation.ps1` separates observed UIA values from unavailable observations.
+`scripts/pt-uia.ps1` (`Get-PtUiObservation`) separates observed UIA values from unavailable observations.
 It does not activate, focus, scroll, expand, set values, retry, restart applications, or
 assign product verdicts.
 

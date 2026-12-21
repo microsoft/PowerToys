@@ -132,16 +132,21 @@ function Complete-PtClipboardSession {
 function Invoke-PtClipboardWrite {
     <#.SYNOPSIS
     Execute publication once, seal and confirm, then run optional observation outside the write transaction.
+    .PARAMETER AllowFlushedOwner
+    Opt-in for declared writers known to flush the clipboard (for example WinRT Clipboard.Flush()),
+    leaving GetClipboardOwner()==0. Another non-zero owner PID, sequence drift, or writer change still fails.
     #>
     param([Parameter(Mandatory)]$Guard,[Parameter(Mandatory)][int]$WriterProcessId,
         [Parameter(Mandatory)][long]$WriterStartTicks,[Parameter(Mandatory)][scriptblock]$Action,
-        [object[]]$ArgumentList=@(),[scriptblock]$Observe,[object[]]$ObservationArgumentList=@())
+        [object[]]$ArgumentList=@(),[scriptblock]$Observe,[object[]]$ObservationArgumentList=@(),
+        [switch]$AllowFlushedOwner)
     $ErrorActionPreference='Stop'
     Initialize-PtClipboardGuard
     $process=Get-Process -Id $WriterProcessId -ErrorAction Stop
     if($process.StartTime.ToUniversalTime().Ticks -ne $WriterStartTicks){throw 'Clipboard writer identity changed.'}
     Protect-PtClipboardWriter -Guard $Guard -ProcessId $WriterProcessId
-    $Guard.BeginWrite($WriterProcessId,$WriterStartTicks)
+    if($AllowFlushedOwner){$Guard.BeginWrite($WriterProcessId,$WriterStartTicks,$true)}
+    else{$Guard.BeginWrite($WriterProcessId,$WriterStartTicks)}
     try{$output=@(& $Action @ArgumentList)}
     catch{
         $original=$_
@@ -243,7 +248,7 @@ function Start-PtClipboardKeeperLoop {
                         $receipt.Phase='Captured'
                     }
                     Status {}
-                    BeginWrite {$guard.BeginWrite([int]$request.WriterProcessId,[long]$request.WriterStartTicks)}
+                    BeginWrite {$guard.BeginWrite([int]$request.WriterProcessId,[long]$request.WriterStartTicks,[bool]$request.AllowFlushedOwner)}
                     SealWrite {$guard.SealWrite([uint32]$request.Sequence)}
                     FailWrite {$guard.FailWrite()}
                     ConfirmWrite {$result=$guard.ConfirmWrite()}
@@ -339,7 +344,7 @@ function Connect-PtClipboardSession {
         OriginalWriterProcessId=0;Disposed=$false;KeeperErrors=@()}
     $session|Add-Member ScriptMethod Refresh {Invoke-PtClipboardSessionRequest $this Status|Out-Null}
     $session|Add-Member ScriptMethod AssertUnchanged {Invoke-PtClipboardSessionRequest $this AssertUnchanged|Out-Null}
-    $session|Add-Member ScriptMethod BeginWrite {param($writer,$ticks) Invoke-PtClipboardSessionRequest $this BeginWrite @{WriterProcessId=$writer;WriterStartTicks=$ticks}|Out-Null}
+    $session|Add-Member ScriptMethod BeginWrite {param($writer,$ticks,$allowFlushedOwner=$false) Invoke-PtClipboardSessionRequest $this BeginWrite @{WriterProcessId=$writer;WriterStartTicks=$ticks;AllowFlushedOwner=[bool]$allowFlushedOwner}|Out-Null}
     $session|Add-Member ScriptMethod SealWrite {param($sequence) Invoke-PtClipboardSessionRequest $this SealWrite @{Sequence=$sequence}|Out-Null}
     $session|Add-Member ScriptMethod FailWrite {Invoke-PtClipboardSessionRequest $this FailWrite|Out-Null}
     $session|Add-Member ScriptMethod ConfirmWrite {Invoke-PtClipboardSessionRequest $this ConfirmWrite}
@@ -427,3 +432,62 @@ function New-PtClipboardSession {
         throw
     }finally{$process.Dispose()}
 }
+
+#region Multi-format clipboard inspection (Advanced Paste)
+# Multi-format clipboard inspection. Used to assert that AdvancedPaste plain-paste actually strips
+# rich formats while preserving UnicodeText (and similar before/after assertions).
+
+function Get-PtClipboardFormats {
+    <#
+    .SYNOPSIS
+    Return the list of format names currently on the clipboard (e.g. UnicodeText, HTML Format,
+    Rich Text Format, FileDrop, DeviceIndependentBitmap, etc.).
+    #>
+    Add-Type -AssemblyName System.Windows.Forms
+    $obj = [System.Windows.Forms.Clipboard]::GetDataObject()
+    if (-not $obj) { return @() }
+    return $obj.GetFormats()
+}
+
+function Compare-PtClipboardFormatDiff {
+    <#
+    .SYNOPSIS
+    Diff helper. Given a 'before' formats list (from Get-PtClipboardFormats), return:
+      - Added:   formats present in current clipboard but not in before
+      - Removed: formats present in before but not in current
+      - Common:  formats present in both
+    .EXAMPLE
+    $before = Get-PtClipboardFormats   # e.g. UnicodeText + HTML Format + RTF
+    # ... user/script triggers AP plain-paste ...
+    $diff = Compare-PtClipboardFormatDiff -Before $before
+    # $diff.Removed should contain 'HTML Format' and 'Rich Text Format'
+    # $diff.Common should still contain 'UnicodeText'
+    #>
+    param([Parameter(Mandatory)][string[]]$Before)
+    $current = Get-PtClipboardFormats
+    [pscustomobject]@{
+        Before  = $Before
+        Current = $current
+        Added   = @($current | Where-Object { $_ -notin $Before })
+        Removed = @($Before | Where-Object { $_ -notin $current })
+        Common  = @($current | Where-Object { $_ -in $Before })
+    }
+}
+
+function Set-PtClipboardRich {
+    <#
+    .SYNOPSIS
+    Put HTML + UnicodeText on the clipboard so plain-paste detection has something to strip.
+    Useful as test fixture before invoking AdvancedPaste.PasteAsPlainText.
+    #>
+    param(
+        [string]$Text = 'Hello world',
+        [string]$Html = '<html><body><b>Hello</b> <i>world</i></body></html>'
+    )
+    Add-Type -AssemblyName System.Windows.Forms
+    $obj = New-Object System.Windows.Forms.DataObject
+    $obj.SetText($Text, [System.Windows.Forms.TextDataFormat]::UnicodeText)
+    $obj.SetText($Html, [System.Windows.Forms.TextDataFormat]::Html)
+    [System.Windows.Forms.Clipboard]::SetDataObject($obj, $true)
+}
+#endregion

@@ -6,7 +6,7 @@ Shortcut Guide host readiness, open/close/hold flows, entrypoint observations an
 No implicit enable/restart, retry, trigger substitution, query clearing, Taskband registry writes,
 or product verdicts. Expected lifecycle behavior stays in the checklist/profile.
 #>
-foreach ($dependency in 'pt-file-io','pt-desktop','pt-state-snapshot','pt-foreground-guard','pt-sendinput-chord','pt-uia','pt-module-lifecycle','pt-shortcut-recorder','pt-owned-capture') {
+foreach ($dependency in 'pt-file-io','pt-desktop','pt-state-snapshot','pt-foreground-guard','pt-sendinput-chord','pt-uia','pt-module-lifecycle','pt-shortcut-recorder') {
     . "$PSScriptRoot\$dependency.ps1"
 }
 

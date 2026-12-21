@@ -29,30 +29,6 @@ function Read-PtSharedFileText {
     } finally { $memory.Dispose() }
 }
 
-function Get-PtSha256Hex {
-    <#.SYNOPSIS Compute uppercase SHA-256 hex digest for a byte array or file path. #>
-    [CmdletBinding(DefaultParameterSetName='Bytes')]
-    param(
-        [Parameter(Mandatory,ParameterSetName='Bytes')][byte[]]$Bytes,
-        [Parameter(Mandatory,ParameterSetName='Path')][string]$Path
-    )
-    $data = if ($PSCmdlet.ParameterSetName -eq 'Path') { [IO.File]::ReadAllBytes($Path) } else { $Bytes }
-    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($data))
-}
-
-function Assert-PtLocalSafePath {
-    <#.SYNOPSIS Reject UNC paths, non-canonical paths, and reparse points along the path hierarchy. #>
-    param([Parameter(Mandatory)][string]$Path)
-    $full = [IO.Path]::GetFullPath($Path)
-    if ($full.StartsWith('\\') -or $full -cne $Path) { throw "Paths must be absolute local canonical paths: $Path" }
-    for ($part = $full; $part; $part = [IO.Path]::GetDirectoryName($part)) {
-        if ((Test-Path -LiteralPath $part) -and
-            ((Get-Item -LiteralPath $part -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-            throw "Reparse point path is not permitted: $part"
-        }
-    }
-}
-
 function Write-PtAtomicText {
     <#.SYNOPSIS Publish UTF-8 text by same-directory rename. Use -Create for one-shot receipts. #>
     param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][AllowEmptyString()][string]$Content, [switch]$Create)
