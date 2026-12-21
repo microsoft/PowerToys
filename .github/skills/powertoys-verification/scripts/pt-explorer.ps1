@@ -52,12 +52,20 @@ function Get-PtExplorerWindows {
 
 function Open-PtExplorerAtPath {
     <# .SYNOPSIS Open a fresh Explorer window at -Path and return its Shell COM window object. #>
-    [CmdletBinding()] param([Parameter(Mandatory)][string]$Path)
-    if (-not (Test-Path $Path)) { throw "Path not found: $Path" }
-    Start-Process explorer.exe -ArgumentList $Path
-    Start-Sleep -Milliseconds 1500
-    $needle = [regex]::Escape(((Resolve-Path $Path).Path -replace '\\','/'))
-    return (Get-PtExplorerWindows | Where-Object { $_.LocationURL -match $needle } | Select-Object -First 1)
+    [CmdletBinding()] param([Parameter(Mandatory)][string]$Path, [int]$TimeoutSec = 10)
+    $folder = Get-Item -LiteralPath $Path -ErrorAction Stop
+    if ($folder -isnot [IO.DirectoryInfo]) { throw 'Explorer requires a filesystem folder.' }
+    $location = [IO.Path]::TrimEndingDirectorySeparator($folder.FullName)
+    $before = @(Get-PtNativeWindow -ClassName CabinetWClass | ForEach-Object Hwnd)
+    Start-Process explorer.exe -ArgumentList "/n,`"$location`"" -ErrorAction Stop
+    Wait-PtCondition -Description 'new Explorer window at the exact fixture folder' -TimeoutSeconds $TimeoutSec -Probe {
+        $fresh = @(Get-PtNativeWindow -ClassName CabinetWClass -Visible | Where-Object { $_.Hwnd -notin $before } | ForEach-Object Hwnd)
+        $candidates = @(Get-PtExplorerWindows | Where-Object {
+            [long]$_.HWND -in $fresh -and $_.Document.Folder.Self.Path -ieq $location
+        })
+        if ($candidates.Count -gt 1) { throw 'Ambiguous new Explorer windows for the requested folder.' }
+        if ($candidates.Count -eq 1) { $candidates[0] }
+    }
 }
 
 function Select-PtExplorerFiles {
@@ -125,16 +133,35 @@ function Find-PtExplorerPopupMenu {
     } catch { $null }
 }
 
+function Assert-PtExplorerItemSelection {
+    param($Target)
+    $selected = @($Target.Document.SelectedItems())
+    if ($selected.Count -ne 1 -or $selected[0].Path -cne $Target.Path) {
+        throw 'Explorer selection differs from the requested file; menu input refused.'
+    }
+}
+
 function Select-PtExplorerItemViaCom {
     param([int]$ExplorerHwnd, [string]$FileName, [int]$Flags = 0x2D)
-    try {
-        $sh = New-Object -ComObject Shell.Application
-        $w = $sh.Windows() | Where-Object { $_.HWND -eq $ExplorerHwnd } | Select-Object -First 1
-        if ($w -and $w.Document) {
-            $it = $w.Document.Folder.Items() | Where-Object { $_.Name -eq $FileName -or $_.Name -like "$FileName*" } | Select-Object -First 1
-            if ($it) { $w.Document.SelectItem($it, $Flags); Start-Sleep -Milliseconds 300 }
-        }
-    } catch { }
+    $windows = @(Get-PtExplorerWindows | Where-Object { [long]$_.HWND -eq $ExplorerHwnd })
+    if ($windows.Count -ne 1 -or [IO.Path]::GetFileName($FileName) -cne $FileName) { throw 'Expected one Explorer view and a literal file name.' }
+    $document = $windows[0].Document
+    $path = Join-Path $document.Folder.Self.Path $FileName
+    $entries = @($document.Folder.Items())
+    $exact = @($entries | Where-Object { $_.Path -ceq $path })
+    if ($exact.Count -ne 1) { throw 'Expected one exact Shell item for the requested file.' }
+    # Explorer may hide extensions. Only use its display name when it identifies one entry.
+    $label = $exact[0].Name
+    if (-not $label -or @($entries | Where-Object { $_.Name -ceq $label }).Count -ne 1) { throw 'Ambiguous Explorer display name.' }
+    $document.SelectItem($exact[0], $Flags)
+    Start-Sleep -Milliseconds 300
+    $target = [pscustomobject]@{ Document=$document; Path=$path; Selector=$null }
+    Assert-PtExplorerItemSelection $target
+    $search = Invoke-PtWinApp -Arguments @('search',$label,'--type','ListItem','-w',"$ExplorerHwnd",'--json') -AllowNoMatches | ConvertFrom-Json
+    $rows = @($search.matches | Where-Object { $_.type -ceq 'ListItem' -and $_.name -ceq $label })
+    if ($search.hasMore -ne $false -or $rows.Count -ne 1 -or -not $rows[0].selector) { throw 'Expected one exact Explorer UIA row.' }
+    $target.Selector = $rows[0].selector
+    $target
 }
 
 function Open-PtExplorerContextMenu {
@@ -151,14 +178,10 @@ function Open-PtExplorerContextMenu {
             if ([PtCtx]::GetForegroundWindow() -eq [IntPtr]$ExplorerHwnd) { $fgThisTry = $true; $fgEverOk = $true; break }
         }
         if (-not $fgThisTry) { Start-Sleep -Milliseconds 500; continue }
-        Select-PtExplorerItemViaCom -ExplorerHwnd $ExplorerHwnd -FileName $FileName -Flags 0x2D
-        $item = try {
-            (Invoke-PtWinApp -Arguments @('search',$FileName,'-w',"$ExplorerHwnd",'--json') -AllowNoMatches | ConvertFrom-Json).matches |
-                Where-Object { $_.type -eq 'ListItem' } | Select-Object -First 1
-        } catch { $null }
-        if (-not $item) { Start-Sleep -Milliseconds 500; continue }
-        try { Invoke-PtWinApp -Arguments @('focus',$item.selector,'-w',"$ExplorerHwnd") | Out-Null } catch { }
+        $item = Select-PtExplorerItemViaCom -ExplorerHwnd $ExplorerHwnd -FileName $FileName
+        Invoke-PtWinApp -Arguments @('focus',$item.selector,'-w',"$ExplorerHwnd") | Out-Null
         Start-Sleep -Milliseconds 200
+        Assert-PtExplorerItemSelection $item
         if ([PtCtx]::GetForegroundWindow() -ne [IntPtr]$ExplorerHwnd) { continue }
         [PtCtx]::ShiftF10()
         $menu = $null
@@ -167,16 +190,14 @@ function Open-PtExplorerContextMenu {
             $menu = Find-PtExplorerPopupMenu
         }
         if (-not $menu) {
+            Assert-PtExplorerItemSelection $item
+            if ([PtCtx]::GetForegroundWindow() -ne [IntPtr]$ExplorerHwnd) { continue }
             try { Invoke-PtWinApp -Arguments @('click','--right',$item.selector,'-w',"$ExplorerHwnd") | Out-Null } catch { }
             Start-Sleep -Seconds 2
             $menu = Find-PtExplorerPopupMenu
         }
-        if (-not $menu) {
-            [PtCtx]::RightClick([int]($item.x + [Math]::Min(80, $item.width/2)), [int]($item.y + $item.height/2))
-            Start-Sleep -Seconds 2
-            $menu = Find-PtExplorerPopupMenu
-        }
         if ($menu) {
+            Assert-PtExplorerItemSelection $item
             $names = Get-PtContextMenuItems -MenuHwnd $menu.hwnd
             if ($names -match '^(Open|Cut|Copy|Delete|Rename)$') { return $menu.hwnd }
             if ([PtCtx]::GetForegroundWindow() -ne [IntPtr]$ExplorerHwnd) { continue }
@@ -291,19 +312,7 @@ function Disable-PtPreviewPane {
 function Open-PtExplorerWindow {
     <# .SYNOPSIS Open Explorer at -Path and return its CabinetWClass HWND. #>
     param([Parameter(Mandatory)][string]$Path, [int]$TimeoutSec = 10)
-    if (-not (Test-Path $Path)) { throw "Path not found: $Path" }
-    Start-Process explorer.exe $Path
-    $leaf = Split-Path $Path -Leaf
-    $h = $null; $deadline = (Get-Date).AddSeconds($TimeoutSec)
-    do {
-        Start-Sleep -Milliseconds 800
-        $h = try {
-            ((Invoke-PtWinApp -Arguments @('list-windows','--json') | ConvertFrom-Json) |
-                Where-Object { $_.className -eq 'CabinetWClass' -and $_.title -match [regex]::Escape($leaf) } |
-                Select-Object -First 1).hwnd
-        } catch { $null }
-    } while (-not $h -and (Get-Date) -lt $deadline)
-    if (-not $h) { throw "Explorer window for '$Path' did not appear within $TimeoutSec s." }
+    $h = (Open-PtExplorerAtPath -Path $Path -TimeoutSec $TimeoutSec).HWND
     try { Disable-PtPreviewPane -ExplorerHwnd ([int]$h) | Out-Null } catch { }
     [int]$h
 }
@@ -359,20 +368,19 @@ function Open-PtShiftRightClickMenu {
     if (-not (Test-PtDesktopInteractive)) { throw 'BLK-ENV: desktop is locked / no foreground (GetForegroundWindow()=0). Unlock and retry.' }
     for ($try = 1; $try -le $MaxTries; $try++) {
         [PtCtx]::ForceForeground([IntPtr]$ExplorerHwnd); Start-Sleep -Milliseconds 500
-        Select-PtExplorerItemViaCom -ExplorerHwnd $ExplorerHwnd -FileName $FileName -Flags 0x1D
-        $item = try {
-            (Invoke-PtWinApp -Arguments @('search',$FileName,'-w',"$ExplorerHwnd",'--json') -AllowNoMatches | ConvertFrom-Json).matches |
-                Where-Object { $_.type -eq 'ListItem' } | Select-Object -First 1
-        } catch { $null }
-        if (-not $item) { Start-Sleep -Milliseconds 500; continue }
+        if ([PtCtx]::GetForegroundWindow() -ne [IntPtr]$ExplorerHwnd) { continue }
+        $item = Select-PtExplorerItemViaCom -ExplorerHwnd $ExplorerHwnd -FileName $FileName -Flags 0x1D
+        Assert-PtExplorerItemSelection $item
+        if ([PtCtx]::GetForegroundWindow() -ne [IntPtr]$ExplorerHwnd) { continue }
         try {
             [PtCtx]::keybd_event(0x10, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 60
-            try { Invoke-PtWinApp -Arguments @('click','--right',$item.selector,'-w',"$ExplorerHwnd") | Out-Null } catch { }
+            if ([PtCtx]::GetForegroundWindow() -ne [IntPtr]$ExplorerHwnd) { continue }
+            Invoke-PtWinApp -Arguments @('click','--right',$item.selector,'-w',"$ExplorerHwnd") | Out-Null
             Start-Sleep -Milliseconds 80
         } finally { [PtCtx]::keybd_event(0x10, 0, 0x2, [IntPtr]::Zero) }
         Start-Sleep -Milliseconds 800
         $classic = [int64][PtCtx]::FindWindow('#32768', $null)
-        if ($classic -ne 0) { return [int]$classic }
+        if ($classic -ne 0) { Assert-PtExplorerItemSelection $item; return [int]$classic }
         Start-Sleep -Milliseconds 500
     }
     throw "Could not open the extended (Shift+right-click) #32768 menu for '$FileName' after $MaxTries attempts."

@@ -33,7 +33,7 @@ Net: for a context-menu module, **most items are behavior → CLI-first**; the *
 
 **Hard prerequisite — unlocked interactive desktop.** Synthetic right-click injects into the session input stream, so it requires foreground. If the workstation is locked / RDP minimized (`GetForegroundWindow()=0`), this flow is `BLK-ENV` — there is no foreground-free way to open a context menu. `Open-PtExplorerContextMenu` throws a clear BLK-ENV error in that case. (A 4-hour idle auto-lock is the common culprit — see `references/environment-setup.md`.)
 
-**Window hygiene when opening one window per menu (pitfall #13).** Because you open a **fresh Explorer window per menu**, and a module UI launched from the menu (or via CLI) can appear **behind** those windows, close each Explorer window when the item's menu tests end — and `Force-PtForeground -AppId <moduleAppId>` the launched UI before observing/screenshotting. This keeps a recording on the right window and stops stale windows piling up in the z-order. Close by matching your disposable-fixture folder name so you never quit the user's own Explorer windows: `(New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.LocationURL -match '<fixture-tag>' } | ForEach-Object { $_.Quit() }`.
+**Window hygiene (pitfall #13).** Prefer [owned Explorer fixtures](owned-fixtures.md). Close only the tracked new HWND still showing the exact fixture path, never a title or URL substring match. Foreground the launched module window before observing it.
 
 **Other constraints:**
 - **Settings for these modules live in a module-OWNED file, not the PT-store `settings.json`** — see `SKILL.md` pitfall #12. The context-menu handler reads e.g. `power-rename-settings.json` / `file-locksmith-settings.json` / `image-resizer-settings.json` / `NewPlus\settings.json` at its profile's reload boundary; editing the PT-store `<Module>\settings.json` (what `Get-PtModuleSettings` reads) often has **no effect** on the live handler. For an approved file-driven fixture, use the module-owned file and reopen the menu or relaunch the owned module as specified, then restore. Do not restart Runner/Explorer merely because a selector or menu observation failed; an explicitly required full PowerToys restart uses the [shared contract](module-lifecycle.md#full-powertoys-restart).
@@ -125,16 +125,17 @@ the module profile says which opener to call and the exact caption to match.
 **Openers** (each returns a menu HWND):
 
 - **`Open-PtExplorerWindow -Path <dir>`** — opens Explorer on a folder and returns its `CabinetWClass`
-  HWND (int), the handle the menu openers below take. (Discovery via `list-windows`; polls until the
-  window appears.)
+  HWND (int). Requires a new HWND and one exact Shell folder path match.
 - **`Open-PtBackgroundContextMenu -ExplorerHwnd <h>`** — folder-background menu via **Shift+F10 with
   nothing selected**. Coordinate-free; it first **focuses the file-list** (`winapp ui focus` on the
   "Items View" list) so Shift+F10 can't open the nav-tree / address-bar menu instead, then *validates* it
   opened a background menu (View/Sort by/Group by) or throws. Use for **background-only** entries (New+).
 - **`Open-PtExplorerContextMenu -ExplorerHwnd <h> -FileName <name>`** — a specific file's menu (the
-  **preferred** opener for present/absent/icon). It COM-selects the item (reliable, never opens/renames it),
+  **preferred** opener for present/absent/icon). Supply the literal filename including extension.
+  Both file openers verify the exact selected Shell path and require a unique display name and UIA row.
+  The modern opener
   restores keyboard focus to it, then opens the menu **coordinate-free via Shift+F10** (fallback:
-  `winapp ui click --right`, then a coordinate right-click on the row point), and **validates it got a FILE
+  `winapp ui click --right` on the verified selector), and **validates it got a FILE
   menu (Open/Cut/Copy/Delete)** — if it only got the background menu it retries, then **throws** rather than
   passing a wrong menu off as the file menu.
 - **`Open-PtShowMoreOptionsMenu -MenuHwnd <modernMenu>`** — from an open modern menu, expands "Show more

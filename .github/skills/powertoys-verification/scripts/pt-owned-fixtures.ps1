@@ -64,6 +64,11 @@ function Resolve-PtOwnedNotepadTarget {
     $found
 }
 
+function Get-PtNotepadTabFingerprint {
+    param([string]$Id,[string]$Name)
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes("$Id`0$Name")))
+}
+
 function New-PtNotepadFixture {
     <#
     .SYNOPSIS
@@ -77,17 +82,17 @@ function New-PtNotepadFixture {
     Initialize-PtOwnedFixtures
     $workspacePath = (Get-Item -LiteralPath $Workspace -ErrorAction Stop).FullName
     if (-not [IO.Directory]::Exists($workspacePath)) { throw 'Fixture workspace must be an existing directory.' }
+    $id = [Guid]::NewGuid().ToString('N')
     $baseline = @(foreach ($window in @(Get-PtNotepadWindows)) {
         [pscustomobject]@{
             Identity = Get-PtWindowIdentity $window.Hwnd
             Window = Get-PtWindowSnapshot $window.Hwnd
             Tabs = @(Get-PtNotepadTabs $window.Hwnd | ForEach-Object {
-                [pscustomobject]@{ Name=$_.Current.Name; RuntimeId=@($_.GetRuntimeId())
+                [pscustomobject]@{ NameHash=Get-PtNotepadTabFingerprint $id $_.Current.Name; RuntimeId=@($_.GetRuntimeId())
                     Selected=$_.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected }
             })
         }
     })
-    $id = [Guid]::NewGuid().ToString('N')
     $fixture = [pscustomobject]@{
         Kind='Notepad'; Id=$id; Workspace=$workspacePath; Path=(Join-Path $workspacePath "pt-notepad-$id.txt")
         ReceiptPath=(Join-Path $workspacePath "fixture-$id.json"); Baseline=$baseline
@@ -139,6 +144,12 @@ function Remove-PtNotepadFixture {
         [ValidateNotNullOrEmpty()][string]$DiscardButtonName="Don't save")
     Initialize-PtOwnedFixtures
     Assert-PtOwnedFixture $Fixture Notepad
+    foreach($tab in $Fixture.Baseline.Tabs){
+        if($tab.PSObject.Properties['Name']){
+            $tab | Add-Member -NotePropertyName NameHash -NotePropertyValue (Get-PtNotepadTabFingerprint $Fixture.Id $tab.Name)
+            $tab.PSObject.Properties.Remove('Name')
+        }
+    }
     if(-not $Fixture.PSObject.Properties['DiscardRequested']){
         $Fixture|Add-Member -NotePropertyName DiscardRequested -NotePropertyValue $false
     }
@@ -219,7 +230,7 @@ function Remove-PtNotepadFixture {
             if($current.Count -ne $original[0].Tabs.Count){throw 'Notepad tab set differs from baseline; concurrent changes preserved.'}
             foreach($tab in $original[0].Tabs){
                 $match=@($current|Where-Object{(@($_.GetRuntimeId()) -join ',') -ceq ($tab.RuntimeId -join ',')})
-                if($match.Count -ne 1 -or $match[0].Current.Name -cne $tab.Name){throw 'Original Notepad tab changed; restoration cannot be certified.'}
+                if($match.Count -ne 1 -or (Get-PtNotepadTabFingerprint $Fixture.Id $match[0].Current.Name) -cne $tab.NameHash){throw 'Original Notepad tab changed; restoration cannot be certified.'}
                 if($match[0].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected -ne $tab.Selected){return $false}
             }
             $true

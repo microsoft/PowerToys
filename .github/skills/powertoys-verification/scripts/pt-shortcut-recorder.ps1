@@ -128,7 +128,7 @@ function Save-PtShortcutSnapshot {
 }
 
 function Assert-PtShortcutSnapshot {
-    param($Snapshot)
+    param($Snapshot,[switch]$PassThru)
     if($Snapshot.Schema -cne 'PtShortcut.v1' -or
         [IO.Path]::GetFileName($Snapshot.ReceiptPath) -cnotmatch '^shortcut-[a-f0-9]{32}\.json$' -or
         [IO.Path]::GetDirectoryName($Snapshot.ReceiptPath) -ine $Snapshot.Workspace){
@@ -145,6 +145,7 @@ function Assert-PtShortcutSnapshot {
         (ConvertTo-Json $saved.Identity -Compress) -cne (ConvertTo-Json $Snapshot.Identity -Compress)){
         throw 'Shortcut baseline/target differs from the persisted receipt; do not mutate Original to construct a new chord.'
     }
+    if($PassThru){$saved}
 }
 
 function Get-PtShortcutSnapshot {
@@ -165,7 +166,7 @@ function Get-PtShortcutSnapshot {
         Schema='PtShortcut.v1';Workspace=$directory;Identity=Get-PtWindowIdentity $Hwnd;PageAutomationId=$PageAutomationId
         SettingsPath=[IO.Path]::GetFullPath($SettingsPath);PropertyPath=@($PropertyPath)
         AutomationId=$AutomationId;WithinAutomationId=$WithinAutomationId;WithinName=$WithinName
-        Original=$binding;ExpectedCurrent=$binding;OriginalHelpText=''
+        Original=$binding;ExpectedCurrent=$binding;PendingBinding=$null;OriginalHelpText=''
         ReceiptPath=Join-Path $directory "shortcut-$([Guid]::NewGuid().ToString('N')).json"
     }
     $editor=Get-PtShortcutEditor $snapshot
@@ -257,6 +258,8 @@ function Set-PtShortcutBinding {
     if($CommitUnchanged -and $Mode -ne 'Save'){throw 'CommitUnchanged requires Save mode.'}
     Assert-PtShortcutBinding $Binding
     Assert-PtShortcutSnapshot $Snapshot
+    if(-not $Snapshot.PSObject.Properties['PendingBinding']){$Snapshot|Add-Member -NotePropertyName PendingBinding -NotePropertyValue $null}
+    if($Snapshot.PendingBinding){throw 'Reconcile the pending Save through Restore-PtShortcutSnapshot before another edit.'}
     $desired=ConvertFrom-PtReportJson (ConvertTo-PtShortcutKey $Binding)
     $shortcutObserver=$CapturedObserver
     $shortcutObserverArguments=$ObserverArgumentList
@@ -311,7 +314,7 @@ function Set-PtShortcutBinding {
                     throw 'Persisted shortcut changed while the recorder was open; commit refused.'
                 }
                 Assert-PtShortcutInputIdle
-                $target.ExpectedCurrent=$requested
+                $target.PendingBinding=$requested
                 Save-PtShortcutSnapshot $target
                 (Get-PtShortcutDialogButton $dialog PrimaryButton).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
                 $result.Committed=$true
@@ -326,6 +329,9 @@ function Set-PtShortcutBinding {
                         [pscustomobject]@{Binding=$actual;HelpText=$button.Current.HelpText}
                     }
                 }
+                $target.ExpectedCurrent=$after.Binding
+                $target.PendingBinding=$null
+                Save-PtShortcutSnapshot $target
                 $result.Actual=$after.Binding;$result.HelpText=$after.HelpText
                 $result.Changed=(ConvertTo-PtShortcutKey $before) -cne (ConvertTo-PtShortcutKey $after.Binding)
             }
@@ -364,10 +370,15 @@ function Restore-PtShortcutSnapshot {
     #>
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Snapshot)
+    $saved=Assert-PtShortcutSnapshot $Snapshot -PassThru
     $current=Get-PtShortcutBinding $Snapshot.SettingsPath $Snapshot.PropertyPath
-    if((ConvertTo-PtShortcutKey $current) -ceq (ConvertTo-PtShortcutKey $Snapshot.Original)){
-        $Snapshot.ExpectedCurrent=$current
+    $known=@(ConvertTo-PtShortcutKey $saved.Original; ConvertTo-PtShortcutKey $saved.ExpectedCurrent)
+    if($saved.PendingBinding){$known+=ConvertTo-PtShortcutKey $saved.PendingBinding}
+    if((ConvertTo-PtShortcutKey $current) -cnotin $known){
+        throw 'Shortcut changed outside this transaction; refusing to overwrite concurrent state.'
     }
+    $Snapshot.ExpectedCurrent=$current
+    if($Snapshot.PSObject.Properties['PendingBinding']){$Snapshot.PendingBinding=$null}
     $result=Set-PtShortcutBinding -Snapshot $Snapshot -Binding $Snapshot.Original
     if($result.HelpText -cne $Snapshot.OriginalHelpText){throw 'Original shortcut fields match but original UI HelpText was not restored.'}
     Save-PtShortcutSnapshot $Snapshot

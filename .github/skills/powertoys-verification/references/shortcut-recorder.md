@@ -30,7 +30,8 @@ before mutation because exact UI-only restoration is not established for them.
 Reserved system gestures and modifier-only bindings are also refused.
 
 Snapshots preserve HWND/PID/start-time/class, the selected page, control selector,
-original binding/HelpText, and expected current binding. Changing `Original` in memory
+original binding/HelpText, last confirmed binding and any pending Save separately.
+After a failed Save, let the writer settle and restore before another edit. Changing `Original` in memory
 is rejected against the persisted receipt. A persisted value changed by another writer
 is not overwritten. Receipt updates replace a flushed temporary file atomically, retaining
 the original if replacement fails. Receipts are trusted local recovery data, not security credentials.
