@@ -233,6 +233,12 @@
                         <TextBlock x:Uid="ActionType_Disable_Text" />
                     </StackPanel>
                 </ComboBoxItem>
+                <ComboBoxItem Tag="PowerScript">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE756;" />
+                        <TextBlock Text="PowerScript" />
+                    </StackPanel>
+                </ComboBoxItem>
                 <!--
                 <ComboBoxItem x:Uid="ActionType_MouseClick" Tag="MouseClick">
                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -426,6 +432,47 @@
                         x:Uid="DisableDescription"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         TextWrapping="Wrap" />
+                </tkcontrols:Case>
+                <!--  PowerScript Action  -->
+                <tkcontrols:Case Value="PowerScript">
+                    <StackPanel Orientation="Vertical" Spacing="8">
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="Run a PowerScript when this shortcut is pressed."
+                            TextWrapping="Wrap" />
+                        <ComboBox
+                            x:Name="PowerScriptComboBox"
+                            HorizontalAlignment="Stretch"
+                            DisplayMemberPath="Name"
+                            PlaceholderText="Select a PowerScript"
+                            SelectionChanged="PowerScriptComboBox_SelectionChanged" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button
+                                x:Uid="PowerScript_RefreshButton"
+                                Click="RefreshPowerScripts_Click" />
+                            <Button
+                                x:Uid="PowerScript_ResetParameters"
+                                Click="ResetPowerScriptParameters_Click" />
+                        </StackPanel>
+                        <InfoBar
+                            x:Name="PowerScriptStatus"
+                            IsClosable="False"
+                            IsOpen="False"
+                            Severity="Error" />
+                        <TextBlock
+                            x:Name="PowerScriptEmptyHint"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            x:Uid="PowerScript_EmptyHint"
+                            TextWrapping="Wrap"
+                            Visibility="Collapsed" />
+                        <ScrollViewer
+                            MaxHeight="288"
+                            HorizontalContentAlignment="Stretch"
+                            HorizontalScrollBarVisibility="Disabled"
+                            VerticalScrollBarVisibility="Auto">
+                            <local:PowerScriptParametersControl x:Name="PowerScriptParameters" />
+                        </ScrollViewer>
+                    </StackPanel>
                 </tkcontrols:Case>
             </tkcontrols:SwitchPresenter>
         </StackPanel>

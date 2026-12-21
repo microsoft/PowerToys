@@ -12,6 +12,7 @@
 #include <keyboardmanager/common/InputInterface.h>
 #include <keyboardmanager/common/Helpers.h>
 #include <keyboardmanager/KeyboardManagerEngineLibrary/trace.h>
+#include <PowerScripts/PowerScripts.Client.Native/HostSession.h>
 
 #include <TlHelp32.h>
 #include <thread>
@@ -27,8 +28,8 @@
 #include <mmsystem.h>
 
 using namespace winrt;
-using namespace Windows::UI::Notifications;
-using namespace Windows::Data::Xml::Dom;
+using namespace winrt::Windows::UI::Notifications;
+using namespace winrt::Windows::Data::Xml::Dom;
 
 namespace
 {
@@ -73,7 +74,7 @@ namespace
                         if (key.shiftKey != ModifierKey::Disabled)
                         {
                             if (state.numpadKeyPressed[it->second])
-                            { 
+                            {
                                 //replace it with original numpad
                                 data->lParam->vkCode = it->second;
                             }
@@ -1772,7 +1773,7 @@ namespace KeyboardEventHandlers
                 return;
             }
 
-            const auto expandedArgs = ProgramLauncher::ExpandEnvironmentVariables(shortcut.runProgramArgs);
+            auto expandedArgs = ProgramLauncher::ExpandEnvironmentVariables(shortcut.runProgramArgs);
             if (!expandedArgs)
             {
                 toast(fmt::format(L"Error starting {}", fileNamePart), L"The program arguments could not be expanded.");
@@ -1802,12 +1803,57 @@ namespace KeyboardEventHandlers
                 }
             }
 
+            const auto powerScriptArguments = _wcsicmp(fileNamePart.c_str(), L"PowerScripts.Host.exe") == 0 &&
+                                                      shortcut.alreadyRunningAction == Shortcut::ProgramAlreadyRunningAction::StartAnother &&
+                                                      shortcut.elevationLevel == Shortcut::ElevationLevel::NonElevated &&
+                                                      shortcut.startWindowType == Shortcut::StartWindowType::Hidden ?
+                                                  PowerScripts::ParseHotkeyInvocation(*expandedArgs) :
+                                                  std::nullopt;
+            if (powerScriptArguments)
+            {
+                // The parser restricts tokens to fixed flags, safe IDs and whitespace-free Base64.
+                expandedArgs->clear();
+                for (const auto& argument : *powerScriptArguments)
+                {
+                    if (!expandedArgs->empty())
+                    {
+                        *expandedArgs += L' ';
+                    }
+                    *expandedArgs += argument;
+                }
+            }
+
             if (launchProgram)
             {
                 launchProgram(*launchPath, *expandedArgs, currentDir);
                 return;
             }
 
+            if (powerScriptArguments && !launchOperationsOverride && !is_process_elevated())
+            {
+                try
+                {
+                    static const auto pool = std::make_shared<PowerScripts::HostPool>();
+                    const auto owner = pool;
+                    const auto result = owner->Invoke(*launchPath, currentDir, *powerScriptArguments);
+                    if (result.ExitCode != 0)
+                    {
+                        Logger::error(L"PowerScript hotkey failed with exit code {}; the invocation was not retried.", result.ExitCode);
+                        toast(L"PowerScript failed", result.Error.empty() ? L"Check PowerScripts Activity for details. The invocation was not retried." : result.Error.substr(0, 500));
+                    }
+                }
+                catch (const winrt::hresult_error& exception)
+                {
+                    Logger::error(L"PowerScripts Host session failed: {}. The invocation was not retried.", exception.message());
+                    toast(L"PowerScript failed", L"The Host session failed. The invocation was not retried.");
+                }
+                catch (const std::exception& exception)
+                {
+                    Logger::error(L"PowerScripts Host session failed: {}. The invocation was not retried.", winrt::to_hstring(exception.what()));
+                    toast(L"PowerScript failed", L"The Host session failed. The invocation was not retried.");
+                }
+                return;
+            }
             const auto defaultOperations = launchOperationsOverride ? ProgramLauncher::LaunchOperations{} : DefaultLaunchOperations();
             const auto& launchOperations = launchOperationsOverride ? *launchOperationsOverride : defaultOperations;
 
@@ -1885,7 +1931,7 @@ namespace KeyboardEventHandlers
                 return;
             }
 
-            if (processId != 0 && ProgramLauncher::ShouldHideWindowAfterLaunch(shortcut.startWindowType))
+            if (processId != 0 && !powerScriptArguments && ProgramLauncher::ShouldHideWindowAfterLaunch(shortcut.startWindowType))
             {
                 if (launchOperations.hideProgram)
                 {
