@@ -6,7 +6,7 @@ using PowerScripts.Core.Storage;
 
 namespace PowerScripts.Core.Tests;
 
-internal sealed class MemoryStore : ISettingsStore
+internal sealed class MemoryStore(Action? beforeUpdate = null) : ISettingsStore
 {
     private readonly Dictionary<string, string> _blobs = new(StringComparer.Ordinal);
 
@@ -26,6 +26,7 @@ internal sealed class MemoryStore : ISettingsStore
     {
         lock (_blobs)
         {
+            beforeUpdate?.Invoke();
             if (update(_blobs.GetValueOrDefault(key)) is not { } contents)
             {
                 return false;

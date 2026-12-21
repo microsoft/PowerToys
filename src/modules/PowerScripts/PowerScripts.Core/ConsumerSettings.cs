@@ -36,8 +36,42 @@ public sealed class ConsumerSettings
     public ConsumerState Get(string consumerId)
     {
         ArgumentException.ThrowIfNullOrEmpty(consumerId);
-        var config = LoadConfig();
-        var preferences = GetPreferences(config);
+        return ResolveState(consumerId, GetPreferences(LoadConfig()));
+    }
+
+    public void Set(string consumerId, bool enabled)
+    {
+        if (!KnownConsumers.Contains(consumerId, StringComparer.Ordinal))
+        {
+            throw new ArgumentException("Only registered consumer preferences can be changed.", nameof(consumerId));
+        }
+
+        PowerScriptsConfig.Update(
+            config =>
+            {
+                var preferences = GetPreferences(config);
+                if (!ResolveState(consumerId, preferences).CanChange)
+                {
+                    throw new InvalidOperationException("The PowerScripts integration cannot be changed while its module is disabled or Group Policy controls it.");
+                }
+
+                if (preferences is null)
+                {
+                    preferences = new JsonObject();
+                    config["consumers"] = preferences;
+                }
+
+                // Copy the legacy choice once, without changing the Advanced Paste settings schema.
+                preferences["advanced-paste"] ??= _legacyAdvancedPasteEnabled();
+                preferences["keyboard-manager"] ??= true;
+                preferences["command-palette"] ??= true;
+                preferences[consumerId] = enabled;
+            },
+            _store);
+    }
+
+    private ConsumerState ResolveState(string consumerId, JsonObject? preferences)
+    {
         var userEnabled = preferences?[consumerId] is { } saved
             ? saved.GetValue<bool>()
             : consumerId switch
@@ -64,38 +98,6 @@ public sealed class ConsumerSettings
             reason is null && !policy.HasValue,
             policy.HasValue || parentDisabled,
             reason);
-    }
-
-    public void Set(string consumerId, bool enabled)
-    {
-        if (!KnownConsumers.Contains(consumerId, StringComparer.Ordinal))
-        {
-            throw new ArgumentException("Only registered consumer preferences can be changed.", nameof(consumerId));
-        }
-
-        var state = Get(consumerId);
-        if (!state.CanChange)
-        {
-            throw new InvalidOperationException("The PowerScripts integration cannot be changed while its module is disabled or Group Policy controls it.");
-        }
-
-        PowerScriptsConfig.Update(
-            config =>
-            {
-                var preferences = GetPreferences(config);
-                if (preferences is null)
-                {
-                    preferences = new JsonObject();
-                    config["consumers"] = preferences;
-                }
-
-                // Copy the legacy choice once, without changing the Advanced Paste settings schema.
-                preferences["advanced-paste"] ??= _legacyAdvancedPasteEnabled();
-                preferences["keyboard-manager"] ??= true;
-                preferences["command-palette"] ??= true;
-                preferences[consumerId] = enabled;
-            },
-            _store);
     }
 
     private bool IsModuleEnabled() =>

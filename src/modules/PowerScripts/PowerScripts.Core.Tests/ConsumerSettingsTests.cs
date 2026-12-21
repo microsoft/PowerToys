@@ -100,6 +100,17 @@ public sealed class ConsumerSettingsTests
     }
 
     [TestMethod]
+    public void ConsumerSaveIsRejectedIfModuleWasDisabledWhileWaitingToUpdate()
+    {
+        var moduleEnabled = true;
+        var store = new MemoryStore(() => moduleEnabled = false);
+        var settings = new ConsumerSettings(store, (_, _) => null, () => moduleEnabled, () => false);
+
+        Assert.ThrowsException<InvalidOperationException>(() => settings.Set("file-explorer", true));
+        Assert.IsNull(store.ReadBlob(PowerScriptsPaths.ConfigFileName));
+    }
+
+    [TestMethod]
     public void SavingMigratesLegacyChoiceAndPreservesUnrelatedConfiguration()
     {
         var store = new MemoryStore();
