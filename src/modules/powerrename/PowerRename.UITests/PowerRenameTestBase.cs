@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for more information.
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.PowerToys.UITest;
@@ -26,6 +27,8 @@ public abstract class PowerRenameTestBase : UITestBase
     protected const string SearchBoxAutomationId = "textBox_search";
     protected const string ReplaceBoxAutomationId = "textBox_replace";
     protected const string ApplyButtonAutomationId = "button_rename";
+    protected const string RegularExpressionsAutomationId = "checkBox_regex";
+    protected const string RenamedCountAutomationId = "RenamedCount";
     protected const int WindowTimeoutMS = 30_000;
     protected const int PreviewTimeoutMS = 30_000;
     protected const int RenameTimeoutMS = 30_000;
@@ -47,6 +50,8 @@ public abstract class PowerRenameTestBase : UITestBase
 
     private readonly List<string> temporaryFolders = new();
     private readonly Dictionary<string, byte[]?> moduleStateSnapshot = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly Dictionary<string, string> lastAppliedText = new(StringComparer.Ordinal);
 
     protected PowerRenameTestBase()
         : base(PowerToysModule.PowerToysSettings, WindowSize.UnSpecified, PowerRenameModuleOnly)
@@ -284,6 +289,7 @@ public abstract class PowerRenameTestBase : UITestBase
                 pollIntervalMS: 500),
             $"The PowerRename window did not expose its search box. {DescribeSurface(session)}");
 
+        lastAppliedText.Clear();
         TryBringPowerRenameForward();
 
         var firstItemName = Path.GetFileName(paths[0].TrimEnd(Path.DirectorySeparatorChar));
@@ -388,6 +394,7 @@ public abstract class PowerRenameTestBase : UITestBase
     {
         Step($"Setting the {description} box to '{text}'");
         ApplyAutoSuggestText(window, automationId, description, text);
+        lastAppliedText[automationId] = text;
     }
 
     private static void ApplyAutoSuggestText(Session window, string automationId, string description, string text)
@@ -408,10 +415,146 @@ public abstract class PowerRenameTestBase : UITestBase
             $"The {description} box did not accept the text '{text}'.");
     }
 
+    /// <summary>
+    /// Re-type the search and replace terms. A programmatic value change can reach the box but not the
+    /// rename engine, leaving the preview computed from the previous terms; clearing first guarantees
+    /// a fresh change notification, because re-setting the same value raises none.
+    /// </summary>
+    private void ReapplySearchAndReplaceText(Session window)
+    {
+        foreach (var (automationId, text) in lastAppliedText.ToList())
+        {
+            var description = automationId == SearchBoxAutomationId ? "search" : "replace";
+            Step($"Re-applying the {description} box to nudge the rename engine");
+            ApplyAutoSuggestText(window, automationId, description, string.Empty);
+            ApplyAutoSuggestText(window, automationId, description, text);
+        }
+    }
+
+    protected void SetOptionCheckBox(Session window, string automationId, bool value)
+    {
+        Step($"Setting checkbox '{automationId}' to {value}");
+        var checkBox = window.Find<CheckBox>(By.AccessibilityId(automationId), PreviewTimeoutMS);
+        checkBox.SetCheck(value);
+        Assert.IsTrue(
+            checkBox.WaitForProperty("ToggleState", value ? "On" : "Off", timeoutMS: 5_000),
+            $"The '{automationId}' checkbox did not settle to {(value ? "checked" : "unchecked")}.");
+    }
+
+    /// <summary>
+    /// Press a toolbar <c>ToggleButton</c> only when its state is wrong — a blind press on an
+    /// already-engaged toggle turns it off.
+    /// </summary>
+    protected void SetToggleButton(Session window, string automationId, bool value)
+    {
+        Step($"Setting toggle button '{automationId}' to {value}");
+        var button = window.Find<Button>(By.AccessibilityId(automationId), PreviewTimeoutMS);
+        if (GetToggleState(button) != value)
+        {
+            button.Invoke(msPostAction: 300);
+        }
+
+        Assert.IsTrue(
+            button.WaitForProperty("ToggleState", value ? "On" : "Off", timeoutMS: 5_000),
+            $"The '{automationId}' toggle button did not settle to {(value ? "on" : "off")}.");
+    }
+
+    protected static bool IsToggleButtonOn(Session window, string automationId)
+    {
+        var button = window.Find<Button>(By.AccessibilityId(automationId), timeoutMS: 5_000);
+        return GetToggleState(button);
+    }
+
+    private static bool GetToggleState(Element element) =>
+        string.Equals(element.GetProperty("ToggleState"), "On", StringComparison.OrdinalIgnoreCase);
+
     // ---- preview -------------------------------------------------------------------------------
     /// <summary>The per-item checkbox, whose UIA name is the item's original name.</summary>
     protected static CheckBox? FindRowCheckBox(Session window, string originalName, int timeoutMS = 2_000) =>
         FindExact<CheckBox>(window, originalName, timeoutMS);
+
+    /// <summary>Wait until the preview stops offering <paramref name="renamedName"/> for any row.</summary>
+    protected void WaitForPreviewToDropName(Session window, string renamedName)
+    {
+        Step($"Waiting for the preview to drop '{renamedName}'");
+        Assert.IsTrue(
+            WaitForPreview(
+                window,
+                () => FindExact<TextBlock>(window, renamedName, timeoutMS: 500, comparison: StringComparison.Ordinal) is null,
+                allowReapply: false),
+            $"The PowerRename preview still showed '{renamedName}'. {DescribeSurface(window)}");
+    }
+
+    /// <summary>Wait until the preview column shows exactly <paramref name="renamedName"/> for some row.</summary>
+    protected void WaitForPreviewName(Session window, string renamedName)
+    {
+        Step($"Waiting for the preview to show '{renamedName}'");
+        Assert.IsTrue(
+            WaitForPreview(
+                window,
+                () => FindExact<TextBlock>(window, renamedName, timeoutMS: 500, comparison: StringComparison.Ordinal) is not null,
+                allowReapply: true),
+            $"The PowerRename preview never showed '{renamedName}'. {DescribeSurface(window)}");
+    }
+
+    /// <summary>Wait until the "will be renamed" badge reads <paramref name="count"/>.</summary>
+    protected void WaitForRenamedCount(Session window, int count) =>
+        WaitForCount(window, RenamedCountAutomationId, count, "renamed", allowReapply: count > 0);
+
+    private void WaitForCount(Session window, string automationId, int count, string description, bool allowReapply)
+    {
+        var badge = "(" + count.ToString(CultureInfo.InvariantCulture) + ")";
+        Step($"Waiting for the {description} count badge to read '{badge}'");
+        Assert.IsTrue(
+            WaitForPreview(
+                window,
+                () => window.FindAll<TextBlock>(By.AccessibilityId(automationId), timeoutMS: 500)
+                    .Any(element => element.Name.Equals(badge, StringComparison.Ordinal)),
+                allowReapply),
+            $"The PowerRename header never reported {badge} {description} items. {DescribeSurface(window)}");
+    }
+
+    /// <summary>
+    /// Poll a preview condition until it holds across consecutive samples. When
+    /// <paramref name="allowReapply"/> is true, re-type the search and replace terms every few
+    /// seconds so terms the rename engine never received are corrected instead of waited out.
+    /// Waits for cleared/dropped previews must keep this false because clearing search to an empty
+    /// string would itself clear stale results and mask regressions.
+    /// </summary>
+    private bool WaitForPreview(Session window, Func<bool> isReady, bool allowReapply)
+    {
+        const int requiredConsecutiveMatches = 3;
+        var deadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(PreviewTimeoutMS);
+        var nextNudge = DateTime.UtcNow + TimeSpan.FromSeconds(6);
+        var consecutiveMatches = 0;
+        while (true)
+        {
+            if (isReady())
+            {
+                if (++consecutiveMatches >= requiredConsecutiveMatches)
+                {
+                    return true;
+                }
+            }
+            else
+            {
+                consecutiveMatches = 0;
+
+                if (allowReapply && DateTime.UtcNow >= nextNudge && lastAppliedText.Count > 0)
+                {
+                    ReapplySearchAndReplaceText(window);
+                    nextNudge = DateTime.UtcNow + TimeSpan.FromSeconds(6);
+                }
+            }
+
+            if (DateTime.UtcNow >= deadline)
+            {
+                return false;
+            }
+
+            Thread.Sleep(250);
+        }
+    }
 
     // ---- applying ------------------------------------------------------------------------------
     /// <summary>

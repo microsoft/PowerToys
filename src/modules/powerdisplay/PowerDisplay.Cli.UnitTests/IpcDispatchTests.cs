@@ -205,7 +205,7 @@ public class IpcDispatchTests
     public void BuildSet_NoSetting_Throws()
     {
         var inputs = new SetCommandInputs();
-        Assert.ThrowsException<InvalidOperationException>(() => CliRequestBuilder.BuildSet(inputs));
+        Assert.ThrowsExactly<InvalidOperationException>(() => CliRequestBuilder.BuildSet(inputs));
     }
 
     [TestMethod]
@@ -254,7 +254,7 @@ public class IpcDispatchTests
     [TestMethod]
     public void BuildAdjust_NoSetting_Throws()
     {
-        Assert.ThrowsException<InvalidOperationException>(
+        Assert.ThrowsExactly<InvalidOperationException>(
             () => CliRequestBuilder.BuildAdjust(CliCommandNames.Up, new AdjustCommandInputs()));
     }
 

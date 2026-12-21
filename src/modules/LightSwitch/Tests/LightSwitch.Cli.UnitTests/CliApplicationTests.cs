@@ -644,7 +644,7 @@ public sealed class CliApplicationTests
         var application = new CliApplication(static (_, _) => Task.FromResult(SuccessfulResponse));
         using var output = new FailingWriter();
 
-        await Assert.ThrowsExceptionAsync<IOException>(() => application.RunAsync(arguments.Split(' '), output, output));
+        await Assert.ThrowsExactlyAsync<IOException>(() => application.RunAsync(arguments.Split(' '), output, output));
 
         Assert.AreEqual(1, output.Attempts);
     }

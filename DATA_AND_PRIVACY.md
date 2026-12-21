@@ -50,6 +50,7 @@ Thank you for using PowerToys!
 | Microsoft.PowerToys.Repair_Cancel | Triggered when a PowerToys repair operation is cancelled by the user before completion. |
 | Microsoft.PowerToys.Repair_Fail | Triggered when the PowerToys repair operation fails to complete successfully due to an error. |
 | Microsoft.PowerToys.Runner_Launch | Indicates when the PowerToys Runner is launched. |
+| Microsoft.PowerToys.Runner_ModuleStateSnapshot | Logs all known modules' resolved enabled states once at startup, when diagnostic data is enabled. Includes PowerToys `Version`, `SchemaVersion` (1), and `ModuleStates` (a JSON object keyed by built-in module identifiers with `true`/`false` values). Startup resolution reflects saved preferences, native/OS defaults for missing preferences, and policy overrides. Does not reflect runtime module load or initialization failures, intentional invocation, or successful child-process launch, and does not include user-defined settings keys or configuration contents. |
 | Microsoft.PowerToys.ScoobeStartedEvent | Triggered when SCOOBE (Secondary Out-of-box experience) starts. |
 | Microsoft.PowerToys.Settings_CLICommand | Triggered when the Settings CLI is invoked, logging only a fixed command category and success status. Module names, settings values, and other arguments are not collected. |
 | Microsoft.PowerToys.SettingsBootEvent | Triggered when PowerToys settings are initialized at startup. |

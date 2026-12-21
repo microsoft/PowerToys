@@ -8,6 +8,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Xml;
 
+using ManagedCommon;
 using Microsoft.PowerToys.Settings.UI.Library.Interfaces;
 using Settings.UI.Library.Attributes;
 
@@ -35,6 +36,8 @@ namespace Microsoft.PowerToys.Settings.UI.Library;
 ///     "FancyzonesShowOnAllMonitors": false
 ///   }
 /// }
+///
+/// If a module's settings can't be read, only its Enabled state is returned for it and the other modules are still returned.
 /// </summary>
 public sealed class GetSettingCommandLineCommand
 {
@@ -43,12 +46,11 @@ public sealed class GetSettingCommandLineCommand
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public static string Execute(Dictionary<string, List<string>> settingNamesForModules)
+    public static string Execute(Dictionary<string, List<string>> settingNamesForModules, SettingsUtils settingsUtils)
     {
         var modulesSettings = new Dictionary<string, Dictionary<string, object>>();
 
         var settingsAssembly = CommandLineUtils.GetSettingsAssembly();
-        var settingsUtils = SettingsUtils.Default;
 
         var enabledModules = SettingsRepository<GeneralSettings>.GetInstance(settingsUtils).SettingsConfig.Enabled;
 
@@ -60,7 +62,20 @@ public sealed class GetSettingCommandLineCommand
                 moduleSettings.Add("Enabled", typeof(EnabledModules).GetProperty(moduleName).GetValue(enabledModules));
             }
 
-            var settingsConfig = CommandLineUtils.GetSettingsConfigFor(moduleName, settingsUtils, settingsAssembly);
+            ISettingsConfig settingsConfig;
+            try
+            {
+                settingsConfig = CommandLineUtils.GetSettingsConfigFor(moduleName, settingsUtils, settingsAssembly);
+            }
+            catch (Exception ex)
+            {
+                // One module whose settings can't be read must not stop get for the others.
+                // Its values are left out; Enabled comes from the general settings.
+                Logger.LogError($"Failed to read the {moduleName} settings; get leaves its values out", ex);
+                modulesSettings.Add(moduleName, moduleSettings);
+                continue;
+            }
+
             foreach (var settingName in settings)
             {
                 var value = CommandLineUtils.GetPropertyValue(settingName, settingsConfig);

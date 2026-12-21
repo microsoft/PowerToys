@@ -42,6 +42,16 @@ internal sealed class TestWindow : IDisposable
 
     internal int ClientClickCount => Volatile.Read(ref clientClickCount);
 
+    internal Rectangle ClientBounds
+    {
+        get
+        {
+            var form = fixtureForm ?? throw new InvalidOperationException("The fixture form is not initialized.");
+            return form.InvokeAsync(() => form.RectangleToScreen(form.ClientRectangle))
+                .WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        }
+    }
+
     internal Rectangle Bounds
     {
         get

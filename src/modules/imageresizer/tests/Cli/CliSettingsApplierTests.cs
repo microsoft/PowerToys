@@ -330,7 +330,7 @@ namespace ImageResizer.Tests.Cli
             Assert.AreEqual(600.0, settings.CustomSize.Height);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow(true)]
         [DataRow(false)]
         public void Apply_WithOmittedBooleanOptions_InheritsExistingSettings(bool initialValue)
@@ -348,7 +348,7 @@ namespace ImageResizer.Tests.Cli
             Assert.AreEqual(initialValue, settings.KeepDateModified);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--shrink-only", nameof(Settings.ShrinkOnly))]
         [DataRow("--replace", nameof(Settings.Replace))]
         [DataRow("-r", nameof(Settings.Replace))]
@@ -367,7 +367,7 @@ namespace ImageResizer.Tests.Cli
             AssertOtherBooleanSettingsEqual(settings, settingName, false);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--shrink-only=true", null, nameof(Settings.ShrinkOnly))]
         [DataRow("--shrink-only", "true", nameof(Settings.ShrinkOnly))]
         [DataRow("--replace=true", null, nameof(Settings.Replace))]
@@ -393,7 +393,7 @@ namespace ImageResizer.Tests.Cli
             AssertOtherBooleanSettingsEqual(settings, settingName, false);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--shrink-only=false", null, nameof(Settings.ShrinkOnly))]
         [DataRow("--shrink-only", "false", nameof(Settings.ShrinkOnly))]
         [DataRow("--replace=false", null, nameof(Settings.Replace))]

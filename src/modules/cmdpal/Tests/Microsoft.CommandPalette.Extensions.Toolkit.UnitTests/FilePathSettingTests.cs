@@ -100,10 +100,10 @@ public class FilePathSettingTests
     [TestMethod]
     public void FilePathSetting_InvalidOptions_Throw()
     {
-        Assert.ThrowsException<ArgumentOutOfRangeException>(() =>
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
             new FilePathSetting("path", string.Empty, (FilePathSelectionMode)42));
 
         var setting = new FilePathSetting("path", string.Empty);
-        Assert.ThrowsException<ArgumentException>(() => setting.ValidationPattern = "[");
+        Assert.ThrowsExactly<ArgumentException>(() => setting.ValidationPattern = "[");
     }
 }

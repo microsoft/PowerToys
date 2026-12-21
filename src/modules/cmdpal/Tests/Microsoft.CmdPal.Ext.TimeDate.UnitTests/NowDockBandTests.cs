@@ -168,7 +168,7 @@ public class NowDockBandTests
         Assert.AreEqual(readsAfterStart, clockReads);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("de-DE")]
     [DataRow("fr-FR")]
     [DataRow("ar-SA")]

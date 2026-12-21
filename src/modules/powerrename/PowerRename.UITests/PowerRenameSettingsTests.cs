@@ -16,7 +16,7 @@ public sealed partial class PowerRenameTests
     private const string SeedSearchTerm = "seedterm";
     private const string SeedReplaceTerm = "replaceterm";
 
-    [TestMethod("PowerRename.Settings.AutoComplete")]
+    [TestMethod(DisplayName = "PowerRename.Settings.AutoComplete")]
     [TestCategory("PowerRename")]
     public void AutoCompleteOffersPreviousTermsOnlyWhileEnabled()
     {

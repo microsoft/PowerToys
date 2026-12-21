@@ -36,7 +36,7 @@ public sealed partial class PowerRenameTests : PowerRenameTestBase
         ExplorerControl.CloseFileWindows();
     }
 
-    [TestMethod("PowerRename.ContextMenu.OpensWindowWithSelection")]
+    [TestMethod(DisplayName = "PowerRename.ContextMenu.OpensWindowWithSelection")]
     [TestCategory("PowerRename")]
     public void InvokingTheContextMenuOpensPowerRenameWithTheSelection()
     {

@@ -38,7 +38,9 @@ Do not silently rewrite that oracle or claim 99%/99.9% from test counts.
 
 ## Remaining desktop boundary checks
 
-Only two automated UI cases remain: one launch smoke and one known popup
+The suite also retains upstream's Sentence Case and invalid-regex UI regressions, which were added after the original checklist.
+
+Two automated UI cases cover the original checklist's boundaries: one launch smoke and one known popup
 coverage gap. Neither adds a parallel mandatory human pass when automation
 already supplies the required evidence.
 

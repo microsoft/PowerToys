@@ -81,7 +81,7 @@ namespace Wox.Test
             Assert.IsTrue(results[2].Title == "file open in browser-test");
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("Chrome")]
         public void WhenGivenNotAllCharactersFoundInSearchStringThenShouldReturnZeroScore(string searchString)
         {
@@ -92,7 +92,7 @@ namespace Wox.Test
             Assert.IsTrue(scoreResult == 0);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("chr")]
         [DataRow("chrom")]
         [DataRow("chrome")]
@@ -132,7 +132,7 @@ namespace Wox.Test
             }
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("vim", "Vim", "ignoreDescription", "ignore.exe", "Vim Diff", "ignoreDescription", "ignore.exe")]
         public void WhenMultipleResultsExactMatchingResultShouldHaveGreatestScore(string queryString, string firstName, string firstDescription, string firstExecutableName, string secondName, string secondDescription, string secondExecutableName)
         {
@@ -153,7 +153,7 @@ namespace Wox.Test
             Assert.IsTrue(firstScore > secondScore);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("goo", "Google Chrome", StringMatcher.SearchPrecisionScore.Regular, true)]
         [DataRow("chr", "Google Chrome", StringMatcher.SearchPrecisionScore.Low, true)]
         [DataRow("chr", "Chrome", StringMatcher.SearchPrecisionScore.Regular, true)]
@@ -190,7 +190,7 @@ namespace Wox.Test
                 $"{$"Query:{queryString}{Environment.NewLine} "}{$"Compare:{compareString}{Environment.NewLine}"}{$"Raw Score: {matchResult.RawScore}{Environment.NewLine}"}{$"Precision Score: {(int)expectedPrecisionScore}"}");
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("exce", "OverLeaf-Latex: An online LaTeX editor", StringMatcher.SearchPrecisionScore.Regular, false)]
         [DataRow("term", "Windows Terminal (Preview)", StringMatcher.SearchPrecisionScore.Regular, true)]
         [DataRow("sql s managa", MicrosoftSqlServerManagementStudio, StringMatcher.SearchPrecisionScore.Regular, false)]
@@ -234,7 +234,7 @@ namespace Wox.Test
                 $"{$"Query:{queryString}{Environment.NewLine} "}{$"Compare:{compareString}{Environment.NewLine}"}{$"Raw Score: {matchResult.RawScore}{Environment.NewLine}"}{$"Precision Score: {(int)expectedPrecisionScore}"}");
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("Windows Terminal", "Windows_Terminal", "term")]
         [DataRow("Windows Terminal", "WindowsTerminal", "term")]
         public void FuzzyMatchingScoreShouldBeHigherWhenPreceedingCharacterIsSpace(string firstCompareStr, string secondCompareStr, string query)

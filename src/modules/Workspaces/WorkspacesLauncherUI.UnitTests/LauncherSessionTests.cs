@@ -12,7 +12,7 @@ namespace WorkspacesLauncherUI.UnitTests
     {
         private static readonly string[] PartialSessionArguments = { "--launch-ui" };
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--confirmation-only", true)]
         [DataRow("--launch-ui", false)]
         public void ScopedSessionCanonicalizesOperationIdAndPreservesHostMode(string mode, bool confirmationOnly)
@@ -24,7 +24,7 @@ namespace WorkspacesLauncherUI.UnitTests
             Assert.AreEqual(confirmationOnly, session.ConfirmationOnly);
         }
 
-        [DataTestMethod]
+        [TestMethod]
         [DataRow("--unknown", "a1111111-b111-c111-d111-e11111111111", "1234")]
         [DataRow("--launch-ui", "00000000-0000-0000-0000-000000000000", "1234")]
         [DataRow("--launch-ui", "invalid", "1234")]

@@ -501,6 +501,16 @@ bool WindowArranger::moveWindow(HWND window, const WorkspacesData::WorkspacesPro
     {
         currentMonitor = currentMonitorIter->monitor;
         currentDpi = currentMonitorIter->dpi;
+        if (launchMaximized && !launchMinimized && (rect.right <= rect.left || rect.bottom <= rect.top))
+        {
+            MONITORINFOEX monitorInfo;
+            monitorInfo.cbSize = sizeof(monitorInfo);
+            if (GetMonitorInfo(currentMonitor, &monitorInfo))
+            {
+                rect = monitorInfo.rcWork;
+                snapDPI = DPIAware::DEFAULT_DPI;
+            }
+        }
     }
     else
     {

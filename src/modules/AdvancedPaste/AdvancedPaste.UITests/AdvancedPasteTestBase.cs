@@ -158,7 +158,7 @@ public abstract class AdvancedPasteTestBase : UITestBase
         }
     }
 
-    [ClassCleanup(InheritanceBehavior.BeforeEachDerivedClass, ClassCleanupBehavior.EndOfClass)]
+    [ClassCleanup(InheritanceBehavior.BeforeEachDerivedClass)]
     public static void RestoreAdvancedPasteSettings()
     {
         StopSharedScope();

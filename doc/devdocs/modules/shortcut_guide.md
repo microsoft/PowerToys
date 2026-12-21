@@ -43,7 +43,7 @@ The hold duration accepts values from 100 through 5,000 milliseconds and default
 2. Right-click the project again and select 'Debug'
 
 > [!NOTE]
-> When run in debug mode, the window behaves differently than in release mode. It will not automatically close when loosing focus, it will be displayed on top of all other windows, and it is not hidden from the taskbar. 
+> When run in debug mode, the window behaves differently than in release mode. It will not automatically close when losing focus, it will be displayed on top of all other windows, and it is not hidden from the taskbar. 
 
 ### Automated UI tests
 

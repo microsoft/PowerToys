@@ -196,15 +196,6 @@ namespace WorkspacesLauncherUI.Properties {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Details.
-        /// </summary>
-        public static string SignatureWarningDetails {
-            get {
-                return ResourceManager.GetString("SignatureWarningDetails", resourceCulture);
-            }
-        }
-
-        /// <summary>
         ///   Looks up a localized string similar to This app&apos;s signature or signing certificate has been explicitly distrusted..
         /// </summary>
         public static string SignatureWarningDistrusted {

@@ -32,7 +32,7 @@ public sealed class EnvironmentVariablesTests : UITestBase
         state = new TestState();
     }
 
-    [ClassCleanup(ClassCleanupBehavior.EndOfClass)]
+    [ClassCleanup]
     public static void RestoreState()
     {
         try
