@@ -45,6 +45,8 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="CLSID.h" />
+    <ClInclude Include="ExplorerIntegration.h" />
+    <ClInclude Include="..\FileExplorerScriptsPolicy.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="powerpreviewConstants.h" />
     <ClInclude Include="Generated Files/resource.h" />

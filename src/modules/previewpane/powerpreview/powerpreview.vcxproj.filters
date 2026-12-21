@@ -25,6 +25,12 @@
     <ClInclude Include="powerpreview.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="ExplorerIntegration.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\FileExplorerScriptsPolicy.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="trace.h">
       <Filter>Header Files</Filter>
     </ClInclude>
